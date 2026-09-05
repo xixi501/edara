@@ -138,6 +138,7 @@ def fetch_arxiv_pdf(
     cache_root: str | Path | None = None,
     timeout: float = 30.0,
     max_bytes: int = DEFAULT_PDF_MAX_BYTES,
+    request_transport=None,
 ) -> ArxivPdfArtifact:
     """Fetch a validated arXiv PDF under the supplied network policy."""
 
@@ -169,12 +170,8 @@ def fetch_arxiv_pdf(
     network_policy.require_live(NetworkOperation.LITERATURE_FULLTEXT_FETCH)
     for attempt in range(3):
         try:
-            response, proxy_source = _open_live(
-                network_policy,
-                normalized_id,
-                request_url,
-                timeout,
-            )
+            options = {} if request_transport is None else {'request_transport':request_transport, 'max_bytes':max_bytes}
+            response, proxy_source = _open_live(network_policy, normalized_id, request_url, timeout, **options)
             with response:
                 final_url = canonicalize_arxiv_pdf_url(
                     normalized_id,
@@ -261,6 +258,7 @@ def _open_live(
     arxiv_id: str,
     url: str,
     timeout: float,
+    *, request_transport=None, max_bytes=DEFAULT_PDF_MAX_BYTES,
 ):
     route = resolve_proxy_route(
         policy,
@@ -282,7 +280,9 @@ def _open_live(
             "User-Agent": "E-DARA/1.0 (Academic Research Agent)",
         },
     )
-    return opener.open(request, timeout=timeout), route.source
+    response = (opener.open(request, timeout=timeout) if request_transport is None else
+                request_transport.open(opener, request, timeout=timeout, max_bytes=max_bytes))
+    return response, route.source
 
 def _response_url(response, fallback: str) -> str:
     geturl = getattr(response, "geturl", None)

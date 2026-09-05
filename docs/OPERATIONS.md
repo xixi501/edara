@@ -20,7 +20,7 @@ pytest 必须通过 runner，成功 session 自动清理。任务已结束且不
 
 received 调用可复用原始响应；dispatched 且无持久化响应表示结果不明，不允许无条件重试。科学状态及调用消费标记原子提交，领域拒绝不能删除已经收到的模型结果。
 
-NativeResearchLoop 目前提供初始化、选择和单次执行，尚无完整 run/resume CLI。恢复先读取 pending decision、Skill 准备与 journal，保留原请求身份。准备记录不能单独证明外部动作尚未发生。
+NativeResearchLoop 提供单步与持续 W11 执行、暂停、状态读取和恢复，尚无完整 run/resume CLI。恢复先读取 pending decision、Skill 准备与 journal，保留原请求身份。准备记录不能单独证明外部动作尚未发生。
 
 旧目录与 v1 运行继续由旧仓库读取。本项目只为新运行使用 v2；迁移不是已有 run 的格式转换。
 
@@ -28,7 +28,9 @@ NativeResearchLoop 目前提供初始化、选择和单次执行，尚无完整 
 
 ## 组件使用与装配
 
-调用方显式创建 Store、注册所需 codec 与领域 validator、保存输入并初始化 TaskRoot，再装配 Capability Pack 和 SkillRegistry。`NativeResearchLoop` 的接口以 [源码](../src/edara/agent/native_loop.py) 为准；它不是完整研究服务。每个 Skill 的实际契约及装配缺口见 [清单](../evaluation/manifests/agent-skill-inventory-v1.json)。
+调用方显式创建 Store、注册所需 codec 与领域 validator、保存输入并初始化 TaskRoot，再装配 Capability Pack 和 SkillRegistry。持续执行还要求注册 CONTROL_CODECS、NETWORK_CODEC 及对应领域验证器，并在冻结配置中提供 control 配置。调用 initialize_control 后初始化最小计划；run 复用 step，resume 沿用原额度。`NativeResearchLoop` 的接口以 [源码](../src/edara/agent/native_loop.py) 为准。每个 Skill 的实际契约及装配缺口见 [清单](../evaluation/manifests/agent-skill-inventory-v1.json)。
+
+原生联网装配显式注入同一个 NetworkTransport 到 Loop 和 SearchAdapter。实际 HTTP 请求、内部重试与重定向计入累计额度；未知网络结果保留预留，恢复不会无条件重发。仅准备模型请求便超过冻结额度时，控制层记录预算暂停；收到但尚未科学提交的响应继续保留供复用。
 
 ```python
 from edara.agent.native_routing import native_routing_context

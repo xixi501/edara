@@ -94,6 +94,7 @@ def fetch_openalex_oa_pdf(
     network_policy: NetworkPolicy,
     timeout: float = 30.0,
     max_bytes: int = DEFAULT_PDF_MAX_BYTES,
+    request_transport=None,
 ) -> OpenAlexOaPdfArtifact:
     """Fetch a provider-declared OA PDF under the configured network policy."""
 
@@ -123,7 +124,9 @@ def fetch_openalex_oa_pdf(
                     "Accept": "application/pdf",
                 },
             )
-            with opener.open(request, timeout=timeout) as response:
+            opened = (opener.open(request, timeout=timeout) if request_transport is None else
+                      request_transport.open(opener, request, timeout=timeout, max_bytes=max_bytes))
+            with opened as response:
                 final_url = canonicalize_openalex_oa_pdf_url(response.geturl())
                 media_type = str(response.headers.get_content_type()).casefold()
                 if media_type != "application/pdf":
@@ -143,7 +146,7 @@ def fetch_openalex_oa_pdf(
             return OpenAlexOaPdfArtifact(
                 data=data,
                 source_url=final_url,
-                sha256=digest.hexdigest(),
+                sha256=digest,
                 size_bytes=len(data),
                 retrieval="live_openalex_oa_location",
                 network_mode=network_policy.mode.value,

@@ -15,6 +15,10 @@ LIMIT_FIELDS = {"max_calls", "max_input_tokens", "max_output_tokens",
                 "request_input_token_bound", "request_output_token_bound"}
 
 
+class ModelBudgetExceeded(StateStoreError):
+    """A frozen model reservation cannot fit; callers may durably pause."""
+
+
 def validate_model_authorization(value: object) -> dict[str, object]:
     if (not isinstance(value, dict) or set(value) != {"schema_version", "roles", "billing_policy_sha256"}
             or value["schema_version"] != AUTHORIZATION_SCHEMA):
@@ -115,18 +119,18 @@ def validate_model_budget_transition(view: StateReadView, batch: CommitBatch) ->
         output_bound = request["parameters"]["max_tokens"]
         if (context["token_count"] > limits["request_input_token_bound"]
                 or output_bound > limits["request_output_token_bound"]):
-            raise StateStoreError("Model request exceeds its frozen token reservation.")
+            raise ModelBudgetExceeded("Model request exceeds its frozen token reservation.")
         totals = model_budget_usage(view, authorization)
         role_total = totals[context["role"]]
         if call["phase"] == "committed" and call["usage"] is not None:
             if (call["usage"]["input_tokens"] > limits["request_input_token_bound"]
                     or call["usage"]["output_tokens"] > output_bound):
-                raise StateStoreError("Model response exceeded its request token reservation.")
+                raise ModelBudgetExceeded("Model response exceeded its request token reservation.")
         reserved = ({"calls": 1, "input_tokens": limits["request_input_token_bound"], "output_tokens": output_bound}
                     if call["phase"] == "prepared" else {"calls": 0, "input_tokens": 0, "output_tokens": 0})
         for field, extra in reserved.items():
             if role_total[field] + extra > limits["max_" + field]:
-                raise StateStoreError(f"Model role {field} budget is exhausted.")
+                raise ModelBudgetExceeded(f"Model role {field} budget is exhausted.")
             global_limit = "max_model_calls" if field == "calls" else "max_" + field
             if sum(total[field] for total in totals.values()) + extra > root["hard_budget"][global_limit]:
-                raise StateStoreError(f"Task model {field} budget is exhausted.")
+                raise ModelBudgetExceeded(f"Task model {field} budget is exhausted.")

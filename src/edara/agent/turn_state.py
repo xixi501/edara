@@ -104,8 +104,13 @@ def validate_turn_transition(view, batch):
             if view.reference(update.collection, update.key) is not None:
                 raise StateStoreError("Turn bindings cannot be overwritten.")
             turn = view.get("turn_decisions", update.key)
-            if turn is None or turn["selected_action"]["action_type"] != "execute_skill":
-                raise StateStoreError("Turn binding lacks a selected Skill action.")
+            if turn is None:
+                raise StateStoreError("Turn binding lacks a selected action.")
+            if turn["selected_action"]["action_type"] != "execute_skill":
+                if (update.collection != "turn_outcomes" or update.value.kind != "run_control"
+                        or not any(item.collection == "run_control" and item.value == update.value for item in batch.updates)):
+                    raise StateStoreError("Non-Skill decision requires its atomic control outcome.")
+                continue
             if update.collection == "turn_invocations":
                 selected = turn["selected_action"]
                 preparation = view.read_object(update.value)

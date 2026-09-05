@@ -126,7 +126,7 @@ def test_docs_describe_components_and_unfinished_integration():
     architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
     assert "当前没有完整 Stage 0–3 运行命令" in readme
     assert "原生来源 Evidence 随研究执行提交" in architecture
-    assert "独立完成控制仍由后续任务接通" in architecture
+    assert "W11 独立完成事务重新核对固定状态" in architecture
     assert "尚未接通" in architecture
     security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
     assert "canonical controller" not in security

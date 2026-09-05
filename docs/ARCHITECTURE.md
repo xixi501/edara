@@ -8,11 +8,11 @@
 
 任务、计划、执行、调用和领域转移使用显式注册的 codec 与 validator。模型 journal 区分准备、发送、结果保存及科学提交；结果不明时不自动重发。保存的原始响应、模型额度和费用预留可在恢复时复用。
 
-原生 Kernel 根据固定计划生成动作并准备输入；协调器只推导动作、归约与失效范围。NativeResearchLoop 初始化最小计划、选择及执行单次 Skill。TaskRoot 与权限绑定保持不变，运行入口仍须提供累计非模型额度及完整暂停、完成控制。
+原生 Kernel 根据固定计划生成动作并准备输入；协调器只推导动作、归约与失效范围。NativeResearchLoop 复用单步选择和执行实现持续 W11 控制、暂停与恢复。运行装配注册控制和网络验证器，累计额度从持久化调用、决策、Skill 准备和实际网络记录读取。
 
 ResearchWorkspaceV2 保存研究制品与原始字节。研究 Skill 依赖结构化 workspace 协议，不依赖旧文件 Workspace。TechnicalAtom 校验与 PDF 解析是必要共享能力，文件中的 Stage 命名不代表存在旧控制器。
 
-原生回溯记录绑定触发尝试、源状态、失效后代和保留前缀；恢复路线已提供不等于科学问题已解决。原生来源 Evidence 随研究执行提交；独立完成控制仍由后续任务接通。
+原生回溯记录绑定触发尝试、源状态、失效后代和保留前缀；恢复路线已提供不等于科学问题已解决。原生来源 Evidence 随研究执行提交；W11 独立完成事务重新核对固定状态的图、覆盖和完整有效 Evidence。原生 Proposal 运行和统一入口仍待接通。
 
 ## 记忆与 Proposal
 
@@ -34,10 +34,10 @@ E-DARA 使用自己的 Harness。模型在当前允许的动作中选择研究�
 | Kernel | 推导合法动作，验证当前焦点与研究规则，交给独立角色处理评审 | `research_kernel.py`、`proposal_kernel.py` |
 | Coordinator | 产生动作草案、输入引用、节点变化、失效候选和阻塞信息；不调用模型、Skill 或 Store.commit | `research_capability_routing.py`、`proposal_capability_routing.py` |
 | Policy | 从状态和义务生成的合法动作中提出选择，绑定 StateRef 与实际上下文 | `native_policy.py`、`policy.py`、`turn_state.py` |
-| Loop | 安排调用、执行与提交次序；已有单次执行，完整停止与交付控制尚未接通 | `native_loop.py` |
+| Loop | 复用单步接口持续执行，持久化暂停、恢复、完成及累计资源 | `native_loop.py`、`run_control.py`、`network_state.py` |
 | Store | 保存不可变对象与增量提交，在事务中执行注册验证器 | `store_v2.py` |
 | Reviewer | 独立科学评审，报告具体问题及其来源；不自行决定失效范围 | `research_model_ports.py`、`proposal_model_ports.py` |
-| Completion checker | 根据显式材料确定交付是否满足契约，不执行研究、不写入 verdict | `completion_checks.py`、`proposal_contracts.py` |
+| Completion checker | 独立检查材料，W11 控制验证器重新推导结果并原子保存交付；Proposal 接线待完成 | `completion_checks.py`、`run_control.py`、`proposal_contracts.py` |
 
 上述 Python 文件均位于 `src/edara/agent`。Proposal Kernel 和 Coordinator 可单独检查固定状态，但尚未装配进原生运行循环；它们不会恢复旧 Evidence 绑定 Skill。固定 `NativeRoutingState` 只读取同一提交，`ResearchArtifactReadView` 只暴露当前可见或明确传入的待提交制品。完整控制接线不能把可变 Store 重新交给 Coordinator。
 
@@ -77,12 +77,12 @@ Proposal 规则保留假设、方法和实验三个不同修订范围，以及�
 | 后续任务 | 已有输入与规则 | 待建立接口与验收案例 |
 | --- | --- | --- |
 | T3 Evidence 的消费者 | 原生来源 Evidence、固定视图及来源/失效验证 | T4 交付消费完整有效集合；T5 记忆接入；T6 原生 Proposal EvidenceView |
-| T4 W11 控制 | 原生单次执行、角色与模型额度、PivotCase、前缀材料检查 | 累计非模型资源、暂停/停止/恢复、交付和独立完成事务；中断不得重置额度或把未完成变成完成 |
+| T4 W11 控制的后续装配 | 持续执行、累计资源、暂停/恢复、PivotCase 和独立完成事务 | T7 装配真实端口与统一入口；中断不得重置额度或把未完成变成完成 |
 | T5 记忆 | FTS/dense/关系查询、ContextCapsule、调用绑定 | 从研究制品生成有来源的记忆与 ACL，把实际上下文绑定模型请求；必要反例超预算必须明确报告 |
 | T6 Stage 3 | Proposal Skills/端口/协调器/Kernel、纯前缀及来源/因果验证 | 原生 EvidenceView、Proposal codec 和执行验证、W11 非终态 gate；Stage 3 → W11 → Stage 3 保留最小有效前缀 |
 | T7 入口 | Store 审计、索引重建、组件和纯评价规则 | 统一 run/resume/只读审计/评价包，原生制品确定性输出；不写旧 checkpoint 适配评价器 |
 
-这些是后续接口要求，不是本轮新建的空实现。`completion_checks.evaluate_evidence_state` 从固定视图选取原生有效 Evidence，检查指定图的完整关系覆盖；材料级旧接口仍用于独立规则测试。它们均不保存完成记录，不能代替 T4 的完整交付或 T6 的事务验证。
+这些是后续接口要求，不是空实现。`completion_checks.evaluate_evidence_state` 从固定视图选取原生有效 Evidence，检查指定图的完整关系覆盖；材料级旧接口仍用于独立规则测试。纯检查函数不写 Store，W11 完成由 run_control 的事务验证器重新推导并保存；Proposal 的完整交付仍需 T6 接通。
 
 ## 原生来源 Evidence
 

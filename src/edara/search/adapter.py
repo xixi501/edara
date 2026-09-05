@@ -286,6 +286,7 @@ class SearchAdapter:
         arxiv_pdf_max_bytes: int = DEFAULT_PDF_MAX_BYTES,
         network_policy: NetworkPolicy | None = None,
         network_cache: NetworkCache | None = None,
+        request_transport=None,
     ):
         self.proxy = proxy
         self.rate_limit_delay = rate_limit_delay
@@ -320,6 +321,7 @@ class SearchAdapter:
         )
         self.network_cache = network_cache
         self._policy_enforced = network_policy is not None
+        self.request_transport = request_transport
 
     @classmethod
     def from_config(
@@ -461,7 +463,7 @@ class SearchAdapter:
 
     def _open_transport(self, request, url: str, operation: NetworkOperation):
         if not self._policy_enforced:
-            return self._opener.open(request, timeout=30)
+            return self._open_metered(self._opener, request)
         route = resolve_proxy_route(self.network_policy, url, operation)
         opener = urllib.request.build_opener(
             urllib.request.ProxyHandler(
@@ -473,6 +475,11 @@ class SearchAdapter:
                 }
             )
         )
+        return self._open_metered(opener, request)
+
+    def _open_metered(self, opener, request, *, max_bytes=8 * 1024 * 1024):
+        if self.request_transport is not None:
+            return self.request_transport.open(opener, request, timeout=30, max_bytes=max_bytes)
         return opener.open(request, timeout=30)
 
     def _write_cached_payload(
@@ -795,7 +802,7 @@ class SearchAdapter:
                     req = urllib.request.Request(
                         url, headers={"User-Agent": "E-DARA/1.0"}
                     )
-                    with self._opener.open(req, timeout=30) as resp:
+                    with self._open_metered(self._opener, req) as resp:
                         raw = resp.read().decode("utf-8")
                     break
                 except urllib.error.HTTPError as error:
@@ -858,6 +865,7 @@ class SearchAdapter:
             network_policy=self.network_policy,
             cache_root=cache_root,
             max_bytes=selected_max_bytes,
+            request_transport=self.request_transport,
         )
 
     def fetch_openalex_oa_pdf(
@@ -882,6 +890,7 @@ class SearchAdapter:
             pdf_url,
             network_policy=self.network_policy,
             max_bytes=selected_max_bytes,
+            request_transport=self.request_transport,
         )
 
     def _search_openalex(

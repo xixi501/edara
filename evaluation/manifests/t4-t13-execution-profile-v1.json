@@ -1,0 +1,47 @@
+{
+  "budget": {
+    "currency": "CNY",
+    "judge_fen": 1000,
+    "research_fen": 9000,
+    "reset_on_resume": false,
+    "total_fen": 10000,
+    "unverified_prices": "do_not_dispatch"
+  },
+  "live_acceptance": {
+    "case_id": "arac-private-12047-v1",
+    "engineering_reruns_per_scenario": 1,
+    "input_name": "GivenTopic-Inspiration.md",
+    "order": ["A", "C", "B", "D", "E"],
+    "unobserved_backtracking": "inconclusive"
+  },
+  "models": {
+    "policy": {"credential_env": "DEEPSEEK_API_KEY", "model_id": "deepseek-v4-flash"},
+    "proposer": {"credential_env": "DEEPSEEK_API_KEY", "model_id": "deepseek-v4-flash"},
+    "quality_judge": {"credential_env": "DEEPSEEK_API_KEY", "model_id": "deepseek-v4-pro"},
+    "scientific_reviewer": {"credential_env": "GLM_API_KEY", "model_id": "glm-5.3-flash"}
+  },
+  "research_behavior": {
+    "autonomy": "within_topic_and_frozen_constraints",
+    "completion": "first_independently_accepted_minimum_proposal",
+    "judge_feedback_to_research": false,
+    "reviewer_memory": "independent_initial_review_and_issue_bound_revision",
+    "scientific_failure": "record_and_continue_independent_scenarios"
+  },
+  "retirement": {
+    "historical_evidence": "preserve",
+    "old_code_and_test_source": "manifest_review_before_deletion",
+    "task_temporary_files": "clean_when_no_longer_needed"
+  },
+  "schema_version": "edara.t4-t13-execution-profile/v1",
+  "w11_limits": {
+    "max_download_bytes": 1073741824,
+    "max_executor_calls": 88,
+    "max_input_tokens": 900000,
+    "max_model_calls": 72,
+    "max_network_requests": 120,
+    "max_output_tokens": 300000,
+    "max_steps": 96,
+    "pdf_max_bytes": 67108864
+  },
+  "w12_limit_multiplier": 2
+}

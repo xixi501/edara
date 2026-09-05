@@ -1,0 +1,119 @@
+from copy import deepcopy
+
+import pytest
+import control_fixture as f
+from edara.agent.store_v2 import CommitBatch, StateStoreError, StateUpdate
+from edara.agent.run_control import control_batch, derive_completion
+from edara.agent.turn_state import pending_turn
+
+
+def test_continuous_w11_completes_with_independent_current_evidence(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, reviewer, reviews = f.setup(store, initialize=True)
+        result = loop.run(clock=lambda:f.NOW, policy_model=policy)
+        assert result['status'] == 'completed', result
+        assert result['usage']['steps'] > 10 and result['usage']['executor_calls'] > 10
+        assert transport.sends > 0 and reviews.sends == 1
+        assert pending_turn(store.view()) is None
+        records = store.view().references('completions')
+        assert len(records) == 1
+        completed = store.view().read_object(records[0][1])
+        assert completed['verdict']['status'] == 'accepted' and completed['evidence_refs']
+        assert store.verify()['verdict'] == 'passed'
+    with f.open_store(tmp_path) as store:
+        loop,*_ = f.setup(store)
+        assert loop.status() == result
+
+
+def test_pause_and_step_limit_survive_resume_without_reset(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop,policy,transport,*_ = f.setup(store,initialize=True,steps=2)
+        transport.pause_next = True
+        paused = loop.step(created_at=f.NOW,policy_model=policy)
+        assert paused['status'] == 'paused' and pending_turn(store.view()) is None
+        assert paused['usage']['steps'] == 1
+    with f.open_store(tmp_path) as store:
+        loop,policy,*_ = f.setup(store)
+        assert loop.resume(created_at=f.NOW)['usage'] == paused['usage']
+        result = loop.run(clock=lambda:f.NOW,policy_model=policy)
+        assert result['status'] == 'paused' and result['reason_code'] == 'step_budget_exhausted'
+        assert result['usage']['steps'] == 2
+        assert loop.resume(created_at=f.NOW)['remaining']['steps'] == 0
+        assert loop.step(created_at=f.NOW,policy_model=policy)['reason_code'] == 'step_budget_exhausted'
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_direct_completion_and_paused_work_are_rejected(tmp_path):
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,*_ = f.setup(store,initialize=True)
+        with pytest.raises(StateStoreError,match='independently'):
+            store.commit(store.head(),control_batch(store,status='completed',reason_code='forged',created_at=f.NOW))
+        with pytest.raises(StateStoreError,match='bypass'):
+            store.commit(store.head(),CommitBatch((),reason='forged',terminal=True))
+        loop.pause(created_at=f.NOW)
+        with pytest.raises(StateStoreError,match='running task'):
+            loop.select_next(created_at=f.NOW,policy_model=policy)
+        assert store.view().references('completions') == ()
+
+
+def test_model_reservation_failure_pauses_without_dispatch(tmp_path):
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,transport,*_ = f.setup(store,initialize=True)
+        policy.parameters['max_tokens']=4097
+        result=loop.step(created_at=f.NOW,policy_model=policy)
+        assert result['status']=='paused' and result['reason_code']=='model_budget_exhausted'
+        assert transport.sends==0 and not store.view().references('model_calls')
+
+
+def test_completion_rejects_missing_evidence_and_keeps_finish_pending(tmp_path):
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,*_ = f.setup(store,initialize=True)
+        for _ in range(96):
+            turn=loop.select_next(created_at=f.NOW,policy_model=policy)
+            if turn['selected_action']['action_type']=='propose_finish':
+                break
+            loop.step(created_at=f.NOW,policy_model=policy)
+        else:
+            pytest.fail('Offline controller did not propose completion')
+        completion=derive_completion(store.view())
+        forged=deepcopy(completion);forged['evidence_refs'].pop()
+        with pytest.raises(StateStoreError,match='independently verified'):
+            store.commit(store.head(),control_batch(store,status='completed',reason_code='completed',created_at=f.NOW,
+                turn_id=turn['turn_id'],completion=forged))
+        assert pending_turn(store.view())==turn
+        assert loop.step(created_at=f.NOW,policy_model=policy)['status']=='completed'
+
+
+def test_continuous_reviewer_response_resumes_in_new_process(tmp_path):
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    from edara.agent.model_budget_state import model_budget_usage
+    from edara.agent.research_evidence_skills import EVIDENCE_RELATION_CAPABILITY
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,_,reviewer,reviews=f.setup(store,initialize=True)
+        for _ in range(96):
+            turn=loop.select_next(created_at=f.NOW,policy_model=policy)
+            if turn['selected_action']['capability_id']==EVIDENCE_RELATION_CAPABILITY:
+                break
+            loop.step(created_at=f.NOW,policy_model=policy)
+        reviews.interrupt=True
+        with pytest.raises(InterruptedError):
+            loop.step(created_at=f.NOW,policy_model=policy)
+        before=model_budget_usage(store.view())['scientific_reviewer']
+        assert reviews.sends==1 and not store.view().references('evidence')
+    code='''import sys,json
+import control_fixture as f
+from edara.agent.model_budget_state import model_budget_usage
+with f.open_store(sys.argv[1]) as store:
+    loop,policy,_,reviewer,reviews=f.setup(store)
+    result=loop.run(clock=lambda:f.NOW,policy_model=policy)
+    print(json.dumps({'result':result,'sends':reviews.sends,'usage':model_budget_usage(store.view())['scientific_reviewer'],
+        'evidence_count':len(store.view().references('evidence')),'audit':store.verify()['verdict']}))
+'''
+    child=subprocess.run([sys.executable,'-c',code,str(tmp_path)],cwd=Path(__file__).parent,
+                         capture_output=True,text=True,check=True)
+    after=json.loads(child.stdout)
+    assert after['result']['status']=='completed' and after['sends']==0
+    assert after['usage']==before and after['evidence_count']==6 and after['audit']=='passed'

@@ -1374,6 +1374,429 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_run_control.py::test_continuous_w11_completes_with_independent_current_evidence",
+          "tests/test_agent_run_control.py::test_pause_and_step_limit_survive_resume_without_reset",
+          "tests/test_agent_run_control.py::test_direct_completion_and_paused_work_are_rejected",
+          "tests/test_agent_run_control.py::test_model_reservation_failure_pauses_without_dispatch",
+          "tests/test_agent_run_control.py::test_completion_rejects_missing_evidence_and_keeps_finish_pending",
+          "tests/test_agent_run_control.py::test_continuous_reviewer_response_resumes_in_new_process",
+          "tests/test_agent_network_state.py::test_network_reservation_reopen_limits_and_no_implicit_resend",
+          "tests/test_agent_network_state.py::test_search_internal_retry_counts_each_actual_request",
+          "tests/test_agent_network_state.py::test_openalex_pdf_hash_and_metered_bytes"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.native_acceptance",
+            "metric_id": "native_acceptance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "ec02195db8c98cf3e7e30bda4a82dec99db1ba00",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "0be3d6f86e812066653549c49242b7c512d8a7411b9fbeae3a9e7e20b5c0435d",
+        "inputs": [
+          {
+            "path": "src/edara/agent/native_loop.py",
+            "sha256": "4929007f49e9640aa34a15e28d4b1403e11349e4d096cce147584cc1a592c220"
+          }
+        ],
+        "observation": "T3 \u901a\u8fc7\u540e\u5f00\u59cb\u5df2\u6279\u51c6\u7684 T4\u2013T13 \u8fde\u7eed\u5b9e\u65bd\u3002"
+      },
+      "consumers": [
+        "\u539f\u751f Agent \u8fd0\u884c\u4e0e\u9a8c\u6536"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/native_loop.py"
+        ],
+        "feature_ids": [
+          "P24-E1"
+        ]
+      },
+      "expected_behavior": "\u6301\u7eed\u6267\u884c\u3001\u7d2f\u8ba1\u8d44\u6e90\u3001\u6682\u505c\u6062\u590d\u548c\u72ec\u7acb\u5b8c\u6210\u4e8b\u52a1",
+      "feature_id": "P24-P4-W1",
+      "implementation": {
+        "boundary": "\u6301\u7eed\u6267\u884c\u3001\u7d2f\u8ba1\u8d44\u6e90\u3001\u6682\u505c\u6062\u590d\u548c\u72ec\u7acb\u5b8c\u6210\u4e8b\u52a1\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/network_state.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/turn_state.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/search/adapter.py",
+          "src/edara/search/arxiv_fulltext.py",
+          "src/edara/search/openalex_fulltext.py",
+          "tests/test_agent_run_control.py",
+          "tests/test_agent_network_state.py",
+          "tests/control_fixture.py"
+        ]
+      },
+      "non_goals": [
+        "Stage 4 \u5b9e\u9a8c\u3001\u6a21\u578b\u8bad\u7ec3\u548c\u8de8 run \u8bb0\u5fc6",
+        "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
+      ],
+      "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "stage-1",
+        "stage-2",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "\u539f\u751f W11 \u5b8c\u6574\u63a7\u5236"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_evidence_state.py::test_evidence_atomic_sources_conflict_and_gap_history"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.native_acceptance",
+            "metric_id": "native_acceptance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "ec02195db8c98cf3e7e30bda4a82dec99db1ba00",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "9b6e44490f120cdbfe2ef7e6bc8485c820b31650b9c197a5feddc9109a16eaf6",
+        "inputs": [
+          {
+            "path": "src/edara/agent/research_memory.py",
+            "sha256": "80183ab478ac68c8ac5b45422793dc1ca4f8c1875e10054aa7f386703fe65703"
+          }
+        ],
+        "observation": "T3 \u901a\u8fc7\u540e\u5f00\u59cb\u5df2\u6279\u51c6\u7684 T4\u2013T13 \u8fde\u7eed\u5b9e\u65bd\u3002"
+      },
+      "consumers": [
+        "\u539f\u751f Agent \u8fd0\u884c\u4e0e\u9a8c\u6536"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/research_memory.py"
+        ],
+        "feature_ids": [
+          "P24-P4-W1"
+        ]
+      },
+      "expected_behavior": "\u7814\u7a76\u5236\u54c1\u6743\u9650\u3001\u56fa\u5b9a\u68c0\u7d22\u548c\u5b9e\u9645\u6a21\u578b\u4e0a\u4e0b\u6587",
+      "feature_id": "P24-P4-W2",
+      "implementation": {
+        "boundary": "\u7814\u7a76\u5236\u54c1\u6743\u9650\u3001\u56fa\u5b9a\u68c0\u7d22\u548c\u5b9e\u9645\u6a21\u578b\u4e0a\u4e0b\u6587\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/research_memory.py"
+        ]
+      },
+      "non_goals": [
+        "Stage 4 \u5b9e\u9a8c\u3001\u6a21\u578b\u8bad\u7ec3\u548c\u8de8 run \u8bb0\u5fc6",
+        "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
+      ],
+      "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "stage-1",
+        "stage-2",
+        "cross-stage"
+      ],
+      "status": "planned",
+      "title": "\u7814\u7a76\u8bb0\u5fc6\u751f\u4ea7\u63a5\u7ebf"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_evidence_state.py::test_source_retirement_preserves_independent_branch_and_history"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.native_acceptance",
+            "metric_id": "native_acceptance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "ec02195db8c98cf3e7e30bda4a82dec99db1ba00",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "89b59f94298e33755c88da571499c04ce40ebc4a47b2ac88d445aeb06f7c4ea6",
+        "inputs": [
+          {
+            "path": "src/edara/agent/proposal_kernel.py",
+            "sha256": "52de8c47c4b960a44274fd6bac119ef8c543413e8a0913e062d1c0f0dcdf1bde"
+          }
+        ],
+        "observation": "T3 \u901a\u8fc7\u540e\u5f00\u59cb\u5df2\u6279\u51c6\u7684 T4\u2013T13 \u8fde\u7eed\u5b9e\u65bd\u3002"
+      },
+      "consumers": [
+        "\u539f\u751f Agent \u8fd0\u884c\u4e0e\u9a8c\u6536"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/proposal_kernel.py"
+        ],
+        "feature_ids": [
+          "P24-P4-W2"
+        ]
+      },
+      "expected_behavior": "\u539f\u751f\u8bc1\u636e\u89c6\u56fe\u3001Stage 3 \u539f\u5b50\u6267\u884c\u548c\u5c40\u90e8\u8865\u8bc1",
+      "feature_id": "P24-P4-W3",
+      "implementation": {
+        "boundary": "\u539f\u751f\u8bc1\u636e\u89c6\u56fe\u3001Stage 3 \u539f\u5b50\u6267\u884c\u548c\u5c40\u90e8\u8865\u8bc1\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/proposal_kernel.py"
+        ]
+      },
+      "non_goals": [
+        "Stage 4 \u5b9e\u9a8c\u3001\u6a21\u578b\u8bad\u7ec3\u548c\u8de8 run \u8bb0\u5fc6",
+        "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
+      ],
+      "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "stage-1",
+        "stage-2",
+        "cross-stage"
+      ],
+      "status": "planned",
+      "title": "\u539f\u751f Proposal \u4e0e\u8865\u8bc1\u56de\u8def"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_turn_state.py::test_automatic_decision_preparation_and_result_resume_as_one_turn"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.native_acceptance",
+            "metric_id": "native_acceptance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "ec02195db8c98cf3e7e30bda4a82dec99db1ba00",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "e22f36e234c7f9dcc0a24cefebfcd8e99f5c9bde72fa4f217596f4583005de44",
+        "inputs": [
+          {
+            "path": "pyproject.toml",
+            "sha256": "66a8fa9b7874003565be347efe86139e2abe1aefe14eb9d063c5ffa8140f05df"
+          }
+        ],
+        "observation": "T3 \u901a\u8fc7\u540e\u5f00\u59cb\u5df2\u6279\u51c6\u7684 T4\u2013T13 \u8fde\u7eed\u5b9e\u65bd\u3002"
+      },
+      "consumers": [
+        "\u539f\u751f Agent \u8fd0\u884c\u4e0e\u9a8c\u6536"
+      ],
+      "dependencies": {
+        "components": [
+          "pyproject.toml"
+        ],
+        "feature_ids": [
+          "P24-P4-W3"
+        ]
+      },
+      "expected_behavior": "\u7edf\u4e00\u547d\u4ee4\u3001\u539f\u751f\u5bfc\u51fa\u548c\u72ec\u7acb\u5b89\u88c5",
+      "feature_id": "P24-P4-W4",
+      "implementation": {
+        "boundary": "\u7edf\u4e00\u547d\u4ee4\u3001\u539f\u751f\u5bfc\u51fa\u548c\u72ec\u7acb\u5b89\u88c5\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
+        "commits": [],
+        "paths": [
+          "pyproject.toml"
+        ]
+      },
+      "non_goals": [
+        "Stage 4 \u5b9e\u9a8c\u3001\u6a21\u578b\u8bad\u7ec3\u548c\u8de8 run \u8bb0\u5fc6",
+        "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
+      ],
+      "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "stage-1",
+        "stage-2",
+        "cross-stage"
+      ],
+      "status": "planned",
+      "title": "\u72ec\u7acb Agent \u547d\u4ee4\u4e0e\u6574\u4f53\u9a8c\u6536"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_evidence_state.py::test_received_review_resumes_in_new_process_once"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.native_acceptance",
+            "metric_id": "native_acceptance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "ec02195db8c98cf3e7e30bda4a82dec99db1ba00",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "8254f3f547faefaeec41071f18da2fb9f12aa23d9a3a9654e650c5fe038ab1a0",
+        "inputs": [
+          {
+            "path": "src/edara/llm/budget.py",
+            "sha256": "107254957e5afaefcf93360819312ccba7ebd2dd3b2d197ebf93ebab6f598610"
+          }
+        ],
+        "observation": "T3 \u901a\u8fc7\u540e\u5f00\u59cb\u5df2\u6279\u51c6\u7684 T4\u2013T13 \u8fde\u7eed\u5b9e\u65bd\u3002"
+      },
+      "consumers": [
+        "\u539f\u751f Agent \u8fd0\u884c\u4e0e\u9a8c\u6536"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/llm/budget.py"
+        ],
+        "feature_ids": [
+          "P24-P4-W4"
+        ]
+      },
+      "expected_behavior": "\u8de8\u8fd0\u884c\u8d39\u7528\u3001A C B D E \u8bc1\u636e\u3001\u5f85\u5ba1\u9000\u5f79\u53ca\u53d1\u5e03",
+      "feature_id": "P24-P4-W5",
+      "implementation": {
+        "boundary": "\u8de8\u8fd0\u884c\u8d39\u7528\u3001A C B D E \u8bc1\u636e\u3001\u5f85\u5ba1\u9000\u5f79\u53ca\u53d1\u5e03\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
+        "commits": [],
+        "paths": [
+          "src/edara/llm/budget.py"
+        ]
+      },
+      "non_goals": [
+        "Stage 4 \u5b9e\u9a8c\u3001\u6a21\u578b\u8bad\u7ec3\u548c\u8de8 run \u8bb0\u5fc6",
+        "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
+      ],
+      "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "stage-1",
+        "stage-2",
+        "cross-stage"
+      ],
+      "status": "planned",
+      "title": "\u6709\u754c\u771f\u5b9e\u9a8c\u6536\u4e0e\u9000\u5f79\u6536\u5c3e"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_native_policy.py::test_native_policy_reuses_original_view_and_response_after_reopen",
           "tests/test_agent_research_execution_state.py::test_injected_source_failure_is_failed_resource_not_scientific_rejection",
           "tests/test_agent_research_execution_state.py::test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution",

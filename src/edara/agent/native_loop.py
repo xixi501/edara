@@ -20,7 +20,7 @@ The run factory supplies frozen Skills, model ports and external resource limits
 No writer fallback, implicit provider creation, or unbounded run loop is provided.
     """
 
-    def __init__(self, store, *, registry, model_ports=()):
+    def __init__(self, store, *, registry, model_ports=(), network_transport=None):
         required = (validate_task_transition, validate_plan_transition, validate_execution_transition,
                     validate_research_execution_transition, validate_turn_transition, validate_call_transition, validate_evidence_transition)
         if any(validator not in store._validators.values() for validator in required):
@@ -29,6 +29,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             raise StateStoreError("Native research loop lacks its Evidence codec.")
         self.store, self.registry = store, registry
         self.model_ports = tuple(model_ports)
+        self.network_transport = network_transport
         self.kernel = ResearchEvidenceAgentKernel()
 
     def initialize_plan(self, *, created_at):
@@ -42,8 +43,14 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             plan_id="plan-" + root["task_id"].removeprefix("task-"), nodes=[frame, query], created_at=created_at)
         return self.store.commit(view.state_ref, CommitBatch(updates, reason="research_plan_initialized"))
 
-    def select_next(self, *, remaining_budget, created_at, policy_model=None):
+    def select_next(self, *, remaining_budget=None, created_at, policy_model=None):
         view = self.store.view()
+        from .run_control import validate_control_transition, remaining_budget as persisted_budget
+        if validate_control_transition in self.store._validators.values():
+            if view.get('run_control', 'current')['status'] != 'running':
+                raise StateStoreError('Only an initialized running task may select work.')
+            remaining_budget = {k:v for k,v in persisted_budget(view).items()
+                                if k in {'cost_microusd','input_tokens','output_tokens','model_calls','steps'}}
         pending = pending_turn(view)
         if pending is not None:
             return pending
@@ -112,6 +119,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         invocation = prepared["invocation"]
         for model in self.model_ports:
             model.bind_execution(invocation["invocation_id"])
+        if self.network_transport is not None:
+            self.network_transport.bind_execution(invocation['invocation_id'])
         result = skill.execute(invocation)
         source = self.store.head()
         batch = prepare_research_execution_batch(self.store, prepared_ref=prepared_ref, result=result)
@@ -125,3 +134,102 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             return ModelCallJournal(self.store).commit_science(calls, batch.updates,
                 audit_refs=batch.audit_refs, expected_head=source)
         return self.store.commit(source, batch)
+
+    def initialize_control(self, *, created_at):
+        from .run_control import control_batch, validate_control_transition
+        if validate_control_transition not in self.store._validators.values():
+            raise StateStoreError("Continuous operation requires the run control validator.")
+        if self.store.view().get('run_control', 'current') is None:
+            self.store.commit(self.store.head(), control_batch(self.store, status='running',
+                reason_code='initialized', created_at=created_at))
+
+    def status(self):
+        from .run_control import run_status
+        return run_status(self.store.view())
+
+    def pause(self, *, created_at, reason_code='user_paused'):
+        from .run_control import control_batch
+        if self.status()['status'] == 'running':
+            self.store.commit(self.store.head(), control_batch(self.store, status='paused',
+                reason_code=reason_code, created_at=created_at))
+        return self.status()
+
+    def resume(self, *, created_at):
+        from .run_control import control_batch
+        self.store.verify()
+        if self.status()['status'] == 'paused':
+            self.store.commit(self.store.head(), control_batch(self.store, status='running',
+                reason_code='resumed', created_at=created_at))
+        return self.status()
+
+    def step(self, *, created_at, policy_model=None):
+        from .model_budget_state import ModelBudgetExceeded
+        from .network_state import NetworkBudgetExceeded
+        from edara.llm.budget import LLMBudgetError
+        try:
+            return self._step(created_at=created_at, policy_model=policy_model)
+        except ModelBudgetExceeded:
+            return self.pause(created_at=created_at, reason_code='model_budget_exhausted')
+        except NetworkBudgetExceeded:
+            return self.pause(created_at=created_at, reason_code='network_budget_exhausted')
+        except LLMBudgetError as error:
+            if error.code != 'budget_exhausted':
+                raise
+            return self.pause(created_at=created_at, reason_code='monetary_budget_exhausted')
+        except Exception:
+            # An uncertain delivery is a persisted external-call fact. Other
+            # exceptions, especially integrity failures, remain failures.
+            if self._uncertain_delivery() is None:
+                raise
+            return self.pause(created_at=created_at, reason_code=self._uncertain_delivery())
+
+    def _uncertain_delivery(self):
+        view = self.store.view()
+        if any(view.read_object(ref)['phase'] == 'dispatched' for _,ref in view.references('model_calls')):
+            return 'model_response_uncertain'
+        if any(view.read_object(ref)['phase'] == 'prepared' for _,ref in view.references('network_operations')):
+            return 'network_response_uncertain'
+        return None
+
+    def _step(self, *, created_at, policy_model=None):
+        from .run_control import control_batch, control_config, derive_completion
+        state = self.status()
+        if state['status'] != 'running':
+            return state
+        if self._uncertain_delivery() is not None:
+            return self.pause(created_at=created_at, reason_code=self._uncertain_delivery())
+        turn = pending_turn(self.store.view())
+        if turn is None:
+            if state['remaining']['steps'] == 0:
+                return self.pause(created_at=created_at, reason_code='step_budget_exhausted')
+            prepared = self.kernel.prepare_turn(plan=read_plan(self.store.view()))
+            if prepared.auto_action is None and all(a['action_type'] == 'pause' for a in prepared.legal_actions):
+                return self.pause(created_at=created_at, reason_code='no_legal_action')
+            turn = self.select_next(created_at=created_at, policy_model=policy_model)
+        action = turn['selected_action']['action_type']
+        if action == 'execute_skill':
+            if (state['remaining']['executor_calls'] == 0
+                    and self.store.view().reference('turn_invocations', turn['turn_id']) is None):
+                return self.pause(created_at=created_at, reason_code='executor_budget_exhausted')
+            self.execute_pending(created_at=created_at)
+        elif action == 'pause':
+            self.store.commit(self.store.head(), control_batch(self.store, status='paused',
+                reason_code='policy_paused', created_at=created_at, turn_id=turn['turn_id']))
+        elif action == 'propose_finish':
+            completion = derive_completion(self.store.view())
+            accepted = completion['verdict']['status'] == 'accepted'
+            target = control_config(self.store.view())['target']
+            status = 'completed' if accepted and target == 'evidence-prefix' else 'paused'
+            reason = 'completed' if status == 'completed' else ('proposal_not_connected' if accepted else 'completion_rejected')
+            self.store.commit(self.store.head(), control_batch(self.store, status=status,
+                reason_code=reason, created_at=created_at, turn_id=turn['turn_id'], completion=completion))
+        else:
+            raise StateStoreError('Selected control action is not connected: ' + action)
+        return self.status()
+
+    def run(self, *, clock, policy_model=None, stop_requested=lambda: False):
+        while self.status()['status'] == 'running':
+            if stop_requested():
+                return self.pause(created_at=clock(), reason_code='user_paused')
+            self.step(created_at=clock(), policy_model=policy_model)
+        return self.status()

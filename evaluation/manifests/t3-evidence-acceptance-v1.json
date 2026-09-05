@@ -1,0 +1,398 @@
+{
+  "bound_commit": "78eac5ffff8d8fd27035f5d41c3ced3023742970",
+  "checks": {
+    "budget_preserved": true,
+    "evidence_lifecycle": true,
+    "exact_invalidation": true,
+    "gap_preserves_evidence": true,
+    "historical_features_unchanged": true,
+    "historical_read": true,
+    "installed_runtime_verified": true,
+    "new_process_resume": true,
+    "optional_models_loaded": false,
+    "repeated_provider_sends": 0,
+    "source_binding": true,
+    "support_and_conflict_coexist": true,
+    "temporary_cleanup_complete": true,
+    "unrelated_prefix_preserved": true,
+    "wheel_source_match": true
+  },
+  "cleanup": {
+    "entries_removed": 20,
+    "failed_entries": 0,
+    "logical_bytes_removed": 115509861.0,
+    "retained": "Original project environment, wheel/sdist, reports and original old project/run materials"
+  },
+  "created_at": "2026-09-05T16:56:27.572993+00:00",
+  "example": {
+    "boundary": "local_maintenance",
+    "html_filename": "evidence-lifecycle.html",
+    "html_sha256": "7110217d77d961dd2d637d354c600209b898c814d37efe9307ab14ab3001b8fb",
+    "json_filename": "evidence-lifecycle.json",
+    "json_sha256": "aa96abc78222a39912e9f2907cd273ae2b01da35311dbe3639e428447c221f26"
+  },
+  "feature_id": "P24-E1",
+  "local_evidence": [
+    {
+      "filename": "source-tests.log",
+      "sha256": "a812e3cfd9e611bb49c677a44636c1924c023b6ea3113d6195935afaf23b123d"
+    },
+    {
+      "filename": "installed-tests.log",
+      "sha256": "2f9d82779557b7abe030e7d2f808c740527c0c55cb02945b41762fa1a03fd78d"
+    },
+    {
+      "filename": "installed-imports.json",
+      "sha256": "2968846bccfa42aa6f6c56090d16eae943a2cb85a19d3cb47d2bb228b7ef0a48"
+    },
+    {
+      "filename": "package-check.json",
+      "sha256": "bc63eb967ec3b993249eb8c9c834304c6a01936622cd737fea77e609c176ce36"
+    },
+    {
+      "filename": "dependencies-verified.json",
+      "sha256": "7509c5f7bcd9690793cbeec0ef74b1ae97eed30c672827525b43664c80f9efd9"
+    },
+    {
+      "filename": "test-cleanup-receipt.json",
+      "sha256": "b1d679abd2dba9f6a356d3f0d2e78ac74e1b31562dadec782bb5dc235f50c4e5"
+    },
+    {
+      "filename": "full-session-cleanup-receipt.json",
+      "sha256": "9cf7fa980dccd4992918894b2aaaf76baceb0862b0404754f8adfe865b289779"
+    },
+    {
+      "filename": "temporary-cleanup-receipt.json",
+      "sha256": "6f153fd5583dcea33c601e05eb38b0f271b7bf5692de2e17fafffbff4cb12115"
+    },
+    {
+      "filename": "final-governance.log",
+      "sha256": "eaa1111968a6c8f5f932d01029ba80a688437ee7e7760c07e1999eeb7df10671"
+    }
+  ],
+  "not_run": [
+    "Live models, network search, PDF download or large-model inference",
+    "Full autonomous W11, production memory, native Stage 3 and product CLI",
+    "Unrelated performance experiments",
+    "Remote push"
+  ],
+  "packages": {
+    "sdist": {
+      "filename": "e_dara_autoresearch-0.1.0.tar.gz",
+      "sha256": "e38241c1df19fa0d2047a0c460d64cdbec70d5b819632069366337906fe4519b"
+    },
+    "wheel": {
+      "filename": "e_dara_autoresearch-0.1.0-py3-none-any.whl",
+      "sha256": "08110e13ee126218ea97a68fddd8c6f664869032a0a9e4a799768e4f043522e3"
+    }
+  },
+  "rollback": {
+    "implementation_commit": "78eac5ffff8d8fd27035f5d41c3ced3023742970",
+    "no_conversion_to_legacy_evidence": true,
+    "preserve_historical_runs": true,
+    "strategy": "git_revert"
+  },
+  "schema_version": "edara.t3-evidence-acceptance/v1",
+  "scope": "Native source Evidence lifecycle only; fixed-plan offline Skills and subprocess recovery. No autonomous W11, native Proposal integration or real scientific acceptance.",
+  "source_binding_note": "Tested/wheel bytes and Git blob bytes are both recorded; any difference was verified to be CRLF-to-LF normalization only.",
+  "source_bindings": [
+    {
+      "git_blob_sha256": "bc6ccc46f1de97f82eb8306ba5a8361f9960085bac07863307e5ba659bc6bc0d",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/__init__.py",
+      "tested_sha256": "bc6ccc46f1de97f82eb8306ba5a8361f9960085bac07863307e5ba659bc6bc0d"
+    },
+    {
+      "git_blob_sha256": "6087a43e4f234c0389ddb2f22129cfa7769d948bdb305722d7cf508dc8a7df47",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/call_journal.py",
+      "tested_sha256": "6087a43e4f234c0389ddb2f22129cfa7769d948bdb305722d7cf508dc8a7df47"
+    },
+    {
+      "git_blob_sha256": "0e31c18c482bc842e5b5be8c98e9133b57a2836a7a3708f5deebfbdfe1357d77",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/capability_routing.py",
+      "tested_sha256": "0e31c18c482bc842e5b5be8c98e9133b57a2836a7a3708f5deebfbdfe1357d77"
+    },
+    {
+      "git_blob_sha256": "7912ab328f146c6bc5a0423080674ee6897b5074c64c6dc1c3591dd5c6eeee01",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/completion_checks.py",
+      "tested_sha256": "7912ab328f146c6bc5a0423080674ee6897b5074c64c6dc1c3591dd5c6eeee01"
+    },
+    {
+      "git_blob_sha256": "35cd1baf98414f9c9b8d6b260f90f5518634a12676158afeea21b92711c3369a",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/contracts.py",
+      "tested_sha256": "35cd1baf98414f9c9b8d6b260f90f5518634a12676158afeea21b92711c3369a"
+    },
+    {
+      "git_blob_sha256": "6167f36511faa3c59b9075fae0c58f38490956f3f38a59a3862d1ada7150cab5",
+      "git_text_normalization": true,
+      "path": "src/edara/agent/evidence_state.py",
+      "tested_sha256": "d5a029d4c35fbdac6ac420210074f2f9a6da56acd279c1a9e1adc0d16006af2e"
+    },
+    {
+      "git_blob_sha256": "45689ea65f1e95ffaff66336cfb6c67ff73c80a1806401506b6ff77ccb2a77f9",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/execution_state.py",
+      "tested_sha256": "45689ea65f1e95ffaff66336cfb6c67ff73c80a1806401506b6ff77ccb2a77f9"
+    },
+    {
+      "git_blob_sha256": "872badb7705740f4acdf5e5467c2f0774ed462f4e804e250a7a110ad60a8eb19",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/json_objects.py",
+      "tested_sha256": "872badb7705740f4acdf5e5467c2f0774ed462f4e804e250a7a110ad60a8eb19"
+    },
+    {
+      "git_blob_sha256": "7cd0b52cc4232b14204a7e33ba40a7eef40cc54b69209008eeef5cd7779c0d8e",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/kernel_contracts.py",
+      "tested_sha256": "7cd0b52cc4232b14204a7e33ba40a7eef40cc54b69209008eeef5cd7779c0d8e"
+    },
+    {
+      "git_blob_sha256": "c51d64afabcdc08d713293f65ef5b22eb20c5cbc0c8e082b5ecb99a33a1ebf2a",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/kernel_types.py",
+      "tested_sha256": "c51d64afabcdc08d713293f65ef5b22eb20c5cbc0c8e082b5ecb99a33a1ebf2a"
+    },
+    {
+      "git_blob_sha256": "4457553117acb81d25d26226afc1189a4cbdace4989c13a6132ba6a1e8949b90",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/local_embedding.py",
+      "tested_sha256": "4457553117acb81d25d26226afc1189a4cbdace4989c13a6132ba6a1e8949b90"
+    },
+    {
+      "git_blob_sha256": "fa4ad6b0829881bd329168da08a9a0d27429fd8fdc27ef3127b824a043a5c021",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/model_budget_state.py",
+      "tested_sha256": "fa4ad6b0829881bd329168da08a9a0d27429fd8fdc27ef3127b824a043a5c021"
+    },
+    {
+      "git_blob_sha256": "1f8d7f49a19e39085b7f914eec68e90d96b0ea3a5ff4334eed09dd5899911aab",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/model_capability.py",
+      "tested_sha256": "1f8d7f49a19e39085b7f914eec68e90d96b0ea3a5ff4334eed09dd5899911aab"
+    },
+    {
+      "git_blob_sha256": "38bfc80ed77626c20ecfab4b41b31f9100f986a23e6bfa4e4678d65146417a60",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/model_transport.py",
+      "tested_sha256": "38bfc80ed77626c20ecfab4b41b31f9100f986a23e6bfa4e4678d65146417a60"
+    },
+    {
+      "git_blob_sha256": "4929007f49e9640aa34a15e28d4b1403e11349e4d096cce147584cc1a592c220",
+      "git_text_normalization": true,
+      "path": "src/edara/agent/native_loop.py",
+      "tested_sha256": "1b67170e5dbedcf050365d2067540896974c722a8c9449e1775ea524f0df5f6d"
+    },
+    {
+      "git_blob_sha256": "50ba816f5d4f5281f4c8f8f07152d278a51d47c313fe562390ccf8581d6ec144",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/native_policy.py",
+      "tested_sha256": "50ba816f5d4f5281f4c8f8f07152d278a51d47c313fe562390ccf8581d6ec144"
+    },
+    {
+      "git_blob_sha256": "c1cd7baacbd0207fe82f153b7145e2029f15c0ef06793a2b873f86e4652c6c97",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/native_routing.py",
+      "tested_sha256": "c1cd7baacbd0207fe82f153b7145e2029f15c0ef06793a2b873f86e4652c6c97"
+    },
+    {
+      "git_blob_sha256": "5a8b82509532ef0b4f1367d82e083eeb887c06f5b4cb4c5253e501cd590e5560",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/plan_state.py",
+      "tested_sha256": "5a8b82509532ef0b4f1367d82e083eeb887c06f5b4cb4c5253e501cd590e5560"
+    },
+    {
+      "git_blob_sha256": "68c45be82aee2fe79700a1cf5355fef7a4247a04f36038fac2c846434037bc87",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/policy.py",
+      "tested_sha256": "68c45be82aee2fe79700a1cf5355fef7a4247a04f36038fac2c846434037bc87"
+    },
+    {
+      "git_blob_sha256": "53ec0582b9d507457e0853ca52f1062ea4b3e8088bec15a32250e3dce1785731",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/proposal_capability_routing.py",
+      "tested_sha256": "53ec0582b9d507457e0853ca52f1062ea4b3e8088bec15a32250e3dce1785731"
+    },
+    {
+      "git_blob_sha256": "fba4ff027bcd697431c833a27578b87f8f6dc2dc6e5b95625e6ee817a6a178f4",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/proposal_contracts.py",
+      "tested_sha256": "fba4ff027bcd697431c833a27578b87f8f6dc2dc6e5b95625e6ee817a6a178f4"
+    },
+    {
+      "git_blob_sha256": "52de8c47c4b960a44274fd6bac119ef8c543413e8a0913e062d1c0f0dcdf1bde",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/proposal_kernel.py",
+      "tested_sha256": "52de8c47c4b960a44274fd6bac119ef8c543413e8a0913e062d1c0f0dcdf1bde"
+    },
+    {
+      "git_blob_sha256": "23698f99db1b88d764dc35f066f902b17f5ed80a2e8edfef6ea687dd938a6fad",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/proposal_model_ports.py",
+      "tested_sha256": "23698f99db1b88d764dc35f066f902b17f5ed80a2e8edfef6ea687dd938a6fad"
+    },
+    {
+      "git_blob_sha256": "c6e5a776c221c3c83bc79f8cdd495b4656a33b820e1b41284d4a055464cfa834",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/proposal_skills.py",
+      "tested_sha256": "c6e5a776c221c3c83bc79f8cdd495b4656a33b820e1b41284d4a055464cfa834"
+    },
+    {
+      "git_blob_sha256": "c70c94f11d8f327052573d07a91060f63790bc6fa051cc41c18bc3617fbb2a65",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/provider_failure.py",
+      "tested_sha256": "c70c94f11d8f327052573d07a91060f63790bc6fa051cc41c18bc3617fbb2a65"
+    },
+    {
+      "git_blob_sha256": "42e92cc74bc0f14642a864c8ce3df75fdbba0dc39ff9c7368e57dd2882c89571",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_autonomy.py",
+      "tested_sha256": "42e92cc74bc0f14642a864c8ce3df75fdbba0dc39ff9c7368e57dd2882c89571"
+    },
+    {
+      "git_blob_sha256": "e70fda5712e2b09d99372e568a2890565a5390aa2738e14e014f08dad29e6905",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_capability_routing.py",
+      "tested_sha256": "e70fda5712e2b09d99372e568a2890565a5390aa2738e14e014f08dad29e6905"
+    },
+    {
+      "git_blob_sha256": "92976258f28b908099137578c766e3b7f196c019b2458b194ea825914823305a",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_contracts.py",
+      "tested_sha256": "92976258f28b908099137578c766e3b7f196c019b2458b194ea825914823305a"
+    },
+    {
+      "git_blob_sha256": "110d9541e04531ba69ddd4fcae22d50f17e0cc27486cf2ba7011bb0d6e7f6789",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_evidence_contracts.py",
+      "tested_sha256": "110d9541e04531ba69ddd4fcae22d50f17e0cc27486cf2ba7011bb0d6e7f6789"
+    },
+    {
+      "git_blob_sha256": "25c4730aed8a084ad59ec91ae7a7757670a946beeba8d12383684c669f4a9393",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_evidence_skills.py",
+      "tested_sha256": "25c4730aed8a084ad59ec91ae7a7757670a946beeba8d12383684c669f4a9393"
+    },
+    {
+      "git_blob_sha256": "72908035ded1b51a5caccf6165ce59f3a9f56ed188557e0f6180125bab397223",
+      "git_text_normalization": true,
+      "path": "src/edara/agent/research_execution_state.py",
+      "tested_sha256": "29e665606dbb82e46a7985157eee00c486a9a3efaab1563b6e349f15b2564172"
+    },
+    {
+      "git_blob_sha256": "e6c366f878552823ac78d85cea5f61e3f1dae2af20d3915d5def39788e98962f",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_kernel.py",
+      "tested_sha256": "e6c366f878552823ac78d85cea5f61e3f1dae2af20d3915d5def39788e98962f"
+    },
+    {
+      "git_blob_sha256": "80183ab478ac68c8ac5b45422793dc1ca4f8c1875e10054aa7f386703fe65703",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_memory.py",
+      "tested_sha256": "80183ab478ac68c8ac5b45422793dc1ca4f8c1875e10054aa7f386703fe65703"
+    },
+    {
+      "git_blob_sha256": "e71b536f8753dc348dec46c4e7a7fdccb7e79128814b5bf6263e7ab860e2cb97",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_model_ports.py",
+      "tested_sha256": "e71b536f8753dc348dec46c4e7a7fdccb7e79128814b5bf6263e7ab860e2cb97"
+    },
+    {
+      "git_blob_sha256": "ef2149256610f30286bb62ac980fb2eb727b08ca4408fcd1c0f5666ca6c83fdd",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_pivot_state.py",
+      "tested_sha256": "ef2149256610f30286bb62ac980fb2eb727b08ca4408fcd1c0f5666ca6c83fdd"
+    },
+    {
+      "git_blob_sha256": "ae683cbf2a2c36a44e88b43289d8dd8b55fc32a9759808598b3deb92d80144fc",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_providers.py",
+      "tested_sha256": "ae683cbf2a2c36a44e88b43289d8dd8b55fc32a9759808598b3deb92d80144fc"
+    },
+    {
+      "git_blob_sha256": "c831f1f3154c339d148c23927d59c43fa587b282ab0fe03d5e9a66914f2cce19",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/research_workspace_v2.py",
+      "tested_sha256": "c831f1f3154c339d148c23927d59c43fa587b282ab0fe03d5e9a66914f2cce19"
+    },
+    {
+      "git_blob_sha256": "741b9257e99206babe3a0d901dbf16b00e9b811a1e9d8aa518b88f8cc21894a1",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/skill.py",
+      "tested_sha256": "741b9257e99206babe3a0d901dbf16b00e9b811a1e9d8aa518b88f8cc21894a1"
+    },
+    {
+      "git_blob_sha256": "0c98fda837d7c3ad4ce291a7cddf4fb171f898483cce49d5874b4bda0a154924",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/skill_contracts.py",
+      "tested_sha256": "0c98fda837d7c3ad4ce291a7cddf4fb171f898483cce49d5874b4bda0a154924"
+    },
+    {
+      "git_blob_sha256": "7a7733b2ed7f5e0bbaef8d8771d89c883284515b9e074d8f4df9733ccb55af92",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/store_v2.py",
+      "tested_sha256": "7a7733b2ed7f5e0bbaef8d8771d89c883284515b9e074d8f4df9733ccb55af92"
+    },
+    {
+      "git_blob_sha256": "73723303df16c4552edcca550f820c4b15365ff5b569e5c47c63315e5ad55e78",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/task_state.py",
+      "tested_sha256": "73723303df16c4552edcca550f820c4b15365ff5b569e5c47c63315e5ad55e78"
+    },
+    {
+      "git_blob_sha256": "b6954545f9a4b06e5f83b01da7012d662e0bc55be759bb29a96556e783b716a6",
+      "git_text_normalization": false,
+      "path": "src/edara/agent/turn_state.py",
+      "tested_sha256": "b6954545f9a4b06e5f83b01da7012d662e0bc55be759bb29a96556e783b716a6"
+    },
+    {
+      "git_blob_sha256": "fa2efdc2fc138e578a193a9f519b77b3f02adb92291d78ac43a5eeb198552f3f",
+      "git_text_normalization": true,
+      "path": "tests/evidence_fixture.py",
+      "tested_sha256": "3536c9d010be855263a808eaeb61f5506ecd11549f89afb0daadb9f83eccda16"
+    },
+    {
+      "git_blob_sha256": "51548642082f86bf2e1b1b3e26e8596bba707a191bb1650ee3e7cadf0a1e6d8d",
+      "git_text_normalization": true,
+      "path": "tests/test_evidence_lifecycle_example.py",
+      "tested_sha256": "41ee9c848d2879dcd031e65872ed501a3b06b3fe3eb91553afcbb987fe0bac97"
+    }
+  ],
+  "validation": [
+    {
+      "command": ".venv/Scripts/python.exe -B tools/test_runner.py run -- tests -q --tb=short",
+      "failed": 1,
+      "id": "source-full",
+      "passed": 287,
+      "resolution": "The only failure assumed the first registry entry was an external baseline. Fixed selection to stable P24-P2-W1; all 14 affected governance checks passed.",
+      "seconds": 188.34
+    },
+    {
+      "command": ".venv/Scripts/python.exe -B tools/test_runner.py run -- tests/test_migration_boundary.py tests/test_migration_completeness.py -q --tb=short",
+      "failed": 0,
+      "id": "governance-after-fix",
+      "passed": 14,
+      "seconds": 37.73
+    },
+    {
+      "command": "python -B tools/test_runner.py run -- tests/test_agent_evidence_state.py -q --tb=short",
+      "failed": 0,
+      "id": "installed-evidence",
+      "passed": 8,
+      "scope": "Clean D-drive environment, wheel installed, outside source checkout",
+      "seconds": 60.29
+    },
+    {
+      "command": ".venv/Scripts/python.exe -B tools/test_runner.py run -- tests/test_migration_boundary.py tests/test_migration_completeness.py -q --tb=short",
+      "failed": 0,
+      "id": "final-acceptance-governance",
+      "passed": 14,
+      "scope": "Accepted registry and new source-bound verdict; history, documents and Test Catalog",
+      "seconds": 38.25
+    }
+  ],
+  "verdict": "passed"
+}

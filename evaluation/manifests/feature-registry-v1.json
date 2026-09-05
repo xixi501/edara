@@ -75,7 +75,9 @@
       "feature_id": "P24-E1",
       "implementation": {
         "boundary": "\u4ec5\u539f\u751f\u6765\u6e90 Evidence \u751f\u547d\u5468\u671f\uff1b\u4e0d\u58f0\u660e\u5b8c\u6574 Agent \u6216\u771f\u5b9e\u79d1\u7814\u901a\u8fc7\u3002",
-        "commits": [],
+        "commits": [
+          "78eac5ffff8d8fd27035f5d41c3ced3023742970"
+        ],
         "paths": [
           "src/edara/agent/research_execution_state.py",
           "src/edara/agent/native_loop.py",
@@ -92,9 +94,19 @@
         "\u771f\u5b9e\u6a21\u578b\u3001\u7f51\u7edc\u3001\u4e0b\u8f7d\u53ca\u65e7\u8fd0\u884c\u6539\u5199"
       ],
       "problem": "\u539f\u751f\u7814\u7a76\u63d0\u4ea4\u5c1a\u672a\u5efa\u7acb\u6b63\u5f0f\u6765\u6e90\u8bc1\u636e\u3001\u5931\u6548\u7248\u672c\u548c\u5f53\u524d\u4f9d\u636e\u96c6\u5408\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "78eac5ffff8d8fd27035f5d41c3ced3023742970",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/t3-evidence-acceptance-v1.json",
+        "schema_version": "edara.t3-evidence-acceptance/v1",
+        "sha256": "cadce669c0543acec7f3ce5d514eff87eede885020ff9da03a3ad2f1a6c28b83",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "78eac5ffff8d8fd27035f5d41c3ced3023742970"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -104,7 +116,7 @@
         "stage-2",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u539f\u751f\u6765\u6e90 Evidence \u751f\u547d\u5468\u671f"
     },
     {

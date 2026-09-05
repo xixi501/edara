@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from typing import Mapping
+
+from edara.errors import SearchAPIError
+
+from edara.search.adapter import SearchAdapter, SearchPaper
+
+class LiveLiteratureProvider:
+    def __init__(
+        self,
+        adapter: SearchAdapter,
+        *,
+        inject_targeted_fault: bool = False,
+        fault_already_injected: bool = False,
+    ) -> None:
+        self.adapter = adapter
+        self.inject_targeted_fault = inject_targeted_fault
+        self.injected = fault_already_injected
+
+    @staticmethod
+    def _row(paper: SearchPaper) -> dict[str, object]:
+        provider = str(paper.provider).casefold()
+        openalex_id = paper.provider_record_id if provider == "openalex" else None
+        arxiv_id = paper.arxiv_id or None
+        authors = []
+        seen_authors = set()
+        for raw_author in paper.authors:
+            author = raw_author.strip()
+            identity = " ".join(author.casefold().split())
+            if author and identity not in seen_authors:
+                seen_authors.add(identity)
+                authors.append(author)
+        locations = []
+        if paper.pdf_url:
+            if "arxiv.org/" in paper.pdf_url and arxiv_id:
+                locations.append(
+                    {
+                        "provider": "arxiv",
+                        "location_type": "arxiv_pdf",
+                        "locator": paper.pdf_url,
+                        "version": paper.updated_date or paper.published_date or None,
+                        "license": paper.license_uri,
+                    }
+                )
+            elif provider == "openalex":
+                locations.append(
+                    {
+                        "provider": "openalex",
+                        "location_type": "openalex_oa_pdf",
+                        "locator": paper.pdf_url,
+                        "version": paper.published_date or None,
+                        "license": paper.license_uri,
+                    }
+                )
+        return {
+            "provider_id": paper.provider_record_id or paper.arxiv_id,
+            "doi": paper.doi or None,
+            "arxiv_id": arxiv_id,
+            "openalex_id": openalex_id,
+            "title": paper.title.strip(),
+            "authors": authors,
+            "year": int(paper.year),
+            "abstract": paper.abstract.strip(),
+            "access_locations": locations,
+        }
+
+    def search(self, provider: str, query: Mapping[str, object]):
+        if (
+            self.inject_targeted_fault
+            and not self.injected
+            and query["purpose"] in {"boundary_condition", "conflict_failure"}
+            and query["parent_query_id"] is not None
+        ):
+            self.injected = True
+            error = SearchAPIError("provider_unavailable_validation_fault")
+            error.category = "provider_unavailable_validation_fault"
+            raise error
+        papers = self.adapter.search_provider(
+            provider, str(query["text"]), limit=5, year_to=2026
+        )
+        return [
+            self._row(paper)
+            for paper in papers
+            if paper.title.strip()
+            and paper.abstract.strip()
+            and len(paper.abstract.strip()) <= 8192
+            and not any(
+                ord(character) < 32 and character not in "\n\t"
+                for character in paper.abstract
+            )
+            and any(item.strip() for item in paper.authors)
+            and 1900 <= int(paper.year) <= 2026
+            and (paper.doi or paper.arxiv_id or paper.provider_record_id)
+        ]
+
+class LiveFullTextAcquisition:
+    def __init__(self, adapter: SearchAdapter, run_dir: Path) -> None:
+        self.adapter = adapter
+        self.run_dir = run_dir
+
+    def fetch(
+        self,
+        *,
+        candidate: Mapping[str, object],
+        route: Mapping[str, object],
+        max_bytes: int,
+    ):
+        if route["location_type"] == "arxiv_pdf":
+            artifact = self.adapter.fetch_arxiv_pdf(
+                str(candidate["arxiv_id"]), str(route["locator"]), max_bytes=max_bytes
+            )
+        elif route["location_type"] == "openalex_oa_pdf":
+            artifact = self.adapter.fetch_openalex_oa_pdf(
+                str(route["locator"]), max_bytes=max_bytes
+            )
+        elif route["location_type"] == "local_pdf":
+            root = (self.run_dir / "local-pdf").resolve(strict=True)
+            candidate_path = (self.run_dir / str(route["locator"])).resolve(
+                strict=True
+            )
+            try:
+                candidate_path.relative_to(root)
+            except ValueError as error:
+                raise SearchAPIError("local_pdf_path_uncontained") from error
+            data = candidate_path.read_bytes()
+            if len(data) > max_bytes:
+                raise SearchAPIError("local_pdf_too_large")
+            return {
+                "data": data,
+                "media_type": "application/pdf",
+                "license": route["license"],
+            }
+        else:
+            raise SearchAPIError("local_pdf_not_mounted")
+        return {
+            "data": artifact.data,
+            "media_type": artifact.media_type,
+            "license": route["license"],
+        }

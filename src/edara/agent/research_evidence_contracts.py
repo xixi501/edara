@@ -2414,3 +2414,9 @@ STAGE2_VALIDATORS = {
     EVIDENCE_GAP_SCHEMA: validate_evidence_gap,
     EVIDENCE_PREFIX_VERDICT_SCHEMA: validate_evidence_prefix_verdict,
 }
+
+def build_research_model_failure(**fields: object) -> dict[str, object]:
+    body = {"schema_version": RESEARCH_MODEL_FAILURE_SCHEMA, **fields}
+    return validate_research_model_failure(
+        {"failure_id": _derived("research-model-failure", body), **body}
+    )

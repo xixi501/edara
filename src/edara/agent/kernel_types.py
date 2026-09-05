@@ -20,3 +20,10 @@ class PreparedSkillInvocation:
     """Task-owned, path-free inputs for one registered Skill."""
 
     inputs: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class KernelTurnReduction:
+    """Validated route the Harness may reduce after a Policy decision."""
+
+    route: str

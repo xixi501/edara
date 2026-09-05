@@ -1410,3 +1410,387 @@ def build_agent_proposal_package(**fields: object) -> dict[str, object]:
     return validate_agent_proposal_package(
         {"package_id": _derived("agent-proposal", body), **body}
     )
+
+from typing import Mapping, Sequence
+
+from edara.errors import ArtifactValidationError
+
+PROPOSAL_OBLIGATION_STATE_SCHEMA = "edara.proposal-obligation-state/v1"
+
+PROPOSAL_PREFIX_VERDICT_SCHEMA = "edara.proposal-prefix-verdict/v1"
+
+_OBLIGATION_KINDS = {
+    "problem_anchor_bound",
+    "hypothesis_available",
+    "hypothesis_reviewed",
+    "hypothesis_selected",
+    "method_evidence_bound",
+    "minimum_experiment_falsifiable",
+    "proposal_review_complete",
+    "blocking_issues_resolved",
+    "diagnostic_handoff_verified",
+}
+
+def validate_proposal_evidence_source_bindings(
+    evidence_view: object,
+    *,
+    evidence_prefix_verdict: object,
+    evidence_sources: object,
+) -> dict[str, object]:
+    """Rebuild and compare the W12 view against its accepted W11 source artifacts."""
+
+    view = validate_proposal_evidence_view(evidence_view)
+    expected = build_proposal_evidence_view(
+        source_snapshot_sha256=str(view["source_snapshot_sha256"]),
+        evidence_prefix_verdict=evidence_prefix_verdict,
+        evidence_sources=evidence_sources,
+    )
+    if view != expected:
+        raise ArtifactValidationError(
+            "ProposalEvidenceView differs from its W11 source artifacts."
+        )
+    return view
+
+def validate_proposal_obligation_state(value: object) -> dict[str, object]:
+    raw = _exact(value, {"obligations", "schema_version", "state_id"}, "ProposalObligationState")
+    if raw["schema_version"] != PROPOSAL_OBLIGATION_STATE_SCHEMA or not isinstance(raw["obligations"], list):
+        raise ArtifactValidationError("ProposalObligationState is invalid.")
+    obligations = []
+    for item in raw["obligations"]:
+        row = _exact(item, {"kind", "status", "verification_sha256"}, "Proposal obligation")
+        kind = _identifier(row["kind"], "Proposal obligation kind")
+        if kind not in _OBLIGATION_KINDS or row["status"] not in {"blocked", "satisfied", "unsatisfied"}:
+            raise ArtifactValidationError("Proposal obligation value is invalid.")
+        obligations.append({"kind": kind, "status": row["status"], "verification_sha256": _optional_sha(row["verification_sha256"], "Proposal obligation verification")})
+    obligations.sort(key=lambda item: str(item["kind"]))
+    kinds = [str(item["kind"]) for item in obligations]
+    if set(kinds) != _OBLIGATION_KINDS or len(kinds) != len(set(kinds)):
+        raise ArtifactValidationError("Proposal obligations are incomplete or duplicated.")
+    normalized = {"schema_version": PROPOSAL_OBLIGATION_STATE_SCHEMA, "state_id": _identifier(raw["state_id"], "ProposalObligationState ID"), "obligations": obligations}
+    return _content_bound(normalized, id_field="state_id", prefix="proposal-obligations")
+
+def build_proposal_obligation_state(*, satisfied: Mapping[str, str | None], blocked: Sequence[str] = ()) -> dict[str, object]:
+    blocked_set = set(blocked)
+    if not blocked_set <= _OBLIGATION_KINDS:
+        raise ArtifactValidationError("Unknown Proposal obligation blocker.")
+    obligations = [
+        {
+            "kind": kind,
+            "status": "blocked" if kind in blocked_set else ("satisfied" if kind in satisfied else "unsatisfied"),
+            "verification_sha256": satisfied.get(kind),
+        }
+        for kind in sorted(_OBLIGATION_KINDS)
+    ]
+    body = {"schema_version": PROPOSAL_OBLIGATION_STATE_SCHEMA, "obligations": obligations}
+    return validate_proposal_obligation_state(
+        {"state_id": _derived("proposal-obligations", body), **body}
+    )
+
+def validate_proposal_prefix_verdict(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {"checks", "evaluator_identity", "package_sha256", "reason_code", "schema_version", "status", "verdict_id"},
+        "ProposalPrefixVerdict",
+    )
+    if raw["schema_version"] != PROPOSAL_PREFIX_VERDICT_SCHEMA or raw["status"] not in {"ready_for_diagnostic", "rejected"}:
+        raise ArtifactValidationError("ProposalPrefixVerdict schema or status is invalid.")
+    checks_raw = _exact(
+        raw["checks"],
+        {"active_evidence_bound", "diagnostic_card_valid", "experiment_falsifiable", "hard_blockers", "review_independent", "selected_hypothesis_reviewed"},
+        "ProposalPrefixVerdict checks",
+    )
+    boolean_fields = (
+        "active_evidence_bound",
+        "diagnostic_card_valid",
+        "experiment_falsifiable",
+        "review_independent",
+        "selected_hypothesis_reviewed",
+    )
+    if any(not isinstance(checks_raw[name], bool) for name in boolean_fields):
+        raise ArtifactValidationError(
+            "ProposalPrefixVerdict boolean checks are invalid."
+        )
+    checks = {
+        "active_evidence_bound": checks_raw["active_evidence_bound"],
+        "diagnostic_card_valid": checks_raw["diagnostic_card_valid"],
+        "experiment_falsifiable": checks_raw["experiment_falsifiable"],
+        "hard_blockers": checks_raw["hard_blockers"],
+        "review_independent": checks_raw["review_independent"],
+        "selected_hypothesis_reviewed": checks_raw["selected_hypothesis_reviewed"],
+    }
+    if isinstance(checks["hard_blockers"], bool) or not isinstance(checks["hard_blockers"], int) or checks["hard_blockers"] < 0:
+        raise ArtifactValidationError("ProposalPrefixVerdict blocker count is invalid.")
+    ready = all(checks[name] is True for name in ("active_evidence_bound", "diagnostic_card_valid", "experiment_falsifiable", "review_independent", "selected_hypothesis_reviewed")) and checks["hard_blockers"] == 0
+    if (raw["status"] == "ready_for_diagnostic") != ready:
+        raise ArtifactValidationError("ProposalPrefixVerdict cannot override deterministic checks.")
+    reason = raw["reason_code"]
+    if reason is not None:
+        reason = _identifier(reason, "ProposalPrefixVerdict reason")
+    if ready and reason is not None:
+        raise ArtifactValidationError("Ready ProposalPrefixVerdict cannot have a failure reason.")
+    if not ready and reason is None:
+        raise ArtifactValidationError("Rejected ProposalPrefixVerdict requires a reason.")
+    normalized = {
+        "schema_version": PROPOSAL_PREFIX_VERDICT_SCHEMA,
+        "verdict_id": _identifier(raw["verdict_id"], "ProposalPrefixVerdict ID"),
+        "package_sha256": _sha(raw["package_sha256"], "ProposalPrefixVerdict package"),
+        "evaluator_identity": _identity(raw["evaluator_identity"], "Proposal evaluator identity"),
+        "status": raw["status"],
+        "reason_code": reason,
+        "checks": checks,
+    }
+    return _content_bound(normalized, id_field="verdict_id", prefix="proposal-verdict")
+
+def build_proposal_prefix_verdict(**fields: object) -> dict[str, object]:
+    body = {"schema_version": PROPOSAL_PREFIX_VERDICT_SCHEMA, **fields}
+    return validate_proposal_prefix_verdict(
+        {"verdict_id": _derived("proposal-verdict", body), **body}
+    )
+
+def evaluate_proposal_prefix(
+    *,
+    package: object,
+    problem_anchor: object,
+    evidence_view: object,
+    evidence_prefix_verdict: object,
+    evidence_sources: object,
+    hypothesis_set: object,
+    hypothesis_review: object,
+    method: object,
+    experiment_plan: object,
+    diagnostic_card: object,
+    issue_ledger: object,
+    obligation_state: object,
+    evaluator_identity: Mapping[str, object],
+) -> dict[str, object]:
+    """Derive the proposal-prefix verdict from validated, cross-bound artifacts."""
+
+    normalized_package = validate_agent_proposal_package(package)
+    anchor = validate_problem_anchor(problem_anchor)
+    view = validate_proposal_evidence_source_bindings(
+        evidence_view,
+        evidence_prefix_verdict=evidence_prefix_verdict,
+        evidence_sources=evidence_sources,
+    )
+    candidates = validate_hypothesis_set(hypothesis_set)
+    review = validate_hypothesis_review(hypothesis_review)
+    normalized_method = validate_method_design(method)
+    plan = validate_minimum_experiment_plan(experiment_plan)
+    card = validate_diagnostic_execution_card(diagnostic_card)
+    ledger = validate_proposal_issue_ledger(issue_ledger)
+    obligations = validate_proposal_obligation_state(obligation_state)
+    role_identities = validate_proposal_role_identities(
+        proposer_identity=review["proposer_identity"],
+        reviewer_identity=review["reviewer_identity"],
+        evaluator_identity=evaluator_identity,
+    )
+    evaluator = role_identities["evaluator"]
+
+    selected_id = candidates["selected_candidate_id"]
+    if selected_id is None:
+        raise ArtifactValidationError(
+            "Proposal prefix requires a selected HypothesisCandidate."
+        )
+    selected = next(
+        item for item in candidates["candidates"] if item["candidate_id"] == selected_id
+    )
+    bindings = {
+        "anchor_sha256": _digest(anchor),
+        "evidence_view_sha256": _digest(view),
+        "candidate_sha256": _digest(selected),
+        "hypothesis_review_sha256": _digest(review),
+        "method_sha256": _digest(normalized_method),
+        "experiment_plan_sha256": _digest(plan),
+        "diagnostic_card_sha256": _digest(card),
+        "design_ledger_sha256": _digest(ledger),
+    }
+    for field, expected in bindings.items():
+        if normalized_package[field] != expected:
+            raise ArtifactValidationError(
+                f"AgentProposalPackage {field} is cross-bound."
+            )
+
+    evidence_sha256 = bindings["evidence_view_sha256"]
+    validate_proposal_evidence_binding(
+        anchor,
+        view,
+        context="ProblemAnchor",
+        evidence_ids_field=None,
+    )
+    if candidates["evidence_view_sha256"] != evidence_sha256:
+        raise ArtifactValidationError("HypothesisSet Evidence view is cross-bound.")
+    validate_proposal_evidence_binding(selected, view, context="Selected hypothesis")
+    validate_proposal_evidence_binding(
+        normalized_method, view, context="MethodDesign"
+    )
+    validate_proposal_evidence_binding(
+        review,
+        view,
+        context="HypothesisReview",
+        evidence_ids_field=None,
+    )
+    validate_proposal_evidence_binding(
+        card,
+        view,
+        context="DiagnosticExecutionCard",
+        evidence_ids_field=None,
+    )
+    for issue in [*review["issues"], *ledger["issues"]]:
+        validate_proposal_evidence_membership(
+            issue["evidence_ids"],
+            view,
+            context="Proposal issue Evidence",
+            allow_empty=True,
+        )
+
+    candidate_sha256 = bindings["candidate_sha256"]
+    method_sha256 = bindings["method_sha256"]
+    experiment_sha256 = bindings["experiment_plan_sha256"]
+    if review["candidate_sha256"] != candidate_sha256:
+        raise ArtifactValidationError("HypothesisReview candidate is cross-bound.")
+    if normalized_method["candidate_sha256"] != candidate_sha256:
+        raise ArtifactValidationError("MethodDesign candidate is cross-bound.")
+    if (
+        plan["candidate_sha256"] != candidate_sha256
+        or plan["method_sha256"] != method_sha256
+    ):
+        raise ArtifactValidationError("MinimumExperimentPlan is cross-bound.")
+    if (
+        card["candidate_sha256"] != candidate_sha256
+        or card["method_sha256"] != method_sha256
+        or card["experiment_plan_sha256"] != experiment_sha256
+    ):
+        raise ArtifactValidationError("DiagnosticExecutionCard is cross-bound.")
+    if ledger["candidate_sha256"] != candidate_sha256:
+        raise ArtifactValidationError("ProposalIssueLedger candidate is cross-bound.")
+    if ledger["proposer_identity"] != review["proposer_identity"]:
+        raise ArtifactValidationError("Proposal review proposer identities differ.")
+    if ledger["reviewer_identity"] != review["reviewer_identity"]:
+        raise ArtifactValidationError("Proposal review reviewer identities differ.")
+    _require_independent_identity(
+        evaluator, ledger["reviewer_identity"], "Proposal evaluator identity"
+    )
+    expected_review_sha256 = build_proposal_design_review_binding(
+        proposer_identity=ledger["proposer_identity"],
+        reviewer_identity=ledger["reviewer_identity"],
+        reviewer_receipt_sha256=ledger["reviewer_receipt_sha256"],
+        issues=ledger["issues"],
+        candidate=selected,
+        method=normalized_method,
+        experiment_plan=plan,
+        evidence_view=view,
+    )
+    if ledger["review_sha256"] != expected_review_sha256:
+        raise ArtifactValidationError(
+            "ProposalIssueLedger review binding is invalid."
+        )
+
+    obligation_by_kind = {
+        str(item["kind"]): item
+        for item in obligations["obligations"]
+    }
+    obligation_bindings = {
+        "blocking_issues_resolved": _digest(ledger),
+        "diagnostic_handoff_verified": _digest(card),
+        "hypothesis_available": _digest(candidates),
+        "hypothesis_reviewed": _digest(review),
+        "hypothesis_selected": _digest(candidates),
+        "method_evidence_bound": _digest(normalized_method),
+        "minimum_experiment_falsifiable": _digest(plan),
+        "problem_anchor_bound": _digest(anchor),
+        "proposal_review_complete": _digest(ledger),
+    }
+
+    def satisfied(*names: str) -> bool:
+        return all(
+            obligation_by_kind[name]["status"] == "satisfied"
+            and obligation_by_kind[name]["verification_sha256"]
+            == obligation_bindings[name]
+            for name in names
+        )
+    open_issues = [item for item in ledger["issues"] if item["status"] == "open"]
+    hard_blockers = sum(
+        item["failure_class"] == "hard_blocker" for item in open_issues
+    )
+    checks = {
+        "active_evidence_bound": satisfied(
+            "problem_anchor_bound", "hypothesis_available", "method_evidence_bound"
+        ),
+        "diagnostic_card_valid": satisfied(
+            "blocking_issues_resolved", "diagnostic_handoff_verified"
+        )
+        and not ledger["issues"],
+        "experiment_falsifiable": satisfied("minimum_experiment_falsifiable"),
+        "hard_blockers": hard_blockers,
+        "review_independent": satisfied("proposal_review_complete"),
+        "selected_hypothesis_reviewed": review["verdict"] == "accepted"
+        and satisfied("hypothesis_reviewed", "hypothesis_selected"),
+    }
+    ready = all(
+        checks[name] is True
+        for name in (
+            "active_evidence_bound",
+            "diagnostic_card_valid",
+            "experiment_falsifiable",
+            "review_independent",
+            "selected_hypothesis_reviewed",
+        )
+    ) and hard_blockers == 0
+    return build_proposal_prefix_verdict(
+        package_sha256=_digest(normalized_package),
+        evaluator_identity=evaluator,
+        status="ready_for_diagnostic" if ready else "rejected",
+        reason_code=None if ready else "proposal_prefix_requirements_failed",
+        checks=checks,
+    )
+
+from typing import Mapping
+
+from edara.errors import ArtifactValidationError
+
+PROPOSAL_MODEL_ROLE_BINDING_SCHEMA = "edara.proposal-model-role-binding/v1"
+
+def validate_proposal_model_role_binding(value: object) -> dict[str, object]:
+    """Validate the immutable proposer/reviewer identities for one Proposal run."""
+
+    raw = _exact(
+        value,
+        {
+            "base_config_sha256",
+            "proposer_identity",
+            "reviewer_identity",
+            "schema_version",
+        },
+        "ProposalModelRoleBinding",
+    )
+    if raw["schema_version"] != PROPOSAL_MODEL_ROLE_BINDING_SCHEMA:
+        raise ArtifactValidationError(
+            "ProposalModelRoleBinding schema is unsupported."
+        )
+    identities = validate_proposal_role_identities(
+        proposer_identity=raw["proposer_identity"],
+        reviewer_identity=raw["reviewer_identity"],
+    )
+    return {
+        "schema_version": PROPOSAL_MODEL_ROLE_BINDING_SCHEMA,
+        "base_config_sha256": _sha(
+            raw["base_config_sha256"], "Proposal base config SHA-256"
+        ),
+        "proposer_identity": identities["proposer"],
+        "reviewer_identity": identities["reviewer"],
+    }
+
+def build_proposal_model_role_binding(
+    *,
+    base_config_sha256: str,
+    proposer_identity: Mapping[str, object],
+    reviewer_identity: Mapping[str, object],
+) -> dict[str, object]:
+    return validate_proposal_model_role_binding(
+        {
+            "schema_version": PROPOSAL_MODEL_ROLE_BINDING_SCHEMA,
+            "base_config_sha256": base_config_sha256,
+            "proposer_identity": dict(proposer_identity),
+            "reviewer_identity": dict(reviewer_identity),
+        }
+    )

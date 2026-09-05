@@ -1340,3 +1340,33 @@ def proposal_skill_model_role_binding(
             "Registered Proposal capability is not implemented by a Proposal Skill."
         )
     return skill.model_role_binding
+
+EVIDENCE_BIND_CAPABILITY = "proposal.evidence.bind"
+
+PROPOSAL_CAPABILITIES = (
+    PROBLEM_ANCHOR_CAPABILITY,
+    HYPOTHESIS_COMPOSE_CAPABILITY,
+    HYPOTHESIS_RIVAL_CAPABILITY,
+    HYPOTHESIS_SELECT_CAPABILITY,
+    HYPOTHESIS_REVIEW_CAPABILITY,
+    METHOD_DESIGN_CAPABILITY,
+    EXPERIMENT_DESIGN_CAPABILITY,
+    DESIGN_REVIEW_CAPABILITY,
+    DESIGN_REVISE_CAPABILITY,
+    EXECUTION_CARD_CAPABILITY,
+    PACKAGE_PROJECT_CAPABILITY,
+)
+
+PROPOSAL_EXECUTION_MODES = {
+    PROBLEM_ANCHOR_CAPABILITY: "kernel_auto",
+    HYPOTHESIS_COMPOSE_CAPABILITY: "policy_choice",
+    HYPOTHESIS_RIVAL_CAPABILITY: "policy_choice",
+    HYPOTHESIS_REVIEW_CAPABILITY: "reviewer_gate",
+    HYPOTHESIS_SELECT_CAPABILITY: "policy_choice",
+    METHOD_DESIGN_CAPABILITY: "policy_choice",
+    EXPERIMENT_DESIGN_CAPABILITY: "policy_choice",
+    DESIGN_REVIEW_CAPABILITY: "reviewer_gate",
+    DESIGN_REVISE_CAPABILITY: "policy_choice",
+    EXECUTION_CARD_CAPABILITY: "kernel_auto",
+    PACKAGE_PROJECT_CAPABILITY: "kernel_auto",
+}

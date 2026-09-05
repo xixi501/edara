@@ -1,0 +1,74 @@
+{
+  "schema_version": "edara.research-port-reference/v1",
+  "scope": "Historical W11 port request settings; not a native run configuration or capability acceptance. Credential environment names are labels only.",
+  "source_path": "edara/agent/live_research_evidence.py",
+  "source_sha256": "e8bf21ec1f1fbc75686a8d9a2ff8fb80ee7557f5cbe9376f29fee37d1c830a7a",
+  "reference": {
+    "schema_version": "edara.online-evidence-prefix-config/v3",
+    "policy": {
+      "base_url": "https://api.deepseek.com/v1",
+      "model": "deepseek-v4-flash",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "max_tokens": 1536,
+      "thinking": "disabled",
+      "temperature": 0
+    },
+    "proposer": {
+      "base_url": "https://api.deepseek.com/v1",
+      "model": "deepseek-v4-flash",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "max_tokens": 4096,
+      "billing_prompt_token_upper_bound": 64000,
+      "billing_completion_token_upper_bound": 4096,
+      "thinking": "disabled",
+      "temperature": 0
+    },
+    "reviewer": {
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "model": "glm-5.3-flash",
+      "identity": {
+        "adapter_id": "openai-compatible-research-reviewer-v1",
+        "model_id": "glm-5.3-flash",
+        "provider_endpoint_id": "zhipu-openai"
+      },
+      "api_key_env": "GLM_API_KEY",
+      "max_tokens": 4096,
+      "thinking_mode": "provider_default",
+      "response_format": "json_object",
+      "cost_status": "unpriced_authorized",
+      "reviewer_call_limit": 16,
+      "reviewer_input_token_limit": 256000,
+      "reviewer_output_token_limit": 64000,
+      "billing_prompt_token_upper_bound": 64000,
+      "billing_completion_token_upper_bound": 4096,
+      "temperature": 1.0
+    },
+    "completion_evaluator": {
+      "identity": {
+        "adapter_id": "deterministic-evidence-prefix-evaluator-v1",
+        "model_id": "deterministic-evidence-prefix-evaluator",
+        "provider_endpoint_id": "offline-evaluator"
+      },
+      "implementation_id": "sealed-evidence-prefix-evaluator-v2"
+    },
+    "search": {
+      "providers": [
+        "arxiv",
+        "openalex"
+      ],
+      "per_query_limit": 5,
+      "year_to": 2026
+    },
+    "fulltext": {
+      "max_bytes": 67108864,
+      "landing_page_crawl": false
+    },
+    "validation_fault": {
+      "enabled": false,
+      "kind": null,
+      "maximum_injections": 0
+    },
+    "retry": "none_for_models",
+    "session": "stateless"
+  }
+}

@@ -40,5 +40,10 @@ def test_benchmark_cli_removes_only_its_reproducible_scratch(tmp_path, monkeypat
     monkeypatch.setattr(sys, "argv", ["benchmark", "--corpus", str(CORPUS), "--output-dir", str(output)])
     assert main() == 0
     assert {path.name for path in output.iterdir()} == {"retrieval.json"}
-    assert json.loads((output / "retrieval.json").read_bytes())["verdict"] == "inconclusive"
+    report = json.loads((output / "retrieval.json").read_bytes())
+    assert report["verdict"] == "inconclusive"
+    import hashlib
+    import edara.agent.research_memory as installed_memory
+    assert report["source_sha256"]["edara/agent/research_memory.py"] == hashlib.sha256(
+        Path(installed_memory.__file__).read_bytes()).hexdigest()
     assert sentinel.read_text(encoding="utf-8") == "user file"

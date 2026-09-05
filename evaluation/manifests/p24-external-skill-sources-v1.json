@@ -1,0 +1,523 @@
+{
+  "schema_version": "edara.external-skill-source-manifest/v1",
+  "sources": [
+    {
+      "adopted_methods": [
+        "generate a bounded set of candidate ideas, then reflect on feasibility, novelty and implementation consequences before preserving a revised candidate"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "The AI Scientist idea-generation method by Sakana AI, The AI Scientist Source Code License 1.0",
+      "capabilities": [
+        "proposal.design.revise",
+        "proposal.hypothesis.compose"
+      ],
+      "excluded_methods": [
+        "code copying; model self-scores as acceptance evidence; fixed experiment templates; unrestricted generated-code execution; web or process permissions"
+      ],
+      "files": [
+        {
+          "path": "ai_scientist/generate_ideas.py",
+          "sha256": "7a02e8e0d1ec77c1a884833e6d1b58dc27940f60d14da5f3b733d47c9235d0fd"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "e5fc452d8cfcfb64205a5efc8534a754335917abb99bfbd97b8722c6e19d165c",
+        "spdx": "LicenseRef-AI-Scientist-Source-Code-1.0"
+      },
+      "repository_url": "https://github.com/SakanaAI/AI-Scientist",
+      "source_id": "ai-scientist-ideation-reflection",
+      "source_revision": "1de1dbc1f4ee2c5f61e9c94348d55eb51d7fa2eb"
+    },
+    {
+      "adopted_methods": [
+        "require literature interaction before proposal finalization and preserve bounded candidate lineage with explicit hypothesis, distinguishing work, experiments, risks and limitations"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "The AI Scientist-v2 template-free ideation and bounded-search methods by Sakana AI, The AI Scientist Source Code License 1.0",
+      "capabilities": [
+        "proposal.design.revise",
+        "proposal.experiment.minimum.design",
+        "proposal.hypothesis.compose"
+      ],
+      "excluded_methods": [
+        "agentic tree-search runtime; code copying; GPU workflow; unrestricted generated-code execution; fixed-width parallel workers; paper generation"
+      ],
+      "files": [
+        {
+          "path": "ai_scientist/perform_ideation_temp_free.py",
+          "sha256": "a003a3b1dd360b3feed7fff043955a955cdb29c56fba58a7bdc255bfdf63fc1b"
+        },
+        {
+          "path": "bfts_config.yaml",
+          "sha256": "fc34c53ff1fb6e814e64d6eb45fb10e0e815137b69053c6a6e12abeb2f6c70c7"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "e5fc452d8cfcfb64205a5efc8534a754335917abb99bfbd97b8722c6e19d165c",
+        "spdx": "LicenseRef-AI-Scientist-Source-Code-1.0"
+      },
+      "repository_url": "https://github.com/SakanaAI/AI-Scientist-v2",
+      "source_id": "ai-scientist-v2-proposal-search",
+      "source_revision": "96bd51617cfdbb494a9fc283af00fe090edfae48"
+    },
+    {
+      "adopted_methods": [
+        "bind model decisions to a persistent execution harness with explicit tools, observations, budgets, recovery, provenance and independent completion checks while preserving unaffected work"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "Apodex 1.1 paper https://arxiv.org/abs/2608.23283 and blog https://www.apodex.com/blog/apodex-1.1-scaling-agentic-intelligence-for-complex-work, anchored to the official FrontierAgent implementation by the Apodex Team; repository files are Apache-2.0 while the paper and website retain their own terms",
+      "capabilities": [
+        "proposal.design.review",
+        "proposal.design.revise",
+        "proposal.hypothesis.review"
+      ],
+      "excluded_methods": [
+        "copying AgentOS or FrontierAgent code; multi-agent expansion during the Stage 3 slice; unrestricted shell or web tools; training requirements; treating fluent prose as completed work"
+      ],
+      "files": [
+        {
+          "path": "README.md",
+          "sha256": "a8a820bbd074de2e3b2626827703f5dac10db25b56c9202aab1f12cc587a5757"
+        },
+        {
+          "path": "docs/framework.md",
+          "sha256": "0fffc78a9b91f4bcffdbab7a0a26e7685ac0b91fc71d48659685b2e44e32bd69"
+        },
+        {
+          "path": "workflows/stateful_react_agent/README.md",
+          "sha256": "f8e6f9afa1fcb3a5a3293c259ef55771011575a055b5269415104257aeb5f517"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "3d23daa6945a676eb1b4934447420b39bc91fa8d06f1499a8e4214d62d1b208d",
+        "spdx": "Apache-2.0"
+      },
+      "repository_url": "https://github.com/ApodexAI/FrontierAgent",
+      "source_id": "apodex-agent-harness-methods",
+      "source_revision": "1233828b690c90859deeb1d5880c712562835a7a"
+    },
+    {
+      "adopted_methods": [
+        "freeze a problem anchor, prefer the smallest adequate mechanism, use independent method-first review, and map each bounded claim to minimum convincing experiments with success and failure interpretations"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "Auto-claude-code-research-in-sleep idea-creator, research-refine and experiment-plan methods by wanshuiyin, MIT",
+      "capabilities": [
+        "proposal.design.review",
+        "proposal.design.revise",
+        "proposal.experiment.minimum.design",
+        "proposal.hypothesis.compose",
+        "proposal.hypothesis.review",
+        "proposal.method.design",
+        "proposal.problem.anchor"
+      ],
+      "excluded_methods": [
+        "broad Bash, WebSearch, WebFetch, Agent and cross-tool permissions; Markdown files as authoritative state; score-threshold completion; fixed review rounds; Codex-specific orchestration"
+      ],
+      "files": [
+        {
+          "path": "skills/experiment-plan/SKILL.md",
+          "sha256": "c5b53692ff95b0b55e80702e33afc79d9fe8d4f55a69e2a39714013f97ac595e"
+        },
+        {
+          "path": "skills/idea-creator/SKILL.md",
+          "sha256": "dd0d2940e9003cfc94cde2983382b89a1eab4f4027a0d3242f6cfb680cdefbeb"
+        },
+        {
+          "path": "skills/research-refine/SKILL.md",
+          "sha256": "2cbda50557603d608990eff7f7a9890b2f75978a5219a8bc8b6e49cebe7e1884"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "e30cf5dd5f49b4f9b656590e23d782b4756c924a9f0ff0162b3e7b5d87006bf5",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/wanshuiyin/Auto-claude-code-research-in-sleep",
+      "source_id": "aris-proposal-experiment-methods",
+      "source_revision": "e59008d7a42eea50a2797e55dd0d85bbbf6572f5"
+    },
+    {
+      "adopted_methods": [
+        "local-first retrieval; explicit source-contribution receipts; visible zero-source failure; resumable search state"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "Auto-claude-code-research-in-sleep research-lit by wanshuiyin, MIT",
+      "capabilities": [
+        "literature.search",
+        "literature.shortlist.verify"
+      ],
+      "excluded_methods": [
+        "broad Bash, WebSearch, WebFetch, Agent, Zotero and Obsidian permissions; direct Markdown prompt control; silent optional-source skipping"
+      ],
+      "files": [
+        {
+          "path": "skills/research-lit/SKILL.md",
+          "sha256": "00d9f549e4db72f3b02d55b9f6dcd61b20403f5a7e25cf3396160423140b9183"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "e30cf5dd5f49b4f9b656590e23d782b4756c924a9f0ff0162b3e7b5d87006bf5",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/wanshuiyin/Auto-claude-code-research-in-sleep",
+      "source_id": "aris-research-lit",
+      "source_revision": "94d8093ed21d20a790830318190095b9f5036ce8"
+    },
+    {
+      "adopted_methods": [
+        "represent hypotheses with rationale, measurable predictions and failure conditions, then connect them to explicit objectives, baselines, ablations, metrics, risks and compute constraints"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "AutoResearchClaw hypothesis and experiment-design prompt methods by Aiming Lab, MIT",
+      "capabilities": [
+        "proposal.design.review",
+        "proposal.experiment.minimum.design",
+        "proposal.hypothesis.compose",
+        "proposal.hypothesis.review"
+      ],
+      "excluded_methods": [
+        "fixed 23-stage controller; Stage 8 to Stage 9 hard-coded progression; YAML or Markdown as authoritative state; automatic code generation and execution; auto-approve gates"
+      ],
+      "files": [
+        {
+          "path": "RESEARCHCLAW_AGENTS.md",
+          "sha256": "bcb2d931668264fd1207b8059353994fbcb9c7c82e68dfac8612341418b23f7f"
+        },
+        {
+          "path": "docs/integration-guide.md",
+          "sha256": "db50f43ae00385bd0c6deaf11f12cf6ed455257e4b5aca2097488d58a3771ff7"
+        },
+        {
+          "path": "prompts.default.yaml",
+          "sha256": "203e87b4cffb4ccf3797c110b754db45f8274eef798e9259ed99d217aa37bd23"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "181a4e2abc73f72ac9a2933eb998564444c120972df67c656e806e27a9ba4373",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/aiming-lab/AutoResearchClaw",
+      "source_id": "autoresearchclaw-hypothesis-experiment",
+      "source_revision": "be4ba4755bf1b52220f25e13b2293b5956590070"
+    },
+    {
+      "adopted_methods": [
+        "per-paper knowledge cards separate problem, method, data, metrics, findings and limitations before synthesis"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "AutoResearchClaw knowledge_extract prompt by Aiming Lab, MIT",
+      "capabilities": [
+        "literature.atom.plan"
+      ],
+      "excluded_methods": [
+        "fixed workflow ownership; prompt-defined completion; experiment and paper-generation instructions; direct prompt loading"
+      ],
+      "files": [
+        {
+          "path": "prompts.default.yaml",
+          "sha256": "203e87b4cffb4ccf3797c110b754db45f8274eef798e9259ed99d217aa37bd23"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "181a4e2abc73f72ac9a2933eb998564444c120972df67c656e806e27a9ba4373",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/aiming-lab/AutoResearchClaw",
+      "source_id": "autoresearchclaw-knowledge-cards",
+      "source_revision": "be4ba4755bf1b52220f25e13b2293b5956590070"
+    },
+    {
+      "adopted_methods": [
+        "purposeful query construction; predefined inclusion and exclusion criteria; two-pass title and abstract then full-text screening"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "AutoResearchClaw literature-search by Aiming Lab, MIT",
+      "capabilities": [
+        "literature.query.plan",
+        "literature.screen"
+      ],
+      "excluded_methods": [
+        "fixed 23-stage controller; untyped Markdown state; Stage-owned completion; full-text screening before W11"
+      ],
+      "files": [
+        {
+          "path": ".claude/skills/literature-search/SKILL.md",
+          "sha256": "204ff710d28993ac3c3c56e8702b9744ca23a3fcb5e3b0564e788d2cb2ec95b2"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "181a4e2abc73f72ac9a2933eb998564444c120972df67c656e806e27a9ba4373",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/aiming-lab/AutoResearchClaw",
+      "source_id": "autoresearchclaw-literature-search",
+      "source_revision": "be4ba4755bf1b52220f25e13b2293b5956590070"
+    },
+    {
+      "adopted_methods": [
+        "structured DoclingDocument conversion and native document chunking through the already pinned Python SDK"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "Docling Agent Skill by the Docling contributors, MIT",
+      "capabilities": [
+        "literature.passage.rank",
+        "literature.pdf.parse"
+      ],
+      "excluded_methods": [
+        "CLI or shell execution; URL input; remote service clients; dependency installation; inherited Bash permissions"
+      ],
+      "files": [
+        {
+          "path": "docling/.agents/skills/docling/SKILL.md",
+          "sha256": "9bb5c2c1a81f4dd2888393dfa5b0404cad7c885fe3d20a8d53c86577651d4c44"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "edb765d1e3e60d0c7a7d5fba5f2bb2c3c29f7465cecb5c22cf1185c884954e4c",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/docling-project/docling",
+      "source_id": "docling-agent-skill",
+      "source_revision": "c09ddfabff27b1ba6217ab47e207cb646b4ba023"
+    },
+    {
+      "adopted_methods": [
+        "deterministic provenance from extracted nodes to source chunks and pages, computed from pipeline bookkeeping rather than an LLM"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "Docling Graph documentation by IBM and contributors, MIT",
+      "capabilities": [
+        "literature.atom.extract",
+        "literature.pdf.parse"
+      ],
+      "excluded_methods": [
+        "docling-graph dependency; external graph runtime; LLM-generated page or chunk provenance"
+      ],
+      "files": [
+        {
+          "path": "docs/introduction/key-concepts.md",
+          "sha256": "29147513367cec1294bc511385b407a0a53f7ee04a2b5e3ae458952b39ec1eac"
+        },
+        {
+          "path": "docs/reference/provenance.md",
+          "sha256": "5097a56449aeceb610f71727a6f721c79409530e61c75a6e7838801be774affe"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "66e4122a87e78527309a043b12cbed85274be08512359dda14b1f196d6a070ca",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/docling-project/docling-graph",
+      "source_id": "docling-graph-provenance",
+      "source_revision": "a9fa5450703b3304205c8da6baf9f72f2295b722"
+    },
+    {
+      "adopted_methods": [
+        "contradiction-specific query generation and explicit unresolved or insufficient outcomes"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "evidence-graph by Matt Achachlouei, MIT",
+      "capabilities": [
+        "evidence.query.plan",
+        "evidence.relation.review"
+      ],
+      "excluded_methods": [
+        "external graph orchestration; unrestricted web tools; provider-owned state; automatic contradiction resolution"
+      ],
+      "files": [
+        {
+          "path": "src/agents/contradiction_hunter.py",
+          "sha256": "f0117e8267f2e08ae0efb8496cb90c35c535257f3c2458418a07464cfbed7f4e"
+        },
+        {
+          "path": "src/graph/schemas.py",
+          "sha256": "42d5d0b9196d6ee2dd2031e5bf883fdd1d90893df6213b6d9f92b7b46a7271cb"
+        }
+      ],
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "1cdfc81924e82cfd5b720f345453febd50da16e9c79303d910bde530714e17ea",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/machachlouei/evidence-graph",
+      "source_id": "evidence-graph-contradiction-search",
+      "source_revision": "67bcf9fee4b77174d69ecb9f96866c5873b1acc2"
+    },
+    {
+      "adopted_methods": [
+        "separate observations, hypotheses, mechanisms, predictions, rival explanations, operationalization and evidence, then require discriminating predictions and design controls before experiment execution"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "Scientific Agent Skills scientific-brainstorming, hypothesis-generation and experimental-design methods by K-Dense Inc., MIT",
+      "capabilities": [
+        "proposal.design.review",
+        "proposal.experiment.minimum.design",
+        "proposal.hypothesis.compose",
+        "proposal.hypothesis.review",
+        "proposal.hypothesis.rival.expand",
+        "proposal.method.design"
+      ],
+      "excluded_methods": [
+        "whole-repository installation; inherited Read, Write, Edit or Bash permissions; dependency installation; automatic hypothesis ranking or selection; scripts as scientific approval"
+      ],
+      "files": [
+        {
+          "path": "skills/experimental-design/SKILL.md",
+          "sha256": "e3514cb91ab35a0323fbe12894593385ba4bc60ad535b981b4c38383f3c7c2cf"
+        },
+        {
+          "path": "skills/hypothesis-generation/SKILL.md",
+          "sha256": "5337d35e41ed9edb8ab25ce2b07dfb4736e5bb09b279348a1dc6c013d0f6a05a"
+        },
+        {
+          "path": "skills/hypothesis-generation/references/experimental_design_patterns.md",
+          "sha256": "6ac054e16c3e659fdc378897fcf24efb3e8e4a3e240cbe919d2c9f625a497e4a"
+        },
+        {
+          "path": "skills/scientific-brainstorming/SKILL.md",
+          "sha256": "db8e7782fab72979a92b4f00ac13f208bff89f5b3705f92fb441b65efd95a080"
+        }
+      ],
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "5c793d8fe1c553d49c305f3c178ac360b6d32607bdf1bca06b10d3ba9881d78f",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "source_id": "kdense-hypothesis-design",
+      "source_revision": "1e5eeffbdad3749125afe7ab48a39694e27f181c"
+    },
+    {
+      "adopted_methods": [
+        "bounded database routing; response-shape verification; identifier-first merge; reproducible query provenance; visible partial retrieval"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "scientific-agent-skills literature-review and paper-lookup by K-Dense Inc., MIT",
+      "capabilities": [
+        "literature.identity.merge",
+        "literature.search",
+        "literature.shortlist.verify"
+      ],
+      "excluded_methods": [
+        "whole-repository installation; inherited Bash or dependency-install permissions; mandatory generated figures; eleven-provider fan-out"
+      ],
+      "files": [
+        {
+          "path": "skills/literature-review/SKILL.md",
+          "sha256": "d69a5dc087d669af8bc97872b2fc6be159976aced94cdf2288070a6211672a58"
+        },
+        {
+          "path": "skills/literature-review/references/core_workflow.md",
+          "sha256": "4433cd80f2ca6c39401caa36a4a51269d543d5e20f49b14f2510aad157519518"
+        },
+        {
+          "path": "skills/paper-lookup/SKILL.md",
+          "sha256": "431acd6e0efaed5dbc7955dddc2d7efeea85087c662b21e4999b018efc755123"
+        }
+      ],
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "5c793d8fe1c553d49c305f3c178ac360b6d32607bdf1bca06b10d3ba9881d78f",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "source_id": "kdense-literature-methods",
+      "source_revision": "1e5eeffbdad3749125afe7ab48a39694e27f181c"
+    },
+    {
+      "adopted_methods": [
+        "question-specific full-text evidence gathering, visible evidence counts and another search when the current context is insufficient"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "PaperQA2 by FutureHouse, Apache-2.0",
+      "capabilities": [
+        "evidence.query.plan",
+        "evidence.statement.extract",
+        "literature.passage.rank"
+      ],
+      "excluded_methods": [
+        "LiteLLM integration; embedding or vector database; second Agent Harness; evidence reset that discards verified prefix"
+      ],
+      "files": [
+        {
+          "path": "src/paperqa/agents/tools.py",
+          "sha256": "1d7ec81d1752aa41b766784ac66b7072d2ba91b0f9bd153060bd7564d1b3f420"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "1bda56753d95ce9c4391a53c73b33a9da0487fcfdecec0563fca3d4694c22a23",
+        "spdx": "Apache-2.0"
+      },
+      "repository_url": "https://github.com/future-house/paper-qa",
+      "source_id": "paperqa2-evidence-gathering",
+      "source_revision": "57e89f7223b0960d5ee5ea048c69e3c47e088572"
+    },
+    {
+      "adopted_methods": [
+        "SUPPORT or CONTRADICT decisions require explicit rationale spans, while missing evidence remains a distinct insufficient outcome"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "SciFact data contract by Allen Institute for AI; code Apache-2.0, claims CC-BY-4.0, abstracts ODC-By-1.0",
+      "capabilities": [
+        "evidence.relation.review",
+        "evidence.statement.extract"
+      ],
+      "excluded_methods": [
+        "dataset ingestion; model checkpoints; abstract-only scientific evidence; training and download scripts"
+      ],
+      "files": [
+        {
+          "path": "doc/data.md",
+          "sha256": "04c8364d2e306e5702dc90848497caaecfab1fa00d0a308fd491b57e55cfc488"
+        }
+      ],
+      "license": {
+        "path": "LICENSE.md",
+        "sha256": "a253253598ed93afe5ea8f96be2bcbf6a7caf745ad3f0145ac847df8d13377fc",
+        "spdx": "LicenseRef-SciFact-Composite"
+      },
+      "repository_url": "https://github.com/allenai/scifact",
+      "source_id": "scifact-rationale-relations",
+      "source_revision": "68b98a56d93e0f9da0d2aab4e6c3294699a0f72e"
+    },
+    {
+      "adopted_methods": [
+        "per-claim citation audit with supported, unsupported and unclear outcomes and visible per-citation failures"
+      ],
+      "adoption_mode": "method_only",
+      "attribution": "Thoth by Ahmed Hobeishy, MIT",
+      "capabilities": [
+        "evidence.coverage.inspect",
+        "evidence.relation.review"
+      ],
+      "excluded_methods": [
+        "summary-only claim verification; application database; draft generation; hosted workflow and provider configuration"
+      ],
+      "files": [
+        {
+          "path": "lib/agent/nodes/cite-check.ts",
+          "sha256": "47522205a333b4ad1d5441e7f616bac1d605197eab0975f0b91de03e55e869ec"
+        }
+      ],
+      "license": {
+        "path": "LICENSE",
+        "sha256": "71ecdac3b69b7d41dca4aed3ca4b1ab020d39b96cf2d5c3ea3293e7fe9184338",
+        "spdx": "MIT"
+      },
+      "repository_url": "https://github.com/ahmedEid1/thoth",
+      "source_id": "thoth-claim-citation-audit",
+      "source_revision": "17e0c4dc04dea40f59c3f0f7a24d6f83c539dee7"
+    }
+  ]
+}

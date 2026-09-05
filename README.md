@@ -25,5 +25,8 @@ Windows 下将项目、环境、模型与缓存放在 D 盘。普通 pip 安装�
 - [后续计划](docs/plan.md)：T1–T13 的任务边界。
 - [贡献流程](CONTRIBUTING.md)与[评价边界](evaluation/README.md)。
 - [迁移来源](evaluation/manifests/migration-origin-v1.json)：原仓库、源文件 hash 与提取范围。
+- [成果完整性清单](evaluation/manifests/agent-migration-completeness-v1.json)与[Skills 清单](evaluation/manifests/agent-skill-inventory-v1.json)：已有实现、对应测试、接线位置及排除理由。
+
+补迁组件包含 arXiv/OpenAlex 检索与全文适配器、Proposal 固定视图协调器和动作规则、材料级完成检查，以及 ARAC 纯评价规则。它们通过显式接口使用，尚不构成完整 Stage 0–3 服务。后续开发所需的职责、研究与回溯规则、接口缺口和真实验收要求分别保存在上述权威文档中。
 
 旧 Stage 编排、v1 执行器与历史读取留在原仓库。旧 run 不原地迁移；本项目不会通过兼容回退调用它们。许可证为 MIT，第三方来源见 THIRD_PARTY_NOTICES。

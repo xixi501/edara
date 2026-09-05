@@ -1,0 +1,1376 @@
+"""Capability-owned routing for the Agent-native Proposal design pack."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Mapping, Sequence
+
+from edara.errors import ArtifactValidationError
+
+from .capability_routing import (
+    CapabilityActionDraft,
+    CapabilityReduction,
+    CapabilityRoutingContext,
+)
+from .contracts import canonical_json_bytes
+from .proposal_contracts import (
+    ZERO_SHA256,
+    validate_hypothesis_candidate,
+    validate_hypothesis_review,
+    validate_hypothesis_set,
+    validate_method_design,
+    validate_minimum_experiment_plan,
+    validate_proposal_evidence_view,
+    validate_proposal_issue_ledger,
+    validate_proposal_revision,
+)
+from .proposal_skills import (
+    DESIGN_REVIEW_CAPABILITY,
+    DESIGN_REVISE_CAPABILITY,
+    EVIDENCE_BIND_CAPABILITY,
+    EXECUTION_CARD_CAPABILITY,
+    EXPERIMENT_DESIGN_CAPABILITY,
+    HYPOTHESIS_COMPOSE_CAPABILITY,
+    HYPOTHESIS_REVIEW_CAPABILITY,
+    HYPOTHESIS_RIVAL_CAPABILITY,
+    HYPOTHESIS_SELECT_CAPABILITY,
+    METHOD_DESIGN_CAPABILITY,
+    PACKAGE_PROJECT_CAPABILITY,
+    PROBLEM_ANCHOR_CAPABILITY,
+    PROPOSAL_CAPABILITIES,
+    PROPOSAL_EXECUTION_MODES,
+)
+from .research_capability_routing import (
+    EVIDENCE_STATEMENT_CAPABILITY,
+    execution_history,
+    latest_output,
+    research_node,
+)
+from .research_evidence_contracts import (
+    build_evidence_gap,
+    validate_evidence_gap,
+    validate_evidence_graph,
+    validate_evidence_relation,
+    validate_evidence_statement,
+    validate_literature_query_plan_v2,
+)
+from .research_evidence_skills import (
+    ATOM_EXTRACT_CAPABILITY,
+    ATOM_FOCUS_CAPABILITY,
+    EVIDENCE_GRAPH_CAPABILITY,
+    EVIDENCE_QUERY_CAPABILITY,
+    EVIDENCE_RELATION_CAPABILITY,
+    FULLTEXT_ACQUIRE_CAPABILITY,
+    IDENTITY_MERGE_CAPABILITY,
+    PDF_PARSE_CAPABILITY,
+    QUERY_PLAN_CAPABILITY,
+    SEARCH_CAPABILITY,
+)
+from .native_routing import NativeRoutingState
+from .research_workspace_v2 import ResearchArtifactReadView
+
+
+REQUEST_EVIDENCE_PREFIX = "node-proposal-request-evidence-"
+REOPEN_SEARCH_PREFIX = "node-proposal-reopen-search-"
+NARROW_PREFIX = "node-proposal-narrow-"
+SWITCH_PREFIX = "node-proposal-switch-"
+RECOVERY_SEARCH_PREFIX = "node-proposal-recovery-search-"
+RECOVERY_RELATION_PREFIX = "node-proposal-recovery-relation-"
+ACQUIRE_PREFIX = "node-proposal-acquisition-"
+HARD_BLOCK_PREFIX = "node-proposal-hard-block-"
+REVISION_CONTINUATION_PREFIX = "node-proposal-review-revision-"
+
+PROPOSAL_PRIMARY_OUTPUT = {
+    EVIDENCE_BIND_CAPABILITY: "evidence_view_sha256",
+    PROBLEM_ANCHOR_CAPABILITY: "anchor_sha256",
+    HYPOTHESIS_COMPOSE_CAPABILITY: "candidate_sha256",
+    HYPOTHESIS_RIVAL_CAPABILITY: "candidate_sha256",
+    HYPOTHESIS_REVIEW_CAPABILITY: "review_sha256",
+    HYPOTHESIS_SELECT_CAPABILITY: "selected_candidate_sha256",
+    METHOD_DESIGN_CAPABILITY: "method_sha256",
+    EXPERIMENT_DESIGN_CAPABILITY: "experiment_plan_sha256",
+    DESIGN_REVIEW_CAPABILITY: "ledger_sha256",
+    DESIGN_REVISE_CAPABILITY: "revision_sha256",
+    EXECUTION_CARD_CAPABILITY: "execution_card_sha256",
+    PACKAGE_PROJECT_CAPABILITY: "proposal_package_sha256",
+}
+
+_OBLIGATION_KIND = {
+    EVIDENCE_BIND_CAPABILITY: "problem_anchor_bound",
+    PROBLEM_ANCHOR_CAPABILITY: "problem_anchor_bound",
+    HYPOTHESIS_COMPOSE_CAPABILITY: "hypothesis_available",
+    HYPOTHESIS_RIVAL_CAPABILITY: "hypothesis_available",
+    HYPOTHESIS_REVIEW_CAPABILITY: "hypothesis_reviewed",
+    HYPOTHESIS_SELECT_CAPABILITY: "hypothesis_selected",
+    METHOD_DESIGN_CAPABILITY: "method_evidence_bound",
+    EXPERIMENT_DESIGN_CAPABILITY: "minimum_experiment_falsifiable",
+    DESIGN_REVIEW_CAPABILITY: "proposal_review_complete",
+    DESIGN_REVISE_CAPABILITY: "blocking_issues_resolved",
+    EXECUTION_CARD_CAPABILITY: "diagnostic_handoff_verified",
+    PACKAGE_PROJECT_CAPABILITY: "diagnostic_handoff_verified",
+}
+
+
+def active_nodes(plan: Mapping[str, object]) -> list[dict[str, object]]:
+    return [
+        dict(item)
+        for item in plan["nodes"]
+        if item["state"] not in {"invalidated", "superseded"}
+    ]
+
+
+def proposal_policy_obligations(
+    plan: Mapping[str, object],
+) -> list[dict[str, object]]:
+    obligations = []
+    for node in active_nodes(plan):
+        capability = str(node["capability_id"])
+        if capability not in PROPOSAL_CAPABILITIES:
+            continue
+        if node["state"] == "verified":
+            continue
+        status = "blocked" if node["state"] == "failed" else "unsatisfied"
+        recovery = ["satisfy_dependency"]
+        if str(node["node_id"]).startswith(
+            (REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX)
+        ):
+            recovery = [
+                "request_w11_evidence",
+                "reopen_search",
+                "narrow_hypothesis",
+                "switch_hypothesis",
+                "pause",
+            ]
+        body = {
+            "kind": _OBLIGATION_KIND.get(capability, "proposal_progress"),
+            "subject_id": str(node["node_id"]),
+            "status": status,
+            "legal_capabilities": [capability],
+            "recovery_strategies": recovery,
+        }
+        obligations.append(
+            {
+                "obligation_id": "proposal-obligation-"
+                + hashlib.sha256(canonical_json_bytes(body)).hexdigest(),
+                **body,
+            }
+        )
+    return sorted(obligations, key=lambda item: str(item["obligation_id"]))
+
+
+def _proposal_gap_binding(
+    evidence_view: Mapping[str, object],
+    issues: Sequence[Mapping[str, object]],
+) -> tuple[str, str]:
+    view = validate_proposal_evidence_view(evidence_view)
+    requested_ids = {
+        str(evidence_id)
+        for issue in issues
+        for evidence_id in issue.get("evidence_ids", [])
+    }
+    if not requested_ids:
+        raise ArtifactValidationError(
+            "Proposal evidence gap lacks an explicit Evidence identity."
+        )
+    by_id = {str(item["evidence_id"]): item for item in view["evidence"]}
+    if not requested_ids <= set(by_id):
+        raise ArtifactValidationError(
+            "Proposal evidence gap references Evidence outside the active view."
+        )
+    atom_ids = {str(by_id[evidence_id]["target_atom_id"]) for evidence_id in requested_ids}
+    if len(atom_ids) != 1:
+        raise ArtifactValidationError(
+            "Proposal evidence gap spans multiple target atoms."
+        )
+    required_by_rule = {
+        "hypothesis_evidence_gap": "boundary_condition",
+        "method_evidence_gap": "boundary_condition",
+    }
+    rules = {str(issue.get("rule_id")) for issue in issues}
+    required = {required_by_rule[rule] for rule in rules if rule in required_by_rule}
+    if not rules or not rules <= set(required_by_rule) or len(required) != 1:
+        raise ArtifactValidationError(
+            "Proposal evidence gap rule has no deterministic relation requirement."
+        )
+    return next(iter(atom_ids)), next(iter(required))
+
+
+class ProposalDesignCoordinator:
+    """Own Proposal obligations, legal drafts, and hash-only Skill inputs."""
+
+    coordinator_id = "proposal-design-coordinator-v1"
+    capability_ids = frozenset(PROPOSAL_CAPABILITIES)
+
+    def __init__(self, context: CapabilityRoutingContext) -> None:
+        if not isinstance(context.store, NativeRoutingState) or not isinstance(
+            context.workspace, ResearchArtifactReadView
+        ):
+            raise ArtifactValidationError("Proposal coordinator requires a fixed native read view.")
+        context.store.validate_context(context)
+        self.context = context
+        self.state = context.store
+        self.workspace = context.workspace
+
+    def _validate_context(self, context: CapabilityRoutingContext) -> None:
+        if context.store is not self.state or context.workspace is not self.workspace:
+            raise ArtifactValidationError("Proposal coordinator belongs to another read view.")
+        self.state.validate_context(context)
+
+    def owns(self, capability_id: str) -> bool:
+        return capability_id in self.capability_ids
+
+    def derive_obligations(
+        self, context: CapabilityRoutingContext
+    ) -> Sequence[Mapping[str, object]]:
+        self._validate_context(context)
+        return proposal_policy_obligations(context.plan)
+
+    @staticmethod
+    def _safe_excerpt(value: object, *, limit: int = 240) -> str:
+        text = re.sub(r"\s+", " ", str(value)).strip()
+        text = re.sub(
+            r"(?i)\b(api[_ -]?key|password|secret|access[_ -]?token)\b[^ ,;]*",
+            "[redacted]",
+            text,
+        )
+        text = re.sub(r"[^A-Za-z0-9 .,;:()_+\-=]", " ", text)
+        return re.sub(r"\s+", " ", text).strip()[:limit]
+
+    def _semantic_action_context(
+        self, *, plan: Mapping[str, object], node: Mapping[str, object]
+    ) -> str:
+        try:
+            inputs = self.prepare_invocation(self.context, node)
+        except (ArtifactValidationError, KeyError, OSError):
+            return ""
+        parts: list[str] = []
+        candidate_sha = inputs.get("candidate_sha256")
+        if isinstance(candidate_sha, str) and candidate_sha != ZERO_SHA256:
+            try:
+                candidate = validate_hypothesis_candidate(
+                    self.workspace.read_json(candidate_sha)
+                )
+                parts.append(
+                    "Candidate mechanism: "
+                    + self._safe_excerpt(candidate["mechanism"])
+                    + "; prediction: "
+                    + self._safe_excerpt(candidate["observable_prediction"])
+                    + "; scope: "
+                    + self._safe_excerpt(candidate["scope"])
+                    + "."
+                )
+            except (ArtifactValidationError, OSError):
+                pass
+        set_sha = inputs.get("hypothesis_set_sha256")
+        if isinstance(set_sha, str) and set_sha != ZERO_SHA256:
+            try:
+                candidates = validate_hypothesis_set(
+                    self.workspace.read_json(set_sha)
+                )
+                parts.append(
+                    f"Candidate set contains {len(candidates['candidates'])} alternatives."
+                )
+            except (ArtifactValidationError, OSError):
+                pass
+        issue_sha = inputs.get("ledger_sha256") or inputs.get(
+            "hypothesis_review_sha256"
+        )
+        if isinstance(issue_sha, str):
+            issues: Sequence[Mapping[str, object]] = ()
+            try:
+                try:
+                    issues = validate_proposal_issue_ledger(
+                        self.workspace.read_json(issue_sha)
+                    )["issues"]
+                except ArtifactValidationError:
+                    issues = validate_hypothesis_review(
+                        self.workspace.read_json(issue_sha)
+                    )["issues"]
+                if issues:
+                    summaries = [
+                        f"{item['failure_class']}: "
+                        + self._safe_excerpt(item["message"], limit=160)
+                        for item in issues[:3]
+                    ]
+                    parts.append("Open review issues: " + "; ".join(summaries) + ".")
+            except (ArtifactValidationError, OSError):
+                pass
+        view_sha = inputs.get("evidence_view_sha256")
+        if isinstance(view_sha, str):
+            try:
+                view = validate_proposal_evidence_view(
+                    self.workspace.read_json(view_sha)
+                )
+                semantics = []
+                for evidence in view["evidence"][:2]:
+                    relation = validate_evidence_relation(
+                        self.workspace.read_json(str(evidence["artifact_sha256"]))
+                    )
+                    statement = validate_evidence_statement(
+                        self.workspace.read_json(str(relation["statement_sha256"]))
+                    )
+                    semantics.append(
+                        f"{relation['relation']}: "
+                        + self._safe_excerpt(statement["statement"], limit=180)
+                    )
+                if semantics:
+                    parts.append("Evidence semantics: " + "; ".join(semantics) + ".")
+            except (ArtifactValidationError, OSError, KeyError):
+                pass
+        return " ".join(parts)[:1500]
+
+    def prepare_actions(
+        self, context: CapabilityRoutingContext
+    ) -> Sequence[CapabilityActionDraft]:
+        self._validate_context(context)
+        active = active_nodes(context.plan)
+        recovery = [
+            node
+            for node in active
+            if node["state"] == "ready"
+            and str(node["node_id"]).startswith(
+                (
+                    REQUEST_EVIDENCE_PREFIX,
+                    REOPEN_SEARCH_PREFIX,
+                    NARROW_PREFIX,
+                    SWITCH_PREFIX,
+                    ACQUIRE_PREFIX,
+                    HARD_BLOCK_PREFIX,
+                )
+            )
+        ]
+        if recovery:
+            descriptions = {
+                REQUEST_EVIDENCE_PREFIX: "Request targeted W11 evidence for the bound Proposal evidence gap.",
+                REOPEN_SEARCH_PREFIX: "Reinspect already parsed full text for the bound Proposal evidence gap.",
+                NARROW_PREFIX: "Pause: narrowing requires unavailable design artifacts.",
+                SWITCH_PREFIX: (
+                    "Switch by generating a distinct evidence-bound rival hypothesis "
+                    "and continue selection."
+                ),
+                ACQUIRE_PREFIX: (
+                    "Pause with a typed acquisition continuation; the required "
+                    "development asset is unavailable."
+                ),
+                HARD_BLOCK_PREFIX: (
+                    "Pause on the independently reviewed hard blocker without "
+                    "claiming Proposal completion."
+                ),
+            }
+            drafts = []
+            nodes = {str(item["node_id"]): item for item in context.plan["nodes"]}
+            for node in sorted(recovery, key=lambda item: str(item["node_id"])):
+                node_id = str(node["node_id"])
+                prefix = next(key for key in descriptions if node_id.startswith(key))
+                source = (
+                    nodes.get(str(node["dependencies"][0]))
+                    if len(node["dependencies"]) == 1
+                    else None
+                )
+                executable_narrow = (
+                    prefix == NARROW_PREFIX
+                    and source is not None
+                    and source["capability_id"] == DESIGN_REVIEW_CAPABILITY
+                )
+                executable = (
+                    prefix
+                    in {REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX, SWITCH_PREFIX}
+                    or executable_narrow
+                )
+                description = (
+                    "Narrow the evidence-bound hypothesis through its issue-bound Proposal revision."
+                    if executable_narrow
+                    else (
+                        "Pause: narrowing after HypothesisReview requires design artifacts that are not yet available."
+                        if prefix == NARROW_PREFIX
+                        else descriptions[prefix]
+                    )
+                )
+                drafts.append(
+                    CapabilityActionDraft(
+                        action_type="execute_skill" if executable else "pause",
+                        capability_id=str(node["capability_id"]),
+                        plan_node_id=node_id,
+                        description=description,
+                        execution_mode="policy_choice",
+                    )
+                )
+            return drafts
+
+        ready = sorted(
+            (
+                item
+                for item in active
+                if item["state"] == "ready"
+                and item["capability_id"] in PROPOSAL_CAPABILITIES
+            ),
+            key=lambda item: str(item["node_id"]),
+        )
+        drafts = []
+        for node in ready:
+            semantic = self._semantic_action_context(plan=context.plan, node=node)
+            drafts.append(
+                CapabilityActionDraft(
+                    action_type="execute_skill",
+                    capability_id=str(node["capability_id"]),
+                    plan_node_id=str(node["node_id"]),
+                    description=(
+                        "Choose this dependency-ready Proposal obligation."
+                        + (f" {semantic}" if semantic else "")
+                    ),
+                    execution_mode=PROPOSAL_EXECUTION_MODES[
+                        str(node["capability_id"])
+                    ],
+                )
+            )
+        return drafts
+
+    @staticmethod
+    def execution_by_node(
+        store: NativeRoutingState, plan: Mapping[str, object]
+    ) -> dict[str, Mapping[str, object]]:
+        active_ids = {
+            str(item["node_id"])
+            for item in plan["nodes"]
+            if item["state"] not in {"invalidated", "superseded"}
+        }
+        result: dict[str, Mapping[str, object]] = {}
+        for execution in execution_history(store):
+            node_id = str(execution["skill_invocation"]["plan_node_id"])
+            if node_id in active_ids:
+                result[node_id] = execution
+        return result
+
+    def dependency_execution(
+        self,
+        *,
+        store: NativeRoutingState,
+        plan: Mapping[str, object],
+        node: Mapping[str, object],
+        capabilities: Sequence[str],
+    ) -> Mapping[str, object]:
+        by_node = self.execution_by_node(store, plan)
+        matches = [
+            by_node[str(dependency)]
+            for dependency in node["dependencies"]
+            if str(dependency) in by_node
+            and by_node[str(dependency)]["skill_invocation"]["capability_id"]
+            in capabilities
+        ]
+        if len(matches) != 1:
+            raise ArtifactValidationError(
+                "Proposal action does not bind exactly one dependency execution."
+            )
+        return matches[0]
+
+    def ancestor_execution(
+        self,
+        *,
+        store: NativeRoutingState,
+        plan: Mapping[str, object],
+        node: Mapping[str, object],
+        capabilities: Sequence[str],
+    ) -> Mapping[str, object]:
+        nodes = {str(item["node_id"]): item for item in plan["nodes"]}
+        by_node = self.execution_by_node(store, plan)
+        frontier = [str(item) for item in node["dependencies"]]
+        visited: set[str] = set()
+        while frontier:
+            layer = []
+            for candidate_id in frontier:
+                if candidate_id in visited:
+                    continue
+                visited.add(candidate_id)
+                execution = by_node.get(candidate_id)
+                if (
+                    execution is not None
+                    and execution["skill_invocation"]["capability_id"] in capabilities
+                ):
+                    layer.append(execution)
+            if layer:
+                if len(layer) != 1:
+                    raise ArtifactValidationError(
+                        "Proposal action has ambiguous ancestor executions."
+                    )
+                return layer[0]
+            frontier = [
+                str(dependency)
+                for candidate_id in frontier
+                if candidate_id in nodes
+                for dependency in nodes[candidate_id]["dependencies"]
+            ]
+        raise ArtifactValidationError("Proposal ancestor execution is missing.")
+
+    def latest_execution_output(
+        self,
+        store: NativeRoutingState,
+        choices: Sequence[tuple[str, str]],
+        *,
+        plan: Mapping[str, object] | None = None,
+    ) -> str:
+        active_ids = None
+        if plan is not None:
+            active_ids = {
+                str(item["node_id"])
+                for item in plan["nodes"]
+                if item["state"] not in {"invalidated", "superseded"}
+            }
+        for execution in reversed(execution_history(store)):
+            if (
+                active_ids is not None
+                and str(execution["skill_invocation"]["plan_node_id"])
+                not in active_ids
+            ):
+                continue
+            capability = str(execution["skill_invocation"]["capability_id"])
+            outputs = execution["skill_result"]["outputs"]
+            for expected_capability, field in choices:
+                if capability == expected_capability and field in outputs:
+                    return str(outputs[field])
+        raise ArtifactValidationError("Proposal dependency output is missing.")
+
+    def bound_attempt(
+        self, *, head: Mapping[str, object], digest: str, capability: str
+    ) -> Mapping[str, object]:
+        matches = [
+            reference
+            for reference in head["records"]["action_attempts"]
+            if str(reference["sha256"]) == digest
+        ]
+        if len(matches) != 1:
+            raise ArtifactValidationError(
+                "Proposal continuation does not bind one ActionAttempt."
+            )
+        attempt = self.state.read_object(
+            matches[0], expected_kind="action_attempt"
+        )
+        if attempt["action_type"] != capability:
+            raise ArtifactValidationError(
+                "Proposal continuation ActionAttempt capability differs."
+            )
+        return attempt
+
+    def bound_revision_artifacts(
+        self,
+        *,
+        head: Mapping[str, object],
+        plan: Mapping[str, object],
+        node: Mapping[str, object],
+    ) -> dict[str, str]:
+        digest = str(node["node_id"]).removeprefix(REVISION_CONTINUATION_PREFIX)
+        if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            raise ArtifactValidationError(
+                "Proposal revision continuation lacks an ActionAttempt hash."
+            )
+        attempt = self.bound_attempt(
+            head=head, digest=digest, capability=DESIGN_REVISE_CAPABILITY
+        )
+        source_node = next(
+            (
+                item
+                for item in plan["nodes"]
+                if item["node_id"] == attempt["plan_node_id"]
+            ),
+            None,
+        )
+        if source_node is None or source_node["state"] != "invalidated":
+            raise ArtifactValidationError(
+                "Proposal revision continuation source is not the pivoted node."
+            )
+        validators = {
+            "candidate_sha256": validate_hypothesis_candidate,
+            "experiment_plan_sha256": validate_minimum_experiment_plan,
+            "hypothesis_set_sha256": validate_hypothesis_set,
+            "ledger_sha256": validate_proposal_issue_ledger,
+            "method_sha256": validate_method_design,
+            "revision_sha256": validate_proposal_revision,
+        }
+        found: dict[str, str] = {}
+        for reference in attempt["output_artifacts"]:
+            try:
+                value = self.workspace.read_json(str(reference["sha256"]))
+            except (ArtifactValidationError, OSError):
+                continue
+            for name, validator in validators.items():
+                try:
+                    validator(value)
+                except ArtifactValidationError:
+                    continue
+                if name in found:
+                    raise ArtifactValidationError(
+                        "Proposal revision continuation artifact is ambiguous."
+                    )
+                found[name] = str(reference["sha256"])
+        required = {
+            "candidate_sha256",
+            "experiment_plan_sha256",
+            "ledger_sha256",
+            "method_sha256",
+            "revision_sha256",
+        }
+        if not required <= set(found):
+            raise ArtifactValidationError(
+                "Proposal revision continuation artifacts are incomplete."
+            )
+        return found
+
+    def latest_typed_artifact(
+        self,
+        head: Mapping[str, object],
+        validator: object,
+        *,
+        plan: Mapping[str, object] | None = None,
+    ) -> str:
+        if plan is None:
+            plan = self.context.plan
+        active_ids = {
+            str(item["node_id"])
+            for item in plan["nodes"]
+            if item["state"] not in {"invalidated", "superseded"}
+        }
+        attempts = []
+        for reference in head["records"]["action_attempts"]:
+            attempt = self.state.read_object(
+                reference, expected_kind="action_attempt"
+            )
+            if str(attempt["plan_node_id"]) in active_ids:
+                attempts.append(attempt)
+        for attempt in reversed(attempts):
+            for artifact in reversed(attempt["output_artifacts"]):
+                try:
+                    value = self.workspace.read_json(str(artifact["sha256"]))
+                    validator(value)  # type: ignore[operator]
+                except (ArtifactValidationError, OSError):
+                    continue
+                return str(artifact["sha256"])
+        raise ArtifactValidationError("Proposal typed dependency artifact is missing.")
+
+    def prepare_invocation(
+        self,
+        context: CapabilityRoutingContext,
+        node: Mapping[str, object],
+    ) -> Mapping[str, object]:
+        self._validate_context(context)
+        capability_id = str(node["capability_id"])
+        if not self.owns(capability_id):
+            raise ArtifactValidationError("Proposal coordinator does not own capability.")
+        if not isinstance(context.store, NativeRoutingState) or context.head is None:
+            raise ArtifactValidationError("Proposal routing context is incomplete.")
+        store = context.store
+        plan = context.plan
+
+        def dependency(*capabilities: str) -> Mapping[str, object]:
+            return self.dependency_execution(
+                store=store, plan=plan, node=node, capabilities=capabilities
+            )
+
+        def ancestor(*capabilities: str) -> Mapping[str, object]:
+            return self.ancestor_execution(
+                store=store, plan=plan, node=node, capabilities=capabilities
+            )
+
+        def output(execution: Mapping[str, object], name: str) -> str:
+            return str(execution["skill_result"]["outputs"][name])
+
+        def input_value(execution: Mapping[str, object], name: str) -> str:
+            return str(execution["skill_invocation"]["inputs"][name])
+
+        node_id = str(node["node_id"])
+        if capability_id == PROBLEM_ANCHOR_CAPABILITY:
+            bind = dependency(EVIDENCE_BIND_CAPABILITY)
+            inputs = {
+                "evidence_view_sha256": output(bind, "evidence_view_sha256"),
+                "scope_sha256": self.latest_execution_output(
+                    store, [("research.topic.frame", "scope_sha256")], plan=plan
+                ),
+            }
+        elif capability_id == HYPOTHESIS_COMPOSE_CAPABILITY:
+            anchor = dependency(PROBLEM_ANCHOR_CAPABILITY)
+            inputs = {
+                "anchor_sha256": output(anchor, "anchor_sha256"),
+                "evidence_view_sha256": input_value(
+                    anchor, "evidence_view_sha256"
+                ),
+                "hypothesis_set_sha256": ZERO_SHA256,
+            }
+        elif capability_id == HYPOTHESIS_RIVAL_CAPABILITY:
+            try:
+                producer = dependency(
+                    HYPOTHESIS_COMPOSE_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY
+                )
+                set_sha = output(producer, "hypothesis_set_sha256")
+                anchor_sha = input_value(producer, "anchor_sha256")
+                view_sha = input_value(producer, "evidence_view_sha256")
+            except ArtifactValidationError:
+                selection = ancestor(HYPOTHESIS_SELECT_CAPABILITY)
+                anchor = ancestor(PROBLEM_ANCHOR_CAPABILITY)
+                set_sha = output(selection, "selected_hypothesis_set_sha256")
+                anchor_sha = output(anchor, "anchor_sha256")
+                view_sha = input_value(selection, "evidence_view_sha256")
+            inputs = {
+                "anchor_sha256": anchor_sha,
+                "evidence_view_sha256": view_sha,
+                "hypothesis_set_sha256": set_sha,
+            }
+        elif capability_id == HYPOTHESIS_SELECT_CAPABILITY:
+            if node_id.startswith(REVISION_CONTINUATION_PREFIX):
+                revised = self.bound_revision_artifacts(
+                    head=context.head, plan=plan, node=node
+                )
+                candidate_sha = revised["candidate_sha256"]
+                set_sha = revised.get("hypothesis_set_sha256")
+                if set_sha is None:
+                    raise ArtifactValidationError(
+                        "Hypothesis revision continuation lacks its candidate set."
+                    )
+                candidate = validate_hypothesis_candidate(
+                    self.workspace.read_json(candidate_sha)
+                )
+                view_sha = str(candidate["evidence_view_sha256"])
+            else:
+                producer = dependency(
+                    HYPOTHESIS_COMPOSE_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY
+                )
+                candidate_sha = output(producer, "candidate_sha256")
+                set_sha = output(producer, "hypothesis_set_sha256")
+                view_sha = input_value(producer, "evidence_view_sha256")
+            inputs = {
+                "candidate_sha256": candidate_sha,
+                "evidence_view_sha256": view_sha,
+                "hypothesis_set_sha256": set_sha,
+            }
+        elif capability_id == HYPOTHESIS_REVIEW_CAPABILITY:
+            selection = dependency(HYPOTHESIS_SELECT_CAPABILITY)
+            inputs = {
+                "candidate_sha256": output(selection, "selected_candidate_sha256"),
+                "evidence_view_sha256": input_value(
+                    selection, "evidence_view_sha256"
+                ),
+            }
+        elif capability_id == METHOD_DESIGN_CAPABILITY:
+            review = dependency(HYPOTHESIS_REVIEW_CAPABILITY)
+            selection = ancestor(HYPOTHESIS_SELECT_CAPABILITY)
+            inputs = {
+                "candidate_sha256": input_value(review, "candidate_sha256"),
+                "evidence_view_sha256": input_value(
+                    review, "evidence_view_sha256"
+                ),
+                "hypothesis_review_sha256": output(review, "review_sha256"),
+                "hypothesis_set_sha256": output(
+                    selection, "selected_hypothesis_set_sha256"
+                ),
+            }
+        elif capability_id == EXPERIMENT_DESIGN_CAPABILITY:
+            method = dependency(METHOD_DESIGN_CAPABILITY)
+            inputs = {
+                "candidate_sha256": input_value(method, "candidate_sha256"),
+                "evidence_view_sha256": input_value(method, "evidence_view_sha256"),
+                "method_sha256": output(method, "method_sha256"),
+            }
+        elif capability_id == DESIGN_REVIEW_CAPABILITY:
+            if node_id.startswith(REVISION_CONTINUATION_PREFIX):
+                revised = self.bound_revision_artifacts(
+                    head=context.head, plan=plan, node=node
+                )
+                hypothesis_review = ancestor(HYPOTHESIS_REVIEW_CAPABILITY)
+                candidate_sha = revised["candidate_sha256"]
+                view_sha = input_value(hypothesis_review, "evidence_view_sha256")
+                experiment_sha = revised["experiment_plan_sha256"]
+                method_sha = revised["method_sha256"]
+            else:
+                experiment = dependency(EXPERIMENT_DESIGN_CAPABILITY)
+                candidate_sha = input_value(experiment, "candidate_sha256")
+                view_sha = input_value(experiment, "evidence_view_sha256")
+                experiment_sha = output(experiment, "experiment_plan_sha256")
+                method_sha = input_value(experiment, "method_sha256")
+            inputs = {
+                "candidate_sha256": candidate_sha,
+                "evidence_view_sha256": view_sha,
+                "experiment_plan_sha256": experiment_sha,
+                "method_sha256": method_sha,
+            }
+        elif capability_id == DESIGN_REVISE_CAPABILITY:
+            review = dependency(DESIGN_REVIEW_CAPABILITY)
+            inputs = {
+                "candidate_sha256": input_value(review, "candidate_sha256"),
+                "evidence_view_sha256": input_value(review, "evidence_view_sha256"),
+                "experiment_plan_sha256": input_value(
+                    review, "experiment_plan_sha256"
+                ),
+                "ledger_sha256": output(review, "ledger_sha256"),
+                "method_sha256": input_value(review, "method_sha256"),
+                "strategy_code": (
+                    0 if "narrow" in node_id else (1 if "method" in node_id else 2)
+                ),
+            }
+        elif capability_id == EXECUTION_CARD_CAPABILITY:
+            review = dependency(DESIGN_REVIEW_CAPABILITY)
+            inputs = {
+                "candidate_sha256": input_value(review, "candidate_sha256"),
+                "evidence_view_sha256": input_value(review, "evidence_view_sha256"),
+                "experiment_plan_sha256": input_value(
+                    review, "experiment_plan_sha256"
+                ),
+                "method_sha256": input_value(review, "method_sha256"),
+            }
+        elif capability_id == PACKAGE_PROJECT_CAPABILITY:
+            card = dependency(EXECUTION_CARD_CAPABILITY)
+            review = ancestor(DESIGN_REVIEW_CAPABILITY)
+            hypothesis_review = ancestor(HYPOTHESIS_REVIEW_CAPABILITY)
+            selection = ancestor(HYPOTHESIS_SELECT_CAPABILITY)
+            anchor = ancestor(PROBLEM_ANCHOR_CAPABILITY)
+            inputs = {
+                "anchor_sha256": output(anchor, "anchor_sha256"),
+                "candidate_sha256": input_value(card, "candidate_sha256"),
+                "design_ledger_sha256": output(review, "ledger_sha256"),
+                "evidence_view_sha256": input_value(card, "evidence_view_sha256"),
+                "execution_card_sha256": output(card, "execution_card_sha256"),
+                "experiment_plan_sha256": input_value(
+                    card, "experiment_plan_sha256"
+                ),
+                "hypothesis_review_sha256": output(
+                    hypothesis_review, "review_sha256"
+                ),
+                "hypothesis_set_sha256": output(
+                    selection, "selected_hypothesis_set_sha256"
+                ),
+                "method_sha256": input_value(card, "method_sha256"),
+            }
+        else:  # pragma: no cover
+            raise ArtifactValidationError("Proposal capability is unsupported.")
+        return inputs
+
+    def revision_reduction(
+        self,
+        context: CapabilityRoutingContext,
+        *,
+        node_id: str,
+        attempt_sha256: str,
+        namespaces: set[str],
+    ) -> CapabilityReduction:
+        """Own the Proposal suffix selected by one sparse issue-bound revision."""
+        self._validate_context(context)
+
+        if "hypothesis" in namespaces:
+            suffix = {
+                HYPOTHESIS_REVIEW_CAPABILITY,
+                HYPOTHESIS_SELECT_CAPABILITY,
+                METHOD_DESIGN_CAPABILITY,
+                EXPERIMENT_DESIGN_CAPABILITY,
+                DESIGN_REVIEW_CAPABILITY,
+                DESIGN_REVISE_CAPABILITY,
+                EXECUTION_CARD_CAPABILITY,
+                PACKAGE_PROJECT_CAPABILITY,
+            }
+            next_capability = HYPOTHESIS_SELECT_CAPABILITY
+            preserved_capability = PROBLEM_ANCHOR_CAPABILITY
+        elif "method" in namespaces:
+            suffix = {
+                METHOD_DESIGN_CAPABILITY,
+                EXPERIMENT_DESIGN_CAPABILITY,
+                DESIGN_REVIEW_CAPABILITY,
+                DESIGN_REVISE_CAPABILITY,
+                EXECUTION_CARD_CAPABILITY,
+                PACKAGE_PROJECT_CAPABILITY,
+            }
+            next_capability = DESIGN_REVIEW_CAPABILITY
+            preserved_capability = HYPOTHESIS_REVIEW_CAPABILITY
+        else:
+            suffix = {
+                EXPERIMENT_DESIGN_CAPABILITY,
+                DESIGN_REVIEW_CAPABILITY,
+                DESIGN_REVISE_CAPABILITY,
+                EXECUTION_CARD_CAPABILITY,
+                PACKAGE_PROJECT_CAPABILITY,
+            }
+            next_capability = DESIGN_REVIEW_CAPABILITY
+            preserved_capability = HYPOTHESIS_REVIEW_CAPABILITY
+        nodes = {str(item["node_id"]): dict(item) for item in context.plan["nodes"]}
+        invalidated = tuple(
+            sorted(
+                candidate_id
+                for candidate_id, candidate in nodes.items()
+                if candidate["state"] not in {"invalidated", "superseded"}
+                and (
+                    candidate["capability_id"] in suffix
+                    or candidate_id == node_id
+                )
+            )
+        )
+        preserved = next(
+            item
+            for item in nodes.values()
+            if item["state"] == "verified"
+            and item["capability_id"] == preserved_capability
+        )
+        successor = research_node(
+            next_capability,
+            [str(preserved["node_id"])],
+            {"revision_attempt_sha256": attempt_sha256},
+            state="ready",
+        )
+        successor["node_id"] = f"{REVISION_CONTINUATION_PREFIX}{attempt_sha256}"
+        return CapabilityReduction(
+            node_states=tuple((item, "invalidated") for item in invalidated),
+            continuations=(successor,),
+            invalidation_candidates=invalidated,
+            pivot_candidate={
+                "pivot_kind": "proposal_local_revision",
+                "pivot_node_id": node_id,
+                "resolution_reason_code": "proposal_issue_owned_suffix_replaced",
+            },
+        )
+
+    @staticmethod
+    def _recovery_invalidation_candidates(
+        nodes: Mapping[str, Mapping[str, object]], *, include_node_id: str | None
+    ) -> tuple[str, ...]:
+        prefixes = (
+            REQUEST_EVIDENCE_PREFIX,
+            REOPEN_SEARCH_PREFIX,
+            NARROW_PREFIX,
+            SWITCH_PREFIX,
+            ACQUIRE_PREFIX,
+            HARD_BLOCK_PREFIX,
+        )
+        return tuple(
+            sorted(
+                candidate_id
+                for candidate_id, candidate in nodes.items()
+                if candidate["state"] not in {"invalidated", "superseded"}
+                and (
+                    candidate["capability_id"] in PROPOSAL_CAPABILITIES
+                    or candidate_id.startswith(prefixes)
+                    or candidate_id == include_node_id
+                )
+            )
+        )
+
+    def recovery_query_reduction(
+        self,
+        context: CapabilityRoutingContext,
+        *,
+        node_id: str,
+        attempt_sha256: str,
+        query_plan_sha256: str,
+    ) -> CapabilityReduction:
+        """Own the Proposal-gap return route through discovery and identity merge."""
+        self._validate_context(context)
+
+        if not isinstance(context.store, NativeRoutingState):
+            raise ArtifactValidationError("Proposal recovery store is unavailable.")
+        plan = validate_literature_query_plan_v2(
+            self.workspace.read_json(query_plan_sha256)
+        )
+        nodes = {str(item["node_id"]): dict(item) for item in context.plan["nodes"]}
+        invalidated = self._recovery_invalidation_candidates(
+            nodes, include_node_id=node_id
+        )
+        focus = next(
+            item
+            for item in nodes.values()
+            if item["capability_id"] == ATOM_FOCUS_CAPABILITY
+            and item["state"] == "verified"
+        )
+        continuations: list[Mapping[str, object]] = []
+        searches: list[str] = []
+        for index, query in enumerate(plan["queries"]):
+            item = research_node(
+                SEARCH_CAPABILITY,
+                [str(focus["node_id"])],
+                {
+                    "query_id": query["query_id"],
+                    "proposal_gap": True,
+                    "query_index": index,
+                },
+                state="ready",
+            )
+            item["node_id"] = f"{RECOVERY_SEARCH_PREFIX}{attempt_sha256}-q{index}"
+            continuations.append(item)
+            searches.append(str(item["node_id"]))
+        active_verified = {
+            str(item["node_id"]): item
+            for item in nodes.values()
+            if item["state"] == "verified"
+        }
+        active_merges = [
+            str(execution["skill_invocation"]["plan_node_id"])
+            for execution in execution_history(context.store)
+            if execution["skill_invocation"]["capability_id"]
+            == IDENTITY_MERGE_CAPABILITY
+            and str(execution["skill_invocation"]["plan_node_id"])
+            in active_verified
+        ]
+        sources = (
+            [active_merges[-1], *searches]
+            if active_merges
+            else [
+                *sorted(
+                    key
+                    for key, item in active_verified.items()
+                    if item["capability_id"] == SEARCH_CAPABILITY
+                ),
+                *searches,
+            ]
+        )
+        if len(sources) < 2:
+            raise ArtifactValidationError(
+                "Proposal recovery query leaves too few W11 sources to merge."
+            )
+        merged_source = sources[0]
+        for ordinal, source in enumerate(sources[1:], 1):
+            item = research_node(
+                IDENTITY_MERGE_CAPABILITY,
+                [merged_source, source],
+                {"query_plan": plan["query_plan_id"], "ordinal": ordinal},
+            )
+            continuations.append(item)
+            merged_source = str(item["node_id"])
+        return CapabilityReduction(
+            node_states=tuple((item, "invalidated") for item in invalidated),
+            continuations=tuple(continuations),
+            invalidation_candidates=invalidated,
+            pivot_candidate={
+                "pivot_kind": "proposal_evidence_gap",
+                "pivot_node_id": node_id,
+                "resolution_reason_code": "proposal_gap_returned_to_w11",
+            },
+        )
+
+    def recovery_reinspect_reduction(
+        self,
+        context: CapabilityRoutingContext,
+        *,
+        node_id: str,
+        attempt_sha256: str,
+        source_dependencies: Sequence[str],
+    ) -> CapabilityReduction:
+        """Own the Proposal-gap route that reuses an already parsed corpus."""
+        self._validate_context(context)
+
+        nodes = {str(item["node_id"]): dict(item) for item in context.plan["nodes"]}
+        invalidated = self._recovery_invalidation_candidates(
+            nodes, include_node_id=None
+        )
+        relation = research_node(
+            EVIDENCE_RELATION_CAPABILITY,
+            source_dependencies,
+            {"statement_attempt_sha256": attempt_sha256},
+            state="ready",
+        )
+        relation["node_id"] = f"{RECOVERY_RELATION_PREFIX}{attempt_sha256}"
+        return CapabilityReduction(
+            node_states=tuple((item, "invalidated") for item in invalidated),
+            continuations=(relation,),
+            invalidation_candidates=invalidated,
+            pivot_candidate={
+                "pivot_kind": "proposal_evidence_gap",
+                "pivot_node_id": node_id,
+                "resolution_reason_code": "proposal_gap_reinspected_in_w11",
+            },
+        )
+
+    def reduce_execution(
+        self,
+        context: CapabilityRoutingContext,
+        execution: Mapping[str, object],
+    ) -> CapabilityReduction:
+        self._validate_context(context)
+        capability_id = str(execution["skill_invocation"]["capability_id"])
+        if not self.owns(capability_id):
+            raise ArtifactValidationError(
+                f"Proposal coordinator cannot reduce {capability_id}."
+            )
+        if (
+            not isinstance(context.store, NativeRoutingState)
+            or context.head is None
+            or context.workspace is None
+        ):
+            raise ArtifactValidationError("Proposal reduction context is incomplete.")
+        outputs = execution["skill_result"]["outputs"]
+        node_id = str(execution["skill_invocation"]["plan_node_id"])
+        nodes = {str(item["node_id"]): dict(item) for item in context.plan["nodes"]}
+        continuations: list[Mapping[str, object]] = []
+        node_states: list[tuple[str, str]] = []
+        observations: list[Mapping[str, object]] = []
+
+        def add(
+            capability: str,
+            dependencies: Sequence[str],
+            qualifier: object,
+            *,
+            state: str = "pending",
+            prefix: str | None = None,
+        ) -> str:
+            item = research_node(
+                capability, dependencies, qualifier, state=state
+            )
+            if prefix is not None:
+                item["node_id"] = prefix + hashlib.sha256(
+                    canonical_json_bytes(qualifier)
+                ).hexdigest()
+            continuations.append(item)
+            return str(item["node_id"])
+
+        def proposal_gap(
+            issues: Sequence[Mapping[str, object]],
+        ) -> Mapping[str, object]:
+            graph_sha = self.latest_execution_output(
+                context.store,
+                [(EVIDENCE_GRAPH_CAPABILITY, "evidence_graph_sha256")],
+                plan=context.plan,
+            )
+            graph = validate_evidence_graph(self.workspace.read_json(graph_sha))
+            if not graph["accepted_relation_sha256"]:
+                raise ArtifactValidationError(
+                    "Proposal evidence gap lacks a W11 relation."
+                )
+            view_sha = self.latest_execution_output(
+                context.store,
+                [(EVIDENCE_BIND_CAPABILITY, "evidence_view_sha256")],
+                plan=context.plan,
+            )
+            view = validate_proposal_evidence_view(
+                self.workspace.read_json(view_sha)
+            )
+            atom_id, required_relation = _proposal_gap_binding(view, issues)
+            referenced = {
+                str(item["artifact_sha256"])
+                for item in view["evidence"]
+                if str(item["evidence_id"])
+                in {
+                    str(evidence_id)
+                    for issue in issues
+                    for evidence_id in issue["evidence_ids"]
+                }
+            }
+            if not referenced <= set(graph["accepted_relation_sha256"]):
+                raise ArtifactValidationError(
+                    "Proposal evidence gap view is not bound to the active W11 graph."
+                )
+            return build_evidence_gap(
+                atom_id=atom_id,
+                required_relation=required_relation,
+                description="; ".join(
+                    sorted(str(item["message"]) for item in issues)
+                ),
+                graph_sha256=graph_sha,
+                exhausted_query_ids=[],
+                status="open",
+            )
+
+        def install_recovery(gap_sha: str) -> None:
+            focus = next(
+                item
+                for item in nodes.values()
+                if item["capability_id"] == ATOM_FOCUS_CAPABILITY
+                and item["state"] == "verified"
+            )
+            parsed_ids = {
+                str(item["node_id"])
+                for item in nodes.values()
+                if item["capability_id"] == PDF_PARSE_CAPABILITY
+                and item["state"] == "verified"
+            }
+            parsed_node_id = next(
+                (
+                    str(item["skill_invocation"]["plan_node_id"])
+                    for item in reversed(execution_history(context.store))
+                    if item["skill_invocation"]["capability_id"]
+                    == PDF_PARSE_CAPABILITY
+                    and item["skill_result"]["status"] == "completed"
+                    and str(item["skill_invocation"]["plan_node_id"])
+                    in parsed_ids
+                ),
+                None,
+            )
+            if parsed_node_id is None:
+                raise ArtifactValidationError(
+                    "Proposal full-text reinspection lacks a verified parsed corpus."
+                )
+            qualifier = {"gap_sha256": gap_sha, "source_node": node_id}
+            add(
+                QUERY_PLAN_CAPABILITY,
+                [str(focus["node_id"])],
+                {**qualifier, "strategy": "request_w11_evidence"},
+                state="ready",
+                prefix=REQUEST_EVIDENCE_PREFIX,
+            )
+            add(
+                EVIDENCE_STATEMENT_CAPABILITY,
+                [parsed_node_id],
+                {**qualifier, "strategy": "reinspect_existing_fulltext"},
+                state="ready",
+                prefix=REOPEN_SEARCH_PREFIX,
+            )
+            add(
+                DESIGN_REVISE_CAPABILITY,
+                [node_id],
+                {**qualifier, "strategy": "narrow_hypothesis"},
+                state="ready",
+                prefix=NARROW_PREFIX,
+            )
+            add(
+                HYPOTHESIS_RIVAL_CAPABILITY,
+                [node_id],
+                {**qualifier, "strategy": "switch_hypothesis"},
+                state="ready",
+                prefix=SWITCH_PREFIX,
+            )
+
+        def install_hypothesis_alternatives(issue_sha: str) -> None:
+            qualifier = {"issue_sha256": issue_sha, "source_node": node_id}
+            add(
+                DESIGN_REVISE_CAPABILITY,
+                [node_id],
+                {**qualifier, "strategy": "narrow_hypothesis"},
+                state="ready",
+                prefix=NARROW_PREFIX,
+            )
+            add(
+                HYPOTHESIS_RIVAL_CAPABILITY,
+                [node_id],
+                {**qualifier, "strategy": "switch_hypothesis"},
+                state="ready",
+                prefix=SWITCH_PREFIX,
+            )
+
+        if capability_id == EVIDENCE_BIND_CAPABILITY:
+            add(PROBLEM_ANCHOR_CAPABILITY, [node_id], outputs)
+        elif capability_id == PROBLEM_ANCHOR_CAPABILITY:
+            add(HYPOTHESIS_COMPOSE_CAPABILITY, [node_id], outputs)
+        elif capability_id in {
+            HYPOTHESIS_COMPOSE_CAPABILITY,
+            HYPOTHESIS_RIVAL_CAPABILITY,
+        }:
+            add(HYPOTHESIS_SELECT_CAPABILITY, [node_id], outputs)
+            if int(outputs["candidate_count"]) < 3:
+                add(HYPOTHESIS_RIVAL_CAPABILITY, [node_id], outputs)
+        elif capability_id == HYPOTHESIS_SELECT_CAPABILITY:
+            for sibling in nodes.values():
+                if (
+                    sibling["state"] == "ready"
+                    and sibling["capability_id"]
+                    in {HYPOTHESIS_SELECT_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY}
+                ):
+                    node_states.append((str(sibling["node_id"]), "superseded"))
+            add(HYPOTHESIS_REVIEW_CAPABILITY, [node_id], outputs)
+        elif capability_id == HYPOTHESIS_REVIEW_CAPABILITY:
+            review = validate_hypothesis_review(
+                self.workspace.read_json(str(outputs["review_sha256"]))
+            )
+            if review["verdict"] == "accepted":
+                add(METHOD_DESIGN_CAPABILITY, [node_id], outputs)
+            else:
+                gaps = [
+                    item
+                    for item in review["issues"]
+                    if item["failure_class"] == "evidence_gap"
+                ]
+                if gaps:
+                    gap = proposal_gap(gaps)
+                    gap_sha = hashlib.sha256(canonical_json_bytes(gap)).hexdigest()
+                    observations.append(gap)
+                    install_recovery(gap_sha)
+                other = [
+                    item
+                    for item in review["issues"]
+                    if item["failure_class"] != "evidence_gap"
+                ]
+                if any(item["failure_class"] == "hard_blocker" for item in other):
+                    add(
+                        DESIGN_REVISE_CAPABILITY,
+                        [node_id],
+                        {"review_sha256": outputs["review_sha256"]},
+                        state="ready",
+                        prefix=HARD_BLOCK_PREFIX,
+                    )
+                elif other and not gaps:
+                    install_hypothesis_alternatives(str(outputs["review_sha256"]))
+        elif capability_id == METHOD_DESIGN_CAPABILITY:
+            add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs)
+        elif capability_id == EXPERIMENT_DESIGN_CAPABILITY:
+            add(DESIGN_REVIEW_CAPABILITY, [node_id], outputs)
+        elif capability_id == DESIGN_REVIEW_CAPABILITY:
+            ledger = validate_proposal_issue_ledger(
+                self.workspace.read_json(str(outputs["ledger_sha256"]))
+            )
+            gaps = [
+                item
+                for item in ledger["issues"]
+                if item["required_action"] == "request_evidence"
+            ]
+            if gaps:
+                gap = proposal_gap(gaps)
+                gap_sha = hashlib.sha256(canonical_json_bytes(gap)).hexdigest()
+                observations.append(gap)
+                install_recovery(gap_sha)
+            elif ledger["issues"]:
+                classes = {str(item["failure_class"]) for item in ledger["issues"]}
+                strategies = []
+                if "overclaim" in classes:
+                    strategies.append("narrow")
+                if "method_error" in classes:
+                    strategies.append("method")
+                if "experiment_unidentifiable" in classes:
+                    strategies.append("experiment")
+                for strategy in strategies:
+                    add(
+                        DESIGN_REVISE_CAPABILITY,
+                        [node_id],
+                        {
+                            "ledger_sha256": outputs["ledger_sha256"],
+                            "strategy": strategy,
+                        },
+                        state="ready",
+                        prefix=f"node-proposal-revise-{strategy}-",
+                    )
+                if "acquisition_required" in classes:
+                    add(
+                        FULLTEXT_ACQUIRE_CAPABILITY,
+                        [node_id],
+                        {"ledger_sha256": outputs["ledger_sha256"]},
+                        state="ready",
+                        prefix=ACQUIRE_PREFIX,
+                    )
+                if "hard_blocker" in classes:
+                    add(
+                        DESIGN_REVISE_CAPABILITY,
+                        [node_id],
+                        {"ledger_sha256": outputs["ledger_sha256"]},
+                        state="ready",
+                        prefix=HARD_BLOCK_PREFIX,
+                    )
+                if not strategies and not classes.intersection(
+                    {"acquisition_required", "hard_blocker"}
+                ):
+                    raise ArtifactValidationError(
+                        "Proposal review has no honest continuation."
+                    )
+            else:
+                add(EXECUTION_CARD_CAPABILITY, [node_id], outputs)
+        elif capability_id == EXECUTION_CARD_CAPABILITY:
+            add(PACKAGE_PROJECT_CAPABILITY, [node_id], outputs)
+        return CapabilityReduction(
+            node_states=tuple(node_states),
+            continuations=tuple(continuations),
+            observations=tuple(observations),
+        )
+
+
+__all__ = [
+    "ACQUIRE_PREFIX",
+    "HARD_BLOCK_PREFIX",
+    "NARROW_PREFIX",
+    "PROPOSAL_PRIMARY_OUTPUT",
+    "RECOVERY_RELATION_PREFIX",
+    "RECOVERY_SEARCH_PREFIX",
+    "REOPEN_SEARCH_PREFIX",
+    "REQUEST_EVIDENCE_PREFIX",
+    "REVISION_CONTINUATION_PREFIX",
+    "SWITCH_PREFIX",
+    "ProposalDesignCoordinator",
+    "active_nodes",
+    "proposal_policy_obligations",
+]

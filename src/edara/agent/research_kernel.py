@@ -9,7 +9,7 @@ from .capability_routing import CapabilityRoutingContext
 from .research_capability_routing import build_research_coordinator_registry, research_node as _node
 from .research_evidence_skills import FULLTEXT_ACQUIRE_CAPABILITY, PASSAGE_RANK_CAPABILITY, QUERY_PLAN_CAPABILITY, TOPIC_FRAME_CAPABILITY
 from .skill_contracts import build_observation, canonical_sha256
-from .kernel_types import PreparedAgentTurn, PreparedSkillInvocation
+from .kernel_types import PreparedAgentTurn, PreparedSkillInvocation, KernelTurnReduction
 
 def minimum_research_evidence_nodes() -> list[dict[str, object]]:
     """Return the only Policy-authored W11 minimum plan extension."""
@@ -192,3 +192,27 @@ class ResearchEvidenceAgentKernel:
                      "observation": build_observation(skill_spec=spec, invocation=call,
                          skill_result=result, created_at=result["created_at"])}
         return self.coordinators.owner(call["capability_id"]).reduce_execution(context, execution)
+
+
+    def reduce_turn(
+        self,
+        *,
+        decision: Mapping[str, object] | None,
+        failure: Mapping[str, object] | None,
+        selected_action: Mapping[str, object] | None,
+    ) -> KernelTurnReduction:
+        if failure is not None:
+            return KernelTurnReduction("policy_failure")
+        if decision is None or selected_action is None:
+            raise ArtifactValidationError("Research evidence turn lacks a decision.")
+        route = {
+            "pause": "pause",
+            "plan_delta": "plan",
+            "propose_finish": "finish",
+            "execute_action": "execute",
+        }.get(str(decision["decision_type"]))
+        if route is None:
+            raise ArtifactValidationError(
+                "Research evidence decision route is invalid."
+            )
+        return KernelTurnReduction(route)

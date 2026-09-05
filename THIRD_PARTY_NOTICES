@@ -32,3 +32,21 @@ Source: https://huggingface.co/BAAI/bge-m3/tree/5617a9f61b028005a4858fdac845db40
 License: MIT (official model card)
 Purpose: multilingual single-run dense retrieval. Weights are prepared in an
 external resource directory, hash-verified and never included in distributions.
+
+Method references (no third-party framework code copied)
+=======================================================
+The versioned evaluation/manifests/p24-external-skill-sources-v1.json preserves
+source revisions, file/license hashes, capability mappings and adoption limits
+for Sakana AI's AI Scientist and AI Scientist-v2 and the Apodex Harness method.
+The AI Scientist sources use The AI Scientist Source Code License 1.0; the
+referenced FrontierAgent repository uses Apache-2.0. Paper/website terms remain
+separate. These are method references, not redistributed dependency code.
+
+Memory design references: Letta (resident/on-demand context), Zep/Graphiti
+(provenance and temporal relations), MemOS (memory lifecycle), Mem0 (structured
+and multi-signal retrieval). E-DARA does not bundle their controllers or grant
+summaries scientific Evidence authority. Official references:
+https://docs.letta.com/agent-sdk/memory
+https://help.getzep.com/graphiti/core-concepts/adding-episodes
+https://memos-docs.openmem.net/cn/memos_cloud/introduction/mem_lifecycle/
+https://docs.mem0.ai/core-concepts/how-it-works

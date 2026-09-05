@@ -1,0 +1,438 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from edara.agent.research_model_ports import DeepSeekEvidenceProposer
+
+from edara.agent.research_model_ports import GLMEvidenceReviewer
+
+from edara.agent.research_providers import LiveFullTextAcquisition
+
+from edara.agent.research_providers import LiveLiteratureProvider
+
+from edara.agent.research_model_ports import _source_clause_options
+
+from edara.agent.research_model_ports import _source_span_for_statement
+
+from edara.errors import ArtifactValidationError
+
+from edara.errors import SearchAPIError
+
+from edara.search.adapter import SearchPaper
+
+class _SearchAdapter:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def search_provider(
+        self,
+        provider: str,
+        query: str,
+        *,
+        limit: int,
+        year_to: int,
+    ) -> list[SearchPaper]:
+        self.calls.append((provider, query))
+        return [
+            SearchPaper(
+                arxiv_id="",
+                title="A provider-bound test paper",
+                authors=["A. Researcher", " A. Researcher "],
+                year=2025,
+                abstract="A bounded source for testing.",
+                provider=provider,
+                provider_record_id="W1",
+                pdf_url="https://oa.example/paper.pdf",
+                license_uri="cc-by",
+            ),
+            SearchPaper(
+                title="A corrupted provider record",
+                authors=["B. Researcher"],
+                year=2025,
+                abstract="x" * 8193,
+                provider=provider,
+                provider_record_id="W2",
+            ),
+        ]
+
+
+def _revision_query() -> dict[str, object]:
+    return {
+        "text": "failure boundary for iterative correction",
+        "purpose": "conflict_failure",
+        "parent_query_id": "query-parent",
+    }
+
+
+def test_live_provider_fault_is_explicit_and_one_shot() -> None:
+    adapter = _SearchAdapter()
+    provider = LiveLiteratureProvider(adapter, inject_targeted_fault=True)
+
+    with pytest.raises(
+        SearchAPIError, match="provider_unavailable_validation_fault"
+    ) as captured:
+        provider.search("openalex", _revision_query())
+    assert captured.value.category == "provider_unavailable_validation_fault"
+
+    rows = provider.search("openalex", _revision_query())
+    assert provider.injected is True
+    assert adapter.calls == [("openalex", "failure boundary for iterative correction")]
+    assert rows[0]["openalex_id"] == "W1"
+    assert len(rows) == 1
+    assert rows[0]["authors"] == ["A. Researcher"]
+    assert rows[0]["access_locations"] == [
+        {
+            "provider": "openalex",
+            "location_type": "openalex_oa_pdf",
+            "locator": "https://oa.example/paper.pdf",
+            "version": None,
+            "license": "cc-by",
+        }
+    ]
+
+
+def test_evidence_statement_source_span_is_copied_deterministically() -> None:
+    text = (
+        "This sentence concerns an unrelated baseline.\n"
+        "Iterative test-time correction reduces accumulated diffusion error under a contraction condition.\n"
+        "The guarantee fails outside that condition."
+    )
+
+    quote, start, end = _source_span_for_statement(
+        text, "Test-time correction reduces diffusion error under contraction."
+    )
+
+    assert quote == (
+        "Iterative test-time correction reduces accumulated diffusion error under a contraction condition."
+    )
+    assert text[start:end] == quote
+
+
+def test_atom_extraction_uses_indexed_exact_clause_and_string_fields() -> None:
+    captured: dict[str, object] = {}
+    exact_clause = "Iterative correction reduces accumulated approximation error."
+
+    class _Model:
+        def call(self, **kwargs):
+            captured.update(kwargs)
+            return (
+                {
+                    "atoms": [
+                        {
+                            "chunk_id": "chunk-one",
+                            "atom_role": "core_mechanism",
+                            "category": "test-time correction",
+                            "condition": "Under iterative inference",
+                            "cross_domain_hooks": "iterative solvers",
+                            "design_rationale": "Suppress accumulated error",
+                            "detail_spec": "Apply a bounded correction per step",
+                            "evidence_need": "direct_validation",
+                            "evidence_priority": "high",
+                            "expected_effect": "correction reduces accumulated error",
+                            "extraction_confidence": 0.8,
+                            "limitation_notes": "Only the stated inference setting",
+                            "priority_rationale": "Directly tests the mechanism",
+                            "proposal_priority": "high",
+                            "source_clause_index": 0,
+                            "technical_keyword": "iterative correction",
+                            "topic_relevance": "high",
+                            "transfer_value": "medium",
+                        }
+                    ]
+                },
+                None,
+                {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
+            )
+
+    proposals, _receipt, _usage = DeepSeekEvidenceProposer(_Model()).extract_atoms(
+        candidate={},
+        roles=["core_mechanism"],
+        chunks=[{"chunk_id": "chunk-one", "text": exact_clause}],
+        max_atoms=1,
+    )
+
+    assert proposals[0]["source_clause"] == exact_clause
+    assert proposals[0]["mechanism"] == exact_clause
+    assert "source_clause_index" not in proposals[0]
+    assert "cross_domain_hooks" in str(captured["prompt"])
+    assert "never an array or object" in str(captured["prompt"])
+    assert "choose source_clause_index" in str(captured["prompt"])
+    assert "do not emit source_clause or mechanism" in str(captured["prompt"])
+
+
+def test_glm_atom_review_uses_bounded_scientific_projection() -> None:
+    captured: dict[str, object] = {}
+
+    class FakeModel:
+        def call(self, *, system: str, prompt: str):
+            captured.update(system=system, prompt=prompt)
+            return (
+                {
+                    "items": [
+                        {
+                            "atom_id": "technical-atom-a",
+                            "verdict": "accepted",
+                            "reason_code": "source_clause_entails_atom",
+                        }
+                    ]
+                },
+                {"schema_version": "edara.research-model-call/v1"},
+                {"model_calls": 1, "network_requests": 1},
+            )
+
+    reviewer = GLMEvidenceReviewer(FakeModel())  # type: ignore[arg-type]
+    items, _, _ = reviewer.review_atoms(
+        {
+            "schema_version": "edara.technical-atom-set/v1",
+            "atom_set_id": "atom-set-a",
+            "extraction_plan_sha256": "a" * 64,
+            "atoms": [
+                {
+                    "atom_id": "technical-atom-a",
+                    "candidate_id": "candidate-a",
+                    "chunk_id": "chunk-a",
+                    "parsed_paper_sha256": "b" * 64,
+                    "technical_atom": {
+                        "atom_role": "core_mechanism",
+                        "condition": "under accelerated sampling",
+                        "mechanism": "the exact source mechanism",
+                        "expected_effect": "iteration error is bounded",
+                        "source_clause": "the exact source mechanism",
+                        "limitation_notes": "only the reported setting",
+                        "detail_spec": "must not be sent to the reviewer",
+                        "design_rationale": "must not be sent to the reviewer",
+                    },
+                }
+            ],
+        }
+    )
+
+    assert items[0]["atom_id"] == "technical-atom-a"
+    assert "Do not perform extended analysis" in str(captured["system"])
+    assert "the exact source mechanism" in str(captured["prompt"])
+    assert "detail_spec" not in str(captured["prompt"])
+    assert "design_rationale" not in str(captured["prompt"])
+
+
+def test_atom_source_clause_choices_require_two_informative_grounding_terms() -> None:
+    choices = _source_clause_options(
+        "MRI.\nIterative correction reduces accumulated approximation error."
+    )
+
+    assert choices == [
+        "Iterative correction reduces accumulated approximation error."
+    ]
+
+
+def test_relation_review_uses_bounded_payload_and_exact_statement_coverage() -> None:
+    captured: dict[str, object] = {}
+
+    class _Model:
+        def call(self, **kwargs):
+            captured.update(kwargs)
+            return (
+                {
+                    "relations": [
+                        {
+                            "target_atom_id": "atom-a",
+                            "statement_sha256": "a" * 64,
+                            "relation": "supports",
+                            "status": "accepted",
+                            "source_entailment": True,
+                            "relation_entailment": True,
+                            "scope_consistent": True,
+                            "reason_code": "direct_support",
+                        }
+                    ]
+                },
+                None,
+                {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
+            )
+
+    relations, _receipt, _usage = GLMEvidenceReviewer(_Model()).review_relations(
+        evidence_plan={"needs": [{"atom_id": "atom-a", "need": "direct_validation"}]},
+        atom_set={
+            "atoms": [
+                {
+                    "atom_id": "atom-a",
+                    "technical_atom": {
+                        "atom_role": "core_mechanism",
+                        "condition": "during iterative inference",
+                        "mechanism": "correction reduces accumulated error",
+                        "expected_effect": "improved trajectory stability",
+                        "source_clause": "Correction reduces accumulated error.",
+                        "detail_spec": "must-not-enter-the-review-prompt",
+                    },
+                }
+            ]
+        },
+        statements=[
+            {
+                "artifact_sha256": "a" * 64,
+                "candidate_id": "paper-a",
+                "statement": "Correction reduces accumulated error.",
+                "qualifiers": ["iterative inference"],
+                "exact_quote": "Correction reduces accumulated error.",
+                "document_text_sha256": "b" * 64,
+            }
+        ],
+    )
+
+    prompt = str(captured["prompt"])
+    assert len(relations) == 1
+    assert "must-not-enter-the-review-prompt" not in prompt
+    assert "document_text_sha256" not in prompt
+    assert "exactly one assessment for every shown pair" in prompt
+    assert '"target_atom":{"atom_id":"atom-a"' in prompt
+    assert '"expected_relation":"supports"' in prompt
+    assert '"requested_need":"direct_validation"' in prompt
+
+
+def test_relation_review_rejects_accepted_relation_outside_requested_need() -> None:
+    class _Model:
+        def call(self, **_kwargs):
+            return (
+                {
+                    "relations": [
+                        {
+                            "target_atom_id": "atom-a",
+                            "statement_sha256": "a" * 64,
+                            "relation": "supports",
+                            "status": "accepted",
+                            "source_entailment": True,
+                            "relation_entailment": True,
+                            "scope_consistent": True,
+                            "reason_code": "wrong_relation_for_need",
+                        }
+                    ]
+                },
+                None,
+                {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
+            )
+
+    with pytest.raises(
+        ArtifactValidationError, match="outside the requested need"
+    ):
+        GLMEvidenceReviewer(_Model()).review_relations(
+            evidence_plan={
+                "needs": [{"atom_id": "atom-a", "need": "boundary_condition"}]
+            },
+            atom_set={
+                "atoms": [
+                    {
+                        "atom_id": "atom-a",
+                        "technical_atom": {
+                            "atom_role": "core_mechanism",
+                            "condition": "during iterative inference",
+                            "mechanism": "correction reduces accumulated error",
+                            "expected_effect": "improved trajectory stability",
+                            "source_clause": "Correction reduces accumulated error.",
+                        },
+                    }
+                ]
+            },
+            statements=[
+                {
+                    "artifact_sha256": "a" * 64,
+                    "candidate_id": "paper-a",
+                    "statement": "Correction reduces accumulated error.",
+                    "qualifiers": ["iterative inference"],
+                    "exact_quote": "Correction reduces accumulated error.",
+                }
+            ],
+        )
+
+
+def test_statement_candidate_identity_is_derived_from_selected_chunk() -> None:
+    class _Model:
+        def call(self, **_kwargs):
+            return (
+                {
+                    "statements": [
+                        {
+                            "source_index": 0,
+                            "statement": "Correction reduces diffusion error.",
+                            "qualifiers": ["test_time"],
+                        }
+                    ]
+                },
+                None,
+                {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
+            )
+
+    proposals, _receipt, _usage = DeepSeekEvidenceProposer(_Model()).extract_statements(
+        evidence_plan={"needs": []},
+        atom_set={"atoms": []},
+        parsed_papers=[],
+        chunk_indexes=[
+            {
+                "candidate_id": "paper-a",
+                "chunks": [
+                    {
+                        "chunk_id": "chunk-a",
+                        "text": "Test-time correction reduces accumulated diffusion error.",
+                        "char_start": 40,
+                    }
+                ],
+            }
+        ],
+    )
+
+    assert proposals[0]["candidate_id"] == "paper-a"
+    assert proposals[0]["char_start"] >= 40
+
+
+def test_evidence_gap_query_revision_accepts_two_bounded_queries() -> None:
+    class _Model:
+        def call(self, **_kwargs):
+            query = {
+                "text": "bounded diffusion correction failure",
+                "purpose": "conflict_failure",
+                "providers": ["arxiv"],
+                "coverage_targets": ["failure_boundary"],
+                "parent_query_id": "query-parent",
+            }
+            return (
+                {"queries": [query, {**query, "text": "diffusion contraction limit"}]},
+                None,
+                {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
+            )
+
+    queries, _receipt, _usage = DeepSeekEvidenceProposer(_Model()).plan_queries(
+        scope={"topic": "diffusion"},
+        revision=2,
+        parent_plan={"queries": [{"query_id": "query-parent"}]},
+        evidence_gap={"required_relation": "bounds"},
+        revision_source=None,
+        prior_model_failure=None,
+    )
+
+    assert len(queries) == 2
+
+
+def test_live_fulltext_reads_only_run_mounted_local_pdf(tmp_path: Path) -> None:
+    local = tmp_path / "local-pdf"
+    local.mkdir()
+    content = b"%PDF-1.7\nlocal fixture\n%%EOF"
+    (local / "paper.pdf").write_bytes(content)
+    acquisition = LiveFullTextAcquisition(_SearchAdapter(), tmp_path)
+
+    result = acquisition.fetch(
+        candidate={"candidate_id": "paper-local"},
+        route={
+            "provider": "local",
+            "location_type": "local_pdf",
+            "locator": "local-pdf/paper.pdf",
+            "license": "CC-BY-4.0",
+        },
+        max_bytes=1024,
+    )
+
+    assert result == {
+        "data": content,
+        "media_type": "application/pdf",
+        "license": "CC-BY-4.0",
+    }
+

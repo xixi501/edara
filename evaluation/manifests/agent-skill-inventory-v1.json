@@ -1,0 +1,1512 @@
+{
+  "schema_version": "edara.agent-skill-inventory/v1",
+  "feature_id": "P24-P2-W4",
+  "skills": [
+    {
+      "capability_id": "research.topic.frame",
+      "stage": 0,
+      "pack": "LiteratureDiscoveryCapabilityPack",
+      "coordinator": "LiteratureDiscoveryCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "TopicFrameV2Skill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.topic-frame-v2",
+        "skill_version": "v2",
+        "capability_id": "research.topic.frame",
+        "input_schema": {
+          "topic_sha256": "sha256"
+        },
+        "output_schema": {
+          "scope_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-6facd53847546b8d234c1dab1e86fa14add7ca7089d9ee64f9e0ee71c8abc13e"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.query.plan",
+      "stage": 0,
+      "pack": "LiteratureDiscoveryCapabilityPack",
+      "coordinator": "LiteratureDiscoveryCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "QueryPlanV2Skill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.query-plan-v2",
+        "skill_version": "v2",
+        "capability_id": "literature.query.plan",
+        "input_schema": {
+          "evidence_gap_sha256": "sha256",
+          "parent_plan_sha256": "sha256",
+          "prior_model_failure_sha256": "sha256",
+          "revision": "integer",
+          "revision_source_sha256": "sha256",
+          "scope_sha256": "sha256"
+        },
+        "output_schema": {
+          "query_count": "integer",
+          "query_plan_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-a24e665c8ca9b16da395495f65ee5a96209727d67651289a238dd637b819bb95"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.search",
+      "stage": 0,
+      "pack": "LiteratureDiscoveryCapabilityPack",
+      "coordinator": "LiteratureDiscoveryCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "LiteratureSearchV2Skill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.literature-search-v2",
+        "skill_version": "v2",
+        "capability_id": "literature.search",
+        "input_schema": {
+          "query_index": "integer",
+          "query_plan_sha256": "sha256"
+        },
+        "output_schema": {
+          "candidate_count": "integer",
+          "search_receipt_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "network"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "permission_denied",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.query.plan",
+        "skill_spec_id": "skill-spec-07cd1721a27d7162c9fdf078884380defdcdcb52d51a38fe226a45ac9632e509"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": null,
+      "executor_kind": "network_adapter",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.identity.merge",
+      "stage": 0,
+      "pack": "LiteratureDiscoveryCapabilityPack",
+      "coordinator": "LiteratureDiscoveryCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "IdentityMergeV2Skill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.identity-merge-v2",
+        "skill_version": "v2",
+        "capability_id": "literature.identity.merge",
+        "input_schema": {
+          "left_sha256": "sha256",
+          "right_sha256": "sha256"
+        },
+        "output_schema": {
+          "candidate_count": "integer",
+          "candidate_set_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "harness_failure",
+          "plan_error"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-24275fff3bd869a66ad84dee0ea51ac6d4042df034d6efec630e4061a864580d"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.screen",
+      "stage": 0,
+      "pack": "LiteratureDiscoveryCapabilityPack",
+      "coordinator": "LiteratureDiscoveryCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "LiteratureScreenV2Skill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.screen-v2",
+        "skill_version": "v2",
+        "capability_id": "literature.screen",
+        "input_schema": {
+          "candidate_set_sha256": "sha256",
+          "scope_sha256": "sha256"
+        },
+        "output_schema": {
+          "accepted_count": "integer",
+          "review_sha256": "sha256",
+          "revision_count": "integer"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "gate_rejected",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.query.plan",
+        "skill_spec_id": "skill-spec-3d2828b90c3162ed82a83a63442ff836116e70e75455a346dc4c44a30dc414d2"
+      },
+      "execution_mode": "reviewer_gate",
+      "model_role": "scientific_reviewer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.shortlist.verify",
+      "stage": 0,
+      "pack": "LiteratureDiscoveryCapabilityPack",
+      "coordinator": "LiteratureDiscoveryCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "ShortlistVerifyV2Skill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.shortlist-verify-v2",
+        "skill_version": "v2",
+        "capability_id": "literature.shortlist.verify",
+        "input_schema": {
+          "candidate_set_sha256": "sha256",
+          "parent_shortlist_sha256": "sha256",
+          "query_plan_sha256": "sha256",
+          "review_sha256": "sha256",
+          "revision": "integer"
+        },
+        "output_schema": {
+          "accepted_count": "integer",
+          "shortlist_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "gate_rejected",
+          "harness_failure",
+          "plan_error"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.query.plan",
+        "skill_spec_id": "skill-spec-0ad88255dce466afbd78bc18b19f7d758cb49c21a32e09b7d104f5220d1c26ed"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.fulltext.acquire",
+      "stage": 1,
+      "pack": "FullTextAtomizationCapabilityPack",
+      "coordinator": "FullTextAtomizationCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "FullTextAcquireSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.fulltext-acquire",
+        "skill_version": "v1",
+        "capability_id": "literature.fulltext.acquire",
+        "input_schema": {
+          "candidate_set_sha256": "sha256",
+          "prior_fulltext_index_sha256": "sha256",
+          "shortlist_sha256": "sha256"
+        },
+        "output_schema": {
+          "acquired_count": "integer",
+          "fulltext_index_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "network"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "permission_denied",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.search",
+        "skill_spec_id": "skill-spec-b7ef8f7a29eda20e5effb0d1489de66fb4f25332f4ddda9e9b2ae247be466ba5"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": null,
+      "executor_kind": "network_adapter",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.pdf.parse",
+      "stage": 1,
+      "pack": "FullTextAtomizationCapabilityPack",
+      "coordinator": "FullTextAtomizationCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "PdfParseSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.pdf-parse",
+        "skill_version": "v1",
+        "capability_id": "literature.pdf.parse",
+        "input_schema": {
+          "fulltext_index_sha256": "sha256",
+          "prior_parsed_index_sha256": "sha256"
+        },
+        "output_schema": {
+          "parsed_count": "integer",
+          "parsed_index_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "environment_failure",
+          "harness_failure",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.fulltext.acquire",
+        "skill_spec_id": "skill-spec-e9e3cb20e2bc5ade49433b6576d0e877d542a82d089a65d3bd6e5d7d8fbdfc2c"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.passage.rank",
+      "stage": 1,
+      "pack": "FullTextAtomizationCapabilityPack",
+      "coordinator": "FullTextAtomizationCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "PassageRankSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.passage-rank",
+        "skill_version": "v1",
+        "capability_id": "literature.passage.rank",
+        "input_schema": {
+          "evidence_gap_sha256": "sha256",
+          "parsed_index_sha256": "sha256",
+          "scope_sha256": "sha256"
+        },
+        "output_schema": {
+          "selection_count": "integer",
+          "selection_index_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "harness_failure",
+          "plan_error"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.pdf.parse",
+        "skill_spec_id": "skill-spec-3a11625aeed98612b150f8faaa02731bdd76ceb813287094c079626e48b0b499"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.atom.plan",
+      "stage": 1,
+      "pack": "FullTextAtomizationCapabilityPack",
+      "coordinator": "FullTextAtomizationCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "AtomPlanSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.atom-plan",
+        "skill_version": "v1",
+        "capability_id": "literature.atom.plan",
+        "input_schema": {
+          "evidence_gap_sha256": "sha256",
+          "parsed_index_sha256": "sha256",
+          "remaining_cost_microusd": "integer",
+          "remaining_model_calls": "integer",
+          "remaining_tokens": "integer",
+          "scope_sha256": "sha256",
+          "selection_index_sha256": "sha256",
+          "shortlist_sha256": "sha256"
+        },
+        "output_schema": {
+          "assignment_count": "integer",
+          "atom_plan_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.passage.rank",
+        "skill_spec_id": "skill-spec-77d9a06cf5194c0c5b783b0ded9e9ebb3d8a3393995b29329bc7119d954487ef"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.atom.extract",
+      "stage": 1,
+      "pack": "FullTextAtomizationCapabilityPack",
+      "coordinator": "FullTextAtomizationCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "AtomExtractSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.atom-extract",
+        "skill_version": "v1",
+        "capability_id": "literature.atom.extract",
+        "input_schema": {
+          "atom_plan_sha256": "sha256"
+        },
+        "output_schema": {
+          "atom_count": "integer",
+          "atom_set_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.atom.plan",
+        "skill_spec_id": "skill-spec-307e870dbdf6ff35952c73296ce4308a76c8e8df02a4fd2cf6673ab59c2478f6"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.atom.review",
+      "stage": 1,
+      "pack": "FullTextAtomizationCapabilityPack",
+      "coordinator": "FullTextAtomizationCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "AtomReviewSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.atom-review",
+        "skill_version": "v1",
+        "capability_id": "literature.atom.review",
+        "input_schema": {
+          "atom_set_sha256": "sha256"
+        },
+        "output_schema": {
+          "accepted_count": "integer",
+          "atom_review_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "gate_rejected",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.atom.extract",
+        "skill_spec_id": "skill-spec-53749e42e93ed8583e2968ad257afae1cdb6760cfb0da2d82ec0fabf3b85c020"
+      },
+      "execution_mode": "reviewer_gate",
+      "model_role": "scientific_reviewer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "literature.atom.focus",
+      "stage": 1,
+      "pack": "FullTextAtomizationCapabilityPack",
+      "coordinator": "FullTextAtomizationCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "AtomFocusSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.atom-focus",
+        "skill_version": "v1",
+        "capability_id": "literature.atom.focus",
+        "input_schema": {
+          "atom_review_sha256": "sha256",
+          "atom_set_sha256": "sha256"
+        },
+        "output_schema": {
+          "core_count": "integer",
+          "focus_portfolio_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "gate_rejected",
+          "harness_failure"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.atom.review",
+        "skill_spec_id": "skill-spec-ca31673b3a775e35acb6d07f538f37891f46049bc8af2b17c5a008e88069d018"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "evidence.query.plan",
+      "stage": 2,
+      "pack": "EvidenceGraphCapabilityPack",
+      "coordinator": "EvidenceGraphCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "EvidenceQueryPlanSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.evidence-query-plan",
+        "skill_version": "v1",
+        "capability_id": "evidence.query.plan",
+        "input_schema": {
+          "atom_set_sha256": "sha256",
+          "focus_portfolio_sha256": "sha256"
+        },
+        "output_schema": {
+          "evidence_plan_sha256": "sha256",
+          "need_count": "integer"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.atom.focus",
+        "skill_spec_id": "skill-spec-a53476cd512dfde481299ab157576a8e1abdd5f48796b024522ba39f1203452d"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "evidence.statement.extract",
+      "stage": 2,
+      "pack": "EvidenceGraphCapabilityPack",
+      "coordinator": "EvidenceGraphCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "EvidenceStatementExtractSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.evidence-statement-extract",
+        "skill_version": "v1",
+        "capability_id": "evidence.statement.extract",
+        "input_schema": {
+          "atom_set_sha256": "sha256",
+          "evidence_plan_sha256": "sha256",
+          "parsed_index_sha256": "sha256"
+        },
+        "output_schema": {
+          "statement_count": "integer",
+          "statement_index_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "none",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "literature.passage.rank",
+        "skill_spec_id": "skill-spec-4fec29ad3c0ab6b9886251c9c8ccfe723e01668276bb7574b6b854759ad9d9a5"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "evidence.relation.review",
+      "stage": 2,
+      "pack": "EvidenceGraphCapabilityPack",
+      "coordinator": "EvidenceGraphCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "EvidenceRelationReviewSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.evidence-relation-review",
+        "skill_version": "v1",
+        "capability_id": "evidence.relation.review",
+        "input_schema": {
+          "atom_set_sha256": "sha256",
+          "evidence_plan_sha256": "sha256",
+          "statement_index_sha256": "sha256"
+        },
+        "output_schema": {
+          "accepted_count": "integer",
+          "relation_index_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "gate_rejected",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "evidence.statement.extract",
+        "skill_spec_id": "skill-spec-59a918db08bc01d7f6bcf9777bb672d4140a50f90747a68b53a5700f41069cc5"
+      },
+      "execution_mode": "reviewer_gate",
+      "model_role": "scientific_reviewer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "evidence.graph.build",
+      "stage": 2,
+      "pack": "EvidenceGraphCapabilityPack",
+      "coordinator": "EvidenceGraphCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "EvidenceGraphBuildSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.evidence-graph-build",
+        "skill_version": "v1",
+        "capability_id": "evidence.graph.build",
+        "input_schema": {
+          "focus_portfolio_sha256": "sha256",
+          "prior_evidence_graph_sha256": "sha256",
+          "relation_index_sha256": "sha256",
+          "statement_index_sha256": "sha256"
+        },
+        "output_schema": {
+          "accepted_relation_count": "integer",
+          "evidence_graph_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "gate_rejected",
+          "harness_failure"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "evidence.relation.review",
+        "skill_spec_id": "skill-spec-4fc11dbace688b8ae2713a3104ac58b5ac289553b5ee8bcfc7c08f88e8a34a7f"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "evidence.coverage.inspect",
+      "stage": 2,
+      "pack": "EvidenceGraphCapabilityPack",
+      "coordinator": "EvidenceGraphCoordinator",
+      "implementation": "src/edara/agent/research_evidence_skills.py",
+      "class": "EvidenceCoverageInspectSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.research.evidence-coverage-inspect",
+        "skill_version": "v1",
+        "capability_id": "evidence.coverage.inspect",
+        "input_schema": {
+          "evidence_graph_sha256": "sha256",
+          "evidence_plan_sha256": "sha256"
+        },
+        "output_schema": {
+          "complete_atom_count": "integer",
+          "coverage_sha256": "sha256",
+          "first_gap_sha256": "sha256",
+          "open_gap_count": "integer"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "gate_rejected",
+          "harness_failure",
+          "plan_error"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": "evidence.query.plan",
+        "skill_spec_id": "skill-spec-f3d33b80f0787a68836164e9592d6e886749d6097a2ddff78705e867daf842b5"
+      },
+      "execution_mode": "reviewer_gate",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/research_fixture.py",
+        "tests/test_agent_model_transport.py",
+        "tests/test_agent_research_evidence.py",
+        "tests/test_agent_research_execution_state.py",
+        "tests/test_agent_research_workspace_v2.py",
+        "tests/test_agent_skill_registry.py",
+        "tests/test_agent_task_state.py",
+        "tests/test_agent_turn_state.py",
+        "tests/test_local_pdf.py"
+      ],
+      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.problem.anchor",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "ProblemAnchorSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.problem-anchor",
+        "skill_version": "v1",
+        "capability_id": "proposal.problem.anchor",
+        "input_schema": {
+          "evidence_view_sha256": "sha256",
+          "scope_sha256": "sha256"
+        },
+        "output_schema": {
+          "anchor_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "harness_failure",
+          "plan_error"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-f7ac97fd5678aa5266fa0afe636a3a50136dcb77405409dce7ae535c67ecb33a"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.hypothesis.compose",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "HypothesisComposeSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.hypothesis-compose",
+        "skill_version": "v1",
+        "capability_id": "proposal.hypothesis.compose",
+        "input_schema": {
+          "anchor_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "hypothesis_set_sha256": "sha256"
+        },
+        "output_schema": {
+          "candidate_count": "integer",
+          "candidate_sha256": "sha256",
+          "hypothesis_set_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-bec8984c76206d57553dd53fefaefc3baf7ce17c693ff8a7bb19bba18aa729df"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.hypothesis.rival.expand",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "HypothesisComposeSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.hypothesis-rival",
+        "skill_version": "v1",
+        "capability_id": "proposal.hypothesis.rival.expand",
+        "input_schema": {
+          "anchor_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "hypothesis_set_sha256": "sha256"
+        },
+        "output_schema": {
+          "candidate_count": "integer",
+          "candidate_sha256": "sha256",
+          "hypothesis_set_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-10683bdcd1c5f482ae653865522d9d63ae44e895da47153771d0d6deac97d064"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.hypothesis.select",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "HypothesisSelectSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.hypothesis-select",
+        "skill_version": "v1",
+        "capability_id": "proposal.hypothesis.select",
+        "input_schema": {
+          "candidate_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "hypothesis_set_sha256": "sha256"
+        },
+        "output_schema": {
+          "selected_candidate_sha256": "sha256",
+          "selected_hypothesis_set_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "harness_failure",
+          "plan_error"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-d529ac142b276af9236b9d6a1a2ba32bcddfe4fc6b27eeb98cafcd220fc62a36"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.hypothesis.review",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "HypothesisReviewSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.hypothesis-review",
+        "skill_version": "v1",
+        "capability_id": "proposal.hypothesis.review",
+        "input_schema": {
+          "candidate_sha256": "sha256",
+          "evidence_view_sha256": "sha256"
+        },
+        "output_schema": {
+          "accepted": "boolean",
+          "issue_count": "integer",
+          "review_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "gate_rejected",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-3f70894b0d51e0e8d48a546f6baf20a82bcca7a68ec9f6e84bc8c68f7c4794fa"
+      },
+      "execution_mode": "reviewer_gate",
+      "model_role": "scientific_reviewer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.method.design",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "MethodDesignSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.method-design",
+        "skill_version": "v1",
+        "capability_id": "proposal.method.design",
+        "input_schema": {
+          "candidate_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "hypothesis_review_sha256": "sha256",
+          "hypothesis_set_sha256": "sha256"
+        },
+        "output_schema": {
+          "method_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-dfa679d146948fd3cf6fdbea6e5de2abd2611227339560d803dfd214b447bacb"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.experiment.minimum.design",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "MinimumExperimentDesignSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.minimum-experiment",
+        "skill_version": "v1",
+        "capability_id": "proposal.experiment.minimum.design",
+        "input_schema": {
+          "candidate_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "method_sha256": "sha256"
+        },
+        "output_schema": {
+          "experiment_plan_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-3b1d5db631111a27feda066299510a76cf4a1e93fae69709c2c8832b5217eeb7"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.design.review",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "ProposalDesignReviewSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.design-review",
+        "skill_version": "v1",
+        "capability_id": "proposal.design.review",
+        "input_schema": {
+          "candidate_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "experiment_plan_sha256": "sha256",
+          "method_sha256": "sha256"
+        },
+        "output_schema": {
+          "accepted": "boolean",
+          "issue_count": "integer",
+          "ledger_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "gate_rejected",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-427ae57f99a33b88b97e1d7614f6fccf1eea5e5b79ae5798a0327b3f4f25c6f5"
+      },
+      "execution_mode": "reviewer_gate",
+      "model_role": "scientific_reviewer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.design.revise",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "ProposalDesignReviseSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.design-revise",
+        "skill_version": "v1",
+        "capability_id": "proposal.design.revise",
+        "input_schema": {
+          "candidate_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "experiment_plan_sha256": "sha256",
+          "ledger_sha256": "sha256",
+          "method_sha256": "sha256",
+          "strategy_code": "integer"
+        },
+        "output_schema": {
+          "ledger_sha256": "sha256",
+          "revised_candidate_sha256": "sha256",
+          "revised_experiment_sha256": "sha256",
+          "revised_method_sha256": "sha256",
+          "revision_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-eb991d0577c1fe6d25f9a7471e64563de4e1a7f0452e3a3ac3c38ebff4b8c0a2"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.execution_card.compile",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "ExecutionCardCompileSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.execution-card",
+        "skill_version": "v1",
+        "capability_id": "proposal.execution_card.compile",
+        "input_schema": {
+          "candidate_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "experiment_plan_sha256": "sha256",
+          "method_sha256": "sha256"
+        },
+        "output_schema": {
+          "execution_card_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "gate_rejected",
+          "harness_failure",
+          "plan_error"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-16fa3617ef82317ba3a216de8bca4525c619cc50550f289fbce27a024f609f43"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.package.project",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "ProposalPackageProjectSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.package-project",
+        "skill_version": "v1",
+        "capability_id": "proposal.package.project",
+        "input_schema": {
+          "anchor_sha256": "sha256",
+          "candidate_sha256": "sha256",
+          "design_ledger_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "execution_card_sha256": "sha256",
+          "experiment_plan_sha256": "sha256",
+          "hypothesis_review_sha256": "sha256",
+          "hypothesis_set_sha256": "sha256",
+          "method_sha256": "sha256"
+        },
+        "output_schema": {
+          "proposal_package_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "gate_rejected",
+          "harness_failure",
+          "plan_error"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-22d030c18f6793bedb874d6dd368997269498ef0f8a72a81f78349db670c9795"
+      },
+      "execution_mode": "kernel_auto",
+      "model_role": null,
+      "executor_kind": "deterministic",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    }
+  ],
+  "excluded_entrypoints": [
+    {
+      "capability_id": "proposal.evidence.bind",
+      "reason": "v1 snapshot reader excluded; T3/T6 native binding required"
+    }
+  ]
+}

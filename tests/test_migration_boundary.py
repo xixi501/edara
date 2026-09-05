@@ -70,11 +70,13 @@ def test_proposal_scientific_payload_matches_t1():
 
 
 def test_migration_source_map_matches_current_files():
+    """Keep the historical test ID; migration hashes bind its accepted commit."""
     manifest = json.loads((ROOT / "evaluation/manifests/migration-origin-v1.json").read_text(encoding="utf-8"))
+    report = json.loads((ROOT / "evaluation/manifests/t2-migration-acceptance-v1.json").read_text(encoding="utf-8"))
+    commit = report["bound_commit"]
     for item in manifest["files"]:
-        path = ROOT / item["target_path"]
-        assert path.is_file(), item
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == item["target_sha256"], item["target_path"]
+        historical = subprocess.check_output(["git", "show", f"{commit}:{item['target_path']}"], cwd=ROOT)
+        assert hashlib.sha256(historical).hexdigest() == item["target_sha256"], item["target_path"]
         assert not Path(item["source_path"]).is_absolute()
         assert len(item["source_sha256"]) == 64
 

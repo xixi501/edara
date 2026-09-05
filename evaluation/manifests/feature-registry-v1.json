@@ -807,6 +807,114 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_migration_completeness.py::test_current_completeness_binding_and_destinations",
+          "tests/test_migration_completeness.py::test_coordinator_and_material_checkers_do_not_execute_or_persist",
+          "tests/test_agent_skill_registry.py::test_four_packs_match_registered_specs_and_owners_without_legacy_binding",
+          "tests/test_agent_completion_checks.py::test_review_causality_requires_one_native_sibling_and_active_lineage",
+          "tests/test_agent_proposal_routing.py::test_revision_preserves_exact_prefix_without_writing",
+          "tests/test_migration_boundary.py::test_static_agent_imports_have_no_legacy_dependency",
+          "tests/test_migration_boundary.py::test_migration_source_map_matches_current_files"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u8fc1\u79fb\u4e0d\u8bfb\u53d6\u6216\u6539\u5199\u65e7 run\uff1b\u4f7f\u7528\u65b0\u5efa fixture \u5bf9\u6bd4\u786e\u5b9a\u6027 Proposal \u5236\u54c1\u5e76\u9a8c\u8bc1\u6062\u590d\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.migration_complete",
+            "metric_id": "migration_complete",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "e9971fb2857b21b91e4993204f880c23a26768e5",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "190e36d31ca8554bf163378c880b261f94587324192ad7fa48742b789aaf8f1f",
+        "inputs": [
+          {
+            "path": "docs/plan.md",
+            "sha256": "ec8f936e1ff76404f12e4c97c30e539a1d30985bb8fc2e6b5c5f0ee3878c5d8b"
+          },
+          {
+            "path": "src/edara/agent/skill.py",
+            "sha256": "741b9257e99206babe3a0d901dbf16b00e9b811a1e9d8aa518b88f8cc21894a1"
+          },
+          {
+            "path": "tests/test_migration_boundary.py",
+            "sha256": "e40accb1d614633c60cb6d2e24fbb196c2f5846363710572bf28f7cef3b2db23"
+          }
+        ],
+        "observation": "\u72ec\u7acb\u7ec4\u4ef6\u9a8c\u6536\u4e4b\u540e\u7684\u65b0\u4ed3\u5e93\u57fa\u7ebf\uff1b\u672c\u8f6e\u8865\u9f50\u8fc1\u79fb\u8303\u56f4\u3002"
+      },
+      "consumers": [
+        "\u72ec\u7acb v2 Agent \u5f00\u53d1\u4e0e\u79bb\u7ebf\u9a8c\u6536"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-P2-W3"
+        ]
+      },
+      "expected_behavior": "\u65b0\u9879\u76ee\u5b8c\u6574\u4fdd\u5b58\u9002\u7528\u8bbe\u8ba1\u3001\u5df2\u6709\u53ef\u590d\u7528\u5b9e\u73b0\u53ca\u9a8c\u6536\u6848\u4f8b\uff1b\u65e0\u65e7\u6267\u884c\u5668\u4f9d\u8d56\uff0c\u5386\u53f2\u6765\u6e90\u4e0e\u5f53\u524d\u9a8c\u8bc1\u5206\u79bb\u3002",
+      "feature_id": "P24-P2-W4",
+      "implementation": {
+        "boundary": "\u8865\u8fc1\u65e2\u6709\u89c4\u5219\u53ca\u914d\u5957\uff0c\u4fdd\u7559\u5c1a\u672a\u5b9e\u73b0\u7684\u5951\u7ea6\u8fb9\u754c\uff1b\u4e0d\u5b9e\u73b0 T3\u2013T7\u3002",
+        "commits": [],
+        "paths": [
+          "docs/ARCHITECTURE.md",
+          "docs/plan.md",
+          "evaluation/arac_proposal_rules.py",
+          "evaluation/manifests/agent-migration-completeness-v1.json",
+          "evaluation/manifests/agent-skill-inventory-v1.json",
+          "src/edara/agent/completion_checks.py",
+          "src/edara/agent/model_capability.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_kernel.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_providers.py",
+          "src/edara/search/adapter.py",
+          "src/edara/search/arxiv_fulltext.py",
+          "src/edara/search/openalex_fulltext.py",
+          "tools/state_store_v2_benchmark.py"
+        ]
+      },
+      "non_goals": [
+        "\u91cd\u505a StateStore\u3001\u63a5\u901a\u5b8c\u6574\u63a7\u5236\u548c\u539f\u751f Stage 3",
+        "\u771f\u5b9e\u6a21\u578b\u8c03\u7528\u3001\u4e0b\u8f7d\u3001\u65e7\u4ed3\u5e93\u5199\u5165\u6216\u5386\u53f2\u6539\u5199"
+      ],
+      "problem": "\u72ec\u7acb\u7ec4\u4ef6\u5df2\u8fc1\u79fb\uff0c\u4f46\u90e8\u5206\u8bbe\u8ba1\u3001\u534f\u8c03\u89c4\u5219\u3001\u670d\u52a1\u9002\u914d\u5668\u548c\u76f4\u63a5\u6d4b\u8bd5\u4ecd\u7559\u5728\u65e7\u9879\u76ee\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "\u65b0 Agent \u6210\u679c\u8fc1\u79fb\u5b8c\u6574\u6027\u8865\u9f50"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_call_journal.py::test_direct_state_writes_cannot_bypass_call_transition_rules",
           "tests/test_agent_call_journal.py::test_missing_call_validator_and_corrupt_raw_response_fail_closed",
           "tests/test_agent_call_journal.py::test_multiple_responses_are_consumed_atomically_after_reopen",

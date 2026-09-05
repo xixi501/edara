@@ -1,0 +1,113 @@
+import pytest
+
+from edara.agent.research_evidence_contracts import build_atom_extraction_plan, build_literature_query, build_literature_query_plan_v2, build_paper_candidate_v2, build_research_model_failure, validate_literature_query_plan_v2, validate_research_model_failure
+
+from edara.agent.research_evidence_skills import QUERY_PLAN_CAPABILITY, match_local_pdf_location
+
+from edara.errors import ArtifactValidationError
+
+def test_query_plan_ids_are_content_derived_and_tamper_rejected() -> None:
+    query = build_literature_query(
+        text="test time diffusion correction",
+        purpose="direct_validation",
+        providers=["arxiv", "openalex"],
+        coverage_targets=["mechanism"],
+        parent_query_id=None,
+    )
+    plan = build_literature_query_plan_v2(
+        scope_sha256="a" * 64,
+        revision=1,
+        parent_plan_sha256=None,
+        evidence_gap_sha256=None,
+        revision_source_sha256=None,
+        queries=[query],
+        max_queries=4,
+        date_boundary="published through execution date",
+        inclusion=["source-bound result"],
+        exclusion=["training-only remedy"],
+    )
+    changed = dict(plan)
+    changed["queries"] = [{**plan["queries"][0], "text": "fabricated query"}]
+    with pytest.raises(ArtifactValidationError, match="content-derived"):
+        validate_literature_query_plan_v2(changed)
+
+def test_research_model_failure_is_hash_bound() -> None:
+    failure = build_research_model_failure(
+        capability_id=QUERY_PLAN_CAPABILITY,
+        invocation_sha256="a" * 64,
+        failure_class="model_output_invalid",
+        reason_code="query_revision_repeats_prior_text",
+        message_sha256="b" * 64,
+        model_call_sha256="c" * 64,
+        retryable=True,
+    )
+    assert validate_research_model_failure(failure) == failure
+    changed = dict(failure)
+    changed["reason_code"] = "different_reason"
+    with pytest.raises(ArtifactValidationError, match="content-derived"):
+        validate_research_model_failure(changed)
+
+def test_atom_plan_builder_canonicalizes_model_role_order() -> None:
+    plan = build_atom_extraction_plan(
+        scope_sha256="a" * 64,
+        shortlist_sha256="b" * 64,
+        evidence_gap_sha256=None,
+        remaining_budget={"tokens": 10, "model_calls": 1, "cost_microusd": 0},
+        assignments=[
+            {
+                "candidate_id": "paper-a",
+                "parsed_paper_sha256": "c" * 64,
+                "passage_selection_sha256": "d" * 64,
+                "roles": ["supporting_component", "core_mechanism"],
+                "max_atoms": 2,
+            }
+        ],
+    )
+
+    assert plan["assignments"][0]["roles"] == [
+        "core_mechanism",
+        "supporting_component",
+    ]
+
+def test_local_pdf_match_requires_one_exact_or_strong_identity() -> None:
+    candidate = build_paper_candidate_v2(
+        doi="10.1000/mapf",
+        arxiv_id=None,
+        openalex_id="W12047",
+        title="Bounded Communication for Multi-Agent Path Finding",
+        authors=["Ada Researcher", "Bo Scientist"],
+        year=2025,
+        abstract="A source-bound test fixture.",
+        retrieval_origins=[
+            {
+                "provider": "openalex",
+                "provider_id": "W12047",
+                "query_ids": ["query-mapf"],
+                "ordinal": 1,
+            }
+        ],
+        access_locations=[],
+        identity_verified=True,
+        merge_basis="provider_identifier",
+    )
+    entry = {
+        "doi": "10.1000/MAPF",
+        "arxiv_id": None,
+        "title": "Different metadata title",
+        "authors": ["Different Author"],
+        "year": 2024,
+        "locator": "local-pdf/12047-mapf.pdf",
+        "version": "author-manuscript",
+        "license": "CC-BY-4.0",
+    }
+    assert match_local_pdf_location(candidate, [entry]) == {
+        "provider": "local",
+        "location_type": "local_pdf",
+        "locator": "local-pdf/12047-mapf.pdf",
+        "version": "author-manuscript",
+        "license": "CC-BY-4.0",
+    }
+    with pytest.raises(ArtifactValidationError, match="ambiguous"):
+        match_local_pdf_location(
+            candidate, [entry, {**entry, "locator": "local-pdf/copy.pdf"}]
+        )

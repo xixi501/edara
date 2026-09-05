@@ -25,3 +25,38 @@ NativeResearchLoop 目前提供初始化、选择和单次执行，尚无完整 
 旧目录与 v1 运行继续由旧仓库读取。本项目只为新运行使用 v2；迁移不是已有 run 的格式转换。
 
 本地 PDF 解析要求精确 Docling 版本及显式的 EDARA_DOCLING_ARTIFACTS_PATH（已准备的绝对资源目录）。未配置资源时返回 unavailable/resources_missing，不使用 Docling 的默认自动准备路径。解析语义沿用原有段落选择与来源 hash；本轮只验收 fake parser、缺失依赖及资源失败路径，不声明大型解析环境已验收。
+
+## 组件使用与装配
+
+调用方显式创建 Store、注册所需 codec 与领域 validator、保存输入并初始化 TaskRoot，再装配 Capability Pack 和 SkillRegistry。`NativeResearchLoop` 的接口以 [源码](../src/edara/agent/native_loop.py) 为准；它不是完整研究服务。每个 Skill 的实际契约及装配缺口见 [清单](../evaluation/manifests/agent-skill-inventory-v1.json)。
+
+```python
+from edara.agent.native_routing import native_routing_context
+from edara.agent.proposal_capability_routing import ProposalDesignCoordinator
+
+# store 必须是已初始化计划的本 run v2 Store。
+context = native_routing_context(store.view())
+coordinator = ProposalDesignCoordinator(context)
+drafts = coordinator.prepare_actions(context)
+# 草案仍须由 Kernel/Loop 校验和执行；此处没有状态提交。
+```
+
+检索和全文端口接受显式构造的 `SearchAdapter`，其网络策略、缓存与额度由调用方提供。`LiveFullTextAcquisition` 的本地 PDF 入口只读取约定目录中的受限文件。正式网络请求和本地原始材料需预先授权；离线测试注入模拟响应。端口不会隐式构建旧运行环境或读取旧配置凭据。
+
+科学 Reviewer、Proposer、Policy 与独立 Evaluator 身份必须与冻结配置一致。已有端口名称包含供应商名称不代表能力探测已通过。未来真实运行的角色配置和最小无研究材料 probe 必须先验证精确模型返回身份、JSON 请求方式及资源限制；不能用历史探测结果证明新请求兼容。
+
+## 调用中断与回溯
+
+准备记录保存输入与调用身份；发送后没有确认结果的调用保持不确定。已保存响应的调用在恢复时复用原始字节和 usage，科学拒绝也保留调用事实。外部服务不保证幂等时，不能仅凭本地准备记录决定重发。
+
+恢复使用原 run、TaskRoot、配置与模型身份，复核提交链和读取的内容。固定视图绑定某一 StateRef，不会随 Store.head 更新；继续新一轮应创建新的视图和相应 Coordinator。较旧视图只能解释当时状态，不能被当成当前执行依据。
+
+回溯先定位触发尝试、问题来源和受影响后代，再验证保留前缀，追加 PivotCase 与局部替换。补证挑战、Reviewer verdict 和系统失效决定分别记录。缺少可执行路径、资源不足和科学拒绝分别报告，不删除旧失败来制造进展。
+
+## 资源和维护工具
+
+模型、缓存、wheelhouse 和维护记录保留在仓库外 D 盘；模板使用相对路径或调用方显式参数，不提交本机配置。BGE 资源准备工具见 `tools/prepare_agent_embedding.py`，冻结检索配置见 [可靠性配置](../evaluation/manifests/p24-agent-reliability-profile-v1.json)。基础导入不加载 BGE/Docling，正式运行只使用校验后的本地资源。
+
+`tools/agent_memory_benchmark.py` 使用冻结合成查询集比较检索，不调用生成模型。`tools/state_store_v2_benchmark.py --output-dir <外部新目录>` 仅运行 v2 控制节点增长场景，分别报告热读、提交、审计和控制空间；合成 Store 用后清理，保留 report。该工具不运行 v1，也不证明科研状态或性能目标已经验收。
+
+清理与归档继续使用现有 `tools/artifact_cleanup.py` 和 `tools/artifact_archive.py` 的实际接口。临时测试或基准目录成功后清理；已修复并复验的失败测试诊断用后清理并留 receipt。原始来源、真实 run、失败科研尝试、verdict、模型响应和用户材料属于证据，不按缓存删除。归档只有验证原始内容及恢复闭包后才可替代工作副本。

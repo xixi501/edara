@@ -7,7 +7,7 @@ from edara.errors import ArtifactValidationError
 
 @dataclass(frozen=True)
 class CapabilityRoutingContext:
-    """Detached routing inputs; legacy store/workspace are not a sandbox."""
+    """Detached routing values; native coordinators require fixed read-only ports."""
 
     plan: Mapping[str, object]
     head: Mapping[str, object] | None = None

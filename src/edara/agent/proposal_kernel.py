@@ -1,0 +1,174 @@
+"""Existing Proposal turn rules, bound to a fixed native view; no run factory."""
+from __future__ import annotations
+from typing import Mapping
+from edara.errors import ArtifactValidationError
+from .capability_routing import CapabilityRoutingContext
+from .kernel_types import PreparedAgentTurn
+from .research_kernel import ResearchEvidenceAgentKernel
+from .skill_contracts import canonical_sha256
+from .proposal_capability_routing import (
+    ProposalDesignCoordinator, active_nodes as _active_nodes,
+    proposal_policy_obligations as _proposal_policy_obligations,
+    REQUEST_EVIDENCE_PREFIX as _REQUEST_EVIDENCE_PREFIX,
+    REOPEN_SEARCH_PREFIX as _REOPEN_SEARCH_PREFIX, NARROW_PREFIX as _NARROW_PREFIX,
+    SWITCH_PREFIX as _SWITCH_PREFIX, ACQUIRE_PREFIX as _ACQUIRE_PREFIX,
+    HARD_BLOCK_PREFIX as _HARD_BLOCK_PREFIX,
+)
+from .proposal_skills import (PROPOSAL_CAPABILITIES, HYPOTHESIS_SELECT_CAPABILITY,
+    DESIGN_REVIEW_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY, DESIGN_REVISE_CAPABILITY)
+EVIDENCE_PREFIX_VERIFY_CAPABILITY = "evidence.prefix.verify"
+
+class ProposalAgentKernel(ResearchEvidenceAgentKernel):
+    kernel_id = "proposal-design-agent-kernel-v2"
+
+    def __init__(self, context: CapabilityRoutingContext):
+        super().__init__()
+        self.context = context
+        self.proposal_coordinator = ProposalDesignCoordinator(context)
+
+    @staticmethod
+    def _proposal_legal_id(body: Mapping[str, object]) -> str:
+        priority = {
+            HYPOTHESIS_SELECT_CAPABILITY: "0",
+            DESIGN_REVIEW_CAPABILITY: "0",
+            HYPOTHESIS_RIVAL_CAPABILITY: "1",
+            DESIGN_REVISE_CAPABILITY: "2",
+        }.get(str(body.get("capability_id")), "5")
+        return f"legal-proposal-{priority}-{canonical_sha256(body)}"
+
+    @staticmethod
+    def _obligation_sha(plan: Mapping[str, object]) -> str:
+        return canonical_sha256(
+            {
+                "plan_id": plan["plan_id"],
+                "revision": plan["revision"],
+                "obligations": _proposal_policy_obligations(plan),
+            }
+        )
+
+    def prepare_turn(self, *, plan: Mapping[str, object]) -> PreparedAgentTurn:
+        self.proposal_coordinator._validate_context(self.context)
+        if plan != self.context.plan:
+            raise ArtifactValidationError("Proposal turn plan differs from its fixed view.")
+        active = _active_nodes(plan)
+        verification = [
+            item
+            for item in active
+            if item["capability_id"] == EVIDENCE_PREFIX_VERIFY_CAPABILITY
+        ]
+        ready_verification = [
+            item for item in verification if item["state"] == "ready"
+        ]
+        if ready_verification:
+            if len(ready_verification) != 1:
+                raise ArtifactValidationError(
+                    "Evidence-prefix verification gate is ambiguous."
+                )
+            selected = ready_verification[0]
+            obligation_sha = canonical_sha256(
+                {
+                    "capability_id": EVIDENCE_PREFIX_VERIFY_CAPABILITY,
+                    "plan_id": plan["plan_id"],
+                    "plan_node_id": selected["node_id"],
+                    "revision": plan["revision"],
+                }
+            )
+            return PreparedAgentTurn(
+                plan_node=dict(selected),
+                legal_actions=(),
+                auto_action={
+                    "action_type": "execute_skill",
+                    "capability_id": EVIDENCE_PREFIX_VERIFY_CAPABILITY,
+                    "plan_node_id": selected["node_id"],
+                    "description": "Run the sealed non-terminal W11 prefix evaluator gate.",
+                },
+                auto_rule_id="evidence-prefix-evaluator-gate-v1",
+                obligation_state_sha256=obligation_sha,
+                obligation_state={"obligations": []},
+            )
+        proposal = [
+            item for item in active if item["capability_id"] in PROPOSAL_CAPABILITIES
+        ]
+        if not proposal:
+            return super().prepare_turn(plan=plan)
+        drafts = list(
+            self.proposal_coordinator.prepare_actions(
+                self.context
+            )
+        )
+        nodes = {str(item["node_id"]): item for item in plan["nodes"]}
+        obligation_sha = self._obligation_sha(plan)
+        if drafts and all(
+            draft.execution_mode in {"kernel_auto", "reviewer_gate"}
+            for draft in drafts
+        ):
+            selected = drafts[0]
+            action = selected.as_mapping()
+            action["description"] = (
+                "Execute one dependency-ready deterministic or independent-review "
+                "Proposal obligation."
+            )
+            return PreparedAgentTurn(
+                plan_node=dict(nodes[selected.plan_node_id]),
+                legal_actions=(),
+                auto_action=action,
+                auto_rule_id=(
+                    "proposal-reviewer-gate-ready-v1"
+                    if selected.execution_mode == "reviewer_gate"
+                    else "proposal-deterministic-obligation-ready-v1"
+                ),
+                obligation_state_sha256=obligation_sha,
+                obligation_state={"obligations": _proposal_policy_obligations(plan)},
+            )
+        actions: list[dict[str, object]] = []
+        for draft in drafts:
+            action = draft.as_mapping()
+            actions.append(
+                {"action_id": self._proposal_legal_id(action), **action}
+            )
+        if not drafts and active and all(item["state"] == "verified" for item in active):
+            selected = sorted(proposal, key=lambda item: str(item["node_id"]))[-1]
+            finish = {
+                "action_type": "propose_finish",
+                "capability_id": "agent.completion.review",
+                "plan_node_id": selected["node_id"],
+                "description": "Request deterministic independent verification of the Proposal prefix.",
+            }
+            actions.append(
+                {"action_id": self._proposal_legal_id(finish), **finish}
+            )
+        focus = (
+            nodes[drafts[0].plan_node_id]
+            if drafts
+            else sorted(proposal, key=lambda item: str(item["node_id"]))[-1]
+        )
+        pause = {
+            "action_type": "pause",
+            "capability_id": "agent.control.pause",
+            "plan_node_id": focus["node_id"],
+            "description": (
+                "Pause without choosing a Proposal evidence-gap recovery."
+                if drafts
+                and any(
+                    draft.plan_node_id.startswith(
+                        (
+                            _REQUEST_EVIDENCE_PREFIX,
+                            _REOPEN_SEARCH_PREFIX,
+                            _NARROW_PREFIX,
+                            _SWITCH_PREFIX,
+                            _ACQUIRE_PREFIX,
+                            _HARD_BLOCK_PREFIX,
+                        )
+                    )
+                    for draft in drafts
+                )
+                else "Pause without executing a Proposal capability."
+            ),
+        }
+        actions.append({"action_id": self._proposal_legal_id(pause), **pause})
+        return PreparedAgentTurn(
+            plan_node=dict(focus),
+            legal_actions=tuple(actions),
+            obligation_state_sha256=obligation_sha,
+            obligation_state={"obligations": _proposal_policy_obligations(plan)},
+        )

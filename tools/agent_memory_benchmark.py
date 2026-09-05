@@ -9,6 +9,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+import edara.agent.research_memory as memory_module
+import edara.agent.local_embedding as embedding_module
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -124,8 +126,11 @@ def main():
     # The frozen corpus and full query result report remain available.
     with tempfile.TemporaryDirectory(prefix="scratch-", dir=output) as scratch:
         result = evaluate(corpus, Path(scratch), encoder=encoder)
-    result["source_sha256"] = {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in (
-        "tools/agent_memory_benchmark.py", "src/edara/agent/research_memory.py", "src/edara/agent/local_embedding.py")}
+    sources = {"tools/agent_memory_benchmark.py": Path(__file__),
+               "edara/agent/research_memory.py": Path(memory_module.__file__),
+               "edara/agent/local_embedding.py": Path(embedding_module.__file__)}
+    result["source_sha256"] = {name: hashlib.sha256(path.read_bytes()).hexdigest()
+                               for name, path in sources.items()}
     (output / "retrieval.json").write_bytes(canonical_bytes(result))
     print(json.dumps({"verdict": result["verdict"], "recall_at_10": {
         name: row["recall_at_10"] for name, row in result["modes"].items()}}), flush=True)

@@ -1,0 +1,1198 @@
+from __future__ import annotations
+
+import json
+
+import logging
+
+import threading
+
+import time
+
+import urllib.error
+
+import urllib.parse
+
+import urllib.request
+
+from dataclasses import dataclass, field
+
+from pathlib import Path
+
+from edara.errors import SearchAPIError
+
+from edara.network_cache import NetworkCache, request_fingerprint
+
+from edara.network_policy import NetworkOperation, NetworkPolicy, NetworkMode, load_network_policy, resolve_proxy_route
+
+from edara.search.arxiv_fulltext import ArxivPdfArtifact, ArxivPdfError, DEFAULT_PDF_MAX_BYTES, MAX_PDF_BYTES, canonicalize_arxiv_pdf_url, fetch_arxiv_pdf as _fetch_arxiv_pdf, normalize_arxiv_id
+
+from edara.search.openalex_fulltext import OpenAlexOaPdfArtifact, fetch_openalex_oa_pdf as _fetch_openalex_oa_pdf
+
+logger = logging.getLogger(__name__)
+
+_SAFE_SEARCH_CATEGORIES = frozenset(
+    {
+        "cache_invalid",
+        "cache_miss",
+        "cache_stale",
+        "policy_denied",
+        "provider_error",
+        "proxy_auth_error",
+        "proxy_error",
+        "timeout",
+    }
+)
+
+def _safe_error_category(error: Exception) -> str:
+    category = getattr(error, "category", None)
+    if isinstance(category, str) and category in _SAFE_SEARCH_CATEGORIES:
+        return category
+    message = str(error)
+    for safe_category in _SAFE_SEARCH_CATEGORIES:
+        if message == safe_category or message.endswith(f": {safe_category}"):
+            return safe_category
+    if isinstance(error, urllib.error.HTTPError):
+        return "proxy_auth_error" if error.code == 407 else "provider_error"
+    if isinstance(error, TimeoutError):
+        return "timeout"
+    if isinstance(error, urllib.error.URLError) and isinstance(
+        error.reason, TimeoutError
+    ):
+        return "timeout"
+    return "provider_error"
+
+_rate_lock = threading.Lock()
+
+_shared_last_request = 0.0
+
+_provider_call_locks = {
+    # Stage 0 checks its circuit while holding this lock, then delegates to
+    # provider methods that also hold it.
+    "openalex": threading.RLock(),
+}
+
+_provider_schedule_lock = threading.Lock()
+
+_provider_next_request: dict[str, float] = {}
+
+@dataclass
+class SearchPaper:
+    """搜索结果中的论文"""
+
+    arxiv_id: str = ""
+    title: str = ""
+    authors: list[str] = field(default_factory=list)
+    year: int = 0
+    venue: str = ""
+    abstract: str = ""
+    citation_count: int = 0
+    provider: str = ""
+    provider_record_id: str = ""
+    abs_url: str = ""
+    pdf_url: str = ""
+    license_uri: str | None = None
+    doi: str = ""
+    published_date: str = ""
+    updated_date: str = ""
+    provider_rank: int = 0
+    raw_response_sha256: str = ""
+    retrieval_backend: str = "native"
+
+@dataclass
+class CitationEntry:
+    """引用条目"""
+
+    paper: SearchPaper = field(default_factory=SearchPaper)
+    contexts: list[str] = field(default_factory=list)  # 引用上下文
+    intents: list[str] = field(default_factory=list)  # 引用意图
+
+def _parse_arxiv_feed(raw: str) -> list[SearchPaper]:
+    import xml.etree.ElementTree as ET
+
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as error:
+        raise SearchAPIError("arxiv_feed_invalid") from error
+    namespace = {
+        "atom": "http://www.w3.org/2005/Atom",
+        "arxiv": "http://arxiv.org/schemas/atom",
+    }
+    papers = []
+    for entry in root.findall("atom:entry", namespace):
+        title_element = entry.find("atom:title", namespace)
+        title = (
+            (title_element.text or "").strip().replace("\n", " ")
+            if title_element is not None
+            else ""
+        )
+        id_element = entry.find("atom:id", namespace)
+        entry_url = (id_element.text or "").strip() if id_element is not None else ""
+        arxiv_id = _arxiv_id_from_abs_url(entry_url)
+        authors = []
+        for author_element in entry.findall("atom:author", namespace):
+            name_element = author_element.find("atom:name", namespace)
+            if name_element is not None and name_element.text:
+                authors.append(name_element.text.strip())
+        published = entry.find("atom:published", namespace)
+        published_date = (published.text or "").strip() if published is not None else ""
+        try:
+            year = int(published_date[:4]) if published_date else 0
+        except ValueError:
+            year = 0
+        updated = entry.find("atom:updated", namespace)
+        updated_date = (updated.text or "").strip() if updated is not None else ""
+        summary = entry.find("atom:summary", namespace)
+        abstract = (summary.text or "").strip() if summary is not None else ""
+        abs_url = _canonical_arxiv_abs_url(arxiv_id, entry_url)
+        pdf_url = ""
+        for link in entry.findall("atom:link", namespace):
+            href = str(link.attrib.get("href", "") or "").strip()
+            relation = str(link.attrib.get("rel", "") or "").casefold()
+            media_type = str(link.attrib.get("type", "") or "").casefold()
+            title_attribute = str(link.attrib.get("title", "") or "").casefold()
+            if relation == "alternate" and not abs_url:
+                abs_url = _canonical_arxiv_abs_url(arxiv_id, href)
+            if media_type == "application/pdf" or title_attribute == "pdf":
+                pdf_url = _canonical_arxiv_feed_pdf_url(arxiv_id, href)
+        license_element = entry.find("arxiv:license", namespace)
+        license_uri = (
+            (license_element.text or "").strip()
+            if license_element is not None and license_element.text
+            else None
+        )
+        doi_element = entry.find("arxiv:doi", namespace)
+        doi = (
+            (doi_element.text or "").strip()
+            if doi_element is not None and doi_element.text
+            else ""
+        )
+        papers.append(
+            SearchPaper(
+                arxiv_id=arxiv_id,
+                title=title,
+                authors=authors,
+                year=year,
+                venue="arXiv",
+                abstract=abstract,
+                provider="arxiv",
+                provider_record_id=arxiv_id,
+                abs_url=abs_url,
+                pdf_url=pdf_url,
+                license_uri=license_uri,
+                doi=doi,
+                published_date=published_date,
+                updated_date=updated_date,
+            )
+        )
+    return papers
+
+def _arxiv_id_from_abs_url(url: str) -> str:
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if (
+            parsed.hostname is None
+            or parsed.hostname.casefold() != "arxiv.org"
+            or not parsed.path.startswith("/abs/")
+            or parsed.query
+            or parsed.fragment
+        ):
+            return ""
+        return normalize_arxiv_id(parsed.path[len("/abs/") :])
+    except (ArxivPdfError, TypeError, ValueError):
+        return ""
+
+def _canonical_arxiv_abs_url(arxiv_id: str, candidate: str) -> str:
+    if not arxiv_id:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(candidate)
+        candidate_id = _arxiv_id_from_abs_url(candidate)
+    except (TypeError, ValueError):
+        return ""
+    if candidate_id != arxiv_id or parsed.scheme.casefold() not in {"http", "https"}:
+        return ""
+    return f"https://arxiv.org/abs/{arxiv_id}"
+
+def _canonical_arxiv_feed_pdf_url(arxiv_id: str, candidate: str) -> str:
+    if not arxiv_id:
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(candidate)
+        if parsed.scheme.casefold() not in {"http", "https"}:
+            return ""
+        secure_candidate = urllib.parse.urlunsplit(
+            ("https", parsed.netloc, parsed.path, parsed.query, parsed.fragment)
+        )
+        return canonicalize_arxiv_pdf_url(arxiv_id, secure_candidate)
+    except (ArxivPdfError, TypeError, ValueError):
+        return ""
+
+def _openalex_abstract(inverted_index) -> str:
+    if not isinstance(inverted_index, dict):
+        return ""
+    positioned = []
+    for word, positions in inverted_index.items():
+        if not isinstance(word, str) or not isinstance(positions, list):
+            continue
+        for position in positions:
+            if isinstance(position, int) and not isinstance(position, bool):
+                positioned.append((position, word))
+    return " ".join(word for _, word in sorted(positioned))
+
+def _openalex_arxiv_id(ids) -> str:
+    if not isinstance(ids, dict):
+        return ""
+    value = ids.get("arxiv", "")
+    if not isinstance(value, str) or not value:
+        return ""
+    try:
+        return _arxiv_id_from_abs_url(value)
+    except (ArxivPdfError, TypeError, ValueError):
+        return ""
+
+def _openalex_direct_pdf(item: object) -> tuple[str, str | None]:
+    """Return only an OpenAlex record's declared direct OA PDF location."""
+
+    if not isinstance(item, dict):
+        return "", None
+    locations = [item.get("best_oa_location"), *(item.get("locations") or [])]
+    for location in locations:
+        if not isinstance(location, dict):
+            continue
+        pdf_url = location.get("pdf_url")
+        if isinstance(pdf_url, str) and pdf_url.strip():
+            license_uri = location.get("license")
+            return pdf_url.strip(), (
+                license_uri.strip()
+                if isinstance(license_uri, str) and license_uri.strip()
+                else None
+            )
+    return "", None
+
+class SearchAdapter:
+    """文献搜索适配器"""
+
+    ARXIV_BASE = "https://export.arxiv.org/api/query"
+    OPENALEX_BASE = "https://api.openalex.org/works"
+
+    def __init__(
+        self,
+        proxy: str | None = None,
+        rate_limit_delay: float = 1.0,
+        *,
+        stage0_primary_min_results: int = 3,
+        openalex_enabled: bool = False,
+        stage0_openalex_supplement: bool = False,
+        arxiv_pdf_max_bytes: int = DEFAULT_PDF_MAX_BYTES,
+        network_policy: NetworkPolicy | None = None,
+        network_cache: NetworkCache | None = None,
+    ):
+        self.proxy = proxy
+        self.rate_limit_delay = rate_limit_delay
+        if (
+            isinstance(stage0_primary_min_results, bool)
+            or not isinstance(stage0_primary_min_results, int)
+            or not 1 <= stage0_primary_min_results <= 20
+        ):
+            raise SearchAPIError("stage0_primary_min_results_invalid")
+        if not isinstance(openalex_enabled, bool):
+            raise SearchAPIError("openalex_enabled_invalid")
+        if not isinstance(stage0_openalex_supplement, bool):
+            raise SearchAPIError("stage0_openalex_supplement_invalid")
+        if (
+            isinstance(arxiv_pdf_max_bytes, bool)
+            or not isinstance(arxiv_pdf_max_bytes, int)
+            or not 1 <= arxiv_pdf_max_bytes <= MAX_PDF_BYTES
+        ):
+            raise SearchAPIError("arxiv_pdf_max_bytes_invalid")
+        self.stage0_primary_min_results = stage0_primary_min_results
+        self.openalex_enabled = openalex_enabled
+        self.stage0_openalex_supplement = stage0_openalex_supplement
+        self.arxiv_pdf_max_bytes = arxiv_pdf_max_bytes
+        self._last_request = 0.0
+        self._stage0_trace = threading.local()
+        self._degraded_providers: set[str] = set()
+        self._degraded_provider_lock = threading.Lock()
+        self._opener = self._build_opener()
+        default_policy_config = {"search": {"proxy": proxy}} if proxy else {}
+        self.network_policy = network_policy or load_network_policy(
+            default_policy_config
+        )
+        self.network_cache = network_cache
+        self._policy_enforced = network_policy is not None
+
+    @classmethod
+    def from_config(
+        cls,
+        config_path: str = "config.yaml",
+        *,
+        network_policy: NetworkPolicy | None = None,
+        network_cache: NetworkCache | None = None,
+    ) -> "SearchAdapter":
+        """从 config.yaml 创建"""
+        import yaml
+
+        with open(config_path, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f)
+        search_cfg = cfg.get("search", {})
+        anchor_cfg = search_cfg.get("anchor", {})
+        if not isinstance(anchor_cfg, dict):
+            raise SearchAPIError("search.anchor must be a mapping")
+        proxy = search_cfg.get("proxy", "")
+        rate_limit_delay = float(search_cfg.get("rate_limit_delay", 1.0))
+        sources = search_cfg.get("sources", ["arxiv", "openalex"])
+        if not isinstance(sources, list) or not all(
+            isinstance(item, str) for item in sources
+        ):
+            raise SearchAPIError("search.sources must be a list of provider names")
+        if sources != ["arxiv", "openalex"]:
+            raise SearchAPIError(
+                "search.sources must be exactly ['arxiv', 'openalex']"
+            )
+        policy = network_policy or load_network_policy(
+            cfg,
+            config_dir=Path(config_path).resolve().parent,
+        )
+        cache = network_cache or NetworkCache(
+            policy.cache_root,
+            max_age_seconds=policy.cache_max_age_seconds,
+        )
+        return cls(
+            proxy=proxy if proxy else None,
+            rate_limit_delay=rate_limit_delay,
+            stage0_primary_min_results=anchor_cfg.get(
+                "primary_provider_min_results", 3
+            ),
+            openalex_enabled=(
+                "openalex" in sources
+                and anchor_cfg.get("openalex_fallback_enabled", True)
+            ),
+            stage0_openalex_supplement=anchor_cfg.get(
+                "openalex_supplement_enabled", True
+            ),
+            arxiv_pdf_max_bytes=anchor_cfg.get(
+                "arxiv_pdf_max_bytes", DEFAULT_PDF_MAX_BYTES
+            ),
+            network_policy=network_policy or policy,
+            network_cache=cache,
+        )
+
+    def _build_opener(self):
+        """构建带代理的 URL opener"""
+        if self.proxy:
+            proxy_handler = urllib.request.ProxyHandler(
+                {
+                    "http": self.proxy,
+                    "https": self.proxy,
+                }
+            )
+            return urllib.request.build_opener(proxy_handler)
+        return urllib.request.build_opener()
+
+    def _rate_limit(self):
+        """API 频率控制（线程安全，所有实例共享）"""
+        global _shared_last_request
+        with _rate_lock:
+            elapsed = time.time() - _shared_last_request
+            if elapsed < self.rate_limit_delay:
+                time.sleep(self.rate_limit_delay - elapsed)
+            _shared_last_request = time.time()
+
+    def _provider_rate_limit(self, provider: str) -> None:
+        delay = self.rate_limit_delay
+        with _provider_schedule_lock:
+            now = time.monotonic()
+            reserved = max(now, _provider_next_request.get(provider, now))
+            _provider_next_request[provider] = reserved + delay
+        wait = reserved - now
+        if wait > 0:
+            time.sleep(wait)
+
+    @staticmethod
+    def _provider_cooldown(provider: str, seconds: float) -> None:
+        with _provider_schedule_lock:
+            ready = time.monotonic() + seconds
+            _provider_next_request[provider] = max(
+                ready, _provider_next_request.get(provider, ready)
+            )
+
+    def stage0_search_trace(self) -> dict[str, object]:
+        trace = getattr(self._stage0_trace, "value", None)
+        return dict(trace) if isinstance(trace, dict) else {}
+
+    def _provider_is_degraded(self, provider: str) -> bool:
+        with self._degraded_provider_lock:
+            return provider in self._degraded_providers
+
+    def _mark_provider_degraded(self, provider: str) -> None:
+        with self._degraded_provider_lock:
+            self._degraded_providers.add(provider)
+
+    def _cache_fingerprint(self, provider: str, operation: str, url: str) -> str:
+        return request_fingerprint(
+            {
+                "provider": provider,
+                "operation": operation,
+                "url": url,
+            }
+        )
+
+    def _cached_payload(
+        self,
+        provider: str,
+        operation: str,
+        url: str,
+    ):
+        if not self._policy_enforced or not self.network_policy.cache_read:
+            return None
+        if self.network_cache is None:
+            if self.network_policy.mode is NetworkMode.OFFLINE:
+                raise SearchAPIError("cache_miss")
+            return None
+        fingerprint = self._cache_fingerprint(provider, operation, url)
+        try:
+            return self.network_cache.read(provider, operation, fingerprint)
+        except Exception as error:
+            if self.network_policy.mode is NetworkMode.OFFLINE:
+                raise SearchAPIError(
+                    getattr(error, "category", "cache_invalid")
+                ) from error
+            return None
+
+    def _open_transport(self, request, url: str, operation: NetworkOperation):
+        if not self._policy_enforced:
+            return self._opener.open(request, timeout=30)
+        route = resolve_proxy_route(self.network_policy, url, operation)
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler(
+                {}
+                if route.url is None
+                else {
+                    "http": route.url,
+                    "https": route.url,
+                }
+            )
+        )
+        return opener.open(request, timeout=30)
+
+    def _write_cached_payload(
+        self,
+        provider: str,
+        operation: str,
+        url: str,
+        payload,
+    ) -> None:
+        if not (
+            self._policy_enforced
+            and self.network_policy.cache_write
+            and self.network_cache is not None
+        ):
+            return
+        self.network_cache.write(
+            provider,
+            operation,
+            self._cache_fingerprint(provider, operation, url),
+            payload,
+        )
+
+    def _get_text(self, url: str, provider: str, operation: str) -> str:
+        cached = self._cached_payload(provider, operation, url)
+        if cached is not None:
+            if not isinstance(cached, dict) or not isinstance(cached.get("body"), str):
+                raise SearchAPIError("cache_invalid")
+            return cached["body"]
+        if self._policy_enforced:
+            self.network_policy.require_live(NetworkOperation.LITERATURE_FETCH)
+        last_error = None
+        for attempt in range(3):
+            try:
+                self._rate_limit()
+                req = urllib.request.Request(url, headers={"User-Agent": "E-DARA/1.0"})
+                with self._open_transport(
+                    req, url, NetworkOperation.LITERATURE_FETCH
+                ) as resp:
+                    body = resp.read().decode("utf-8")
+                self._write_cached_payload(provider, operation, url, {"body": body})
+                return body
+            except urllib.error.HTTPError as error:
+                if error.code in (429, 503):
+                    time.sleep(10 * (attempt + 1))
+                    last_error = _safe_error_category(error)
+                    continue
+                raise SearchAPIError(_safe_error_category(error)) from error
+            except (urllib.error.URLError, OSError, TimeoutError) as error:
+                last_error = _safe_error_category(error)
+                if attempt < 2:
+                    time.sleep(3**attempt)
+                    continue
+                raise SearchAPIError(
+                    f"{provider} request failed: {last_error}"
+                ) from error
+        raise SearchAPIError(last_error or "provider_error")
+
+    # ── 搜索论文 ──────────────────────────────────────
+
+    def search_papers(
+        self,
+        query: str,
+        limit: int = 10,
+        year_from: int | None = None,
+        year_to: int | None = None,
+    ) -> list[SearchPaper]:
+        """Search papers with provider-level fallback."""
+
+        papers, _ = self.search_papers_with_audit(
+            query,
+            limit=limit,
+            year_from=year_from,
+            year_to=year_to,
+        )
+        return papers
+
+    def search_papers_with_audit(
+        self,
+        query: str,
+        limit: int = 10,
+        year_from: int | None = None,
+        year_to: int | None = None,
+    ) -> tuple[list[SearchPaper], dict[str, object]]:
+        """Search configured providers and expose any auditable degradation.
+
+        arXiv remains the primary provider. If it responds but has no papers in
+        the requested window, an unavailable OpenAlex must not turn that empty
+        result into a whole-pipeline failure. The unavailable provider is
+        circuit-broken for the remaining run and returned in the audit.
+        """
+
+        query = _to_search_keywords(query)
+        provider_status: list[dict[str, object]] = []
+        arxiv_error: SearchAPIError | None = None
+        try:
+            papers = self._search_arxiv(query, limit)
+            papers = [
+                paper
+                for paper in papers
+                if (year_from is None or paper.year >= year_from)
+                and (year_to is None or paper.year <= year_to)
+            ]
+            provider_status.append(
+                {"provider": "arxiv", "status": "ok", "returned_count": len(papers)}
+            )
+        except SearchAPIError as error:
+            arxiv_error = error
+            papers = []
+            provider_status.append(
+                {
+                    "provider": "arxiv",
+                    "status": "unavailable",
+                    "category": _safe_error_category(error),
+                    "returned_count": 0,
+                }
+            )
+            logger.warning(
+                "arXiv search unavailable (%s); trying %s",
+                _safe_error_category(error),
+                "OpenAlex" if self.openalex_enabled else "no configured fallback",
+            )
+
+        if papers:
+            return papers, {
+                "degraded_providers": [],
+                "provider_status": provider_status,
+            }
+
+        if not papers and self.openalex_enabled:
+            if self._provider_is_degraded("openalex"):
+                provider_status.append(
+                    {
+                        "provider": "openalex",
+                        "status": "circuit_open",
+                        "returned_count": 0,
+                    }
+                )
+                if arxiv_error is None:
+                    return [], {
+                        "degraded_providers": ["openalex"],
+                        "provider_status": provider_status,
+                    }
+            try:
+                papers = self._search_openalex(query, limit, year_from, year_to)
+                provider_status.append(
+                    {"provider": "openalex", "status": "ok", "returned_count": len(papers)}
+                )
+            except SearchAPIError as error:
+                self._mark_provider_degraded("openalex")
+                provider_status.append(
+                    {
+                        "provider": "openalex",
+                        "status": "unavailable",
+                        "category": _safe_error_category(error),
+                        "returned_count": 0,
+                    }
+                )
+                if arxiv_error is None:
+                    return [], {
+                        "degraded_providers": ["openalex"],
+                        "provider_status": provider_status,
+                    }
+                raise SearchAPIError(
+                    "All literature providers failed "
+                    f"(arxiv={_safe_error_category(arxiv_error)}, "
+                    f"openalex={_safe_error_category(error)})"
+                ) from error
+        if not papers and arxiv_error is not None:
+            raise SearchAPIError(
+                "All configured literature providers failed "
+                f"(arxiv={_safe_error_category(arxiv_error)})"
+            )
+        return papers, {
+            "degraded_providers": [],
+            "provider_status": provider_status,
+        }
+
+    def search_stage0_papers(
+        self,
+        *,
+        arxiv_query: str,
+        supplement_query: str,
+        limit: int = 10,
+        year_from: int | None = None,
+        year_to: int | None = None,
+    ) -> tuple[list[SearchPaper], list[dict[str, str]]]:
+        """Search both configured providers, retaining single-provider fallback."""
+
+        papers: list[SearchPaper] = []
+        errors: list[dict[str, str]] = []
+        attempted_providers = ["arxiv"]
+        self._stage0_trace.value = {}
+        try:
+            arxiv_papers = self._search_arxiv(arxiv_query, limit, structured=True)
+            papers.extend(
+                paper
+                for paper in arxiv_papers
+                if (year_from is None or paper.year >= year_from)
+                and (year_to is None or paper.year <= year_to)
+            )
+        except SearchAPIError as error:
+            errors.append(
+                {
+                    "provider": "arxiv",
+                    "category": _safe_error_category(error),
+                }
+            )
+
+        if (
+            self.openalex_enabled
+            and (
+                self.stage0_openalex_supplement
+                or len(papers) < self.stage0_primary_min_results
+            )
+        ):
+            attempted_providers.append("openalex")
+            try:
+                openalex_papers = self._search_stage0_openalex(
+                    supplement_query, limit, year_from, year_to
+                )
+                if openalex_papers is None:
+                    errors.append(
+                        {
+                            "provider": "openalex",
+                            "category": "circuit_open_timeout",
+                        }
+                    )
+                else:
+                    papers.extend(openalex_papers)
+            except SearchAPIError as error:
+                errors.append(
+                    {
+                        "provider": "openalex",
+                        "category": _safe_error_category(error),
+                    }
+                )
+
+        provider_result_counts: dict[str, int] = {}
+        for paper in papers:
+            provider_result_counts[paper.provider] = (
+                provider_result_counts.get(paper.provider, 0) + 1
+            )
+        self._stage0_trace.value = {
+            "attempted_providers": list(attempted_providers),
+            "provider_result_counts": provider_result_counts,
+        }
+        if not papers and len(errors) == len(attempted_providers):
+            raise SearchAPIError("All Stage 0 literature providers failed")
+        return papers, errors
+
+    def search_provider(
+        self,
+        provider: str,
+        query: str,
+        *,
+        limit: int = 10,
+        year_from: int | None = None,
+        year_to: int | None = None,
+    ) -> list[SearchPaper]:
+        """Search exactly one named literature provider for Agent Skills."""
+
+        if provider == "arxiv":
+            return [
+                paper
+                for paper in self._search_arxiv(query, limit, structured=False)
+                if (year_from is None or paper.year >= year_from)
+                and (year_to is None or paper.year <= year_to)
+            ]
+        if provider == "openalex":
+            if not self.openalex_enabled:
+                raise SearchAPIError("openalex_disabled")
+            papers = self._search_stage0_openalex(query, limit, year_from, year_to)
+            if papers is None:
+                raise SearchAPIError("openalex_circuit_unavailable")
+            return papers
+        raise SearchAPIError("literature_provider_unsupported")
+
+    def _search_stage0_openalex(
+        self,
+        query: str,
+        limit: int,
+        year_from: int | None,
+        year_to: int | None,
+    ) -> list[SearchPaper] | None:
+        """Run one Stage 0 supplement unless its timeout circuit is open."""
+
+        with _provider_call_locks["openalex"]:
+            if self._provider_is_degraded("openalex"):
+                return None
+            try:
+                return self._search_openalex(query, limit, year_from, year_to)
+            except SearchAPIError as error:
+                if _safe_error_category(error) == "timeout":
+                    self._mark_provider_degraded("openalex")
+                raise
+
+    def _search_arxiv(
+        self, query: str, limit: int = 10, *, structured: bool = False
+    ) -> list[SearchPaper]:
+        """通过 arXiv API 搜索论文"""
+        search_query = query if structured else f"all:{query}"
+        params = urllib.parse.urlencode(
+            {
+                "search_query": search_query,
+                "start": 0,
+                "max_results": min(limit, 30),
+                "sortBy": "relevance",
+                "sortOrder": "descending",
+            }
+        )
+        url = f"{self.ARXIV_BASE}?{params}"
+
+        if self._policy_enforced:
+            raw = self._get_text(url, "arxiv", "search")
+        else:
+            raw = ""
+            for attempt in range(3):
+                try:
+                    self._rate_limit()
+                    req = urllib.request.Request(
+                        url, headers={"User-Agent": "E-DARA/1.0"}
+                    )
+                    with self._opener.open(req, timeout=30) as resp:
+                        raw = resp.read().decode("utf-8")
+                    break
+                except urllib.error.HTTPError as error:
+                    if error.code in (429, 503):
+                        wait = 10 * (attempt + 1)
+                        logger.warning(
+                            "arXiv rate limited (HTTP %d), waiting %ds...",
+                            error.code,
+                            wait,
+                        )
+                        time.sleep(wait)
+                        continue
+                    raise SearchAPIError(f"arXiv HTTP {error.code}") from error
+                except (urllib.error.URLError, OSError, TimeoutError) as error:
+                    category = _safe_error_category(error)
+                    if attempt < 2:
+                        delay = 3**attempt
+                        logger.warning(
+                            "arXiv attempt %d/3 failed: %s — retrying in %ds",
+                            attempt + 1,
+                            category,
+                            delay,
+                        )
+                        time.sleep(delay)
+                        continue
+                    raise SearchAPIError(f"arXiv search failed: {category}") from error
+                except Exception as error:
+                    category = _safe_error_category(error)
+                    raise SearchAPIError(f"arXiv search failed: {category}") from error
+            if not raw:
+                raise SearchAPIError("arXiv search failed: provider_error")
+
+        papers = _parse_arxiv_feed(raw)
+        logger.info("arXiv search returned %d results", len(papers))
+        return papers
+
+    def fetch_arxiv_pdf(
+        self,
+        arxiv_id: str,
+        pdf_url: str = "",
+        *,
+        max_bytes: int | None = None,
+    ) -> ArxivPdfArtifact:
+        """Fetch a validated full-text PDF with policy and provenance."""
+
+        selected_max_bytes = (
+            self.arxiv_pdf_max_bytes if max_bytes is None else max_bytes
+        )
+        if (
+            isinstance(selected_max_bytes, bool)
+            or not isinstance(selected_max_bytes, int)
+            or not 1 <= selected_max_bytes <= MAX_PDF_BYTES
+        ):
+            raise SearchAPIError("arxiv_pdf_max_bytes_invalid")
+        self._rate_limit()
+        cache_root = self.network_cache.root if self.network_cache is not None else None
+        return _fetch_arxiv_pdf(
+            arxiv_id,
+            pdf_url,
+            network_policy=self.network_policy,
+            cache_root=cache_root,
+            max_bytes=selected_max_bytes,
+        )
+
+    def fetch_openalex_oa_pdf(
+        self,
+        pdf_url: str,
+        *,
+        max_bytes: int | None = None,
+    ) -> OpenAlexOaPdfArtifact:
+        """Fetch a PDF URL supplied by the matching OpenAlex record only."""
+
+        selected_max_bytes = (
+            self.arxiv_pdf_max_bytes if max_bytes is None else max_bytes
+        )
+        if (
+            isinstance(selected_max_bytes, bool)
+            or not isinstance(selected_max_bytes, int)
+            or not 1 <= selected_max_bytes <= MAX_PDF_BYTES
+        ):
+            raise SearchAPIError("arxiv_pdf_max_bytes_invalid")
+        self._rate_limit()
+        return _fetch_openalex_oa_pdf(
+            pdf_url,
+            network_policy=self.network_policy,
+            max_bytes=selected_max_bytes,
+        )
+
+    def _search_openalex(
+        self, query: str, limit: int, year_from: int | None, year_to: int | None
+    ) -> list[SearchPaper]:
+        params = {
+            "search": query,
+            "per-page": min(limit, 100),
+        }
+        filters = []
+        if year_from is not None:
+            filters.append(f"from_publication_date:{year_from}-01-01")
+        if year_to is not None:
+            filters.append(f"to_publication_date:{year_to}-12-31")
+        if filters:
+            params["filter"] = ",".join(filters)
+        url = f"{self.OPENALEX_BASE}?{urllib.parse.urlencode(params)}"
+
+        try:
+            with _provider_call_locks["openalex"]:
+                data = self._get_json(
+                    url,
+                    provider="openalex",
+                    operation="search",
+                    retries=3,
+                )
+            papers = []
+            for item in data.get("results", []):
+                if not isinstance(item, dict):
+                    continue
+                arxiv_id = _openalex_arxiv_id(item.get("ids"))
+                primary_location = item.get("primary_location") or {}
+                source = primary_location.get("source") or {}
+                direct_pdf_url, direct_pdf_license = _openalex_direct_pdf(item)
+                doi = item.get("doi", "") or ""
+                if isinstance(doi, str) and doi.startswith("https://doi.org/"):
+                    doi = doi[len("https://doi.org/") :]
+                papers.append(
+                    SearchPaper(
+                        arxiv_id=arxiv_id,
+                        title=item.get("display_name", "") or item.get("title", ""),
+                        authors=[
+                            authorship.get("author", {}).get("display_name", "")
+                            for authorship in item.get("authorships", [])
+                            if isinstance(authorship, dict)
+                        ],
+                        year=item.get("publication_year", 0) or 0,
+                        venue=source.get("display_name", "") or "",
+                        abstract=_openalex_abstract(
+                            item.get("abstract_inverted_index")
+                        ),
+                        citation_count=item.get("cited_by_count", 0) or 0,
+                        provider="openalex",
+                        provider_record_id=str(item.get("id", "")).rsplit("/", 1)[-1],
+                        abs_url=(
+                            f"https://arxiv.org/abs/{arxiv_id}"
+                            if arxiv_id
+                            else str(item.get("id", "") or "")
+                        ),
+                        pdf_url=(
+                            f"https://arxiv.org/pdf/{arxiv_id}"
+                            if arxiv_id
+                            else direct_pdf_url
+                        ),
+                        license_uri=direct_pdf_license,
+                        doi=doi if isinstance(doi, str) else "",
+                        published_date=item.get("publication_date", "") or "",
+                    )
+                )
+            logger.info("OpenAlex search returned %d results", len(papers))
+            return papers
+        except Exception as error:
+            category = _safe_error_category(error)
+            logger.warning("OpenAlex search failed: %s", category)
+            raise SearchAPIError(f"OpenAlex search failed: {category}") from error
+
+    # ── 获取引用 ──────────────────────────────────────
+
+    def get_citations(
+        self,
+        arxiv_id: str,
+        limit: int = 20,
+        year_from: int | None = None,
+    ) -> list[CitationEntry]:
+        """获取引用某论文的后续论文（含引用上下文）
+
+        Args:
+            arxiv_id: 锚点论文的 arXiv ID
+            limit: 返回数量
+            year_from: 只返回该年份之后的引用
+        """
+        if not arxiv_id:
+            return []
+
+        normalized_id = normalize_arxiv_id(arxiv_id)
+        external_id = urllib.parse.quote(
+            f"https://arxiv.org/abs/{normalized_id}", safe=""
+        )
+        try:
+            with _provider_call_locks["openalex"]:
+                anchor = self._get_json(
+                    f"{self.OPENALEX_BASE}/{external_id}",
+                    provider="openalex",
+                    operation="citation_anchor",
+                    retries=3,
+                )
+            openalex_id = str(anchor.get("id", "")).rsplit("/", 1)[-1]
+            if not openalex_id:
+                return []
+            filters = [f"cites:{openalex_id}"]
+            if year_from is not None:
+                filters.append(f"from_publication_date:{year_from}-01-01")
+            params = {
+                "filter": ",".join(filters),
+                "per-page": min(limit, 100),
+            }
+            with _provider_call_locks["openalex"]:
+                data = self._get_json(
+                    f"{self.OPENALEX_BASE}?{urllib.parse.urlencode(params)}",
+                    provider="openalex",
+                    operation="citations",
+                    retries=3,
+                )
+            citations = []
+            for item in data.get("results", []):
+                if not isinstance(item, dict):
+                    continue
+                result_year = item.get("publication_year", 0) or 0
+                if year_from is not None and result_year < year_from:
+                    continue
+                result_arxiv_id = _openalex_arxiv_id(item.get("ids"))
+                location = item.get("primary_location") or {}
+                source = location.get("source") or {}
+                open_access = item.get("open_access") or {}
+                doi = item.get("doi", "") or ""
+                if isinstance(doi, str) and doi.startswith("https://doi.org/"):
+                    doi = doi[len("https://doi.org/") :]
+                citations.append(
+                    CitationEntry(
+                        paper=SearchPaper(
+                            arxiv_id=result_arxiv_id,
+                            title=item.get("display_name", "") or item.get("title", ""),
+                            authors=[
+                                authorship.get("author", {}).get("display_name", "")
+                                for authorship in item.get("authorships", [])
+                                if isinstance(authorship, dict)
+                            ],
+                            year=result_year,
+                            venue=source.get("display_name", "") or "",
+                            abstract=_openalex_abstract(item.get("abstract_inverted_index")),
+                            citation_count=item.get("cited_by_count", 0) or 0,
+                            provider="openalex",
+                            provider_record_id=str(item.get("id", "")).rsplit("/", 1)[-1],
+                            abs_url=(
+                                f"https://arxiv.org/abs/{result_arxiv_id}"
+                                if result_arxiv_id
+                                else str(item.get("id", "") or "")
+                            ),
+                            pdf_url=(
+                                f"https://arxiv.org/pdf/{result_arxiv_id}"
+                                if result_arxiv_id
+                                else open_access.get("oa_url", "") or ""
+                            ),
+                            doi=doi if isinstance(doi, str) else "",
+                            published_date=item.get("publication_date", "") or "",
+                        )
+                    )
+                )
+            return citations
+        except Exception as error:
+            category = _safe_error_category(error)
+            logger.warning("OpenAlex citation lookup failed: %s", category)
+            raise SearchAPIError(f"Citation lookup failed: {category}") from error
+
+    # ── 搜索 + 引用组合 ──────────────────────────────
+
+    def search_anchor_papers(self, topic: str, count: int = 5) -> list[SearchPaper]:
+        """搜索锚点论文（Stage 0 使用）"""
+        papers = self.search_papers(topic, limit=count * 3, year_from=2018)
+        # 按引用数排序，取 top-K
+        papers.sort(key=lambda p: p.citation_count, reverse=True)
+        return papers[:count]
+
+    def search_evidence_for_atom(
+        self,
+        atom_detail: str,
+        anchor_arxiv_id: str,
+        anchor_year: int,
+        limit: int = 10,
+    ) -> list[CitationEntry]:
+        """为单个 TechnicalAtom 搜索证据（Stage 2 使用）
+
+        策略:
+        1. 先通过引用关系获取所有引用锚点论文的后续论文
+        2. 同时用 atom 关键词搜索相关论文
+        3. 合并去重
+        """
+        # 方法1: 引用追踪
+        citations = self.get_citations(
+            anchor_arxiv_id, limit=limit, year_from=anchor_year
+        )
+
+        # 方法2: 关键词搜索（中文→英文关键词提取）
+        keywords = _to_search_keywords(atom_detail)
+        keyword_papers = self.search_papers(keywords, limit=5, year_from=anchor_year)
+
+        # 合并（citation 优先级更高）
+        seen_arxiv_ids = {c.paper.arxiv_id for c in citations if c.paper.arxiv_id}
+        for p in keyword_papers:
+            if p.arxiv_id and p.arxiv_id not in seen_arxiv_ids:
+                citations.append(CitationEntry(paper=p))
+                seen_arxiv_ids.add(p.arxiv_id)
+
+        return citations
+
+    # ── HTTP 工具 ─────────────────────────────────────
+
+    def _get_json(
+        self,
+        url: str,
+        retries: int = 5,
+        *,
+        provider: str = "openalex",
+        operation: str = "request",
+    ) -> dict:
+        """GET JSON 请求，带重试（指数退避，网络抖动时更宽容）"""
+        cached = self._cached_payload(provider, operation, url)
+        if cached is not None:
+            if not isinstance(cached, dict) or not isinstance(cached.get("body"), dict):
+                raise SearchAPIError("cache_invalid")
+            return cached["body"]
+        if self._policy_enforced:
+            self.network_policy.require_live(NetworkOperation.LITERATURE_FETCH)
+        last_err = None
+        for attempt in range(retries):
+            try:
+                self._provider_rate_limit(provider)
+                req = urllib.request.Request(
+                    url,
+                    headers={
+                        "Accept": "application/json",
+                        "User-Agent": "E-DARA/1.0 (Academic Research Agent; mailto:research@example.com)",
+                    },
+                )
+                with self._open_transport(
+                    req, url, NetworkOperation.LITERATURE_FETCH
+                ) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                if e.code == 429:  # Rate limited
+                    wait = 10 * (attempt + 1)
+                    logger.warning("Rate limited, waiting %ds...", wait)
+                    self._provider_cooldown(provider, wait)
+                    continue
+                if e.code == 404:
+                    return {}
+                raise SearchAPIError(_safe_error_category(e)) from e
+            except Exception as e:
+                category = _safe_error_category(e)
+                last_err = category
+                if attempt == retries - 1:
+                    raise SearchAPIError(
+                        f"{provider} request failed: {category}"
+                    ) from e
+                # 对 SSL/EOF/timeout 等网络抖动使用指数退避
+                delay = min(2**attempt * 2, 60)
+                logger.warning(
+                    "Request attempt %d/%d failed: %s — retrying in %ds",
+                    attempt + 1,
+                    retries,
+                    category,
+                    delay,
+                )
+                time.sleep(delay)
+            else:
+                self._write_cached_payload(provider, operation, url, {"body": data})
+                return data
+
+        raise SearchAPIError(
+            f"{provider} request failed: {last_err or 'provider_error'}"
+        )
+
+def _to_search_keywords(text: str) -> str:
+    """Return provider-safe terms already present in the input.
+
+    Mixed-language text retains embedded English technical terms. Pure CJK
+    Stage 0 topics are normalized by the configured LLM before reaching the
+    adapter; this helper does not claim to translate natural language.
+    """
+    import re
+
+    has_chinese = bool(re.search(r"[一-鿿]", text))
+    if not has_chinese:
+        return text[:300]
+
+    # 提取英文技术术语
+    english_terms = re.findall(r"[A-Za-z][A-Za-z0-9\s\-+]{2,}[A-Za-z0-9]", text)
+    english_terms = [
+        t.strip()
+        for t in english_terms
+        if len(t.strip()) > 3 and not t.strip().isdigit()
+    ]
+    # 去重去停用词
+    stop = {"the", "and", "for", "with", "that", "this", "from", "which", "their"}
+    seen = set()
+    unique = []
+    for t in english_terms:
+        lower = t.lower()
+        if lower not in seen and lower not in stop:
+            seen.add(lower)
+            unique.append(t)
+
+    keywords = " ".join(unique[:15])
+    return keywords[:300] if keywords else text[:200]

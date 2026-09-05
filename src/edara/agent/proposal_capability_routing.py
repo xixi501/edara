@@ -200,7 +200,7 @@ class ProposalDesignCoordinator:
     """Own Proposal obligations, legal drafts, and hash-only Skill inputs."""
 
     coordinator_id = "proposal-design-coordinator-v1"
-    capability_ids = frozenset(PROPOSAL_CAPABILITIES)
+    capability_ids = frozenset((*PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY))
 
     def __init__(self, context: CapabilityRoutingContext) -> None:
         if not isinstance(context.store, NativeRoutingState) or not isinstance(
@@ -403,7 +403,7 @@ class ProposalDesignCoordinator:
                 item
                 for item in active
                 if item["state"] == "ready"
-                and item["capability_id"] in PROPOSAL_CAPABILITIES
+                and item["capability_id"] in self.capability_ids
             ),
             key=lambda item: str(item["node_id"]),
         )
@@ -419,9 +419,8 @@ class ProposalDesignCoordinator:
                         "Choose this dependency-ready Proposal obligation."
                         + (f" {semantic}" if semantic else "")
                     ),
-                    execution_mode=PROPOSAL_EXECUTION_MODES[
-                        str(node["capability_id"])
-                    ],
+                    execution_mode=('kernel_auto' if node['capability_id'] == EVIDENCE_BIND_CAPABILITY
+                                    else PROPOSAL_EXECUTION_MODES[str(node['capability_id'])]),
                 )
             )
         return drafts
@@ -677,7 +676,10 @@ class ProposalDesignCoordinator:
             return str(execution["skill_invocation"]["inputs"][name])
 
         node_id = str(node["node_id"])
-        if capability_id == PROBLEM_ANCHOR_CAPABILITY:
+        if capability_id == EVIDENCE_BIND_CAPABILITY:
+            from .native_proposal_state import binding_inputs
+            inputs = binding_inputs(context.store.view)
+        elif capability_id == PROBLEM_ANCHOR_CAPABILITY:
             bind = dependency(EVIDENCE_BIND_CAPABILITY)
             inputs = {
                 "evidence_view_sha256": output(bind, "evidence_view_sha256"),
@@ -940,7 +942,7 @@ class ProposalDesignCoordinator:
                 for candidate_id, candidate in nodes.items()
                 if candidate["state"] not in {"invalidated", "superseded"}
                 and (
-                    candidate["capability_id"] in PROPOSAL_CAPABILITIES
+                    candidate["capability_id"] in {*PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY}
                     or candidate_id.startswith(prefixes)
                     or candidate_id == include_node_id
                 )
@@ -1050,12 +1052,11 @@ class ProposalDesignCoordinator:
         self._validate_context(context)
 
         nodes = {str(item["node_id"]): dict(item) for item in context.plan["nodes"]}
-        invalidated = self._recovery_invalidation_candidates(
-            nodes, include_node_id=None
-        )
+        invalidated = tuple(n for n in self._recovery_invalidation_candidates(
+            nodes, include_node_id=None) if n != node_id)
         relation = research_node(
             EVIDENCE_RELATION_CAPABILITY,
-            source_dependencies,
+            [node_id],
             {"statement_attempt_sha256": attempt_sha256},
             state="ready",
         )
@@ -1199,7 +1200,8 @@ class ProposalDesignCoordinator:
             )
             add(
                 EVIDENCE_STATEMENT_CAPABILITY,
-                [parsed_node_id],
+                [parsed_node_id, str(focus['node_id']), *sorted(n['node_id'] for n in nodes.values()
+                    if n['capability_id'] == EVIDENCE_QUERY_CAPABILITY and n['state'] == 'verified')],
                 {**qualifier, "strategy": "reinspect_existing_fulltext"},
                 state="ready",
                 prefix=REOPEN_SEARCH_PREFIX,
@@ -1251,6 +1253,7 @@ class ProposalDesignCoordinator:
             for sibling in nodes.values():
                 if (
                     sibling["state"] == "ready"
+                    and sibling['node_id'] != node_id
                     and sibling["capability_id"]
                     in {HYPOTHESIS_SELECT_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY}
                 ):

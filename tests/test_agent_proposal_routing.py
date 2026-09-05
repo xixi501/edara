@@ -48,7 +48,7 @@ def test_revision_preserves_exact_prefix_without_writing(tmp_path, namespace, in
         assert reduced.continuations[0]["capability_id"] == next_capability
         assert context.plan == before and store.head() == head
         assert not hasattr(coordinator.workspace, "write_json") and not hasattr(coordinator.state, "commit")
-        assert not coordinator.owns("proposal.evidence.bind")
+        assert coordinator.owns("proposal.evidence.bind")  # Native T6 binding has a real Skill and gate.
         with pytest.raises(ArtifactValidationError, match="another read view"):
             coordinator.prepare_actions(native_routing_context(store.view()))
     with pytest.raises(ArtifactValidationError, match="fixed native"):

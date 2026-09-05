@@ -12,13 +12,13 @@
 
 ResearchWorkspaceV2 保存研究制品与原始字节。研究 Skill 依赖结构化 workspace 协议，不依赖旧文件 Workspace。TechnicalAtom 校验与 PDF 解析是必要共享能力，文件中的 Stage 命名不代表存在旧控制器。
 
-原生回溯记录绑定触发尝试、源状态、失效后代和保留前缀；恢复路线已提供不等于科学问题已解决。原生来源 Evidence 随研究执行提交；W11 独立完成事务重新核对固定状态的图、覆盖和完整有效 Evidence。原生 Proposal 运行和统一入口仍待接通。
+原生回溯记录绑定触发尝试、源状态、失效后代和保留前缀；恢复路线已提供不等于科学问题已解决。原生来源 Evidence 随研究执行提交；W11 独立完成事务重新核对固定状态的图、覆盖和完整有效 Evidence。原生 Proposal 沿用该提交路径；统一入口仍待接通。
 
 ## 记忆与 Proposal
 
 记忆检索包含 FTS/CJK、可选本地 dense embedding、关系扩展和上下文胶囊。`research_memory_sources.py` 从任务输入、已提交研究制品及依赖状态推导文本范围和角色权限；`research_context.py` 将这些材料装入实际模型请求。失效材料通过显式历史视图读取，不能凭调用方标签重新取得权限。
 
-Proposal 模型端口及纯制品变换保留输入、评审与调用 receipt 语义。旧 snapshot 到 Evidence 的绑定入口不迁移；原生 Stage 3 仍须在后续任务中接通。摘要、相似度和 fixture 不生成科学权威结论。
+Proposal 模型端口及制品变换保留输入、评审与调用 receipt 语义。原生 Stage 3 使用 v2 EvidenceView，已有生成、评审、修订和补证接口；统一运行装配与真实验收分别进行。摘要、相似度和 fixture 不生成科学权威结论。
 
 ## 迁移身份
 
@@ -37,22 +37,22 @@ E-DARA 使用自己的 Harness。模型在当前允许的动作中选择研究�
 | Loop | 复用单步接口持续执行，持久化暂停、恢复、完成及累计资源 | `native_loop.py`、`run_control.py`、`network_state.py` |
 | Store | 保存不可变对象与增量提交，在事务中执行注册验证器 | `store_v2.py` |
 | Reviewer | 独立科学评审，报告具体问题及其来源；不自行决定失效范围 | `research_model_ports.py`、`proposal_model_ports.py` |
-| Completion checker | 独立检查材料，W11 控制验证器重新推导结果并原子保存交付；Proposal 接线待完成 | `completion_checks.py`、`run_control.py`、`proposal_contracts.py` |
+| Completion checker | 从固定材料重新推导 W11 或 Proposal 结论，与控制状态原子保存 | `completion_checks.py`、`run_control.py`、`native_proposal_state.py` |
 
-上述 Python 文件均位于 `src/edara/agent`。Proposal Kernel 和 Coordinator 可单独检查固定状态，但尚未装配进原生运行循环；它们不会恢复旧 Evidence 绑定 Skill。固定 `NativeRoutingState` 只读取同一提交，`ResearchArtifactReadView` 只暴露当前可见或明确传入的待提交制品。完整控制接线不能把可变 Store 重新交给 Coordinator。
+上述 Python 文件均位于 `src/edara/agent`。原生循环按冻结任务目标选择 W11 或 Proposal Kernel；两者共用选择、执行和提交路径。原生 Evidence 绑定 Skill 消费已提交的 W11 gate，生成使用 StateRef 和 ObjectRef 的完整证据视图。固定 `NativeRoutingState` 只读取同一提交，`ResearchArtifactReadView` 只暴露当前可见或明确传入的待提交制品。Coordinator 不取得可变 Store。
 
-一次研究动作的数据流是：固定视图 → Kernel/Coordinator 推导候选 → 自动动作或 Policy 选择 → 保存决策与调用准备 → Skill 执行 → 保存原始响应与结果 → 领域验证 → Loop 原子提交 → 下一固定视图。Reviewer 的拒绝是研究输入，不能由结构修复改为通过。Completion checker 接收材料返回结果；未来由独立交付事务保存该结果。
+一次研究动作的数据流是：固定视图 → Kernel/Coordinator 推导候选 → 自动动作或 Policy 选择 → 保存决策与调用准备 → Skill 执行 → 保存原始响应与结果 → 领域验证 → Loop 原子提交 → 下一固定视图。Reviewer 的拒绝是研究输入，不能由结构修复改为通过。Completion checker 的结果由独立交付事务保存；Proposal 任务中的 W11 gate 不结束研究。
 
 ## Stage 0–3 能力与配套
 
-Stage 是研究制品的分组，不驱动旧式固定编排。四个 Capability Pack 沿用同一个 SkillSpec、SkillPort 和 Registry。逐项输入、输出、权限、失败模式、执行角色、测试与接线边界见 [Skill 清单](../evaluation/manifests/agent-skill-inventory-v1.json)。
+Stage 是研究制品的分组，不驱动旧式固定编排。四个 Capability Pack 沿用同一个 SkillSpec、SkillPort 和 Registry。[迁移时的 Skill 清单](../evaluation/manifests/agent-skill-inventory-v1.json) 保留当时的输入、输出、权限及接线边界；后续原生绑定与补证契约以当前 SkillSpec、功能登记和测试为准，不改写历史清单。
 
 | Pack | 研究职责 | 配套与限制 |
 | --- | --- | --- |
 | LiteratureDiscovery | 课题整理、查询规划、检索、身份合并、筛选、短名单复核 | 显式注入 `SearchAdapter` 和 `LiveLiteratureProvider`；模型端口承担课题与查询建议 |
 | FullTextAtomization | 全文获取、解析、段落选择、原子提取计划、TechnicalAtom 提取/评审与焦点选择 | `LiveFullTextAcquisition`、本地 PDF 解析和 TechnicalAtom 校验；解析资源需预先准备 |
-| EvidenceGraph | 查询补证、来源陈述、关系评审、图构建、覆盖与 EvidenceGap | 关系评审和原生来源 Evidence 已接入研究事务；完整交付控制仍待接通 |
-| ProposalDesign | 问题锚定、假设与竞争假设、选择、方法、最小实验、评审、局部修订、执行卡与 Proposal 包 | 纯 Skill 和端口可用；当前缺少原生 EvidenceView 生成与持久化接线 |
+| EvidenceGraph | 查询补证、来源陈述、关系评审、图构建、覆盖与 EvidenceGap | 原生来源 Evidence 与研究事务共同提交；完整所需集合由 W11 gate 检查 |
+| ProposalDesign | 问题锚定、假设与竞争假设、选择、方法、最小实验、评审、局部修订、执行卡与 Proposal 包 | 原生 EvidenceView、执行提交及独立完成检查共用 v2 Store；统一运行装配和真实验收另行进行 |
 
 `src/edara/search` 保留 arXiv/OpenAlex 检索及有界全文获取实现，网络策略、缓存和请求预算由调用方显式提供；适配器不会创建旧 Agent run。`research_model_ports.py` 和 `proposal_model_ports.py` 持有 Python prompt 与输出验证规则。旧 Markdown Skill 包没有运行时消费者，不作为第二套规则来源恢复；每个旧资源的对应关系或排除理由见 [完整性清单](../evaluation/manifests/agent-migration-completeness-v1.json)。
 
@@ -64,7 +64,7 @@ Checkpoint 使用已有几何间隔及显式终态接口，热读使用投影；
 
 局部回溯区分研究假设错误、负结果、环境失败、调用不确定、权限和预算不足。Coordinator 返回受影响的后代；Kernel/领域验证器确认，Loop 提交 PivotCase 和替换计划。已验证且不依赖问题的前缀继续有效。原尝试、原 verdict、原负结果和原来源保留，后续通过追加记录解释修订，不覆盖历史。
 
-Proposal 规则保留假设、方法和实验三个不同修订范围，以及补证、重查已解析全文、缩小命题、换竞争假设、资源阻塞和暂停的区别。收到缺口不等于已完成回溯；缺少原生 EvidenceView 或对应前驱执行时明确失败。T6 须在 T3/T4 契约上连接这些已有规则，不能伪造 `proposal.evidence.bind` 的执行历史。
+Proposal 规则保留假设、方法和实验三个不同修订范围，以及补证、重查已解析全文、缩小命题、换竞争假设、资源阻塞和暂停的区别。具体缺口进入来源抽取请求；新的关系仍须独立评审。补证保留原有有效 Evidence，替换旧图和 Proposal 后缀；局部设计修订按问题归属替换后缀。缺少可执行前驱时明确暂停或失败，不伪造绑定、评审或修订记录。路径是否已验收，以对应结构化记录为准。
 
 ## 记忆与科学证据
 
@@ -80,13 +80,13 @@ ContextCapsule v2 保存完整来源引用，模型消息使用紧凑引用序�
 
 | 后续任务 | 已有输入与规则 | 待建立接口与验收案例 |
 | --- | --- | --- |
-| T3 Evidence 的消费者 | 原生来源 Evidence、固定视图及来源/失效验证 | T4 交付消费完整有效集合；T5 记忆接入；T6 原生 Proposal EvidenceView |
+| T3 Evidence 的消费者 | 原生来源 Evidence、固定视图及来源/失效验证 | T7 整体装配保持完整集合和历史来源；真实回溯单独观察 |
 | T4 W11 控制的后续装配 | 持续执行、累计资源、暂停/恢复、PivotCase 和独立完成事务 | T7 装配真实端口与统一入口；中断不得重置额度或把未完成变成完成 |
 | T5 记忆的后续装配 | 原生来源适配、FTS/dense/关系查询、角色上下文与调用绑定 | T7 冻结模型资源并装配运行入口；保持初审/复审隔离及明确的预算暂停 |
-| T6 Stage 3 | Proposal Skills/端口/协调器/Kernel、纯前缀及来源/因果验证 | 原生 EvidenceView、Proposal codec 和执行验证、W11 非终态 gate；Stage 3 → W11 → Stage 3 保留最小有效前缀 |
+| T6 Stage 3 的后续装配 | 原生 EvidenceView、Proposal codec、执行验证、W11 非终态 gate 和来源/因果验证 | T7 统一入口装配；真实 Stage 3 → W11 → Stage 3 的观察与离线固定路线分别报告 |
 | T7 入口 | Store 审计、索引重建、组件和纯评价规则 | 统一 run/resume/只读审计/评价包，原生制品确定性输出；不写旧 checkpoint 适配评价器 |
 
-这些是后续接口要求，不是空实现。`completion_checks.evaluate_evidence_state` 从固定视图选取原生有效 Evidence，检查指定图的完整关系覆盖；材料级旧接口仍用于独立规则测试。纯检查函数不写 Store，W11 完成由 run_control 的事务验证器重新推导并保存；Proposal 的完整交付仍需 T6 接通。
+上述后续装配尚未构成产品命令或真实运行验收。`completion_checks.evaluate_evidence_state` 从固定视图选取原生有效 Evidence，检查指定图的完整关系覆盖；材料级旧接口仍用于独立规则测试。纯检查函数不写 Store，W11 和 Proposal 完成由控制事务验证器重新推导并保存。Proposal 原始评审响应与保存的 verdict 再次核对，不能把原始拒绝改写为通过。
 
 ## 原生来源 Evidence
 
@@ -96,4 +96,4 @@ Evidence 使用原生 ObjectRef/StateRef，身份绑定 run、关系和来源尝
 
 `read_evidence` 只读取传入固定视图的集合，可按目标原子过滤；历史查询传入旧 StateRef 的视图。失效版本只能显式读取，不自动复活；新尝试建立新证据。原始来源、原 verdict 和旧版本保持原义。损坏是完整性错误，不是科学反例。
 
-新增领域 codec/validator 由运行装配显式注册，NativeResearchLoop 必须具备该注册。较低层的历史组件 fixture 可以保持原冻结注册，但不产生原生 Evidence，也不能作为当前 NativeResearchLoop 运行。旧格式纯契约及 Proposal 投影不自动接收原生 Evidence；T6 单独适配。
+新增领域 codec/validator 由运行装配显式注册，NativeResearchLoop 必须具备该注册。较低层的历史组件 fixture 可以保持原冻结注册，但不产生原生 Evidence，也不能作为当前 NativeResearchLoop 运行。原生 Proposal 通过独立的 v2 EvidenceView 契约消费来源 Evidence，旧格式纯契约保留历史含义。

@@ -10,18 +10,24 @@ SOURCE_ROLES = ('policy', 'proposer', 'scientific_reviewer')
 NEUTRAL_SCHEMAS = {
     'edara.research-topic-input/v1', 'edara.source-chunk-index/v1', 'edara.technical-atom-set/v1',
     'edara.evidence-statement/v1', 'edara.paper-candidate/v2',
+    'edara.proposal-evidence-view/v2', 'edara.problem-anchor/v1', 'edara.hypothesis-candidate/v1',
+    'edara.method-design/v1', 'edara.minimum-experiment-plan/v1',
 }
 TEXT_FIELDS = frozenset({'source_text', 'text', 'topic', 'intent', 'title', 'abstract', 'statement',
     'exact_quote', 'claim', 'description', 'mechanism', 'definition', 'reason_code', 'limitation',
     'limitations', 'assumptions', 'boundary_conditions', 'mathematical_formulation', 'purpose',
     'hypothesis', 'rationale', 'question', 'expected_outcome', 'falsification_criterion', 'problem',
     'condition', 'cross_domain_hooks', 'design_rationale', 'detail_spec', 'expected_effect',
-    'limitation_notes', 'priority_rationale', 'source_clause', 'technical_keyword', 'relation'})
+    'limitation_notes', 'priority_rationale', 'source_clause', 'technical_keyword', 'relation',
+    'research_question', 'source_statement', 'source_quote', 'falsification_rule', 'observable_prediction',
+    'scope', 'intervention', 'formalism', 'success_rule', 'failure_interpretation', 'rival_explanation'})
 
 
 def text_fields(value, prefix='', parent=''):
     if isinstance(value, dict):
         for key,item in sorted(value.items()):
+            if key == 'source_quote' and item == value.get('source_clause'):
+                continue  # TechnicalAtom's exact duplicate source alias; retain its authoritative clause pointer.
             escaped=key.replace('~','~0').replace('/','~1')
             yield from text_fields(item,prefix+'/'+escaped,key)
     elif isinstance(value,list):

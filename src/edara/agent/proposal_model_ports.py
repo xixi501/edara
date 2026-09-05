@@ -55,12 +55,14 @@ class _ProposalModelPort:
         self.identity = dict(identity)
 
     def _call(self, *, system, operation, contract, inputs, instruction):
+        request = {'operation': operation, 'instruction': instruction,
+                   'output_contract': contract, 'inputs': inputs}
+        history = getattr(self, 'review_history', None)
+        if history is not None:
+            request['review_history'] = history()
         return self.model.call(
             system=system,
-            prompt=canonical_json_bytes({
-                "operation": operation, "instruction": instruction,
-                "output_contract": contract, "inputs": inputs,
-            }).decode("utf-8").strip(),
+            prompt=canonical_json_bytes(request).decode("utf-8").strip(),
         )
 
 
@@ -110,6 +112,10 @@ class ProposalModelProposer(_ProposalModelPort):
 
 
 class ProposalModelReviewer(_ProposalModelPort):
+    def __init__(self, model, identity, *, review_history=None):
+        super().__init__(model, identity)
+        self.review_history = review_history
+
     @staticmethod
     def _contract(rules, *, hypothesis):
         contract = {

@@ -143,6 +143,11 @@ def control_batch(store, *, status, reason_code, created_at, turn_id=None, compl
         updates.append(StateUpdate('turn_outcomes', turn_id, ref))
     if completion_ref is not None:
         updates.append(StateUpdate('completions', completion_ref.sha256, completion_ref))
+        if status == 'running':
+            from .native_proposal_state import evidence_gate_nodes
+            from .plan_state import prepare_plan_updates
+            updates.extend(prepare_plan_updates(store, expected_head=view.state_ref,
+                plan_id=read_plan(view)['plan_id'], nodes=evidence_gate_nodes(view, completion_ref), created_at=created_at))
     return CommitBatch(tuple(updates), reason=reason_code, terminal=status == 'completed')
 
 
@@ -169,7 +174,9 @@ def validate_control_transition(view, batch):
             if record['status'] != 'running' or record['reason_code'] != 'initialized' or record['turn_id'] is not None:
                 raise StateStoreError("Initial control must start the frozen task.")
         elif record['status'] == 'running':
-            if old['status'] != 'paused' or record['reason_code'] != 'resumed' or record['turn_id'] is not None:
+            gate = (old['status'] == 'running' and config['target'] == 'proposal-prefix'
+                    and record['completion_ref'] is not None and record['reason_code'] == 'evidence_gate_passed')
+            if not gate and (old['status'] != 'paused' or record['reason_code'] != 'resumed' or record['turn_id'] is not None):
                 raise StateStoreError("Only a paused run can resume.")
         elif old['status'] != 'running':
             raise StateStoreError("Only a running task can pause or finish.")
@@ -190,13 +197,19 @@ def validate_control_transition(view, batch):
                     or turn is None or turn['selected_action']['action_type'] != 'propose_finish'
                     or record['turn_id'] != turn['turn_id']):
                 raise StateStoreError("Completion lacks its atomic finish decision.")
-            expected = derive_completion(view)
+            from .native_proposal_state import target_completion, completion_status
+            expected = target_completion(view)
             if view.read_object(ref) != expected:
                 raise StateStoreError("Completion differs from independently verified current materials.")
-            accepted = expected['verdict']['status'] == 'accepted'
-            expected_status = 'completed' if accepted and config['target'] == 'evidence-prefix' else 'paused'
+            expected_status = completion_status(expected, config['target'])
             if record['status'] != expected_status:
                 raise StateStoreError("Completion status differs from its independent verdict.")
+            if expected_status == 'running':
+                from .native_proposal_state import evidence_gate_nodes
+                nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
+                nodes.update({u.key:view.read_object(u.value)['node'] for u in batch.updates if u.collection == 'plan_nodes'})
+                if [nodes[k] for k in sorted(nodes)] != evidence_gate_nodes(view, ref):
+                    raise StateStoreError('Non-terminal W11 gate has an unexpected Proposal continuation.')
         elif completions or record['status'] == 'completed':
             raise StateStoreError("Completion must be independently checked and atomically recorded.")
         if batch.terminal != (record['status'] == 'completed'):

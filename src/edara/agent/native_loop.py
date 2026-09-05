@@ -4,7 +4,7 @@ from .call_journal import ModelCallJournal, validate_call_transition
 from .evidence_state import EVIDENCE_CODEC, validate_evidence_transition
 from .execution_state import prepare_skill, read_skill_executions, validate_execution_transition
 from .plan_state import read_plan, prepare_plan_updates, validate_plan_transition
-from .research_kernel import ResearchEvidenceAgentKernel, minimum_research_evidence_nodes
+from .research_kernel import native_kernel, minimum_research_evidence_nodes
 from .research_autonomy import default_research_plan_intent, policy_obligation_projection
 from .policy import POLICY_VIEW_V3_SCHEMA, validate_agent_policy_view_v3
 from .research_execution_state import prepare_research_execution_batch, validate_research_execution_transition
@@ -31,13 +31,23 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         self.model_ports = tuple(model_ports)
         self.network_transport = network_transport
         self.research_context = research_context
+        if store.view().get('run_control', 'current') is not None:
+            from .run_control import control_config
+            from .native_proposal_state import validate_native_proposal_transition, PROPOSAL_CODECS
+            if control_config(store.view())['target'] == 'proposal-prefix':
+                if (validate_native_proposal_transition not in store._validators.values() or any(
+                        store._codecs.get((codec.kind, codec.schema)) != codec for codec in PROPOSAL_CODECS)):
+                    raise StateStoreError('Native Proposal lacks its frozen codecs and domain validator.')
         if research_context is not None:
             from .research_memory_sources import validate_native_memory_transition
             from .research_context import validate_native_context_transition
             if any(v not in store._validators.values() for v in
                    (validate_native_memory_transition, validate_native_context_transition)):
                 raise StateStoreError('Native memory lacks its source and context validators.')
-        self.kernel = ResearchEvidenceAgentKernel()
+
+    @property
+    def kernel(self):
+        return native_kernel(self.store.view())
 
     def initialize_plan(self, *, created_at):
         view = self.store.view()
@@ -89,7 +99,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 "observations": observations, "legal_actions": list(prepared.legal_actions),
                 "remaining_budget": dict(remaining_budget), "prior_policy_failure": None,
                 "research_intent": default_research_plan_intent(),
-                "obligations": policy_obligation_projection(prepared.obligation_state)})
+                "obligations": self.kernel.policy_obligations(prepared)})
             decision = policy_model.decide(policy_view)
             selected = next(action for action in policy_view["legal_actions"]
                             if action["action_id"] == decision["selected_action_id"])
@@ -228,11 +238,11 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             self.store.commit(self.store.head(), control_batch(self.store, status='paused',
                 reason_code='policy_paused', created_at=created_at, turn_id=turn['turn_id']))
         elif action == 'propose_finish':
-            completion = derive_completion(self.store.view())
-            accepted = completion['verdict']['status'] == 'accepted'
+            from .native_proposal_state import target_completion, completion_status
+            completion = target_completion(self.store.view())
             target = control_config(self.store.view())['target']
-            status = 'completed' if accepted and target == 'evidence-prefix' else 'paused'
-            reason = 'completed' if status == 'completed' else ('proposal_not_connected' if accepted else 'completion_rejected')
+            status = completion_status(completion, target)
+            reason = 'completed' if status == 'completed' else ('evidence_gate_passed' if status == 'running' else 'completion_rejected')
             self.store.commit(self.store.head(), control_batch(self.store, status=status,
                 reason_code=reason, created_at=created_at, turn_id=turn['turn_id'], completion=completion))
         else:

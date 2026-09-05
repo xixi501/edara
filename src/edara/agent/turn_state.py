@@ -63,7 +63,8 @@ def validate_turn_transition(view, batch):
             raise StateStoreError("Turn collection identity differs.")
         if view.reference("plan", "current") != ObjectRef.parse(turn["plan_ref"]):
             raise StateStoreError("Plan changed before the decision could commit.")
-        prepared = ResearchEvidenceAgentKernel().prepare_turn(plan=read_plan(view))
+        from .research_kernel import native_kernel
+        prepared = native_kernel(view).prepare_turn(plan=read_plan(view))
         if turn["mode"] == "kernel_auto":
             if (turn["source_state_ref"] != view.state_ref.as_dict() or policy_views
                     or turn["selected_action"] != prepared.auto_action or turn["auto_rule_id"] != prepared.auto_rule_id):

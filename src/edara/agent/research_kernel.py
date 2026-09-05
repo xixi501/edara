@@ -161,7 +161,7 @@ class ResearchEvidenceAgentKernel:
                  and node["capability_id"] == capability_id and node["state"] == "ready"]
         if len(ready) != 1:
             raise ArtifactValidationError("Native research invocation is not the focused ready node.")
-        owner = self.coordinators.owner(capability_id)
+        owner = self.coordinator_for(context, capability_id)
         return PreparedSkillInvocation(inputs=owner.prepare_invocation(context, ready[0]))
 
     def reduce_native_execution(self, *, view, invocation_id: str, result, output_refs):
@@ -191,7 +191,14 @@ class ResearchEvidenceAgentKernel:
         execution = {"skill_spec": spec, "skill_invocation": call, "skill_result": result,
                      "observation": build_observation(skill_spec=spec, invocation=call,
                          skill_result=result, created_at=result["created_at"])}
-        return self.coordinators.owner(call["capability_id"]).reduce_execution(context, execution)
+        return self.coordinator_for(context, call["capability_id"]).reduce_execution(context, execution)
+
+    def coordinator_for(self, context, capability_id):
+        return self.coordinators.owner(capability_id)
+
+    def policy_obligations(self, prepared):
+        from .research_autonomy import policy_obligation_projection
+        return policy_obligation_projection(prepared.obligation_state)
 
 
     def reduce_turn(
@@ -216,3 +223,14 @@ class ResearchEvidenceAgentKernel:
                 "Research evidence decision route is invalid."
             )
         return KernelTurnReduction(route)
+
+
+def native_kernel(view):
+    """Choose rules from the frozen task target, never from a caller's preference."""
+    if view.get('run_control', 'current') is not None:
+        from .run_control import control_config
+        if control_config(view)['target'] == 'proposal-prefix':
+            from .native_routing import native_routing_context
+            from .proposal_kernel import ProposalAgentKernel
+            return ProposalAgentKernel(native_routing_context(view))
+    return ResearchEvidenceAgentKernel()

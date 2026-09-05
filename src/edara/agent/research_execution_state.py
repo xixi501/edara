@@ -3,6 +3,7 @@ from __future__ import annotations
 from .contracts import _validate_result, canonical_json_bytes
 from .execution_state import prepare_skill_execution_batch, validate_execution_record, validate_prepared_skill
 from .research_capability_routing import RESEARCH_PRIMARY_OUTPUT
+from .proposal_capability_routing import PROPOSAL_PRIMARY_OUTPUT
 from .research_evidence_contracts import validate_literature_search_receipt_v2
 from .research_evidence_skills import SEARCH_CAPABILITY, SCREEN_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY, ATOM_EXTRACT_CAPABILITY, ATOM_REVIEW_CAPABILITY, ATOM_FOCUS_CAPABILITY, EVIDENCE_RELATION_CAPABILITY, EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY, QUERY_PLAN_CAPABILITY, EVIDENCE_STATEMENT_CAPABILITY, PASSAGE_RANK_CAPABILITY
 from .research_workspace_v2 import ResearchArtifactReadView
@@ -19,6 +20,12 @@ def supersede_competing_routes(nodes, *, capability, node_id):
         SEARCH_CAPABILITY: {QUERY_PLAN_CAPABILITY}}
     retired = {key for key, node in nodes.items() if key != node_id and node["state"] == "ready"
                and node["capability_id"] in competing.get(capability, set())}
+    from .proposal_capability_routing import (REQUEST_EVIDENCE_PREFIX,REOPEN_SEARCH_PREFIX,NARROW_PREFIX,
+                                             SWITCH_PREFIX,ACQUIRE_PREFIX,HARD_BLOCK_PREFIX)
+    recovery = (REQUEST_EVIDENCE_PREFIX,REOPEN_SEARCH_PREFIX,NARROW_PREFIX,SWITCH_PREFIX,ACQUIRE_PREFIX,HARD_BLOCK_PREFIX)
+    if node_id.startswith(recovery):
+        retired.update(key for key,node in nodes.items() if key != node_id and node['state']=='ready'
+                       and key.startswith(recovery))
     while True:
         descendants = {key for key, node in nodes.items() if node["state"] not in {"invalidated", "superseded"}
                        and retired.intersection(node["dependencies"])}
@@ -100,7 +107,7 @@ def reduce_research_plan(view, execution_ref, output_refs):
     """Use existing coordinators against the fixed source, then apply their delta."""
     from .native_routing import native_routing_context
     from .plan_state import read_plan
-    from .research_kernel import ResearchEvidenceAgentKernel
+    from .research_kernel import native_kernel
 
     execution = view.read_object(execution_ref)
     prepared = view.read_object(ObjectRef.parse(execution["prepared_ref"]))
@@ -111,7 +118,7 @@ def reduce_research_plan(view, execution_ref, output_refs):
     nodes = {node["node_id"]: dict(node) for node in read_plan(view)["nodes"]}
     node_id, capability = call["plan_node_id"], call["capability_id"]
     nodes[node_id]["state"] = "failed" if assessment["failed"] else "verified"
-    kernel = ResearchEvidenceAgentKernel()
+    kernel = native_kernel(view)
     pivot = None
     if not assessment["failed"]:
         supersede_competing_routes(nodes, capability=capability, node_id=node_id)
@@ -119,8 +126,19 @@ def reduce_research_plan(view, execution_ref, output_refs):
                                                    result=result, output_refs=refs)
         for node in reduction.continuations:
             nodes.setdefault(node["node_id"], dict(node))
-        owner = kernel.coordinators.owner(capability)
-        if assessment["evidence_gap"]:
+        for key, state in reduction.node_states:
+            nodes[key]['state'] = state
+        owner = kernel.coordinator_for(context, capability)
+        from .native_proposal_state import proposal_pivot
+        pivot = proposal_pivot(context, call=call, result=result,
+                               attempt_sha256=canonical_sha256(_derive_attempt(view, execution_ref, output_refs)))
+        if pivot is not None:
+            # Its continuations replace the ordinary next-stage drafts for the
+            # selected recovery, rather than creating two simultaneous routes.
+            for node in reduction.continuations:
+                if view.reference('plan_nodes', node['node_id']) is None:
+                    nodes.pop(node['node_id'], None)
+        elif assessment["evidence_gap"]:
             pivot = owner.evidence_gap_reduction(context, node_id=node_id, gap_sha256=result["outputs"]["first_gap_sha256"])
         elif assessment["screen_revision"]:
             pivot = owner.screen_revision_reduction(context, node_id=node_id, review_sha256=result["outputs"]["review_sha256"])
@@ -196,22 +214,29 @@ def _derive_attempt(view, execution_ref, output_refs):
     result = validate_skill_result(execution["skill_result"], skill_spec=spec, invocation=call)
     if result["status"] != "completed":
         raise StateStoreError("Research attempt reduction requires a completed typed Skill result.")
-    if call["capability_id"] not in RESEARCH_PRIMARY_OUTPUT:
+    primary_outputs = RESEARCH_PRIMARY_OUTPUT | PROPOSAL_PRIMARY_OUTPUT
+    if call["capability_id"] not in primary_outputs:
         raise StateStoreError("Research attempt capability has no registered result rule.")
     refs = {ref.sha256: ref for ref in output_refs}
     workspace = ResearchArtifactReadView(view, staged_refs=tuple(ref for ref in refs.values()
                                                                if ref.kind == "research_artifact"))
     assessment = assess_research_result(call["capability_id"], result, workspace.read_json)
-    primary = refs[result["outputs"][RESEARCH_PRIMARY_OUTPUT[call["capability_id"]]]]
+    primary = refs[result["outputs"][primary_outputs[call["capability_id"]]]]
     history = [view.read_object(ref) for _, ref in view.references("action_attempts")]
     body = {"schema_version": ATTEMPT_SCHEMA, "plan_node_id": call["plan_node_id"],
         "attempt_index": 1 + max((item["attempt_index"] for item in history
                                   if item["plan_node_id"] == call["plan_node_id"]), default=0),
         "created_at": result["created_at"], "action_type": call["capability_id"],
         "source_state_ref": call["source_state_ref"], "source_execution": execution_ref.as_dict(),
-        "result": assessment["result"], "output_artifacts": [primary.as_dict()],
+        "result": assessment["result"], "output_artifacts": ([refs[sha].as_dict()
+            for sha in sorted(result['output_artifact_sha256'])] if call['capability_id'] in PROPOSAL_PRIMARY_OUTPUT
+            else [primary.as_dict()]),
         "verifier": {"status": "not_run" if assessment["failed"] else "verified",
                      "artifact": None if assessment["failed"] else primary.as_dict()}}
+    if call['capability_id'] in PROPOSAL_PRIMARY_OUTPUT:
+        from .native_proposal_state import proposal_observations
+        observed = {canonical_sha256(item) for item in proposal_observations(view, execution_ref, output_refs)}
+        body['output_artifacts'] = [refs[sha].as_dict() for sha in sorted(set(result['output_artifact_sha256']) | observed)]
     return validate_research_attempt(body | {"attempt_id": "research-attempt-" + canonical_sha256(body)})
 
 
@@ -275,6 +300,11 @@ def prepare_research_execution_batch(store, *, prepared_ref, result, updates=Non
                                          updates=() if updates is None else updates, audit_refs=audit_refs)
     execution_ref = next(update.value for update in batch.updates if update.collection == "executions")
     view = store.view(staged_refs=(execution_ref, *batch.audit_refs))
+    from .native_proposal_state import proposal_observations
+    observations = tuple(store.put_object('research_artifact', item)
+                         for item in proposal_observations(view, execution_ref, batch.audit_refs))
+    batch = CommitBatch(batch.updates, (*batch.audit_refs, *observations), batch.reason, batch.terminal)
+    view = store.view(staged_refs=(execution_ref, *batch.audit_refs))
     if updates is None:
         from .plan_state import read_plan, prepare_plan_updates
 
@@ -282,7 +312,7 @@ def prepare_research_execution_batch(store, *, prepared_ref, result, updates=Non
         plan_updates = prepare_plan_updates(store, expected_head=view.state_ref, plan_id=read_plan(view)["plan_id"],
                                            nodes=nodes, created_at=result["created_at"])
         artifact_updates = tuple(StateUpdate("research_artifacts", ref.sha256, ref) for ref in batch.audit_refs
-                                 if ref.sha256 in result["output_artifact_sha256"])
+                                 if ref.sha256 in result["output_artifact_sha256"] or ref in observations)
         batch = CommitBatch((*plan_updates, *artifact_updates, *batch.updates), batch.audit_refs, batch.reason)
     attempt = _derive_attempt(view, execution_ref, batch.audit_refs)
     ref = store.put_object("action_attempt", attempt)

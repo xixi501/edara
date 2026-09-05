@@ -2075,6 +2075,7 @@ class EvidenceProposerPort(Protocol):
         atom_set: Mapping[str, object],
         parsed_papers: Sequence[Mapping[str, object]],
         chunk_indexes: Sequence[Mapping[str, object]],
+        evidence_gap: Mapping[str, object] | None = None,
     ) -> tuple[
         Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
     ]: ...
@@ -2154,19 +2155,20 @@ class EvidenceQueryPlanSkill(_EvidenceSkill):
 
 class EvidenceStatementExtractSkill(_EvidenceSkill):
     def __init__(
-        self, workspace: ResearchWorkspace, proposer: EvidenceProposerPort
+        self, workspace: ResearchWorkspace, proposer: EvidenceProposerPort, *, native_gaps: bool = False
     ) -> None:
         super().__init__(workspace)
         self.proposer = proposer
+        self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-statement-extract",
-            skill_version="v1",
+            skill_version='v2' if native_gaps else 'v1',
             capability_id=EVIDENCE_STATEMENT_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",
                 "evidence_plan_sha256": "sha256",
                 "parsed_index_sha256": "sha256",
-            },
+            } | ({'evidence_gap_sha256':'sha256'} if native_gaps else {}),
             output_schema={
                 "statement_count": "integer",
                 "statement_index_sha256": "sha256",
@@ -2186,6 +2188,10 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
         inputs = call["inputs"]
+        gap = None
+        if self.native_gaps and inputs['evidence_gap_sha256'] != ZERO_SHA256:
+            from .research_evidence_contracts import validate_evidence_gap
+            gap = validate_evidence_gap(self.workspace.read_json(inputs['evidence_gap_sha256']))
         plan = validate_evidence_query_plan(
             self.workspace.read_json(str(inputs["evidence_plan_sha256"]))
         )
@@ -2222,6 +2228,8 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
             ]
         )
         relevant_indexes = []
+        if gap is not None:
+            evidence_query += ' ' + gap['description']
         for index in chunk_indexes:
             selected = set(_rank_chunks(index["chunks"], evidence_query, limit=4))
             relevant_indexes.append(
@@ -2238,6 +2246,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
             atom_set=atom_set,
             parsed_papers=parsed_papers,
             chunk_indexes=relevant_indexes,
+            **({'evidence_gap':gap} if self.native_gaps else {}),
         )
         parsed_by_candidate = {
             str(item["candidate_id"]): (str(parsed_collection["items"][index]), item)
@@ -2634,11 +2643,12 @@ class EvidenceGraphCapabilityPack:
     proposer: EvidenceProposerPort
     reviewer: EvidenceReviewerPort
     reviewer_identity: Mapping[str, object]
+    native_gaps: bool = False
 
     def skills(self) -> tuple[SkillPort, ...]:
         return (
             EvidenceQueryPlanSkill(self.workspace, self.proposer),
-            EvidenceStatementExtractSkill(self.workspace, self.proposer),
+            EvidenceStatementExtractSkill(self.workspace, self.proposer, native_gaps=self.native_gaps),
             EvidenceRelationReviewSkill(
                 self.workspace, self.reviewer, self.reviewer_identity
             ),

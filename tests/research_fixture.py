@@ -397,6 +397,7 @@ class FakeEvidenceProposer:
         atom_set: Mapping[str, object],
         parsed_papers: Sequence[Mapping[str, object]],
         chunk_indexes: Sequence[Mapping[str, object]],
+        evidence_gap: Mapping[str, object] | None = None,
     ):
         assert evidence_plan["needs"] and atom_set["atoms"]
         statements = []

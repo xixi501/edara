@@ -349,6 +349,7 @@ class DeepSeekEvidenceProposer:
         atom_set: Mapping[str, object],
         parsed_papers: Sequence[Mapping[str, object]],
         chunk_indexes: Sequence[Mapping[str, object]],
+        evidence_gap: Mapping[str, object] | None = None,
     ):
         chunks = [
             {
@@ -370,6 +371,9 @@ class DeepSeekEvidenceProposer:
                 "source_index must be an integer shown in Chunks. Select the source with the strongest support; statement must stay "
                 "within its conditions and results. Exact source text is copied deterministically after your selection. "
                 "Extract only items relevant to a planned need. "
+                + (' Address this explicit source gap without inventing support: ' + self._json(evidence_gap)
+                   if evidence_gap is not None else '')
+                +
                 "Evidence plan: "
                 + self._json(evidence_plan)
                 + " Target atoms: "

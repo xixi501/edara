@@ -14,7 +14,7 @@ from .proposal_capability_routing import (
     SWITCH_PREFIX as _SWITCH_PREFIX, ACQUIRE_PREFIX as _ACQUIRE_PREFIX,
     HARD_BLOCK_PREFIX as _HARD_BLOCK_PREFIX,
 )
-from .proposal_skills import (PROPOSAL_CAPABILITIES, HYPOTHESIS_SELECT_CAPABILITY,
+from .proposal_skills import (PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY,
     DESIGN_REVIEW_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY, DESIGN_REVISE_CAPABILITY)
 EVIDENCE_PREFIX_VERIFY_CAPABILITY = "evidence.prefix.verify"
 
@@ -25,6 +25,27 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         super().__init__()
         self.context = context
         self.proposal_coordinator = ProposalDesignCoordinator(context)
+
+    def coordinator_for(self, context, capability_id):
+        if capability_id in PROPOSAL_CAPABILITIES or capability_id == EVIDENCE_BIND_CAPABILITY:
+            return ProposalDesignCoordinator(context)
+        return super().coordinator_for(context, capability_id)
+
+    def policy_obligations(self, prepared):
+        if 'schema_version' in prepared.obligation_state:
+            return super().policy_obligations(prepared)
+        return list(prepared.obligation_state['obligations'])
+
+    def prepare_native_invocation(self, *, view, capability_id, plan_node_id):
+        prepared = super().prepare_native_invocation(view=view,capability_id=capability_id,plan_node_id=plan_node_id)
+        from .research_evidence_skills import EVIDENCE_STATEMENT_CAPABILITY
+        if capability_id == EVIDENCE_STATEMENT_CAPABILITY:
+            from .native_proposal_state import proposal_gap_reference
+            from .kernel_types import PreparedSkillInvocation
+            gap = proposal_gap_reference(view,plan_node_id)
+            return PreparedSkillInvocation(inputs={**prepared.inputs,
+                'evidence_gap_sha256':'0'*64 if gap is None else gap.sha256})
+        return prepared
 
     @staticmethod
     def _proposal_legal_id(body: Mapping[str, object]) -> str:
@@ -87,7 +108,7 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
                 obligation_state={"obligations": []},
             )
         proposal = [
-            item for item in active if item["capability_id"] in PROPOSAL_CAPABILITIES
+            item for item in active if item["capability_id"] in {*PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY}
         ]
         if not proposal:
             return super().prepare_turn(plan=plan)

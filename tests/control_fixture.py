@@ -23,7 +23,7 @@ VALIDATORS = f.VALIDATORS | {'turn':validate_turn_transition, 'control':validate
                            'network':validate_network_transition}
 
 
-def context_factory(view, *, role, system, prompt, identity):
+def context_factory(view, *, role, system, prompt, identity, request_token_limit=None):
     index = ResearchMemoryIndex(view, role=role, research_scope='fixture', encoder=None, mode='lexical_baseline')
     try:
         result = index.query(MemoryQuery(view.state_ref, role, 'fixture', prompt))
@@ -31,7 +31,8 @@ def context_factory(view, *, role, system, prompt, identity):
         index.close()
     return build_context_capsule(result, instructions=system, model_identity=identity,
         count_tokens=lambda messages: sum((len(m['content'].encode())+3)//4 for m in messages),
-        tokenizer_identity={'fixture':'utf8-four-byte-bound'})
+        tokenizer_identity={'fixture':'utf8-four-byte-bound'},
+        request_token_limit=request_token_limit,request_prompt=prompt if request_token_limit is not None else None)
 
 
 class PolicyTransport:
@@ -40,6 +41,7 @@ class PolicyTransport:
         self.identity = POLICY_IDENTITY
         self.sends = 0
         self.pause_next = False
+        self.preferred_prefix = None
 
     def obtain(self, call_id):
         if self.journal.record(call_id)['phase'] not in {'received','committed'}:
@@ -49,6 +51,11 @@ class PolicyTransport:
             actions = view['legal_actions']
             selected = next((a for a in actions if a['action_type'] == 'pause'), actions[0]) if self.pause_next else next(
                 (a for a in actions if a['action_type'] != 'pause'), actions[0])
+            if self.preferred_prefix:
+                preferred = next((a for a in actions if a['plan_node_id'].startswith(self.preferred_prefix)), None)
+                if preferred is not None:
+                    selected = preferred
+                    self.preferred_prefix = None
             from edara.agent.policy import _DECISION_ACTION_TYPE
             decision_type = next(k for k,v in _DECISION_ACTION_TYPE.items() if v == selected['action_type'])
             decision = dict(schema_version='edara.agent-policy-decision/v2', decision_type=decision_type,

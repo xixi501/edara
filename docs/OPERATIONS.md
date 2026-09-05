@@ -20,7 +20,7 @@ pytest 必须通过 runner，成功 session 自动清理。任务已结束且不
 
 received 调用可复用原始响应；dispatched 且无持久化响应表示结果不明，不允许无条件重试。科学状态及调用消费标记原子提交，领域拒绝不能删除已经收到的模型结果。
 
-NativeResearchLoop 提供单步与持续 W11 执行、暂停、状态读取和恢复，尚无完整 run/resume CLI。恢复先读取 pending decision、Skill 准备与 journal，保留原请求身份。准备记录不能单独证明外部动作尚未发生。
+NativeResearchLoop 提供单步与持续研究执行、暂停、状态读取和恢复，按冻结目标使用 W11 或 Proposal 规则，尚无完整 run/resume CLI。恢复先读取 pending decision、Skill 准备与 journal，保留原请求身份。准备记录不能单独证明外部动作尚未发生。
 
 旧目录与 v1 运行继续由旧仓库读取。本项目只为新运行使用 v2；迁移不是已有 run 的格式转换。
 
@@ -48,6 +48,10 @@ drafts = coordinator.prepare_actions(context)
 科学 Reviewer、Proposer、Policy 与独立 Evaluator 身份必须与冻结配置一致。已有端口名称包含供应商名称不代表能力探测已通过。未来真实运行的角色配置和最小无研究材料 probe 必须先验证精确模型返回身份、JSON 请求方式及资源限制；不能用历史探测结果证明新请求兼容。
 
 ## 调用中断与回溯
+
+原生 Proposal 任务在已有注册集合中增加 `PROPOSAL_CODECS` 和 `validate_native_proposal_transition`，注册 `NativeEvidenceBindSkill` 与 Proposal Capability Pack。EvidenceGraph Pack 显式启用 `native_gaps`，让来源抽取接收具体补证缺口；旧 Skill 契约保留原义。任务目标冻结为 `proposal-prefix` 后，W11 gate 成功会产生绑定节点，最终 Proposal 通过独立检查才结束。
+
+`ProposalModelReviewer` 的 `review_history` 读取接口使用 `proposal_review_history` 和本次准备调用身份。初审没有前次研究自评；复审带上绑定的原问题、修改操作或补证缺口。模型请求验证器重新核对这些内容，恢复复用原请求。缺少该来源绑定不能靠略去问题继续复审。
 
 准备记录保存输入与调用身份；发送后没有确认结果的调用保持不确定。已保存响应的调用在恢复时复用原始字节和 usage，科学拒绝也保留调用事实。外部服务不保证幂等时，不能仅凭本地准备记录决定重发。
 

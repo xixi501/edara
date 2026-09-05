@@ -13,6 +13,7 @@ PROBLEM_ANCHOR_SCHEMA = "edara.problem-anchor/v1"
 
 
 PROPOSAL_EVIDENCE_VIEW_SCHEMA = "edara.proposal-evidence-view/v1"
+PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA = "edara.proposal-evidence-view/v2"
 
 
 HYPOTHESIS_CANDIDATE_SCHEMA = "edara.hypothesis-candidate/v1"
@@ -281,6 +282,8 @@ def _review_rule(value: object, context: str) -> tuple[str, Mapping[str, object]
 
 
 def validate_proposal_evidence_view(value: object) -> dict[str, object]:
+    native = isinstance(value, dict) and value.get('schema_version') == PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA
+    state_fields = {'source_state_ref', 'completion_ref'} if native else {'source_snapshot_sha256'}
     raw = _exact(
         value,
         {
@@ -288,11 +291,10 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
             "evidence_prefix_verdict_sha256",
             "evidence_view_id",
             "schema_version",
-            "source_snapshot_sha256",
-        },
+        } | state_fields,
         "ProposalEvidenceView",
     )
-    if raw["schema_version"] != PROPOSAL_EVIDENCE_VIEW_SCHEMA:
+    if raw["schema_version"] not in {PROPOSAL_EVIDENCE_VIEW_SCHEMA, PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA}:
         raise ArtifactValidationError("ProposalEvidenceView schema is unsupported.")
     if not isinstance(raw["evidence"], list) or not raw["evidence"]:
         raise ArtifactValidationError("ProposalEvidenceView requires active Evidence.")
@@ -312,7 +314,7 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
                 "statement_sha256",
                 "status",
                 "target_atom_id",
-            },
+            } | ({'evidence_ref', 'artifact_ref', 'statement_ref'} if native else set()),
             "Proposal Evidence entry",
         )
         if row["status"] != "active":
@@ -358,20 +360,38 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
                 "status": "active",
             }
         )
+        if native:
+            from .store_v2 import ObjectRef, StateRef
+            state = StateRef.parse(raw['source_state_ref'])
+            for name, kind, sha in (('evidence_ref','evidence',row['evidence_sha256']),
+                    ('artifact_ref','research_artifact',row['artifact_sha256']),
+                    ('statement_ref','research_artifact',row['statement_sha256'])):
+                ref = ObjectRef.parse(row[name])
+                if ref.run_id != state.run_id or ref.kind != kind or ref.sha256 != sha:
+                    raise ArtifactValidationError('Native Proposal Evidence reference is cross-bound.')
+                evidence[-1][name] = ref.as_dict()
     evidence.sort(key=lambda item: str(item["evidence_id"]))
     identities = [str(item["evidence_id"]) for item in evidence]
     if len(identities) != len(set(identities)):
         raise ArtifactValidationError("ProposalEvidenceView repeats Evidence.")
     normalized = {
-        "schema_version": PROPOSAL_EVIDENCE_VIEW_SCHEMA,
+        "schema_version": raw['schema_version'],
         "evidence_view_id": _identifier(raw["evidence_view_id"], "Proposal Evidence view ID"),
-        "source_snapshot_sha256": _sha(raw["source_snapshot_sha256"], "Proposal Evidence snapshot"),
         "evidence_prefix_verdict_sha256": _sha(
             raw["evidence_prefix_verdict_sha256"],
             "Proposal Evidence prefix verdict",
         ),
         "evidence": evidence,
     }
+    if native:
+        from .store_v2 import ObjectRef, StateRef
+        state = StateRef.parse(raw['source_state_ref'])
+        completion = ObjectRef.parse(raw['completion_ref'])
+        if completion.run_id != state.run_id or completion.kind != 'completion':
+            raise ArtifactValidationError('Native Proposal view lacks its own run completion.')
+        normalized.update(source_state_ref=state.as_dict(), completion_ref=completion.as_dict())
+    else:
+        normalized['source_snapshot_sha256'] = _sha(raw['source_snapshot_sha256'], 'Proposal Evidence snapshot')
     return _content_bound(normalized, id_field="evidence_view_id", prefix="proposal-evidence")
 
 
@@ -380,16 +400,21 @@ def build_proposal_evidence_entry(
 ) -> dict[str, object]:
     """Project one active W11 source Evidence without model-authored semantics."""
 
-    source_evidence = validate_evidence(evidence)
+    native = isinstance(evidence,dict) and evidence.get('schema_version') == 'edara.agent-evidence/v2'
+    if native:
+        from .evidence_state import validate_source_evidence
+        source_evidence = validate_source_evidence(evidence)
+    else:
+        source_evidence = validate_evidence(evidence)
     source_relation = validate_evidence_relation(relation)
     source_statement = validate_evidence_statement(statement)
     relation_sha256 = _digest(source_relation)
     statement_sha256 = _digest(source_statement)
     if (
-        source_evidence["kind"] != "source"
+        (not native and (source_evidence["kind"] != "source"
+                         or source_evidence["integrity_status"] != "verified"
+                         or source_evidence["scientific_validity"] != "established"))
         or source_evidence["status"] != "active"
-        or source_evidence["integrity_status"] != "verified"
-        or source_evidence["scientific_validity"] != "established"
         or source_evidence["source_attempt"] is None
         or source_evidence["artifact"]["sha256"] != relation_sha256
     ):
@@ -411,7 +436,7 @@ def build_proposal_evidence_entry(
         "source_quote_sha256": source_statement["quote_sha256"],
         "statement_sha256": statement_sha256,
     }
-    return {
+    entry = {
         "evidence_id": source_evidence["evidence_id"],
         "evidence_sha256": _digest(source_evidence),
         "artifact_sha256": relation_sha256,
@@ -419,6 +444,16 @@ def build_proposal_evidence_entry(
         "semantic_binding_sha256": _digest(semantic_body),
         "status": "active",
     }
+    if native:
+        from .store_v2 import ObjectRef
+        ref = ObjectRef(source_evidence['source_state_ref']['run_id'], 'evidence', source_evidence['schema_version'],
+                        _digest(source_evidence),len(canonical_json_bytes(source_evidence)))
+        if (source_evidence['bindings']['statement']['sha256'] != statement_sha256
+                or source_evidence['target_atom_id'] != source_relation['target_atom_id']):
+            raise ArtifactValidationError('Native Evidence and its relation sources differ.')
+        entry.update(evidence_ref=ref.as_dict(),artifact_ref=source_evidence['artifact'],
+                     statement_ref=source_evidence['bindings']['statement'])
+    return entry
 
 
 def _validated_evidence_sources(value: object) -> list[Mapping[str, object]]:
@@ -461,6 +496,23 @@ def build_proposal_evidence_view(
     return validate_proposal_evidence_view(
         {"evidence_view_id": _derived("proposal-evidence", body), **body}
     )
+
+
+def build_native_proposal_evidence_view(*, source_state_ref, completion_ref,
+                                        evidence_prefix_verdict, evidence_sources):
+    """Project native source references; eligibility is checked by the fixed-view gate."""
+    prefix = validate_evidence_prefix_verdict(evidence_prefix_verdict)
+    if prefix['status'] != 'accepted' or prefix['reviewer_independent'] is not True:
+        raise ArtifactValidationError('Native Proposal requires an accepted independent Evidence prefix.')
+    sources = _validated_evidence_sources(evidence_sources)
+    if any(item['evidence'].get('schema_version') != 'edara.agent-evidence/v2' for item in sources):
+        raise ArtifactValidationError('Native Proposal cannot consume historical v1 Evidence.')
+    body = dict(schema_version=PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
+                source_state_ref=source_state_ref, completion_ref=completion_ref,
+                evidence_prefix_verdict_sha256=_digest(prefix),
+                evidence=sorted((build_proposal_evidence_entry(**item) for item in sources),
+                                key=lambda item: item['evidence_id']))
+    return validate_proposal_evidence_view({'evidence_view_id': _derived('proposal-evidence', body), **body})
 
 
 def validate_proposal_evidence_membership(
@@ -1440,11 +1492,12 @@ def validate_proposal_evidence_source_bindings(
     """Rebuild and compare the W12 view against its accepted W11 source artifacts."""
 
     view = validate_proposal_evidence_view(evidence_view)
-    expected = build_proposal_evidence_view(
-        source_snapshot_sha256=str(view["source_snapshot_sha256"]),
-        evidence_prefix_verdict=evidence_prefix_verdict,
-        evidence_sources=evidence_sources,
-    )
+    sources = dict(evidence_prefix_verdict=evidence_prefix_verdict, evidence_sources=evidence_sources)
+    if view['schema_version'] == PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA:
+        expected = build_native_proposal_evidence_view(source_state_ref=view['source_state_ref'],
+            completion_ref=view['completion_ref'], **sources)
+    else:
+        expected = build_proposal_evidence_view(source_snapshot_sha256=str(view['source_snapshot_sha256']), **sources)
     if view != expected:
         raise ArtifactValidationError(
             "ProposalEvidenceView differs from its W11 source artifacts."

@@ -552,15 +552,19 @@ class HypothesisComposeSkill(_ProposalSkill):
         )
         prior_set = None
         parent = None
+        switching = False
         set_sha = str(call["inputs"]["hypothesis_set_sha256"])
         if set_sha != ZERO_SHA256:
             prior_set = validate_hypothesis_set(self.workspace.read_json(set_sha))
             if prior_set["evidence_view_sha256"] != _digest(view):
                 raise ArtifactValidationError("Hypothesis set evidence view drifted.")
             if self.rival:
-                if len(prior_set["candidates"]) >= 3:
+                switching = (view['schema_version']=='edara.proposal-evidence-view/v2'
+                             and prior_set['selected_candidate_id'] is not None)
+                if len(prior_set["candidates"]) >= 3 and not switching:
                     raise ArtifactValidationError("Hypothesis candidate cap is exhausted.")
-                parent = prior_set["candidates"][-1]
+                parent = (next(c for c in prior_set['candidates'] if c['candidate_id']==prior_set['selected_candidate_id'])
+                          if switching else prior_set['candidates'][-1])
             else:
                 raise ArtifactValidationError(
                     "Initial hypothesis composition requires an empty set binding."
@@ -599,7 +603,14 @@ class HypothesisComposeSkill(_ProposalSkill):
             status="draft",
             **payload,
         )
-        candidates = ([] if prior_set is None else list(prior_set["candidates"])) + [candidate]
+        if switching and build_hypothesis_semantic_fingerprint(candidate)==build_hypothesis_semantic_fingerprint(parent):
+            raise ArtifactValidationError('A hypothesis switch must change the scientific candidate.')
+        previous = [] if prior_set is None else list(prior_set['candidates'])
+        if switching:
+            # The prior selected object and its rejection remain immutable in
+            # history. The next choice set must not assert two selections.
+            previous = [c for c in previous if c['candidate_id'] != prior_set['selected_candidate_id']]
+        candidates = previous + [candidate]
         candidate_set = build_hypothesis_set(
             evidence_view_sha256=_digest(view),
             candidates=candidates,
@@ -1158,6 +1169,12 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         )
         references = [self.workspace.write_json(item) for item in (revision, revised_candidate, revised_method, revised_experiment, pending_ledger)]
         artifacts = [str(item["sha256"]) for item in references] + [receipt_sha]
+        if hypothesis_changed and view['schema_version'] == 'edara.proposal-evidence-view/v2':
+            # The native successor selects and independently reviews the revised
+            # candidate. The old selected set remains historical evidence.
+            revised_set = build_hypothesis_set(evidence_view_sha256=_digest(view),
+                candidates=[revised_candidate],selected_candidate_id=None)
+            artifacts.append(str(self.workspace.write_json(revised_set)['sha256']))
         return self._complete(call, reason="proposal_issue_scoped_revision_applied", outputs={"revision_sha256": references[0]["sha256"], "revised_candidate_sha256": references[1]["sha256"], "revised_method_sha256": references[2]["sha256"], "revised_experiment_sha256": references[3]["sha256"], "ledger_sha256": references[4]["sha256"]}, artifacts=artifacts, usage=usage)
 
 

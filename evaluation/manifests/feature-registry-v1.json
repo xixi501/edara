@@ -1622,7 +1622,14 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/test_agent_evidence_state.py::test_source_retirement_preserves_independent_branch_and_history"
+          "tests/test_agent_native_proposal.py::test_native_proposal_normal_and_complete_sources",
+          "tests/test_agent_native_proposal.py::test_native_proposal_local_revision_preserves_evidence",
+          "tests/test_agent_native_proposal.py::test_native_proposal_evidence_roundtrip_preserves_sources",
+          "tests/test_agent_native_proposal.py::test_native_hypothesis_rejection_stays_rejected_and_routes",
+          "tests/test_agent_native_proposal.py::test_native_partial_evidence_view_is_rejected",
+          "tests/test_agent_native_proposal.py::test_native_review_cannot_relabel_saved_rejection",
+          "tests/test_agent_native_proposal.py::test_native_proposal_response_recovery_new_process",
+          "tests/test_agent_native_proposal.py::test_native_proposal_uses_role_scoped_research_context"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -1665,7 +1672,20 @@
       ],
       "dependencies": {
         "components": [
-          "src/edara/agent/proposal_kernel.py"
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_kernel.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_review_state.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_memory_sources.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/turn_state.py"
         ],
         "feature_ids": [
           "P24-P4-W2"
@@ -1677,7 +1697,20 @@
         "boundary": "\u539f\u751f\u8bc1\u636e\u89c6\u56fe\u3001Stage 3 \u539f\u5b50\u6267\u884c\u548c\u5c40\u90e8\u8865\u8bc1\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
         "commits": [],
         "paths": [
-          "src/edara/agent/proposal_kernel.py"
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_kernel.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_review_state.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_memory_sources.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/turn_state.py"
         ]
       },
       "non_goals": [
@@ -1695,6 +1728,7 @@
         "stage-0",
         "stage-1",
         "stage-2",
+        "stage-3",
         "cross-stage"
       ],
       "status": "in_progress",

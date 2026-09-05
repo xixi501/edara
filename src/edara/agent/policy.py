@@ -1,0 +1,600 @@
+from __future__ import annotations
+
+import json
+import math
+import re
+from typing import Mapping
+from edara.errors import ArtifactValidationError
+from .contracts import canonical_json_bytes
+from .kernel_contracts import validate_policy_draft
+from .research_autonomy import build_research_plan_intent, validate_research_plan_intent
+
+POLICY_VIEW_SCHEMA = "edara.agent-policy-view/v1"
+
+
+POLICY_DECISION_SCHEMA = "edara.agent-policy-decision/v1"
+
+
+POLICY_VIEW_V2_SCHEMA = "edara.agent-policy-view/v2"
+
+
+POLICY_VIEW_V3_SCHEMA = "edara.agent-policy-view/v3"
+
+
+POLICY_DECISION_V2_SCHEMA = "edara.agent-policy-decision/v2"
+
+
+POLICY_FAILURE_SCHEMA = "edara.agent-policy-failure/v1"
+
+
+_IDENTIFIER = re.compile(r"[a-z][a-z0-9._:-]{0,159}\Z")
+
+
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+
+
+_ABSOLUTE_PATH = re.compile(
+    r"(?i)(?:[A-Z]:[\\/]|file:(?:/{2,3}|\\\\)|\\\\[^\\/\s]+[\\/]"
+    r"|(?:\A|\s)/(?!/)[^\s]+|(?:\A|\s)~[\\/][^\s]+)"
+)
+
+
+_CREDENTIAL = re.compile(
+    r"(?i)(?:authorization\s*:\s*bearer\s+\S+|bearer\s+\S{8,}|"
+    r"(?:api[_ -]?key|access[_ -]?token|password|credential|secret)"
+    r"\s*(?::|=|\bis\b)\s*\S+|sk-(?:proj-)?[a-z0-9_-]{8,})"
+)
+
+
+_FORBIDDEN_KEY_FRAGMENTS = {
+    "artifact",
+    "capsule",
+    "credential",
+    "evaluator",
+    "path",
+    "run_dir",
+    "secret",
+}
+
+
+_ACTION_TYPES = {
+    "execute_skill",
+    "pause",
+    "propose_finish",
+    "propose_plan_delta",
+}
+
+
+_DECISION_ACTION_TYPE = {
+    "execute_action": "execute_skill",
+    "pause": "pause",
+    "plan_delta": "propose_plan_delta",
+    "propose_finish": "propose_finish",
+}
+
+
+_REMAINING_BUDGET_FIELDS = {
+    "cost_microusd",
+    "input_tokens",
+    "model_calls",
+    "output_tokens",
+    "steps",
+}
+
+
+_RESEARCH_POLICY_SYSTEM_PROMPT = """You are the semantic policy inside the E-DARA research Agent Harness.
+Choose exactly one action from legal_actions. The Kernel, not you, owns tools,
+permissions, evidence, invalidation, and completion. Unsatisfied obligations are
+state facts, not instructions. Return exactly one JSON object matching
+edara.agent-policy-decision/v2 and no other text."""
+
+
+_RESEARCH_POLICY_USER_TEMPLATE = """Choose one bounded research action from this sanitized view.
+Use the exact selected action_id. For a non-plan action return these six fields:
+schema_version, decision_type, selected_action_id, reason_code, add_nodes,
+research_intent. schema_version is edara.agent-policy-decision/v2, add_nodes is
+[], and research_intent is null. decision_type maps execute_skill to
+execute_action, pause to pause, and propose_finish to propose_finish.
+
+The response schema is ALWAYS exactly "edara.agent-policy-decision/v2". Never
+copy the PolicyView schema and never use decision/v1. If prior_policy_failure
+mentions unexpected_fields_research_intent, keep the research_intent field and
+correct schema_version to edara.agent-policy-decision/v2.
+
+For propose_plan_delta, decision_type is plan_delta, copy the exact nodes from
+the canonical JSON array in the action description as JSON objects (never as
+strings), and provide research_intent with exactly these fields:
+schema_version, intent_id, question, evidence_goals, priorities, strategy,
+uncertainties. Copy intent_id exactly from the PolicyView; you may narrow the
+other intent fields within the user's objective and constraints. The Kernel
+derives the persisted intent ID. Prefer a useful non-pause action unless a real
+budget, safety, permission, resource, or no-progress blocker exists.
+
+<policy_view>
+{policy_view_json}
+</policy_view>
+"""
+
+
+def _copy_json(value: object) -> object:
+    return json.loads(canonical_json_bytes(value).decode("utf-8"))
+
+
+def _exact(value: object, fields: set[str], context: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise ArtifactValidationError(f"{context} fields are invalid.")
+    return value
+
+
+def _identifier(value: object, context: str) -> str:
+    if not isinstance(value, str) or _IDENTIFIER.fullmatch(value) is None:
+        raise ArtifactValidationError(f"{context} is invalid.")
+    return value
+
+
+def _sha256(value: object, context: str) -> str:
+    if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
+        raise ArtifactValidationError(f"{context} is invalid.")
+    return value
+
+
+def _safe_text(value: object, context: str, *, limit: int = 8192) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ArtifactValidationError(f"{context} is invalid.")
+    if any(ord(character) < 32 and character not in "\n\t" for character in value):
+        raise ArtifactValidationError(f"{context} contains control characters.")
+    if _ABSOLUTE_PATH.search(value):
+        raise ArtifactValidationError(f"{context} contains an absolute path.")
+    if _CREDENTIAL.search(value):
+        raise ArtifactValidationError(f"{context} contains credential material.")
+    return value
+
+
+def _safe_texts(value: object, context: str) -> list[str]:
+    if not isinstance(value, list) or len(value) > 128:
+        raise ArtifactValidationError(f"{context} is invalid.")
+    result = [_safe_text(item, context, limit=2048) for item in value]
+    if len(result) != len(set(result)):
+        raise ArtifactValidationError(f"{context} contains duplicates.")
+    return sorted(result)
+
+
+def _safe_scalar(value: object, context: str) -> object:
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ArtifactValidationError(f"{context} is not finite.")
+        return value
+    return _safe_text(value, context, limit=2048)
+
+
+def _safe_values(value: object, context: str) -> dict[str, object]:
+    if not isinstance(value, Mapping) or len(value) > 64:
+        raise ArtifactValidationError(f"{context} is invalid.")
+    result: dict[str, object] = {}
+    for raw_name, item in value.items():
+        name = _identifier(raw_name, f"{context} key")
+        lowered = name.lower()
+        if any(fragment in lowered for fragment in _FORBIDDEN_KEY_FRAGMENTS):
+            raise ArtifactValidationError(f"{context} exposes a forbidden field.")
+        result[name] = _safe_scalar(item, f"{context} {name}")
+    return dict(sorted(result.items()))
+
+
+def _nonnegative_integer(value: object, context: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ArtifactValidationError(f"{context} is invalid.")
+    return value
+
+
+def validate_policy_failure(value: object) -> dict[str, object]:
+    payload = _exact(
+        value,
+        {
+            "failure_class",
+            "input_sha256",
+            "reason_code",
+            "response_sha256",
+            "schema_version",
+        },
+        "Policy failure",
+    )
+    if payload["schema_version"] != POLICY_FAILURE_SCHEMA:
+        raise ArtifactValidationError("Policy failure schema is unsupported.")
+    failure_class = payload["failure_class"]
+    if not isinstance(failure_class, str) or failure_class not in {
+        "model_output_invalid",
+        "provider_failure",
+    }:
+        raise ArtifactValidationError("Policy failure class is invalid.")
+    response_sha256 = payload["response_sha256"]
+    if response_sha256 is not None:
+        response_sha256 = _sha256(response_sha256, "Policy failure response hash")
+    return {
+        "schema_version": POLICY_FAILURE_SCHEMA,
+        "failure_class": failure_class,
+        "reason_code": _identifier(payload["reason_code"], "Policy failure reason"),
+        "input_sha256": _sha256(payload["input_sha256"], "Policy failure input hash"),
+        "response_sha256": response_sha256,
+    }
+
+
+def _observation(value: object) -> dict[str, object]:
+    payload = _exact(
+        value,
+        {
+            "evidence_status",
+            "failure_class",
+            "observation_id",
+            "outcome",
+            "outputs",
+            "plan_node_id",
+            "reason_code",
+            "status",
+        },
+        "Policy observation",
+    )
+    failure_class = payload["failure_class"]
+    if failure_class is not None:
+        failure_class = _identifier(failure_class, "Policy observation failure class")
+    return {
+        "observation_id": _identifier(
+            payload["observation_id"], "Policy observation ID"
+        ),
+        "plan_node_id": _identifier(
+            payload["plan_node_id"], "Policy observation plan node"
+        ),
+        "status": _identifier(payload["status"], "Policy observation status"),
+        "outcome": _identifier(payload["outcome"], "Policy observation outcome"),
+        "failure_class": failure_class,
+        "reason_code": _identifier(
+            payload["reason_code"], "Policy observation reason"
+        ),
+        "outputs": _safe_values(payload["outputs"], "Policy observation outputs"),
+        "evidence_status": _identifier(
+            payload["evidence_status"], "Policy observation evidence status"
+        ),
+    }
+
+
+def _legal_action(value: object) -> dict[str, str]:
+    payload = _exact(
+        value,
+        {
+            "action_id",
+            "action_type",
+            "capability_id",
+            "description",
+            "plan_node_id",
+        },
+        "Policy legal action",
+    )
+    action_type = payload["action_type"]
+    if not isinstance(action_type, str) or action_type not in _ACTION_TYPES:
+        raise ArtifactValidationError("Policy legal action type is invalid.")
+    return {
+        "action_id": _identifier(payload["action_id"], "Policy legal action ID"),
+        "action_type": str(action_type),
+        "capability_id": _identifier(
+            payload["capability_id"], "Policy legal action capability"
+        ),
+        "plan_node_id": _identifier(
+            payload["plan_node_id"], "Policy legal action plan node"
+        ),
+        "description": _safe_text(
+            payload["description"], "Policy legal action description", limit=2048
+        ),
+    }
+
+
+def validate_agent_policy_view(value: object) -> dict[str, object]:
+    return validate_agent_policy_view_v3(value)
+
+
+def _validate_agent_policy_base(value: object) -> dict[str, object]:
+    source_field = "source_state_ref"
+    schema = POLICY_VIEW_V3_SCHEMA
+    payload = _exact(
+        value,
+        {
+            "constraints",
+            "legal_actions",
+            "objective",
+            "observations",
+            "plan_node",
+            "prior_policy_failure",
+            "remaining_budget",
+            "schema_version",
+            source_field,
+            "stop_conditions",
+            "uncertainties",
+        },
+        "Agent Policy view",
+    )
+    if payload["schema_version"] != schema:
+        raise ArtifactValidationError("Agent Policy view schema is unsupported.")
+    plan_node = _exact(
+        payload["plan_node"],
+        {"capability_id", "node_id", "state"},
+        "Agent Policy plan node",
+    )
+    observations = payload["observations"]
+    if not isinstance(observations, list) or len(observations) > 128:
+        raise ArtifactValidationError("Agent Policy observations are invalid.")
+    actions = payload["legal_actions"]
+    if not isinstance(actions, list) or not actions or len(actions) > 128:
+        raise ArtifactValidationError("Agent Policy legal actions are invalid.")
+    parsed_actions = [_legal_action(item) for item in actions]
+    action_ids = [item["action_id"] for item in parsed_actions]
+    if len(action_ids) != len(set(action_ids)):
+        raise ArtifactValidationError("Agent Policy legal actions are duplicated.")
+    budget = _exact(
+        payload["remaining_budget"],
+        _REMAINING_BUDGET_FIELDS,
+        "Agent Policy remaining budget",
+    )
+    failure = payload["prior_policy_failure"]
+    if failure is not None:
+        failure = validate_policy_failure(failure)
+    from .store_v2 import StateRef
+
+    source_binding = StateRef.parse(payload[source_field]).as_dict()
+    normalized: dict[str, object] = {
+        "schema_version": schema,
+        source_field: source_binding,
+        "objective": _safe_text(payload["objective"], "Agent Policy objective"),
+        "constraints": _safe_texts(payload["constraints"], "Agent Policy constraints"),
+        "stop_conditions": _safe_texts(
+            payload["stop_conditions"], "Agent Policy stop conditions"
+        ),
+        "uncertainties": _safe_texts(
+            payload["uncertainties"], "Agent Policy uncertainties"
+        ),
+        "plan_node": {
+            field: _identifier(plan_node[field], f"Agent Policy plan node {field}")
+            for field in sorted(plan_node)
+        },
+        "observations": [_observation(item) for item in observations],
+        "legal_actions": sorted(parsed_actions, key=lambda item: item["action_id"]),
+        "remaining_budget": {
+            field: _nonnegative_integer(
+                budget[field], f"Agent Policy remaining budget {field}"
+            )
+            for field in sorted(budget)
+        },
+        "prior_policy_failure": failure,
+    }
+    copied = _copy_json(normalized)
+    if not isinstance(copied, dict):  # pragma: no cover - internal invariant
+        raise TypeError("Agent Policy view copy must remain an object.")
+    return copied
+
+
+def _policy_obligation(value: object) -> dict[str, object]:
+    payload = _exact(
+        value,
+        {
+            "kind",
+            "legal_capabilities",
+            "obligation_id",
+            "recovery_strategies",
+            "status",
+            "subject_id",
+        },
+        "Agent Policy research obligation",
+    )
+    if payload["status"] not in {"blocked", "unsatisfied"}:
+        raise ArtifactValidationError("Agent Policy obligation status is invalid.")
+    capabilities = payload["legal_capabilities"]
+    recoveries = payload["recovery_strategies"]
+    if not isinstance(capabilities, list) or not capabilities or len(capabilities) > 16:
+        raise ArtifactValidationError("Agent Policy obligation capabilities are invalid.")
+    if not isinstance(recoveries, list) or not recoveries or len(recoveries) > 16:
+        raise ArtifactValidationError("Agent Policy obligation recoveries are invalid.")
+    return {
+        "obligation_id": _identifier(payload["obligation_id"], "Policy obligation ID"),
+        "kind": _identifier(payload["kind"], "Policy obligation kind"),
+        "subject_id": _identifier(payload["subject_id"], "Policy obligation subject"),
+        "status": str(payload["status"]),
+        "legal_capabilities": [
+            _identifier(item, "Policy obligation capability") for item in capabilities
+        ],
+        "recovery_strategies": [
+            _identifier(item, "Policy obligation recovery") for item in recoveries
+        ],
+    }
+
+
+
+
+
+def validate_agent_policy_view_v3(value: object) -> dict[str, object]:
+    """Validate an obligation-aware view bound to a native StateRef."""
+
+    return _validate_research_policy_view(value)
+
+
+def _validate_research_policy_view(value: object) -> dict[str, object]:
+    schema = POLICY_VIEW_V3_SCHEMA
+    payload = _exact(
+        value,
+        {
+            "constraints",
+            "legal_actions",
+            "objective",
+            "observations",
+            "obligations",
+            "plan_node",
+            "prior_policy_failure",
+            "remaining_budget",
+            "research_intent",
+            "schema_version",
+            "source_state_ref",
+            "stop_conditions",
+            "uncertainties",
+        },
+        "Agent Policy view v2",
+    )
+    if payload["schema_version"] != schema:
+        raise ArtifactValidationError("Agent Policy research view schema is unsupported.")
+    base = _validate_agent_policy_base(
+        {
+            key: item
+            for key, item in payload.items()
+            if key not in {"obligations", "research_intent"}
+        }
+        | {"schema_version": POLICY_VIEW_V3_SCHEMA},
+    )
+    obligations = payload["obligations"]
+    if not isinstance(obligations, list) or len(obligations) > 64:
+        raise ArtifactValidationError("Agent Policy obligations are invalid.")
+    parsed = sorted(
+        (_policy_obligation(item) for item in obligations),
+        key=lambda item: item["obligation_id"],
+    )
+    ids = [str(item["obligation_id"]) for item in parsed]
+    if len(ids) != len(set(ids)):
+        raise ArtifactValidationError("Agent Policy obligations are duplicated.")
+    normalized = {
+        **base,
+        "schema_version": schema,
+        "research_intent": validate_research_plan_intent(payload["research_intent"]),
+        "obligations": parsed,
+    }
+    copied = _copy_json(normalized)
+    if not isinstance(copied, dict):  # pragma: no cover - internal invariant
+        raise TypeError("Agent Policy view v2 copy must remain an object.")
+    return copied
+
+
+def validate_policy_decision(
+    value: object, *, view: Mapping[str, object]
+) -> dict[str, object]:
+    """Validate one model decision against the exact legal action projection."""
+
+    if isinstance(value, Mapping) and value.get("schema_version") == POLICY_DECISION_V2_SCHEMA:
+        return validate_policy_decision_v2(value, view=view)
+    policy_view = validate_agent_policy_view(view)
+    payload = _exact(
+        value,
+        {
+            "add_nodes",
+            "decision_type",
+            "reason_code",
+            "schema_version",
+            "selected_action_id",
+        },
+        "PolicyDecision",
+    )
+    if payload["schema_version"] != POLICY_DECISION_SCHEMA:
+        raise ArtifactValidationError("PolicyDecision schema is unsupported.")
+    decision_type = payload["decision_type"]
+    if not isinstance(decision_type, str) or decision_type not in _DECISION_ACTION_TYPE:
+        raise ArtifactValidationError("PolicyDecision type is invalid.")
+    selected_action_id = _identifier(
+        payload["selected_action_id"], "PolicyDecision selected action"
+    )
+    selected = next(
+        (
+            item
+            for item in policy_view["legal_actions"]
+            if item["action_id"] == selected_action_id
+        ),
+        None,
+    )
+    if selected is None:
+        raise ArtifactValidationError("PolicyDecision selected an unknown action.")
+    if selected["action_type"] != _DECISION_ACTION_TYPE[str(decision_type)]:
+        raise ArtifactValidationError("PolicyDecision type differs from its legal action.")
+    reason_code = _identifier(payload["reason_code"], "PolicyDecision reason")
+    if decision_type == "plan_delta":
+        draft = validate_policy_draft(
+            {
+                "selected_action_id": selected_action_id,
+                "reason_code": reason_code,
+                "add_nodes": payload["add_nodes"],
+            }
+        )
+        add_nodes = draft["add_nodes"]
+    else:
+        if payload["add_nodes"] != []:
+            raise ArtifactValidationError(
+                "Only a plan_delta PolicyDecision may add plan nodes."
+            )
+        add_nodes = []
+    return {
+        "schema_version": POLICY_DECISION_SCHEMA,
+        "decision_type": decision_type,
+        "selected_action_id": selected_action_id,
+        "reason_code": reason_code,
+        "add_nodes": add_nodes,
+    }
+
+
+def validate_policy_decision_v2(
+    value: object, *, view: Mapping[str, object]
+) -> dict[str, object]:
+    policy_view = validate_agent_policy_view_v3(view)
+    payload = _exact(
+        value,
+        {
+            "add_nodes",
+            "decision_type",
+            "reason_code",
+            "research_intent",
+            "schema_version",
+            "selected_action_id",
+        },
+        "PolicyDecision v2",
+    )
+    if payload["schema_version"] != POLICY_DECISION_V2_SCHEMA:
+        raise ArtifactValidationError("PolicyDecision v2 schema is unsupported.")
+    base = validate_policy_decision(
+        {
+            "schema_version": POLICY_DECISION_SCHEMA,
+            "decision_type": payload["decision_type"],
+            "selected_action_id": payload["selected_action_id"],
+            "reason_code": payload["reason_code"],
+            "add_nodes": payload["add_nodes"],
+        },
+        view=policy_view,
+    )
+    intent = payload["research_intent"]
+    if base["decision_type"] == "plan_delta":
+        if not isinstance(intent, Mapping) or set(intent) != {
+            "evidence_goals",
+            "intent_id",
+            "priorities",
+            "question",
+            "schema_version",
+            "strategy",
+            "uncertainties",
+        }:
+            raise ArtifactValidationError("PolicyDecision research intent is invalid.")
+        rebuilt_intent = build_research_plan_intent(
+            question=intent["question"],
+            evidence_goals=intent["evidence_goals"],
+            priorities=intent["priorities"],
+            strategy=intent["strategy"],
+            uncertainties=intent["uncertainties"],
+        )
+        if intent["intent_id"] not in {
+            policy_view["research_intent"]["intent_id"],
+            rebuilt_intent["intent_id"],
+        }:
+            raise ArtifactValidationError(
+                "PolicyDecision cannot author a ResearchPlanIntent ID."
+            )
+        intent = rebuilt_intent
+    elif intent is not None:
+        raise ArtifactValidationError(
+            "Only a plan_delta PolicyDecision may submit research intent."
+        )
+    return {
+        **base,
+        "schema_version": POLICY_DECISION_V2_SCHEMA,
+        "research_intent": intent,
+    }

@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import base64
+import json
+import hashlib
+from edara.llm.budget import BudgetReservation
+from edara.llm.client import LLMClient
+from .call_journal import ModelCallJournal
+from .model_budget_state import read_model_authorization
+from .task_state import read_task_root
+from .contracts import canonical_json_bytes
+from .research_contracts import build_research_model_call
+from .store_v2 import ObjectRef, StateStoreError, canonical_bytes
+
+DELIVERY_SCHEMA = "edara.agent-provider-delivery/v1"
+
+
+PARAMETERS = {"max_tokens", "temperature", "json_mode", "request_options", "response_format_json"}
+
+
+def _provider_usage(raw: bytes):
+    try:
+        value = json.loads(raw)
+        usage = value.get("usage") if isinstance(value, dict) else None
+        if not isinstance(usage, dict):
+            return None
+        values = [usage.get(name) for name in ("prompt_tokens", "completion_tokens", "total_tokens")]
+        if any(type(item) is not int or item < 0 for item in values) or values[0] + values[1] != values[2]:
+            return None
+        return dict(zip(("input_tokens", "output_tokens", "total_tokens"), values))
+    except (ValueError, UnicodeError):
+        return None
+
+
+def read_provider_delivery(saved: bytes, *, model_id: str, usage):
+    """Validate saved bytes identically during response reuse and state audit."""
+    try:
+        envelope = json.loads(saved)
+        if (not isinstance(envelope, dict)
+                or set(envelope) != {"schema_version", "provider_response_base64", "budget_attempt"}
+                or envelope["schema_version"] != DELIVERY_SCHEMA):
+            raise ValueError("delivery fields")
+        raw = base64.b64decode(envelope["provider_response_base64"], validate=True)
+        response = json.loads(raw)
+    except (ValueError, TypeError, UnicodeError) as error:
+        raise StateStoreError("Saved provider response is not a valid delivery JSON object.") from error
+    if not isinstance(response, dict) or response.get("model") != model_id:
+        raise StateStoreError("Saved provider response model identity is missing or differs.")
+    if _provider_usage(raw) != usage:
+        raise StateStoreError("Saved provider usage differs from its journal record.")
+    return response, envelope["budget_attempt"]
+
+
+def provider_response_content(response):
+    try:
+        content = response["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as error:
+        raise StateStoreError("Saved provider response lacks model content.") from error
+    if not isinstance(content, str):
+        raise StateStoreError("Saved model content is not text.")
+    return content
+
+
+def research_request_sha256(identity, messages):
+    return hashlib.sha256(canonical_json_bytes({"model": identity["model_id"],
+        "system": messages[0]["content"], "user": messages[1]["content"], "json_mode": True})).hexdigest()
+
+
+class JournalModelTransport:
+    def __init__(self, journal: ModelCallJournal, *, client: LLMClient, identity, ledger=None):
+        self.journal = journal
+        self.client = client
+        self.identity = dict(identity)
+        self.ledger = ledger
+        self._client_settings = (client.base_url, client.model, client.api_key_env,
+                                 client.response_format_json, client.billing_mode)
+
+    def _validate_client(self, request):
+        client = self.client
+        view = self.journal.store.view()
+        root = read_task_root(view)
+        authorization = read_model_authorization(view, root)
+        context = view.read_object(ObjectRef.parse(request["context_ref"]))
+        role = authorization["roles"].get(context["role"])
+        if (role is None or role["identity"] != self.identity or role["base_url"] != client.base_url
+                or role["billing_mode"] != client.billing_mode):
+            raise StateStoreError("Transport differs from its frozen task model authorization.")
+        parameters = request["parameters"]
+        if (client.base_url, client.model, client.api_key_env, client.response_format_json, client.billing_mode) != self._client_settings:
+            raise StateStoreError("Transport endpoint or configured client identity drifted.")
+        if request["model_identity"] != self.identity or client.model != self.identity["model_id"]:
+            raise StateStoreError("Transport model identity differs from the prepared request.")
+        if (set(parameters) != PARAMETERS or parameters["json_mode"] is not True
+                or type(parameters["temperature"]) not in (int, float)
+                or not isinstance(parameters["request_options"], dict)
+                or type(parameters["response_format_json"]) is not bool
+                or parameters["response_format_json"] != client.response_format_json):
+            raise StateStoreError("Transport parameters must be explicit and capability-probed.")
+        if (client.max_retries != 0 or client.runtime_instruction
+                or client.request_options != parameters["request_options"]):
+            raise StateStoreError("Transport retry, instructions or request options drifted.")
+        payload = client._build_payload(request["messages"], max_tokens=parameters["max_tokens"],
+            temperature=parameters["temperature"], json_mode=True,
+            request_options_override=parameters["request_options"])
+        expected_payload = {"model": self.identity["model_id"], "messages": request["messages"],
+            "max_tokens": parameters["max_tokens"], "temperature": parameters["temperature"],
+            **parameters["request_options"]}
+        if parameters["response_format_json"]:
+            expected_payload["response_format"] = {"type": "json_object"}
+        if payload != expected_payload:
+            raise StateStoreError("Client payload differs from the captured model request.")
+        if client._policy_enforced and (client.network_policy.cache_read or client.network_policy.cache_write):
+            raise StateStoreError("Native transport requires raw response capture with caches disabled.")
+        if client.billing_mode == "unpriced_authorized":
+            if self.ledger is not None:
+                raise StateStoreError("Unpriced authorization cannot be reported as priced settlement.")
+        elif (self.ledger is None or LLMClient._budget_ledger is not self.ledger
+              or not self.ledger.receipt_path.absolute().is_relative_to(self.journal.store.run_dir)):
+            raise StateStoreError("Priced transport requires its explicitly configured billing ledger.")
+        if self.ledger is not None:
+            receipt = self.ledger.receipt()
+            if (receipt["policy_sha256"] != authorization["billing_policy_sha256"]
+                    or receipt["policy"].get("max_cost_microusd", float("inf")) > root["hard_budget"]["max_cost_microusd"]):
+                raise StateStoreError("Billing ledger differs from the frozen task budget.")
+
+    def obtain(self, call_id: str) -> tuple[str, dict[str, int] | None]:
+        record = self.journal.record(call_id)
+        request = self.journal.store.read_object(ObjectRef.parse(record["request_ref"]))
+        self._validate_client(request)
+        if record["phase"] not in {"received", "committed"}:
+            request = self.journal.dispatch(call_id)
+
+            def capture(raw, budget_attempt):
+                envelope = {"schema_version": DELIVERY_SCHEMA,
+                            "provider_response_base64": base64.b64encode(raw).decode("ascii"),
+                            "budget_attempt": budget_attempt}
+                self.journal.save_response(call_id, canonical_bytes(envelope), usage=_provider_usage(raw))
+
+            parameters = request["parameters"]
+            # The callback persists even malformed JSON before the client tries
+            # parsing or reconciling its price ledger. Errors remain errors.
+            self.client.chat(request["messages"], max_tokens=parameters["max_tokens"],
+                temperature=parameters["temperature"], json_mode=True,
+                request_options_override=parameters["request_options"], response_observer=capture)
+        saved, usage = self.journal.saved_response(call_id)
+        response, attempt = read_provider_delivery(saved, model_id=self.identity["model_id"], usage=usage)
+        self._settle(attempt, self.identity["model_id"], usage)
+        return provider_response_content(response), usage
+
+    def _settle(self, attempt, model, usage):
+        if self.ledger is None:
+            if attempt is not None:
+                raise StateStoreError("Saved response requires its original billing ledger.")
+            return
+        if not isinstance(attempt, dict) or usage is None:
+            raise StateStoreError("Saved response cannot settle unconfirmed provider accounting.")
+        reservation = BudgetReservation(attempt["reservation_id"])
+        current = self.ledger.attempt_record(reservation)
+        mutable = {"status", "error_category", "charged_cost_microusd", "completion_tokens", "prompt_tokens", "total_tokens", "response_model"}
+        if {k: v for k, v in current.items() if k not in mutable} != {k: v for k, v in attempt.items() if k not in mutable}:
+            raise StateStoreError("Saved response belongs to another billing reservation.")
+        if current["status"] != "completed":
+            self.ledger.reconcile(reservation, response_model=model, prompt_tokens=usage["input_tokens"],
+                                  completion_tokens=usage["output_tokens"], total_tokens=usage["total_tokens"])
+        elif any(current[key] != usage[field] for key, field in (
+                ("prompt_tokens", "input_tokens"), ("completion_tokens", "output_tokens"), ("total_tokens", "total_tokens"))):
+            raise StateStoreError("Settled billing differs from the persisted response.")
+
+
+class NativeResearchJSONModel:
+    """Existing research model port, explicitly scoped to one Skill invocation.
+
+The Harness binds a stable operation prefix before execution. Context creation
+is injected so retrieval, tokenizer and required sources remain run-configured.
+    """
+
+    def __init__(self, transport: JournalModelTransport, *, role: str, context_factory, parameters):
+        if role not in {"proposer", "scientific_reviewer"}:
+            raise StateStoreError("Research JSON model role is invalid.")
+        self.transport = transport
+        self.role = role
+        self.context_factory = context_factory
+        self.parameters = dict(parameters)
+        self._operation_prefix = None
+        self._ordinal = 0
+        self.call_ids = []
+        self.last_receipt = None
+        self.last_usage = None
+
+    def bind_execution(self, invocation_id: str):
+        from .store_v2 import _key
+
+        self._operation_prefix = _key(invocation_id)
+        self._ordinal = 0
+        self.call_ids = []
+        self.last_receipt = None
+        self.last_usage = None
+
+    def call(self, *, system: str, prompt: str):
+        if self._operation_prefix is None:
+            raise StateStoreError("Research model lacks its bound Skill invocation.")
+        operation = f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
+        journal = self.transport.journal
+        existing = journal.find_operation(operation)
+        if existing is None:
+            context = self.context_factory(journal.store.view(), role=self.role, system=system,
+                                           prompt=prompt, identity=self.transport.identity)
+        else:
+            request = journal.store.read_object(ObjectRef.parse(existing["request_ref"]))
+            context = journal.store.read_object(ObjectRef.parse(request["context_ref"]))
+        # Reusing a result must preserve the original task prompt and all
+        # selected sources; do not rebuild context against a later commit.
+        if (context["role"] != self.role or context["messages"][0]["content"] != system
+                or json.loads(context["messages"][1]["content"])["query"] != prompt):
+            raise StateStoreError("Research prompt differs from its captured operation context.")
+        call_id = journal.prepare(operation, context, parameters=self.parameters)
+        self.last_receipt = None
+        self.last_usage = None
+        content, usage = self.transport.obtain(call_id)
+        if usage is None:
+            raise StateStoreError("Research response usage is unavailable; its raw response remains saved.")
+        cost, price_source = None, None
+        if self.transport.ledger is not None:
+            saved, _ = journal.saved_response(call_id)
+            attempt_id = json.loads(saved)["budget_attempt"]["reservation_id"]
+            attempt = self.transport.ledger.attempt_record(BudgetReservation(attempt_id))
+            cost = attempt["charged_cost_microusd"]
+            price_source = "budget-policy-" + self.transport.ledger.receipt()["policy_sha256"]
+        request_hash = research_request_sha256(self.transport.identity, context["messages"])
+        receipt = build_research_model_call(role="research_proposer" if self.role == "proposer" else "research_reviewer",
+            endpoint_id=self.transport.identity["provider_endpoint_id"], configured_model=self.transport.identity["model_id"],
+            response_model=self.transport.identity["model_id"], request_sha256=request_hash,
+            response_sha256=hashlib.sha256(content.encode()).hexdigest(),
+            input_tokens=usage["input_tokens"], output_tokens=usage["output_tokens"],
+            cost_status="priced" if cost is not None else "unpriced_authorized",
+            cost_microusd=cost, pricing_source=price_source, status="completed")
+        journal.store.put_object("research_artifact", receipt)
+        self.last_receipt = receipt
+        self.last_usage = {"cost_microusd": 0 if cost is None else cost,
+                           "executor_calls": 1, "model_calls": 1, "network_requests": 1}
+        self.call_ids.append(call_id)
+        self._ordinal += 1
+        try:
+            payload = json.loads(content)
+        except ValueError as error:
+            raise StateStoreError("Research response content is not exact JSON.") from error
+        if not isinstance(payload, dict):
+            raise StateStoreError("Research response content must be a JSON object.")
+        return payload, dict(receipt), dict(self.last_usage)

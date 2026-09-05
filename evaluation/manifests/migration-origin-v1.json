@@ -1,0 +1,2573 @@
+{
+  "external_baselines": {
+    "P24-P2-W1": {
+      "branch": "codex/p24-agent-kernel",
+      "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+      "dirty": false,
+      "dirty_patch_sha256": null,
+      "input_bundle_sha256": "1792aebcc632a90c7706288be3d5b5a1525067b3df669c95c1e3264a691303e3",
+      "inputs": [
+        {
+          "path": "edara/agent/__init__.py",
+          "sha256": "d14189b74ebd490b2e85463d2709c3a4ba750ed32c6f875b40769de8b90631aa"
+        },
+        {
+          "path": "edara/agent/capability_routing.py",
+          "sha256": "568b6ac1d8de4180c936506407022c9f8271ca75cc21b4389d4e4d74644e6c5c"
+        }
+      ],
+      "observation": "外部来源基线：Active public v4, historical readers and obsolete execution paths require explicit ownership to prevent accidental invocation by new Agent runs."
+    },
+    "P24-P2-W2": {
+      "branch": "codex/p24-agent-kernel",
+      "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+      "dirty": false,
+      "dirty_patch_sha256": null,
+      "input_bundle_sha256": "e18756ce191ad82742553e2bc9c7bdd2dfd201b062d69399fc2fc0a621721eb2",
+      "inputs": [
+        {
+          "path": "edara/path_utils.py",
+          "sha256": "e5d84f86afceeba5c91823abed7383e2f9e4252efa0b04200e1e7c6b221cccaf"
+        },
+        {
+          "path": "tools/test_runner.py",
+          "sha256": "7c7562a59e5acf607538d833e3237b65fee4afe69bccf5339b7764bea3b44ae0"
+        }
+      ],
+      "observation": "外部来源基线：Historical test, build and runtime directories lack one evidence-aware inventory and per-entry approval workflow; successful-session GC cannot safely collect arbitrary artifacts."
+    },
+    "P24-P2-W3": {
+      "branch": "codex/p24-agent-kernel",
+      "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+      "dirty": true,
+      "dirty_patch_sha256": "ea5759ba939f27fc1b77bcb4562764d35b26c6091eb6a54415d5f6a77d596f7b",
+      "input_bundle_sha256": "49493ad84b5e588c0fc078b94c70543d1654b099bf0b4ebff4ca70e0103f6e81",
+      "inputs": [
+        {
+          "path": "AGENTS.md",
+          "sha256": "1999c52870537b1a2307a1fff9dba507ccf0947f50c5a8457a3843ee28726a7f"
+        },
+        {
+          "path": "LICENSE",
+          "sha256": "d7a664249ff6afde02c12c8f9f95e026cf9800ea8e61197c59d5a7a2b1dfbc3f"
+        },
+        {
+          "path": "THIRD_PARTY_NOTICES",
+          "sha256": "a1db139b61fd5015f11c030e2f53cc3a930550b4dd812b2347759e9c492ad35d"
+        },
+        {
+          "path": "conftest.py",
+          "sha256": "806ad7917f5ab7e19c0a87c28036fbed67c4779e71b5cf315cec26eed979c2a6"
+        },
+        {
+          "path": "edara/agent/call_journal.py",
+          "sha256": "e945be76663f7c5555b0765ea81312590087b19ffd219325fef37400c8be6149"
+        },
+        {
+          "path": "edara/agent/capability_routing.py",
+          "sha256": "71039a5f7f1346a2d7ca388d3a8437ef74e03cc764abb543b507200b25186bea"
+        },
+        {
+          "path": "edara/agent/classification.py",
+          "sha256": "e976053b1812c65ab06621ab806bbf9b4299d99636f9352777d5132afc8115ee"
+        },
+        {
+          "path": "edara/agent/contracts.py",
+          "sha256": "5289e2d4f3640f9ec74dbcc84c39f0ad44672b1613573320a44ecb270880a6b8"
+        },
+        {
+          "path": "edara/agent/execution_state.py",
+          "sha256": "1c0f96d849014ef59a5e75b4123054e4b40a8976792de54222fe350edeaf9935"
+        },
+        {
+          "path": "edara/agent/kernel_contracts.py",
+          "sha256": "000fd5f9bffcf3df947b503876b38a12ee94e6ea81c4cf18d53fb25f701570cc"
+        },
+        {
+          "path": "edara/agent/live_research.py",
+          "sha256": "1fdcef5bd88e95dff1a5ee60a77c47a0fa4cc91c5e796c4d6916d71d0064fbc4"
+        },
+        {
+          "path": "edara/agent/live_research_evidence.py",
+          "sha256": "e8bf21ec1f1fbc75686a8d9a2ff8fb80ee7557f5cbe9376f29fee37d1c830a7a"
+        },
+        {
+          "path": "edara/agent/local_embedding.py",
+          "sha256": "aed7d0862c632ca7af40e2f478f01f3d457094c9f4f263fcd14ee98c8da0cfc4"
+        },
+        {
+          "path": "edara/agent/model_budget_state.py",
+          "sha256": "1ee08b03679c5dfae2d96e962d1b3d9af64ed8bc5d6c00ff6b134223b2a6997c"
+        },
+        {
+          "path": "edara/agent/model_transport.py",
+          "sha256": "7268cec02952dc69df84bc8cff44fa9864970ffb703be220be8d8dcdc925637e"
+        },
+        {
+          "path": "edara/agent/native_loop.py",
+          "sha256": "4d2f434dd3b3df713171c01149004f9e71ad4fa7b6bad9289eef12729a73daad"
+        },
+        {
+          "path": "edara/agent/native_policy.py",
+          "sha256": "21a2ea7ff8365b6abc984300a2b88b5952bb3113193ea2ad613d5ed65d3c8bc0"
+        },
+        {
+          "path": "edara/agent/native_routing.py",
+          "sha256": "1ac604067bb0b7d471b4933af50179c16199c0fa8de54b3e9f1984f23a047840"
+        },
+        {
+          "path": "edara/agent/plan_state.py",
+          "sha256": "d36190a920e7b8a6501a29587067cb6994b863245828a90a3add4c1380cb942f"
+        },
+        {
+          "path": "edara/agent/policy.py",
+          "sha256": "cdab763e32f3b14f9ab4d7e6e9d7f673bbf1ce715bc5896e8e9924f35db3e338"
+        },
+        {
+          "path": "edara/agent/proposal_contracts.py",
+          "sha256": "37425ccb5f98797cea5048c60bd206f8229902d92bc556b6cbc791d166d4289c"
+        },
+        {
+          "path": "edara/agent/proposal_model_ports.py",
+          "sha256": "f1722c25c2a7b0c18ef0bba7d8bcd687344f11d0d2b78cecac3727c4c8f37037"
+        },
+        {
+          "path": "edara/agent/proposal_skills.py",
+          "sha256": "eee65a9a847c2bcc3628ff58634614fb5a78b9db42bd735597e9edd82b848789"
+        },
+        {
+          "path": "edara/agent/research_autonomy.py",
+          "sha256": "a7171fdd47cfd3be8146b5cddcd9871ffa8dd81649b5eb67398ee1ee8e07f020"
+        },
+        {
+          "path": "edara/agent/research_capability_routing.py",
+          "sha256": "a75595aeafba72f03e372f4f31744fc6fd7c281af9145d6d69cdc62a872ee5fc"
+        },
+        {
+          "path": "edara/agent/research_contracts.py",
+          "sha256": "92b264a2df517d3d02fdaa5966319293f35a41f472afff950aba66dcdd0b103b"
+        },
+        {
+          "path": "edara/agent/research_evidence_contracts.py",
+          "sha256": "9501e09b0d41a6cfc045048c55b0a1e9fe972640cd7d067c483fab737d6c21f7"
+        },
+        {
+          "path": "edara/agent/research_evidence_loop.py",
+          "sha256": "35fc9320eeb2f7de4f728a475bd76813d6828efc4bfbf12631f9fa30a45646dd"
+        },
+        {
+          "path": "edara/agent/research_evidence_skills.py",
+          "sha256": "f6176431b0955d7cb15f72adc16b23c84b535f252a0d0d0c9af2154191de9700"
+        },
+        {
+          "path": "edara/agent/research_execution_state.py",
+          "sha256": "88b934472abedbe24f722db7cb3754118722fafa2ff3892b263cda5f43dc76fc"
+        },
+        {
+          "path": "edara/agent/research_memory.py",
+          "sha256": "4153a7bf2bbb40c0f3e0088ca80b70c191c8c2d27385a5bd2be30b99637f1f08"
+        },
+        {
+          "path": "edara/agent/research_pivot_state.py",
+          "sha256": "a3dede078b877336ff4e434717936b03f815d2ee7a866c953d92e6f39b3d98e3"
+        },
+        {
+          "path": "edara/agent/research_workspace_v2.py",
+          "sha256": "7bf10eb74b00581fea94343b643f3f343ccbecd9addaa926f43c41ed908b805a"
+        },
+        {
+          "path": "edara/agent/skill.py",
+          "sha256": "ad2afc19df9ee1f7a5ce3805b72f11bc0260c2ce79ac0d53a4a7f93c7c15dbec"
+        },
+        {
+          "path": "edara/agent/skill_contracts.py",
+          "sha256": "f916e27f8b7bfc3af137908b92b9331c62e332cf84828bbd52ecd76ccb6cdc6d"
+        },
+        {
+          "path": "edara/agent/store_v2.py",
+          "sha256": "1f40d6ee8d1a52a0093b0ba7724aafc31dbbd3e9c23bb4b33fc9cb4351ee1d79"
+        },
+        {
+          "path": "edara/agent/task_kernel.py",
+          "sha256": "291cd300d6bf48792daadf0db4d6ea3c53c5f1612e904eda69158619d4e282e8"
+        },
+        {
+          "path": "edara/agent/task_state.py",
+          "sha256": "5698ac0df7e0399554e808981c3fda7b4557265b266e8940e2001e6ebc64e12e"
+        },
+        {
+          "path": "edara/agent/turn_state.py",
+          "sha256": "6954bdd6e2f99900ea8ea9913b2e878abf0c72501b9d055fad38bfbd085fe82b"
+        },
+        {
+          "path": "edara/artifacts.py",
+          "sha256": "4549aa66877a15f74609c5958f8305b12f41a5cea36a39f3284a9b7ec6c3767f"
+        },
+        {
+          "path": "edara/errors.py",
+          "sha256": "8b12386f5d82c023e18515a41f7556d9dbc0a533374576e8cdff9242d7df9c8d"
+        },
+        {
+          "path": "edara/llm/budget.py",
+          "sha256": "f861756b50046d000362695b504579387060ee7808c6dc2e1265a99d8060b448"
+        },
+        {
+          "path": "edara/llm/client.py",
+          "sha256": "5c44894d3bccd6a9edb09c2d7617438fc2b0822aa462bc489d3e11740bebbb33"
+        },
+        {
+          "path": "edara/network_cache.py",
+          "sha256": "cc772f19093191f63ccf1c78acc10e41cbbff8b44039771a3090ebdc080b7292"
+        },
+        {
+          "path": "edara/network_policy.py",
+          "sha256": "f505f3fdc9eea9dbb3473f8a67c396d0b5495e71704614bd881224f2fd9e1f6a"
+        },
+        {
+          "path": "edara/path_utils.py",
+          "sha256": "e5d84f86afceeba5c91823abed7383e2f9e4252efa0b04200e1e7c6b221cccaf"
+        },
+        {
+          "path": "edara/provider_error_diagnostics.py",
+          "sha256": "ea2babdb7f7e5ebfa24b7a937e1309993f3a3124369f68098a0ae3a45ad8e63d"
+        },
+        {
+          "path": "edara/provider_request_capability.py",
+          "sha256": "d364e795b79658d79775ee470ad779931252b70240cfcf42cc30bb2acab9b05f"
+        },
+        {
+          "path": "edara/stage1_atoms.py",
+          "sha256": "86d69d9d75f4d77b75e2a073688916105f61a1684644cc045f730eee0ab0eb82"
+        },
+        {
+          "path": "edara/stage1_docling.py",
+          "sha256": "86c8a6754420cbc8fef214832997aaae01fb80ea1b6b8eb61926a94bf9c7f805"
+        },
+        {
+          "path": "evaluation/feature_registry.py",
+          "sha256": "b573e8c1b4f55e0c94282eb0878944db484854a7684e06b76be9aeae2b5d352e"
+        },
+        {
+          "path": "evaluation/manifests/agent-memory-queries-v1.json",
+          "sha256": "9683ffdf1b4459a3ee69d0ba2d3865ce0697747ead8ff7a7614e1dc468dd4673"
+        },
+        {
+          "path": "evaluation/manifests/p24-agent-reliability-profile-v1.json",
+          "sha256": "53203954106520bda22fee952b155c43dd9057b13dc8fcf11eabc0d696ddc898"
+        },
+        {
+          "path": "evaluation/test_catalog.py",
+          "sha256": "4fcaac7ebcd6e17e95a9a93623ad4457edd348e100625a06361424f216402a5d"
+        },
+        {
+          "path": "tests/test_agent_call_journal.py",
+          "sha256": "1ce29589d32f485343e19270f9c92471caa83bc16763e0a01bc3160d35b0f779"
+        },
+        {
+          "path": "tests/test_agent_execution_state.py",
+          "sha256": "385f01aa96efd20e0301f73144b044940c91eea03b2cdf32c3049fe5ee333499"
+        },
+        {
+          "path": "tests/test_agent_kernel_contracts.py",
+          "sha256": "3d36923f220380f1d89908769cb72b3e71bf67609748730bfeb60a42a6737f59"
+        },
+        {
+          "path": "tests/test_agent_local_embedding.py",
+          "sha256": "d0b0fbd4c707edac0f363c8e23b93e3fb27e6af65ce347188c6a359463d4d0ec"
+        },
+        {
+          "path": "tests/test_agent_memory_benchmark.py",
+          "sha256": "636e3a2ee369e8b1114459d12b00a95df8fe2c2fc64f2b74f21f68ff32ba14a3"
+        },
+        {
+          "path": "tests/test_agent_model_budget_state.py",
+          "sha256": "dee5abc471fc5248212b6a4307aa81d7f51fe2fd2cb1de14c970801fe5ba4faf"
+        },
+        {
+          "path": "tests/test_agent_model_transport.py",
+          "sha256": "ff7b952eafb7821024b1e3ec30be641ba6732315808f7f33d5b9c7247357f2d2"
+        },
+        {
+          "path": "tests/test_agent_native_policy.py",
+          "sha256": "e0c217845bfa97c5fd200b458d6c51c8a16da7cb135024d7a585c0ef8b5e7462"
+        },
+        {
+          "path": "tests/test_agent_plan_state.py",
+          "sha256": "1680c15672a143e264c1d52d4d684ca2e64536d099921dc838d8d9e5858de4da"
+        },
+        {
+          "path": "tests/test_agent_policy_adapter.py",
+          "sha256": "91b89044d16f0399992daa9e9623676839ac091feb7bbf15a1404b6babc69246"
+        },
+        {
+          "path": "tests/test_agent_proposal_model_ports.py",
+          "sha256": "832ed116a1f6fe60360c73ce71a76bd9cd62a57f2df46f9923c3524682d0a0d8"
+        },
+        {
+          "path": "tests/test_agent_proposal_skills.py",
+          "sha256": "67d4123bf80a44dec2aa7b2ee6e389747832f6eb48bcfbc2df7f1326882905de"
+        },
+        {
+          "path": "tests/test_agent_research_evidence.py",
+          "sha256": "f87029f7a3fb683f4e8b9fc0031f8f8a30e843872d8d9214dd6887ef2a126c90"
+        },
+        {
+          "path": "tests/test_agent_research_execution_state.py",
+          "sha256": "ef7d403057e0551f95b0dc13f7d612389b72c74e280ed5459ace9a2ec905c735"
+        },
+        {
+          "path": "tests/test_agent_research_memory.py",
+          "sha256": "aee3277502dadae21fd02ba5a5b62fc89ceeb91f5c0a8db96ef3922114047308"
+        },
+        {
+          "path": "tests/test_agent_research_workspace_v2.py",
+          "sha256": "f7051338c4ac8b6de85f9a86d3f032327914788326169a831147ec0f835c65b0"
+        },
+        {
+          "path": "tests/test_agent_store_v2.py",
+          "sha256": "45c4a8e96e7e3d328e3e1d8ae1afdb8c4cb9062cdddb269ffaa80c5c30aa63dd"
+        },
+        {
+          "path": "tests/test_agent_task_state.py",
+          "sha256": "a92ae87d41be811076a40a96d11c11796c74423f67752b8204e3c1b35857fca0"
+        },
+        {
+          "path": "tests/test_agent_turn_state.py",
+          "sha256": "9a011a48e272dabd3e4c0e8bc91a00c2bce41ee10f8eb34d981c849eb4887bca"
+        },
+        {
+          "path": "tests/test_artifact_archive.py",
+          "sha256": "407c0ed07885995b5b308facb447d896c196f1839c9e830d5be87c055aebc089"
+        },
+        {
+          "path": "tests/test_artifact_cleanup.py",
+          "sha256": "789c0c70f84765b3e4c03d12fdef032ff20b8868609b7a5c189ad47aad5749fd"
+        },
+        {
+          "path": "tests/test_llm_budget.py",
+          "sha256": "09909db9ca1b34cbd02fb1d2114a76410a4d7110eab96dc1a0a125fb18b53d77"
+        },
+        {
+          "path": "tests/test_stage1_atom_quality.py",
+          "sha256": "476a76a3db884a0ba2c03d934eb0b7e04b5dc182aba6f4eabaee263654a4fedf"
+        },
+        {
+          "path": "tests/test_stage1_docling.py",
+          "sha256": "de965180fdb6c630d1bbf489d9cd9e87722fa27866e623cea9f6a46b31532574"
+        },
+        {
+          "path": "tools/agent_memory_benchmark.py",
+          "sha256": "5ed2416755e37b5ddac8e0ca75f365aee81d947b6d900fb01c3c1967988ae22e"
+        },
+        {
+          "path": "tools/artifact_archive.py",
+          "sha256": "7af26fb83c134adc9ab6a7f90e711e474c749d119fa678b4612498cd7ea93e8e"
+        },
+        {
+          "path": "tools/artifact_cleanup.py",
+          "sha256": "88a8c88335f14fdf176ede307a01aabe890e3b88ff55d8f0e6598aa45af39fad"
+        },
+        {
+          "path": "tools/feature_registry.py",
+          "sha256": "57d8462ac7c5705049c5d31529c98a565ffe4794f13e7dc75bfe74b830f22bf2"
+        },
+        {
+          "path": "tools/prepare_agent_embedding.py",
+          "sha256": "79eee17f958f1228c2ae3f40cf23a979da58cb41e83410b95ce46987fbc910c3"
+        },
+        {
+          "path": "tools/pytest_workspace_guard.py",
+          "sha256": "531097a0aed78fb9a87950490cf270c1aeea0e54fb89bc2a4920be7320f2457b"
+        },
+        {
+          "path": "tools/test_catalog.py",
+          "sha256": "e91e98aeb4debc12ef6ecb2b4b5575090ffef219aea47d7ff795e41ae3d35683"
+        },
+        {
+          "path": "tools/test_runner.py",
+          "sha256": "7c7562a59e5acf607538d833e3237b65fee4afe69bccf5339b7764bea3b44ae0"
+        }
+      ],
+      "observation": "T1 核实的外部工作树源码；源文件 hash 与旧仓库 HEAD 区分，迁移不复制 Git 历史。"
+    },
+    "P24-P3-W1": {
+      "branch": "codex/p24-agent-kernel",
+      "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+      "dirty": false,
+      "dirty_patch_sha256": null,
+      "input_bundle_sha256": "84e99f66f3d25b9fc98b7fc7fe2ed3a7aa87a4934ac3d2e440bf004b3f7b91a0",
+      "inputs": [
+        {
+          "path": "edara/agent/persistent_loop.py",
+          "sha256": "2b7ca5636ed5677b888e8f20573adfc76f75225eacb2baff17b928837d0829b0"
+        },
+        {
+          "path": "edara/agent/runtime_contracts.py",
+          "sha256": "d466de448bbb0e99ad5494f8f77aba8dcc32d6e5919abe98563b46139f81740b"
+        },
+        {
+          "path": "edara/agent/state_store.py",
+          "sha256": "0e2fd7f09e8a2a9750eed8cf332d59432a9caaac2dd21fcfabb2dd93e62c65c9"
+        }
+      ],
+      "observation": "外部来源基线：Repeated complete history reads and cumulative PlanGraph persistence make the v1 hot path expensive; file snapshot identities couple consumers to v1 layout."
+    },
+    "P24-P3-W2": {
+      "branch": "codex/p24-agent-kernel",
+      "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+      "dirty": false,
+      "dirty_patch_sha256": null,
+      "input_bundle_sha256": "1ba9b65b9cf816c10623db229927d42138acd2bdff964531e3460d70e6fbfcc1",
+      "inputs": [
+        {
+          "path": "edara/agent/proposal_contracts.py",
+          "sha256": "37425ccb5f98797cea5048c60bd206f8229902d92bc556b6cbc791d166d4289c"
+        },
+        {
+          "path": "edara/agent/research_capability_routing.py",
+          "sha256": "25d2840300fd5ea31e79c2c7b67c50b55f967ff80b954e62442d7ee0d77d2434"
+        },
+        {
+          "path": "edara/agent/research_evidence_contracts.py",
+          "sha256": "9501e09b0d41a6cfc045048c55b0a1e9fe972640cd7d067c483fab737d6c21f7"
+        }
+      ],
+      "observation": "外部来源基线：Research context lacks commit-scoped hybrid retrieval and durable bindings between selected memory and actual model requests."
+    },
+    "P24-W11": {
+      "branch": "codex/p24-agent-kernel",
+      "commit": "69fdf158b841116643e29b8b3ddd695f0c431bac",
+      "dirty": false,
+      "dirty_patch_sha256": null,
+      "input_bundle_sha256": "b1f1b68b77f75f8083dfcbf1036d94cb31de8366b8c9eec3dab94ba0884c936f",
+      "inputs": [
+        {
+          "path": "docs/plan.md",
+          "sha256": "463aa50483081234b347d34052a81b30fe22423eca2f52a5fcc0412686b5a52e"
+        },
+        {
+          "path": "edara/agent/research_contracts.py",
+          "sha256": "54e0bbef293e8d3dcb910ade074bee608a65cc916e5288ef054dcd73e1ae613d"
+        },
+        {
+          "path": "edara/agent/research_loop.py",
+          "sha256": "9387773535652b102073a723b598d21851e67d5a07cde5f57616546125dcfac8"
+        },
+        {
+          "path": "edara/agent/research_skills.py",
+          "sha256": "cab157804f719d9243dfa2ad2219bee2af1bd46e54ba0cfa7bfb425744660c41"
+        },
+        {
+          "path": "edara/agent/task_kernel.py",
+          "sha256": "f76cb1b27077eacfb8311779f04e7d86770752771e77d59e7d47f1a715b452bd"
+        },
+        {
+          "path": "edara/evidence_claim_review.py",
+          "sha256": "6e418bf7e2094824bdc4e60021ae515ecbdd36c77f397adaf34ef7b52f58d154"
+        },
+        {
+          "path": "edara/search/adapter.py",
+          "sha256": "d5b4e464bfd6b0ba59bded00c6c24fddf0cdfa655153cab645536f656b5da841"
+        },
+        {
+          "path": "edara/stage1_atoms.py",
+          "sha256": "86d69d9d75f4d77b75e2a073688916105f61a1684644cc045f730eee0ab0eb82"
+        },
+        {
+          "path": "edara/stage1_docling.py",
+          "sha256": "86c8a6754420cbc8fef214832997aaae01fb80ea1b6b8eb61926a94bf9c7f805"
+        },
+        {
+          "path": "edara/stage2_search.py",
+          "sha256": "29bf844bef27b427d7185604493b16ea3e70f70ab9354f34cfa6552c0468a705"
+        }
+      ],
+      "observation": "外部来源基线：The accepted W10 Shadow route ends at a metadata-based literature shortlist. Full-text acquisition, source-bound TechnicalAtoms, reviewed evidence relations and evidence-gap-driven return to the same literature discovery path remain coupled to legacy Stage writers or absent from the Agent loop."
+    },
+    "P24-W12": {
+      "branch": "codex/p24-agent-kernel",
+      "commit": "064ddbca3f386223a3aca18b95bb5b220b929120",
+      "dirty": false,
+      "dirty_patch_sha256": null,
+      "input_bundle_sha256": "6203358b7319d3fddfb4825b441704711503431d33db11db518aa80f891916cf",
+      "inputs": [
+        {
+          "path": "docs/plan.md",
+          "sha256": "fa99130f40a209c289528bec2b95b8cb5948f86c3c8719f35286c8a5bc36b4f0"
+        },
+        {
+          "path": "edara/agent/research_evidence_contracts.py",
+          "sha256": "9501e09b0d41a6cfc045048c55b0a1e9fe972640cd7d067c483fab737d6c21f7"
+        },
+        {
+          "path": "edara/agent/research_evidence_loop.py",
+          "sha256": "6047e3f4877b8fef5b7f513ff77dff0ca908ad554d8f4054a24a7c8f6d6c0aa3"
+        },
+        {
+          "path": "edara/stage3_layered_proposal.py",
+          "sha256": "7e6984c80f58203607814d639cacffab40f8abaf53a06eea75ccafbae5fa963a"
+        },
+        {
+          "path": "edara/stage3_phased_design.py",
+          "sha256": "4062bb88a5883d4e15b1b2f2d45076bcd96948b43915e8a3cc618460cc83f6be"
+        },
+        {
+          "path": "evaluation/manifests/p24-external-skill-sources-v1.json",
+          "sha256": "53e798cc1c9781f4e8cb1e67f16df5a8ed77493484cb110d3c38baf504c0843d"
+        }
+      ],
+      "observation": "外部来源基线：The W11 Shadow path can produce a reviewed canonical evidence prefix, but Proposal and experiment-design methods remain bundled inside the fixed canonical Stage 3 controller; no Agent-native capability pack can yet form a minimum falsifiable design, revise only the faulty layer, or request a specific W11 evidence repair while preserving valid work."
+    }
+  },
+  "feature_origins": [
+    {
+      "feature_id": "P24-P2-W1",
+      "original_baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "1792aebcc632a90c7706288be3d5b5a1525067b3df669c95c1e3264a691303e3",
+        "inputs": [
+          {
+            "path": "edara/agent/__init__.py",
+            "sha256": "d14189b74ebd490b2e85463d2709c3a4ba750ed32c6f875b40769de8b90631aa"
+          },
+          {
+            "path": "edara/agent/capability_routing.py",
+            "sha256": "568b6ac1d8de4180c936506407022c9f8271ca75cc21b4389d4e4d74644e6c5c"
+          }
+        ],
+        "observation": "Active public v4, historical readers and obsolete execution paths require explicit ownership to prevent accidental invocation by new Agent runs."
+      },
+      "original_dependencies": {
+        "components": [
+          "edara/agent/capability_routing.py",
+          "edara/agent/__init__.py"
+        ],
+        "feature_ids": [
+          "P24-W1",
+          "P24-W12"
+        ]
+      },
+      "original_status": "in_progress"
+    },
+    {
+      "feature_id": "P24-P2-W2",
+      "original_baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "e18756ce191ad82742553e2bc9c7bdd2dfd201b062d69399fc2fc0a621721eb2",
+        "inputs": [
+          {
+            "path": "edara/path_utils.py",
+            "sha256": "e5d84f86afceeba5c91823abed7383e2f9e4252efa0b04200e1e7c6b221cccaf"
+          },
+          {
+            "path": "tools/test_runner.py",
+            "sha256": "7c7562a59e5acf607538d833e3237b65fee4afe69bccf5339b7764bea3b44ae0"
+          }
+        ],
+        "observation": "Historical test, build and runtime directories lack one evidence-aware inventory and per-entry approval workflow; successful-session GC cannot safely collect arbitrary artifacts."
+      },
+      "original_dependencies": {
+        "components": [
+          "tools/test_runner.py",
+          "edara/path_utils.py"
+        ],
+        "feature_ids": []
+      },
+      "original_status": "in_progress"
+    },
+    {
+      "feature_id": "P24-P3-W1",
+      "original_baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "84e99f66f3d25b9fc98b7fc7fe2ed3a7aa87a4934ac3d2e440bf004b3f7b91a0",
+        "inputs": [
+          {
+            "path": "edara/agent/persistent_loop.py",
+            "sha256": "2b7ca5636ed5677b888e8f20573adfc76f75225eacb2baff17b928837d0829b0"
+          },
+          {
+            "path": "edara/agent/runtime_contracts.py",
+            "sha256": "d466de448bbb0e99ad5494f8f77aba8dcc32d6e5919abe98563b46139f81740b"
+          },
+          {
+            "path": "edara/agent/state_store.py",
+            "sha256": "0e2fd7f09e8a2a9750eed8cf332d59432a9caaac2dd21fcfabb2dd93e62c65c9"
+          }
+        ],
+        "observation": "Repeated complete history reads and cumulative PlanGraph persistence make the v1 hot path expensive; file snapshot identities couple consumers to v1 layout."
+      },
+      "original_dependencies": {
+        "components": [
+          "edara/agent/persistent_loop.py",
+          "edara/agent/research_memory.py",
+          "edara/agent/runtime_contracts.py",
+          "edara/agent/state_store.py"
+        ],
+        "feature_ids": [
+          "P24-W2",
+          "P24-W9"
+        ]
+      },
+      "original_status": "in_progress"
+    },
+    {
+      "feature_id": "P24-P3-W2",
+      "original_baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "1ba9b65b9cf816c10623db229927d42138acd2bdff964531e3460d70e6fbfcc1",
+        "inputs": [
+          {
+            "path": "edara/agent/proposal_contracts.py",
+            "sha256": "37425ccb5f98797cea5048c60bd206f8229902d92bc556b6cbc791d166d4289c"
+          },
+          {
+            "path": "edara/agent/research_capability_routing.py",
+            "sha256": "25d2840300fd5ea31e79c2c7b67c50b55f967ff80b954e62442d7ee0d77d2434"
+          },
+          {
+            "path": "edara/agent/research_evidence_contracts.py",
+            "sha256": "9501e09b0d41a6cfc045048c55b0a1e9fe972640cd7d067c483fab737d6c21f7"
+          }
+        ],
+        "observation": "Research context lacks commit-scoped hybrid retrieval and durable bindings between selected memory and actual model requests."
+      },
+      "original_dependencies": {
+        "components": [
+          "edara/agent/research_capability_routing.py",
+          "edara/agent/proposal_contracts.py",
+          "edara/agent/research_evidence_contracts.py"
+        ],
+        "feature_ids": [
+          "P24-P3-W1"
+        ]
+      },
+      "original_status": "in_progress"
+    },
+    {
+      "feature_id": "P24-W11",
+      "original_baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "69fdf158b841116643e29b8b3ddd695f0c431bac",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "b1f1b68b77f75f8083dfcbf1036d94cb31de8366b8c9eec3dab94ba0884c936f",
+        "inputs": [
+          {
+            "path": "docs/plan.md",
+            "sha256": "463aa50483081234b347d34052a81b30fe22423eca2f52a5fcc0412686b5a52e"
+          },
+          {
+            "path": "edara/agent/research_contracts.py",
+            "sha256": "54e0bbef293e8d3dcb910ade074bee608a65cc916e5288ef054dcd73e1ae613d"
+          },
+          {
+            "path": "edara/agent/research_loop.py",
+            "sha256": "9387773535652b102073a723b598d21851e67d5a07cde5f57616546125dcfac8"
+          },
+          {
+            "path": "edara/agent/research_skills.py",
+            "sha256": "cab157804f719d9243dfa2ad2219bee2af1bd46e54ba0cfa7bfb425744660c41"
+          },
+          {
+            "path": "edara/agent/task_kernel.py",
+            "sha256": "f76cb1b27077eacfb8311779f04e7d86770752771e77d59e7d47f1a715b452bd"
+          },
+          {
+            "path": "edara/evidence_claim_review.py",
+            "sha256": "6e418bf7e2094824bdc4e60021ae515ecbdd36c77f397adaf34ef7b52f58d154"
+          },
+          {
+            "path": "edara/search/adapter.py",
+            "sha256": "d5b4e464bfd6b0ba59bded00c6c24fddf0cdfa655153cab645536f656b5da841"
+          },
+          {
+            "path": "edara/stage1_atoms.py",
+            "sha256": "86d69d9d75f4d77b75e2a073688916105f61a1684644cc045f730eee0ab0eb82"
+          },
+          {
+            "path": "edara/stage1_docling.py",
+            "sha256": "86c8a6754420cbc8fef214832997aaae01fb80ea1b6b8eb61926a94bf9c7f805"
+          },
+          {
+            "path": "edara/stage2_search.py",
+            "sha256": "29bf844bef27b427d7185604493b16ea3e70f70ab9354f34cfa6552c0468a705"
+          }
+        ],
+        "observation": "The accepted W10 Shadow route ends at a metadata-based literature shortlist. Full-text acquisition, source-bound TechnicalAtoms, reviewed evidence relations and evidence-gap-driven return to the same literature discovery path remain coupled to legacy Stage writers or absent from the Agent loop."
+      },
+      "original_dependencies": {
+        "components": [
+          "P24-W9 generic persistent Harness",
+          "P24-W10 Agent-native literature discovery",
+          "existing Docling, TechnicalAtom and evidence-review pure methods",
+          "independent proposer, reviewer and deterministic evaluator roles"
+        ],
+        "feature_ids": [
+          "P24-W9",
+          "P24-W10"
+        ]
+      },
+      "original_status": "in_progress"
+    },
+    {
+      "feature_id": "P24-W12",
+      "original_baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "064ddbca3f386223a3aca18b95bb5b220b929120",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "6203358b7319d3fddfb4825b441704711503431d33db11db518aa80f891916cf",
+        "inputs": [
+          {
+            "path": "docs/plan.md",
+            "sha256": "fa99130f40a209c289528bec2b95b8cb5948f86c3c8719f35286c8a5bc36b4f0"
+          },
+          {
+            "path": "edara/agent/research_evidence_contracts.py",
+            "sha256": "9501e09b0d41a6cfc045048c55b0a1e9fe972640cd7d067c483fab737d6c21f7"
+          },
+          {
+            "path": "edara/agent/research_evidence_loop.py",
+            "sha256": "6047e3f4877b8fef5b7f513ff77dff0ca908ad554d8f4054a24a7c8f6d6c0aa3"
+          },
+          {
+            "path": "edara/stage3_layered_proposal.py",
+            "sha256": "7e6984c80f58203607814d639cacffab40f8abaf53a06eea75ccafbae5fa963a"
+          },
+          {
+            "path": "edara/stage3_phased_design.py",
+            "sha256": "4062bb88a5883d4e15b1b2f2d45076bcd96948b43915e8a3cc618460cc83f6be"
+          },
+          {
+            "path": "evaluation/manifests/p24-external-skill-sources-v1.json",
+            "sha256": "53e798cc1c9781f4e8cb1e67f16df5a8ed77493484cb110d3c38baf504c0843d"
+          }
+        ],
+        "observation": "The W11 Shadow path can produce a reviewed canonical evidence prefix, but Proposal and experiment-design methods remain bundled inside the fixed canonical Stage 3 controller; no Agent-native capability pack can yet form a minimum falsifiable design, revise only the faulty layer, or request a specific W11 evidence repair while preserving valid work."
+      },
+      "original_dependencies": {
+        "components": [
+          "P24-W11 active canonical Evidence and ResearchScope",
+          "existing layered Proposal, diagnostic and review pure methods",
+          "independent proposer, reviewer and deterministic evaluator roles",
+          "governed external Stage 3 method-source manifest"
+        ],
+        "feature_ids": [
+          "P24-W11"
+        ]
+      },
+      "original_status": "in_progress"
+    }
+  ],
+  "files": [
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "AGENTS.md",
+      "source_sha256": "1999c52870537b1a2307a1fff9dba507ccf0947f50c5a8457a3843ee28726a7f",
+      "target_path": "AGENTS.md",
+      "target_sha256": "1999c52870537b1a2307a1fff9dba507ccf0947f50c5a8457a3843ee28726a7f"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "LICENSE",
+      "source_sha256": "d7a664249ff6afde02c12c8f9f95e026cf9800ea8e61197c59d5a7a2b1dfbc3f",
+      "target_path": "LICENSE",
+      "target_sha256": "d7a664249ff6afde02c12c8f9f95e026cf9800ea8e61197c59d5a7a2b1dfbc3f"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "THIRD_PARTY_NOTICES",
+      "source_sha256": "a1db139b61fd5015f11c030e2f53cc3a930550b4dd812b2347759e9c492ad35d",
+      "target_path": "THIRD_PARTY_NOTICES",
+      "target_sha256": "94cc1a42be7f1afa16a97e7e2d5956264f1bf4db04e26c1b6eac53ac2c86eafa"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "conftest.py",
+      "source_sha256": "806ad7917f5ab7e19c0a87c28036fbed67c4779e71b5cf315cec26eed979c2a6",
+      "target_path": "conftest.py",
+      "target_sha256": "806ad7917f5ab7e19c0a87c28036fbed67c4779e71b5cf315cec26eed979c2a6"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "evaluation/feature_registry.py",
+      "source_sha256": "b573e8c1b4f55e0c94282eb0878944db484854a7684e06b76be9aeae2b5d352e",
+      "target_path": "evaluation/feature_registry.py",
+      "target_sha256": "667348a0b91234c028da466ff8633930a32f28e477275714e1bb0f5c246b272b"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "evaluation/manifests/agent-memory-queries-v1.json",
+      "source_sha256": "9683ffdf1b4459a3ee69d0ba2d3865ce0697747ead8ff7a7614e1dc468dd4673",
+      "target_path": "evaluation/manifests/agent-memory-queries-v1.json",
+      "target_sha256": "9683ffdf1b4459a3ee69d0ba2d3865ce0697747ead8ff7a7614e1dc468dd4673"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "evaluation/manifests/p24-agent-reliability-profile-v1.json",
+      "source_sha256": "53203954106520bda22fee952b155c43dd9057b13dc8fcf11eabc0d696ddc898",
+      "target_path": "evaluation/manifests/p24-agent-reliability-profile-v1.json",
+      "target_sha256": "53203954106520bda22fee952b155c43dd9057b13dc8fcf11eabc0d696ddc898"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "evaluation/test_catalog.py",
+      "source_sha256": "4fcaac7ebcd6e17e95a9a93623ad4457edd348e100625a06361424f216402a5d",
+      "target_path": "evaluation/test_catalog.py",
+      "target_sha256": "4fcaac7ebcd6e17e95a9a93623ad4457edd348e100625a06361424f216402a5d"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CALL_CODEC",
+        "CALL_CODECS",
+        "CALL_SCHEMA",
+        "COLLECTIONS",
+        "CallOutcomeUnknown",
+        "ModelCallJournal",
+        "PHASES",
+        "REQUEST_CODEC",
+        "REQUEST_SCHEMA",
+        "RESPONSE_CODEC",
+        "RESPONSE_SCHEMA",
+        "_call_id",
+        "_positive",
+        "validate_call",
+        "validate_call_transition",
+        "validate_request",
+        "validate_usage"
+      ],
+      "source_path": "edara/agent/call_journal.py",
+      "source_sha256": "e945be76663f7c5555b0765ea81312590087b19ffd219325fef37400c8be6149",
+      "target_path": "src/edara/agent/call_journal.py",
+      "target_sha256": "6087a43e4f234c0389ddb2f22129cfa7769d948bdb305722d7cf508dc8a7df47"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CapabilityActionDraft",
+        "CapabilityCoordinator",
+        "CapabilityCoordinatorRegistry",
+        "CapabilityReduction",
+        "CapabilityRoutingContext"
+      ],
+      "source_path": "edara/agent/capability_routing.py",
+      "source_sha256": "71039a5f7f1346a2d7ca388d3a8437ef74e03cc764abb543b507200b25186bea",
+      "target_path": "src/edara/agent/capability_routing.py",
+      "target_sha256": "f8974f553f467593e221184075f014ecefeac10b52add6246470da7c74184207"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "ACTION_ATTEMPT_SCHEMA",
+        "EVIDENCE_SCHEMA",
+        "NODE_STATE_TRANSITIONS",
+        "PLAN_GRAPH_SCHEMA",
+        "_CURRENCY",
+        "_IDENTIFIER",
+        "_REASON_CODE",
+        "_SHA256",
+        "_SNAPSHOT_PATH",
+        "_created_at",
+        "_exact",
+        "_identifier",
+        "_ids",
+        "_object",
+        "_optional_ref",
+        "_reason",
+        "_refs",
+        "_revision",
+        "_schema",
+        "_validate_cost",
+        "_validate_result",
+        "_validate_revision_predecessor",
+        "_validate_verifier",
+        "canonical_json_bytes",
+        "validate_action_attempt",
+        "validate_artifact_ref",
+        "validate_evidence",
+        "validate_plan_graph",
+        "validate_plan_nodes",
+        "validate_relative_path",
+        "validate_snapshot_ref"
+      ],
+      "source_path": "edara/agent/contracts.py",
+      "source_sha256": "5289e2d4f3640f9ec74dbcc84c39f0ad44672b1613573320a44ecb270880a6b8",
+      "target_path": "src/edara/agent/contracts.py",
+      "target_sha256": "35cd1baf98414f9c9b8d6b260f90f5518634a12676158afeea21b92711c3369a"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "EXECUTION_CODECS",
+        "EXECUTION_SCHEMA",
+        "PREPARED_SCHEMA",
+        "commit_skill_execution",
+        "prepare_skill",
+        "prepare_skill_execution_batch",
+        "read_skill_executions",
+        "validate_execution_record",
+        "validate_execution_transition",
+        "validate_prepared_skill"
+      ],
+      "source_path": "edara/agent/execution_state.py",
+      "source_sha256": "1c0f96d849014ef59a5e75b4123054e4b40a8976792de54222fe350edeaf9935",
+      "target_path": "src/edara/agent/execution_state.py",
+      "target_sha256": "45689ea65f1e95ffaff66336cfb6c67ff73c80a1806401506b6ff77ccb2a77f9"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "_parse_canonical_json"
+      ],
+      "source_path": "edara/agent/classification.py",
+      "source_sha256": "e976053b1812c65ab06621ab806bbf9b4299d99636f9352777d5132afc8115ee",
+      "target_path": "src/edara/agent/json_objects.py",
+      "target_sha256": "872badb7705740f4acdf5e5467c2f0774ed462f4e804e250a7a110ad60a8eb19"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "PLANNING_CAPABILITY_ID",
+        "TASK_ROOT_SCHEMA",
+        "_ABSOLUTE_PATH",
+        "_CREDENTIAL_ASSIGNMENT",
+        "_CREDENTIAL_TOKEN",
+        "_HARD_BUDGET_FIELDS",
+        "_IDENTIFIER",
+        "_PERMISSION_FIELDS",
+        "_add_nodes",
+        "_capsule_ref",
+        "_capsule_refs",
+        "_created_at",
+        "_derived_id",
+        "_exact",
+        "_hard_budget",
+        "_identifier",
+        "_identifiers",
+        "_model_identity",
+        "_nonnegative_integer",
+        "_object",
+        "_permission_ceiling",
+        "_reason",
+        "_safe_text",
+        "_safe_texts",
+        "_schema",
+        "_validate_task_root_fields",
+        "canonical_sha256",
+        "derive_task_id",
+        "validate_policy_draft",
+        "validate_task_root"
+      ],
+      "source_path": "edara/agent/kernel_contracts.py",
+      "source_sha256": "000fd5f9bffcf3df947b503876b38a12ee94e6ea81c4cf18d53fb25f701570cc",
+      "target_path": "src/edara/agent/kernel_contracts.py",
+      "target_sha256": "7cd0b52cc4232b14204a7e33ba40a7eef40cc54b69209008eeef5cd7779c0d8e"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "PreparedAgentTurn",
+        "PreparedSkillInvocation"
+      ],
+      "source_path": "edara/agent/task_kernel.py",
+      "source_sha256": "291cd300d6bf48792daadf0db4d6ea3c53c5f1612e904eda69158619d4e282e8",
+      "target_path": "src/edara/agent/kernel_types.py",
+      "target_sha256": "0f6535c86f309a365108dbb5f45faea471a2d32672ef04d2773df19a404b1825"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "LocalBGEEncoder",
+        "MODEL_ID",
+        "MODEL_REVISION",
+        "REQUIRED_FILES",
+        "RESOURCE_SCHEMA",
+        "configure_process_storage",
+        "verify_local_resource"
+      ],
+      "source_path": "edara/agent/local_embedding.py",
+      "source_sha256": "aed7d0862c632ca7af40e2f478f01f3d457094c9f4f263fcd14ee98c8da0cfc4",
+      "target_path": "src/edara/agent/local_embedding.py",
+      "target_sha256": "4457553117acb81d25d26226afc1189a4cbdace4989c13a6132ba6a1e8949b90"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "AUTHORIZATION_SCHEMA",
+        "LIMIT_FIELDS",
+        "_request_context",
+        "model_budget_usage",
+        "read_model_authorization",
+        "validate_model_authorization",
+        "validate_model_budget_transition"
+      ],
+      "source_path": "edara/agent/model_budget_state.py",
+      "source_sha256": "1ee08b03679c5dfae2d96e962d1b3d9af64ed8bc5d6c00ff6b134223b2a6997c",
+      "target_path": "src/edara/agent/model_budget_state.py",
+      "target_sha256": "fa4ad6b0829881bd329168da08a9a0d27429fd8fdc27ef3127b824a043a5c021"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "DELIVERY_SCHEMA",
+        "JournalModelTransport",
+        "NativeResearchJSONModel",
+        "PARAMETERS",
+        "_provider_usage",
+        "provider_response_content",
+        "read_provider_delivery",
+        "research_request_sha256"
+      ],
+      "source_path": "edara/agent/model_transport.py",
+      "source_sha256": "7268cec02952dc69df84bc8cff44fa9864970ffb703be220be8d8dcdc925637e",
+      "target_path": "src/edara/agent/model_transport.py",
+      "target_sha256": "38bfc80ed77626c20ecfab4b41b31f9100f986a23e6bfa4e4678d65146417a60"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "NativeResearchLoop"
+      ],
+      "source_path": "edara/agent/native_loop.py",
+      "source_sha256": "4d2f434dd3b3df713171c01149004f9e71ad4fa7b6bad9289eef12729a73daad",
+      "target_path": "src/edara/agent/native_loop.py",
+      "target_sha256": "cca4a8bc1ad45025a14fc9be21cc2323a2552c8e3b8d28de447f6225594f82aa"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "NativePolicyModel",
+        "POLICY_PROMPT_BYTES"
+      ],
+      "source_path": "edara/agent/native_policy.py",
+      "source_sha256": "21a2ea7ff8365b6abc984300a2b88b5952bb3113193ea2ad613d5ed65d3c8bc0",
+      "target_path": "src/edara/agent/native_policy.py",
+      "target_sha256": "50ba816f5d4f5281f4c8f8f07152d278a51d47c313fe562390ccf8581d6ec144"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "NativeRoutingState",
+        "native_routing_context"
+      ],
+      "source_path": "edara/agent/native_routing.py",
+      "source_sha256": "1ac604067bb0b7d471b4933af50179c16199c0fa8de54b3e9f1984f23a047840",
+      "target_path": "src/edara/agent/native_routing.py",
+      "target_sha256": "c1cd7baacbd0207fe82f153b7145e2029f15c0ef06793a2b873f86e4652c6c97"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "COLLECTIONS",
+        "HEADER_SCHEMA",
+        "NODE_SCHEMA",
+        "PLAN_CODECS",
+        "PLAN_SCHEMA",
+        "prepare_plan_updates",
+        "read_plan",
+        "validate_plan_header",
+        "validate_plan_node_record",
+        "validate_plan_transition",
+        "validate_projected_plan"
+      ],
+      "source_path": "edara/agent/plan_state.py",
+      "source_sha256": "d36190a920e7b8a6501a29587067cb6994b863245828a90a3add4c1380cb942f",
+      "target_path": "src/edara/agent/plan_state.py",
+      "target_sha256": "5a8b82509532ef0b4f1367d82e083eeb887c06f5b4cb4c5253e501cd590e5560"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "POLICY_DECISION_SCHEMA",
+        "POLICY_DECISION_V2_SCHEMA",
+        "POLICY_FAILURE_SCHEMA",
+        "POLICY_VIEW_SCHEMA",
+        "POLICY_VIEW_V2_SCHEMA",
+        "POLICY_VIEW_V3_SCHEMA",
+        "_ABSOLUTE_PATH",
+        "_ACTION_TYPES",
+        "_CREDENTIAL",
+        "_DECISION_ACTION_TYPE",
+        "_FORBIDDEN_KEY_FRAGMENTS",
+        "_IDENTIFIER",
+        "_REMAINING_BUDGET_FIELDS",
+        "_RESEARCH_POLICY_SYSTEM_PROMPT",
+        "_RESEARCH_POLICY_USER_TEMPLATE",
+        "_SHA256",
+        "_copy_json",
+        "_exact",
+        "_identifier",
+        "_legal_action",
+        "_nonnegative_integer",
+        "_observation",
+        "_policy_obligation",
+        "_safe_scalar",
+        "_safe_text",
+        "_safe_texts",
+        "_safe_values",
+        "_sha256",
+        "_validate_agent_policy_base",
+        "_validate_research_policy_view",
+        "validate_agent_policy_view",
+        "validate_agent_policy_view_v2",
+        "validate_agent_policy_view_v3",
+        "validate_policy_decision",
+        "validate_policy_decision_v2",
+        "validate_policy_failure"
+      ],
+      "source_path": "edara/agent/policy.py",
+      "source_sha256": "cdab763e32f3b14f9ab4d7e6e9d7f673bbf1ce715bc5896e8e9924f35db3e338",
+      "target_path": "src/edara/agent/policy.py",
+      "target_sha256": "68c45be82aee2fe79700a1cf5355fef7a4247a04f36038fac2c846434037bc87"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "AGENT_PROPOSAL_PACKAGE_SCHEMA",
+        "DIAGNOSTIC_EXECUTION_CARD_SCHEMA",
+        "HYPOTHESIS_CANDIDATE_SCHEMA",
+        "HYPOTHESIS_REVIEW_SCHEMA",
+        "HYPOTHESIS_SET_SCHEMA",
+        "METHOD_DESIGN_SCHEMA",
+        "MINIMUM_EXPERIMENT_PLAN_SCHEMA",
+        "PROBLEM_ANCHOR_SCHEMA",
+        "PROPOSAL_EVIDENCE_VIEW_SCHEMA",
+        "PROPOSAL_HYPOTHESIS_REVIEW_RULES",
+        "PROPOSAL_ISSUE_LEDGER_SCHEMA",
+        "PROPOSAL_REVIEW_RULES",
+        "PROPOSAL_REVISION_SCHEMA",
+        "ZERO_SHA256",
+        "_IDENTIFIER",
+        "_SEMANTIC_CANONICAL_TOKENS",
+        "_SEMANTIC_STOP_WORDS",
+        "_SHA256",
+        "_content_bound",
+        "_derived",
+        "_development_split",
+        "_digest",
+        "_exact",
+        "_hypothesis_semantic_components",
+        "_identifier",
+        "_identity",
+        "_ids",
+        "_issue",
+        "_nonzero_sha",
+        "_optional_sha",
+        "_require_independent_identity",
+        "_review_issue",
+        "_review_rule",
+        "_semantic_tokens",
+        "_sha",
+        "_text",
+        "_texts",
+        "_validate_hypothesis_semantic_distinctness",
+        "_validated_evidence_sources",
+        "build_agent_proposal_package",
+        "build_hypothesis_candidate",
+        "build_hypothesis_review",
+        "build_hypothesis_semantic_fingerprint",
+        "build_hypothesis_set",
+        "build_method_design",
+        "build_minimum_experiment_plan",
+        "build_problem_anchor",
+        "build_proposal_design_review_binding",
+        "build_proposal_evidence_entry",
+        "build_proposal_evidence_view",
+        "build_proposal_issue",
+        "build_proposal_issue_from_finding",
+        "build_proposal_issue_ledger",
+        "build_proposal_revision",
+        "compile_diagnostic_execution_card",
+        "validate_agent_proposal_package",
+        "validate_diagnostic_execution_card",
+        "validate_hypothesis_candidate",
+        "validate_hypothesis_review",
+        "validate_hypothesis_set",
+        "validate_method_design",
+        "validate_minimum_experiment_plan",
+        "validate_problem_anchor",
+        "validate_proposal_evidence_binding",
+        "validate_proposal_evidence_membership",
+        "validate_proposal_evidence_view",
+        "validate_proposal_issue_ledger",
+        "validate_proposal_revision",
+        "validate_proposal_role_identities"
+      ],
+      "source_path": "edara/agent/proposal_contracts.py",
+      "source_sha256": "37425ccb5f98797cea5048c60bd206f8229902d92bc556b6cbc791d166d4289c",
+      "target_path": "src/edara/agent/proposal_contracts.py",
+      "target_sha256": "fbde0a13f584056d43138355a55157b4d244e44172c82dd056d9dc3e556c9601"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "ProposalJSONModel",
+        "ProposalModelProposer",
+        "ProposalModelReviewer",
+        "_PROPOSER_SYSTEM",
+        "_ProposalModelPort",
+        "_REVIEWER_SYSTEM",
+        "_field_contract",
+        "_list_result"
+      ],
+      "source_path": "edara/agent/proposal_model_ports.py",
+      "source_sha256": "f1722c25c2a7b0c18ef0bba7d8bcd687344f11d0d2b78cecac3727c4c8f37037",
+      "target_path": "src/edara/agent/proposal_model_ports.py",
+      "target_sha256": "23698f99db1b88d764dc35f066f902b17f5ed80a2e8edfef6ea687dd938a6fad"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "DESIGN_REVIEW_CAPABILITY",
+        "DESIGN_REVISE_CAPABILITY",
+        "EXECUTION_CARD_CAPABILITY",
+        "EXPERIMENT_DESIGN_CAPABILITY",
+        "ExecutionCardCompileSkill",
+        "HYPOTHESIS_COMPOSE_CAPABILITY",
+        "HYPOTHESIS_REVIEW_CAPABILITY",
+        "HYPOTHESIS_RIVAL_CAPABILITY",
+        "HYPOTHESIS_SELECT_CAPABILITY",
+        "HypothesisComposeSkill",
+        "HypothesisReviewSkill",
+        "HypothesisSelectSkill",
+        "METHOD_DESIGN_CAPABILITY",
+        "MethodDesignSkill",
+        "MinimumExperimentDesignSkill",
+        "PACKAGE_PROJECT_CAPABILITY",
+        "PROBLEM_ANCHOR_CAPABILITY",
+        "ProblemAnchorSkill",
+        "ProposalDesignCapabilityPack",
+        "ProposalDesignReviewSkill",
+        "ProposalDesignReviseSkill",
+        "ProposalPackageProjectSkill",
+        "ProposalProposerPort",
+        "ProposalReviewerPort",
+        "_EXPERIMENT_MODEL_FIELDS",
+        "_HYPOTHESIS_MODEL_FIELDS",
+        "_IDENTITY_FIELDS",
+        "_METHOD_MODEL_FIELDS",
+        "_ProposalSkill",
+        "_design_review_binding",
+        "_digest",
+        "_exact_model_payload",
+        "_exact_revision_operations",
+        "_independent_identities",
+        "_model_identity",
+        "_replace_top_level",
+        "_reviewer_finding",
+        "_validate_bound_reviewer_receipt",
+        "_validate_candidate_evidence",
+        "_validate_design_chain",
+        "_validate_issue_evidence",
+        "extend_registry_with_proposal",
+        "proposal_skill_model_role_binding"
+      ],
+      "source_path": "edara/agent/proposal_skills.py",
+      "source_sha256": "eee65a9a847c2bcc3628ff58634614fb5a78b9db42bd735597e9edd82b848789",
+      "target_path": "src/edara/agent/proposal_skills.py",
+      "target_sha256": "d67244b861da1002b126f372256c0923d1c34319ded43548c903ffee96c46646"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "RESEARCH_REVIEWER_IDENTITY",
+        "RESEARCH_REVIEWER_MODEL"
+      ],
+      "source_path": "edara/agent/live_research.py",
+      "source_sha256": "1fdcef5bd88e95dff1a5ee60a77c47a0fa4cc91c5e796c4d6916d71d0064fbc4",
+      "target_path": "src/edara/agent/provider_failure.py",
+      "target_sha256": "c70c94f11d8f327052573d07a91060f63790bc6fa051cc41c18bc3617fbb2a65"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "RESEARCH_OBLIGATION_STATE_SCHEMA",
+        "RESEARCH_PLAN_INTENT_SCHEMA",
+        "_IDENTIFIER",
+        "_OBLIGATION_KIND",
+        "_SHA256",
+        "_STATUSES",
+        "_STRATEGIES",
+        "__all__",
+        "_derived_id",
+        "_exact",
+        "_identifier",
+        "_obligation",
+        "_safe_text",
+        "_text_list",
+        "build_research_plan_intent",
+        "capability_execution_mode",
+        "default_research_plan_intent",
+        "derive_research_obligation_state",
+        "obligation_state_sha256",
+        "policy_obligation_projection",
+        "validate_research_obligation_state",
+        "validate_research_plan_intent"
+      ],
+      "source_path": "edara/agent/research_autonomy.py",
+      "source_sha256": "a7171fdd47cfd3be8146b5cddcd9871ffa8dd81649b5eb67398ee1ee8e07f020",
+      "target_path": "src/edara/agent/research_autonomy.py",
+      "target_sha256": "42e92cc74bc0f14642a864c8ce3df75fdbba0dc39ff9c7368e57dd2882c89571"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "DISCOVERY_CAPABILITIES",
+        "EVIDENCE_GRAPH_CAPABILITIES",
+        "EvidenceGraphCoordinator",
+        "FULLTEXT_ATOMIZATION_CAPABILITIES",
+        "FullTextAtomizationCoordinator",
+        "LiteratureDiscoveryCoordinator",
+        "RESEARCH_CAPABILITIES",
+        "RESEARCH_PRIMARY_OUTPUT",
+        "_EXECUTION_MODES",
+        "_PROPOSAL_RECOVERY_RELATION_PREFIX",
+        "_PROPOSAL_RECOVERY_SEARCH_PREFIX",
+        "_PROPOSAL_REOPEN_SEARCH_PREFIX",
+        "_PROPOSAL_REQUEST_EVIDENCE_PREFIX",
+        "_ResearchCoordinatorBase",
+        "_actions_for",
+        "_bound_attempt",
+        "_latest_active_typed_artifact",
+        "_obligations_for",
+        "_validated_store",
+        "_workspace_read_json",
+        "build_research_coordinator_registry",
+        "execution_history",
+        "latest_output",
+        "outputs_by_node",
+        "research_execution_mode",
+        "research_node",
+        "research_node_id"
+      ],
+      "source_path": "edara/agent/research_capability_routing.py",
+      "source_sha256": "a75595aeafba72f03e372f4f31744fc6fd7c281af9145d6d69cdc62a872ee5fc",
+      "target_path": "src/edara/agent/research_capability_routing.py",
+      "target_sha256": "ebba1a785d5ef87a8b4c80bbfb949f9987cf18db7f346fdd107686e398720a41"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CANDIDATE_REVIEW_SCHEMA",
+        "LITERATURE_QUERY_PLAN_SCHEMA",
+        "LITERATURE_SEARCH_RECEIPT_SCHEMA",
+        "LITERATURE_SHORTLIST_SCHEMA",
+        "PAPER_CANDIDATE_SCHEMA",
+        "PAPER_CANDIDATE_SET_SCHEMA",
+        "RESEARCH_ARTIFACT_VALIDATORS",
+        "RESEARCH_MODEL_CALL_SCHEMA",
+        "RESEARCH_MODEL_CALL_SCHEMA_V2",
+        "RESEARCH_MODEL_FAILED_CALL_SCHEMA",
+        "RESEARCH_MODEL_FAILURE_CATEGORIES",
+        "RESEARCH_SCOPE_SCHEMA",
+        "_IDENTIFIER",
+        "_canonical",
+        "_derived",
+        "_exact",
+        "_identifier",
+        "_query",
+        "_sha",
+        "_text",
+        "_texts",
+        "audit_research_model_execution_usage",
+        "build_research_model_call",
+        "build_research_scope",
+        "validate_candidate_review",
+        "validate_failed_research_model_call",
+        "validate_literature_query_plan",
+        "validate_literature_search_receipt",
+        "validate_literature_shortlist",
+        "validate_metered_research_model_call",
+        "validate_paper_candidate",
+        "validate_paper_candidate_set",
+        "validate_research_model_call",
+        "validate_research_model_call_v2",
+        "validate_research_scope"
+      ],
+      "source_path": "edara/agent/research_contracts.py",
+      "source_sha256": "92b264a2df517d3d02fdaa5966319293f35a41f472afff950aba66dcdd0b103b",
+      "target_path": "src/edara/agent/research_contracts.py",
+      "target_sha256": "92976258f28b908099137578c766e3b7f196c019b2458b194ea825914823305a"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "ATOM_EXTRACTION_PLAN_SCHEMA",
+        "ATOM_FOCUS_PORTFOLIO_SCHEMA",
+        "ATOM_REVIEW_SCHEMA",
+        "CANDIDATE_REVIEW_V2_SCHEMA",
+        "EVIDENCE_COVERAGE_SCHEMA",
+        "EVIDENCE_GAP_SCHEMA",
+        "EVIDENCE_GRAPH_SCHEMA",
+        "EVIDENCE_PREFIX_VERDICT_SCHEMA",
+        "EVIDENCE_QUERY_PLAN_SCHEMA",
+        "EVIDENCE_RELATION_SCHEMA",
+        "EVIDENCE_STATEMENT_SCHEMA",
+        "FULLTEXT_ACQUISITION_PLAN_SCHEMA",
+        "FULLTEXT_RECEIPT_SCHEMA",
+        "LITERATURE_QUERY_PLAN_V2_SCHEMA",
+        "LITERATURE_SEARCH_RECEIPT_V2_SCHEMA",
+        "LITERATURE_SHORTLIST_V2_SCHEMA",
+        "PAPER_CANDIDATE_SET_V2_SCHEMA",
+        "PAPER_CANDIDATE_V2_SCHEMA",
+        "PARSED_PAPER_SCHEMA",
+        "PASSAGE_SELECTION_SCHEMA",
+        "RESEARCH_ARTIFACT_COLLECTION_SCHEMA",
+        "RESEARCH_MODEL_FAILURE_SCHEMA",
+        "SOURCE_CHUNK_INDEX_SCHEMA",
+        "STAGE0_V2_VALIDATORS",
+        "STAGE1_VALIDATORS",
+        "STAGE2_VALIDATORS",
+        "TECHNICAL_ATOM_SET_SCHEMA",
+        "_ARXIV",
+        "_ATOM_ROLES",
+        "_DOI",
+        "_EVIDENCE_NEEDS",
+        "_EVIDENCE_RELATIONS",
+        "_IDENTIFIER",
+        "_OPENALEX",
+        "_PROVIDERS",
+        "_SHA256",
+        "_access_location",
+        "_acquisition_attempt",
+        "_atom_record",
+        "_candidate_identity",
+        "_content_derived",
+        "_derived",
+        "_exact",
+        "_identifier",
+        "_integer",
+        "_normal_arxiv",
+        "_normal_doi",
+        "_normal_openalex",
+        "_optional_sha",
+        "_optional_text",
+        "_origin",
+        "_provider_attempt",
+        "_query",
+        "_route",
+        "_search_status",
+        "_sha",
+        "_source_chunk",
+        "_text",
+        "_texts",
+        "build_atom_extraction_plan",
+        "build_atom_focus_portfolio",
+        "build_atom_record",
+        "build_atom_review",
+        "build_candidate_review_v2",
+        "build_evidence_coverage",
+        "build_evidence_gap",
+        "build_evidence_graph",
+        "build_evidence_prefix_verdict",
+        "build_evidence_query_plan",
+        "build_evidence_relation",
+        "build_evidence_statement",
+        "build_fulltext_acquisition_plan",
+        "build_fulltext_receipt",
+        "build_literature_query",
+        "build_literature_query_plan_v2",
+        "build_literature_search_receipt_v2",
+        "build_literature_shortlist_v2",
+        "build_paper_candidate_set_v2",
+        "build_paper_candidate_v2",
+        "build_parsed_paper",
+        "build_passage_selection",
+        "build_research_artifact_collection",
+        "build_source_chunk",
+        "build_source_chunk_index",
+        "build_technical_atom_set",
+        "validate_atom_extraction_plan",
+        "validate_atom_focus_portfolio",
+        "validate_atom_review",
+        "validate_candidate_review_v2",
+        "validate_evidence_coverage",
+        "validate_evidence_gap",
+        "validate_evidence_graph",
+        "validate_evidence_prefix_verdict",
+        "validate_evidence_query_plan",
+        "validate_evidence_relation",
+        "validate_evidence_statement",
+        "validate_fulltext_acquisition_plan",
+        "validate_fulltext_receipt",
+        "validate_literature_query_plan_v2",
+        "validate_literature_search_receipt_v2",
+        "validate_literature_shortlist_v2",
+        "validate_paper_candidate_set_v2",
+        "validate_paper_candidate_v2",
+        "validate_parsed_paper",
+        "validate_passage_selection",
+        "validate_research_artifact_collection",
+        "validate_research_model_failure",
+        "validate_source_chunk_index",
+        "validate_technical_atom_set"
+      ],
+      "source_path": "edara/agent/research_evidence_contracts.py",
+      "source_sha256": "9501e09b0d41a6cfc045048c55b0a1e9fe972640cd7d067c483fab737d6c21f7",
+      "target_path": "src/edara/agent/research_evidence_contracts.py",
+      "target_sha256": "9ed7bfe9abd929ab6dd71eb39b9a63cf7f3281b43356ca5d543f08e6ede6e559"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "ATOM_EXTRACT_CAPABILITY",
+        "ATOM_FOCUS_CAPABILITY",
+        "ATOM_PLAN_CAPABILITY",
+        "ATOM_REVIEW_CAPABILITY",
+        "AtomExtractSkill",
+        "AtomFocusSkill",
+        "AtomPlanSkill",
+        "AtomProposerPort",
+        "AtomReviewSkill",
+        "AtomReviewerPort",
+        "DiscoveryProposerPort",
+        "DiscoveryReviewerPort",
+        "DoclingDocumentParser",
+        "DocumentParserPort",
+        "EVIDENCE_COVERAGE_CAPABILITY",
+        "EVIDENCE_GRAPH_CAPABILITY",
+        "EVIDENCE_QUERY_CAPABILITY",
+        "EVIDENCE_RELATION_CAPABILITY",
+        "EVIDENCE_STATEMENT_CAPABILITY",
+        "EvidenceCoverageInspectSkill",
+        "EvidenceGraphBuildSkill",
+        "EvidenceGraphCapabilityPack",
+        "EvidenceProposerPort",
+        "EvidenceQueryPlanSkill",
+        "EvidenceRelationReviewSkill",
+        "EvidenceReviewerPort",
+        "EvidenceStatementExtractSkill",
+        "FULLTEXT_ACQUIRE_CAPABILITY",
+        "FullTextAcquireSkill",
+        "FullTextAcquisitionPort",
+        "FullTextAtomizationCapabilityPack",
+        "IDENTITY_MERGE_CAPABILITY",
+        "IdentityMergeV2Skill",
+        "LiteratureDiscoveryCapabilityPack",
+        "LiteratureScreenV2Skill",
+        "LiteratureSearchV2Skill",
+        "PASSAGE_RANK_CAPABILITY",
+        "PDF_PARSE_CAPABILITY",
+        "PassageRankSkill",
+        "PdfParseSkill",
+        "ProviderSearchPort",
+        "QUERY_PLAN_CAPABILITY",
+        "QueryPlanV2Skill",
+        "RESEARCH_TOPIC_INPUT_SCHEMA",
+        "ResearchWorkspace",
+        "SCREEN_CAPABILITY",
+        "SEARCH_CAPABILITY",
+        "SHORTLIST_VERIFY_CAPABILITY",
+        "ShortlistVerifyV2Skill",
+        "TOPIC_FRAME_CAPABILITY",
+        "TopicFrameV2Skill",
+        "ZERO_SHA256",
+        "_EvidenceSkill",
+        "_RELATION_TO_NEED",
+        "_candidate_map",
+        "_chunks_from_text",
+        "_origin_first_routes",
+        "_paper_from_provider_row",
+        "_rank_chunks",
+        "_shares_identity",
+        "_technical_atom_payload",
+        "_title_key",
+        "build_research_topic_input",
+        "match_local_pdf_location",
+        "merge_paper_candidates",
+        "validate_research_topic_input"
+      ],
+      "source_path": "edara/agent/research_evidence_skills.py",
+      "source_sha256": "f6176431b0955d7cb15f72adc16b23c84b535f252a0d0d0c9af2154191de9700",
+      "target_path": "src/edara/agent/research_evidence_skills.py",
+      "target_sha256": "25c4730aed8a084ad59ec91ae7a7757670a946beeba8d12383684c669f4a9393"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "ATTEMPT_SCHEMA",
+        "RESEARCH_EXECUTION_CODECS",
+        "_audit_model_consumption",
+        "_derive_attempt",
+        "assess_research_result",
+        "prepare_research_execution_batch",
+        "reduce_research_plan",
+        "supersede_competing_routes",
+        "validate_research_attempt",
+        "validate_research_execution_transition"
+      ],
+      "source_path": "edara/agent/research_execution_state.py",
+      "source_sha256": "88b934472abedbe24f722db7cb3754118722fafa2ff3892b263cda5f43dc76fc",
+      "target_path": "src/edara/agent/research_execution_state.py",
+      "target_sha256": "e4cee2d90bcf7bce749572ad349f4a06c5677f846adc1776bc74ea67f48d51ed"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "ResearchEvidenceAgentKernel",
+        "minimum_research_evidence_nodes"
+      ],
+      "source_path": "edara/agent/research_evidence_loop.py",
+      "source_sha256": "35fc9320eeb2f7de4f728a475bd76813d6828efc4bfbf12631f9fa30a45646dd",
+      "target_path": "src/edara/agent/research_kernel.py",
+      "target_sha256": "45819e218e4121b66cc5e3244e15a7111d3db9c0e83498979075d78fcd644263"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CAPSULE_CODEC",
+        "CAPSULE_SCHEMA",
+        "DenseEncoder",
+        "MEMORY_CODEC",
+        "MEMORY_SCHEMA",
+        "MemoryHit",
+        "MemoryQuery",
+        "MemoryResult",
+        "RELATIONS",
+        "ROLES",
+        "ResearchMemoryIndex",
+        "STATUSES",
+        "_memory_id",
+        "_source_text",
+        "_strings",
+        "_text",
+        "_vectors",
+        "build_context_capsule",
+        "build_memory_item",
+        "lexical_terms",
+        "validate_context_capsule",
+        "validate_context_transition",
+        "validate_memory_item",
+        "validate_memory_transition"
+      ],
+      "source_path": "edara/agent/research_memory.py",
+      "source_sha256": "4153a7bf2bbb40c0f3e0088ca80b70c191c8c2d27385a5bd2be30b99637f1f08",
+      "target_path": "src/edara/agent/research_memory.py",
+      "target_sha256": "80183ab478ac68c8ac5b45422793dc1ca4f8c1875e10054aa7f386703fe65703"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "DeepSeekEvidenceProposer",
+        "GLMEvidenceReviewer",
+        "ResearchJSONModel",
+        "_source_clause_options",
+        "_source_span_for_statement"
+      ],
+      "source_path": "edara/agent/live_research_evidence.py",
+      "source_sha256": "e8bf21ec1f1fbc75686a8d9a2ff8fb80ee7557f5cbe9376f29fee37d1c830a7a",
+      "target_path": "src/edara/agent/research_model_ports.py",
+      "target_sha256": "e71b536f8753dc348dec46c4e7a7fdccb7e79128814b5bf6263e7ab860e2cb97"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "PIVOT_CODEC",
+        "PIVOT_SCHEMA",
+        "derive_research_pivot",
+        "validate_research_pivot"
+      ],
+      "source_path": "edara/agent/research_pivot_state.py",
+      "source_sha256": "a3dede078b877336ff4e434717936b03f815d2ee7a866c953d92e6f39b3d98e3",
+      "target_path": "src/edara/agent/research_pivot_state.py",
+      "target_sha256": "ef2149256610f30286bb62ac980fb2eb727b08ca4408fcd1c0f5666ca6c83fdd"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "RESEARCH_CODECS",
+        "RESEARCH_VALIDATORS",
+        "ResearchArtifactReadView",
+        "ResearchWorkspaceV2",
+        "_BYTE_KINDS",
+        "_raw_bytes"
+      ],
+      "source_path": "edara/agent/research_workspace_v2.py",
+      "source_sha256": "7bf10eb74b00581fea94343b643f3f343ccbecd9addaa926f43c41ed908b805a",
+      "target_path": "src/edara/agent/research_workspace_v2.py",
+      "target_sha256": "c831f1f3154c339d148c23927d59c43fa587b282ab0fe03d5e9a66914f2cce19"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "FakeSkillAdapter",
+        "SkillPort",
+        "SkillRegistry",
+        "_copy_json"
+      ],
+      "source_path": "edara/agent/skill.py",
+      "source_sha256": "ad2afc19df9ee1f7a5ce3805b72f11bc0260c2ce79ac0d53a4a7f93c7c15dbec",
+      "target_path": "src/edara/agent/skill.py",
+      "target_sha256": "741b9257e99206babe3a0d901dbf16b00e9b811a1e9d8aa518b88f8cc21894a1"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "DIGEST_ECHO_CAPABILITY_ID",
+        "DIGEST_ECHO_SKILL_ID",
+        "OBSERVATION_SCHEMA",
+        "OBSERVATION_V2_SCHEMA",
+        "OFFLINE_FAKE_SKILL_MODE",
+        "SKILL_INVOCATION_SCHEMA",
+        "SKILL_INVOCATION_V2_SCHEMA",
+        "SKILL_RESULT_SCHEMA",
+        "SKILL_SPEC_SCHEMA",
+        "_FAILURES",
+        "_IDENTIFIER",
+        "_PERMISSIONS",
+        "_SHA256",
+        "_USAGE_FIELDS",
+        "_VALUE_TYPES",
+        "_created_at",
+        "_derived_id",
+        "_exact",
+        "_field_schema",
+        "_identifier",
+        "_identifiers",
+        "_permissions",
+        "_scalar",
+        "_sha256",
+        "_source_binding",
+        "_usage",
+        "_validate_skill_spec_body",
+        "_values",
+        "build_digest_echo_skill_spec",
+        "build_observation",
+        "build_skill_invocation",
+        "build_skill_result",
+        "build_skill_spec",
+        "canonical_sha256",
+        "validate_observation",
+        "validate_skill_invocation",
+        "validate_skill_result",
+        "validate_skill_spec"
+      ],
+      "source_path": "edara/agent/skill_contracts.py",
+      "source_sha256": "f916e27f8b7bfc3af137908b92b9331c62e332cf84828bbd52ecd76ccb6cdc6d",
+      "target_path": "src/edara/agent/skill_contracts.py",
+      "target_sha256": "0c98fda837d7c3ad4ce291a7cddf4fb171f898483cce49d5874b4bda0a154924"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "AgentStateStoreV2",
+        "CommitBatch",
+        "EVENT_SCHEMA",
+        "OBJECT_REF_SCHEMA",
+        "ObjectCodec",
+        "ObjectRef",
+        "ROOT_NAME",
+        "STATE_REF_SCHEMA",
+        "STORE_SCHEMA",
+        "StateConflict",
+        "StateReadView",
+        "StateRef",
+        "StateStoreError",
+        "StateUpdate",
+        "TransitionValidator",
+        "_DDL",
+        "_HASH",
+        "_INLINE_BYTES",
+        "_KEY",
+        "_checked_path",
+        "_hash",
+        "_json_bytes",
+        "_key",
+        "_parse",
+        "_sequence",
+        "_state_digest",
+        "canonical_bytes",
+        "digest"
+      ],
+      "source_path": "edara/agent/store_v2.py",
+      "source_sha256": "1f40d6ee8d1a52a0093b0ba7724aafc31dbbd3e9c23bb4b33fc9cb4351ee1d79",
+      "target_path": "src/edara/agent/store_v2.py",
+      "target_sha256": "7a7733b2ed7f5e0bbaef8d8771d89c883284515b9e074d8f4df9733ccb55af92"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CAPSULE_FIELDS",
+        "CAPSULE_SCHEMA",
+        "TASK_CODECS",
+        "TASK_SCHEMA",
+        "_capsule_bytes",
+        "_capsule_ref",
+        "_input_refs",
+        "initialize_task",
+        "read_task_root",
+        "task_references",
+        "validate_task_root_v2",
+        "validate_task_transition"
+      ],
+      "source_path": "edara/agent/task_state.py",
+      "source_sha256": "5698ac0df7e0399554e808981c3fda7b4557265b266e8940e2001e6ebc64e12e",
+      "target_path": "src/edara/agent/task_state.py",
+      "target_sha256": "73723303df16c4552edcca550f820c4b15365ff5b569e5c47c63315e5ad55e78"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "TURN_CODECS",
+        "TURN_SCHEMA",
+        "pending_turn",
+        "prepare_turn_batch",
+        "validate_turn_decision",
+        "validate_turn_transition"
+      ],
+      "source_path": "edara/agent/turn_state.py",
+      "source_sha256": "6954bdd6e2f99900ea8ea9913b2e878abf0c72501b9d055fad38bfbd085fe82b",
+      "target_path": "src/edara/agent/turn_state.py",
+      "target_sha256": "b6954545f9a4b06e5f83b01da7012d662e0bc55be759bb29a96556e783b716a6"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "_filesystem_path",
+        "atomic_write_bytes",
+        "atomic_write_json",
+        "read_json_object"
+      ],
+      "source_path": "edara/artifacts.py",
+      "source_sha256": "4549aa66877a15f74609c5958f8305b12f41a5cea36a39f3284a9b7ec6c3767f",
+      "target_path": "src/edara/artifacts.py",
+      "target_sha256": "974b443a00747c1f224b07bccefb3cbdfd498c81d9ca0874c5c9e1fe7804cdfc"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "ArtifactValidationError",
+        "ArtifactWriteError",
+        "EDARAError",
+        "LLMError",
+        "NetworkCacheError",
+        "NetworkPolicyDeniedError",
+        "NetworkPolicyError",
+        "SearchAPIError"
+      ],
+      "source_path": "edara/errors.py",
+      "source_sha256": "8b12386f5d82c023e18515a41f7556d9dbc0a533374576e8cdff9242d7df9c8d",
+      "target_path": "src/edara/errors.py",
+      "target_sha256": "6d81e266f93290f55a2a87f38ff764cd7b5c84271920e3a6c073b73cf5871af3"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "BudgetReservation",
+        "LEGACY_POLICY_SCHEMA_VERSION",
+        "LEGACY_RECEIPT_SCHEMA_VERSION",
+        "LLMBudgetError",
+        "LLMBudgetLedger",
+        "MAX_POLICY_CALLS",
+        "MAX_POLICY_COST_MICRO_USD",
+        "MAX_POLICY_TOTAL_TOKENS",
+        "OBSERVE_ONLY_POLICY_SCHEMA_VERSION",
+        "OBSERVE_ONLY_RECEIPT_SCHEMA_VERSION",
+        "POLICY_SCHEMA_VERSION",
+        "RECEIPT_PATH",
+        "RECEIPT_SCHEMA_VERSION",
+        "REPRICED_RECEIPT_SCHEMA_VERSION",
+        "_ATTEMPT_FIELDS",
+        "_DATE",
+        "_LEGACY_ATTEMPT_FIELDS",
+        "_LEGACY_PRICE_FIELDS",
+        "_MAX_RESPONSE_MODEL_ALIASES",
+        "_MAX_RESPONSE_MODEL_CHARS",
+        "_OBSERVE_ONLY_POLICY_FIELDS",
+        "_POLICY_FIELDS",
+        "_PRICE_FIELDS",
+        "_PRICING_EPOCH_FIELDS",
+        "_SHA256",
+        "__all__",
+        "_accepted_response_models",
+        "_canonical_bytes",
+        "_policy_for_attempt",
+        "_policy_price_index",
+        "_positive_int",
+        "_priced_microusd",
+        "_validate_pricing_epochs",
+        "policy_sha256",
+        "reprice_budget_receipt",
+        "validate_budget_policy",
+        "validate_budget_receipt"
+      ],
+      "source_path": "edara/llm/budget.py",
+      "source_sha256": "f861756b50046d000362695b504579387060ee7808c6dc2e1265a99d8060b448",
+      "target_path": "src/edara/llm/budget.py",
+      "target_sha256": "107254957e5afaefcf93360819312ccba7ebd2dd3b2d197ebf93ebab6f598610"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "DEFAULT_PRIMARY_MODEL",
+        "DEFAULT_REVIEWER_MODEL",
+        "EXTRACT_JSON_MAX_ATTEMPTS",
+        "LLMClient",
+        "LLMResponse",
+        "_DEFAULT_MODELS_BY_SECTION",
+        "_INVALID_JSON_ESCAPE",
+        "_LATEX_JSON_COMMAND",
+        "_REASONING_EFFORTS",
+        "_REQUEST_OPTION_KEYS",
+        "_TIMEOUT_ENV_BY_SECTION",
+        "_emit_progress",
+        "_repair_json_backslashes",
+        "_safe_network_category",
+        "_strip_json_fence",
+        "logger",
+        "parse_json_response"
+      ],
+      "source_path": "edara/llm/client.py",
+      "source_sha256": "5c44894d3bccd6a9edb09c2d7617438fc2b0822aa462bc489d3e11740bebbb33",
+      "target_path": "src/edara/llm/client.py",
+      "target_sha256": "3fcd60a1309ffc6a6623e75830d90b315b7820a997813d74d45f1122247f322b"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "NetworkCache",
+        "_FINGERPRINT_RE",
+        "_LABEL_RE",
+        "_SCHEMA_VERSION",
+        "request_fingerprint"
+      ],
+      "source_path": "edara/network_cache.py",
+      "source_sha256": "cc772f19093191f63ccf1c78acc10e41cbbff8b44039771a3090ebdc080b7292",
+      "target_path": "src/edara/network_cache.py",
+      "target_sha256": "231963554350f7864583a5367fcb889d9833f5562308cda2f5a3539e848f78c4"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "NetworkMode",
+        "NetworkOperation",
+        "NetworkPolicy",
+        "ProxyMode",
+        "ProxyRoute",
+        "_proxy_host",
+        "load_network_policy",
+        "resolve_proxy_route"
+      ],
+      "source_path": "edara/network_policy.py",
+      "source_sha256": "f505f3fdc9eea9dbb3473f8a67c396d0b5495e71704614bd881224f2fd9e1f6a",
+      "target_path": "src/edara/network_policy.py",
+      "target_sha256": "b1f2bb5ad6118a838f920a81686b865e6a03e9f3c3a8cd65d8711484083bc208"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "filesystem_path",
+        "logical_path"
+      ],
+      "source_path": "edara/path_utils.py",
+      "source_sha256": "e5d84f86afceeba5c91823abed7383e2f9e4252efa0b04200e1e7c6b221cccaf",
+      "target_path": "src/edara/path_utils.py",
+      "target_sha256": "2c2a4581c1e727b959d9e1f6e1432b3e41fd1d1268c650818e1eb29b7867ccb6"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "MAX_RESPONSE_BODY_SAMPLE_BYTES",
+        "PROVIDER_ERROR_DIAGNOSTIC_SCHEMA",
+        "PROVIDER_ERROR_ROOT",
+        "REQUEST_ENVELOPE_SCHEMA",
+        "_SHA256_RE",
+        "__all__",
+        "_nonnegative_int",
+        "_sha256",
+        "build_provider_error_diagnostic",
+        "diagnostic_path",
+        "load_provider_error_diagnostics",
+        "request_envelope",
+        "response_body_sample",
+        "run_dir_from_budget_receipt",
+        "validate_provider_error_diagnostic",
+        "validate_request_envelope",
+        "write_provider_error_diagnostic"
+      ],
+      "source_path": "edara/provider_error_diagnostics.py",
+      "source_sha256": "ea2babdb7f7e5ebfa24b7a937e1309993f3a3124369f68098a0ae3a45ad8e63d",
+      "target_path": "src/edara/provider_error_diagnostics.py",
+      "target_sha256": "8ae4d822dfaea9c6de3e51dbec11b7ae6abaa2de2e5fc726d41543cd9214b532"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "PROVIDER_REQUEST_CAPABILITY_SCHEMA_VERSION",
+        "PROVIDER_REQUEST_PREFLIGHT_SCHEMA_VERSION",
+        "ProviderRequestCapability",
+        "_DATE",
+        "_OPTIONAL_FIELDS",
+        "__all__",
+        "_text",
+        "build_provider_request_preflight"
+      ],
+      "source_path": "edara/provider_request_capability.py",
+      "source_sha256": "d364e795b79658d79775ee470ad779931252b70240cfcf42cc30bb2acab9b05f",
+      "target_path": "src/edara/provider_request_capability.py",
+      "target_sha256": "e844d8b7392f64876713aab21e104e925c300e0f67cf149b1d6d57394cb41059"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "TECHNICAL_ATOM_V4_SCHEMA_VERSION",
+        "_CLAUSE_ID",
+        "_QUOTE_ID",
+        "_REQUIRED_ROLES",
+        "_REQUIRED_TEXT_FIELDS",
+        "_SHA256",
+        "_STRUCTURED_FIELDS",
+        "_WORD",
+        "_assertion_content_digest",
+        "_canonical_bytes",
+        "_field_is_atomic",
+        "_lexically_grounded",
+        "_normalized_text",
+        "_occurrence_key",
+        "_valid_technical_keyword",
+        "_validate_exact_source_clause",
+        "assertion_content_key",
+        "source_clause_occurrence_key",
+        "source_quote_occurrence_key",
+        "stable_atom_key_v4",
+        "validate_and_enrich_atom_v4"
+      ],
+      "source_path": "edara/stage1_atoms.py",
+      "source_sha256": "86d69d9d75f4d77b75e2a073688916105f61a1684644cc045f730eee0ab0eb82",
+      "target_path": "src/edara/stage1_atoms.py",
+      "target_sha256": "9487f7470966bd68a3718502210422630636736585277d392fca6ab2ed2d728e"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "DEFAULT_MAX_CHARS",
+        "DEFAULT_SECTIONS",
+        "DOCILING_IMPORT",
+        "DOCLING_IMPORT",
+        "DOCLING_PARSER_NAME",
+        "DOCLING_REQUESTED_VERSION",
+        "DoclingConfig",
+        "DoclingParseResult",
+        "DoclingUnavailableError",
+        "FALLBACK_STATUSES",
+        "PARSER_STATUSES",
+        "Stage1DoclingError",
+        "_assert_local_pdf",
+        "_clip_text",
+        "_display_path",
+        "_docling_version",
+        "_export_document",
+        "_import_converter",
+        "_normalise_section",
+        "_path_is_linklike",
+        "_sha256_bytes",
+        "_sha256_text",
+        "_stage_ascii_native_pdf",
+        "parse_local_pdf",
+        "select_sections"
+      ],
+      "source_path": "edara/stage1_docling.py",
+      "source_sha256": "86c8a6754420cbc8fef214832997aaae01fb80ea1b6b8eb61926a94bf9c7f805",
+      "target_path": "src/edara/stage1_docling.py",
+      "target_sha256": "81fdd8b751077ec112de749fe6e118abfbe9df82d788873a900f0e43982d063e"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "BASE_URL",
+        "MODEL",
+        "_policy"
+      ],
+      "source_path": "tests/test_llm_budget.py",
+      "source_sha256": "09909db9ca1b34cbd02fb1d2114a76410a4d7110eab96dc1a0a125fb18b53d77",
+      "target_path": "tests/budget_fixture.py",
+      "target_sha256": "641d5338fcb3c893dc6135e03a442ba9d7313b0576a4d2a77a4c4d5b684f462a"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CREATED_AT",
+        "FakeProposer",
+        "FakeReviewer",
+        "MemoryWorkspace",
+        "PROPOSER_IDENTITY",
+        "REVIEWER_IDENTITY",
+        "SOURCE_SNAPSHOT",
+        "USAGE",
+        "_base_artifacts",
+        "_digest",
+        "_execute",
+        "_experiment_payload",
+        "_model_receipt",
+        "_object_ref",
+        "_registry",
+        "_w11_source_bundle"
+      ],
+      "source_path": "tests/test_agent_proposal_skills.py",
+      "source_sha256": "67d4123bf80a44dec2aa7b2ee6e389747832f6eb48bcfbc2df7f1326882905de",
+      "target_path": "tests/proposal_fixture.py",
+      "target_sha256": "c273aee0a21aca6f34b2e9a725101a4953f94513fed359a61817541a29b6e52a"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "FakeAcquisition",
+        "FakeAtomProposer",
+        "FakeAtomReviewer",
+        "FakeDiscoveryProposer",
+        "FakeDiscoveryReviewer",
+        "FakeEvidenceProposer",
+        "FakeEvidenceReviewer",
+        "FakeProviderSearch",
+        "QUERY_PLAN_CAPABILITY",
+        "SEARCH_CAPABILITY",
+        "ZERO_USAGE",
+        "_receipt",
+        "_row"
+      ],
+      "source_path": "tests/test_agent_research_evidence.py",
+      "source_sha256": "f87029f7a3fb683f4e8b9fc0031f8f8a30e843872d8d9214dd6887ef2a126c90",
+      "target_path": "tests/research_fixture.py",
+      "target_sha256": "ab1d2899208da7354fc58916faa95a259e990490399b4f698f0b5e341552e324"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CODECS",
+        "VALIDATORS",
+        "capsule",
+        "create",
+        "prepare",
+        "reopen",
+        "science",
+        "test_direct_state_writes_cannot_bypass_call_transition_rules",
+        "test_missing_call_validator_and_corrupt_raw_response_fail_closed",
+        "test_multiple_responses_are_consumed_atomically_after_reopen",
+        "test_prepare_is_idempotent_and_dispatch_uses_exact_captured_request",
+        "test_saved_response_survives_new_process_and_scientific_rejection",
+        "test_unconfirmed_dispatch_never_replays_after_reopen",
+        "test_unknown_usage_is_preserved_and_saved_response_cannot_change",
+        "validate_science"
+      ],
+      "source_path": "tests/test_agent_call_journal.py",
+      "source_sha256": "1ce29589d32f485343e19270f9c92471caa83bc16763e0a01bc3160d35b0f779",
+      "target_path": "tests/test_agent_call_journal.py",
+      "target_sha256": "b48db435b24920cb06c5714071d3d6cabca6a15a9eea13f6c5ff3fd486411e46"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CODECS",
+        "STAMP",
+        "VALIDATORS",
+        "fixture",
+        "invocation",
+        "test_durable_preparation_survives_reopen_and_execution_commits_once",
+        "test_model_consumption_and_skill_result_share_one_atomic_commit",
+        "test_pending_execution_cannot_be_replaced_or_commit_against_a_changed_node"
+      ],
+      "source_path": "tests/test_agent_execution_state.py",
+      "source_sha256": "385f01aa96efd20e0301f73144b044940c91eea03b2cdf32c3049fe5ee333499",
+      "target_path": "tests/test_agent_execution_state.py",
+      "target_sha256": "7e7f97e2bcd65a3a07d3047176569268b8b94e6585ff4fa869a02b752e020bc1"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "NOW",
+        "_capsule",
+        "_task_root"
+      ],
+      "source_path": "tests/test_agent_kernel_contracts.py",
+      "source_sha256": "3d36923f220380f1d89908769cb72b3e71bf67609748730bfeb60a42a6737f59",
+      "target_path": "tests/test_agent_kernel_contracts.py",
+      "target_sha256": "f365f40e3e4e0ffbdfda3e2522707296826f9449e1a374441abd022b135a5fd1"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "resource",
+        "test_chunking_preserves_offsets_and_limits_without_truncation",
+        "test_local_resource_hashes_and_revision_are_verified_before_loading",
+        "test_no_implicit_download_when_local_resource_is_missing",
+        "test_resource_storage_overrides_default_caches_and_cached_temp_directory",
+        "test_resource_storage_rejects_system_drive_before_writing"
+      ],
+      "source_path": "tests/test_agent_local_embedding.py",
+      "source_sha256": "d0b0fbd4c707edac0f363c8e23b93e3fb27e6af65ce347188c6a359463d4d0ec",
+      "target_path": "tests/test_agent_local_embedding.py",
+      "target_sha256": "3c56aab502362e9177b3929db41cde4ea084b06540c05ea7a4169c159cfd0ebc"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CORPUS",
+        "test_benchmark_cli_removes_only_its_reproducible_scratch",
+        "test_benchmark_rejects_relevance_labels_outside_role_scope",
+        "test_frozen_lexical_comparison_keeps_scope_and_reports_hybrid_not_run"
+      ],
+      "source_path": "tests/test_agent_memory_benchmark.py",
+      "source_sha256": "636e3a2ee369e8b1114459d12b00a95df8fe2c2fc64f2b74f21f68ff32ba14a3",
+      "target_path": "tests/test_agent_memory_benchmark.py",
+      "target_sha256": "b711578901114f127cf73e741986e28cd864e55579d86392bd262f2c7d0571e7"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "initialize",
+        "test_model_roles_identity_and_request_bounds_are_frozen",
+        "test_overrun_response_is_preserved_and_prevents_further_reservations",
+        "test_pending_reservations_survive_reopen_and_actual_usage_releases_unused_tokens"
+      ],
+      "source_path": "tests/test_agent_model_budget_state.py",
+      "source_sha256": "dee5abc471fc5248212b6a4307aa81d7f51fe2fd2cb1de14c970801fe5ba4faf",
+      "target_path": "tests/test_agent_model_budget_state.py",
+      "target_sha256": "3a3004b7dca540ca54ddb6d0d444d22c936aa4f580eeb75de0ea3093c832c670"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "IDENTITY",
+        "PARAMETERS",
+        "clear_budget",
+        "create",
+        "fake_http",
+        "prepare",
+        "reopen",
+        "response_bytes",
+        "test_invalid_provider_reply_remains_saved_and_is_never_resent",
+        "test_original_response_and_exact_messages_survive_reopen_without_resend",
+        "test_response_capture_precedes_billing_and_recovers_same_reservation",
+        "test_topic_skill_uses_native_json_port_and_reuses_saved_response",
+        "test_unknown_dispatch_and_client_drift_do_not_send",
+        "transport"
+      ],
+      "source_path": "tests/test_agent_model_transport.py",
+      "source_sha256": "ff7b952eafb7821024b1e3ec30be641ba6732315808f7f33d5b9c7247357f2d2",
+      "target_path": "tests/test_agent_model_transport.py",
+      "target_sha256": "8df3676315092a92078d32492514e3aa46324a80533c462483c1f3c9261c86f2"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "context_factory",
+        "initialize_policy",
+        "test_native_policy_reuses_original_view_and_response_after_reopen"
+      ],
+      "source_path": "tests/test_agent_native_policy.py",
+      "source_sha256": "e0c217845bfa97c5fd200b458d6c51c8a16da7cb135024d7a585c0ef8b5e7462",
+      "target_path": "tests/test_agent_native_policy.py",
+      "target_sha256": "074e28db7ce839b3049b46353e9f5e40e3b190660a0ff305d69d9c1ee7e48abc"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "STAMP",
+        "create",
+        "node",
+        "test_incremental_plan_keeps_unchanged_prefix_without_full_graph_objects",
+        "test_invalidated_suffix_cannot_revive_and_stale_source_cannot_commit",
+        "test_plan_changes_preserve_identity_and_dependency_closure",
+        "test_plan_preparation_requires_the_registered_structural_validator",
+        "test_w11_kernel_uses_projected_plan_without_a_v1_snapshot",
+        "update"
+      ],
+      "source_path": "tests/test_agent_plan_state.py",
+      "source_sha256": "1680c15672a143e264c1d52d4d684ca2e64536d099921dc838d8d9e5858de4da",
+      "target_path": "tests/test_agent_plan_state.py",
+      "target_sha256": "04a5d25f187ab5dd371ccd659375fb5e0e9c306a6b6adce2a84c82c0f5739594"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "_action",
+        "_native_view",
+        "_view"
+      ],
+      "source_path": "tests/test_agent_policy_adapter.py",
+      "source_sha256": "91b89044d16f0399992daa9e9623676839ac091feb7bbf15a1404b6babc69246",
+      "target_path": "tests/test_agent_policy_adapter.py",
+      "target_sha256": "ee329f17a3917c9811137acdfc436367a0e13fcf06a9364ed1b7843d9c1cddd2"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "FIXTURE",
+        "JSONTransport",
+        "setup_ports",
+        "test_invalid_list_envelopes_preserve_receipt_without_retry",
+        "test_model_ports_flow_through_existing_skills_and_reviewer_rejection",
+        "test_model_ports_preserve_inputs_and_metered_results"
+      ],
+      "source_path": "tests/test_agent_proposal_model_ports.py",
+      "source_sha256": "832ed116a1f6fe60360c73ce71a76bd9cd62a57f2df46f9923c3524682d0a0d8",
+      "target_path": "tests/test_agent_proposal_model_ports.py",
+      "target_sha256": "422993cc142562816bfbe0f6015569beff7109036da3003549d10b22947a7e9b"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "NATIVE_CODECS",
+        "NATIVE_VALIDATORS",
+        "test_injected_source_failure_is_failed_resource_not_scientific_rejection",
+        "test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution",
+        "test_native_w11_gap_keeps_exact_prefix_and_atomic_pivot_after_reopen"
+      ],
+      "source_path": "tests/test_agent_research_execution_state.py",
+      "source_sha256": "ef7d403057e0551f95b0dc13f7d612389b72c74e280ed5459ace9a2ec905c735",
+      "target_path": "tests/test_agent_research_execution_state.py",
+      "target_sha256": "617d2a336693180f57e39d298438a966a5e19c6595ecbdde00e08c7949d8155f"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "FixtureEncoder",
+        "add",
+        "query",
+        "store",
+        "test_chinese_fts_relation_expansion_and_rebuild_are_deterministic",
+        "test_context_preserves_required_sources_and_exact_messages",
+        "test_context_rejects_relabelled_quote_even_with_recomputed_capsule_hash",
+        "test_corrupt_or_missing_index_requires_explicit_rebuild",
+        "test_invalidated_memory_is_historical_and_cannot_be_reactivated",
+        "test_missing_encoder_and_stale_commit_fail_closed",
+        "test_persisted_index_reloads_without_encoding_and_reuses_only_new_fragments",
+        "test_scope_filter_precedes_embedding_and_query_binding",
+        "test_source_visibility_and_exact_span_are_required"
+      ],
+      "source_path": "tests/test_agent_research_memory.py",
+      "source_sha256": "aee3277502dadae21fd02ba5a5b62fc89ceeb91f5c0a8db96ef3922114047308",
+      "target_path": "tests/test_agent_research_memory.py",
+      "target_sha256": "f82a13bfb93723cbbc7129191abf23db898ca6d3c7cf5aeefe64163542a80111"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "Proposer",
+        "create",
+        "fixture_validator",
+        "test_native_sources_reuse_verified_blob_files_and_reject_corruption",
+        "test_native_workspace_rejects_unregistered_json_and_uncaptured_topics",
+        "test_topic_skill_persists_native_objects_without_invoking_v1_writer",
+        "topic"
+      ],
+      "source_path": "tests/test_agent_research_workspace_v2.py",
+      "source_sha256": "f7051338c4ac8b6de85f9a86d3f032327914788326169a831147ec0f835c65b0",
+      "target_path": "tests/test_agent_research_workspace_v2.py",
+      "target_sha256": "0fe160d36efa6cf0ef177f88849b4c07cfaa97a6894a7a227217127025dc21f4"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CODECS",
+        "VALIDATORS",
+        "create",
+        "put",
+        "record",
+        "reopen",
+        "test_artifact_json_preserves_scientific_hashes_inline_and_in_blobs",
+        "test_deep_run_path_preserves_logical_identity_and_blob_recovery",
+        "test_existing_scientific_statement_retains_its_content_identity_in_v2",
+        "test_external_head_detects_removed_tail_and_no_v1_conversion",
+        "test_full_audit_rejects_authority_and_checkpoint_damage",
+        "test_hot_head_never_replays_history_and_checkpoint_schedule",
+        "test_incremental_history_and_fixed_views_are_independent",
+        "test_large_blob_publication_and_missing_blob_detection",
+        "test_missing_checkpoint_requires_verified_rebuild",
+        "test_projection_rebuild_never_repairs_authoritative_corruption",
+        "test_raw_blob_is_audited_without_json_or_path_identity",
+        "test_required_validator_runs_on_commit_and_audit",
+        "test_stale_duplicate_cross_run_and_terminal_updates_fail",
+        "test_state_references_reject_ambiguous_identity",
+        "test_writer_lock_and_process_interruption_preserve_committed_prefix",
+        "transition"
+      ],
+      "source_path": "tests/test_agent_store_v2.py",
+      "source_sha256": "45c4a8e96e7e3d328e3e1d8ae1afdb8c4cb9062cdddb269ffaa80c5c30aa63dd",
+      "target_path": "tests/test_agent_store_v2.py",
+      "target_sha256": "efdbe2197513ff8aab476781648bfe22053b141a78bc931cac0b03b0a24b4ba7"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "CODECS",
+        "MODEL_IDENTITY",
+        "NOW",
+        "VALIDATORS",
+        "capsule",
+        "create",
+        "payload",
+        "plan_updates",
+        "test_model_permission_and_call_limit_survive_reopen",
+        "test_native_task_is_immutable_content_bound_and_reopens_without_v1",
+        "test_native_task_rejects_cross_run_and_nonindependent_identity",
+        "test_task_authority_rejects_undeclared_capability_inputs_and_node_budget",
+        "test_task_permission_ceiling_prevents_preparing_a_privileged_skill",
+        "test_w11_kernel_prepares_topic_inputs_through_fixed_readonly_routing"
+      ],
+      "source_path": "tests/test_agent_task_state.py",
+      "source_sha256": "a92ae87d41be811076a40a96d11c11796c74423f67752b8204e3c1b35857fca0",
+      "target_path": "tests/test_agent_task_state.py",
+      "target_sha256": "4d8f683905b6c4d4d8f3560c073935171c985eae7dcdbafbc937cf8b853de0b4"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "TURN_TEST_CODECS",
+        "TURN_TEST_VALIDATORS",
+        "test_automatic_decision_preparation_and_result_resume_as_one_turn",
+        "test_policy_selection_commits_only_with_its_actual_response"
+      ],
+      "source_path": "tests/test_agent_turn_state.py",
+      "source_sha256": "9a011a48e272dabd3e4c0e8bc91a00c2bce41ee10f8eb34d981c849eb4887bca",
+      "target_path": "tests/test_agent_turn_state.py",
+      "target_sha256": "b91cd6aad23c2e57fe0ac6b4132607a5fd94f94f2cb9d02dbe31097f62910a10"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "reviewed_archive",
+        "sources",
+        "test_archive_deduplicates_bytes_and_restores_entire_selected_tree",
+        "test_archive_detects_modified_archive_and_restoration_does_not_overwrite",
+        "test_archive_refuses_protected_incomplete_or_overlapping_trees",
+        "test_archived_copy_disposal_keeps_archive_and_unapproved_sources",
+        "test_archived_copy_disposal_preflights_entire_batch_before_deletion",
+        "test_original_location_restore_preserves_embedded_paths_and_never_overwrites",
+        "test_retained_archive_cannot_be_written_or_removed_during_disposal",
+        "test_scratch_cleanup_failure_does_not_relabel_completed_restoration"
+      ],
+      "source_path": "tests/test_artifact_archive.py",
+      "source_sha256": "407c0ed07885995b5b308facb447d896c196f1839c9e830d5be87c055aebc089",
+      "target_path": "tests/test_artifact_archive.py",
+      "target_sha256": "8d80a7b3ff02ca963dd36c1f05589c6ab32f49f24b128a27c3d2002fb3fff2ea"
+    },
+    {
+      "method": "dependency-selected declarations; explicit native boundary edits",
+      "selected_symbols": [
+        "_proposal",
+        "_session",
+        "test_drift_or_uncertain_ownership_refuses_before_deletion",
+        "test_duplicate_pdf_report_does_not_authorize_deletion",
+        "test_failed_scratch_requires_separate_exact_review_and_does_not_change_gc",
+        "test_inventory_never_authorizes_unowned_or_failed_artifacts",
+        "test_nested_git_and_reparse_points_are_not_candidates",
+        "test_only_explicit_approved_subset_is_removed",
+        "test_partial_failure_is_logged_without_claiming_full_removal",
+        "test_real_junction_refuses_review_without_following_external_target",
+        "test_receipt_cannot_be_placed_in_candidate",
+        "test_terminal_scratch_review_preserves_unsafe_or_changed_sessions"
+      ],
+      "source_path": "tests/test_artifact_cleanup.py",
+      "source_sha256": "789c0c70f84765b3e4c03d12fdef032ff20b8868609b7a5c189ad47aad5749fd",
+      "target_path": "tests/test_artifact_cleanup.py",
+      "target_sha256": "f4a3c6fc01b89f17e97cd8f03d07acb6c99be102bb9ce220fa719f7b1efa8186"
+    },
+    {
+      "notes": "仅本地解析测试；fake converter 适配显式资源选项，补充未准备资源拒绝。",
+      "selected_symbols": [
+        "_config",
+        "_fake_docling",
+        "test_docling_is_active_by_default_without_fallback",
+        "test_docling_missing_dependency_is_unavailable",
+        "test_docling_stages_non_ascii_windows_path_and_cleans_temp",
+        "test_docling_success_sections_limits_and_provenance",
+        "test_empty_and_corrupt_pdf_fail_closed",
+        "test_non_active_modes_and_fallback_are_rejected",
+        "test_select_sections_keeps_exact_source_spans"
+      ],
+      "source_path": "tests/test_stage1_docling.py",
+      "source_sha256": "de965180fdb6c630d1bbf489d9cd9e87722fa27866e623cea9f6a46b31532574",
+      "target_path": "tests/test_local_pdf.py",
+      "target_sha256": "53e7a332cf5374698817cae716ee692fe11e51a4766b3d681219a355d164a29b"
+    },
+    {
+      "notes": "提取 v4 校验；fixture 直接构造原始输入，不经过 v3 校验器。",
+      "selected_symbols": [
+        "_atom",
+        "_v4_payload",
+        "test_v4_atom_rejects_occurrence_key_not_bound_to_source_text",
+        "test_v4_rejects_invalid_technical_keyword",
+        "test_v4_rejects_missing_or_inexact_source_clause"
+      ],
+      "source_path": "tests/test_stage1_atom_quality.py",
+      "source_sha256": "476a76a3db884a0ba2c03d934eb0b7e04b5dc182aba6f4eabaee263654a4fedf",
+      "target_path": "tests/test_technical_atoms.py",
+      "target_sha256": "e8a26f430f315feebe68413d2e86cc1f072ae63ac427d75ad6255542e643488e"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "tools/agent_memory_benchmark.py",
+      "source_sha256": "5ed2416755e37b5ddac8e0ca75f365aee81d947b6d900fb01c3c1967988ae22e",
+      "target_path": "tools/agent_memory_benchmark.py",
+      "target_sha256": "50b4fdbce11e97d4f126e88222594fdde1362bab4180451f619d3456dbc5b850"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "tools/artifact_archive.py",
+      "source_sha256": "7af26fb83c134adc9ab6a7f90e711e474c749d119fa678b4612498cd7ea93e8e",
+      "target_path": "tools/artifact_archive.py",
+      "target_sha256": "7af26fb83c134adc9ab6a7f90e711e474c749d119fa678b4612498cd7ea93e8e"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "tools/artifact_cleanup.py",
+      "source_sha256": "88a8c88335f14fdf176ede307a01aabe890e3b88ff55d8f0e6598aa45af39fad",
+      "target_path": "tools/artifact_cleanup.py",
+      "target_sha256": "88a8c88335f14fdf176ede307a01aabe890e3b88ff55d8f0e6598aa45af39fad"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "tools/feature_registry.py",
+      "source_sha256": "57d8462ac7c5705049c5d31529c98a565ffe4794f13e7dc75bfe74b830f22bf2",
+      "target_path": "tools/feature_registry.py",
+      "target_sha256": "57d8462ac7c5705049c5d31529c98a565ffe4794f13e7dc75bfe74b830f22bf2"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "tools/prepare_agent_embedding.py",
+      "source_sha256": "79eee17f958f1228c2ae3f40cf23a979da58cb41e83410b95ce46987fbc910c3",
+      "target_path": "tools/prepare_agent_embedding.py",
+      "target_sha256": "79eee17f958f1228c2ae3f40cf23a979da58cb41e83410b95ce46987fbc910c3"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "tools/pytest_workspace_guard.py",
+      "source_sha256": "531097a0aed78fb9a87950490cf270c1aeea0e54fb89bc2a4920be7320f2457b",
+      "target_path": "tools/pytest_workspace_guard.py",
+      "target_sha256": "531097a0aed78fb9a87950490cf270c1aeea0e54fb89bc2a4920be7320f2457b"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "tools/test_catalog.py",
+      "source_sha256": "e91e98aeb4debc12ef6ecb2b4b5575090ffef219aea47d7ff795e41ae3d35683",
+      "target_path": "tools/test_catalog.py",
+      "target_sha256": "e91e98aeb4debc12ef6ecb2b4b5575090ffef219aea47d7ff795e41ae3d35683"
+    },
+    {
+      "method": "逐文件迁移；已按独立项目边界调整必要路径和治理引用",
+      "source_path": "tools/test_runner.py",
+      "source_sha256": "7c7562a59e5acf607538d833e3237b65fee4afe69bccf5339b7764bea3b44ae0",
+      "target_path": "tools/test_runner.py",
+      "target_sha256": "7c7562a59e5acf607538d833e3237b65fee4afe69bccf5339b7764bea3b44ae0"
+    }
+  ],
+  "meaning": "源 hash 绑定 T1 工作树；旧提交为外部来源，不属于新 Git 历史。目标 hash 绑定当前迁移源码。",
+  "schema_version": "edara.migration-origin/v1",
+  "source_commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+  "source_is_uncommitted_t1_working_tree": true,
+  "source_repository": "https://github.com/xixi501/E-DARA"
+}

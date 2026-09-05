@@ -1,0 +1,110 @@
+{
+  "artifact_cleanup": {
+    "approval_gate": "D-CLEAN",
+    "approval_scope": "manifest_sha256_and_selected_entry_ids",
+    "automatic_historical_deletion": false,
+    "feature_id": "P24-P2-W2",
+    "preserve_unique_evidence": true,
+    "reject_active_or_unowned_entries": true,
+    "reject_reparse_points": true
+  },
+  "feature_ids": {
+    "artifact_cleanup": "P24-P2-W2",
+    "isolation": "P24-P2-W1",
+    "memory": "P24-P3-W2",
+    "state_store": "P24-P3-W1"
+  },
+  "live_acceptance": {
+    "agent_input": "GivenTopic-Inspiration.md",
+    "case_id": "arac-private-12047-v1",
+    "evaluator_only_inputs": [
+      "IdeaDetails.md",
+      "principle.md",
+      "RelatedWork.json",
+      "Benchmark.json",
+      "CodingModule.json",
+      "Parameter.json"
+    ],
+    "models": {
+      "policy": "deepseek-v4-flash",
+      "proposer": "deepseek-v4-flash",
+      "quality_judge": "deepseek-v4-pro",
+      "scientific_reviewer": "glm-5.3-flash"
+    },
+    "non_monetary_w12_limit_multiplier": 2,
+    "resume_resets_budget": false,
+    "scenarios": [
+      {
+        "id": "A",
+        "intervention": "none",
+        "task": "evidence-prefix"
+      },
+      {
+        "id": "B",
+        "intervention": "one_source_access_failure",
+        "task": "evidence-prefix"
+      },
+      {
+        "id": "C",
+        "intervention": "none",
+        "task": "proposal-prefix"
+      },
+      {
+        "id": "D",
+        "intervention": "source_bound_evidence_challenge",
+        "task": "proposal-prefix"
+      },
+      {
+        "id": "E",
+        "intervention": "interrupt_after_atom_commit_and_before_proposal_result_commit",
+        "task": "proposal-prefix"
+      }
+    ],
+    "unobserved_backtracking_status": "inconclusive"
+  },
+  "memory": {
+    "candidate_limit": 80,
+    "context_token_limit": 6000,
+    "dense_candidate_limit": 40,
+    "embedding": {
+      "batch_size": 4,
+      "chunk_overlap_tokens": 96,
+      "chunk_token_limit": 768,
+      "device": "cpu",
+      "dimensions": 1024,
+      "dtype": "float32",
+      "license": "MIT",
+      "local_files_only": true,
+      "model_id": "BAAI/bge-m3",
+      "normalize": true,
+      "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+      "threads": 4,
+      "trust_remote_code": false
+    },
+    "graph_depth_limit": 2,
+    "lexical_candidate_limit": 40,
+    "minimum_recall_at_10": 0.9,
+    "must_match_or_exceed_lexical_baseline": true,
+    "rrf_k": 60,
+    "scope": "single_run"
+  },
+  "schema_version": "edara.agent-reliability-profile/v1",
+  "state_store": {
+    "checkpoint_policy": "powers_of_two_and_terminal",
+    "foreign_keys": true,
+    "historical_v1_mode": "read_only_and_fixed_fixtures",
+    "journal_mode": "DELETE",
+    "performance": {
+      "incremental_commit_p95_seconds_max": 1.0,
+      "maximum_control_storage_doubling_ratio": 2.5,
+      "sample_commit_counts": [
+        24,
+        48,
+        96
+      ],
+      "warm_head_p95_seconds_max": 0.1
+    },
+    "single_writer": true,
+    "synchronous": "FULL"
+  }
+}

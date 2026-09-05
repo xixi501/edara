@@ -1,0 +1,1412 @@
+from __future__ import annotations
+
+import hashlib
+import re
+import unicodedata
+from types import MappingProxyType
+from typing import Mapping, Sequence
+from edara.errors import ArtifactValidationError
+from .contracts import canonical_json_bytes, validate_evidence
+from .research_evidence_contracts import validate_evidence_prefix_verdict, validate_evidence_relation, validate_evidence_statement
+
+PROBLEM_ANCHOR_SCHEMA = "edara.problem-anchor/v1"
+
+
+PROPOSAL_EVIDENCE_VIEW_SCHEMA = "edara.proposal-evidence-view/v1"
+
+
+HYPOTHESIS_CANDIDATE_SCHEMA = "edara.hypothesis-candidate/v1"
+
+
+HYPOTHESIS_SET_SCHEMA = "edara.hypothesis-set/v1"
+
+
+HYPOTHESIS_REVIEW_SCHEMA = "edara.hypothesis-review/v1"
+
+
+METHOD_DESIGN_SCHEMA = "edara.method-design/v1"
+
+
+MINIMUM_EXPERIMENT_PLAN_SCHEMA = "edara.minimum-experiment-plan/v1"
+
+
+PROPOSAL_ISSUE_LEDGER_SCHEMA = "edara.proposal-issue-ledger/v1"
+
+
+PROPOSAL_REVISION_SCHEMA = "edara.proposal-revision/v1"
+
+
+DIAGNOSTIC_EXECUTION_CARD_SCHEMA = "edara.diagnostic-execution-card/v1"
+
+
+AGENT_PROPOSAL_PACKAGE_SCHEMA = "edara.agent-proposal-package/v1"
+
+
+ZERO_SHA256 = "0" * 64
+
+
+_IDENTIFIER = re.compile(r"[a-z][a-z0-9._:-]{0,159}\Z")
+
+
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+
+
+PROPOSAL_REVIEW_RULES: Mapping[str, Mapping[str, object]] = MappingProxyType(
+    {
+        "hypothesis_overclaim": MappingProxyType(
+            {
+                "failure_class": "overclaim",
+                "required_action": "revise",
+                "owner_path": "/hypothesis",
+                "target_paths": (
+                    "/hypothesis/observable_prediction",
+                    "/hypothesis/scope",
+                ),
+            }
+        ),
+        "hypothesis_evidence_gap": MappingProxyType(
+            {
+                "failure_class": "evidence_gap",
+                "required_action": "request_evidence",
+                "owner_path": "/hypothesis",
+                "target_paths": ("/hypothesis/unknowns",),
+            }
+        ),
+        "hypothesis_unfalsifiable": MappingProxyType(
+            {
+                "failure_class": "experiment_unidentifiable",
+                "required_action": "revise",
+                "owner_path": "/hypothesis",
+                "target_paths": (
+                    "/hypothesis/falsification_rule",
+                    "/hypothesis/observable_prediction",
+                ),
+            }
+        ),
+        "method_evidence_gap": MappingProxyType(
+            {
+                "failure_class": "evidence_gap",
+                "required_action": "request_evidence",
+                "owner_path": "/method",
+                "target_paths": ("/method/excluded_complexity",),
+            }
+        ),
+        "method_error": MappingProxyType(
+            {
+                "failure_class": "method_error",
+                "required_action": "revise",
+                "owner_path": "/method",
+                "target_paths": (
+                    "/method/baseline_difference",
+                    "/method/formalism",
+                    "/method/intervention_location",
+                    "/method/mechanism",
+                ),
+            }
+        ),
+        "experiment_unidentifiable": MappingProxyType(
+            {
+                "failure_class": "experiment_unidentifiable",
+                "required_action": "revise",
+                "owner_path": "/experiment",
+                "target_paths": (
+                    "/experiment/baselines",
+                    "/experiment/comparators",
+                    "/experiment/control_variables",
+                    "/experiment/dependent_variables",
+                    "/experiment/independent_variables",
+                    "/experiment/metrics",
+                    "/experiment/stop_conditions",
+                    "/experiment/success_rule",
+                ),
+            }
+        ),
+        "resource_acquisition_required": MappingProxyType(
+            {
+                "failure_class": "acquisition_required",
+                "required_action": "acquisition_required",
+                "owner_path": "/experiment",
+                "target_paths": ("/experiment/assets",),
+            }
+        ),
+        "hard_blocker": MappingProxyType(
+            {
+                "failure_class": "hard_blocker",
+                "required_action": "hard_blocker",
+                "owner_path": "/proposal",
+                "target_paths": ("/hypothesis/scope",),
+            }
+        ),
+    }
+)
+
+
+PROPOSAL_HYPOTHESIS_REVIEW_RULES = frozenset(
+    {
+        "hard_blocker",
+        "hypothesis_evidence_gap",
+        "hypothesis_overclaim",
+        "hypothesis_unfalsifiable",
+    }
+)
+
+
+def _exact(value: object, fields: set[str], context: str) -> Mapping[str, object]:
+    if not isinstance(value, Mapping) or set(value) != fields:
+        raise ArtifactValidationError(f"{context} fields are invalid.")
+    return value
+
+
+def _text(value: object, context: str, *, limit: int = 4096) -> str:
+    if (
+        not isinstance(value, str)
+        or value != value.strip()
+        or not value
+        or len(value) > limit
+        or any(ord(character) < 32 and character not in "\n\t" for character in value)
+    ):
+        raise ArtifactValidationError(f"{context} is invalid.")
+    return value
+
+
+def _identifier(value: object, context: str) -> str:
+    if not isinstance(value, str) or _IDENTIFIER.fullmatch(value) is None:
+        raise ArtifactValidationError(f"{context} is invalid.")
+    return value
+
+
+def _sha(value: object, context: str) -> str:
+    if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
+        raise ArtifactValidationError(f"{context} is invalid.")
+    return value
+
+
+def _optional_sha(value: object, context: str) -> str | None:
+    return None if value is None else _sha(value, context)
+
+
+def _nonzero_sha(value: object, context: str) -> str:
+    digest = _sha(value, context)
+    if digest == ZERO_SHA256:
+        raise ArtifactValidationError(f"{context} cannot be the zero sentinel.")
+    return digest
+
+
+def _texts(
+    value: object,
+    context: str,
+    *,
+    allow_empty: bool = False,
+    maximum: int = 32,
+) -> list[str]:
+    if not isinstance(value, list) or len(value) > maximum or (not allow_empty and not value):
+        raise ArtifactValidationError(f"{context} is invalid.")
+    result = [_text(item, context, limit=2048) for item in value]
+    if len(result) != len(set(result)):
+        raise ArtifactValidationError(f"{context} contains duplicates.")
+    return result
+
+
+def _ids(value: object, context: str, *, allow_empty: bool = False) -> list[str]:
+    if not isinstance(value, list) or len(value) > 64 or (not allow_empty and not value):
+        raise ArtifactValidationError(f"{context} is invalid.")
+    result = [_identifier(item, context) for item in value]
+    if len(result) != len(set(result)):
+        raise ArtifactValidationError(f"{context} contains duplicates.")
+    return result
+
+
+def _derived(prefix: str, body: Mapping[str, object]) -> str:
+    return f"{prefix}-{hashlib.sha256(canonical_json_bytes(body)).hexdigest()}"
+
+
+def _digest(value: object) -> str:
+    return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+
+
+def _content_bound(
+    value: Mapping[str, object], *, id_field: str, prefix: str
+) -> dict[str, object]:
+    body = {key: item for key, item in value.items() if key != id_field}
+    if value[id_field] != _derived(prefix, body):
+        raise ArtifactValidationError(f"{id_field} is not content-derived.")
+    return dict(value)
+
+
+def _identity(value: object, context: str) -> dict[str, str]:
+    raw = _exact(
+        value,
+        {"adapter_id", "model_id", "provider_endpoint_id"},
+        context,
+    )
+    return {
+        name: _identifier(raw[name], f"{context} {name}")
+        for name in ("adapter_id", "model_id", "provider_endpoint_id")
+    }
+
+
+def _require_independent_identity(
+    first: Mapping[str, str], second: Mapping[str, str], context: str
+) -> None:
+    if first == second or first["model_id"] == second["model_id"]:
+        raise ArtifactValidationError(f"{context} must be independent.")
+
+
+def validate_proposal_role_identities(
+    *,
+    proposer_identity: object,
+    reviewer_identity: object,
+    evaluator_identity: object | None = None,
+) -> dict[str, dict[str, str]]:
+    """Validate proposer/reviewer independence and optional evaluator separation."""
+
+    proposer = _identity(proposer_identity, "Proposal proposer identity")
+    reviewer = _identity(reviewer_identity, "Proposal reviewer identity")
+    _require_independent_identity(proposer, reviewer, "Proposal reviewer")
+    identities = {"proposer": proposer, "reviewer": reviewer}
+    if evaluator_identity is not None:
+        evaluator = _identity(evaluator_identity, "Proposal evaluator identity")
+        _require_independent_identity(evaluator, proposer, "Proposal evaluator identity")
+        _require_independent_identity(evaluator, reviewer, "Proposal evaluator identity")
+        identities["evaluator"] = evaluator
+    return identities
+
+
+def _review_rule(value: object, context: str) -> tuple[str, Mapping[str, object]]:
+    rule_id = _identifier(value, f"{context} rule")
+    rule = PROPOSAL_REVIEW_RULES.get(rule_id)
+    if rule is None:
+        raise ArtifactValidationError(f"{context} rule is unsupported.")
+    return rule_id, rule
+
+
+def validate_proposal_evidence_view(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "evidence",
+            "evidence_prefix_verdict_sha256",
+            "evidence_view_id",
+            "schema_version",
+            "source_snapshot_sha256",
+        },
+        "ProposalEvidenceView",
+    )
+    if raw["schema_version"] != PROPOSAL_EVIDENCE_VIEW_SCHEMA:
+        raise ArtifactValidationError("ProposalEvidenceView schema is unsupported.")
+    if not isinstance(raw["evidence"], list) or not raw["evidence"]:
+        raise ArtifactValidationError("ProposalEvidenceView requires active Evidence.")
+    evidence = []
+    for item in raw["evidence"]:
+        row = _exact(
+            item,
+            {
+                "artifact_sha256",
+                "evidence_id",
+                "evidence_sha256",
+                "relation",
+                "semantic_binding_sha256",
+                "source_quote",
+                "source_quote_sha256",
+                "source_statement",
+                "statement_sha256",
+                "status",
+                "target_atom_id",
+            },
+            "Proposal Evidence entry",
+        )
+        if row["status"] != "active":
+            raise ArtifactValidationError("ProposalEvidenceView cannot expose inactive Evidence.")
+        relation = _identifier(row["relation"], "Proposal Evidence relation")
+        if relation not in {"bounds", "contradicts", "extends", "supports"}:
+            raise ArtifactValidationError("Proposal Evidence relation is invalid.")
+        source_statement = _text(
+            row["source_statement"], "Proposal Evidence source statement", limit=1200
+        )
+        source_quote = _text(
+            row["source_quote"], "Proposal Evidence source quote", limit=100_000
+        )
+        quote_sha256 = _sha(
+            row["source_quote_sha256"], "Proposal Evidence source quote hash"
+        )
+        if hashlib.sha256(source_quote.encode("utf-8")).hexdigest() != quote_sha256:
+            raise ArtifactValidationError("Proposal Evidence source quote hash differs.")
+        semantic_body = {
+            "relation": relation,
+            "target_atom_id": _identifier(
+                row["target_atom_id"], "Proposal Evidence target atom"
+            ),
+            "source_statement": source_statement,
+            "source_quote": source_quote,
+            "source_quote_sha256": quote_sha256,
+            "statement_sha256": _sha(
+                row["statement_sha256"], "Proposal Evidence statement hash"
+            ),
+        }
+        if row["semantic_binding_sha256"] != _digest(semantic_body):
+            raise ArtifactValidationError("Proposal Evidence semantic binding differs.")
+        evidence.append(
+            {
+                "evidence_id": _identifier(row["evidence_id"], "Proposal Evidence ID"),
+                "evidence_sha256": _sha(row["evidence_sha256"], "Proposal Evidence hash"),
+                "artifact_sha256": _sha(row["artifact_sha256"], "Proposal Evidence artifact"),
+                **semantic_body,
+                "semantic_binding_sha256": _sha(
+                    row["semantic_binding_sha256"],
+                    "Proposal Evidence semantic binding",
+                ),
+                "status": "active",
+            }
+        )
+    evidence.sort(key=lambda item: str(item["evidence_id"]))
+    identities = [str(item["evidence_id"]) for item in evidence]
+    if len(identities) != len(set(identities)):
+        raise ArtifactValidationError("ProposalEvidenceView repeats Evidence.")
+    normalized = {
+        "schema_version": PROPOSAL_EVIDENCE_VIEW_SCHEMA,
+        "evidence_view_id": _identifier(raw["evidence_view_id"], "Proposal Evidence view ID"),
+        "source_snapshot_sha256": _sha(raw["source_snapshot_sha256"], "Proposal Evidence snapshot"),
+        "evidence_prefix_verdict_sha256": _sha(
+            raw["evidence_prefix_verdict_sha256"],
+            "Proposal Evidence prefix verdict",
+        ),
+        "evidence": evidence,
+    }
+    return _content_bound(normalized, id_field="evidence_view_id", prefix="proposal-evidence")
+
+
+def build_proposal_evidence_entry(
+    *, evidence: object, relation: object, statement: object
+) -> dict[str, object]:
+    """Project one active W11 source Evidence without model-authored semantics."""
+
+    source_evidence = validate_evidence(evidence)
+    source_relation = validate_evidence_relation(relation)
+    source_statement = validate_evidence_statement(statement)
+    relation_sha256 = _digest(source_relation)
+    statement_sha256 = _digest(source_statement)
+    if (
+        source_evidence["kind"] != "source"
+        or source_evidence["status"] != "active"
+        or source_evidence["integrity_status"] != "verified"
+        or source_evidence["scientific_validity"] != "established"
+        or source_evidence["source_attempt"] is None
+        or source_evidence["artifact"]["sha256"] != relation_sha256
+    ):
+        raise ArtifactValidationError(
+            "Proposal Evidence requires active verified W11 source Evidence."
+        )
+    if (
+        source_relation["status"] != "accepted"
+        or source_relation["statement_sha256"] != statement_sha256
+    ):
+        raise ArtifactValidationError(
+            "Proposal Evidence relation and statement are cross-bound."
+        )
+    semantic_body = {
+        "relation": source_relation["relation"],
+        "target_atom_id": source_relation["target_atom_id"],
+        "source_statement": source_statement["statement"],
+        "source_quote": source_statement["exact_quote"],
+        "source_quote_sha256": source_statement["quote_sha256"],
+        "statement_sha256": statement_sha256,
+    }
+    return {
+        "evidence_id": source_evidence["evidence_id"],
+        "evidence_sha256": _digest(source_evidence),
+        "artifact_sha256": relation_sha256,
+        **semantic_body,
+        "semantic_binding_sha256": _digest(semantic_body),
+        "status": "active",
+    }
+
+
+def _validated_evidence_sources(value: object) -> list[Mapping[str, object]]:
+    if not isinstance(value, list) or not value:
+        raise ArtifactValidationError("Proposal Evidence sources must be a non-empty list.")
+    return [
+        _exact(item, {"evidence", "relation", "statement"}, "Proposal Evidence source")
+        for item in value
+    ]
+
+
+def build_proposal_evidence_view(
+    *,
+    source_snapshot_sha256: str,
+    evidence_prefix_verdict: object,
+    evidence_sources: object,
+) -> dict[str, object]:
+    prefix = validate_evidence_prefix_verdict(evidence_prefix_verdict)
+    if prefix["status"] != "accepted" or prefix["reviewer_independent"] is not True:
+        raise ArtifactValidationError(
+            "ProposalEvidenceView requires an accepted independent Evidence prefix."
+        )
+    sources = _validated_evidence_sources(evidence_sources)
+    body = {
+        "schema_version": PROPOSAL_EVIDENCE_VIEW_SCHEMA,
+        "source_snapshot_sha256": source_snapshot_sha256,
+        "evidence_prefix_verdict_sha256": _digest(prefix),
+        "evidence": sorted(
+            (
+                build_proposal_evidence_entry(
+                    evidence=item["evidence"],
+                    relation=item["relation"],
+                    statement=item["statement"],
+                )
+                for item in sources
+            ),
+            key=lambda item: str(item["evidence_id"]),
+        ),
+    }
+    return validate_proposal_evidence_view(
+        {"evidence_view_id": _derived("proposal-evidence", body), **body}
+    )
+
+
+def validate_proposal_evidence_membership(
+    evidence_ids: object,
+    evidence_view: object,
+    *,
+    context: str = "Proposal artifact Evidence",
+    allow_empty: bool = False,
+) -> list[str]:
+    """Validate that every referenced Evidence identity is active in the view."""
+
+    view = validate_proposal_evidence_view(evidence_view)
+    referenced = _ids(evidence_ids, context, allow_empty=allow_empty)
+    active = {str(item["evidence_id"]) for item in view["evidence"]}
+    missing = sorted(set(referenced) - active)
+    if missing:
+        raise ArtifactValidationError(
+            f"{context} contains Evidence outside the bound active view."
+        )
+    return sorted(referenced)
+
+
+def validate_proposal_evidence_binding(
+    artifact: object,
+    evidence_view: object,
+    *,
+    context: str = "Proposal artifact",
+    evidence_ids_field: str | None = "evidence_ids",
+    allow_empty: bool = False,
+) -> dict[str, object]:
+    """Validate an artifact's evidence-view hash and optional Evidence members."""
+
+    if not isinstance(artifact, Mapping):
+        raise ArtifactValidationError(f"{context} is invalid.")
+    view = validate_proposal_evidence_view(evidence_view)
+    binding = _sha(
+        artifact.get("evidence_view_sha256"), f"{context} evidence view"
+    )
+    if binding != _digest(view):
+        raise ArtifactValidationError(f"{context} evidence view is cross-bound.")
+    if evidence_ids_field is not None:
+        if evidence_ids_field not in artifact:
+            raise ArtifactValidationError(f"{context} lacks Evidence identities.")
+        validate_proposal_evidence_membership(
+            artifact[evidence_ids_field],
+            view,
+            context=f"{context} Evidence",
+            allow_empty=allow_empty,
+        )
+    return dict(artifact)
+
+
+def validate_problem_anchor(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "anchor_id",
+            "constraints",
+            "evidence_view_sha256",
+            "non_goals",
+            "research_question",
+            "research_scope_sha256",
+            "schema_version",
+            "success_conditions",
+            "uncertainties",
+        },
+        "ProblemAnchor",
+    )
+    if raw["schema_version"] != PROBLEM_ANCHOR_SCHEMA:
+        raise ArtifactValidationError("ProblemAnchor schema is unsupported.")
+    normalized = {
+        "schema_version": PROBLEM_ANCHOR_SCHEMA,
+        "anchor_id": _identifier(raw["anchor_id"], "ProblemAnchor ID"),
+        "research_scope_sha256": _sha(raw["research_scope_sha256"], "ProblemAnchor scope"),
+        "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "ProblemAnchor evidence"),
+        "research_question": _text(raw["research_question"], "ProblemAnchor question"),
+        "constraints": _texts(raw["constraints"], "ProblemAnchor constraints"),
+        "non_goals": _texts(raw["non_goals"], "ProblemAnchor non-goals"),
+        "success_conditions": _texts(raw["success_conditions"], "ProblemAnchor success"),
+        "uncertainties": _texts(raw["uncertainties"], "ProblemAnchor uncertainties", allow_empty=True),
+    }
+    return _content_bound(normalized, id_field="anchor_id", prefix="problem-anchor")
+
+
+def build_problem_anchor(**fields: object) -> dict[str, object]:
+    body = {"schema_version": PROBLEM_ANCHOR_SCHEMA, **fields}
+    return validate_problem_anchor({"anchor_id": _derived("problem-anchor", body), **body})
+
+
+def validate_hypothesis_candidate(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "assumptions",
+            "candidate_id",
+            "derivation",
+            "evidence_ids",
+            "evidence_view_sha256",
+            "falsification_rule",
+            "intervention",
+            "mechanism",
+            "observable_prediction",
+            "parent_candidate_id",
+            "revision",
+            "rival_explanation",
+            "schema_version",
+            "scope",
+            "status",
+            "trigger_reason",
+            "unknowns",
+        },
+        "HypothesisCandidate",
+    )
+    if raw["schema_version"] != HYPOTHESIS_CANDIDATE_SCHEMA:
+        raise ArtifactValidationError("HypothesisCandidate schema is unsupported.")
+    revision = raw["revision"]
+    if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
+        raise ArtifactValidationError("HypothesisCandidate revision is invalid.")
+    parent = raw["parent_candidate_id"]
+    if parent is not None:
+        parent = _identifier(parent, "HypothesisCandidate parent")
+    if (revision == 1) != (parent is None):
+        raise ArtifactValidationError("HypothesisCandidate lineage is invalid.")
+    derivation = raw["derivation"]
+    if derivation is not None:
+        derivation = _exact(
+            derivation,
+            {"kind", "source_candidate_id", "source_candidate_sha256"},
+            "HypothesisCandidate derivation",
+        )
+        if derivation["kind"] != "rival_of":
+            raise ArtifactValidationError("HypothesisCandidate derivation kind is invalid.")
+        derivation = {
+            "kind": "rival_of",
+            "source_candidate_id": _identifier(
+                derivation["source_candidate_id"],
+                "HypothesisCandidate derivation source",
+            ),
+            "source_candidate_sha256": _sha(
+                derivation["source_candidate_sha256"],
+                "HypothesisCandidate derivation source",
+            ),
+        }
+        if (
+            derivation["source_candidate_id"] == raw["candidate_id"]
+            or derivation["source_candidate_sha256"]
+            == hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+        ):
+            raise ArtifactValidationError(
+                "HypothesisCandidate cannot derive from itself."
+            )
+    if raw["status"] not in {"draft", "rejected", "revised", "selected"}:
+        raise ArtifactValidationError("HypothesisCandidate status is invalid.")
+    normalized = {
+        "schema_version": HYPOTHESIS_CANDIDATE_SCHEMA,
+        "candidate_id": _identifier(raw["candidate_id"], "HypothesisCandidate ID"),
+        "revision": revision,
+        "parent_candidate_id": parent,
+        "derivation": derivation,
+        "trigger_reason": _identifier(raw["trigger_reason"], "Hypothesis trigger"),
+        "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "Hypothesis evidence view"),
+        "evidence_ids": sorted(_ids(raw["evidence_ids"], "Hypothesis Evidence ID")),
+        "mechanism": _text(raw["mechanism"], "Hypothesis mechanism"),
+        "intervention": _text(raw["intervention"], "Hypothesis intervention"),
+        "observable_prediction": _text(raw["observable_prediction"], "Hypothesis prediction"),
+        "falsification_rule": _text(raw["falsification_rule"], "Hypothesis falsification"),
+        "rival_explanation": _text(raw["rival_explanation"], "Hypothesis rival"),
+        "scope": _text(raw["scope"], "Hypothesis scope"),
+        "assumptions": _texts(raw["assumptions"], "Hypothesis assumptions", allow_empty=True),
+        "unknowns": _texts(raw["unknowns"], "Hypothesis unknowns", allow_empty=True),
+        "status": raw["status"],
+    }
+    return _content_bound(normalized, id_field="candidate_id", prefix="hypothesis")
+
+
+def build_hypothesis_candidate(**fields: object) -> dict[str, object]:
+    fields.setdefault("derivation", None)
+    body = {"schema_version": HYPOTHESIS_CANDIDATE_SCHEMA, **fields}
+    return validate_hypothesis_candidate(
+        {"candidate_id": _derived("hypothesis", body), **body}
+    )
+
+
+_SEMANTIC_STOP_WORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "for",
+        "in",
+        "is",
+        "of",
+        "on",
+        "the",
+        "to",
+    }
+)
+
+
+_SEMANTIC_CANONICAL_TOKENS = {
+    "applied": "apply",
+    "applies": "apply",
+    "applying": "apply",
+    "caused": "cause",
+    "causes": "cause",
+    "causing": "cause",
+    "increased": "increase",
+    "increases": "increase",
+    "increasing": "increase",
+    "improved": "improve",
+    "improves": "improve",
+    "improving": "improve",
+    "measured": "measure",
+    "measures": "measure",
+    "predicted": "predict",
+    "predicts": "predict",
+}
+
+
+def _semantic_tokens(value: str) -> tuple[str, ...]:
+    normalized = unicodedata.normalize("NFKC", value).casefold()
+    tokens = re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
+    return tuple(
+        sorted(
+            {
+                _SEMANTIC_CANONICAL_TOKENS.get(token, token)
+                for token in tokens
+                if token not in _SEMANTIC_STOP_WORDS
+            }
+        )
+    )
+
+
+def _hypothesis_semantic_components(
+    candidate: Mapping[str, object],
+) -> dict[str, tuple[str, ...]]:
+    return {
+        field: _semantic_tokens(str(candidate[field]))
+        for field in ("mechanism", "observable_prediction", "rival_explanation")
+    }
+
+
+def build_hypothesis_semantic_fingerprint(candidate: object) -> str:
+    """Return a deterministic fingerprint for the hypothesis's scientific core."""
+
+    normalized = validate_hypothesis_candidate(candidate)
+    return _digest(_hypothesis_semantic_components(normalized))
+
+
+def _validate_hypothesis_semantic_distinctness(
+    candidates: Sequence[Mapping[str, object]],
+) -> None:
+    if len(candidates) < 2:
+        return
+    components = [_hypothesis_semantic_components(candidate) for candidate in candidates]
+    if any(not values for item in components for values in item.values()):
+        raise ArtifactValidationError(
+            "HypothesisSet rival semantic core is filler or unverifiable."
+        )
+    for index, left in enumerate(components):
+        left_core = (left["mechanism"], left["observable_prediction"])
+        left_tokens = {
+            (field, token) for field, values in left.items() for token in values
+        }
+        for right in components[index + 1 :]:
+            right_core = (right["mechanism"], right["observable_prediction"])
+            right_tokens = {
+                (field, token) for field, values in right.items() for token in values
+            }
+            union = left_tokens | right_tokens
+            similarity = len(left_tokens & right_tokens) / len(union)
+            if left_core == right_core or similarity >= 0.8:
+                raise ArtifactValidationError(
+                    "HypothesisSet rivals are semantic duplicates."
+                )
+
+
+def validate_hypothesis_set(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {"candidates", "evidence_view_sha256", "hypothesis_set_id", "schema_version", "selected_candidate_id"},
+        "HypothesisSet",
+    )
+    if raw["schema_version"] != HYPOTHESIS_SET_SCHEMA:
+        raise ArtifactValidationError("HypothesisSet schema is unsupported.")
+    if not isinstance(raw["candidates"], list) or not 1 <= len(raw["candidates"]) <= 3:
+        raise ArtifactValidationError("HypothesisSet must contain one to three candidates.")
+    candidates = [validate_hypothesis_candidate(item) for item in raw["candidates"]]
+    ids = [str(item["candidate_id"]) for item in candidates]
+    if len(ids) != len(set(ids)):
+        raise ArtifactValidationError("HypothesisSet repeats candidates.")
+    _validate_hypothesis_semantic_distinctness(candidates)
+    evidence_view_sha256 = _sha(
+        raw["evidence_view_sha256"], "HypothesisSet evidence"
+    )
+    for candidate in candidates:
+        if candidate["evidence_view_sha256"] != evidence_view_sha256:
+            raise ArtifactValidationError(
+                "HypothesisSet candidates must share its Evidence view."
+            )
+        if candidate["parent_candidate_id"] in ids:
+            raise ArtifactValidationError(
+                "HypothesisSet rivals cannot be parent-child revisions."
+            )
+        derivation = candidate["derivation"]
+        if derivation is not None:
+            source = next(
+                (
+                    item
+                    for item in candidates
+                    if item["candidate_id"] == derivation["source_candidate_id"]
+                ),
+                None,
+            )
+            if source is not None and hashlib.sha256(
+                canonical_json_bytes(source)
+            ).hexdigest() != derivation["source_candidate_sha256"]:
+                raise ArtifactValidationError(
+                    "HypothesisSet rival derivation source hash differs."
+                )
+    selected = raw["selected_candidate_id"]
+    if selected is not None and selected not in ids:
+        raise ArtifactValidationError("HypothesisSet selected candidate is unknown.")
+    if selected is not None:
+        selected = _identifier(selected, "HypothesisSet selected candidate")
+    marked_selected = [
+        str(candidate["candidate_id"])
+        for candidate in candidates
+        if candidate["status"] == "selected"
+    ]
+    if (selected is None and marked_selected) or (
+        selected is not None and marked_selected != [selected]
+    ):
+        raise ArtifactValidationError(
+            "HypothesisSet selected candidate and candidate statuses differ."
+        )
+    normalized = {
+        "schema_version": HYPOTHESIS_SET_SCHEMA,
+        "hypothesis_set_id": _identifier(raw["hypothesis_set_id"], "HypothesisSet ID"),
+        "evidence_view_sha256": evidence_view_sha256,
+        "candidates": candidates,
+        "selected_candidate_id": selected,
+    }
+    return _content_bound(normalized, id_field="hypothesis_set_id", prefix="hypothesis-set")
+
+
+def build_hypothesis_set(**fields: object) -> dict[str, object]:
+    body = {"schema_version": HYPOTHESIS_SET_SCHEMA, **fields}
+    return validate_hypothesis_set(
+        {"hypothesis_set_id": _derived("hypothesis-set", body), **body}
+    )
+
+
+def _review_issue(value: object) -> dict[str, object]:
+    raw = _exact(value, {"evidence_ids", "failure_class", "message", "rule_id", "target_paths"}, "Hypothesis review issue")
+    rule_id, rule = _review_rule(raw["rule_id"], "Hypothesis review issue")
+    if rule_id not in PROPOSAL_HYPOTHESIS_REVIEW_RULES:
+        raise ArtifactValidationError("Hypothesis review issue rule is outside this review.")
+    failure = _identifier(raw["failure_class"], "Hypothesis review failure class")
+    paths = _texts(raw["target_paths"], "Hypothesis review target paths")
+    if failure != rule["failure_class"] or paths != list(rule["target_paths"]):
+        raise ArtifactValidationError("Hypothesis review issue rule mapping is invalid.")
+    return {
+        "rule_id": rule_id,
+        "failure_class": failure,
+        "target_paths": paths,
+        "evidence_ids": sorted(_ids(raw["evidence_ids"], "Hypothesis review Evidence", allow_empty=True)),
+        "message": _text(raw["message"], "Hypothesis review message"),
+    }
+
+
+def validate_hypothesis_review(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "candidate_sha256",
+            "evidence_view_sha256",
+            "issues",
+            "proposer_identity",
+            "review_id",
+            "reviewer_identity",
+            "reviewer_receipt_sha256",
+            "schema_version",
+            "verdict",
+        },
+        "HypothesisReview",
+    )
+    if raw["schema_version"] != HYPOTHESIS_REVIEW_SCHEMA or raw["verdict"] not in {"accepted", "rejected", "revision_required"}:
+        raise ArtifactValidationError("HypothesisReview schema or verdict is invalid.")
+    identities = validate_proposal_role_identities(
+        proposer_identity=raw["proposer_identity"],
+        reviewer_identity=raw["reviewer_identity"],
+    )
+    proposer = identities["proposer"]
+    reviewer = identities["reviewer"]
+    if not isinstance(raw["issues"], list):
+        raise ArtifactValidationError("HypothesisReview issues must be a list.")
+    issues = [_review_issue(item) for item in raw["issues"]]
+    if (raw["verdict"] == "accepted") != (not issues):
+        raise ArtifactValidationError("HypothesisReview verdict and issues differ.")
+    normalized = {
+        "schema_version": HYPOTHESIS_REVIEW_SCHEMA,
+        "review_id": _identifier(raw["review_id"], "HypothesisReview ID"),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "HypothesisReview candidate"),
+        "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "HypothesisReview evidence"),
+        "proposer_identity": proposer,
+        "reviewer_identity": reviewer,
+        "reviewer_receipt_sha256": _nonzero_sha(
+            raw["reviewer_receipt_sha256"], "Hypothesis reviewer receipt"
+        ),
+        "verdict": raw["verdict"],
+        "issues": issues,
+    }
+    return _content_bound(normalized, id_field="review_id", prefix="hypothesis-review")
+
+
+def build_hypothesis_review(**fields: object) -> dict[str, object]:
+    body = {"schema_version": HYPOTHESIS_REVIEW_SCHEMA, **fields}
+    return validate_hypothesis_review(
+        {"review_id": _derived("hypothesis-review", body), **body}
+    )
+
+
+def validate_method_design(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "baseline_difference",
+            "candidate_sha256",
+            "evidence_ids",
+            "evidence_view_sha256",
+            "excluded_complexity",
+            "formalism",
+            "inputs",
+            "intervention_location",
+            "mechanism",
+            "method_id",
+            "outputs",
+            "schema_version",
+        },
+        "MethodDesign",
+    )
+    if raw["schema_version"] != METHOD_DESIGN_SCHEMA:
+        raise ArtifactValidationError("MethodDesign schema is unsupported.")
+    normalized = {
+        "schema_version": METHOD_DESIGN_SCHEMA,
+        "method_id": _identifier(raw["method_id"], "MethodDesign ID"),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "MethodDesign candidate"),
+        "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "MethodDesign evidence view"),
+        "evidence_ids": sorted(_ids(raw["evidence_ids"], "MethodDesign Evidence")),
+        "mechanism": _text(raw["mechanism"], "MethodDesign mechanism"),
+        "inputs": _texts(raw["inputs"], "MethodDesign inputs"),
+        "outputs": _texts(raw["outputs"], "MethodDesign outputs"),
+        "intervention_location": _text(raw["intervention_location"], "MethodDesign intervention"),
+        "baseline_difference": _text(raw["baseline_difference"], "MethodDesign baseline difference"),
+        "formalism": _text(raw["formalism"], "MethodDesign formalism"),
+        "excluded_complexity": _texts(raw["excluded_complexity"], "MethodDesign excluded complexity", allow_empty=True),
+    }
+    return _content_bound(normalized, id_field="method_id", prefix="method-design")
+
+
+def build_method_design(**fields: object) -> dict[str, object]:
+    body = {"schema_version": METHOD_DESIGN_SCHEMA, **fields}
+    return validate_method_design({"method_id": _derived("method-design", body), **body})
+
+
+def _development_split(value: object, context: str) -> str:
+    split = _text(value, context)
+    normalized = re.sub(r"[^a-z0-9]", "", split.casefold())
+    if re.search(r"(?:final|heldout|holdout|test)", normalized):
+        raise ArtifactValidationError(f"{context} exposes final-test data.")
+    return split
+
+
+def validate_minimum_experiment_plan(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "ablations",
+            "assets",
+            "baselines",
+            "candidate_sha256",
+            "claim",
+            "comparators",
+            "control_variables",
+            "dependent_variables",
+            "development_split",
+            "failure_interpretation",
+            "independent_variables",
+            "method_sha256",
+            "metrics",
+            "plan_id",
+            "repetitions",
+            "resource_budget",
+            "schema_version",
+            "seeds",
+            "stop_conditions",
+            "success_rule",
+        },
+        "MinimumExperimentPlan",
+    )
+    if raw["schema_version"] != MINIMUM_EXPERIMENT_PLAN_SCHEMA:
+        raise ArtifactValidationError("MinimumExperimentPlan schema is unsupported.")
+    repetitions = raw["repetitions"]
+    if isinstance(repetitions, bool) or not isinstance(repetitions, int) or not 1 <= repetitions <= 64:
+        raise ArtifactValidationError("MinimumExperimentPlan repetitions are invalid.")
+    seeds = raw["seeds"]
+    if not isinstance(seeds, list) or not seeds or len(seeds) > 16 or any(isinstance(item, bool) or not isinstance(item, int) or item < 0 for item in seeds):
+        raise ArtifactValidationError("MinimumExperimentPlan seeds are invalid.")
+    if len(seeds) != len(set(seeds)):
+        raise ArtifactValidationError("MinimumExperimentPlan repeats seeds.")
+    normalized = {
+        "schema_version": MINIMUM_EXPERIMENT_PLAN_SCHEMA,
+        "plan_id": _identifier(raw["plan_id"], "MinimumExperimentPlan ID"),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "MinimumExperimentPlan candidate"),
+        "method_sha256": _sha(raw["method_sha256"], "MinimumExperimentPlan method"),
+        "claim": _text(raw["claim"], "MinimumExperimentPlan claim"),
+        "assets": _texts(raw["assets"], "MinimumExperimentPlan assets"),
+        "development_split": _development_split(
+            raw["development_split"], "MinimumExperimentPlan development split"
+        ),
+        "baselines": _texts(raw["baselines"], "MinimumExperimentPlan baselines"),
+        "ablations": _texts(raw["ablations"], "MinimumExperimentPlan ablations"),
+        "comparators": _texts(raw["comparators"], "MinimumExperimentPlan comparators"),
+        "independent_variables": _texts(raw["independent_variables"], "MinimumExperimentPlan independent variables"),
+        "dependent_variables": _texts(raw["dependent_variables"], "MinimumExperimentPlan dependent variables"),
+        "control_variables": _texts(raw["control_variables"], "MinimumExperimentPlan control variables"),
+        "metrics": _texts(raw["metrics"], "MinimumExperimentPlan metrics"),
+        "seeds": list(seeds),
+        "repetitions": repetitions,
+        "resource_budget": _text(raw["resource_budget"], "MinimumExperimentPlan resources"),
+        "success_rule": _text(raw["success_rule"], "MinimumExperimentPlan success rule"),
+        "failure_interpretation": _text(raw["failure_interpretation"], "MinimumExperimentPlan failure interpretation"),
+        "stop_conditions": _texts(raw["stop_conditions"], "MinimumExperimentPlan stop conditions"),
+    }
+    return _content_bound(normalized, id_field="plan_id", prefix="minimum-experiment")
+
+
+def build_minimum_experiment_plan(**fields: object) -> dict[str, object]:
+    body = {"schema_version": MINIMUM_EXPERIMENT_PLAN_SCHEMA, **fields}
+    return validate_minimum_experiment_plan(
+        {"plan_id": _derived("minimum-experiment", body), **body}
+    )
+
+
+def build_proposal_issue(
+    *,
+    rule_id: str,
+    failure_class: str,
+    owner_path: str,
+    target_paths: Sequence[str],
+    evidence_ids: Sequence[str],
+    candidate_sha256: str,
+    message: str,
+    required_action: str,
+) -> dict[str, object]:
+    normalized_rule_id, rule = _review_rule(rule_id, "Proposal issue")
+    normalized_targets = _texts(list(target_paths), "Proposal issue targets")
+    normalized_owner = _text(owner_path, "Proposal issue owner", limit=512)
+    if (
+        failure_class != rule["failure_class"]
+        or required_action != rule["required_action"]
+        or normalized_owner != rule["owner_path"]
+        or normalized_targets != list(rule["target_paths"])
+    ):
+        raise ArtifactValidationError("Proposal issue rule mapping is invalid.")
+    body = {
+        "rule_id": normalized_rule_id,
+        "failure_class": failure_class,
+        "owner_path": normalized_owner,
+        "target_paths": normalized_targets,
+        "evidence_ids": sorted(_ids(list(evidence_ids), "Proposal issue Evidence", allow_empty=True)),
+        "candidate_sha256": _sha(candidate_sha256, "Proposal issue candidate"),
+        "message": _text(message, "Proposal issue message"),
+        "required_action": required_action,
+        "status": "open",
+    }
+    if not body["owner_path"].startswith("/") or any(not item.startswith("/") or ".." in item for item in body["target_paths"]):
+        raise ArtifactValidationError("Proposal issue paths are unsafe.")
+    return {"issue_id": _derived("proposal-issue", body), **body}
+
+
+def build_proposal_issue_from_finding(
+    finding: object,
+    *,
+    candidate_sha256: str,
+    allowed_rules: Sequence[str] | None = None,
+) -> dict[str, object]:
+    """Map a reviewer finding through the immutable code-owned rule table."""
+
+    raw = _exact(
+        finding,
+        {"evidence_ids", "message", "rule_id"},
+        "Proposal reviewer finding",
+    )
+    rule_id, rule = _review_rule(raw["rule_id"], "Proposal reviewer finding")
+    if allowed_rules is not None:
+        allowed = {
+            _identifier(item, "Proposal reviewer allowed rule") for item in allowed_rules
+        }
+        if rule_id not in allowed:
+            raise ArtifactValidationError(
+                "Proposal reviewer finding is outside this review."
+            )
+    return build_proposal_issue(
+        rule_id=rule_id,
+        failure_class=str(rule["failure_class"]),
+        owner_path=str(rule["owner_path"]),
+        target_paths=list(rule["target_paths"]),
+        evidence_ids=_ids(
+            raw["evidence_ids"], "Proposal reviewer finding Evidence", allow_empty=True
+        ),
+        candidate_sha256=candidate_sha256,
+        message=_text(raw["message"], "Proposal reviewer finding message"),
+        required_action=str(rule["required_action"]),
+    )
+
+
+def _issue(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {"candidate_sha256", "evidence_ids", "failure_class", "issue_id", "message", "owner_path", "required_action", "rule_id", "status", "target_paths"},
+        "Proposal issue",
+    )
+    if raw["status"] not in {"open", "resolved", "superseded"}:
+        raise ArtifactValidationError("Proposal issue state is invalid.")
+    rule_id, rule = _review_rule(raw["rule_id"], "Proposal issue")
+    owner_path = _text(raw["owner_path"], "Proposal issue owner", limit=512)
+    target_paths = _texts(raw["target_paths"], "Proposal issue targets")
+    if (
+        raw["failure_class"] != rule["failure_class"]
+        or raw["required_action"] != rule["required_action"]
+        or owner_path != rule["owner_path"]
+        or target_paths != list(rule["target_paths"])
+    ):
+        raise ArtifactValidationError("Proposal issue rule mapping is invalid.")
+    body = {
+        "rule_id": rule_id,
+        "failure_class": raw["failure_class"],
+        "owner_path": owner_path,
+        "target_paths": target_paths,
+        "evidence_ids": sorted(_ids(raw["evidence_ids"], "Proposal issue Evidence", allow_empty=True)),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "Proposal issue candidate"),
+        "message": _text(raw["message"], "Proposal issue message"),
+        "required_action": raw["required_action"],
+        "status": raw["status"],
+    }
+    if not body["owner_path"].startswith("/") or any(not item.startswith("/") or ".." in item for item in body["target_paths"]):
+        raise ArtifactValidationError("Proposal issue paths are unsafe.")
+    expected = _derived("proposal-issue", {**body, "status": "open"})
+    if raw["issue_id"] != expected:
+        raise ArtifactValidationError("Proposal issue ID is not stable.")
+    return {"issue_id": expected, **body}
+
+
+def validate_proposal_issue_ledger(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "candidate_sha256",
+            "issues",
+            "ledger_id",
+            "proposer_identity",
+            "review_sha256",
+            "reviewer_identity",
+            "reviewer_receipt_sha256",
+            "schema_version",
+        },
+        "ProposalIssueLedger",
+    )
+    if raw["schema_version"] != PROPOSAL_ISSUE_LEDGER_SCHEMA:
+        raise ArtifactValidationError("ProposalIssueLedger schema is unsupported.")
+    identities = validate_proposal_role_identities(
+        proposer_identity=raw["proposer_identity"],
+        reviewer_identity=raw["reviewer_identity"],
+    )
+    proposer = identities["proposer"]
+    reviewer = identities["reviewer"]
+    if not isinstance(raw["issues"], list):
+        raise ArtifactValidationError("ProposalIssueLedger issues must be a list.")
+    issues = [_issue(item) for item in raw["issues"]]
+    ids = [str(item["issue_id"]) for item in issues]
+    if len(ids) != len(set(ids)):
+        raise ArtifactValidationError("ProposalIssueLedger repeats issues.")
+    normalized = {
+        "schema_version": PROPOSAL_ISSUE_LEDGER_SCHEMA,
+        "ledger_id": _identifier(raw["ledger_id"], "ProposalIssueLedger ID"),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "ProposalIssueLedger candidate"),
+        "review_sha256": _sha(raw["review_sha256"], "ProposalIssueLedger review"),
+        "proposer_identity": proposer,
+        "reviewer_identity": reviewer,
+        "reviewer_receipt_sha256": _nonzero_sha(
+            raw["reviewer_receipt_sha256"], "Proposal ledger reviewer receipt"
+        ),
+        "issues": sorted(issues, key=lambda item: str(item["issue_id"])),
+    }
+    return _content_bound(normalized, id_field="ledger_id", prefix="proposal-ledger")
+
+
+def build_proposal_issue_ledger(**fields: object) -> dict[str, object]:
+    body = {"schema_version": PROPOSAL_ISSUE_LEDGER_SCHEMA, **fields}
+    return validate_proposal_issue_ledger(
+        {"ledger_id": _derived("proposal-ledger", body), **body}
+    )
+
+
+def build_proposal_design_review_binding(
+    *,
+    proposer_identity: object,
+    reviewer_identity: object,
+    reviewer_receipt_sha256: str,
+    issues: object,
+    candidate: object,
+    method: object,
+    experiment_plan: object,
+    evidence_view: object,
+) -> str:
+    """Hash the exact validated inputs and findings of a design review."""
+
+    identities = validate_proposal_role_identities(
+        proposer_identity=proposer_identity,
+        reviewer_identity=reviewer_identity,
+    )
+    proposer = identities["proposer"]
+    reviewer = identities["reviewer"]
+    receipt_sha256 = _nonzero_sha(
+        reviewer_receipt_sha256, "Proposal review reviewer receipt"
+    )
+    normalized_candidate = validate_hypothesis_candidate(candidate)
+    normalized_method = validate_method_design(method)
+    plan = validate_minimum_experiment_plan(experiment_plan)
+    view = validate_proposal_evidence_view(evidence_view)
+    if not isinstance(issues, list):
+        raise ArtifactValidationError("Proposal review issues must be a list.")
+    normalized_issues = sorted(
+        (_issue(item) for item in issues), key=lambda item: str(item["issue_id"])
+    )
+
+    candidate_sha256 = _digest(normalized_candidate)
+    method_sha256 = _digest(normalized_method)
+    validate_proposal_evidence_binding(
+        normalized_candidate, view, context="Proposal review hypothesis"
+    )
+    validate_proposal_evidence_binding(
+        normalized_method, view, context="Proposal review method"
+    )
+    if not set(normalized_method["evidence_ids"]) <= set(
+        normalized_candidate["evidence_ids"]
+    ):
+        raise ArtifactValidationError("Proposal review method Evidence is cross-bound.")
+    if normalized_method["candidate_sha256"] != candidate_sha256:
+        raise ArtifactValidationError("Proposal review method candidate is cross-bound.")
+    if (
+        plan["candidate_sha256"] != candidate_sha256
+        or plan["method_sha256"] != method_sha256
+    ):
+        raise ArtifactValidationError("Proposal review experiment is cross-bound.")
+    for issue in normalized_issues:
+        if issue["status"] != "open" or issue["candidate_sha256"] != candidate_sha256:
+            raise ArtifactValidationError("Proposal review issue is cross-bound.")
+        validate_proposal_evidence_membership(
+            issue["evidence_ids"],
+            view,
+            context="Proposal review issue Evidence",
+            allow_empty=True,
+        )
+    return _digest(
+        {
+            "proposer_identity": proposer,
+            "reviewer_identity": reviewer,
+            "reviewer_receipt_sha256": receipt_sha256,
+            "issues": normalized_issues,
+            "candidate_sha256": candidate_sha256,
+            "method_sha256": method_sha256,
+            "experiment_plan_sha256": _digest(plan),
+            "evidence_view_sha256": _digest(view),
+        }
+    )
+
+
+def validate_proposal_revision(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {"base_candidate_sha256", "base_experiment_sha256", "base_method_sha256", "issue_ids", "operations", "revision_id", "schema_version"},
+        "ProposalRevision",
+    )
+    if raw["schema_version"] != PROPOSAL_REVISION_SCHEMA:
+        raise ArtifactValidationError("ProposalRevision schema is unsupported.")
+    if not isinstance(raw["operations"], list) or not raw["operations"] or len(raw["operations"]) > 32:
+        raise ArtifactValidationError("ProposalRevision operations are invalid.")
+    operations = []
+    for item in raw["operations"]:
+        row = _exact(item, {"path", "value"}, "ProposalRevision operation")
+        path = _text(row["path"], "ProposalRevision path", limit=512)
+        parts = path.split("/")[1:] if path.startswith("/") else []
+        if (
+            len(parts) != 2
+            or parts[0] not in {"experiment", "hypothesis", "method"}
+            or any(not part or part in {".", ".."} for part in parts)
+            or any(
+                part in {
+                    "parent_candidate_id",
+                    "revision",
+                    "schema_version",
+                    "status",
+                    "trigger_reason",
+                }
+                or part.endswith("_id")
+                or part.endswith("_ids")
+                or part.endswith("_sha256")
+                for part in parts[1:]
+            )
+        ):
+            raise ArtifactValidationError("ProposalRevision path is forbidden.")
+        if not isinstance(row["value"], (str, int, float, bool, list)) or row["value"] is None:
+            raise ArtifactValidationError("ProposalRevision value is invalid.")
+        if parts[-1] == "development_split":
+            _development_split(row["value"], "ProposalRevision development split")
+        operations.append({"path": path, "value": row["value"]})
+    paths = [str(item["path"]) for item in operations]
+    if len(paths) != len(set(paths)):
+        raise ArtifactValidationError("ProposalRevision repeats a target path.")
+    normalized = {
+        "schema_version": PROPOSAL_REVISION_SCHEMA,
+        "revision_id": _identifier(raw["revision_id"], "ProposalRevision ID"),
+        "issue_ids": sorted(_ids(raw["issue_ids"], "ProposalRevision issue")),
+        "base_candidate_sha256": _sha(raw["base_candidate_sha256"], "ProposalRevision candidate"),
+        "base_method_sha256": _optional_sha(raw["base_method_sha256"], "ProposalRevision method"),
+        "base_experiment_sha256": _optional_sha(raw["base_experiment_sha256"], "ProposalRevision experiment"),
+        "operations": operations,
+    }
+    return _content_bound(normalized, id_field="revision_id", prefix="proposal-revision")
+
+
+def build_proposal_revision(**fields: object) -> dict[str, object]:
+    body = {"schema_version": PROPOSAL_REVISION_SCHEMA, **fields}
+    return validate_proposal_revision(
+        {"revision_id": _derived("proposal-revision", body), **body}
+    )
+
+
+def validate_diagnostic_execution_card(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {"candidate_sha256", "card_id", "cells", "decision_rule", "development_split", "evidence_view_sha256", "expected_artifacts", "experiment_plan_sha256", "method_sha256", "observable", "schema_version", "seeds"},
+        "DiagnosticExecutionCard",
+    )
+    if raw["schema_version"] != DIAGNOSTIC_EXECUTION_CARD_SCHEMA:
+        raise ArtifactValidationError("DiagnosticExecutionCard schema is unsupported.")
+    cells = _texts(raw["cells"], "DiagnosticExecutionCard cells")
+    seeds = raw["seeds"]
+    if not isinstance(seeds, list) or not seeds or any(isinstance(item, bool) or not isinstance(item, int) or item < 0 for item in seeds):
+        raise ArtifactValidationError("DiagnosticExecutionCard seeds are invalid.")
+    normalized = {
+        "schema_version": DIAGNOSTIC_EXECUTION_CARD_SCHEMA,
+        "card_id": _identifier(raw["card_id"], "DiagnosticExecutionCard ID"),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "DiagnosticExecutionCard candidate"),
+        "method_sha256": _sha(raw["method_sha256"], "DiagnosticExecutionCard method"),
+        "experiment_plan_sha256": _sha(raw["experiment_plan_sha256"], "DiagnosticExecutionCard experiment"),
+        "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "DiagnosticExecutionCard evidence"),
+        "development_split": _development_split(
+            raw["development_split"], "DiagnosticExecutionCard split"
+        ),
+        "cells": cells,
+        "observable": _text(raw["observable"], "DiagnosticExecutionCard observable"),
+        "decision_rule": _text(raw["decision_rule"], "DiagnosticExecutionCard rule"),
+        "seeds": list(seeds),
+        "expected_artifacts": _texts(raw["expected_artifacts"], "DiagnosticExecutionCard artifacts"),
+    }
+    return _content_bound(normalized, id_field="card_id", prefix="diagnostic-card")
+
+
+def compile_diagnostic_execution_card(
+    *,
+    candidate_sha256: str,
+    method_sha256: str,
+    evidence_view_sha256: str,
+    experiment_plan: Mapping[str, object],
+) -> dict[str, object]:
+    plan = validate_minimum_experiment_plan(experiment_plan)
+    body = {
+        "schema_version": DIAGNOSTIC_EXECUTION_CARD_SCHEMA,
+        "candidate_sha256": candidate_sha256,
+        "method_sha256": method_sha256,
+        "experiment_plan_sha256": hashlib.sha256(canonical_json_bytes(plan)).hexdigest(),
+        "evidence_view_sha256": evidence_view_sha256,
+        "development_split": plan["development_split"],
+        "cells": [*plan["baselines"], *plan["ablations"]],
+        "observable": str(plan["dependent_variables"][0]),
+        "decision_rule": plan["success_rule"],
+        "seeds": plan["seeds"],
+        "expected_artifacts": ["metrics.json", "run-manifest.json", "decision.json"],
+    }
+    return validate_diagnostic_execution_card(
+        {"card_id": _derived("diagnostic-card", body), **body}
+    )
+
+
+def validate_agent_proposal_package(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "anchor_sha256",
+            "candidate_sha256",
+            "design_ledger_sha256",
+            "diagnostic_card_sha256",
+            "evidence_view_sha256",
+            "experiment_plan_sha256",
+            "hypothesis_review_sha256",
+            "method_sha256",
+            "package_id",
+            "projection",
+            "schema_version",
+        },
+        "AgentProposalPackage",
+    )
+    if raw["schema_version"] != AGENT_PROPOSAL_PACKAGE_SCHEMA:
+        raise ArtifactValidationError("AgentProposalPackage schema is unsupported.")
+    normalized = {
+        "schema_version": AGENT_PROPOSAL_PACKAGE_SCHEMA,
+        "package_id": _identifier(raw["package_id"], "AgentProposalPackage ID"),
+        "anchor_sha256": _sha(raw["anchor_sha256"], "AgentProposalPackage anchor"),
+        "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "AgentProposalPackage evidence"),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "AgentProposalPackage candidate"),
+        "hypothesis_review_sha256": _sha(
+            raw["hypothesis_review_sha256"],
+            "AgentProposalPackage hypothesis review",
+        ),
+        "method_sha256": _sha(raw["method_sha256"], "AgentProposalPackage method"),
+        "experiment_plan_sha256": _sha(raw["experiment_plan_sha256"], "AgentProposalPackage experiment"),
+        "diagnostic_card_sha256": _sha(raw["diagnostic_card_sha256"], "AgentProposalPackage card"),
+        "design_ledger_sha256": _sha(
+            raw["design_ledger_sha256"], "AgentProposalPackage design ledger"
+        ),
+        "projection": _text(raw["projection"], "AgentProposalPackage projection", limit=16384),
+    }
+    return _content_bound(normalized, id_field="package_id", prefix="agent-proposal")
+
+
+def build_agent_proposal_package(**fields: object) -> dict[str, object]:
+    body = {"schema_version": AGENT_PROPOSAL_PACKAGE_SCHEMA, **fields}
+    return validate_agent_proposal_package(
+        {"package_id": _derived("agent-proposal", body), **body}
+    )

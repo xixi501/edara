@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+import base64
+import json
+import pytest
+from edara.agent.call_journal import CallOutcomeUnknown, ModelCallJournal
+from edara.agent.model_transport import JournalModelTransport
+from edara.agent.store_v2 import StateStoreError, digest
+from edara.llm.budget import LLMBudgetLedger
+from edara.llm.client import LLMClient
+from edara.errors import LLMError
+from test_agent_call_journal import capsule
+from test_agent_task_state import create as create_empty, payload, CODECS, VALIDATORS
+from edara.agent.task_state import initialize_task, CAPSULE_SCHEMA
+from edara.agent.store_v2 import ObjectRef, AgentStateStoreV2
+from edara.agent.contracts import canonical_json_bytes
+from edara.llm.budget import policy_sha256
+from budget_fixture import _policy, BASE_URL, MODEL
+
+IDENTITY = {"adapter_id": "fake-model", "model_id": MODEL, "provider_endpoint_id": "offline"}
+
+
+PARAMETERS = {"max_tokens": 20, "temperature": 0, "json_mode": True, "request_options": {}, "response_format_json": True}
+
+
+def create(path, *, topic_skill=False):
+    if topic_skill:
+        from edara.agent.research_execution_state import RESEARCH_EXECUTION_CODECS, validate_research_execution_transition
+
+        store = AgentStateStoreV2.create(path, codecs=(*CODECS, *RESEARCH_EXECUTION_CODECS),
+            validators=VALIDATORS | {"research_execution": validate_research_execution_transition},
+            source_manifest={"fixture": "native topic Skill transport"})
+    else:
+        store = create_empty(path)
+    root = payload(store, allow_models=True)
+    authorization = json.loads(store.read_blob(ObjectRef.parse(root["budget_capsule"])))
+    authorization["billing_policy_sha256"] = policy_sha256(_policy())
+    authorization["roles"]["proposer"].update(identity=IDENTITY, base_url=BASE_URL, billing_mode="priced")
+    if topic_skill:
+        from edara.agent.research_evidence_skills import TOPIC_FRAME_CAPABILITY
+
+        root["allowed_capabilities"] = sorted(["agent.plan.extend", TOPIC_FRAME_CAPABILITY])
+        root["permission_ceiling"].update(filesystem_read=True, filesystem_write=True)
+        root["hard_budget"]["max_input_tokens"] = 20000
+        authorization["roles"]["proposer"].update(max_input_tokens=20000, request_input_token_bound=10000)
+    root["budget_capsule"] = store.put_blob("run_capsule", CAPSULE_SCHEMA, canonical_json_bytes(authorization)).as_dict()
+    root["hard_budget"]["max_cost_microusd"] = _policy()["max_cost_microusd"]
+    initialize_task(store, root)
+    return store
+
+
+def reopen(path):
+    return AgentStateStoreV2.open(path, codecs=CODECS, validators=VALIDATORS, writable=True)
+
+
+@pytest.fixture(autouse=True)
+def clear_budget():
+    LLMClient.clear_budget()
+    yield
+    LLMClient.clear_budget()
+
+
+def prepare(store):
+    context = capsule(store)
+    context["model_identity"] = IDENTITY
+    context["capsule_sha256"] = digest({k: v for k, v in context.items() if k != "capsule_sha256"})
+    return ModelCallJournal(store).prepare("raw-response", context, parameters=PARAMETERS), context
+
+
+def response_bytes(*, model=MODEL):
+    return json.dumps({"model": model, "choices": [{"message": {"content": '{"answer": "fixture"}'}}],
+        "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}}, indent=3).encode()
+
+
+def fake_http(monkeypatch, raw, requests):
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return raw
+    def urlopen(request, timeout):
+        requests.append(json.loads(request.data))
+        return Response()
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+
+
+def transport(store, ledger):
+    LLMClient.configure_budget(ledger)
+    return JournalModelTransport(ModelCallJournal(store), client=LLMClient(
+        BASE_URL, "fake-key", MODEL, max_retries=0), identity=IDENTITY, ledger=ledger)
+
+
+def test_original_response_and_exact_messages_survive_reopen_without_resend(tmp_path, monkeypatch):
+    raw, requests = response_bytes(), []
+    fake_http(monkeypatch, raw, requests)
+    ledger = LLMBudgetLedger(_policy(), tmp_path / "billing.json")
+    with create(tmp_path) as store:
+        call, context = prepare(store)
+        runner = transport(store, ledger)
+        text, usage = runner.obtain(call)
+        assert json.loads(text) == {"answer": "fixture"} and usage["total_tokens"] == 7
+        assert requests[0]["messages"] == context["messages"]
+        saved, _ = runner.journal.saved_response(call)
+        assert base64.b64decode(json.loads(saved)["provider_response_base64"]) == raw
+    with reopen(tmp_path) as store:
+        assert transport(store, ledger).obtain(call) == (text, usage)
+        assert len(requests) == 1 and len(ledger.receipt()["attempts"]) == 1
+        assert store.verify()["verdict"] == "passed"
+
+
+def test_response_capture_precedes_billing_and_recovers_same_reservation(tmp_path, monkeypatch):
+    raw, requests = response_bytes(), []
+    fake_http(monkeypatch, raw, requests)
+    ledger = LLMBudgetLedger(_policy(), tmp_path / "billing.json")
+    reconcile = ledger.reconcile
+    with create(tmp_path) as store:
+        call, _ = prepare(store)
+        runner = transport(store, ledger)
+        def interrupt(*args, **kwargs):
+            assert runner.journal.record(call)["phase"] == "received"
+            raise RuntimeError("fixture interruption before settlement")
+        monkeypatch.setattr(ledger, "reconcile", interrupt)
+        with pytest.raises(RuntimeError, match="before settlement"):
+            runner.obtain(call)
+        assert ledger.receipt()["attempts"][0]["status"] == "reserved"
+    monkeypatch.setattr(ledger, "reconcile", reconcile)
+    with reopen(tmp_path) as store:
+        assert transport(store, ledger).obtain(call)[1]["total_tokens"] == 7
+        assert ledger.receipt()["attempts"][0]["status"] == "completed"
+        assert len(requests) == 1
+
+
+@pytest.mark.parametrize("raw", [b"not provider JSON", response_bytes(model="another-model")])
+def test_invalid_provider_reply_remains_saved_and_is_never_resent(tmp_path, monkeypatch, raw):
+    requests = []
+    fake_http(monkeypatch, raw, requests)
+    ledger = LLMBudgetLedger(_policy(), tmp_path / "billing.json")
+    with create(tmp_path) as store:
+        call, _ = prepare(store)
+        runner = transport(store, ledger)
+        with pytest.raises((LLMError, StateStoreError)):
+            runner.obtain(call)
+        assert runner.journal.record(call)["phase"] == "received"
+        with pytest.raises(StateStoreError):
+            runner.obtain(call)
+        assert len(requests) == 1
+        saved, _ = runner.journal.saved_response(call)
+        assert base64.b64decode(json.loads(saved)["provider_response_base64"]) == raw
+
+
+def test_unknown_dispatch_and_client_drift_do_not_send(tmp_path, monkeypatch):
+    requests = []
+    fake_http(monkeypatch, response_bytes(), requests)
+    ledger = LLMBudgetLedger(_policy(), tmp_path / "billing.json")
+    with create(tmp_path) as store:
+        call, _ = prepare(store)
+        runner = transport(store, ledger)
+        runner.client.base_url = "https://other.test/v1"
+        with pytest.raises(StateStoreError, match="authorization|drifted"):
+            runner.obtain(call)
+        runner.client.base_url = BASE_URL
+        runner.journal.dispatch(call)
+        with pytest.raises(CallOutcomeUnknown):
+            runner.obtain(call)
+        assert requests == [] and ledger.receipt()["attempts"] == []
+
+
+def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, monkeypatch):
+    from edara.agent.execution_state import prepare_skill, read_skill_executions
+    from edara.agent.research_execution_state import prepare_research_execution_batch
+    from edara.agent.plan_state import prepare_plan_updates, read_plan
+    from edara.agent.store_v2 import StateUpdate
+    from edara.agent.model_transport import NativeResearchJSONModel
+    from edara.agent.research_model_ports import DeepSeekEvidenceProposer
+    from edara.agent.research_kernel import ResearchEvidenceAgentKernel
+    from edara.agent.research_evidence_skills import TopicFrameV2Skill
+    from edara.agent.research_workspace_v2 import ResearchWorkspaceV2
+    from edara.agent.research_memory import ResearchMemoryIndex, MemoryQuery, build_context_capsule
+    from edara.agent.skill_contracts import build_skill_invocation
+    from edara.agent.store_v2 import CommitBatch
+    from edara.agent.task_state import read_task_root
+    from test_agent_task_state import plan_updates, NOW
+
+    fields = {"objects": ["iterative model"], "tasks": ["error correction"], "methods": ["bounded correction"],
+              "mechanisms": ["contraction"], "constraints": ["fixed weights"], "unknowns": ["failure boundary"],
+              "include": ["source evidence"], "exclude": ["training changes"]}
+    response = json.loads(response_bytes())
+    response["choices"][0]["message"]["content"] = json.dumps(fields)
+    requests = []
+    fake_http(monkeypatch, json.dumps(response).encode(), requests)
+    ledger = LLMBudgetLedger(_policy(), tmp_path / "billing.json")
+
+    def context_factory(view, *, role, system, prompt, identity):
+        index = ResearchMemoryIndex(view, role=role, research_scope="fixture", encoder=None, mode="lexical_baseline")
+        try:
+            result = index.query(MemoryQuery(view.state_ref, role, "fixture", prompt))
+        finally:
+            index.close()
+        return build_context_capsule(result, instructions=system, model_identity=identity,
+            count_tokens=lambda messages: sum(len(item["content"]) for item in messages),
+            tokenizer_identity={"fixture": "character-count"})
+
+    with create(tmp_path, topic_skill=True) as store:
+        root = read_task_root(store.view())
+        inputs = [ObjectRef.parse(item) for item in root["initial_input_capsules"]]
+        workspace = ResearchWorkspaceV2(store, input_refs=inputs)
+        model = NativeResearchJSONModel(transport(store, ledger), role="proposer",
+                                       context_factory=context_factory, parameters=PARAMETERS)
+        skill = TopicFrameV2Skill(workspace, DeepSeekEvidenceProposer(model))
+        capability = skill.skill_spec["capability_id"]
+        store.commit(store.head(), CommitBatch(plan_updates(store, root, capability=capability)))
+        prepared_inputs = ResearchEvidenceAgentKernel().prepare_native_invocation(
+            view=store.view(), capability_id=capability, plan_node_id="node-0").inputs
+        invocation = build_skill_invocation(skill_spec=skill.skill_spec, source_state_ref=store.head().as_dict(),
+            plan_node_id="node-0", inputs=prepared_inputs, granted_permissions=skill.skill_spec["required_permissions"], created_at=NOW)
+        prepared_ref = prepare_skill(store, skill_spec=skill.skill_spec, invocation=invocation)
+        model.bind_execution(invocation["invocation_id"])
+        result = skill.execute(invocation)
+        assert result["status"] == "completed" and result["evidence_status"] == "not_assessed"
+        assert result["usage"]["model_calls"] == 1
+        assert workspace.read_json(result["outputs"]["scope_sha256"])["objects"] == fields["objects"]
+        saved_call = model.call_ids[0]
+        assert ModelCallJournal(store).record(saved_call)["phase"] == "received"
+        output_refs = tuple(store.object_ref(sha) for sha in result["output_artifact_sha256"])
+        reduction_head = store.head()
+        reduction = ResearchEvidenceAgentKernel().reduce_native_execution(
+            view=store.view(staged_refs=output_refs), invocation_id=invocation["invocation_id"],
+            result=result, output_refs=output_refs)
+        assert reduction.continuations == () and store.head() == reduction_head
+        with pytest.raises(StateStoreError, match="fixed read scope"):
+            ResearchEvidenceAgentKernel().reduce_native_execution(view=store.view(),
+                invocation_id=invocation["invocation_id"], result=result, output_refs=output_refs)
+        model.bind_execution(invocation["invocation_id"])
+        assert skill.execute(invocation) == result
+        assert model.call_ids == [saved_call] and len(requests) == 1
+        plan = read_plan(store.view())
+        plan["nodes"][0]["state"] = "verified"
+        updates = prepare_plan_updates(store, expected_head=store.head(), plan_id=plan["plan_id"],
+                                       nodes=plan["nodes"], created_at=NOW)
+        batch = prepare_research_execution_batch(store, prepared_ref=prepared_ref, result=result,
+            updates=(*updates, *(StateUpdate("research_artifacts", sha, store.object_ref(sha))
+                                 for sha in result["output_artifact_sha256"])))
+        with pytest.raises(StateStoreError, match="exactly its own model calls"):
+            store.commit(store.head(), batch)
+        assert ModelCallJournal(store).record(saved_call)["phase"] == "received"
+        ModelCallJournal(store).commit_science(saved_call, batch.updates, audit_refs=batch.audit_refs,
+                                              expected_head=store.head())
+        assert read_skill_executions(store.view())[0]["skill_result"] == result
+        assert ModelCallJournal(store).record(saved_call)["phase"] == "committed"
+        assert read_plan(store.view())["nodes"][0]["state"] == "verified"
+        assert len(store.view().references("action_attempts")) == 1
+        assert store.verify()["verdict"] == "passed"
+        assert not (tmp_path / "control/agent/v1").exists()

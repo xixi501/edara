@@ -1,0 +1,2670 @@
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Mapping, Protocol, Sequence
+from edara.errors import ArtifactValidationError, SearchAPIError
+from .contracts import canonical_json_bytes
+from .research_contracts import validate_research_model_call, validate_research_scope
+from .research_evidence_contracts import build_atom_extraction_plan, build_atom_focus_portfolio, build_atom_record, build_atom_review, build_evidence_coverage, build_evidence_gap, build_evidence_graph, build_evidence_query_plan, build_evidence_relation, build_evidence_statement, build_fulltext_acquisition_plan, build_fulltext_receipt, build_literature_query, build_literature_query_plan_v2, build_literature_search_receipt_v2, build_literature_shortlist_v2, build_paper_candidate_set_v2, build_paper_candidate_v2, build_parsed_paper, build_passage_selection, build_research_artifact_collection, build_source_chunk, build_source_chunk_index, build_technical_atom_set, validate_atom_extraction_plan, validate_atom_review, validate_candidate_review_v2, validate_evidence_graph, validate_evidence_query_plan, validate_evidence_relation, validate_evidence_statement, validate_fulltext_receipt, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_paper_candidate_set_v2, validate_paper_candidate_v2, validate_parsed_paper, validate_passage_selection, validate_research_artifact_collection, validate_research_model_failure, validate_source_chunk_index, validate_technical_atom_set
+from .skill import SkillPort
+from .skill_contracts import build_skill_result, build_skill_spec, validate_skill_invocation
+
+TOPIC_FRAME_CAPABILITY = "research.topic.frame"
+
+
+QUERY_PLAN_CAPABILITY = "literature.query.plan"
+
+
+SEARCH_CAPABILITY = "literature.search"
+
+
+IDENTITY_MERGE_CAPABILITY = "literature.identity.merge"
+
+
+SCREEN_CAPABILITY = "literature.screen"
+
+
+SHORTLIST_VERIFY_CAPABILITY = "literature.shortlist.verify"
+
+
+FULLTEXT_ACQUIRE_CAPABILITY = "literature.fulltext.acquire"
+
+
+PDF_PARSE_CAPABILITY = "literature.pdf.parse"
+
+
+PASSAGE_RANK_CAPABILITY = "literature.passage.rank"
+
+
+ATOM_PLAN_CAPABILITY = "literature.atom.plan"
+
+
+ATOM_EXTRACT_CAPABILITY = "literature.atom.extract"
+
+
+ATOM_REVIEW_CAPABILITY = "literature.atom.review"
+
+
+ATOM_FOCUS_CAPABILITY = "literature.atom.focus"
+
+
+EVIDENCE_QUERY_CAPABILITY = "evidence.query.plan"
+
+
+EVIDENCE_STATEMENT_CAPABILITY = "evidence.statement.extract"
+
+
+EVIDENCE_RELATION_CAPABILITY = "evidence.relation.review"
+
+
+EVIDENCE_GRAPH_CAPABILITY = "evidence.graph.build"
+
+
+EVIDENCE_COVERAGE_CAPABILITY = "evidence.coverage.inspect"
+
+
+RESEARCH_TOPIC_INPUT_SCHEMA = "edara.research-topic-input/v2"
+
+
+ZERO_SHA256 = "0" * 64
+
+
+def build_research_topic_input(
+    *,
+    topic: str,
+    intent: str,
+    source_id: str,
+    source_sha256: str,
+    source_text: str,
+) -> dict[str, object]:
+    payload = {
+        "schema_version": RESEARCH_TOPIC_INPUT_SCHEMA,
+        "source_id": source_id,
+        "source_sha256": source_sha256,
+        "source_text": source_text,
+        "topic": topic,
+        "intent": intent,
+    }
+    return validate_research_topic_input(payload)
+
+
+def validate_research_topic_input(value: object) -> dict[str, object]:
+    if not isinstance(value, Mapping) or set(value) != {
+        "intent",
+        "schema_version",
+        "source_id",
+        "source_sha256",
+        "source_text",
+        "topic",
+    }:
+        raise ArtifactValidationError("Research topic input fields are invalid.")
+    if value["schema_version"] != RESEARCH_TOPIC_INPUT_SCHEMA:
+        raise ArtifactValidationError("Research topic input schema is unsupported.")
+    source_id = str(value["source_id"])
+    if re.fullmatch(r"[a-z][a-z0-9._:-]{0,159}", source_id) is None:
+        raise ArtifactValidationError("Research topic source ID is invalid.")
+    source_sha = str(value["source_sha256"])
+    if re.fullmatch(r"[0-9a-f]{64}", source_sha) is None:
+        raise ArtifactValidationError("Research topic source hash is invalid.")
+    topic = value["topic"]
+    intent = value["intent"]
+    source_text = value["source_text"]
+    if not isinstance(topic, str) or topic != topic.strip() or not topic:
+        raise ArtifactValidationError("Research topic is invalid.")
+    if not isinstance(intent, str) or intent != intent.strip() or not intent:
+        raise ArtifactValidationError("Research intent is invalid.")
+    if (
+        not isinstance(source_text, str)
+        or not source_text.strip()
+        or source_text != source_text.strip()
+        or len(source_text) > 64_000
+    ):
+        raise ArtifactValidationError("Research source text is invalid.")
+    return dict(value)
+
+
+class ResearchWorkspace(Protocol):
+    def read_json(self, digest: str) -> dict[str, object]: ...
+    def write_json(self, value: Mapping[str, object]) -> Mapping[str, object]: ...
+    def read_topic(self, digest: str) -> dict[str, object]: ...
+    def write_bytes(self, data: bytes, *, suffix: str) -> Mapping[str, object]: ...
+    def read_bytes(self, digest: str, *, suffix: str) -> bytes: ...
+    def byte_path(self, digest: str, *, suffix: str) -> Path: ...
+
+
+class DiscoveryProposerPort(Protocol):
+    def frame(
+        self, topic: Mapping[str, object]
+    ) -> tuple[
+        Mapping[str, object], Mapping[str, object] | None, Mapping[str, int]
+    ]: ...
+
+    def plan_queries(
+        self,
+        *,
+        scope: Mapping[str, object],
+        revision: int,
+        parent_plan: Mapping[str, object] | None,
+        evidence_gap: Mapping[str, object] | None,
+        revision_source: Mapping[str, object] | None,
+        prior_model_failure: Mapping[str, object] | None,
+    ) -> tuple[
+        Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
+    ]: ...
+
+
+class ProviderSearchPort(Protocol):
+    def search(
+        self, provider: str, query: Mapping[str, object]
+    ) -> Sequence[Mapping[str, object]]: ...
+
+
+class DiscoveryReviewerPort(Protocol):
+    def review(
+        self,
+        *,
+        scope: Mapping[str, object],
+        candidate_set: Mapping[str, object],
+    ) -> tuple[
+        Mapping[str, object], Mapping[str, object] | None, Mapping[str, int]
+    ]: ...
+
+
+class _EvidenceSkill:
+    adapter_mode = "registered_research_evidence"
+
+    def __init__(self, workspace: ResearchWorkspace) -> None:
+        self.workspace = workspace
+        self.call_count = 0
+
+    @property
+    def skill_spec(self) -> Mapping[str, object]:
+        return dict(self._spec)
+
+    def _call(self, invocation: Mapping[str, object]) -> dict[str, object]:
+        self._reset_model_call_state()
+        parsed = validate_skill_invocation(invocation, skill_spec=self._spec)
+        self.call_count += 1
+        return parsed
+
+    def _model(self) -> object | None:
+        for role in ("proposer", "reviewer"):
+            adapter = getattr(self, role, None)
+            model = getattr(adapter, "model", None)
+            if model is not None:
+                return model
+        return None
+
+    def _reset_model_call_state(self) -> None:
+        model = self._model()
+        if model is not None:
+            setattr(model, "last_receipt", None)
+            setattr(model, "last_usage", None)
+
+    def failed_model_call(
+        self,
+    ) -> tuple[dict[str, object], dict[str, int]] | None:
+        model = self._model()
+        receipt = None if model is None else getattr(model, "last_receipt", None)
+        usage = None if model is None else getattr(model, "last_usage", None)
+        if not isinstance(receipt, Mapping) or not isinstance(usage, Mapping):
+            return None
+        return dict(receipt), {str(key): int(value) for key, value in usage.items()}
+
+    @staticmethod
+    def _usage(
+        *, model_calls: int = 0, network_requests: int = 0, cost_microusd: int = 0
+    ) -> dict[str, int]:
+        return {
+            "cost_microusd": cost_microusd,
+            "executor_calls": 1,
+            "model_calls": model_calls,
+            "network_requests": network_requests,
+        }
+
+    def _complete(
+        self,
+        call: Mapping[str, object],
+        *,
+        reason: str,
+        outputs: Mapping[str, object],
+        artifacts: Sequence[str],
+        outcome: str = "not_assessed",
+        usage: Mapping[str, int] | None = None,
+    ) -> dict[str, object]:
+        return build_skill_result(
+            skill_spec=self._spec,
+            invocation=call,
+            status="completed",
+            outcome=outcome,
+            failure_class=None,
+            reason_code=reason,
+            outputs=outputs,
+            output_artifact_sha256=sorted(set(artifacts)),
+            usage=self._usage() if usage is None else usage,
+            created_at=str(call["created_at"]),
+        )
+
+
+class TopicFrameV2Skill(_EvidenceSkill):
+    def __init__(
+        self, workspace: ResearchWorkspace, proposer: DiscoveryProposerPort
+    ) -> None:
+        super().__init__(workspace)
+        self.proposer = proposer
+        self._spec = build_skill_spec(
+            skill_id="skill.research.topic-frame-v2",
+            skill_version="v2",
+            capability_id=TOPIC_FRAME_CAPABILITY,
+            input_schema={"topic_sha256": "sha256"},
+            output_schema={"scope_sha256": "sha256"},
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
+            evidence_requirement="none",
+            failure_classes=[
+                "budget_exhausted",
+                "harness_failure",
+                "plan_error",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=None,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        topic = self.workspace.read_topic(str(call["inputs"]["topic_sha256"]))
+        scope, receipt, usage = self.proposer.frame(topic)
+        scope = validate_research_scope(scope)
+        if scope["topic"] != topic["topic"] or scope["intent"] != topic["intent"]:
+            raise ArtifactValidationError(
+                "Research scope changes the captured topic or intent."
+            )
+        scope_ref = self.workspace.write_json(scope)
+        artifacts = [str(scope_ref["sha256"])]
+        if receipt is not None:
+            artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
+        return self._complete(
+            call,
+            reason="research_scope_created",
+            outputs={"scope_sha256": scope_ref["sha256"]},
+            artifacts=artifacts,
+            usage=usage,
+        )
+
+
+class QueryPlanV2Skill(_EvidenceSkill):
+    def __init__(
+        self, workspace: ResearchWorkspace, proposer: DiscoveryProposerPort
+    ) -> None:
+        super().__init__(workspace)
+        self.proposer = proposer
+        self._spec = build_skill_spec(
+            skill_id="skill.research.query-plan-v2",
+            skill_version="v2",
+            capability_id=QUERY_PLAN_CAPABILITY,
+            input_schema={
+                "evidence_gap_sha256": "sha256",
+                "parent_plan_sha256": "sha256",
+                "prior_model_failure_sha256": "sha256",
+                "revision": "integer",
+                "revision_source_sha256": "sha256",
+                "scope_sha256": "sha256",
+            },
+            output_schema={"query_count": "integer", "query_plan_sha256": "sha256"},
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
+            evidence_requirement="none",
+            failure_classes=[
+                "budget_exhausted",
+                "harness_failure",
+                "plan_error",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=None,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        inputs = call["inputs"]
+        scope_sha = str(inputs["scope_sha256"])
+        scope = validate_research_scope(self.workspace.read_json(scope_sha))
+        revision = int(inputs["revision"])
+        parent_sha = str(inputs["parent_plan_sha256"])
+        gap_sha = str(inputs["evidence_gap_sha256"])
+        revision_source_sha = str(inputs["revision_source_sha256"])
+        prior_failure_sha = str(inputs["prior_model_failure_sha256"])
+        parent = (
+            None
+            if parent_sha == ZERO_SHA256
+            else validate_literature_query_plan_v2(self.workspace.read_json(parent_sha))
+        )
+        gap = None if gap_sha == ZERO_SHA256 else self.workspace.read_json(gap_sha)
+        revision_source = (
+            None
+            if revision_source_sha == ZERO_SHA256
+            else validate_candidate_review_v2(
+                self.workspace.read_json(revision_source_sha)
+            )
+        )
+        prior_model_failure = (
+            None
+            if prior_failure_sha == ZERO_SHA256
+            else validate_research_model_failure(
+                self.workspace.read_json(prior_failure_sha)
+            )
+        )
+        if (
+            prior_model_failure is not None
+            and prior_model_failure["capability_id"] != QUERY_PLAN_CAPABILITY
+        ):
+            raise ArtifactValidationError(
+                "Prior model failure belongs to another capability."
+            )
+        if prior_model_failure is not None:
+            validate_research_model_call(
+                self.workspace.read_json(
+                    str(prior_model_failure["model_call_sha256"])
+                )
+            )
+        if revision_source is not None and not revision_source["revision_requests"]:
+            raise ArtifactValidationError(
+                "Query revision source contains no screening request."
+            )
+        queries, receipt, usage = self.proposer.plan_queries(
+            scope=scope,
+            revision=revision,
+            parent_plan=parent,
+            evidence_gap=gap,
+            revision_source=revision_source,
+            prior_model_failure=prior_model_failure,
+        )
+        built_queries = [build_literature_query(**dict(item)) for item in queries]
+        if parent is not None:
+            old_text: set[str] = set()
+            cursor = parent
+            visited: set[str] = set()
+            while cursor is not None:
+                cursor_hash = hashlib.sha256(canonical_json_bytes(cursor)).hexdigest()
+                if cursor_hash in visited:
+                    raise ArtifactValidationError(
+                        "Query plan ancestry contains a cycle."
+                    )
+                visited.add(cursor_hash)
+                old_text.update(
+                    " ".join(str(item["text"]).casefold().split())
+                    for item in cursor["queries"]
+                )
+                ancestor_sha = cursor["parent_plan_sha256"]
+                cursor = (
+                    None
+                    if ancestor_sha is None
+                    else validate_literature_query_plan_v2(
+                        self.workspace.read_json(str(ancestor_sha))
+                    )
+                )
+            if any(
+                " ".join(str(item["text"]).casefold().split()) in old_text
+                for item in built_queries
+            ):
+                raise ArtifactValidationError(
+                    "Query revision repeats an earlier normalized query."
+                )
+        plan = build_literature_query_plan_v2(
+            scope_sha256=scope_sha,
+            revision=revision,
+            parent_plan_sha256=None if parent is None else parent_sha,
+            evidence_gap_sha256=None if gap is None else gap_sha,
+            revision_source_sha256=(
+                None if revision_source is None else revision_source_sha
+            ),
+            queries=built_queries,
+            max_queries=8,
+            date_boundary="published through task execution date",
+            inclusion=list(scope["include"]),
+            exclusion=list(scope["exclude"]),
+        )
+        plan_ref = self.workspace.write_json(plan)
+        artifacts = [str(plan_ref["sha256"])]
+        if receipt is not None:
+            artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
+        return self._complete(
+            call,
+            reason="literature_query_plan_created",
+            outputs={
+                "query_count": len(built_queries),
+                "query_plan_sha256": plan_ref["sha256"],
+            },
+            artifacts=artifacts,
+            usage=usage,
+        )
+
+
+def _paper_from_provider_row(
+    row: Mapping[str, object], *, provider: str, query_id: str
+) -> dict[str, object]:
+    expected = {
+        "abstract",
+        "access_locations",
+        "arxiv_id",
+        "authors",
+        "doi",
+        "openalex_id",
+        "provider_id",
+        "title",
+        "year",
+    }
+    if set(row) != expected or row["provider_id"] in {None, ""}:
+        raise ArtifactValidationError("Search provider row fields are invalid.")
+    return build_paper_candidate_v2(
+        doi=row["doi"],
+        arxiv_id=row["arxiv_id"],
+        openalex_id=row["openalex_id"],
+        title=row["title"],
+        authors=list(row["authors"]),
+        year=row["year"],
+        abstract=row["abstract"],
+        retrieval_origins=[
+            {
+                "provider": provider,
+                "provider_id": row["provider_id"],
+                "query_ids": [query_id],
+                "ordinal": 1,
+            }
+        ],
+        access_locations=list(row["access_locations"]),
+        identity_verified=True,
+        merge_basis="provider_identifier",
+    )
+
+
+class LiteratureSearchV2Skill(_EvidenceSkill):
+    def __init__(
+        self, workspace: ResearchWorkspace, search_port: ProviderSearchPort
+    ) -> None:
+        super().__init__(workspace)
+        self.search_port = search_port
+        self._spec = build_skill_spec(
+            skill_id="skill.research.literature-search-v2",
+            skill_version="v2",
+            capability_id=SEARCH_CAPABILITY,
+            input_schema={"query_index": "integer", "query_plan_sha256": "sha256"},
+            output_schema={
+                "candidate_count": "integer",
+                "search_receipt_sha256": "sha256",
+            },
+            required_permissions=["filesystem_read", "filesystem_write", "network"],
+            evidence_requirement="none",
+            failure_classes=[
+                "budget_exhausted",
+                "harness_failure",
+                "permission_denied",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=QUERY_PLAN_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        plan_sha = str(call["inputs"]["query_plan_sha256"])
+        plan = validate_literature_query_plan_v2(self.workspace.read_json(plan_sha))
+        index = int(call["inputs"]["query_index"])
+        if not 0 <= index < len(plan["queries"]):
+            raise ArtifactValidationError("Literature search query index is invalid.")
+        query = plan["queries"][index]
+        attempts = []
+        candidates = []
+        injected = False
+        for provider in query["providers"]:
+            request_sha = hashlib.sha256(
+                canonical_json_bytes({"provider": provider, "query": query})
+            ).hexdigest()
+            try:
+                rows = list(self.search_port.search(str(provider), query))
+                provider_candidates = [
+                    _paper_from_provider_row(
+                        row, provider=str(provider), query_id=str(query["query_id"])
+                    )
+                    for row in rows
+                ]
+                candidates.extend(provider_candidates)
+                attempts.append(
+                    {
+                        "provider": provider,
+                        "status": "completed" if rows else "zero_results",
+                        "result_count": len(rows),
+                        "failure_class": None,
+                        "reason_code": (
+                            "provider_search_completed"
+                            if rows
+                            else "provider_zero_results"
+                        ),
+                        "request_sha256": request_sha,
+                    }
+                )
+            except SearchAPIError as error:
+                category = str(getattr(error, "category", "resource_unavailable"))
+                is_injected = category == "provider_unavailable_validation_fault"
+                injected = injected or is_injected
+                attempts.append(
+                    {
+                        "provider": provider,
+                        "status": "unavailable",
+                        "result_count": 0,
+                        "failure_class": "resource_unavailable",
+                        "reason_code": (
+                            category
+                            if re.fullmatch(r"[a-z][a-z0-9._:-]{0,159}", category)
+                            else "provider_unavailable"
+                        ),
+                        "request_sha256": request_sha,
+                    }
+                )
+        receipt = build_literature_search_receipt_v2(
+            query_plan_sha256=plan_sha,
+            query_id=query["query_id"],
+            query_text=query["text"],
+            provider_attempts=attempts,
+            validation_injected=injected,
+            candidates=candidates,
+        )
+        receipt_ref = self.workspace.write_json(receipt)
+        return self._complete(
+            call,
+            reason="literature_provider_attempts_recorded",
+            outputs={
+                "candidate_count": len(candidates),
+                "search_receipt_sha256": receipt_ref["sha256"],
+            },
+            artifacts=[str(receipt_ref["sha256"])],
+            outcome="inconclusive" if not candidates else "not_assessed",
+            usage=self._usage(network_requests=len(attempts)),
+        )
+
+
+def _title_key(candidate: Mapping[str, object]) -> tuple[str, str, int]:
+    title = re.sub(r"[^a-z0-9]", "", str(candidate["title"]).casefold())
+    author = re.sub(r"[^a-z0-9]", "", str(candidate["authors"][0]).casefold())
+    return title, author, int(candidate["year"])
+
+
+def _shares_identity(
+    left: Mapping[str, object], right: Mapping[str, object]
+) -> tuple[bool, str]:
+    for name in ("doi", "arxiv_id", "openalex_id"):
+        if left[name] is not None and left[name] == right[name]:
+            return True, name
+    if _title_key(left) == _title_key(right):
+        return True, "title_author_year"
+    return False, ""
+
+
+def match_local_pdf_location(
+    candidate_value: Mapping[str, object],
+    catalog: Sequence[Mapping[str, object]],
+) -> dict[str, object] | None:
+    """Resolve one run-mounted PDF without exposing or guessing host paths."""
+
+    candidate = validate_paper_candidate_v2(candidate_value)
+    exact: list[Mapping[str, object]] = []
+    strong: list[Mapping[str, object]] = []
+    for item in catalog:
+        if not isinstance(item, Mapping) or set(item) != {
+            "arxiv_id",
+            "authors",
+            "doi",
+            "license",
+            "locator",
+            "title",
+            "version",
+            "year",
+        }:
+            raise ArtifactValidationError("Local PDF catalog fields are invalid.")
+        locator = item["locator"]
+        if (
+            not isinstance(locator, str)
+            or not locator.startswith("local-pdf/")
+            or "\\" in locator
+            or ".." in PurePosixPath(locator).parts
+        ):
+            raise ArtifactValidationError("Local PDF catalog locator is unsafe.")
+        if (
+            not isinstance(item["title"], str)
+            or not item["title"].strip()
+            or not isinstance(item["authors"], list)
+            or not item["authors"]
+            or not all(
+                isinstance(author, str) and author.strip() for author in item["authors"]
+            )
+            or isinstance(item["year"], bool)
+            or not isinstance(item["year"], int)
+            or any(
+                item[name] is not None and not isinstance(item[name], str)
+                for name in ("arxiv_id", "doi", "license", "version")
+            )
+        ):
+            raise ArtifactValidationError("Local PDF catalog identity is invalid.")
+        identifiers_match = any(
+            candidate[name] is not None
+            and item[name] is not None
+            and str(candidate[name]).casefold() == str(item[name]).casefold()
+            for name in ("doi", "arxiv_id")
+        )
+        if identifiers_match:
+            exact.append(item)
+            continue
+        if _title_key(candidate) == _title_key(
+            {
+                "title": item["title"],
+                "authors": item["authors"],
+                "year": item["year"],
+            }
+        ):
+            strong.append(item)
+    matches = exact or strong
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ArtifactValidationError("Local PDF identity is ambiguous.")
+    match = matches[0]
+    return {
+        "provider": "local",
+        "location_type": "local_pdf",
+        "locator": str(match["locator"]),
+        "version": match["version"],
+        "license": match["license"],
+    }
+
+
+def merge_paper_candidates(
+    candidates: Sequence[Mapping[str, object]]
+) -> list[dict[str, object]]:
+    groups: list[list[dict[str, object]]] = []
+    for candidate_value in candidates:
+        candidate = validate_paper_candidate_v2(candidate_value)
+        matching = [
+            group
+            for group in groups
+            if any(_shares_identity(candidate, member)[0] for member in group)
+        ]
+        if len(matching) > 1:
+            destination = matching[0]
+            for extra in matching[1:]:
+                destination.extend(extra)
+                groups.remove(extra)
+            destination.append(candidate)
+        elif matching:
+            matching[0].append(candidate)
+        else:
+            groups.append([candidate])
+    merged = []
+    for group in groups:
+        identifiers: dict[str, set[str]] = {
+            name: set() for name in ("doi", "arxiv_id", "openalex_id")
+        }
+        for member in group:
+            for name in identifiers:
+                if member[name] is not None:
+                    identifiers[name].add(str(member[name]))
+        if any(len(values) > 1 for values in identifiers.values()):
+            raise ArtifactValidationError(
+                "Candidate merge has conflicting stable identities."
+            )
+        origins, locations = [], []
+        query_ids: dict[tuple[str, str], set[str]] = {}
+        for member in group:
+            for origin in member["retrieval_origins"]:
+                key = (str(origin["provider"]), str(origin["provider_id"]))
+                query_ids.setdefault(key, set()).update(
+                    str(item) for item in origin["query_ids"]
+                )
+            for location in member["access_locations"]:
+                if location not in locations:
+                    locations.append(dict(location))
+        for ordinal, ((provider, provider_id), queries) in enumerate(
+            query_ids.items(), 1
+        ):
+            origins.append(
+                {
+                    "provider": provider,
+                    "provider_id": provider_id,
+                    "query_ids": sorted(queries),
+                    "ordinal": ordinal,
+                }
+            )
+        primary = group[0]
+        merged.append(
+            build_paper_candidate_v2(
+                doi=next(iter(identifiers["doi"]), None),
+                arxiv_id=next(iter(identifiers["arxiv_id"]), None),
+                openalex_id=next(iter(identifiers["openalex_id"]), None),
+                title=primary["title"],
+                authors=primary["authors"],
+                year=primary["year"],
+                abstract=max((str(item["abstract"]) for item in group), key=len),
+                retrieval_origins=origins,
+                access_locations=locations,
+                identity_verified=True,
+                merge_basis=(
+                    "provider_identifier"
+                    if any(
+                        _shares_identity(group[0], item)[1]
+                        in {"doi", "arxiv_id", "openalex_id"}
+                        for item in group[1:]
+                    )
+                    else (
+                        "title_author_year" if len(group) > 1 else "provider_identifier"
+                    )
+                ),
+            )
+        )
+    return sorted(merged, key=lambda item: str(item["candidate_id"]))
+
+
+class IdentityMergeV2Skill(_EvidenceSkill):
+    def __init__(self, workspace: ResearchWorkspace) -> None:
+        super().__init__(workspace)
+        self._spec = build_skill_spec(
+            skill_id="skill.research.identity-merge-v2",
+            skill_version="v2",
+            capability_id=IDENTITY_MERGE_CAPABILITY,
+            input_schema={"left_sha256": "sha256", "right_sha256": "sha256"},
+            output_schema={
+                "candidate_count": "integer",
+                "candidate_set_sha256": "sha256",
+            },
+            required_permissions=["filesystem_read", "filesystem_write"],
+            evidence_requirement="none",
+            failure_classes=["harness_failure", "plan_error"],
+            idempotency="content_hash",
+            compensation_action=None,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        source_hashes = [
+            str(call["inputs"][name]) for name in ("left_sha256", "right_sha256")
+        ]
+        candidates = []
+        for digest in source_hashes:
+            artifact = self.workspace.read_json(digest)
+            schema = artifact.get("schema_version")
+            if schema == "edara.literature-search-receipt/v2":
+                source = validate_literature_search_receipt_v2(artifact)
+            elif schema == "edara.paper-candidate-set/v2":
+                source = validate_paper_candidate_set_v2(artifact)
+            else:
+                raise ArtifactValidationError(
+                    "Identity merge source must be a search receipt or candidate set."
+                )
+            candidates.extend(source["candidates"])
+        merged = merge_paper_candidates(candidates)
+        if self.workspace.local_pdf_catalog:
+            with_local = []
+            for candidate in merged:
+                location = match_local_pdf_location(
+                    candidate, self.workspace.local_pdf_catalog
+                )
+                locations = [dict(item) for item in candidate["access_locations"]]
+                if location is not None and location not in locations:
+                    locations.append(location)
+                with_local.append(
+                    build_paper_candidate_v2(
+                        doi=candidate["doi"],
+                        arxiv_id=candidate["arxiv_id"],
+                        openalex_id=candidate["openalex_id"],
+                        title=candidate["title"],
+                        authors=candidate["authors"],
+                        year=candidate["year"],
+                        abstract=candidate["abstract"],
+                        retrieval_origins=candidate["retrieval_origins"],
+                        access_locations=locations,
+                        identity_verified=True,
+                        merge_basis=candidate["merge_basis"],
+                    )
+                )
+            merged = with_local
+        if not merged:
+            raise ArtifactValidationError(
+                "Candidate merge cannot publish an empty set."
+            )
+        artifact = build_paper_candidate_set_v2(
+            source_receipt_sha256=source_hashes,
+            candidates=merged,
+        )
+        reference = self.workspace.write_json(artifact)
+        return self._complete(
+            call,
+            reason="provider_identities_merged",
+            outputs={
+                "candidate_count": len(merged),
+                "candidate_set_sha256": reference["sha256"],
+            },
+            artifacts=[str(reference["sha256"])],
+        )
+
+
+class LiteratureScreenV2Skill(_EvidenceSkill):
+    def __init__(
+        self,
+        workspace: ResearchWorkspace,
+        *,
+        reviewer: DiscoveryReviewerPort,
+        reviewer_identity: Mapping[str, object],
+    ) -> None:
+        super().__init__(workspace)
+        self.reviewer = reviewer
+        self.reviewer_identity = dict(reviewer_identity)
+        self._spec = build_skill_spec(
+            skill_id="skill.research.screen-v2",
+            skill_version="v2",
+            capability_id=SCREEN_CAPABILITY,
+            input_schema={"candidate_set_sha256": "sha256", "scope_sha256": "sha256"},
+            output_schema={
+                "accepted_count": "integer",
+                "revision_count": "integer",
+                "review_sha256": "sha256",
+            },
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
+            evidence_requirement="independent_evaluator",
+            failure_classes=[
+                "budget_exhausted",
+                "gate_rejected",
+                "harness_failure",
+                "plan_error",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=QUERY_PLAN_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        set_sha, scope_sha = str(call["inputs"]["candidate_set_sha256"]), str(
+            call["inputs"]["scope_sha256"]
+        )
+        candidate_set = validate_paper_candidate_set_v2(
+            self.workspace.read_json(set_sha)
+        )
+        scope = validate_research_scope(self.workspace.read_json(scope_sha))
+        review, receipt, usage = self.reviewer.review(
+            scope=scope, candidate_set=candidate_set
+        )
+        review = validate_candidate_review_v2(review)
+        if (
+            review["candidate_set_sha256"] != set_sha
+            or review["reviewer_identity"] != self.reviewer_identity
+        ):
+            raise ArtifactValidationError(
+                "Candidate review changes its set or reviewer identity."
+            )
+        if {item["candidate_id"] for item in review["items"]} != {
+            item["candidate_id"] for item in candidate_set["candidates"]
+        }:
+            raise ArtifactValidationError(
+                "Candidate review does not cover the exact candidate set."
+            )
+        reference = self.workspace.write_json(review)
+        artifacts = [str(reference["sha256"])]
+        if receipt is not None:
+            artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
+        accepted = sum(item["verdict"] == "accepted" for item in review["items"])
+        return self._complete(
+            call,
+            reason="candidate_screening_completed",
+            outputs={
+                "accepted_count": accepted,
+                "revision_count": len(review["revision_requests"]),
+                "review_sha256": reference["sha256"],
+            },
+            artifacts=artifacts,
+            outcome="negative" if review["revision_requests"] else "positive",
+            usage=usage,
+        )
+
+
+class ShortlistVerifyV2Skill(_EvidenceSkill):
+    def __init__(self, workspace: ResearchWorkspace) -> None:
+        super().__init__(workspace)
+        self._spec = build_skill_spec(
+            skill_id="skill.research.shortlist-verify-v2",
+            skill_version="v2",
+            capability_id=SHORTLIST_VERIFY_CAPABILITY,
+            input_schema={
+                "candidate_set_sha256": "sha256",
+                "parent_shortlist_sha256": "sha256",
+                "query_plan_sha256": "sha256",
+                "review_sha256": "sha256",
+                "revision": "integer",
+            },
+            output_schema={"accepted_count": "integer", "shortlist_sha256": "sha256"},
+            required_permissions=["filesystem_read", "filesystem_write"],
+            evidence_requirement="independent_evaluator",
+            failure_classes=["gate_rejected", "harness_failure", "plan_error"],
+            idempotency="content_hash",
+            compensation_action=QUERY_PLAN_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        inputs = call["inputs"]
+        set_sha, review_sha = str(inputs["candidate_set_sha256"]), str(
+            inputs["review_sha256"]
+        )
+        candidate_set = validate_paper_candidate_set_v2(
+            self.workspace.read_json(set_sha)
+        )
+        review = validate_candidate_review_v2(self.workspace.read_json(review_sha))
+        if review["candidate_set_sha256"] != set_sha or review["status"] != "accepted":
+            raise ArtifactValidationError(
+                "Shortlist requires an accepted review of the same candidate set."
+            )
+        known = {item["candidate_id"] for item in candidate_set["candidates"]}
+        accepted = [
+            item["candidate_id"]
+            for item in review["items"]
+            if item["verdict"] == "accepted"
+        ]
+        rejected = [
+            item["candidate_id"]
+            for item in review["items"]
+            if item["verdict"] != "accepted"
+        ]
+        if not set(accepted) <= known:
+            raise ArtifactValidationError(
+                "Shortlist review contains an unknown candidate."
+            )
+        selected = accepted[:5]
+        rejected.extend(accepted[5:])
+        parent_sha = str(inputs["parent_shortlist_sha256"])
+        shortlist = build_literature_shortlist_v2(
+            revision=int(inputs["revision"]),
+            parent_shortlist_sha256=None if parent_sha == ZERO_SHA256 else parent_sha,
+            query_plan_sha256=str(inputs["query_plan_sha256"]),
+            candidate_set_sha256=set_sha,
+            review_sha256=review_sha,
+            accepted=selected,
+            rejected=rejected,
+            coverage=sorted(
+                {
+                    str(item["reason_code"])
+                    for item in review["items"]
+                    if item["verdict"] == "accepted"
+                }
+            ),
+            unresolved_gaps=[],
+            max_items=5,
+        )
+        reference = self.workspace.write_json(shortlist)
+        return self._complete(
+            call,
+            reason="literature_shortlist_verified",
+            outputs={
+                "accepted_count": len(shortlist["accepted"]),
+                "shortlist_sha256": reference["sha256"],
+            },
+            artifacts=[str(reference["sha256"])],
+            outcome="positive",
+        )
+
+
+class FullTextAcquisitionPort(Protocol):
+    def fetch(
+        self,
+        *,
+        candidate: Mapping[str, object],
+        route: Mapping[str, object],
+        max_bytes: int,
+    ) -> Mapping[str, object]: ...
+
+
+class DocumentParserPort(Protocol):
+    def parse(self, pdf_path: Path) -> Mapping[str, object]: ...
+
+
+class AtomProposerPort(Protocol):
+    def plan_atoms(
+        self,
+        *,
+        scope: Mapping[str, object],
+        shortlist: Mapping[str, object],
+        parsed_papers: Sequence[Mapping[str, object]],
+        selections: Sequence[Mapping[str, object]],
+        evidence_gap: Mapping[str, object] | None,
+        remaining_budget: Mapping[str, int],
+    ) -> tuple[
+        Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
+    ]: ...
+
+    def extract_atoms(
+        self,
+        *,
+        candidate: Mapping[str, object],
+        roles: Sequence[str],
+        chunks: Sequence[Mapping[str, object]],
+        max_atoms: int,
+    ) -> tuple[
+        Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
+    ]: ...
+
+
+class AtomReviewerPort(Protocol):
+    def review_atoms(
+        self, atom_set: Mapping[str, object]
+    ) -> tuple[
+        Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
+    ]: ...
+
+
+class DoclingDocumentParser:
+    """Pinned local Python-SDK parser; it never accepts a URL or shell command."""
+
+    def parse(self, pdf_path: Path) -> Mapping[str, object]:
+        from edara.stage1_docling import DoclingConfig, parse_local_pdf
+
+        result = parse_local_pdf(
+            pdf_path,
+            DoclingConfig(max_chars=750_000),
+            run_dir=pdf_path.parent,
+        )
+        return {
+            "document_text": result.text,
+            "error_code": result.error,
+            "page_count": None,
+            "parser": "docling",
+            "parser_version": result.parser_version or "unknown",
+            "status": "parsed" if result.usable else result.status,
+        }
+
+
+def _origin_first_routes(candidate: Mapping[str, object]) -> list[dict[str, object]]:
+    provider_order = [str(item["provider"]) for item in candidate["retrieval_origins"]]
+    order = {provider: index for index, provider in enumerate(provider_order)}
+    return sorted(
+        (dict(item) for item in candidate["access_locations"]),
+        key=lambda item: (
+            order.get(str(item["provider"]), len(order)),
+            str(item["location_type"]),
+            str(item["locator"]),
+        ),
+    )
+
+
+class FullTextAcquireSkill(_EvidenceSkill):
+    def __init__(
+        self,
+        workspace: ResearchWorkspace,
+        acquisition: FullTextAcquisitionPort,
+        *,
+        max_bytes: int = 64 * 1024 * 1024,
+    ) -> None:
+        super().__init__(workspace)
+        self.acquisition = acquisition
+        self.max_bytes = max_bytes
+        self._spec = build_skill_spec(
+            skill_id="skill.research.fulltext-acquire",
+            skill_version="v1",
+            capability_id=FULLTEXT_ACQUIRE_CAPABILITY,
+            input_schema={
+                "candidate_set_sha256": "sha256",
+                "prior_fulltext_index_sha256": "sha256",
+                "shortlist_sha256": "sha256",
+            },
+            output_schema={
+                "acquired_count": "integer",
+                "fulltext_index_sha256": "sha256",
+            },
+            required_permissions=["filesystem_read", "filesystem_write", "network"],
+            evidence_requirement="none",
+            failure_classes=[
+                "budget_exhausted",
+                "harness_failure",
+                "permission_denied",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=SEARCH_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        set_sha, shortlist_sha = str(call["inputs"]["candidate_set_sha256"]), str(
+            call["inputs"]["shortlist_sha256"]
+        )
+        prior_index_sha = str(call["inputs"]["prior_fulltext_index_sha256"])
+        candidate_set = validate_paper_candidate_set_v2(
+            self.workspace.read_json(set_sha)
+        )
+        from .research_evidence_contracts import validate_literature_shortlist_v2
+
+        shortlist = validate_literature_shortlist_v2(
+            self.workspace.read_json(shortlist_sha)
+        )
+        if shortlist["candidate_set_sha256"] != set_sha:
+            raise ArtifactValidationError(
+                "Full-text shortlist differs from its candidate set."
+            )
+        candidates = {
+            str(item["candidate_id"]): item for item in candidate_set["candidates"]
+        }
+        prior_by_candidate: dict[str, str] = {}
+        if prior_index_sha != ZERO_SHA256:
+            prior = validate_research_artifact_collection(
+                self.workspace.read_json(prior_index_sha)
+            )
+            if prior["collection_kind"] != "fulltext_receipts":
+                raise ArtifactValidationError(
+                    "Prior full-text index has the wrong kind."
+                )
+            for reference in prior["items"]:
+                prior_receipt = validate_fulltext_receipt(
+                    self.workspace.read_json(str(reference))
+                )
+                if prior_receipt["status"] == "acquired":
+                    prior_by_candidate[str(prior_receipt["candidate_id"])] = str(
+                        reference
+                    )
+        receipt_refs, artifact_hashes = [], []
+        acquired_count = 0
+        network_requests = 0
+        for candidate_id in shortlist["accepted"]:
+            candidate = candidates.get(str(candidate_id))
+            if candidate is None:
+                raise ArtifactValidationError(
+                    "Full-text shortlist contains an unknown candidate."
+                )
+            if str(candidate_id) in prior_by_candidate:
+                reference = prior_by_candidate[str(candidate_id)]
+                receipt_refs.append(reference)
+                artifact_hashes.append(reference)
+                acquired_count += 1
+                continue
+            routes = _origin_first_routes(candidate)
+            plan = build_fulltext_acquisition_plan(
+                shortlist_sha256=shortlist_sha,
+                candidate_id=candidate_id,
+                routes=routes,
+                max_bytes=self.max_bytes,
+            )
+            plan_ref = self.workspace.write_json(plan)
+            artifact_hashes.append(str(plan_ref["sha256"]))
+            attempts, selected, pdf_ref = [], None, None
+            selected_license = None
+            for route_index, route in enumerate(routes):
+                if route["location_type"] != "local_pdf":
+                    network_requests += 1
+                try:
+                    response = self.acquisition.fetch(
+                        candidate=candidate, route=route, max_bytes=self.max_bytes
+                    )
+                    if set(response) != {
+                        "data",
+                        "license",
+                        "media_type",
+                    } or not isinstance(response["data"], bytes):
+                        raise ArtifactValidationError(
+                            "Full-text acquisition response is invalid."
+                        )
+                    data = response["data"]
+                    if (
+                        not data.startswith(b"%PDF-")
+                        or len(data) > self.max_bytes
+                        or response["media_type"] != "application/pdf"
+                    ):
+                        raise ArtifactValidationError(
+                            "Full-text acquisition did not return a bounded PDF."
+                        )
+                    pdf_ref = self.workspace.write_bytes(data, suffix="pdf")
+                    attempts.append(
+                        {
+                            "route": route,
+                            "status": "acquired",
+                            "failure_class": None,
+                            "reason_code": "pdf_acquired",
+                        }
+                    )
+                    selected = route_index
+                    selected_license = (
+                        response["license"]
+                        if response["license"] is not None
+                        else route["license"]
+                    )
+                    acquired_count += 1
+                    artifact_hashes.append(str(pdf_ref["sha256"]))
+                    break
+                except (ArtifactValidationError, SearchAPIError, OSError) as error:
+                    category = str(getattr(error, "category", "resource_unavailable"))
+                    attempts.append(
+                        {
+                            "route": route,
+                            "status": "unavailable",
+                            "failure_class": "resource_unavailable",
+                            "reason_code": (
+                                category
+                                if re.fullmatch(r"[a-z][a-z0-9._:-]{0,159}", category)
+                                else "fulltext_route_unavailable"
+                            ),
+                        }
+                    )
+            status = (
+                "acquired"
+                if pdf_ref is not None
+                else "unavailable" if routes else "identity_unresolved"
+            )
+            receipt = build_fulltext_receipt(
+                plan_sha256=plan_ref["sha256"],
+                candidate_id=candidate_id,
+                status=status,
+                attempts=attempts,
+                selected_route_index=selected,
+                pdf_sha256=None if pdf_ref is None else pdf_ref["sha256"],
+                size_bytes=0 if pdf_ref is None else pdf_ref["size_bytes"],
+                media_type=None if pdf_ref is None else "application/pdf",
+                license=selected_license if pdf_ref is not None else None,
+            )
+            receipt_ref = self.workspace.write_json(receipt)
+            receipt_refs.append(str(receipt_ref["sha256"]))
+            artifact_hashes.append(str(receipt_ref["sha256"]))
+        collection = build_research_artifact_collection(
+            collection_kind="fulltext_receipts",
+            source_sha256=shortlist_sha,
+            items=receipt_refs,
+        )
+        index_ref = self.workspace.write_json(collection)
+        artifact_hashes.append(str(index_ref["sha256"]))
+        return self._complete(
+            call,
+            reason="fulltext_routes_exhausted_or_acquired",
+            outputs={
+                "acquired_count": acquired_count,
+                "fulltext_index_sha256": index_ref["sha256"],
+            },
+            artifacts=artifact_hashes,
+            outcome="positive" if acquired_count else "inconclusive",
+            usage=self._usage(network_requests=network_requests),
+        )
+
+
+def _chunks_from_text(text: str, *, document_sha256: str) -> list[dict[str, object]]:
+    chunks = []
+    section = "document"
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            section = stripped.lstrip("#").strip() or section
+        if stripped and not stripped.startswith("#"):
+            start = offset + len(line) - len(line.lstrip())
+            fragment = stripped
+            for local_start in range(0, len(fragment), 3500):
+                chunk_text = fragment[local_start : local_start + 3500]
+                chunks.append(
+                    build_source_chunk(
+                        document_text_sha256=document_sha256,
+                        section=section,
+                        page=None,
+                        char_start=start + local_start,
+                        text=chunk_text,
+                    )
+                )
+        offset += len(line)
+    if not chunks and text.strip():
+        start = text.index(text.strip())
+        chunks.append(
+            build_source_chunk(
+                document_text_sha256=document_sha256,
+                section="document",
+                page=None,
+                char_start=start,
+                text=text.strip()[:3500],
+            )
+        )
+    return chunks
+
+
+class PdfParseSkill(_EvidenceSkill):
+    def __init__(
+        self,
+        workspace: ResearchWorkspace,
+        parser: DocumentParserPort | None = None,
+    ) -> None:
+        super().__init__(workspace)
+        self.parser = parser or DoclingDocumentParser()
+        self._spec = build_skill_spec(
+            skill_id="skill.research.pdf-parse",
+            skill_version="v1",
+            capability_id=PDF_PARSE_CAPABILITY,
+            input_schema={
+                "fulltext_index_sha256": "sha256",
+                "prior_parsed_index_sha256": "sha256",
+            },
+            output_schema={"parsed_count": "integer", "parsed_index_sha256": "sha256"},
+            required_permissions=["filesystem_read", "filesystem_write"],
+            evidence_requirement="none",
+            failure_classes=[
+                "environment_failure",
+                "harness_failure",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=FULLTEXT_ACQUIRE_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        source_sha = str(call["inputs"]["fulltext_index_sha256"])
+        prior_index_sha = str(call["inputs"]["prior_parsed_index_sha256"])
+        collection = validate_research_artifact_collection(
+            self.workspace.read_json(source_sha)
+        )
+        if collection["collection_kind"] != "fulltext_receipts":
+            raise ArtifactValidationError("PDF parse requires full-text receipts.")
+        prior_by_candidate: dict[str, str] = {}
+        if prior_index_sha != ZERO_SHA256:
+            prior = validate_research_artifact_collection(
+                self.workspace.read_json(prior_index_sha)
+            )
+            if prior["collection_kind"] != "parsed_papers":
+                raise ArtifactValidationError("Prior parsed index has the wrong kind.")
+            for reference in prior["items"]:
+                prior_parsed = validate_parsed_paper(
+                    self.workspace.read_json(str(reference))
+                )
+                if prior_parsed["status"] == "parsed":
+                    prior_by_candidate[str(prior_parsed["candidate_id"])] = str(
+                        reference
+                    )
+        parsed_refs, artifact_hashes, parsed_count = [], [], 0
+        for receipt_sha in collection["items"]:
+            receipt = validate_fulltext_receipt(
+                self.workspace.read_json(str(receipt_sha))
+            )
+            if receipt["status"] != "acquired":
+                continue
+            if str(receipt["candidate_id"]) in prior_by_candidate:
+                reference = prior_by_candidate[str(receipt["candidate_id"])]
+                parsed_refs.append(reference)
+                artifact_hashes.append(reference)
+                parsed_count += 1
+                continue
+            pdf_sha = str(receipt["pdf_sha256"])
+            response = dict(
+                self.parser.parse(self.workspace.byte_path(pdf_sha, suffix="pdf"))
+            )
+            if set(response) != {
+                "document_text",
+                "error_code",
+                "page_count",
+                "parser",
+                "parser_version",
+                "status",
+            }:
+                raise ArtifactValidationError("Document parser response is invalid.")
+            parsed_status = response["status"]
+            if (
+                parsed_status == "parsed"
+                and isinstance(response["document_text"], str)
+                and response["document_text"].strip()
+            ):
+                text = response["document_text"]
+                text_ref = self.workspace.write_bytes(
+                    text.encode("utf-8"), suffix="txt"
+                )
+                chunks = _chunks_from_text(
+                    text, document_sha256=str(text_ref["sha256"])
+                )
+                index = build_source_chunk_index(
+                    candidate_id=receipt["candidate_id"],
+                    pdf_sha256=pdf_sha,
+                    document_text_sha256=text_ref["sha256"],
+                    chunks=chunks,
+                )
+                index_ref = self.workspace.write_json(index)
+                parsed = build_parsed_paper(
+                    candidate_id=receipt["candidate_id"],
+                    pdf_sha256=pdf_sha,
+                    parser=response["parser"],
+                    parser_version=response["parser_version"],
+                    status="parsed",
+                    document_text_sha256=text_ref["sha256"],
+                    chunk_index_sha256=index_ref["sha256"],
+                    page_count=response["page_count"],
+                    section_count=len({item["section"] for item in chunks}),
+                    error_code=None,
+                )
+                artifact_hashes.extend(
+                    [str(text_ref["sha256"]), str(index_ref["sha256"])]
+                )
+                parsed_count += 1
+            else:
+                parsed = build_parsed_paper(
+                    candidate_id=receipt["candidate_id"],
+                    pdf_sha256=pdf_sha,
+                    parser=str(response["parser"]),
+                    parser_version=str(response["parser_version"]),
+                    status=(
+                        "failed" if parsed_status != "unavailable" else "unavailable"
+                    ),
+                    document_text_sha256=None,
+                    chunk_index_sha256=None,
+                    page_count=response["page_count"],
+                    section_count=0,
+                    error_code=str(response["error_code"] or "parse_failed"),
+                )
+            parsed_ref = self.workspace.write_json(parsed)
+            parsed_refs.append(str(parsed_ref["sha256"]))
+            artifact_hashes.append(str(parsed_ref["sha256"]))
+        if not parsed_refs:
+            raise ArtifactValidationError(
+                "No acquired full text was available to parse."
+            )
+        index = build_research_artifact_collection(
+            collection_kind="parsed_papers", source_sha256=source_sha, items=parsed_refs
+        )
+        index_ref = self.workspace.write_json(index)
+        artifact_hashes.append(str(index_ref["sha256"]))
+        return self._complete(
+            call,
+            reason="pdf_parse_attempts_recorded",
+            outputs={
+                "parsed_count": parsed_count,
+                "parsed_index_sha256": index_ref["sha256"],
+            },
+            artifacts=artifact_hashes,
+            outcome="positive" if parsed_count else "inconclusive",
+        )
+
+
+def _rank_chunks(
+    chunks: Sequence[Mapping[str, object]], query: str, *, limit: int = 6
+) -> list[str]:
+    tokens = {
+        token for token in re.findall(r"[a-z0-9]+", query.casefold()) if len(token) > 3
+    }
+    scored = []
+    for chunk in chunks:
+        text_tokens = set(re.findall(r"[a-z0-9]+", str(chunk["text"]).casefold()))
+        scored.append((len(tokens & text_tokens), str(chunk["chunk_id"])))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [chunk_id for _, chunk_id in scored[:limit]]
+
+
+class PassageRankSkill(_EvidenceSkill):
+    def __init__(self, workspace: ResearchWorkspace) -> None:
+        super().__init__(workspace)
+        self._spec = build_skill_spec(
+            skill_id="skill.research.passage-rank",
+            skill_version="v1",
+            capability_id=PASSAGE_RANK_CAPABILITY,
+            input_schema={
+                "evidence_gap_sha256": "sha256",
+                "parsed_index_sha256": "sha256",
+                "scope_sha256": "sha256",
+            },
+            output_schema={
+                "selection_count": "integer",
+                "selection_index_sha256": "sha256",
+            },
+            required_permissions=["filesystem_read", "filesystem_write"],
+            evidence_requirement="none",
+            failure_classes=["harness_failure", "plan_error"],
+            idempotency="content_hash",
+            compensation_action=PDF_PARSE_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        parsed_index_sha = str(call["inputs"]["parsed_index_sha256"])
+        parsed_collection = validate_research_artifact_collection(
+            self.workspace.read_json(parsed_index_sha)
+        )
+        scope = validate_research_scope(
+            self.workspace.read_json(str(call["inputs"]["scope_sha256"]))
+        )
+        gap_sha = str(call["inputs"]["evidence_gap_sha256"])
+        gap = None if gap_sha == ZERO_SHA256 else self.workspace.read_json(gap_sha)
+        query = " ".join(
+            [
+                str(scope["topic"]),
+                str(scope["intent"]),
+                "" if gap is None else str(gap.get("description", "")),
+            ]
+        ).strip()
+        selections, artifacts = [], []
+        for parsed_sha in parsed_collection["items"]:
+            parsed = validate_parsed_paper(self.workspace.read_json(str(parsed_sha)))
+            if parsed["status"] != "parsed":
+                continue
+            chunk_sha = str(parsed["chunk_index_sha256"])
+            chunks = validate_source_chunk_index(self.workspace.read_json(chunk_sha))
+            selected = _rank_chunks(chunks["chunks"], query)
+            selection = build_passage_selection(
+                chunk_index_sha256=chunk_sha,
+                evidence_gap_sha256=None if gap is None else gap_sha,
+                query=query,
+                selected_chunk_ids=selected,
+            )
+            selection_ref = self.workspace.write_json(selection)
+            selections.append(str(selection_ref["sha256"]))
+            artifacts.append(str(selection_ref["sha256"]))
+        if not selections:
+            raise ArtifactValidationError("Passage ranking found no parsed paper.")
+        index = build_research_artifact_collection(
+            collection_kind="passage_selections",
+            source_sha256=parsed_index_sha,
+            items=selections,
+        )
+        index_ref = self.workspace.write_json(index)
+        artifacts.append(str(index_ref["sha256"]))
+        return self._complete(
+            call,
+            reason="question_bound_passages_ranked",
+            outputs={
+                "selection_count": len(selections),
+                "selection_index_sha256": index_ref["sha256"],
+            },
+            artifacts=artifacts,
+        )
+
+
+class AtomPlanSkill(_EvidenceSkill):
+    def __init__(
+        self, workspace: ResearchWorkspace, proposer: AtomProposerPort
+    ) -> None:
+        super().__init__(workspace)
+        self.proposer = proposer
+        self._spec = build_skill_spec(
+            skill_id="skill.research.atom-plan",
+            skill_version="v1",
+            capability_id=ATOM_PLAN_CAPABILITY,
+            input_schema={
+                "evidence_gap_sha256": "sha256",
+                "parsed_index_sha256": "sha256",
+                "remaining_cost_microusd": "integer",
+                "remaining_model_calls": "integer",
+                "remaining_tokens": "integer",
+                "scope_sha256": "sha256",
+                "selection_index_sha256": "sha256",
+                "shortlist_sha256": "sha256",
+            },
+            output_schema={"assignment_count": "integer", "atom_plan_sha256": "sha256"},
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
+            evidence_requirement="none",
+            failure_classes=[
+                "budget_exhausted",
+                "harness_failure",
+                "plan_error",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=PASSAGE_RANK_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        inputs = call["inputs"]
+        scope = validate_research_scope(
+            self.workspace.read_json(str(inputs["scope_sha256"]))
+        )
+        from .research_evidence_contracts import validate_literature_shortlist_v2
+
+        shortlist = validate_literature_shortlist_v2(
+            self.workspace.read_json(str(inputs["shortlist_sha256"]))
+        )
+        parsed_collection = validate_research_artifact_collection(
+            self.workspace.read_json(str(inputs["parsed_index_sha256"]))
+        )
+        selection_collection = validate_research_artifact_collection(
+            self.workspace.read_json(str(inputs["selection_index_sha256"]))
+        )
+        parsed = [
+            validate_parsed_paper(self.workspace.read_json(str(item)))
+            for item in parsed_collection["items"]
+        ]
+        parsed_sha_by_candidate = {
+            str(item["candidate_id"]): str(reference)
+            for reference, item in zip(parsed_collection["items"], parsed, strict=True)
+            if item["status"] == "parsed"
+        }
+        selections = [
+            validate_passage_selection(self.workspace.read_json(str(item)))
+            for item in selection_collection["items"]
+        ]
+        gap_sha = str(inputs["evidence_gap_sha256"])
+        gap = None if gap_sha == ZERO_SHA256 else self.workspace.read_json(gap_sha)
+        budget = {
+            "cost_microusd": int(inputs["remaining_cost_microusd"]),
+            "model_calls": int(inputs["remaining_model_calls"]),
+            "tokens": int(inputs["remaining_tokens"]),
+        }
+        assignments, receipt, usage = self.proposer.plan_atoms(
+            scope=scope,
+            shortlist=shortlist,
+            parsed_papers=parsed,
+            selections=selections,
+            evidence_gap=gap,
+            remaining_budget=budget,
+        )
+        normalized_assignments = []
+        for assignment in assignments:
+            if not isinstance(assignment, Mapping):
+                raise ArtifactValidationError("Atom plan assignment is invalid.")
+            candidate_id = str(assignment.get("candidate_id", ""))
+            parsed_sha = parsed_sha_by_candidate.get(candidate_id)
+            if parsed_sha is None:
+                raise ArtifactValidationError(
+                    "Atom plan assignment lacks a parsed candidate."
+                )
+            normalized_assignments.append(
+                {**dict(assignment), "parsed_paper_sha256": parsed_sha}
+            )
+        plan = build_atom_extraction_plan(
+            scope_sha256=inputs["scope_sha256"],
+            shortlist_sha256=inputs["shortlist_sha256"],
+            evidence_gap_sha256=None if gap is None else gap_sha,
+            remaining_budget=budget,
+            assignments=normalized_assignments,
+        )
+        plan_ref = self.workspace.write_json(plan)
+        artifacts = [str(plan_ref["sha256"])]
+        if receipt is not None:
+            artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
+        return self._complete(
+            call,
+            reason="dynamic_atom_plan_created",
+            outputs={
+                "assignment_count": len(plan["assignments"]),
+                "atom_plan_sha256": plan_ref["sha256"],
+            },
+            artifacts=artifacts,
+            usage=usage,
+        )
+
+
+def _candidate_map(
+    workspace: ResearchWorkspace, shortlist_sha: str
+) -> dict[str, Mapping[str, object]]:
+    from .research_evidence_contracts import validate_literature_shortlist_v2
+
+    shortlist = validate_literature_shortlist_v2(workspace.read_json(shortlist_sha))
+    candidate_set = validate_paper_candidate_set_v2(
+        workspace.read_json(str(shortlist["candidate_set_sha256"]))
+    )
+    return {str(item["candidate_id"]): item for item in candidate_set["candidates"]}
+
+
+def _technical_atom_payload(
+    proposal: Mapping[str, object],
+    *,
+    candidate: Mapping[str, object],
+    chunk: Mapping[str, object],
+    ordinal: int,
+    document_sha256: str,
+) -> dict[str, object]:
+    required = {
+        "atom_role",
+        "category",
+        "condition",
+        "cross_domain_hooks",
+        "design_rationale",
+        "detail_spec",
+        "evidence_need",
+        "evidence_priority",
+        "expected_effect",
+        "extraction_confidence",
+        "limitation_notes",
+        "mechanism",
+        "priority_rationale",
+        "proposal_priority",
+        "source_clause",
+        "technical_keyword",
+        "topic_relevance",
+        "transfer_value",
+    }
+    if set(proposal) != required:
+        raise ArtifactValidationError("Atom proposer fields are invalid.")
+    clause = proposal["source_clause"]
+    if (
+        not isinstance(clause, str)
+        or clause != clause.strip()
+        or clause not in chunk["text"]
+    ):
+        raise ArtifactValidationError(
+            "Atom proposer clause is not an exact selected passage span."
+        )
+    quote = str(chunk["text"])
+    quote_start = int(chunk["char_start"])
+    clause_start = quote_start + quote.index(clause)
+    from edara.stage1_atoms import (
+        source_clause_occurrence_key,
+        source_quote_occurrence_key,
+    )
+
+    quote_id = f"Q{ordinal:03d}"
+    return {
+        **dict(proposal),
+        "principle_tags": ["Source Grounding"],
+        "source_paper": {
+            "arxiv_id": str(candidate["arxiv_id"] or ""),
+            "title": str(candidate["title"]),
+        },
+        "source_quote": quote,
+        "source_quote_id": quote_id,
+        "source_quote_sha256": hashlib.sha256(quote.encode("utf-8")).hexdigest(),
+        "source_quote_occurrence_key": source_quote_occurrence_key(
+            document_sha256, quote_start, quote_start + len(quote), quote
+        ),
+        "source_text_sha256": document_sha256,
+        "source_char_start": quote_start,
+        "source_char_end": quote_start + len(quote),
+        "source_clause": clause,
+        "source_clause_id": f"{quote_id}-C01",
+        "source_clause_sha256": hashlib.sha256(clause.encode("utf-8")).hexdigest(),
+        "source_clause_occurrence_key": source_clause_occurrence_key(
+            document_sha256, clause_start, clause_start + len(clause), clause
+        ),
+        "source_clause_start": clause_start,
+        "source_clause_end": clause_start + len(clause),
+    }
+
+
+class AtomExtractSkill(_EvidenceSkill):
+    def __init__(
+        self, workspace: ResearchWorkspace, proposer: AtomProposerPort
+    ) -> None:
+        super().__init__(workspace)
+        self.proposer = proposer
+        self._spec = build_skill_spec(
+            skill_id="skill.research.atom-extract",
+            skill_version="v1",
+            capability_id=ATOM_EXTRACT_CAPABILITY,
+            input_schema={"atom_plan_sha256": "sha256"},
+            output_schema={"atom_count": "integer", "atom_set_sha256": "sha256"},
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
+            evidence_requirement="none",
+            failure_classes=[
+                "budget_exhausted",
+                "harness_failure",
+                "plan_error",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=ATOM_PLAN_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        plan_sha = str(call["inputs"]["atom_plan_sha256"])
+        plan = validate_atom_extraction_plan(self.workspace.read_json(plan_sha))
+        candidates = _candidate_map(self.workspace, str(plan["shortlist_sha256"]))
+        atom_records, artifact_hashes = [], []
+        total_usage = self._usage()
+        ordinal = 1
+        for assignment in plan["assignments"]:
+            candidate = candidates.get(str(assignment["candidate_id"]))
+            if candidate is None:
+                raise ArtifactValidationError(
+                    "Atom plan contains an unknown candidate."
+                )
+            selection = validate_passage_selection(
+                self.workspace.read_json(str(assignment["passage_selection_sha256"]))
+            )
+            chunk_index = validate_source_chunk_index(
+                self.workspace.read_json(str(selection["chunk_index_sha256"]))
+            )
+            parsed_sha = str(assignment["parsed_paper_sha256"])
+            parsed = validate_parsed_paper(self.workspace.read_json(parsed_sha))
+            if (
+                parsed["candidate_id"] != candidate["candidate_id"]
+                or parsed["chunk_index_sha256"] != selection["chunk_index_sha256"]
+            ):
+                raise ArtifactValidationError(
+                    "Atom plan parsed paper and selected passages differ."
+                )
+            chunk_map = {str(item["chunk_id"]): item for item in chunk_index["chunks"]}
+            chunks = [
+                chunk_map[item]
+                for item in selection["selected_chunk_ids"]
+                if item in chunk_map
+            ]
+            proposals, receipt, usage = self.proposer.extract_atoms(
+                candidate=candidate,
+                roles=assignment["roles"],
+                chunks=chunks,
+                max_atoms=int(assignment["max_atoms"]),
+            )
+            if len(proposals) > int(assignment["max_atoms"]):
+                raise ArtifactValidationError(
+                    "Atom proposer exceeded the dynamic atom plan."
+                )
+            for proposal_value in proposals:
+                if (
+                    not isinstance(proposal_value, Mapping)
+                    or "chunk_id" not in proposal_value
+                ):
+                    raise ArtifactValidationError(
+                        "Atom proposer output lacks a selected chunk identity."
+                    )
+                chunk_id = str(proposal_value["chunk_id"])
+                if (
+                    chunk_id not in chunk_map
+                    or chunk_id not in selection["selected_chunk_ids"]
+                ):
+                    raise ArtifactValidationError(
+                        "Atom proposer used an unselected source chunk."
+                    )
+                proposal = {
+                    key: value
+                    for key, value in proposal_value.items()
+                    if key != "chunk_id"
+                }
+                technical = _technical_atom_payload(
+                    proposal,
+                    candidate=candidate,
+                    chunk=chunk_map[chunk_id],
+                    ordinal=ordinal,
+                    document_sha256=str(chunk_index["document_text_sha256"]),
+                )
+                atom_records.append(
+                    build_atom_record(
+                        candidate_id=str(candidate["candidate_id"]),
+                        parsed_paper_sha256=parsed_sha,
+                        chunk_id=chunk_id,
+                        technical_atom=technical,
+                    )
+                )
+                ordinal += 1
+            if receipt is not None:
+                artifact_hashes.append(
+                    str(self.workspace.write_json(receipt)["sha256"])
+                )
+            for name in total_usage:
+                total_usage[name] += int(usage[name]) - (
+                    1 if name == "executor_calls" else 0
+                )
+        atom_set = build_technical_atom_set(
+            extraction_plan_sha256=plan_sha, atoms=atom_records
+        )
+        atom_ref = self.workspace.write_json(atom_set)
+        artifact_hashes.append(str(atom_ref["sha256"]))
+        return self._complete(
+            call,
+            reason="source_bound_atoms_extracted",
+            outputs={
+                "atom_count": len(atom_records),
+                "atom_set_sha256": atom_ref["sha256"],
+            },
+            artifacts=artifact_hashes,
+            outcome="positive",
+            usage=total_usage,
+        )
+
+
+class AtomReviewSkill(_EvidenceSkill):
+    def __init__(
+        self,
+        workspace: ResearchWorkspace,
+        reviewer: AtomReviewerPort,
+        reviewer_identity: Mapping[str, object],
+    ) -> None:
+        super().__init__(workspace)
+        self.reviewer = reviewer
+        self.reviewer_identity = dict(reviewer_identity)
+        self._spec = build_skill_spec(
+            skill_id="skill.research.atom-review",
+            skill_version="v1",
+            capability_id=ATOM_REVIEW_CAPABILITY,
+            input_schema={"atom_set_sha256": "sha256"},
+            output_schema={"accepted_count": "integer", "atom_review_sha256": "sha256"},
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
+            evidence_requirement="independent_evaluator",
+            failure_classes=[
+                "budget_exhausted",
+                "gate_rejected",
+                "harness_failure",
+                "plan_error",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=ATOM_EXTRACT_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        atom_set_sha = str(call["inputs"]["atom_set_sha256"])
+        atom_set = validate_technical_atom_set(self.workspace.read_json(atom_set_sha))
+        items, receipt, usage = self.reviewer.review_atoms(atom_set)
+        if {
+            str(item.get("atom_id")) for item in items if isinstance(item, Mapping)
+        } != {str(item["atom_id"]) for item in atom_set["atoms"]}:
+            raise ArtifactValidationError(
+                "Atom review does not cover the exact atom set."
+            )
+        review = build_atom_review(
+            atom_set_sha256=atom_set_sha,
+            reviewer_identity=self.reviewer_identity,
+            items=list(items),
+            status=(
+                "accepted"
+                if any(item["verdict"] == "accepted" for item in items)
+                else "revision_required"
+            ),
+        )
+        review_ref = self.workspace.write_json(review)
+        artifacts = [str(review_ref["sha256"])]
+        if receipt is not None:
+            artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
+        accepted = sum(item["verdict"] == "accepted" for item in review["items"])
+        return self._complete(
+            call,
+            reason="technical_atoms_independently_reviewed",
+            outputs={
+                "accepted_count": accepted,
+                "atom_review_sha256": review_ref["sha256"],
+            },
+            artifacts=artifacts,
+            outcome="positive" if accepted else "negative",
+            usage=usage,
+        )
+
+
+class AtomFocusSkill(_EvidenceSkill):
+    def __init__(self, workspace: ResearchWorkspace) -> None:
+        super().__init__(workspace)
+        self._spec = build_skill_spec(
+            skill_id="skill.research.atom-focus",
+            skill_version="v1",
+            capability_id=ATOM_FOCUS_CAPABILITY,
+            input_schema={"atom_review_sha256": "sha256", "atom_set_sha256": "sha256"},
+            output_schema={"core_count": "integer", "focus_portfolio_sha256": "sha256"},
+            required_permissions=["filesystem_read", "filesystem_write"],
+            evidence_requirement="independent_evaluator",
+            failure_classes=["gate_rejected", "harness_failure"],
+            idempotency="content_hash",
+            compensation_action=ATOM_REVIEW_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        atom_set_sha, review_sha = str(call["inputs"]["atom_set_sha256"]), str(
+            call["inputs"]["atom_review_sha256"]
+        )
+        atom_set = validate_technical_atom_set(self.workspace.read_json(atom_set_sha))
+        review = validate_atom_review(self.workspace.read_json(review_sha))
+        if review["atom_set_sha256"] != atom_set_sha:
+            raise ArtifactValidationError("Atom focus inputs differ.")
+        accepted = {
+            str(item["atom_id"])
+            for item in review["items"]
+            if item["verdict"] == "accepted"
+        }
+        roles = {
+            str(item["atom_id"]): str(item["technical_atom"]["atom_role"])
+            for item in atom_set["atoms"]
+        }
+        core = sorted(
+            item
+            for item in accepted
+            if roles[item]
+            in {"core_mechanism", "boundary_constraint", "evaluation_protocol"}
+        )
+        supporting = sorted(
+            item
+            for item in accepted
+            if roles[item] in {"supporting_component", "training_strategy"}
+        )
+        context = sorted(accepted - set(core) - set(supporting))
+        portfolio = build_atom_focus_portfolio(
+            atom_set_sha256=atom_set_sha,
+            review_sha256=review_sha,
+            core=core,
+            supporting=supporting,
+            context=context,
+        )
+        portfolio_ref = self.workspace.write_json(portfolio)
+        return self._complete(
+            call,
+            reason="technical_atom_focus_created",
+            outputs={
+                "core_count": len(core),
+                "focus_portfolio_sha256": portfolio_ref["sha256"],
+            },
+            artifacts=[str(portfolio_ref["sha256"])],
+            outcome="positive",
+        )
+
+
+@dataclass(frozen=True)
+class FullTextAtomizationCapabilityPack:
+    workspace: ResearchWorkspace
+    acquisition: FullTextAcquisitionPort
+    atom_proposer: AtomProposerPort
+    atom_reviewer: AtomReviewerPort
+    reviewer_identity: Mapping[str, object]
+    parser: DocumentParserPort | None = None
+
+    def skills(self) -> tuple[SkillPort, ...]:
+        return (
+            FullTextAcquireSkill(self.workspace, self.acquisition),
+            PdfParseSkill(self.workspace, self.parser),
+            PassageRankSkill(self.workspace),
+            AtomPlanSkill(self.workspace, self.atom_proposer),
+            AtomExtractSkill(self.workspace, self.atom_proposer),
+            AtomReviewSkill(self.workspace, self.atom_reviewer, self.reviewer_identity),
+            AtomFocusSkill(self.workspace),
+        )
+
+
+class EvidenceProposerPort(Protocol):
+    def plan_evidence(
+        self,
+        *,
+        focus_portfolio: Mapping[str, object],
+        atom_set: Mapping[str, object],
+    ) -> tuple[
+        Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
+    ]: ...
+
+    def extract_statements(
+        self,
+        *,
+        evidence_plan: Mapping[str, object],
+        atom_set: Mapping[str, object],
+        parsed_papers: Sequence[Mapping[str, object]],
+        chunk_indexes: Sequence[Mapping[str, object]],
+    ) -> tuple[
+        Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
+    ]: ...
+
+
+class EvidenceReviewerPort(Protocol):
+    def review_relations(
+        self,
+        *,
+        evidence_plan: Mapping[str, object],
+        atom_set: Mapping[str, object],
+        statements: Sequence[Mapping[str, object]],
+    ) -> tuple[
+        Sequence[Mapping[str, object]], Mapping[str, object], Mapping[str, int]
+    ]: ...
+
+
+class EvidenceQueryPlanSkill(_EvidenceSkill):
+    def __init__(
+        self, workspace: ResearchWorkspace, proposer: EvidenceProposerPort
+    ) -> None:
+        super().__init__(workspace)
+        self.proposer = proposer
+        self._spec = build_skill_spec(
+            skill_id="skill.research.evidence-query-plan",
+            skill_version="v1",
+            capability_id=EVIDENCE_QUERY_CAPABILITY,
+            input_schema={
+                "atom_set_sha256": "sha256",
+                "focus_portfolio_sha256": "sha256",
+            },
+            output_schema={"evidence_plan_sha256": "sha256", "need_count": "integer"},
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
+            evidence_requirement="none",
+            failure_classes=[
+                "budget_exhausted",
+                "harness_failure",
+                "plan_error",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=ATOM_FOCUS_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        atom_set_sha = str(call["inputs"]["atom_set_sha256"])
+        focus_sha = str(call["inputs"]["focus_portfolio_sha256"])
+        atom_set = validate_technical_atom_set(self.workspace.read_json(atom_set_sha))
+        focus = self.workspace.read_json(focus_sha)
+        from .research_evidence_contracts import validate_atom_focus_portfolio
+
+        focus = validate_atom_focus_portfolio(focus)
+        if focus["atom_set_sha256"] != atom_set_sha:
+            raise ArtifactValidationError("Evidence plan inputs differ.")
+        needs, receipt, usage = self.proposer.plan_evidence(
+            focus_portfolio=focus, atom_set=atom_set
+        )
+        plan = build_evidence_query_plan(
+            focus_portfolio_sha256=focus_sha, needs=list(needs)
+        )
+        plan_ref = self.workspace.write_json(plan)
+        artifacts = [str(plan_ref["sha256"])]
+        if receipt is not None:
+            artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
+        return self._complete(
+            call,
+            reason="evidence_needs_planned",
+            outputs={
+                "evidence_plan_sha256": plan_ref["sha256"],
+                "need_count": len(plan["needs"]),
+            },
+            artifacts=artifacts,
+            usage=usage,
+        )
+
+
+class EvidenceStatementExtractSkill(_EvidenceSkill):
+    def __init__(
+        self, workspace: ResearchWorkspace, proposer: EvidenceProposerPort
+    ) -> None:
+        super().__init__(workspace)
+        self.proposer = proposer
+        self._spec = build_skill_spec(
+            skill_id="skill.research.evidence-statement-extract",
+            skill_version="v1",
+            capability_id=EVIDENCE_STATEMENT_CAPABILITY,
+            input_schema={
+                "atom_set_sha256": "sha256",
+                "evidence_plan_sha256": "sha256",
+                "parsed_index_sha256": "sha256",
+            },
+            output_schema={
+                "statement_count": "integer",
+                "statement_index_sha256": "sha256",
+            },
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
+            evidence_requirement="none",
+            failure_classes=[
+                "budget_exhausted",
+                "harness_failure",
+                "plan_error",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=PASSAGE_RANK_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        inputs = call["inputs"]
+        plan = validate_evidence_query_plan(
+            self.workspace.read_json(str(inputs["evidence_plan_sha256"]))
+        )
+        atom_set = validate_technical_atom_set(
+            self.workspace.read_json(str(inputs["atom_set_sha256"]))
+        )
+        parsed_collection = validate_research_artifact_collection(
+            self.workspace.read_json(str(inputs["parsed_index_sha256"]))
+        )
+        if parsed_collection["collection_kind"] != "parsed_papers":
+            raise ArtifactValidationError("Evidence extraction requires parsed papers.")
+        parsed_papers = [
+            validate_parsed_paper(self.workspace.read_json(str(item)))
+            for item in parsed_collection["items"]
+        ]
+        chunk_indexes = [
+            validate_source_chunk_index(
+                self.workspace.read_json(str(item["chunk_index_sha256"]))
+            )
+            for item in parsed_papers
+            if item["status"] == "parsed"
+        ]
+        evidence_query = " ".join(
+            [str(item["search_hint"]) for item in plan["needs"]]
+            + [
+                " ".join(
+                    [
+                        str(item["technical_atom"].get("technical_keyword", "")),
+                        str(item["technical_atom"].get("mechanism", "")),
+                        str(item["technical_atom"].get("condition", "")),
+                    ]
+                )
+                for item in atom_set["atoms"]
+            ]
+        )
+        relevant_indexes = []
+        for index in chunk_indexes:
+            selected = set(_rank_chunks(index["chunks"], evidence_query, limit=4))
+            relevant_indexes.append(
+                {
+                    **index,
+                    "chunks": [
+                        item for item in index["chunks"] if item["chunk_id"] in selected
+                    ],
+                    "chunk_count": len(selected),
+                }
+            )
+        proposals, receipt, usage = self.proposer.extract_statements(
+            evidence_plan=plan,
+            atom_set=atom_set,
+            parsed_papers=parsed_papers,
+            chunk_indexes=relevant_indexes,
+        )
+        parsed_by_candidate = {
+            str(item["candidate_id"]): (str(parsed_collection["items"][index]), item)
+            for index, item in enumerate(parsed_papers)
+        }
+        chunks = {
+            str(chunk["chunk_id"]): (index, chunk)
+            for index in relevant_indexes
+            for chunk in index["chunks"]
+        }
+        statement_refs: list[str] = []
+        artifacts: list[str] = []
+        for proposal in proposals:
+            if not isinstance(proposal, Mapping) or set(proposal) != {
+                "candidate_id",
+                "char_end",
+                "char_start",
+                "chunk_id",
+                "exact_quote",
+                "qualifiers",
+                "statement",
+            }:
+                raise ArtifactValidationError(
+                    "Evidence statement proposal fields are invalid."
+                )
+            candidate_id = str(proposal["candidate_id"])
+            chunk_id = str(proposal["chunk_id"])
+            parsed_entry = parsed_by_candidate.get(candidate_id)
+            chunk_entry = chunks.get(chunk_id)
+            if (
+                parsed_entry is None
+                or chunk_entry is None
+                or chunk_entry[0]["candidate_id"] != candidate_id
+            ):
+                raise ArtifactValidationError(
+                    "Evidence statement source identity is invalid."
+                )
+            parsed_sha, parsed = parsed_entry
+            chunk = chunk_entry[1]
+            quote = str(proposal["exact_quote"])
+            start = int(proposal["char_start"])
+            end = int(proposal["char_end"])
+            local_start = start - int(chunk["char_start"])
+            local_end = end - int(chunk["char_start"])
+            if (
+                local_start < 0
+                or local_end > len(str(chunk["text"]))
+                or str(chunk["text"])[local_start:local_end] != quote
+            ):
+                raise ArtifactValidationError(
+                    "Evidence statement quote is not an exact chunk span."
+                )
+            statement = build_evidence_statement(
+                candidate_id=candidate_id,
+                parsed_paper_sha256=parsed_sha,
+                chunk_id=chunk_id,
+                document_text_sha256=parsed["document_text_sha256"],
+                statement=proposal["statement"],
+                qualifiers=list(proposal["qualifiers"]),
+                exact_quote=quote,
+                quote_sha256=hashlib.sha256(quote.encode("utf-8")).hexdigest(),
+                char_start=start,
+                char_end=end,
+            )
+            reference = self.workspace.write_json(statement)
+            statement_refs.append(str(reference["sha256"]))
+            artifacts.append(str(reference["sha256"]))
+        if not statement_refs:
+            raise ArtifactValidationError(
+                "Evidence statement extraction produced no source-bound statement."
+            )
+        collection = build_research_artifact_collection(
+            collection_kind="evidence_statements",
+            source_sha256=str(inputs["evidence_plan_sha256"]),
+            items=statement_refs,
+        )
+        collection_ref = self.workspace.write_json(collection)
+        artifacts.append(str(collection_ref["sha256"]))
+        if receipt is not None:
+            artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
+        return self._complete(
+            call,
+            reason="source_bound_evidence_statements_extracted",
+            outputs={
+                "statement_count": len(statement_refs),
+                "statement_index_sha256": collection_ref["sha256"],
+            },
+            artifacts=artifacts,
+            usage=usage,
+        )
+
+
+class EvidenceRelationReviewSkill(_EvidenceSkill):
+    def __init__(
+        self,
+        workspace: ResearchWorkspace,
+        reviewer: EvidenceReviewerPort,
+        reviewer_identity: Mapping[str, object],
+    ) -> None:
+        super().__init__(workspace)
+        self.reviewer = reviewer
+        self.reviewer_identity = dict(reviewer_identity)
+        self._spec = build_skill_spec(
+            skill_id="skill.research.evidence-relation-review",
+            skill_version="v1",
+            capability_id=EVIDENCE_RELATION_CAPABILITY,
+            input_schema={
+                "atom_set_sha256": "sha256",
+                "evidence_plan_sha256": "sha256",
+                "statement_index_sha256": "sha256",
+            },
+            output_schema={
+                "accepted_count": "integer",
+                "relation_index_sha256": "sha256",
+            },
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
+            evidence_requirement="independent_evaluator",
+            failure_classes=[
+                "budget_exhausted",
+                "gate_rejected",
+                "harness_failure",
+                "plan_error",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=EVIDENCE_STATEMENT_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        inputs = call["inputs"]
+        plan = validate_evidence_query_plan(
+            self.workspace.read_json(str(inputs["evidence_plan_sha256"]))
+        )
+        atom_set = validate_technical_atom_set(
+            self.workspace.read_json(str(inputs["atom_set_sha256"]))
+        )
+        statement_index = validate_research_artifact_collection(
+            self.workspace.read_json(str(inputs["statement_index_sha256"]))
+        )
+        if statement_index["collection_kind"] != "evidence_statements":
+            raise ArtifactValidationError(
+                "Evidence relation review requires statements."
+            )
+        statements = [
+            {
+                **validate_evidence_statement(self.workspace.read_json(str(item))),
+                "artifact_sha256": str(item),
+            }
+            for item in statement_index["items"]
+        ]
+        assessments, receipt, usage = self.reviewer.review_relations(
+            evidence_plan=plan, atom_set=atom_set, statements=statements
+        )
+        receipt_ref = self.workspace.write_json(receipt)
+        statement_hashes = set(statement_index["items"])
+        atom_ids = {str(item["atom_id"]) for item in atom_set["atoms"]}
+        relation_refs: list[str] = []
+        artifacts = [str(receipt_ref["sha256"])]
+        for item in assessments:
+            if not isinstance(item, Mapping):
+                raise ArtifactValidationError(
+                    "Evidence relation assessment is invalid."
+                )
+            if (
+                str(item.get("statement_sha256")) not in statement_hashes
+                or str(item.get("target_atom_id")) not in atom_ids
+            ):
+                raise ArtifactValidationError(
+                    "Evidence relation assessment references unknown evidence."
+                )
+            relation = build_evidence_relation(
+                **dict(item),
+                reviewer_identity=self.reviewer_identity,
+                reviewer_receipt_sha256=receipt_ref["sha256"],
+            )
+            relation_ref = self.workspace.write_json(relation)
+            relation_refs.append(str(relation_ref["sha256"]))
+            artifacts.append(str(relation_ref["sha256"]))
+        if not relation_refs:
+            raise ArtifactValidationError("Evidence reviewer returned no assessment.")
+        collection = build_research_artifact_collection(
+            collection_kind="evidence_relations",
+            source_sha256=str(inputs["statement_index_sha256"]),
+            items=relation_refs,
+        )
+        collection_ref = self.workspace.write_json(collection)
+        artifacts.append(str(collection_ref["sha256"]))
+        accepted = sum(
+            validate_evidence_relation(self.workspace.read_json(item))["status"]
+            == "accepted"
+            for item in relation_refs
+        )
+        return self._complete(
+            call,
+            reason="evidence_relations_independently_reviewed",
+            outputs={
+                "accepted_count": accepted,
+                "relation_index_sha256": collection_ref["sha256"],
+            },
+            artifacts=artifacts,
+            outcome="positive" if accepted else "inconclusive",
+            usage=usage,
+        )
+
+
+class EvidenceGraphBuildSkill(_EvidenceSkill):
+    def __init__(self, workspace: ResearchWorkspace) -> None:
+        super().__init__(workspace)
+        self._spec = build_skill_spec(
+            skill_id="skill.research.evidence-graph-build",
+            skill_version="v1",
+            capability_id=EVIDENCE_GRAPH_CAPABILITY,
+            input_schema={
+                "focus_portfolio_sha256": "sha256",
+                "prior_evidence_graph_sha256": "sha256",
+                "relation_index_sha256": "sha256",
+                "statement_index_sha256": "sha256",
+            },
+            output_schema={
+                "accepted_relation_count": "integer",
+                "evidence_graph_sha256": "sha256",
+            },
+            required_permissions=["filesystem_read", "filesystem_write"],
+            evidence_requirement="independent_evaluator",
+            failure_classes=["gate_rejected", "harness_failure"],
+            idempotency="content_hash",
+            compensation_action=EVIDENCE_RELATION_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        inputs = call["inputs"]
+        statements = validate_research_artifact_collection(
+            self.workspace.read_json(str(inputs["statement_index_sha256"]))
+        )
+        relations = validate_research_artifact_collection(
+            self.workspace.read_json(str(inputs["relation_index_sha256"]))
+        )
+        if (
+            statements["collection_kind"] != "evidence_statements"
+            or relations["collection_kind"] != "evidence_relations"
+            or relations["source_sha256"] != inputs["statement_index_sha256"]
+        ):
+            raise ArtifactValidationError("Evidence graph inputs are inconsistent.")
+        accepted, insufficient = [], []
+        for reference in relations["items"]:
+            relation = validate_evidence_relation(
+                self.workspace.read_json(str(reference))
+            )
+            (accepted if relation["status"] == "accepted" else insufficient).append(
+                str(reference)
+            )
+        statement_refs = list(statements["items"])
+        prior_graph_sha = str(inputs["prior_evidence_graph_sha256"])
+        if prior_graph_sha != ZERO_SHA256:
+            prior_graph = validate_evidence_graph(
+                self.workspace.read_json(prior_graph_sha)
+            )
+            accepted.extend(
+                str(item) for item in prior_graph["accepted_relation_sha256"]
+            )
+            insufficient.extend(
+                str(item) for item in prior_graph["insufficient_relation_sha256"]
+            )
+            statement_refs.extend(str(item) for item in prior_graph["statement_sha256"])
+        accepted = sorted(set(accepted))
+        insufficient = sorted(set(insufficient) - set(accepted))
+        statement_refs = sorted(set(statement_refs))
+        if not accepted:
+            raise ArtifactValidationError(
+                "Canonical EvidenceGraph requires an accepted relation."
+            )
+        graph = build_evidence_graph(
+            focus_portfolio_sha256=str(inputs["focus_portfolio_sha256"]),
+            statement_sha256=statement_refs,
+            accepted_relation_sha256=accepted,
+            insufficient_relation_sha256=insufficient,
+        )
+        graph_ref = self.workspace.write_json(graph)
+        return self._complete(
+            call,
+            reason="canonical_evidence_graph_built",
+            outputs={
+                "accepted_relation_count": len(accepted),
+                "evidence_graph_sha256": graph_ref["sha256"],
+            },
+            artifacts=[str(graph_ref["sha256"])],
+            outcome="positive",
+        )
+
+
+_RELATION_TO_NEED = {
+    "bounds": "boundary_condition",
+    "contradicts": "conflict_failure",
+    "extends": "extension_transfer",
+    "supports": "direct_validation",
+}
+
+
+class EvidenceCoverageInspectSkill(_EvidenceSkill):
+    def __init__(self, workspace: ResearchWorkspace) -> None:
+        super().__init__(workspace)
+        self._spec = build_skill_spec(
+            skill_id="skill.research.evidence-coverage-inspect",
+            skill_version="v1",
+            capability_id=EVIDENCE_COVERAGE_CAPABILITY,
+            input_schema={
+                "evidence_graph_sha256": "sha256",
+                "evidence_plan_sha256": "sha256",
+            },
+            output_schema={
+                "complete_atom_count": "integer",
+                "coverage_sha256": "sha256",
+                "first_gap_sha256": "sha256",
+                "open_gap_count": "integer",
+            },
+            required_permissions=["filesystem_read", "filesystem_write"],
+            evidence_requirement="independent_evaluator",
+            failure_classes=["gate_rejected", "harness_failure", "plan_error"],
+            idempotency="content_hash",
+            compensation_action=EVIDENCE_QUERY_CAPABILITY,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        graph_sha = str(call["inputs"]["evidence_graph_sha256"])
+        graph = validate_evidence_graph(self.workspace.read_json(graph_sha))
+        plan = validate_evidence_query_plan(
+            self.workspace.read_json(str(call["inputs"]["evidence_plan_sha256"]))
+        )
+        accepted_by_atom: dict[str, set[str]] = {}
+        for reference in graph["accepted_relation_sha256"]:
+            relation = validate_evidence_relation(
+                self.workspace.read_json(str(reference))
+            )
+            accepted_by_atom.setdefault(str(relation["target_atom_id"]), set()).add(
+                str(relation["relation"])
+            )
+        required_by_atom: dict[str, set[str]] = {}
+        for need in plan["needs"]:
+            required_by_atom.setdefault(str(need["atom_id"]), set()).add(
+                str(need["need"])
+            )
+        items, gaps, artifacts = [], [], []
+        for atom_id in sorted(required_by_atom):
+            accepted = sorted(accepted_by_atom.get(atom_id, set()))
+            required = sorted(required_by_atom[atom_id])
+            satisfied = {_RELATION_TO_NEED[item] for item in accepted}
+            complete = set(required).issubset(satisfied)
+            items.append(
+                {
+                    "atom_id": atom_id,
+                    "required_relations": required,
+                    "accepted_relations": accepted,
+                    "complete": complete,
+                }
+            )
+            if not complete:
+                missing = next(item for item in required if item not in satisfied)
+                gap = build_evidence_gap(
+                    atom_id=atom_id,
+                    required_relation=missing,
+                    description=f"Missing {missing} evidence for {atom_id}",
+                    graph_sha256=graph_sha,
+                    exhausted_query_ids=[],
+                    status="open",
+                )
+                gap_ref = self.workspace.write_json(gap)
+                gaps.append(str(gap_ref["sha256"]))
+                artifacts.append(str(gap_ref["sha256"]))
+        coverage = build_evidence_coverage(
+            graph_sha256=graph_sha, items=items, open_gap_sha256=gaps
+        )
+        coverage_ref = self.workspace.write_json(coverage)
+        artifacts.append(str(coverage_ref["sha256"]))
+        return self._complete(
+            call,
+            reason="evidence_coverage_inspected",
+            outputs={
+                "complete_atom_count": sum(bool(item["complete"]) for item in items),
+                "coverage_sha256": coverage_ref["sha256"],
+                "first_gap_sha256": gaps[0] if gaps else ZERO_SHA256,
+                "open_gap_count": len(gaps),
+            },
+            artifacts=artifacts,
+            outcome="positive" if not gaps else "inconclusive",
+        )
+
+
+@dataclass(frozen=True)
+class EvidenceGraphCapabilityPack:
+    workspace: ResearchWorkspace
+    proposer: EvidenceProposerPort
+    reviewer: EvidenceReviewerPort
+    reviewer_identity: Mapping[str, object]
+
+    def skills(self) -> tuple[SkillPort, ...]:
+        return (
+            EvidenceQueryPlanSkill(self.workspace, self.proposer),
+            EvidenceStatementExtractSkill(self.workspace, self.proposer),
+            EvidenceRelationReviewSkill(
+                self.workspace, self.reviewer, self.reviewer_identity
+            ),
+            EvidenceGraphBuildSkill(self.workspace),
+            EvidenceCoverageInspectSkill(self.workspace),
+        )
+
+
+@dataclass(frozen=True)
+class LiteratureDiscoveryCapabilityPack:
+    workspace: ResearchWorkspace
+    proposer: DiscoveryProposerPort
+    search_port: ProviderSearchPort
+    reviewer: DiscoveryReviewerPort
+    reviewer_identity: Mapping[str, object]
+
+    def skills(self) -> tuple[SkillPort, ...]:
+        return (
+            TopicFrameV2Skill(self.workspace, self.proposer),
+            QueryPlanV2Skill(self.workspace, self.proposer),
+            LiteratureSearchV2Skill(self.workspace, self.search_port),
+            IdentityMergeV2Skill(self.workspace),
+            LiteratureScreenV2Skill(
+                self.workspace,
+                reviewer=self.reviewer,
+                reviewer_identity=self.reviewer_identity,
+            ),
+            ShortlistVerifyV2Skill(self.workspace),
+        )

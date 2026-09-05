@@ -1,0 +1,1528 @@
+{
+  "features": [
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_migration_boundary.py::test_distribution_metadata_has_no_legacy_entrypoints",
+          "tests/test_migration_boundary.py::test_docs_describe_components_and_unfinished_integration",
+          "tests/test_migration_boundary.py::test_external_baseline_cannot_silently_change",
+          "tests/test_migration_boundary.py::test_imports_do_not_load_legacy_modules",
+          "tests/test_migration_boundary.py::test_migration_source_map_matches_current_files",
+          "tests/test_migration_boundary.py::test_native_skill_and_policy_reject_snapshot_requests",
+          "tests/test_migration_boundary.py::test_proposal_scientific_payload_matches_t1",
+          "tests/test_migration_boundary.py::test_public_documents_have_valid_local_links",
+          "tests/test_migration_boundary.py::test_registry_and_catalog_references_are_valid",
+          "tests/test_migration_boundary.py::test_repository_payload_has_no_runtime_or_private_assets",
+          "tests/test_migration_boundary.py::test_static_agent_imports_have_no_legacy_dependency"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.legacy_writer_calls",
+            "metric_id": "legacy_writer_calls",
+            "operator": "eq",
+            "target": 0
+          },
+          {
+            "evidence_field": "checks.public_v4_contracts_preserved",
+            "metric_id": "public_v4_contracts_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/plan.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "1792aebcc632a90c7706288be3d5b5a1525067b3df669c95c1e3264a691303e3",
+        "inputs": [
+          {
+            "path": "edara/agent/__init__.py",
+            "sha256": "d14189b74ebd490b2e85463d2709c3a4ba750ed32c6f875b40769de8b90631aa"
+          },
+          {
+            "path": "edara/agent/capability_routing.py",
+            "sha256": "568b6ac1d8de4180c936506407022c9f8271ca75cc21b4389d4e4d74644e6c5c"
+          }
+        ],
+        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aActive public v4, historical readers and obsolete execution paths require explicit ownership to prevent accidental invocation by new Agent runs."
+      },
+      "consumers": [
+        "Stage 0-3 Shadow Agent runtime",
+        "Independent state audit and historical readers",
+        "Local maintainers and bounded acceptance tooling"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-W12"
+        ]
+      },
+      "expected_behavior": "A versioned ownership boundary and static/runtime checks keep the Agent path independent of old writers while preserving current public v4 and immutable historical contracts.",
+      "feature_id": "P24-P2-W1",
+      "implementation": {
+        "boundary": "A versioned ownership boundary and static/runtime checks keep the Agent path independent of old writers while preserving current public v4 and immutable historical contracts. Evidence is not accepted until the feature-specific implementation, tests, applicable historical compatibility and structured acceptance are complete.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/__init__.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/capability_routing.py",
+          "src/edara/agent/contracts.py",
+          "src/edara/agent/execution_state.py",
+          "src/edara/agent/json_objects.py",
+          "src/edara/agent/kernel_contracts.py",
+          "src/edara/agent/kernel_types.py",
+          "src/edara/agent/local_embedding.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/native_routing.py",
+          "src/edara/agent/plan_state.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/provider_failure.py",
+          "src/edara/agent/research_autonomy.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_contracts.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_pivot_state.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/skill.py",
+          "src/edara/agent/skill_contracts.py",
+          "src/edara/agent/store_v2.py",
+          "src/edara/agent/task_state.py",
+          "src/edara/agent/turn_state.py"
+        ]
+      },
+      "non_goals": [
+        "Delete any existing artifact without approval of its exact manifest and entry IDs",
+        "Rewrite historical evidence, relax Gate or reviewer independence, or switch the public canonical writer",
+        "Train models, share memory across research runs, or add an external Agent controller"
+      ],
+      "problem": "Active public v4, historical readers and obsolete execution paths require explicit ownership to prevent accidental invocation by new Agent runs.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Agent runtime ownership and legacy isolation"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_artifact_archive.py::test_archive_deduplicates_bytes_and_restores_entire_selected_tree",
+          "tests/test_artifact_archive.py::test_archive_detects_modified_archive_and_restoration_does_not_overwrite",
+          "tests/test_artifact_archive.py::test_archive_refuses_protected_incomplete_or_overlapping_trees",
+          "tests/test_artifact_archive.py::test_archived_copy_disposal_keeps_archive_and_unapproved_sources",
+          "tests/test_artifact_archive.py::test_archived_copy_disposal_preflights_entire_batch_before_deletion",
+          "tests/test_artifact_archive.py::test_original_location_restore_preserves_embedded_paths_and_never_overwrites",
+          "tests/test_artifact_archive.py::test_retained_archive_cannot_be_written_or_removed_during_disposal",
+          "tests/test_artifact_archive.py::test_scratch_cleanup_failure_does_not_relabel_completed_restoration",
+          "tests/test_artifact_cleanup.py::test_drift_or_uncertain_ownership_refuses_before_deletion",
+          "tests/test_artifact_cleanup.py::test_duplicate_pdf_report_does_not_authorize_deletion",
+          "tests/test_artifact_cleanup.py::test_failed_scratch_requires_separate_exact_review_and_does_not_change_gc",
+          "tests/test_artifact_cleanup.py::test_inventory_never_authorizes_unowned_or_failed_artifacts",
+          "tests/test_artifact_cleanup.py::test_nested_git_and_reparse_points_are_not_candidates",
+          "tests/test_artifact_cleanup.py::test_only_explicit_approved_subset_is_removed",
+          "tests/test_artifact_cleanup.py::test_partial_failure_is_logged_without_claiming_full_removal",
+          "tests/test_artifact_cleanup.py::test_real_junction_refuses_review_without_following_external_target",
+          "tests/test_artifact_cleanup.py::test_receipt_cannot_be_placed_in_candidate",
+          "tests/test_artifact_cleanup.py::test_terminal_scratch_review_preserves_unsafe_or_changed_sessions"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.unapproved_deletions",
+            "metric_id": "unapproved_deletions",
+            "operator": "eq",
+            "target": 0
+          },
+          {
+            "evidence_field": "checks.unique_evidence_preserved",
+            "metric_id": "unique_evidence_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.approved_subset_only",
+            "metric_id": "approved_subset_only",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/plan.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "e18756ce191ad82742553e2bc9c7bdd2dfd201b062d69399fc2fc0a621721eb2",
+        "inputs": [
+          {
+            "path": "edara/path_utils.py",
+            "sha256": "e5d84f86afceeba5c91823abed7383e2f9e4252efa0b04200e1e7c6b221cccaf"
+          },
+          {
+            "path": "tools/test_runner.py",
+            "sha256": "7c7562a59e5acf607538d833e3237b65fee4afe69bccf5339b7764bea3b44ae0"
+          }
+        ],
+        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aHistorical test, build and runtime directories lack one evidence-aware inventory and per-entry approval workflow; successful-session GC cannot safely collect arbitrary artifacts."
+      },
+      "consumers": [
+        "Stage 0-3 Shadow Agent runtime",
+        "Independent state audit and historical readers",
+        "Local maintainers and bounded acceptance tooling"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "Read-only inventory distinguishes reproducible scratch, protected evidence and unresolved ownership; only a hash-bound explicitly approved subset can be deleted after identity, reference, lease and path checks, with per-entry receipts and measured space changes.",
+      "feature_id": "P24-P2-W2",
+      "implementation": {
+        "boundary": "Read-only inventory distinguishes reproducible scratch, protected evidence and unresolved ownership; only a hash-bound explicitly approved subset can be deleted after identity, reference, lease and path checks, with per-entry receipts and measured space changes. Evidence is not accepted until the feature-specific implementation, tests, applicable historical compatibility and structured acceptance are complete.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/__init__.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/capability_routing.py",
+          "src/edara/agent/contracts.py",
+          "src/edara/agent/execution_state.py",
+          "src/edara/agent/json_objects.py",
+          "src/edara/agent/kernel_contracts.py",
+          "src/edara/agent/kernel_types.py",
+          "src/edara/agent/local_embedding.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/native_routing.py",
+          "src/edara/agent/plan_state.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/provider_failure.py",
+          "src/edara/agent/research_autonomy.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_contracts.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_pivot_state.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/skill.py",
+          "src/edara/agent/skill_contracts.py",
+          "src/edara/agent/store_v2.py",
+          "src/edara/agent/task_state.py",
+          "src/edara/agent/turn_state.py"
+        ]
+      },
+      "non_goals": [
+        "Delete any existing artifact without approval of its exact manifest and entry IDs",
+        "Rewrite historical evidence, relax Gate or reviewer independence, or switch the public canonical writer",
+        "Train models, share memory across research runs, or add an external Agent controller"
+      ],
+      "problem": "Historical test, build and runtime directories lack one evidence-aware inventory and per-entry approval workflow; successful-session GC cannot safely collect arbitrary artifacts.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Approved local artifact inventory and disk reclamation"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_migration_boundary.py::test_distribution_metadata_has_no_legacy_entrypoints",
+          "tests/test_migration_boundary.py::test_docs_describe_components_and_unfinished_integration",
+          "tests/test_migration_boundary.py::test_external_baseline_cannot_silently_change",
+          "tests/test_migration_boundary.py::test_imports_do_not_load_legacy_modules",
+          "tests/test_migration_boundary.py::test_migration_source_map_matches_current_files",
+          "tests/test_migration_boundary.py::test_native_skill_and_policy_reject_snapshot_requests",
+          "tests/test_migration_boundary.py::test_proposal_scientific_payload_matches_t1",
+          "tests/test_migration_boundary.py::test_public_documents_have_valid_local_links",
+          "tests/test_migration_boundary.py::test_registry_and_catalog_references_are_valid",
+          "tests/test_migration_boundary.py::test_repository_payload_has_no_runtime_or_private_assets",
+          "tests/test_migration_boundary.py::test_static_agent_imports_have_no_legacy_dependency"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u8fc1\u79fb\u4e0d\u8bfb\u53d6\u6216\u6539\u5199\u65e7 run\uff1b\u4f7f\u7528\u65b0\u5efa fixture \u5bf9\u6bd4\u786e\u5b9a\u6027 Proposal \u5236\u54c1\u5e76\u9a8c\u8bc1\u6062\u590d\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.independent_package",
+            "metric_id": "independent_package",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/plan.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+        "dirty": true,
+        "dirty_patch_sha256": "ea5759ba939f27fc1b77bcb4562764d35b26c6091eb6a54415d5f6a77d596f7b",
+        "input_bundle_sha256": "49493ad84b5e588c0fc078b94c70543d1654b099bf0b4ebff4ca70e0103f6e81",
+        "inputs": [
+          {
+            "path": "AGENTS.md",
+            "sha256": "1999c52870537b1a2307a1fff9dba507ccf0947f50c5a8457a3843ee28726a7f"
+          },
+          {
+            "path": "LICENSE",
+            "sha256": "d7a664249ff6afde02c12c8f9f95e026cf9800ea8e61197c59d5a7a2b1dfbc3f"
+          },
+          {
+            "path": "THIRD_PARTY_NOTICES",
+            "sha256": "a1db139b61fd5015f11c030e2f53cc3a930550b4dd812b2347759e9c492ad35d"
+          },
+          {
+            "path": "conftest.py",
+            "sha256": "806ad7917f5ab7e19c0a87c28036fbed67c4779e71b5cf315cec26eed979c2a6"
+          },
+          {
+            "path": "edara/agent/call_journal.py",
+            "sha256": "e945be76663f7c5555b0765ea81312590087b19ffd219325fef37400c8be6149"
+          },
+          {
+            "path": "edara/agent/capability_routing.py",
+            "sha256": "71039a5f7f1346a2d7ca388d3a8437ef74e03cc764abb543b507200b25186bea"
+          },
+          {
+            "path": "edara/agent/classification.py",
+            "sha256": "e976053b1812c65ab06621ab806bbf9b4299d99636f9352777d5132afc8115ee"
+          },
+          {
+            "path": "edara/agent/contracts.py",
+            "sha256": "5289e2d4f3640f9ec74dbcc84c39f0ad44672b1613573320a44ecb270880a6b8"
+          },
+          {
+            "path": "edara/agent/execution_state.py",
+            "sha256": "1c0f96d849014ef59a5e75b4123054e4b40a8976792de54222fe350edeaf9935"
+          },
+          {
+            "path": "edara/agent/kernel_contracts.py",
+            "sha256": "000fd5f9bffcf3df947b503876b38a12ee94e6ea81c4cf18d53fb25f701570cc"
+          },
+          {
+            "path": "edara/agent/live_research.py",
+            "sha256": "1fdcef5bd88e95dff1a5ee60a77c47a0fa4cc91c5e796c4d6916d71d0064fbc4"
+          },
+          {
+            "path": "edara/agent/live_research_evidence.py",
+            "sha256": "e8bf21ec1f1fbc75686a8d9a2ff8fb80ee7557f5cbe9376f29fee37d1c830a7a"
+          },
+          {
+            "path": "edara/agent/local_embedding.py",
+            "sha256": "aed7d0862c632ca7af40e2f478f01f3d457094c9f4f263fcd14ee98c8da0cfc4"
+          },
+          {
+            "path": "edara/agent/model_budget_state.py",
+            "sha256": "1ee08b03679c5dfae2d96e962d1b3d9af64ed8bc5d6c00ff6b134223b2a6997c"
+          },
+          {
+            "path": "edara/agent/model_transport.py",
+            "sha256": "7268cec02952dc69df84bc8cff44fa9864970ffb703be220be8d8dcdc925637e"
+          },
+          {
+            "path": "edara/agent/native_loop.py",
+            "sha256": "4d2f434dd3b3df713171c01149004f9e71ad4fa7b6bad9289eef12729a73daad"
+          },
+          {
+            "path": "edara/agent/native_policy.py",
+            "sha256": "21a2ea7ff8365b6abc984300a2b88b5952bb3113193ea2ad613d5ed65d3c8bc0"
+          },
+          {
+            "path": "edara/agent/native_routing.py",
+            "sha256": "1ac604067bb0b7d471b4933af50179c16199c0fa8de54b3e9f1984f23a047840"
+          },
+          {
+            "path": "edara/agent/plan_state.py",
+            "sha256": "d36190a920e7b8a6501a29587067cb6994b863245828a90a3add4c1380cb942f"
+          },
+          {
+            "path": "edara/agent/policy.py",
+            "sha256": "cdab763e32f3b14f9ab4d7e6e9d7f673bbf1ce715bc5896e8e9924f35db3e338"
+          },
+          {
+            "path": "edara/agent/proposal_contracts.py",
+            "sha256": "37425ccb5f98797cea5048c60bd206f8229902d92bc556b6cbc791d166d4289c"
+          },
+          {
+            "path": "edara/agent/proposal_model_ports.py",
+            "sha256": "f1722c25c2a7b0c18ef0bba7d8bcd687344f11d0d2b78cecac3727c4c8f37037"
+          },
+          {
+            "path": "edara/agent/proposal_skills.py",
+            "sha256": "eee65a9a847c2bcc3628ff58634614fb5a78b9db42bd735597e9edd82b848789"
+          },
+          {
+            "path": "edara/agent/research_autonomy.py",
+            "sha256": "a7171fdd47cfd3be8146b5cddcd9871ffa8dd81649b5eb67398ee1ee8e07f020"
+          },
+          {
+            "path": "edara/agent/research_capability_routing.py",
+            "sha256": "a75595aeafba72f03e372f4f31744fc6fd7c281af9145d6d69cdc62a872ee5fc"
+          },
+          {
+            "path": "edara/agent/research_contracts.py",
+            "sha256": "92b264a2df517d3d02fdaa5966319293f35a41f472afff950aba66dcdd0b103b"
+          },
+          {
+            "path": "edara/agent/research_evidence_contracts.py",
+            "sha256": "9501e09b0d41a6cfc045048c55b0a1e9fe972640cd7d067c483fab737d6c21f7"
+          },
+          {
+            "path": "edara/agent/research_evidence_loop.py",
+            "sha256": "35fc9320eeb2f7de4f728a475bd76813d6828efc4bfbf12631f9fa30a45646dd"
+          },
+          {
+            "path": "edara/agent/research_evidence_skills.py",
+            "sha256": "f6176431b0955d7cb15f72adc16b23c84b535f252a0d0d0c9af2154191de9700"
+          },
+          {
+            "path": "edara/agent/research_execution_state.py",
+            "sha256": "88b934472abedbe24f722db7cb3754118722fafa2ff3892b263cda5f43dc76fc"
+          },
+          {
+            "path": "edara/agent/research_memory.py",
+            "sha256": "4153a7bf2bbb40c0f3e0088ca80b70c191c8c2d27385a5bd2be30b99637f1f08"
+          },
+          {
+            "path": "edara/agent/research_pivot_state.py",
+            "sha256": "a3dede078b877336ff4e434717936b03f815d2ee7a866c953d92e6f39b3d98e3"
+          },
+          {
+            "path": "edara/agent/research_workspace_v2.py",
+            "sha256": "7bf10eb74b00581fea94343b643f3f343ccbecd9addaa926f43c41ed908b805a"
+          },
+          {
+            "path": "edara/agent/skill.py",
+            "sha256": "ad2afc19df9ee1f7a5ce3805b72f11bc0260c2ce79ac0d53a4a7f93c7c15dbec"
+          },
+          {
+            "path": "edara/agent/skill_contracts.py",
+            "sha256": "f916e27f8b7bfc3af137908b92b9331c62e332cf84828bbd52ecd76ccb6cdc6d"
+          },
+          {
+            "path": "edara/agent/store_v2.py",
+            "sha256": "1f40d6ee8d1a52a0093b0ba7724aafc31dbbd3e9c23bb4b33fc9cb4351ee1d79"
+          },
+          {
+            "path": "edara/agent/task_kernel.py",
+            "sha256": "291cd300d6bf48792daadf0db4d6ea3c53c5f1612e904eda69158619d4e282e8"
+          },
+          {
+            "path": "edara/agent/task_state.py",
+            "sha256": "5698ac0df7e0399554e808981c3fda7b4557265b266e8940e2001e6ebc64e12e"
+          },
+          {
+            "path": "edara/agent/turn_state.py",
+            "sha256": "6954bdd6e2f99900ea8ea9913b2e878abf0c72501b9d055fad38bfbd085fe82b"
+          },
+          {
+            "path": "edara/artifacts.py",
+            "sha256": "4549aa66877a15f74609c5958f8305b12f41a5cea36a39f3284a9b7ec6c3767f"
+          },
+          {
+            "path": "edara/errors.py",
+            "sha256": "8b12386f5d82c023e18515a41f7556d9dbc0a533374576e8cdff9242d7df9c8d"
+          },
+          {
+            "path": "edara/llm/budget.py",
+            "sha256": "f861756b50046d000362695b504579387060ee7808c6dc2e1265a99d8060b448"
+          },
+          {
+            "path": "edara/llm/client.py",
+            "sha256": "5c44894d3bccd6a9edb09c2d7617438fc2b0822aa462bc489d3e11740bebbb33"
+          },
+          {
+            "path": "edara/network_cache.py",
+            "sha256": "cc772f19093191f63ccf1c78acc10e41cbbff8b44039771a3090ebdc080b7292"
+          },
+          {
+            "path": "edara/network_policy.py",
+            "sha256": "f505f3fdc9eea9dbb3473f8a67c396d0b5495e71704614bd881224f2fd9e1f6a"
+          },
+          {
+            "path": "edara/path_utils.py",
+            "sha256": "e5d84f86afceeba5c91823abed7383e2f9e4252efa0b04200e1e7c6b221cccaf"
+          },
+          {
+            "path": "edara/provider_error_diagnostics.py",
+            "sha256": "ea2babdb7f7e5ebfa24b7a937e1309993f3a3124369f68098a0ae3a45ad8e63d"
+          },
+          {
+            "path": "edara/provider_request_capability.py",
+            "sha256": "d364e795b79658d79775ee470ad779931252b70240cfcf42cc30bb2acab9b05f"
+          },
+          {
+            "path": "edara/stage1_atoms.py",
+            "sha256": "86d69d9d75f4d77b75e2a073688916105f61a1684644cc045f730eee0ab0eb82"
+          },
+          {
+            "path": "edara/stage1_docling.py",
+            "sha256": "86c8a6754420cbc8fef214832997aaae01fb80ea1b6b8eb61926a94bf9c7f805"
+          },
+          {
+            "path": "evaluation/feature_registry.py",
+            "sha256": "b573e8c1b4f55e0c94282eb0878944db484854a7684e06b76be9aeae2b5d352e"
+          },
+          {
+            "path": "evaluation/manifests/agent-memory-queries-v1.json",
+            "sha256": "9683ffdf1b4459a3ee69d0ba2d3865ce0697747ead8ff7a7614e1dc468dd4673"
+          },
+          {
+            "path": "evaluation/manifests/p24-agent-reliability-profile-v1.json",
+            "sha256": "53203954106520bda22fee952b155c43dd9057b13dc8fcf11eabc0d696ddc898"
+          },
+          {
+            "path": "evaluation/test_catalog.py",
+            "sha256": "4fcaac7ebcd6e17e95a9a93623ad4457edd348e100625a06361424f216402a5d"
+          },
+          {
+            "path": "tests/test_agent_call_journal.py",
+            "sha256": "1ce29589d32f485343e19270f9c92471caa83bc16763e0a01bc3160d35b0f779"
+          },
+          {
+            "path": "tests/test_agent_execution_state.py",
+            "sha256": "385f01aa96efd20e0301f73144b044940c91eea03b2cdf32c3049fe5ee333499"
+          },
+          {
+            "path": "tests/test_agent_kernel_contracts.py",
+            "sha256": "3d36923f220380f1d89908769cb72b3e71bf67609748730bfeb60a42a6737f59"
+          },
+          {
+            "path": "tests/test_agent_local_embedding.py",
+            "sha256": "d0b0fbd4c707edac0f363c8e23b93e3fb27e6af65ce347188c6a359463d4d0ec"
+          },
+          {
+            "path": "tests/test_agent_memory_benchmark.py",
+            "sha256": "636e3a2ee369e8b1114459d12b00a95df8fe2c2fc64f2b74f21f68ff32ba14a3"
+          },
+          {
+            "path": "tests/test_agent_model_budget_state.py",
+            "sha256": "dee5abc471fc5248212b6a4307aa81d7f51fe2fd2cb1de14c970801fe5ba4faf"
+          },
+          {
+            "path": "tests/test_agent_model_transport.py",
+            "sha256": "ff7b952eafb7821024b1e3ec30be641ba6732315808f7f33d5b9c7247357f2d2"
+          },
+          {
+            "path": "tests/test_agent_native_policy.py",
+            "sha256": "e0c217845bfa97c5fd200b458d6c51c8a16da7cb135024d7a585c0ef8b5e7462"
+          },
+          {
+            "path": "tests/test_agent_plan_state.py",
+            "sha256": "1680c15672a143e264c1d52d4d684ca2e64536d099921dc838d8d9e5858de4da"
+          },
+          {
+            "path": "tests/test_agent_policy_adapter.py",
+            "sha256": "91b89044d16f0399992daa9e9623676839ac091feb7bbf15a1404b6babc69246"
+          },
+          {
+            "path": "tests/test_agent_proposal_model_ports.py",
+            "sha256": "832ed116a1f6fe60360c73ce71a76bd9cd62a57f2df46f9923c3524682d0a0d8"
+          },
+          {
+            "path": "tests/test_agent_proposal_skills.py",
+            "sha256": "67d4123bf80a44dec2aa7b2ee6e389747832f6eb48bcfbc2df7f1326882905de"
+          },
+          {
+            "path": "tests/test_agent_research_evidence.py",
+            "sha256": "f87029f7a3fb683f4e8b9fc0031f8f8a30e843872d8d9214dd6887ef2a126c90"
+          },
+          {
+            "path": "tests/test_agent_research_execution_state.py",
+            "sha256": "ef7d403057e0551f95b0dc13f7d612389b72c74e280ed5459ace9a2ec905c735"
+          },
+          {
+            "path": "tests/test_agent_research_memory.py",
+            "sha256": "aee3277502dadae21fd02ba5a5b62fc89ceeb91f5c0a8db96ef3922114047308"
+          },
+          {
+            "path": "tests/test_agent_research_workspace_v2.py",
+            "sha256": "f7051338c4ac8b6de85f9a86d3f032327914788326169a831147ec0f835c65b0"
+          },
+          {
+            "path": "tests/test_agent_store_v2.py",
+            "sha256": "45c4a8e96e7e3d328e3e1d8ae1afdb8c4cb9062cdddb269ffaa80c5c30aa63dd"
+          },
+          {
+            "path": "tests/test_agent_task_state.py",
+            "sha256": "a92ae87d41be811076a40a96d11c11796c74423f67752b8204e3c1b35857fca0"
+          },
+          {
+            "path": "tests/test_agent_turn_state.py",
+            "sha256": "9a011a48e272dabd3e4c0e8bc91a00c2bce41ee10f8eb34d981c849eb4887bca"
+          },
+          {
+            "path": "tests/test_artifact_archive.py",
+            "sha256": "407c0ed07885995b5b308facb447d896c196f1839c9e830d5be87c055aebc089"
+          },
+          {
+            "path": "tests/test_artifact_cleanup.py",
+            "sha256": "789c0c70f84765b3e4c03d12fdef032ff20b8868609b7a5c189ad47aad5749fd"
+          },
+          {
+            "path": "tests/test_llm_budget.py",
+            "sha256": "09909db9ca1b34cbd02fb1d2114a76410a4d7110eab96dc1a0a125fb18b53d77"
+          },
+          {
+            "path": "tests/test_stage1_atom_quality.py",
+            "sha256": "476a76a3db884a0ba2c03d934eb0b7e04b5dc182aba6f4eabaee263654a4fedf"
+          },
+          {
+            "path": "tests/test_stage1_docling.py",
+            "sha256": "de965180fdb6c630d1bbf489d9cd9e87722fa27866e623cea9f6a46b31532574"
+          },
+          {
+            "path": "tools/agent_memory_benchmark.py",
+            "sha256": "5ed2416755e37b5ddac8e0ca75f365aee81d947b6d900fb01c3c1967988ae22e"
+          },
+          {
+            "path": "tools/artifact_archive.py",
+            "sha256": "7af26fb83c134adc9ab6a7f90e711e474c749d119fa678b4612498cd7ea93e8e"
+          },
+          {
+            "path": "tools/artifact_cleanup.py",
+            "sha256": "88a8c88335f14fdf176ede307a01aabe890e3b88ff55d8f0e6598aa45af39fad"
+          },
+          {
+            "path": "tools/feature_registry.py",
+            "sha256": "57d8462ac7c5705049c5d31529c98a565ffe4794f13e7dc75bfe74b830f22bf2"
+          },
+          {
+            "path": "tools/prepare_agent_embedding.py",
+            "sha256": "79eee17f958f1228c2ae3f40cf23a979da58cb41e83410b95ce46987fbc910c3"
+          },
+          {
+            "path": "tools/pytest_workspace_guard.py",
+            "sha256": "531097a0aed78fb9a87950490cf270c1aeea0e54fb89bc2a4920be7320f2457b"
+          },
+          {
+            "path": "tools/test_catalog.py",
+            "sha256": "e91e98aeb4debc12ef6ecb2b4b5575090ffef219aea47d7ff795e41ae3d35683"
+          },
+          {
+            "path": "tools/test_runner.py",
+            "sha256": "7c7562a59e5acf607538d833e3237b65fee4afe69bccf5339b7764bea3b44ae0"
+          }
+        ],
+        "observation": "T1 \u6838\u5b9e\u7684\u5916\u90e8\u5de5\u4f5c\u6811\u6e90\u7801\uff1b\u6e90\u6587\u4ef6 hash \u4e0e\u65e7\u4ed3\u5e93 HEAD \u533a\u5206\uff0c\u8fc1\u79fb\u4e0d\u590d\u5236 Git \u5386\u53f2\u3002"
+      },
+      "consumers": [
+        "\u72ec\u7acb v2 Agent \u5f00\u53d1\u4e0e\u79bb\u7ebf\u9a8c\u6536"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent",
+          "tools/test_runner.py"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "\u72ec\u7acb v2 \u5305\u4fdd\u6301\u5df2\u6709\u7ec4\u4ef6\u884c\u4e3a\uff0c\u79bb\u7ebf\u6d4b\u8bd5\u548c wheel \u5b89\u88c5\u4e0d\u501f\u7528\u65e7\u4ed3\u5e93\u3002",
+      "feature_id": "P24-P2-W3",
+      "implementation": {
+        "boundary": "\u72ec\u7acb\u5b89\u88c5 v2 \u7ec4\u4ef6\u3001\u63d0\u53d6\u5fc5\u8981\u5171\u4eab\u80fd\u529b\u3001\u79bb\u7ebf\u884c\u4e3a\u4e0e\u5b89\u88c5\u5305\u9a8c\u6536\uff1b\u4e0d\u5305\u542b\u5b8c\u6574\u79d1\u7814\u63a7\u5236\u6216\u771f\u5b9e\u8fd0\u884c\u9a8c\u6536\u3002",
+        "commits": [],
+        "paths": [
+          "pyproject.toml",
+          "src/edara/__init__.py",
+          "src/edara/agent/__init__.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/capability_routing.py",
+          "src/edara/agent/contracts.py",
+          "src/edara/agent/execution_state.py",
+          "src/edara/agent/json_objects.py",
+          "src/edara/agent/kernel_contracts.py",
+          "src/edara/agent/kernel_types.py",
+          "src/edara/agent/local_embedding.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/native_routing.py",
+          "src/edara/agent/plan_state.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/provider_failure.py",
+          "src/edara/agent/research_autonomy.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_contracts.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_pivot_state.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/skill.py",
+          "src/edara/agent/skill_contracts.py",
+          "src/edara/agent/store_v2.py",
+          "src/edara/agent/task_state.py",
+          "src/edara/agent/turn_state.py",
+          "src/edara/artifacts.py",
+          "src/edara/errors.py",
+          "src/edara/llm/__init__.py",
+          "src/edara/llm/budget.py",
+          "src/edara/llm/client.py",
+          "src/edara/network_cache.py",
+          "src/edara/network_policy.py",
+          "src/edara/path_utils.py",
+          "src/edara/provider_error_diagnostics.py",
+          "src/edara/provider_request_capability.py",
+          "src/edara/stage1_atoms.py",
+          "src/edara/stage1_docling.py",
+          "tests/budget_fixture.py",
+          "tests/proposal_fixture.py",
+          "tests/research_fixture.py",
+          "tests/test_agent_call_journal.py",
+          "tests/test_agent_execution_state.py",
+          "tests/test_agent_kernel_contracts.py",
+          "tests/test_agent_local_embedding.py",
+          "tests/test_agent_memory_benchmark.py",
+          "tests/test_agent_model_budget_state.py",
+          "tests/test_agent_model_transport.py",
+          "tests/test_agent_native_policy.py",
+          "tests/test_agent_plan_state.py",
+          "tests/test_agent_policy_adapter.py",
+          "tests/test_agent_proposal_model_ports.py",
+          "tests/test_agent_research_execution_state.py",
+          "tests/test_agent_research_memory.py",
+          "tests/test_agent_research_workspace_v2.py",
+          "tests/test_agent_store_v2.py",
+          "tests/test_agent_task_state.py",
+          "tests/test_agent_turn_state.py",
+          "tests/test_artifact_archive.py",
+          "tests/test_artifact_cleanup.py",
+          "tests/test_local_pdf.py",
+          "tests/test_migration_boundary.py",
+          "tests/test_technical_atoms.py",
+          "tools/agent_memory_benchmark.py",
+          "tools/artifact_archive.py",
+          "tools/artifact_cleanup.py",
+          "tools/feature_registry.py",
+          "tools/prepare_agent_embedding.py",
+          "tools/pytest_workspace_guard.py",
+          "tools/test_catalog.py",
+          "tools/test_runner.py"
+        ]
+      },
+      "non_goals": [
+        "\u6b63\u5f0f Evidence\u3001\u5b8c\u6574\u63a7\u5236\u3001\u751f\u4ea7\u8bb0\u5fc6\u3001\u539f\u751f Stage 3 \u548c CLI \u63a5\u7ebf",
+        "\u65e7\u4ed3\u5e93\u6216\u5386\u53f2\u6750\u6599\u5220\u9664"
+      ],
+      "problem": "\u539f\u751f\u7ec4\u4ef6\u901a\u8fc7\u6df7\u5408\u6a21\u5757\u4f9d\u8d56\u65e7\u6267\u884c\u5668\uff0c\u4e0d\u80fd\u72ec\u7acb\u5b89\u88c5\u4e0e\u9a8c\u6536\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "\u72ec\u7acb\u8fc1\u79fb v2 Agent"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_call_journal.py::test_direct_state_writes_cannot_bypass_call_transition_rules",
+          "tests/test_agent_call_journal.py::test_missing_call_validator_and_corrupt_raw_response_fail_closed",
+          "tests/test_agent_call_journal.py::test_multiple_responses_are_consumed_atomically_after_reopen",
+          "tests/test_agent_call_journal.py::test_prepare_is_idempotent_and_dispatch_uses_exact_captured_request",
+          "tests/test_agent_call_journal.py::test_saved_response_survives_new_process_and_scientific_rejection",
+          "tests/test_agent_call_journal.py::test_unconfirmed_dispatch_never_replays_after_reopen",
+          "tests/test_agent_call_journal.py::test_unknown_usage_is_preserved_and_saved_response_cannot_change",
+          "tests/test_agent_research_execution_state.py::test_injected_source_failure_is_failed_resource_not_scientific_rejection",
+          "tests/test_agent_research_execution_state.py::test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution",
+          "tests/test_agent_research_execution_state.py::test_native_w11_gap_keeps_exact_prefix_and_atomic_pivot_after_reopen",
+          "tests/test_agent_store_v2.py::test_artifact_json_preserves_scientific_hashes_inline_and_in_blobs",
+          "tests/test_agent_store_v2.py::test_deep_run_path_preserves_logical_identity_and_blob_recovery",
+          "tests/test_agent_store_v2.py::test_existing_scientific_statement_retains_its_content_identity_in_v2",
+          "tests/test_agent_store_v2.py::test_external_head_detects_removed_tail_and_no_v1_conversion",
+          "tests/test_agent_store_v2.py::test_full_audit_rejects_authority_and_checkpoint_damage",
+          "tests/test_agent_store_v2.py::test_hot_head_never_replays_history_and_checkpoint_schedule",
+          "tests/test_agent_store_v2.py::test_incremental_history_and_fixed_views_are_independent",
+          "tests/test_agent_store_v2.py::test_large_blob_publication_and_missing_blob_detection",
+          "tests/test_agent_store_v2.py::test_missing_checkpoint_requires_verified_rebuild",
+          "tests/test_agent_store_v2.py::test_projection_rebuild_never_repairs_authoritative_corruption",
+          "tests/test_agent_store_v2.py::test_raw_blob_is_audited_without_json_or_path_identity",
+          "tests/test_agent_store_v2.py::test_required_validator_runs_on_commit_and_audit",
+          "tests/test_agent_store_v2.py::test_stale_duplicate_cross_run_and_terminal_updates_fail",
+          "tests/test_agent_store_v2.py::test_state_references_reject_ambiguous_identity",
+          "tests/test_agent_store_v2.py::test_writer_lock_and_process_interruption_preserve_committed_prefix"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.warm_head_p95_seconds",
+            "metric_id": "warm_head_p95_seconds",
+            "operator": "lte",
+            "target": 0.1
+          },
+          {
+            "evidence_field": "checks.incremental_commit_p95_seconds",
+            "metric_id": "incremental_commit_p95_seconds",
+            "operator": "lte",
+            "target": 1.0
+          },
+          {
+            "evidence_field": "checks.maximum_control_storage_doubling_ratio",
+            "metric_id": "maximum_control_storage_doubling_ratio",
+            "operator": "lte",
+            "target": 2.5
+          },
+          {
+            "evidence_field": "checks.historical_evidence_preserved",
+            "metric_id": "historical_evidence_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.corruption_detection_preserved",
+            "metric_id": "corruption_detection_preserved",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/plan.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "84e99f66f3d25b9fc98b7fc7fe2ed3a7aa87a4934ac3d2e440bf004b3f7b91a0",
+        "inputs": [
+          {
+            "path": "edara/agent/persistent_loop.py",
+            "sha256": "2b7ca5636ed5677b888e8f20573adfc76f75225eacb2baff17b928837d0829b0"
+          },
+          {
+            "path": "edara/agent/runtime_contracts.py",
+            "sha256": "d466de448bbb0e99ad5494f8f77aba8dcc32d6e5919abe98563b46139f81740b"
+          },
+          {
+            "path": "edara/agent/state_store.py",
+            "sha256": "0e2fd7f09e8a2a9750eed8cf332d59432a9caaac2dd21fcfabb2dd93e62c65c9"
+          }
+        ],
+        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aRepeated complete history reads and cumulative PlanGraph persistence make the v1 hot path expensive; file snapshot identities couple consumers to v1 layout."
+      },
+      "consumers": [
+        "Stage 0-3 Shadow Agent runtime",
+        "Independent state audit and historical readers",
+        "Local maintainers and bounded acceptance tooling"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "A single-writer SQLite event/object store and content-addressed blobs provide hash-bound StateRef/ObjectRef, incremental commits, rebuildable projections, geometric checkpoints and audited recovery without rewriting v1 artifacts or weakening scientific validators.",
+      "feature_id": "P24-P3-W1",
+      "implementation": {
+        "boundary": "A single-writer SQLite event/object store and content-addressed blobs provide hash-bound StateRef/ObjectRef, incremental commits, rebuildable projections, geometric checkpoints and audited recovery without rewriting v1 artifacts or weakening scientific validators. Evidence is not accepted until the feature-specific implementation, tests, applicable historical compatibility and structured acceptance are complete.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/__init__.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/capability_routing.py",
+          "src/edara/agent/contracts.py",
+          "src/edara/agent/execution_state.py",
+          "src/edara/agent/json_objects.py",
+          "src/edara/agent/kernel_contracts.py",
+          "src/edara/agent/kernel_types.py",
+          "src/edara/agent/local_embedding.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/native_routing.py",
+          "src/edara/agent/plan_state.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/provider_failure.py",
+          "src/edara/agent/research_autonomy.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_contracts.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_pivot_state.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/skill.py",
+          "src/edara/agent/skill_contracts.py",
+          "src/edara/agent/store_v2.py",
+          "src/edara/agent/task_state.py",
+          "src/edara/agent/turn_state.py"
+        ]
+      },
+      "non_goals": [
+        "Delete any existing artifact without approval of its exact manifest and entry IDs",
+        "Rewrite historical evidence, relax Gate or reviewer independence, or switch the public canonical writer",
+        "Train models, share memory across research runs, or add an external Agent controller"
+      ],
+      "problem": "Repeated complete history reads and cumulative PlanGraph persistence make the v1 hot path expensive; file snapshot identities couple consumers to v1 layout.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "AgentStateStore v2 incremental local state and recovery"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_local_embedding.py::test_chunking_preserves_offsets_and_limits_without_truncation",
+          "tests/test_agent_local_embedding.py::test_local_resource_hashes_and_revision_are_verified_before_loading",
+          "tests/test_agent_local_embedding.py::test_no_implicit_download_when_local_resource_is_missing",
+          "tests/test_agent_local_embedding.py::test_resource_storage_overrides_default_caches_and_cached_temp_directory",
+          "tests/test_agent_local_embedding.py::test_resource_storage_rejects_system_drive_before_writing",
+          "tests/test_agent_memory_benchmark.py::test_benchmark_cli_removes_only_its_reproducible_scratch",
+          "tests/test_agent_memory_benchmark.py::test_benchmark_rejects_relevance_labels_outside_role_scope",
+          "tests/test_agent_memory_benchmark.py::test_frozen_lexical_comparison_keeps_scope_and_reports_hybrid_not_run",
+          "tests/test_agent_research_memory.py::test_chinese_fts_relation_expansion_and_rebuild_are_deterministic",
+          "tests/test_agent_research_memory.py::test_context_preserves_required_sources_and_exact_messages",
+          "tests/test_agent_research_memory.py::test_context_rejects_relabelled_quote_even_with_recomputed_capsule_hash",
+          "tests/test_agent_research_memory.py::test_corrupt_or_missing_index_requires_explicit_rebuild",
+          "tests/test_agent_research_memory.py::test_invalidated_memory_is_historical_and_cannot_be_reactivated",
+          "tests/test_agent_research_memory.py::test_missing_encoder_and_stale_commit_fail_closed",
+          "tests/test_agent_research_memory.py::test_persisted_index_reloads_without_encoding_and_reuses_only_new_fragments",
+          "tests/test_agent_research_memory.py::test_scope_filter_precedes_embedding_and_query_binding",
+          "tests/test_agent_research_memory.py::test_source_visibility_and_exact_span_are_required"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.recall_at_10",
+            "metric_id": "recall_at_10",
+            "operator": "gte",
+            "target": 0.9
+          },
+          {
+            "evidence_field": "checks.not_worse_than_lexical_baseline",
+            "metric_id": "not_worse_than_lexical_baseline",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.evaluator_only_leaks",
+            "metric_id": "evaluator_only_leaks",
+            "operator": "eq",
+            "target": 0
+          },
+          {
+            "evidence_field": "checks.context_source_bindings_valid",
+            "metric_id": "context_source_bindings_valid",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/plan.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "9d1240737a0568d672bb4acbc79111f7cdf677ae",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "1ba9b65b9cf816c10623db229927d42138acd2bdff964531e3460d70e6fbfcc1",
+        "inputs": [
+          {
+            "path": "edara/agent/proposal_contracts.py",
+            "sha256": "37425ccb5f98797cea5048c60bd206f8229902d92bc556b6cbc791d166d4289c"
+          },
+          {
+            "path": "edara/agent/research_capability_routing.py",
+            "sha256": "25d2840300fd5ea31e79c2c7b67c50b55f967ff80b954e62442d7ee0d77d2434"
+          },
+          {
+            "path": "edara/agent/research_evidence_contracts.py",
+            "sha256": "9501e09b0d41a6cfc045048c55b0a1e9fe972640cd7d067c483fab737d6c21f7"
+          }
+        ],
+        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aResearch context lacks commit-scoped hybrid retrieval and durable bindings between selected memory and actual model requests."
+      },
+      "consumers": [
+        "Stage 0-3 Shadow Agent runtime",
+        "Independent state audit and historical readers",
+        "Local maintainers and bounded acceptance tooling"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-P3-W1"
+        ]
+      },
+      "expected_behavior": "Exact dependencies, FTS5/CJK lexical search, pinned local BGE-M3 dense retrieval and bounded relation expansion build role-scoped context capsules; indexes are rebuildable and never promote model memory to canonical Evidence.",
+      "feature_id": "P24-P3-W2",
+      "implementation": {
+        "boundary": "Exact dependencies, FTS5/CJK lexical search, pinned local BGE-M3 dense retrieval and bounded relation expansion build role-scoped context capsules; indexes are rebuildable and never promote model memory to canonical Evidence. Evidence is not accepted until the feature-specific implementation, tests, applicable historical compatibility and structured acceptance are complete.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/__init__.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/capability_routing.py",
+          "src/edara/agent/contracts.py",
+          "src/edara/agent/execution_state.py",
+          "src/edara/agent/json_objects.py",
+          "src/edara/agent/kernel_contracts.py",
+          "src/edara/agent/kernel_types.py",
+          "src/edara/agent/local_embedding.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/native_routing.py",
+          "src/edara/agent/plan_state.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/provider_failure.py",
+          "src/edara/agent/research_autonomy.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_contracts.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_pivot_state.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/skill.py",
+          "src/edara/agent/skill_contracts.py",
+          "src/edara/agent/store_v2.py",
+          "src/edara/agent/task_state.py",
+          "src/edara/agent/turn_state.py"
+        ]
+      },
+      "non_goals": [
+        "Delete any existing artifact without approval of its exact manifest and entry IDs",
+        "Rewrite historical evidence, relax Gate or reviewer independence, or switch the public canonical writer",
+        "Train models, share memory across research runs, or add an external Agent controller"
+      ],
+      "problem": "Research context lacks commit-scoped hybrid retrieval and durable bindings between selected memory and actual model requests.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Single-run local research memory and auditable context"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_native_policy.py::test_native_policy_reuses_original_view_and_response_after_reopen",
+          "tests/test_agent_research_execution_state.py::test_injected_source_failure_is_failed_resource_not_scientific_rejection",
+          "tests/test_agent_research_execution_state.py::test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution",
+          "tests/test_agent_research_execution_state.py::test_native_w11_gap_keeps_exact_prefix_and_atomic_pivot_after_reopen",
+          "tests/test_agent_turn_state.py::test_automatic_decision_preparation_and_result_resume_as_one_turn",
+          "tests/test_agent_turn_state.py::test_policy_selection_commits_only_with_its_actual_response"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.offline_stage0_to_stage2_completed",
+            "metric_id": "offline_stage0_to_stage2_completed",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.cross_capability_backtrack_completed",
+            "metric_id": "cross_capability_backtrack_completed",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.verified_prefix_preserved",
+            "metric_id": "verified_prefix_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.evaluator_only_leaks",
+            "metric_id": "evaluator_only_leaks",
+            "operator": "eq",
+            "target": 0
+          },
+          {
+            "evidence_field": "checks.online_run_a_terminal",
+            "metric_id": "online_run_a_terminal",
+            "operator": "eq",
+            "target": "completed"
+          },
+          {
+            "evidence_field": "checks.online_run_b_terminal",
+            "metric_id": "online_run_b_terminal",
+            "operator": "eq",
+            "target": "completed"
+          },
+          {
+            "evidence_field": "checks.real_multi_action_policy_choices",
+            "metric_id": "real_multi_action_policy_choices",
+            "operator": "gte",
+            "target": 1
+          },
+          {
+            "evidence_field": "checks.automatic_policy_calls",
+            "metric_id": "automatic_policy_calls",
+            "operator": "eq",
+            "target": 0
+          },
+          {
+            "evidence_field": "checks.active_canonical_evidence",
+            "metric_id": "active_canonical_evidence",
+            "operator": "gte",
+            "target": 1
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md"
+      ],
+      "baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "69fdf158b841116643e29b8b3ddd695f0c431bac",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "b1f1b68b77f75f8083dfcbf1036d94cb31de8366b8c9eec3dab94ba0884c936f",
+        "inputs": [
+          {
+            "path": "docs/plan.md",
+            "sha256": "463aa50483081234b347d34052a81b30fe22423eca2f52a5fcc0412686b5a52e"
+          },
+          {
+            "path": "edara/agent/research_contracts.py",
+            "sha256": "54e0bbef293e8d3dcb910ade074bee608a65cc916e5288ef054dcd73e1ae613d"
+          },
+          {
+            "path": "edara/agent/research_loop.py",
+            "sha256": "9387773535652b102073a723b598d21851e67d5a07cde5f57616546125dcfac8"
+          },
+          {
+            "path": "edara/agent/research_skills.py",
+            "sha256": "cab157804f719d9243dfa2ad2219bee2af1bd46e54ba0cfa7bfb425744660c41"
+          },
+          {
+            "path": "edara/agent/task_kernel.py",
+            "sha256": "f76cb1b27077eacfb8311779f04e7d86770752771e77d59e7d47f1a715b452bd"
+          },
+          {
+            "path": "edara/evidence_claim_review.py",
+            "sha256": "6e418bf7e2094824bdc4e60021ae515ecbdd36c77f397adaf34ef7b52f58d154"
+          },
+          {
+            "path": "edara/search/adapter.py",
+            "sha256": "d5b4e464bfd6b0ba59bded00c6c24fddf0cdfa655153cab645536f656b5da841"
+          },
+          {
+            "path": "edara/stage1_atoms.py",
+            "sha256": "86d69d9d75f4d77b75e2a073688916105f61a1684644cc045f730eee0ab0eb82"
+          },
+          {
+            "path": "edara/stage1_docling.py",
+            "sha256": "86c8a6754420cbc8fef214832997aaae01fb80ea1b6b8eb61926a94bf9c7f805"
+          },
+          {
+            "path": "edara/stage2_search.py",
+            "sha256": "29bf844bef27b427d7185604493b16ea3e70f70ab9354f34cfa6552c0468a705"
+          }
+        ],
+        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aThe accepted W10 Shadow route ends at a metadata-based literature shortlist. Full-text acquisition, source-bound TechnicalAtoms, reviewed evidence relations and evidence-gap-driven return to the same literature discovery path remain coupled to legacy Stage writers or absent from the Agent loop."
+      },
+      "consumers": [
+        "P24-W12 minimum Proposal and hypothesis Skills",
+        "V1 Topic-to-Paper single-Agent route",
+        "V2 Completion State Critic and Pivot Selector trajectory preparation"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "A Shadow ResearchAgentKernel derives typed research obligations from authoritative state instead of advancing a fixed Stage chain. It composes fine-grained Stage 0 literature discovery, Stage 1 governed full-text atomization and Stage 2 evidence graph Skills; exposes multiple bounded actions to a deepseek-v4-flash Policy at scientific choice points; records deterministic mechanical progress as replayable Kernel auto turns; uses a separately addressed glm-5.3-flash Reviewer; promotes accepted source-bound relations to canonical StateStore Evidence; and performs evidence-gap or provider-fault recovery while preserving every independent verified prefix and invalidating only the affected dependency closure.",
+      "feature_id": "P24-W11",
+      "implementation": {
+        "boundary": "Additive Shadow-only Stage 0 v2, full-text/TechnicalAtom and evidence-graph contracts, obligation-derived scheduling, typed research intent, bounded GLM Reviewer binding, replayable Kernel auto turns, canonical Evidence promotion, cross-capability selective backtracking, focused offline fixtures and two bounded authorized ARAC 12047 online diagnostics. No legacy Stage writer invocation, arbitrary shell or Python, landing-page crawling, evaluator-only exposure, automatic model fallback, canonical writer switch, Proposal generation, experiment, paper synthesis, dependency replacement or model training.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/__init__.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/capability_routing.py",
+          "src/edara/agent/contracts.py",
+          "src/edara/agent/execution_state.py",
+          "src/edara/agent/json_objects.py",
+          "src/edara/agent/kernel_contracts.py",
+          "src/edara/agent/kernel_types.py",
+          "src/edara/agent/local_embedding.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/native_routing.py",
+          "src/edara/agent/plan_state.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/provider_failure.py",
+          "src/edara/agent/research_autonomy.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_contracts.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_pivot_state.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/skill.py",
+          "src/edara/agent/skill_contracts.py",
+          "src/edara/agent/store_v2.py",
+          "src/edara/agent/task_state.py",
+          "src/edara/agent/turn_state.py"
+        ]
+      },
+      "non_goals": [
+        "Wrap run_stage0, run_stage1 or run_stage2 as a black-box Skill or preserve their fixed control order",
+        "Treat metadata, abstracts, model memory, unresolved identities or insufficient evidence as scientific support",
+        "Allow Policy, proposer, Reviewer or a Skill to write authoritative State, choose an invalidation closure or override deterministic verification",
+        "Install a second Agent Harness, vector database, external prompt runtime or whole third-party Skill repository",
+        "Generate a Proposal, execute experiments, train model weights, switch the canonical writer or modify historical artifacts"
+      ],
+      "problem": "The accepted W10 Agent can stop at a literature shortlist, but it cannot yet acquire and parse provider-bound full texts, produce reviewed TechnicalAtoms and evidence relations, or reopen Stage 0 from a Stage 2 EvidenceGap without reverting to fixed Stage control or discarding valid work.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "stage-0",
+        "stage-1",
+        "stage-2",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Agent-native Stage 0-2 evidence prefix"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_proposal_model_ports.py::test_invalid_list_envelopes_preserve_receipt_without_retry",
+          "tests/test_agent_proposal_model_ports.py::test_model_ports_flow_through_existing_skills_and_reviewer_rejection",
+          "tests/test_agent_proposal_model_ports.py::test_model_ports_preserve_inputs_and_metered_results"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.minimum_proposal_prefix_completed",
+            "metric_id": "minimum_proposal_prefix_completed",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.candidate_count",
+            "metric_id": "candidate_count_at_least_one",
+            "operator": "gte",
+            "target": 1
+          },
+          {
+            "evidence_field": "checks.candidate_count",
+            "metric_id": "candidate_count_at_most_three",
+            "operator": "lte",
+            "target": 3
+          },
+          {
+            "evidence_field": "checks.filler_candidate_count",
+            "metric_id": "filler_candidate_count",
+            "operator": "eq",
+            "target": 0
+          },
+          {
+            "evidence_field": "checks.active_canonical_evidence_only",
+            "metric_id": "active_canonical_evidence_only",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.independent_reviewer",
+            "metric_id": "independent_reviewer",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.local_revision_preserved_prefix",
+            "metric_id": "local_revision_preserved_prefix",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.w11_evidence_gap_return_completed",
+            "metric_id": "w11_evidence_gap_return_completed",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.evaluator_only_leaks",
+            "metric_id": "evaluator_only_leaks",
+            "operator": "eq",
+            "target": 0
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md"
+      ],
+      "baseline": {
+        "branch": "codex/p24-agent-kernel",
+        "commit": "064ddbca3f386223a3aca18b95bb5b220b929120",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "6203358b7319d3fddfb4825b441704711503431d33db11db518aa80f891916cf",
+        "inputs": [
+          {
+            "path": "docs/plan.md",
+            "sha256": "fa99130f40a209c289528bec2b95b8cb5948f86c3c8719f35286c8a5bc36b4f0"
+          },
+          {
+            "path": "edara/agent/research_evidence_contracts.py",
+            "sha256": "9501e09b0d41a6cfc045048c55b0a1e9fe972640cd7d067c483fab737d6c21f7"
+          },
+          {
+            "path": "edara/agent/research_evidence_loop.py",
+            "sha256": "6047e3f4877b8fef5b7f513ff77dff0ca908ad554d8f4054a24a7c8f6d6c0aa3"
+          },
+          {
+            "path": "edara/stage3_layered_proposal.py",
+            "sha256": "7e6984c80f58203607814d639cacffab40f8abaf53a06eea75ccafbae5fa963a"
+          },
+          {
+            "path": "edara/stage3_phased_design.py",
+            "sha256": "4062bb88a5883d4e15b1b2f2d45076bcd96948b43915e8a3cc618460cc83f6be"
+          },
+          {
+            "path": "evaluation/manifests/p24-external-skill-sources-v1.json",
+            "sha256": "53e798cc1c9781f4e8cb1e67f16df5a8ed77493484cb110d3c38baf504c0843d"
+          }
+        ],
+        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aThe W11 Shadow path can produce a reviewed canonical evidence prefix, but Proposal and experiment-design methods remain bundled inside the fixed canonical Stage 3 controller; no Agent-native capability pack can yet form a minimum falsifiable design, revise only the faulty layer, or request a specific W11 evidence repair while preserving valid work."
+      },
+      "consumers": [
+        "P24-W13 Agent-native experiment design and execution Skills",
+        "V1 Topic-to-Paper single-Agent route",
+        "V2 Completion State Critic and Pivot Selector trajectory preparation"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-W11"
+        ]
+      },
+      "expected_behavior": "A Shadow ProposalDesignCapabilityPack registers fine-grained problem-anchor, hypothesis and rival generation, prediction, mechanism, minimum-experiment, independent-review, revision and verification Skills under the existing Harness. The Kernel derives Proposal obligations and admits one to three non-filler candidates according to evidence disagreement and uncertainty; binds every scientific statement to active W11 canonical Evidence; preserves independently valid prefixes during hypothesis, method or experiment repair; emits a specific EvidenceGap and returns to W11 when the evidence root is missing or conflicting; and allows only an independent deterministic evaluator to approve a hash-bound diagnostic handoff to W13.",
+      "feature_id": "P24-W12",
+      "implementation": {
+        "boundary": "Additive Shadow-only Proposal contracts and Capability Skills, obligation-derived choices, adaptive one-to-three hypothesis candidates, independent review, local dependency-scoped revision, W11 EvidenceGap return, diagnostic execution-card compilation and focused offline fixtures. No legacy Stage 3 writer invocation, perfect up-front Proposal requirement, arbitrary tool execution, evaluator-only access, experiment execution, canonical writer switch, external Skill runtime installation or model training.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/__init__.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/capability_routing.py",
+          "src/edara/agent/contracts.py",
+          "src/edara/agent/execution_state.py",
+          "src/edara/agent/json_objects.py",
+          "src/edara/agent/kernel_contracts.py",
+          "src/edara/agent/kernel_types.py",
+          "src/edara/agent/local_embedding.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/native_routing.py",
+          "src/edara/agent/plan_state.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/provider_failure.py",
+          "src/edara/agent/research_autonomy.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_contracts.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_pivot_state.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/skill.py",
+          "src/edara/agent/skill_contracts.py",
+          "src/edara/agent/store_v2.py",
+          "src/edara/agent/task_state.py",
+          "src/edara/agent/turn_state.py"
+        ]
+      },
+      "non_goals": [
+        "Wrap the canonical Stage 3 controller or its writer as one black-box Skill",
+        "Require a polished complete Proposal, fixed candidate quota or fixed review-round count before useful execution",
+        "Allow Policy, proposer, Reviewer or a Skill to write authoritative state, select invalidation scope or self-approve completion",
+        "Use metadata, abstracts, model memory, inactive Evidence or ARAC evaluator-only material as scientific support",
+        "Execute W13 experiments, switch the canonical writer, train a model or install an external Agent control plane"
+      ],
+      "problem": "W11 can establish a verified evidence prefix, but E-DARA still lacks an Agent-native path from that prefix to a minimal falsifiable hypothesis and executable diagnostic design. Reusing the current fixed Stage 3 orchestration would recreate a workflow, overinvest in an initial Proposal and make local evidence-driven revision difficult.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "stage-3",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Agent-native minimum Proposal and selective revision"
+    }
+  ],
+  "registry_id": "edara-public-features",
+  "schema_version": "edara.feature-registry/v1",
+  "status_values": [
+    "planned",
+    "in_progress",
+    "blocked",
+    "accepted",
+    "retired"
+  ]
+}

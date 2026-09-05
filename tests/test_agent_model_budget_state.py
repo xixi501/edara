@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+import pytest
+from edara.agent.call_journal import ModelCallJournal
+from edara.agent.contracts import canonical_json_bytes
+from edara.agent.model_budget_state import model_budget_usage, validate_model_authorization
+from edara.agent.store_v2 import AgentStateStoreV2, ObjectRef, StateStoreError, StateUpdate
+from edara.agent.task_state import CAPSULE_SCHEMA, initialize_task
+from test_agent_task_state import CODECS, VALIDATORS, create, payload, capsule
+
+def initialize(store, *, calls=4, input_tokens=1000, output_tokens=100):
+    root = payload(store, allow_models=True)
+    policy = json.loads(store.read_blob(ObjectRef.parse(root["budget_capsule"])))
+    policy["roles"]["proposer"].update(max_calls=calls, max_input_tokens=input_tokens, max_output_tokens=output_tokens)
+    root["hard_budget"].update(max_model_calls=calls, max_input_tokens=input_tokens, max_output_tokens=output_tokens)
+    root["budget_capsule"] = store.put_blob("run_capsule", CAPSULE_SCHEMA, canonical_json_bytes(policy)).as_dict()
+    initialize_task(store, root)
+    return policy
+
+
+def test_pending_reservations_survive_reopen_and_actual_usage_releases_unused_tokens(tmp_path):
+    with create(tmp_path) as store:
+        initialize(store)
+        journal = ModelCallJournal(store)
+        first = journal.prepare("first", capsule(store), parameters={"max_tokens": 20})
+        journal.dispatch(first)
+        journal.prepare("second", capsule(store), parameters={"max_tokens": 20})
+        head = store.head()
+    with AgentStateStoreV2.open(tmp_path, codecs=CODECS, validators=VALIDATORS, writable=True, expected_head=head) as store:
+        journal = ModelCallJournal(store)
+        total = model_budget_usage(store.view())["proposer"]
+        assert total == {"calls": 2, "input_tokens": 1000, "output_tokens": 40, "unknown_usage_calls": 1}
+        with pytest.raises(StateStoreError, match="input_tokens budget"):
+            journal.prepare("third", capsule(store), parameters={"max_tokens": 20})
+        journal.save_response(first, b"actual response", usage={"input_tokens": 100, "output_tokens": 10, "total_tokens": 110})
+        assert model_budget_usage(store.view())["proposer"]["input_tokens"] == 600
+        with pytest.raises(StateStoreError, match="input_tokens budget"):
+            journal.prepare("third", capsule(store), parameters={"max_tokens": 20})
+        second = next(key for key, _ in store.view().references("model_calls") if key != first)
+        journal.dispatch(second)
+        journal.save_response(second, b"second response", usage={"input_tokens": 100, "output_tokens": 10, "total_tokens": 110})
+        journal.prepare("third", capsule(store), parameters={"max_tokens": 20})
+        assert model_budget_usage(store.view())["proposer"]["calls"] == 3
+        assert store.verify()["verdict"] == "passed"
+
+
+def test_overrun_response_is_preserved_and_prevents_further_reservations(tmp_path):
+    with create(tmp_path) as store:
+        initialize(store)
+        journal = ModelCallJournal(store)
+        first = journal.prepare("first", capsule(store), parameters={"max_tokens": 20})
+        journal.dispatch(first)
+        journal.save_response(first, b"provider overrun", usage={"input_tokens": 1200, "output_tokens": 30, "total_tokens": 1230})
+        assert journal.saved_response(first)[0] == b"provider overrun"
+        assert model_budget_usage(store.view())["proposer"]["input_tokens"] == 1200
+        with pytest.raises(StateStoreError, match="input_tokens budget"):
+            journal.prepare("second", capsule(store), parameters={"max_tokens": 20})
+        source = store.view().references("inputs")[0][1]
+        with pytest.raises(StateStoreError, match="exceeded its request"):
+            journal.commit_science(first, [StateUpdate("research_artifacts", "fixture", source)])
+        assert journal.record(first)["phase"] == "received"
+        assert store.verify()["verdict"] == "passed"
+
+
+def test_model_roles_identity_and_request_bounds_are_frozen(tmp_path):
+    from edara.agent.store_v2 import digest
+
+    with create(tmp_path) as store:
+        policy = initialize(store)
+        journal = ModelCallJournal(store)
+        with pytest.raises(StateStoreError, match="token reservation"):
+            journal.prepare("too-large", capsule(store), parameters={"max_tokens": 21})
+        for field, change in (("role", "policy"), ("model_identity", policy["roles"]["proposer"]["identity"] | {"model_id": "another"})):
+            context = capsule(store)
+            context[field] = change
+            context["capsule_sha256"] = digest({k: v for k, v in context.items() if k != "capsule_sha256"})
+            with pytest.raises(StateStoreError, match="role identity"):
+                journal.prepare("changed-" + field, context, parameters={"max_tokens": 20})
+        bad = deepcopy(policy)
+        bad["roles"]["scientific_reviewer"] = deepcopy(bad["roles"]["proposer"])
+        with pytest.raises(StateStoreError, match="independent"):
+            validate_model_authorization(bad)
+        assert store.view().references("model_calls") == ()

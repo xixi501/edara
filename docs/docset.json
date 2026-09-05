@@ -1,0 +1,289 @@
+{
+  "change_authorities": [
+    {
+      "change_kind": "user_entry_installation_and_public_capability",
+      "code_signals": [
+        "pyproject.toml",
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "README.md",
+      "stable_scope": [
+        "installation",
+        "first run",
+        "public capability and limitation"
+      ]
+    },
+    {
+      "change_kind": "architecture_stage_dataflow_and_artifact_contract",
+      "code_signals": [
+        "pyproject.toml",
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "docs/ARCHITECTURE.md",
+      "stable_scope": [
+        "module responsibility",
+        "native Agent component data flow",
+        "Gate and artifact contract"
+      ]
+    },
+    {
+      "change_kind": "future_agent_evolution_plan",
+      "code_signals": [
+        "pyproject.toml",
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "docs/plan.md",
+      "stable_scope": [
+        "future architecture transition",
+        "dependency order",
+        "decision gates and acceptance boundary"
+      ]
+    },
+    {
+      "change_kind": "configuration_operation_recovery_and_audit",
+      "code_signals": [
+        "pyproject.toml",
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "docs/OPERATIONS.md",
+      "stable_scope": [
+        "configuration",
+        "operation",
+        "recovery",
+        "audit and incident handling"
+      ]
+    },
+    {
+      "change_kind": "evaluation_protocol_and_generated_report",
+      "code_signals": [
+        "pyproject.toml",
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "evaluation/README.md",
+      "stable_scope": [
+        "comparison protocol",
+        "benchmark boundary",
+        "report generation"
+      ]
+    },
+    {
+      "change_kind": "contribution_maintenance_and_release_process",
+      "code_signals": [
+        "pyproject.toml",
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "CONTRIBUTING.md",
+      "stable_scope": [
+        "development workflow",
+        "GitHub governance",
+        "review and release process"
+      ]
+    },
+    {
+      "change_kind": "coding_agent_workflow_and_safety_rule",
+      "code_signals": [
+        "pyproject.toml",
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "AGENTS.md",
+      "stable_scope": [
+        "agent preparation",
+        "tool authority",
+        "change and evidence discipline"
+      ]
+    },
+    {
+      "change_kind": "security_boundary_support_and_reporting",
+      "code_signals": [
+        "pyproject.toml",
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "SECURITY.md",
+      "stable_scope": [
+        "supported security scope",
+        "private reporting",
+        "security boundary"
+      ]
+    },
+    {
+      "change_kind": "accepted_public_behavior_change",
+      "code_signals": [
+        "pyproject.toml",
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "CHANGELOG.md",
+      "stable_scope": [
+        "accepted public behavior",
+        "security change",
+        "release-visible fix"
+      ]
+    },
+    {
+      "change_kind": "community_conduct_and_enforcement",
+      "code_signals": [
+        "pyproject.toml",
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "document": "CODE_OF_CONDUCT.md",
+      "stable_scope": [
+        "community behavior",
+        "enforcement and reporting"
+      ]
+    }
+  ],
+  "documents": [
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "project_maintainer",
+      "path": "README.md",
+      "replacement_paths": [],
+      "role": "project_entry"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "architecture_owners",
+      "path": "docs/ARCHITECTURE.md",
+      "replacement_paths": [],
+      "role": "architecture_and_data_flow"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "project_maintainer",
+      "path": "docs/plan.md",
+      "replacement_paths": [],
+      "role": "future_agent_evolution_plan"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "runtime_operations_owner",
+      "path": "docs/OPERATIONS.md",
+      "replacement_paths": [],
+      "role": "operation_recovery_and_audit"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "evaluation_owner",
+      "path": "evaluation/README.md",
+      "replacement_paths": [],
+      "role": "evaluation_protocol"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "repository_maintainer",
+      "path": "CONTRIBUTING.md",
+      "replacement_paths": [],
+      "role": "contribution_and_release_process"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "repository_maintainer",
+      "path": "AGENTS.md",
+      "replacement_paths": [],
+      "role": "coding_agent_rules"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "security_maintainer",
+      "path": "SECURITY.md",
+      "replacement_paths": [],
+      "role": "security_policy_and_reporting"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "release_manager",
+      "path": "CHANGELOG.md",
+      "replacement_paths": [],
+      "role": "accepted_public_changes"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
+      "owner_role": "community_maintainer",
+      "path": "CODE_OF_CONDUCT.md",
+      "replacement_paths": [],
+      "role": "community_conduct"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "collaboration_template",
+      "lifecycle": "active",
+      "owner_role": "repository_maintainer",
+      "path": ".github/pull_request_template.md",
+      "replacement_paths": [],
+      "role": "pull_request_evidence_intake"
+    }
+  ],
+  "policies": {
+    "historical_markdown": "internal_archive_catalog",
+    "manual_markdown_set": "closed",
+    "new_manual_document": "maintainer_exception_after_docset_review",
+    "stable_design_decision": "update_existing_authority_in_same_change",
+    "status_and_test_results": "generated_structured_evidence",
+    "temporary_design_discussion": "github_issue_or_pull_request"
+  },
+  "runtime_markdown_assets": [],
+  "schema_version": "edara.public-docset/v2",
+  "target_manual_document_count": 10
+}

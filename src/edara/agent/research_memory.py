@@ -1,0 +1,519 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import sqlite3
+import uuid
+from dataclasses import dataclass
+from typing import Callable, Mapping, Protocol, Sequence
+import numpy as np
+from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectCodec, ObjectRef, StateReadView, StateRef, StateStoreError, _checked_path, canonical_bytes, digest
+
+MEMORY_SCHEMA = "edara.agent-research-memory/v1"
+
+
+CAPSULE_SCHEMA = "edara.agent-context-capsule/v1"
+
+
+ROLES = frozenset({"policy", "proposer", "scientific_reviewer"})
+
+
+RELATIONS = frozenset({"supports", "contradicts", "extends", "bounds"})
+
+
+STATUSES = frozenset({"active", "invalidated", "superseded"})
+
+
+def _text(value: object, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise StateStoreError(f"Memory {label} is missing.")
+    return value
+
+
+def _strings(value: object, label: str) -> list[str]:
+    if not isinstance(value, list) or not value or any(not isinstance(x, str) or not x for x in value):
+        raise StateStoreError(f"Memory {label} must be a nonempty string list.")
+    if value != sorted(set(value)):
+        raise StateStoreError(f"Memory {label} must be sorted and unique.")
+    return value
+
+
+def _memory_id(value: Mapping[str, object]) -> str:
+    return "memory-" + digest({key: value[key] for key in (
+        "source_ref", "text_field", "start", "end", "text_sha256", "roles", "research_scope")})
+
+
+def validate_memory_item(value: object) -> dict[str, object]:
+    fields = {"schema_version", "memory_id", "source_ref", "text_field", "start", "end",
+              "text_sha256", "roles", "research_scope", "status", "relations"}
+    if not isinstance(value, dict) or set(value) != fields or value["schema_version"] != MEMORY_SCHEMA:
+        raise StateStoreError("Memory item fields or schema differ.")
+    ObjectRef.parse(value["source_ref"])
+    _text(value["text_field"], "source text field")
+    _text(value["research_scope"], "research scope")
+    if not set(_strings(value["roles"], "roles")) <= ROLES or value["status"] not in STATUSES:
+        raise StateStoreError("Memory role or status is outside the research boundary.")
+    if (type(value["start"]) is not int or type(value["end"]) is not int
+            or value["start"] < 0 or value["end"] <= value["start"]
+            or not isinstance(value["text_sha256"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", value["text_sha256"])):
+        raise StateStoreError("Memory source span or content hash is invalid.")
+    if not isinstance(value["relations"], list):
+        raise StateStoreError("Memory relations must be explicit.")
+    seen = set()
+    for relation in value["relations"]:
+        if (not isinstance(relation, dict) or set(relation) != {"target_id", "relation"}
+                or relation["relation"] not in RELATIONS
+                or not re.fullmatch(r"memory-[a-f0-9]{64}", str(relation["target_id"]))):
+            raise StateStoreError("Memory relation is invalid.")
+        key = (relation["target_id"], relation["relation"])
+        if key in seen:
+            raise StateStoreError("Duplicate memory relation.")
+        seen.add(key)
+    if value["memory_id"] != _memory_id(value):
+        raise StateStoreError("Memory identity differs from its source span.")
+    return value
+
+
+def _source_text(view: StateReadView, item: Mapping[str, object]) -> str:
+    source = view.read_object(ObjectRef.parse(item["source_ref"]))
+    # Visibility must be assigned by the source ingestion boundary. An absent
+    # label is not permission to index arbitrary research or benchmark bytes.
+    if source.get("visibility") != "agent_visible":
+        raise StateStoreError("Memory source is not explicitly agent-visible.")
+    source_roles = source.get("allowed_roles")
+    if not isinstance(source_roles, list) or not set(item["roles"]) <= set(source_roles):
+        raise StateStoreError("Memory roles exceed the original source's visibility.")
+    text = source.get(item["text_field"])
+    if not isinstance(text, str) or item["end"] > len(text):
+        raise StateStoreError("Memory source text or span is unavailable.")
+    fragment = text[item["start"]:item["end"]]
+    if hashlib.sha256(fragment.encode()).hexdigest() != item["text_sha256"]:
+        raise StateStoreError("Memory source span hash differs.")
+    return fragment
+
+
+def build_memory_item(*, source_ref: ObjectRef, text_field: str, source_text: str,
+                      start: int, end: int, roles: Sequence[str], research_scope: str,
+                      status: str = "active", relations: Sequence[Mapping[str, str]] = ()) -> dict[str, object]:
+    body = {"schema_version": MEMORY_SCHEMA, "source_ref": source_ref.as_dict(),
+            "text_field": text_field, "start": start, "end": end,
+            "text_sha256": hashlib.sha256(source_text[start:end].encode()).hexdigest(),
+            "roles": sorted(set(roles)), "research_scope": research_scope,
+            "status": status, "relations": [dict(row) for row in relations]}
+    return validate_memory_item({**body, "memory_id": _memory_id(body)})
+
+
+def validate_memory_transition(view: StateReadView, batch: CommitBatch) -> None:
+    for update in batch.updates:
+        if update.collection != "memories":
+            continue
+        if update.value.kind != "research_memory":
+            raise StateStoreError("Memory collection contains a different object kind.")
+        item = validate_memory_item(view.read_object(update.value))
+        if item["memory_id"] != update.key:
+            raise StateStoreError("Memory key differs from its source identity.")
+        _source_text(view, item)
+        old = view.get("memories", update.key)
+        if old is not None and old["status"] != "active" and item["status"] == "active":
+            raise StateStoreError("Invalidated memory cannot be silently reactivated.")
+
+
+MEMORY_CODEC = ObjectCodec("research_memory", MEMORY_SCHEMA, validate_memory_item)
+
+
+class DenseEncoder(Protocol):
+    identity: Mapping[str, object]
+    dimensions: int
+
+    def encode(self, texts: Sequence[str]) -> np.ndarray: ...
+
+
+def lexical_terms(text: str) -> str:
+    words = re.findall(r"[a-z0-9_]+", text.casefold())
+    for run in re.findall(r"[\u3400-\u9fff]+", text):
+        words.extend(run if len(run) == 1 else (run[i:i + 2] for i in range(len(run) - 1)))
+    return " ".join(words)
+
+
+def _vectors(value: object, count: int, dimensions: int) -> np.ndarray:
+    matrix = np.asarray(value, dtype=np.float32)
+    if matrix.shape != (count, dimensions) or not np.isfinite(matrix).all():
+        raise StateStoreError("Embedding shape or values differ from the frozen encoder.")
+    lengths = np.linalg.norm(matrix, axis=1, keepdims=True)
+    if np.any(lengths <= 0):
+        raise StateStoreError("Embedding contains a zero vector.")
+    return np.ascontiguousarray(matrix / lengths, dtype=np.float32)
+
+
+@dataclass(frozen=True)
+class MemoryQuery:
+    state_ref: StateRef
+    role: str
+    research_scope: str
+    text: str
+    required_ids: tuple[str, ...] = ()
+    limit: int = 10
+
+
+@dataclass(frozen=True)
+class MemoryHit:
+    memory_id: str
+    memory_ref: ObjectRef
+    source_ref: ObjectRef
+    text: str
+    start: int
+    end: int
+    status: str
+    score: float
+    required: bool
+
+    def as_dict(self) -> dict[str, object]:
+        return {"memory_id": self.memory_id, "memory_ref": self.memory_ref.as_dict(),
+                "source_ref": self.source_ref.as_dict(), "text": self.text,
+                "start": self.start, "end": self.end, "status": self.status,
+                "score": self.score, "required": self.required}
+
+
+@dataclass(frozen=True)
+class MemoryResult:
+    query: MemoryQuery
+    index_sha256: str
+    hits: tuple[MemoryHit, ...]
+    retrieval_mode: str
+
+
+class ResearchMemoryIndex:
+    """Disposable FTS5 and dense projection, scoped before embedding or search."""
+
+    def __init__(self, view: StateReadView, *, role: str, research_scope: str,
+                 encoder: DenseEncoder | None, mode: str = "hybrid",
+                 statuses: tuple[str, ...] = ("active",),
+                 previous: "ResearchMemoryIndex | None" = None) -> None:
+        if role not in ROLES or mode not in {"hybrid", "lexical_baseline"}:
+            raise StateStoreError("Memory role or retrieval mode is invalid.")
+        if mode == "hybrid" and encoder is None:
+            raise StateStoreError("Hybrid retrieval requires its explicit local encoder.")
+        if not statuses or not set(statuses) <= STATUSES:
+            raise StateStoreError("Memory status scope is invalid.")
+        self.state_ref = view.state_ref
+        self.role = role
+        self.research_scope = _text(research_scope, "research scope")
+        self.mode = mode
+        self.statuses = statuses
+        self.encoder = encoder
+        self.items: dict[str, tuple[dict[str, object], ObjectRef, str]] = {}
+        for memory_id, reference in view.references("memories"):
+            item = validate_memory_item(view.read_object(reference))
+            if role not in item["roles"] or item["research_scope"] != research_scope or item["status"] not in statuses:
+                continue
+            self.items[memory_id] = (item, reference, _source_text(view, item))
+        self.ids = sorted(self.items)
+        self.connection = sqlite3.connect(":memory:")
+        try:
+            self.connection.execute("CREATE VIRTUAL TABLE fragments USING fts5(memory_id UNINDEXED, terms)")
+            self.connection.executemany("INSERT INTO fragments VALUES (?,?)",
+                                        [(key, lexical_terms(self.items[key][2])) for key in self.ids])
+            self.matrix = None
+            if mode == "hybrid" and self.ids:
+                cache = {}
+                if previous is not None:
+                    if (previous.state_ref.run_id != self.state_ref.run_id or previous.role != role
+                            or previous.research_scope != research_scope or previous.mode != mode
+                            or dict(previous.encoder.identity) != dict(encoder.identity)
+                            or previous.encoder.dimensions != encoder.dimensions):
+                        raise StateStoreError("Embedding cache belongs to another run, role, scope or encoder.")
+                    if previous.matrix is not None:
+                        cache = {previous.items[key][0]["text_sha256"]: previous.matrix[i].copy()
+                                 for i, key in enumerate(previous.ids)}
+                missing = [key for key in self.ids if self.items[key][0]["text_sha256"] not in cache]
+                if missing:
+                    encoded = _vectors(encoder.encode([self.items[key][2] for key in missing]), len(missing), encoder.dimensions)
+                    cache.update({self.items[key][0]["text_sha256"]: encoded[i] for i, key in enumerate(missing)})
+                self.matrix = np.ascontiguousarray([cache[self.items[key][0]["text_sha256"]] for key in self.ids], dtype=np.float32)
+            self._identity = {"schema_version": "edara.agent-memory-index/v1",
+                "state_ref": self.state_ref.as_dict(), "role": role, "research_scope": research_scope,
+                "statuses": list(statuses), "mode": mode,
+                "encoder": dict(encoder.identity) if mode == "hybrid" else None,
+                "dimensions": encoder.dimensions if mode == "hybrid" else 0,
+                "items": [self.items[key][1].as_dict() for key in self.ids],
+                "vectors_sha256": hashlib.sha256(self.matrix.tobytes()).hexdigest() if self.matrix is not None else None,
+                "lexical": "fts5_cjk_bigram_v1", "rrf_k": 60, "candidate_limit": 80,
+                "lexical_limit": 40, "dense_limit": 40, "graph_depth_limit": 2}
+            self.index_sha256 = digest(self._identity)
+        except BaseException:
+            self.connection.close()
+            raise
+
+    def close(self) -> None:
+        self.connection.close()
+
+    @staticmethod
+    def _index_path(store: AgentStateStoreV2, *, role, scope, mode, statuses, encoder):
+        key = digest({"role": role, "scope": scope, "mode": mode, "statuses": list(statuses),
+                      "encoder": dict(encoder.identity) if mode == "hybrid" and encoder else None})
+        return _checked_path(store.root / "indexes" / (key + ".sqlite3"))
+
+    def persist(self, store: AgentStateStoreV2):
+        store._require_writer()
+        if store.run_id != self.state_ref.run_id or store.head() != self.state_ref:
+            raise StateStoreError("Index persistence requires its current run and head.")
+        path = self._index_path(store, role=self.role, scope=self.research_scope, mode=self.mode,
+                                statuses=self.statuses, encoder=self.encoder)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name("pending-" + uuid.uuid4().hex + ".sqlite3")
+        self.connection.commit()
+        target = sqlite3.connect(temporary)
+        try:
+            self.connection.backup(target)
+            target.execute("CREATE TABLE metadata (payload BLOB NOT NULL, digest TEXT NOT NULL)")
+            target.execute("CREATE TABLE vectors (payload BLOB NOT NULL)")
+            target.execute("INSERT INTO metadata VALUES (?,?)", (canonical_bytes(self._identity), self.index_sha256))
+            target.execute("INSERT INTO vectors VALUES (?)", (self.matrix.tobytes() if self.matrix is not None else b"",))
+            target.commit()
+        finally:
+            target.close()
+        with temporary.open("r+b") as handle:
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        return path
+
+    @classmethod
+    def load(cls, store: AgentStateStoreV2, view: StateReadView, *, role: str, research_scope: str,
+             encoder: DenseEncoder | None, mode: str = "hybrid", statuses: tuple[str, ...] = ("active",)):
+        path = cls._index_path(store, role=role, scope=research_scope, mode=mode, statuses=statuses, encoder=encoder)
+        if not path.is_file():
+            raise StateStoreError("Memory index is missing; explicitly rebuild it from the fixed view.")
+        connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+        try:
+            metadata = connection.execute("SELECT payload,digest FROM metadata").fetchall()
+            vectors = connection.execute("SELECT payload FROM vectors").fetchall()
+            if len(metadata) != 1 or len(vectors) != 1:
+                raise StateStoreError("Memory index metadata is incomplete.")
+            identity = json.loads(metadata[0][0])
+            if canonical_bytes(identity) != metadata[0][0] or digest(identity) != metadata[0][1]:
+                raise StateStoreError("Memory index metadata hash differs.")
+            if identity["state_ref"] != view.state_ref.as_dict() or store.run_id != view.state_ref.run_id:
+                raise StateStoreError("Memory index is stale or belongs to another run.")
+            raw = vectors[0][0]
+            if identity["vectors_sha256"] != (hashlib.sha256(raw).hexdigest() if raw else None):
+                raise StateStoreError("Memory index vectors are corrupt.")
+            matrix = None
+            if raw:
+                if encoder is None or identity["dimensions"] != encoder.dimensions:
+                    raise StateStoreError("Memory index encoder dimension differs.")
+                matrix = np.frombuffer(raw, dtype=np.float32).reshape(len(identity["items"]), encoder.dimensions).copy()
+                if not np.isfinite(matrix).all() or not np.allclose(np.linalg.norm(matrix, axis=1), 1, atol=1e-5):
+                    raise StateStoreError("Memory index vector normalization differs.")
+            # Reconstruct all text and permissions from authoritative objects.
+            # Only verified vectors are reused from the disposable projection.
+            restored = cls(view, role=role, research_scope=research_scope, encoder=None, mode="lexical_baseline", statuses=statuses)
+            expected_rows = [(key, lexical_terms(restored.items[key][2])) for key in restored.ids]
+            actual_rows = connection.execute("SELECT memory_id,terms FROM fragments ORDER BY memory_id").fetchall()
+            if actual_rows != expected_rows:
+                restored.close()
+                raise StateStoreError("Memory index lexical content differs from its sources.")
+            restored.mode, restored.encoder, restored.matrix = mode, encoder, matrix
+            expected_identity = {**restored._identity, "mode": mode,
+                "encoder": dict(encoder.identity) if mode == "hybrid" and encoder else None,
+                "dimensions": encoder.dimensions if mode == "hybrid" and encoder else 0,
+                "vectors_sha256": hashlib.sha256(raw).hexdigest() if raw else None}
+            if identity != expected_identity or (mode == "hybrid" and restored.ids and matrix is None):
+                restored.close()
+                raise StateStoreError("Memory index scope or retrieval identity differs.")
+            restored._identity = identity
+            restored.index_sha256 = digest(identity)
+            return restored
+        except (sqlite3.Error, ValueError, KeyError, TypeError) as error:
+            raise StateStoreError("Memory index is corrupt; explicitly rebuild it.") from error
+        finally:
+            connection.close()
+
+    def query(self, query: MemoryQuery) -> MemoryResult:
+        if (query.state_ref != self.state_ref or query.role != self.role
+                or query.research_scope != self.research_scope):
+            raise StateStoreError("Memory query differs from the frozen run, commit or role scope.")
+        if type(query.limit) is not int or not 1 <= query.limit <= 80 or not query.text.strip():
+            raise StateStoreError("Memory query text or result limit is invalid.")
+        if len(set(query.required_ids)) != len(query.required_ids) or not set(query.required_ids) <= self.items.keys():
+            raise StateStoreError("Required evidence is unavailable in the authorized memory scope.")
+        if len(query.required_ids) > query.limit:
+            raise StateStoreError("Required evidence exceeds the result limit.")
+        scores: dict[str, float] = {}
+        terms = sorted(set(lexical_terms(query.text).split()))
+        if terms:
+            match = " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
+            rows = self.connection.execute("SELECT memory_id FROM fragments WHERE fragments MATCH ? ORDER BY bm25(fragments),memory_id LIMIT 40", (match,)).fetchall()
+            for rank, row in enumerate(rows, 1):
+                scores[row[0]] = 1 / (60 + rank)
+        if self.mode == "hybrid" and self.matrix is not None:
+            query_vector = _vectors(self.encoder.encode([query.text]), 1, self.encoder.dimensions)[0]
+            similarities = self.matrix @ query_vector
+            dense = sorted(range(len(self.ids)), key=lambda index: (-float(similarities[index]), self.ids[index]))[:40]
+            for rank, index in enumerate(dense, 1):
+                key = self.ids[index]
+                scores[key] = scores.get(key, 0.0) + 1 / (60 + rank)
+        for key in query.required_ids:
+            scores.setdefault(key, 0.0)
+        scores = {key: scores[key] for key in sorted(
+            scores, key=lambda key: (key not in query.required_ids, -scores[key], key))[:80]}
+        # Explicit relation traversal is bidirectional: a counterexample that
+        # points at a selected claim must remain discoverable. Scope is unchanged.
+        neighbors = {key: set() for key in self.ids}
+        for key in self.ids:
+            for relation in self.items[key][0]["relations"]:
+                target = relation["target_id"]
+                if target in neighbors:
+                    neighbors[key].add(target)
+                    neighbors[target].add(key)
+        for _depth in range(2):
+            expanded = dict(scores)
+            for key in sorted(scores, key=lambda key: (-scores[key], key)):
+                for target in sorted(neighbors[key]):
+                    if len(expanded) >= 80 and target not in expanded:
+                        continue
+                    expanded.setdefault(target, scores[key] / 2)
+            scores = expanded
+        ordered = sorted(scores, key=lambda key: (key not in query.required_ids, -scores[key], key))[:query.limit]
+        hits = []
+        for key in ordered:
+            item, ref, text = self.items[key]
+            hits.append(MemoryHit(key, ref, ObjectRef.parse(item["source_ref"]), text,
+                                  item["start"], item["end"], item["status"], scores[key], key in query.required_ids))
+        return MemoryResult(query, self.index_sha256, tuple(hits), self.mode)
+
+
+def build_context_capsule(result: MemoryResult, *, instructions: str,
+                          model_identity: Mapping[str, object],
+                          count_tokens: Callable[[Sequence[Mapping[str, str]]], int],
+                          tokenizer_identity: Mapping[str, object],
+                          token_limit: int = 6000) -> dict[str, object]:
+    if type(token_limit) is not int or token_limit <= 0 or token_limit > 6000:
+        raise StateStoreError("Context token limit exceeds the frozen retrieval budget.")
+    if not instructions.strip() or not model_identity or not tokenizer_identity:
+        raise StateStoreError("Context instructions and model identity are required.")
+    selected: list[MemoryHit] = []
+
+    def messages(hits):
+        return [{"role": "system", "content": instructions}, {"role": "user", "content": canonical_bytes({
+            "query": result.query.text, "sources": [hit.as_dict() for hit in hits]}).decode()}]
+
+    def tokens(hits):
+        total = count_tokens(messages(hits))
+        if type(total) is not int or total < 0:
+            raise StateStoreError("Context tokenizer returned an invalid count.")
+        return total
+
+    required = [hit for hit in result.hits if hit.required]
+    if {hit.memory_id for hit in required} != set(result.query.required_ids) or tokens(required) > token_limit:
+        raise StateStoreError("Required evidence and instructions exceed the context budget.")
+    selected.extend(required)
+    omitted = []
+    for hit in result.hits:
+        if hit.required:
+            continue
+        if tokens([*selected, hit]) <= token_limit:
+            selected.append(hit)
+        else:
+            omitted.append(hit.memory_id)
+    payload = {"schema_version": CAPSULE_SCHEMA, "state_ref": result.query.state_ref.as_dict(),
+        "role": result.query.role, "research_scope": result.query.research_scope,
+        "index_sha256": result.index_sha256, "retrieval_mode": result.retrieval_mode,
+        "model_identity": dict(model_identity), "messages": messages(selected),
+        "tokenizer_identity": dict(tokenizer_identity),
+        "source_refs": [hit.memory_ref.as_dict() for hit in selected],
+        "required_ids": list(result.query.required_ids), "omitted_ids": omitted,
+        "token_count": tokens(selected), "token_limit": token_limit}
+    return validate_context_capsule({**payload, "capsule_sha256": digest(payload)})
+
+
+def validate_context_capsule(value: object) -> dict[str, object]:
+    fields = {"schema_version", "state_ref", "role", "research_scope", "index_sha256",
+              "retrieval_mode", "model_identity", "messages", "source_refs", "required_ids",
+              "omitted_ids", "token_count", "token_limit", "capsule_sha256", "tokenizer_identity"}
+    if not isinstance(value, dict) or set(value) != fields or value["schema_version"] != CAPSULE_SCHEMA:
+        raise StateStoreError("Context capsule fields or schema differ.")
+    state_ref = StateRef.parse(value["state_ref"])
+    if value["role"] not in ROLES or value["retrieval_mode"] not in {"hybrid", "lexical_baseline"}:
+        raise StateStoreError("Context role or retrieval mode is invalid.")
+    _text(value["research_scope"], "research scope")
+    if (not isinstance(value["model_identity"], dict) or not value["model_identity"]
+            or not isinstance(value["tokenizer_identity"], dict) or not value["tokenizer_identity"]):
+        raise StateStoreError("Context model identity is missing.")
+    if (type(value["token_count"]) is not int or type(value["token_limit"]) is not int
+            or not 0 <= value["token_count"] <= value["token_limit"] <= 6000
+            or value["token_limit"] == 0):
+        raise StateStoreError("Context token accounting is invalid.")
+    if not isinstance(value["messages"], list) or len(value["messages"]) != 2:
+        raise StateStoreError("Context messages differ from the captured request.")
+    for message, role in zip(value["messages"], ("system", "user")):
+        if not isinstance(message, dict) or set(message) != {"role", "content"} or message["role"] != role:
+            raise StateStoreError("Context message roles or fields differ.")
+        _text(message["content"], "message content")
+    if not isinstance(value["source_refs"], list):
+        raise StateStoreError("Context source references are missing.")
+    for raw in value["source_refs"]:
+        ref = ObjectRef.parse(raw)
+        if ref.run_id != state_ref.run_id or ref.kind != "research_memory":
+            raise StateStoreError("Context sources belong to another run or kind.")
+    for field in ("required_ids", "omitted_ids"):
+        if (not isinstance(value[field], list) or len(set(value[field])) != len(value[field])
+                or any(not isinstance(item, str) or not re.fullmatch(r"memory-[a-f0-9]{64}", item) for item in value[field])):
+            raise StateStoreError("Context memory identifiers are invalid.")
+    if set(value["required_ids"]) & set(value["omitted_ids"]):
+        raise StateStoreError("Required context cannot be omitted.")
+    try:
+        content = json.loads(value["messages"][1]["content"])
+    except (ValueError, TypeError) as error:
+        raise StateStoreError("Captured source message is not exact JSON.") from error
+    if (not isinstance(content, dict) or set(content) != {"query", "sources"}
+            or canonical_bytes(content).decode() != value["messages"][1]["content"]
+            or not isinstance(content["sources"], list)):
+        raise StateStoreError("Captured source message fields differ.")
+    _text(content["query"], "query")
+    source_fields = {"memory_id", "memory_ref", "source_ref", "text", "start", "end", "status", "score", "required"}
+    for source in content["sources"]:
+        if (not isinstance(source, dict) or set(source) != source_fields
+                or not isinstance(source["text"], str) or type(source["required"]) is not bool
+                or type(source["score"]) not in {int, float} or not math.isfinite(source["score"])):
+            raise StateStoreError("Captured source fields or score are invalid.")
+        ObjectRef.parse(source["memory_ref"])
+        ObjectRef.parse(source["source_ref"])
+    if ([source["memory_ref"] for source in content["sources"]] != value["source_refs"]
+            or len({source["memory_id"] for source in content["sources"]}) != len(content["sources"])
+            or {source["memory_id"] for source in content["sources"] if source["required"]} != set(value["required_ids"])):
+        raise StateStoreError("Captured sources differ from the declared citation or required set.")
+    if (not re.fullmatch(r"[a-f0-9]{64}", str(value["index_sha256"]))
+            or digest({key: item for key, item in value.items() if key != "capsule_sha256"}) != value["capsule_sha256"]):
+        raise StateStoreError("Context capsule hash differs.")
+    return value
+
+
+def validate_context_transition(view: StateReadView, batch: CommitBatch) -> None:
+    for update in batch.updates:
+        if update.collection != "contexts":
+            continue
+        if update.value.kind != "context_capsule":
+            raise StateStoreError("Context collection contains another object kind.")
+        capsule = validate_context_capsule(view.read_object(update.value))
+        if capsule["state_ref"] != view.state_ref.as_dict() or update.key != capsule["capsule_sha256"]:
+            raise StateStoreError("Context is not bound to the state used for this decision.")
+        if view.reference("contexts", update.key) is not None:
+            raise StateStoreError("Captured context cannot be overwritten.")
+        captured = json.loads(capsule["messages"][1]["content"])["sources"]
+        for raw, quote in zip(capsule["source_refs"], captured):
+            ref = ObjectRef.parse(raw)
+            item = validate_memory_item(view.read_object(ref))
+            if (capsule["role"] not in item["roles"] or item["research_scope"] != capsule["research_scope"]
+                    or item["status"] != "active" or view.reference("memories", item["memory_id"]) != ref):
+                raise StateStoreError("Context contains inactive, stale or unauthorized memory.")
+            if (quote["text"] != _source_text(view, item) or quote["source_ref"] != item["source_ref"]
+                    or any(quote[key] != item[key] for key in ("memory_id", "start", "end", "status"))):
+                raise StateStoreError("Captured quote differs from its original source span.")
+
+
+CAPSULE_CODEC = ObjectCodec("context_capsule", CAPSULE_SCHEMA, validate_context_capsule)

@@ -1,0 +1,216 @@
+from __future__ import annotations
+
+import pytest
+from edara.agent.contracts import _validate_result
+from edara.agent.execution_state import prepare_skill
+from edara.agent.plan_state import prepare_plan_updates
+from edara.agent.research_evidence_contracts import build_literature_search_receipt_v2
+from edara.agent.research_evidence_skills import TopicFrameV2Skill, SEARCH_CAPABILITY
+from edara.agent.research_execution_state import RESEARCH_EXECUTION_CODECS, assess_research_result, prepare_research_execution_batch, validate_research_execution_transition
+from edara.agent.research_workspace_v2 import ResearchWorkspaceV2
+from edara.agent.skill_contracts import build_skill_invocation, canonical_sha256
+from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, ObjectRef, StateStoreError, StateUpdate
+from edara.agent.task_state import initialize_task, read_task_root
+from test_agent_task_state import CODECS, VALIDATORS, payload, NOW
+from test_agent_research_workspace_v2 import Proposer
+
+NATIVE_CODECS = (*CODECS, *RESEARCH_EXECUTION_CODECS)
+
+
+NATIVE_VALIDATORS = VALIDATORS | {"research_execution": validate_research_execution_transition}
+
+
+def test_injected_source_failure_is_failed_resource_not_scientific_rejection():
+    receipt = build_literature_search_receipt_v2(query_plan_sha256="a" * 64,
+        query_id="query-repair", query_text="failure boundary", provider_attempts=[{
+            "provider": "openalex", "status": "unavailable", "result_count": 0,
+            "failure_class": "resource_unavailable", "reason_code": "provider_unavailable_validation_fault",
+            "request_sha256": "b" * 64}], validation_injected=True, candidates=[])
+    result = {"outputs": {"search_receipt_sha256": canonical_sha256(receipt), "candidate_count": 0},
+              "outcome": "not_assessed", "reason_code": "source_unavailable"}
+    assessment = assess_research_result(SEARCH_CAPABILITY, result, lambda sha: receipt)
+    assert assessment["provider_fault"] is True and assessment["failed"] is False
+    assert _validate_result(assessment["result"]) == {
+        "state": "failed", "outcome": "not_assessed", "failure_class": "resource_unavailable",
+        "reason_code": "provider_unavailable_requires_route_choice"}
+
+
+def test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution(tmp_path):
+    with AgentStateStoreV2.create(tmp_path, codecs=NATIVE_CODECS, validators=NATIVE_VALIDATORS,
+            source_manifest={"fixture": "research attempt integrity"}) as store:
+        root_payload = payload(store, allow_models=True)
+        source = ObjectRef.parse(root_payload["initial_input_capsules"][0])
+        skill = TopicFrameV2Skill(ResearchWorkspaceV2(store, input_refs=[source]), Proposer())
+        capability = skill.skill_spec["capability_id"]
+        root_payload["allowed_capabilities"] = sorted(["agent.plan.extend", capability])
+        for permission in skill.skill_spec["required_permissions"]:
+            root_payload["permission_ceiling"][permission] = True
+        initialize_task(store, root_payload)
+        root = read_task_root(store.view())
+        plan_id = "plan-" + root["task_id"].removeprefix("task-")
+        nodes = [{"node_id": "topic", "capability_id": capability, "dependencies": [], "state": "ready",
+                  "compatibility_stage_hint": None, "legacy_step_id": None}]
+        store.commit(store.head(), CommitBatch(prepare_plan_updates(store, expected_head=store.head(),
+            plan_id=plan_id, nodes=nodes, created_at=NOW)))
+        invocation = build_skill_invocation(skill_spec=skill.skill_spec, source_state_ref=store.head().as_dict(),
+            plan_node_id="topic", inputs={"topic_sha256": source.sha256},
+            granted_permissions=skill.skill_spec["required_permissions"], created_at=NOW)
+        prepared = prepare_skill(store, skill_spec=skill.skill_spec, invocation=invocation)
+        result = skill.execute(invocation)
+        nodes[0]["state"] = "verified"
+        updates = prepare_plan_updates(store, expected_head=store.head(), plan_id=plan_id, nodes=nodes, created_at=NOW)
+        head = store.head()
+        with pytest.raises(StateStoreError, match="lacks its new execution"):
+            store.commit(head, CommitBatch(updates))
+        batch = prepare_research_execution_batch(store, prepared_ref=prepared, result=result,
+            updates=(*updates, *(StateUpdate("research_artifacts", sha, store.object_ref(sha))
+                                 for sha in result["output_artifact_sha256"])))
+        attempt_update = batch.updates[-1]
+        attempt = store.read_object(attempt_update.value)
+        assert attempt["result"]["outcome"] == "not_assessed"
+        fabricated = {**attempt, "result": {**attempt["result"], "outcome": "positive"}}
+        fabricated["attempt_id"] = "research-attempt-" + canonical_sha256(
+            {key: value for key, value in fabricated.items() if key != "attempt_id"})
+        altered = store.put_object("action_attempt", fabricated)
+        with pytest.raises(StateStoreError, match="differs from its recorded"):
+            store.commit(head, CommitBatch((*batch.updates[:-1], StateUpdate("action_attempts",
+                fabricated["attempt_id"], altered)), batch.audit_refs))
+        assert store.head() == head
+        committed = store.commit(head, batch)
+        assert store.view().get("action_attempts", attempt["attempt_id"]) == attempt
+        assert store.verify()["verdict"] == "passed"
+    with AgentStateStoreV2.open(tmp_path, codecs=NATIVE_CODECS, validators=NATIVE_VALIDATORS,
+            writable=True, expected_head=committed) as store:
+        assert store.view().get("action_attempts", attempt["attempt_id"]) == attempt
+        with pytest.raises(StateStoreError, match="single atomic"):
+            store.commit(store.head(), CommitBatch((attempt_update,)))
+        assert store.verify()["verdict"] == "passed"
+
+
+@pytest.mark.parametrize("recovery", ["normal", "provider_retry", "query_revision"])
+def test_native_w11_gap_keeps_exact_prefix_and_atomic_pivot_after_reopen(tmp_path, recovery):
+    import research_fixture as fixture
+    from edara.agent.research_kernel import ResearchEvidenceAgentKernel, minimum_research_evidence_nodes
+    from edara.agent.research_evidence_skills import (
+        LiteratureDiscoveryCapabilityPack, FullTextAtomizationCapabilityPack, EvidenceGraphCapabilityPack,
+    )
+    from edara.agent.plan_state import read_plan
+    from edara.agent.skill import SkillRegistry
+    from edara.agent.store_v2 import digest, ObjectCodec
+
+    inject_fault = recovery != "normal"
+
+    # Test-only receipt codec: production runs cannot accept these fake reviews.
+    codecs = (*NATIVE_CODECS, ObjectCodec("research_artifact", "edara.test-model-receipt/v1",
+                                        lambda value: dict(value), "artifact_json"))
+
+    class Parser:
+        def parse(self, path):
+            assert path.read_bytes().startswith(b"%PDF")
+            return {"document_text": "# Results\n"
+                f"Iterative test-time correction reduces accumulated diffusion error under bounded perturbations in source {path.stem[:12]}.\n"
+                "The correction becomes unstable when the local update is not contractive, defining a failure boundary.\n",
+                "error_code": None, "page_count": 2, "parser": "fixture-parser", "parser_version": "1.0", "status": "parsed"}
+
+    class DiscoveryProposer(fixture.FakeDiscoveryProposer):
+        def plan_queries(self, **kwargs):
+            queries, receipt, usage = super().plan_queries(**kwargs)
+            if kwargs["revision"] > 2:
+                queries[0]["text"] += " alternative source for bounded update instability"
+            return queries, receipt, usage
+
+    def execute_next(store, registry):
+        kernel = ResearchEvidenceAgentKernel()
+        prepared_turn = kernel.prepare_turn(plan=read_plan(store.view()))
+        actions = [action for action in prepared_turn.legal_actions if action["action_type"] == "execute_skill"]
+        preferred = fixture.SEARCH_CAPABILITY if search.injected and recovery == "provider_retry" else fixture.QUERY_PLAN_CAPABILITY
+        selected = prepared_turn.auto_action or next((action for action in actions
+            if inject_fault and action["capability_id"] == preferred), actions[0])
+        skill = registry.resolve(selected["capability_id"])
+        inputs = kernel.prepare_native_invocation(view=store.view(), capability_id=selected["capability_id"],
+            plan_node_id=selected["plan_node_id"]).inputs
+        invocation = build_skill_invocation(skill_spec=skill.skill_spec, source_state_ref=store.head().as_dict(),
+            plan_node_id=selected["plan_node_id"], inputs=inputs,
+            granted_permissions=skill.skill_spec["required_permissions"], created_at=NOW)
+        prepared = prepare_skill(store, skill_spec=skill.skill_spec, invocation=invocation)
+        result = skill.execute(invocation)
+        return selected, result, prepare_research_execution_batch(store, prepared_ref=prepared, result=result)
+
+    with AgentStateStoreV2.create(tmp_path, codecs=codecs, validators=NATIVE_VALIDATORS,
+            source_manifest={"fixture": "W11 deterministic gap and native transaction, no live scientific acceptance"}) as store:
+        task = payload(store, allow_models=True)
+        workspace = ResearchWorkspaceV2(store, input_refs=[ObjectRef.parse(task["initial_input_capsules"][0])])
+        reviewer = fixture.FakeDiscoveryReviewer()
+        search = fixture.FakeProviderSearch(inject_once=inject_fault)
+        packs = (
+            LiteratureDiscoveryCapabilityPack(workspace, DiscoveryProposer(), search, reviewer, reviewer.identity),
+            FullTextAtomizationCapabilityPack(workspace, fixture.FakeAcquisition(), fixture.FakeAtomProposer(),
+                fixture.FakeAtomReviewer(), reviewer.identity, Parser()),
+            EvidenceGraphCapabilityPack(workspace, fixture.FakeEvidenceProposer(), fixture.FakeEvidenceReviewer(), reviewer.identity),
+        )
+        skills = [skill for pack in packs for skill in pack.skills()]
+        registry = SkillRegistry(skills)
+        task["allowed_capabilities"] = sorted(["agent.plan.extend", *(skill.skill_spec["capability_id"] for skill in skills)])
+        task["hard_budget"]["max_plan_nodes"] = 100
+        for skill in skills:
+            for permission in skill.skill_spec["required_permissions"]:
+                task["permission_ceiling"][permission] = True
+        initialize_task(store, task)
+        nodes = minimum_research_evidence_nodes()
+        nodes[0]["state"] = "ready"
+        store.commit(store.head(), CommitBatch(prepare_plan_updates(store, expected_head=store.head(),
+            plan_id="plan-" + read_task_root(store.view())["task_id"].removeprefix("task-"), nodes=nodes, created_at=NOW)))
+        for _ in range(35):
+            _, _, batch = execute_next(store, registry)
+            source = store.head()
+            pivots = [update for update in batch.updates if update.collection == "pivot_cases"]
+            if pivots:
+                pivot_update = pivots[0]
+                pivot = store.read_object(pivot_update.value)
+                assert pivot["pivot_kind"] == "evidence_gap" and pivot["status"] == "routes_available"
+                with pytest.raises(StateStoreError, match="atomic plan and record"):
+                    store.commit(source, CommitBatch(tuple(item for item in batch.updates if item != pivot_update), batch.audit_refs))
+                changed = dict(pivot) | {"retained_nodes": []}
+                changed["pivot_id"] = "pivot-" + digest({key: value for key, value in changed.items() if key != "pivot_id"})
+                forged = StateUpdate("pivot_cases", changed["pivot_id"], store.put_object("pivot_case", changed))
+                with pytest.raises(StateStoreError, match="preserved prefix"):
+                    store.commit(source, CommitBatch(tuple(forged if item == pivot_update else item for item in batch.updates), batch.audit_refs))
+                assert store.head() == source
+            store.commit(source, batch)
+            if pivots:
+                break
+        else:
+            pytest.fail("Fixed W11 fixture did not reach its declared evidence gap.")
+        assert pivot["retained_nodes"] and pivot["retained_attempts"]
+        assert store.verify()["verdict"] == "passed"
+    with AgentStateStoreV2.open(tmp_path, codecs=codecs, validators=NATIVE_VALIDATORS, writable=True) as store:
+        assert store.view().get("pivot_cases", pivot["pivot_id"]) == pivot
+        for reference in pivot["retained_nodes"]:
+            ref = ObjectRef.parse(reference)
+            node = store.read_object(ref)["node"]
+            assert store.view().reference("plan_nodes", node["node_id"]) == ref and node["state"] == "verified"
+        for node_id in pivot["invalidated_node_ids"]:
+            assert store.view().get("plan_nodes", node_id)["node"]["state"] == "invalidated"
+        with pytest.raises(StateStoreError, match="atomic triggering"):
+            store.commit(store.head(), CommitBatch((pivot_update,)))
+        workspace = ResearchWorkspaceV2(store, input_refs=[ObjectRef.parse(ref)
+            for ref in read_task_root(store.view())["initial_input_capsules"]])
+        for skill in skills:
+            skill.workspace = workspace
+        for _ in range(25):
+            selected, result, batch = execute_next(store, registry)
+            store.commit(store.head(), batch)
+            if selected["capability_id"] == fixture.EVIDENCE_COVERAGE_CAPABILITY and result["outputs"]["open_gap_count"] == 0:
+                break
+        else:
+            pytest.fail("Fixed native W11 fixture did not close its gap after reopening.")
+        if inject_fault:
+            faults = [store.read_object(ref) for _, ref in store.view().references("pivot_cases")
+                      if store.read_object(ref)["pivot_kind"] == "provider_fault"]
+            assert len(faults) == 1 and search.injected
+            trigger = store.read_object(ObjectRef.parse(faults[0]["trigger_attempt"]))
+            assert trigger["result"]["state"] == "failed" and trigger["result"]["failure_class"] == "resource_unavailable"
+        assert store.view().get("pivot_cases", pivot["pivot_id"]) == pivot
+        assert all(store.view().reference("plan_nodes", store.read_object(ObjectRef.parse(ref))["node"]["node_id"])
+                   == ObjectRef.parse(ref) for ref in pivot["retained_nodes"])
+        assert store.verify()["verdict"] == "passed"

@@ -1,0 +1,7 @@
+include LICENSE THIRD_PARTY_NOTICES README.md
+recursive-include src/edara *.py
+prune tests
+prune tools
+prune evaluation
+prune docs
+prune .venv

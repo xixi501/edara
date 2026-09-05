@@ -1,0 +1,296 @@
+from __future__ import annotations
+
+from .contracts import _validate_result, canonical_json_bytes
+from .execution_state import prepare_skill_execution_batch, validate_execution_record, validate_prepared_skill
+from .research_capability_routing import RESEARCH_PRIMARY_OUTPUT
+from .research_evidence_contracts import validate_literature_search_receipt_v2
+from .research_evidence_skills import SEARCH_CAPABILITY, SCREEN_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY, ATOM_EXTRACT_CAPABILITY, ATOM_REVIEW_CAPABILITY, ATOM_FOCUS_CAPABILITY, EVIDENCE_RELATION_CAPABILITY, EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY, QUERY_PLAN_CAPABILITY, EVIDENCE_STATEMENT_CAPABILITY, PASSAGE_RANK_CAPABILITY
+from .research_workspace_v2 import ResearchArtifactReadView
+from .research_pivot_state import PIVOT_CODEC, derive_research_pivot
+from .skill_contracts import canonical_sha256, validate_skill_result
+from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateStoreError, StateUpdate
+
+ATTEMPT_SCHEMA = "edara.agent-research-attempt/v2"
+
+
+def supersede_competing_routes(nodes, *, capability, node_id):
+    competing = {QUERY_PLAN_CAPABILITY: {EVIDENCE_STATEMENT_CAPABILITY, PASSAGE_RANK_CAPABILITY, SEARCH_CAPABILITY},
+        EVIDENCE_STATEMENT_CAPABILITY: {QUERY_PLAN_CAPABILITY}, PASSAGE_RANK_CAPABILITY: {QUERY_PLAN_CAPABILITY},
+        SEARCH_CAPABILITY: {QUERY_PLAN_CAPABILITY}}
+    retired = {key for key, node in nodes.items() if key != node_id and node["state"] == "ready"
+               and node["capability_id"] in competing.get(capability, set())}
+    while True:
+        descendants = {key for key, node in nodes.items() if node["state"] not in {"invalidated", "superseded"}
+                       and retired.intersection(node["dependencies"])}
+        if descendants <= retired:
+            break
+        retired.update(descendants)
+    for key in retired:
+        nodes[key]["state"] = "superseded"
+
+
+def assess_research_result(capability, result, read_json):
+    """Preserve the existing W11 resource, revision and evidence-gap meanings."""
+    outputs = result["outputs"]
+    provider_fault = capability == SEARCH_CAPABILITY and bool(validate_literature_search_receipt_v2(
+        read_json(outputs["search_receipt_sha256"]))["validation_injected"])
+    screen_revision = capability == SCREEN_CAPABILITY and int(outputs["revision_count"]) > 0
+    evidence_gap = capability == EVIDENCE_COVERAGE_CAPABILITY and int(outputs["open_gap_count"]) > 0
+    checks = {
+        SEARCH_CAPABILITY: "candidate_count", SCREEN_CAPABILITY: "accepted_count",
+        SHORTLIST_VERIFY_CAPABILITY: "accepted_count", FULLTEXT_ACQUIRE_CAPABILITY: "acquired_count",
+        PDF_PARSE_CAPABILITY: "parsed_count", ATOM_EXTRACT_CAPABILITY: "atom_count",
+        ATOM_REVIEW_CAPABILITY: "accepted_count", ATOM_FOCUS_CAPABILITY: "core_count",
+        EVIDENCE_RELATION_CAPABILITY: "accepted_count", EVIDENCE_GRAPH_CAPABILITY: "accepted_relation_count",
+    }
+    incomplete = capability in checks and int(outputs[checks[capability]]) < 1
+    failed = incomplete and not screen_revision and not provider_fault
+    if failed or provider_fault:
+        state, failure, outcome = "failed", "resource_unavailable", "not_assessed"
+    elif evidence_gap or screen_revision:
+        state, failure, outcome = "rejected", "plan_error", "not_assessed"
+    else:
+        state, failure, outcome = "completed", None, result["outcome"]
+    reason = ("research_evidence_capability_incomplete" if failed else
+              "evidence_coverage_gap_requires_plan_revision" if evidence_gap else
+              "screening_revision_requires_query_repair" if screen_revision else
+              "provider_unavailable_requires_route_choice" if provider_fault else result["reason_code"])
+    return {"failed": failed, "provider_fault": provider_fault, "screen_revision": screen_revision,
+            "evidence_gap": evidence_gap, "result": _validate_result({"state": state, "failure_class": failure,
+                "outcome": outcome, "reason_code": reason})}
+
+
+def validate_research_attempt(value):
+    from .contracts import _created_at, _identifier, _revision
+    from .store_v2 import StateRef
+
+    fields = {"schema_version", "attempt_id", "attempt_index", "created_at", "plan_node_id",
+              "action_type", "source_state_ref", "source_execution", "result", "output_artifacts", "verifier"}
+    if not isinstance(value, dict) or set(value) != fields or value["schema_version"] != ATTEMPT_SCHEMA:
+        raise StateStoreError("Native research attempt fields differ.")
+    for field in ("attempt_id", "plan_node_id", "action_type"):
+        _identifier(value[field], field)
+    _revision(value["attempt_index"], "Attempt index")
+    _created_at(value["created_at"], "Attempt time")
+    StateRef.parse(value["source_state_ref"])
+    if ObjectRef.parse(value["source_execution"]).kind != "skill_execution":
+        raise StateStoreError("Research attempt lacks its durable execution.")
+    _validate_result(value["result"])
+    if not isinstance(value["output_artifacts"], list):
+        raise StateStoreError("Research attempt outputs must be references.")
+    for ref in value["output_artifacts"]:
+        ObjectRef.parse(ref)
+    verifier = value["verifier"]
+    if (not isinstance(verifier, dict) or set(verifier) != {"status", "artifact"}
+            or verifier["status"] not in {"verified", "not_run"}
+            or (verifier["status"] == "not_run") != (verifier["artifact"] is None)):
+        raise StateStoreError("Research attempt verifier differs.")
+    if verifier["artifact"] is not None:
+        ObjectRef.parse(verifier["artifact"])
+    if value["attempt_id"] != "research-attempt-" + canonical_sha256(
+            {key: item for key, item in value.items() if key != "attempt_id"}):
+        raise StateStoreError("Research attempt identity is not content-derived.")
+    return value
+
+
+RESEARCH_EXECUTION_CODECS = (ObjectCodec("action_attempt", ATTEMPT_SCHEMA, validate_research_attempt, "artifact_json"), PIVOT_CODEC)
+
+
+def reduce_research_plan(view, execution_ref, output_refs):
+    """Use existing coordinators against the fixed source, then apply their delta."""
+    from .native_routing import native_routing_context
+    from .plan_state import read_plan
+    from .research_kernel import ResearchEvidenceAgentKernel
+
+    execution = view.read_object(execution_ref)
+    prepared = view.read_object(ObjectRef.parse(execution["prepared_ref"]))
+    call, result = prepared["invocation"], execution["skill_result"]
+    refs = tuple(ref for ref in output_refs if ref.sha256 in result["output_artifact_sha256"])
+    context = native_routing_context(view, staged_refs=tuple(ref for ref in refs if ref.kind == "research_artifact"))
+    assessment = assess_research_result(call["capability_id"], result, context.workspace.read_json)
+    nodes = {node["node_id"]: dict(node) for node in read_plan(view)["nodes"]}
+    node_id, capability = call["plan_node_id"], call["capability_id"]
+    nodes[node_id]["state"] = "failed" if assessment["failed"] else "verified"
+    kernel = ResearchEvidenceAgentKernel()
+    pivot = None
+    if not assessment["failed"]:
+        supersede_competing_routes(nodes, capability=capability, node_id=node_id)
+        reduction = kernel.reduce_native_execution(view=view, invocation_id=call["invocation_id"],
+                                                   result=result, output_refs=refs)
+        for node in reduction.continuations:
+            nodes.setdefault(node["node_id"], dict(node))
+        owner = kernel.coordinators.owner(capability)
+        if assessment["evidence_gap"]:
+            pivot = owner.evidence_gap_reduction(context, node_id=node_id, gap_sha256=result["outputs"]["first_gap_sha256"])
+        elif assessment["screen_revision"]:
+            pivot = owner.screen_revision_reduction(context, node_id=node_id, review_sha256=result["outputs"]["review_sha256"])
+        elif assessment["provider_fault"]:
+            pivot = owner.provider_fault_reduction(context, node_id=node_id,
+                                                   fault_sha256=result["outputs"]["search_receipt_sha256"])
+        if pivot is not None:
+            for key, state in pivot.node_states:
+                nodes[key]["state"] = state
+            for node in pivot.continuations:
+                nodes.setdefault(node["node_id"], dict(node))
+    for node in nodes.values():
+        if node["state"] == "pending" and all(nodes[key]["state"] == "verified" for key in node["dependencies"]):
+            node["state"] = "ready"
+    return [nodes[key] for key in sorted(nodes)], pivot
+
+
+def _audit_model_consumption(view, batch, execution_ref):
+    import hashlib
+    from .model_transport import read_provider_delivery, provider_response_content, research_request_sha256
+    from .research_contracts import (RESEARCH_MODEL_CALL_SCHEMA_V2, audit_research_model_execution_usage,
+                                     validate_research_model_call)
+
+    execution = view.read_object(execution_ref)
+    prepared = view.read_object(ObjectRef.parse(execution["prepared_ref"]))
+    invocation = prepared["invocation"]["invocation_id"]
+    result = execution["skill_result"]
+    consumed = {update.key: view.read_object(update.value) for update in batch.updates
+                if update.collection == "model_calls"}
+    calls = {}
+    for key, ref in view.references("model_calls"):
+        call = view.read_object(ref)
+        request = view.read_object(ObjectRef.parse(call["request_ref"]))
+        if request["operation_id"].startswith(invocation + ":model:"):
+            calls[key] = (call, request)
+    if set(consumed) != set(calls) or len(calls) != result["usage"]["model_calls"]:
+        raise StateStoreError("Research execution does not consume exactly its own model calls.")
+    artifacts = {ref.sha256: canonical_json_bytes(view.read_object(ref)) for ref in batch.audit_refs
+                 if ref.kind == "research_artifact" and ref.sha256 in result["output_artifact_sha256"]}
+    receipts = [validate_research_model_call(view.read_object(ref)) for ref in batch.audit_refs
+                if ref.object_schema == RESEARCH_MODEL_CALL_SCHEMA_V2 and ref.sha256 in artifacts]
+    tokens = {"input_tokens": 0, "output_tokens": 0}
+    for key, (call, request) in calls.items():
+        if call["phase"] != "received" or consumed[key]["phase"] != "committed" or call["usage"] is None:
+            raise StateStoreError("Research execution requires confirmed unconsumed model responses.")
+        identity = request["model_identity"]
+        context = view.read_object(ObjectRef.parse(request["context_ref"]))
+        role = {"proposer": "research_proposer", "scientific_reviewer": "research_reviewer"}.get(context["role"])
+        response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
+                                            model_id=identity["model_id"], usage=call["usage"])
+        content = provider_response_content(response)
+        binding = {"role": role, "configured_model": identity["model_id"], "response_model": identity["model_id"],
+            "endpoint_id": identity["provider_endpoint_id"],
+            "request_sha256": research_request_sha256(identity, request["messages"]),
+            "response_sha256": hashlib.sha256(content.encode()).hexdigest(),
+            "input_tokens": call["usage"]["input_tokens"], "output_tokens": call["usage"]["output_tokens"]}
+        matches = [receipt for receipt in receipts if all(receipt[field] == value for field, value in binding.items())]
+        if len(matches) != 1:
+            raise StateStoreError("Research receipt does not bind its original model request and response.")
+        receipts.remove(matches[0])
+        for field in tokens:
+            tokens[field] += call["usage"][field]
+    if receipts:
+        raise StateStoreError("Research execution contains an unrelated model receipt.")
+    audit_research_model_execution_usage(artifact_bytes_by_sha256=artifacts,
+        skill_usage=result["usage"], declared_token_usage=tokens)
+
+
+def _derive_attempt(view, execution_ref, output_refs):
+    execution = validate_execution_record(view.read_object(execution_ref))
+    prepared = validate_prepared_skill(view.read_object(ObjectRef.parse(execution["prepared_ref"])))
+    call, spec = prepared["invocation"], prepared["skill_spec"]
+    result = validate_skill_result(execution["skill_result"], skill_spec=spec, invocation=call)
+    if result["status"] != "completed":
+        raise StateStoreError("Research attempt reduction requires a completed typed Skill result.")
+    if call["capability_id"] not in RESEARCH_PRIMARY_OUTPUT:
+        raise StateStoreError("Research attempt capability has no registered result rule.")
+    refs = {ref.sha256: ref for ref in output_refs}
+    workspace = ResearchArtifactReadView(view, staged_refs=tuple(ref for ref in refs.values()
+                                                               if ref.kind == "research_artifact"))
+    assessment = assess_research_result(call["capability_id"], result, workspace.read_json)
+    primary = refs[result["outputs"][RESEARCH_PRIMARY_OUTPUT[call["capability_id"]]]]
+    history = [view.read_object(ref) for _, ref in view.references("action_attempts")]
+    body = {"schema_version": ATTEMPT_SCHEMA, "plan_node_id": call["plan_node_id"],
+        "attempt_index": 1 + max((item["attempt_index"] for item in history
+                                  if item["plan_node_id"] == call["plan_node_id"]), default=0),
+        "created_at": result["created_at"], "action_type": call["capability_id"],
+        "source_state_ref": call["source_state_ref"], "source_execution": execution_ref.as_dict(),
+        "result": assessment["result"], "output_artifacts": [primary.as_dict()],
+        "verifier": {"status": "not_run" if assessment["failed"] else "verified",
+                     "artifact": None if assessment["failed"] else primary.as_dict()}}
+    return validate_research_attempt(body | {"attempt_id": "research-attempt-" + canonical_sha256(body)})
+
+
+def validate_research_execution_transition(view, batch):
+    from .plan_state import read_plan
+
+    executions = [update for update in batch.updates if update.collection == "executions"]
+    attempts = [update for update in batch.updates if update.collection == "action_attempts"]
+    pivots = [update for update in batch.updates if update.collection == "pivot_cases"]
+    if pivots and not executions:
+        raise StateStoreError("Research pivot lacks its atomic triggering execution.")
+    if executions or attempts:
+        if len(executions) != 1 or len(attempts) != 1:
+            raise StateStoreError("Research execution requires its single atomic ActionAttempt.")
+        attempt = attempts[0]
+        if attempt.value.kind != "action_attempt" or attempt.value.object_schema != ATTEMPT_SCHEMA:
+            raise StateStoreError("Research attempt has another object identity.")
+        if view.reference("action_attempts", attempt.key) is not None:
+            raise StateStoreError("Historical research attempts cannot change.")
+        expected = _derive_attempt(view, executions[0].value, batch.audit_refs)
+        if attempt.key != expected["attempt_id"] or view.read_object(attempt.value) != expected:
+            raise StateStoreError("Research attempt differs from its recorded Skill execution.")
+        _audit_model_consumption(view, batch, executions[0].value)
+        expected_nodes, pivot = reduce_research_plan(view, executions[0].value, batch.audit_refs)
+        nodes = {node["node_id"]: node for node in read_plan(view)["nodes"]}
+        nodes.update({update.key: view.read_object(update.value)["node"] for update in batch.updates
+                      if update.collection == "plan_nodes"})
+        if [nodes[key] for key in sorted(nodes)] != expected_nodes:
+            raise StateStoreError("Research plan differs from the coordinator's execution reduction.")
+        if pivot is not None:
+            headers = [update.value for update in batch.updates if update.collection == "plan" and update.key == "current"]
+            if len(pivots) != 1 or len(headers) != 1:
+                raise StateStoreError("Research pivot requires its atomic plan and record.")
+            expected_pivot = derive_research_pivot(view, attempt_ref=attempt.value, attempt=expected,
+                result_plan_ref=headers[0], nodes=expected_nodes, reduction=pivot)
+            entry = pivots[0]
+            if (view.reference("pivot_cases", entry.key) is not None or entry.key != expected_pivot["pivot_id"]
+                    or entry.value.kind != "pivot_case" or view.read_object(entry.value) != expected_pivot):
+                raise StateStoreError("Research pivot differs from its execution and preserved prefix.")
+        elif pivots:
+            raise StateStoreError("Research execution did not trigger a pivot.")
+    for update in batch.updates:
+        if update.collection != "plan_nodes":
+            continue
+        node = view.read_object(update.value)["node"]
+        prior = view.get("plan_nodes", update.key)
+        if prior is None or prior["node"]["state"] == node["state"]:
+            continue
+        if node["state"] in {"verified", "failed"}:
+            if not attempts or expected["plan_node_id"] != update.key:
+                raise StateStoreError("Research node terminal state lacks its new execution attempt.")
+            allowed = {"completed"} if node["state"] == "verified" else {"failed", "rejected"}
+            if expected["result"]["state"] not in allowed:
+                raise StateStoreError("Research node terminal state contradicts its attempt.")
+
+
+def prepare_research_execution_batch(store, *, prepared_ref, result, updates=None, audit_refs=()):
+    if validate_research_execution_transition not in store._validators.values():
+        raise StateStoreError("The run lacks its research execution validator.")
+    batch = prepare_skill_execution_batch(store, prepared_ref=prepared_ref, result=result,
+                                         updates=() if updates is None else updates, audit_refs=audit_refs)
+    execution_ref = next(update.value for update in batch.updates if update.collection == "executions")
+    view = store.view(staged_refs=(execution_ref, *batch.audit_refs))
+    if updates is None:
+        from .plan_state import read_plan, prepare_plan_updates
+
+        nodes, _ = reduce_research_plan(view, execution_ref, batch.audit_refs)
+        plan_updates = prepare_plan_updates(store, expected_head=view.state_ref, plan_id=read_plan(view)["plan_id"],
+                                           nodes=nodes, created_at=result["created_at"])
+        artifact_updates = tuple(StateUpdate("research_artifacts", ref.sha256, ref) for ref in batch.audit_refs
+                                 if ref.sha256 in result["output_artifact_sha256"])
+        batch = CommitBatch((*plan_updates, *artifact_updates, *batch.updates), batch.audit_refs, batch.reason)
+    attempt = _derive_attempt(view, execution_ref, batch.audit_refs)
+    ref = store.put_object("action_attempt", attempt)
+    extra = [StateUpdate("action_attempts", attempt["attempt_id"], ref)]
+    nodes, pivot = reduce_research_plan(view, execution_ref, batch.audit_refs)
+    if pivot is not None:
+        header = next(update.value for update in batch.updates if update.collection == "plan" and update.key == "current")
+        record = derive_research_pivot(view, attempt_ref=ref, attempt=attempt, result_plan_ref=header, nodes=nodes, reduction=pivot)
+        extra.append(StateUpdate("pivot_cases", record["pivot_id"], store.put_object("pivot_case", record)))
+    return CommitBatch((*batch.updates, *extra),
+                       batch.audit_refs, batch.reason, batch.terminal)

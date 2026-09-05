@@ -1,0 +1,247 @@
+"""Native run assembly. External providers are explicit, never legacy factories."""
+from __future__ import annotations
+import hashlib
+import json
+import os
+import sys
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from .contracts import canonical_json_bytes
+from .native_loop import NativeResearchLoop
+from .native_policy import NativePolicyModel, POLICY_PROMPT_BYTES
+from .research_context import NativeResearchContext
+from .research_workspace_v2 import ResearchWorkspaceV2
+from .runtime_config import model_authorization, validate_config
+from .runtime_registration import CODECS, VALIDATORS
+from .store_v2 import AgentStateStoreV2, ObjectRef, StateStoreError, _checked_path
+from .task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat().replace('+00:00','Z')
+
+
+def package_sources():
+    root = Path(__file__).resolve().parents[1]
+    return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(root.rglob('*.py'))}
+
+
+def local_directory(value, *, must_exist=True):
+    if not isinstance(value,(str,Path)) or not Path(value).is_absolute():
+        raise StateStoreError('Runtime resource and output locations must be explicit absolute paths.')
+    path = _checked_path(Path(value))
+    if sys.platform == 'win32' and path.drive.casefold() != 'd:':
+        raise StateStoreError('Runtime resources and temporary files require the D drive.')
+    if must_exist and not path.is_dir():
+        raise StateStoreError('Configured local resources are unavailable.')
+    return path
+
+
+def create_context(config):
+    memory = config['memory']
+    if memory['mode'] == 'hybrid':
+        from .local_embedding import LocalBGEEncoder
+        encoder = LocalBGEEncoder(local_directory(memory['model_root']))
+        if encoder.identity['resource_manifest_sha256'] != memory['resource_manifest_sha256']:
+            raise StateStoreError('Local embedding differs from the frozen runtime identity.')
+        return NativeResearchContext(encoder=encoder, chunk_spans=encoder.chunk_spans)
+    # The lexical baseline is explicit and does not claim hybrid acceptance.
+    return NativeResearchContext(encoder=None, chunk_spans=lambda text:[(0,len(text))], mode='lexical_baseline')
+
+
+def build_live_ports(store, workspace, config, context):
+    from edara.llm.budget import LLMBudgetLedger
+    from edara.llm.client import LLMClient
+    from edara.network_policy import NetworkPolicy, load_network_policy
+    from edara.search.adapter import SearchAdapter
+    from .call_journal import ModelCallJournal
+    from .model_transport import JournalModelTransport, NativeResearchJSONModel
+    from .network_state import NetworkTransport
+    from .native_proposal_state import NativeEvidenceBindSkill, proposal_review_history
+    from .proposal_model_ports import ProposalModelProposer, ProposalModelReviewer
+    from .proposal_skills import ProposalDesignCapabilityPack
+    from .research_evidence_skills import (LiteratureDiscoveryCapabilityPack, FullTextAtomizationCapabilityPack,
+        EvidenceGraphCapabilityPack, DoclingDocumentParser)
+    from .research_model_ports import DeepSeekEvidenceProposer, GLMEvidenceReviewer
+    from .research_providers import LiveLiteratureProvider, LiveFullTextAcquisition
+    from .skill import SkillRegistry
+    from importlib.metadata import version, PackageNotFoundError
+    if config['network']['mode'] == 'offline':
+        raise StateStoreError('Offline CLI cannot dispatch live providers; synthetic ports belong to the test harness.')
+    resources = local_directory(config['parser']['artifacts_path'])
+    try:
+        if version('docling') != config['parser']['version']:
+            raise StateStoreError('Installed Docling differs from the frozen parser.')
+    except PackageNotFoundError as error:
+        raise StateStoreError('The optional local PDF parser is unavailable.') from error
+    os.environ['EDARA_DOCLING_ARTIFACTS_PATH'] = str(resources)
+    from .local_embedding import configure_process_storage
+    configure_process_storage(store.run_dir / 'scratch')
+
+    class RawResponsePolicy(NetworkPolicy):
+        @property
+        def cache_read(self):
+            return False
+        @property
+        def cache_write(self):
+            return False
+
+    network = load_network_policy(config,config_dir=store.run_dir)
+    model_network = RawResponsePolicy(**network.__dict__)
+    ledger = LLMBudgetLedger(config['billing_policy'],store.run_dir/'model-budget.json')
+    LLMClient.configure_budget(ledger)
+    models,transports = {},{}
+    for role, setting in config['roles'].items():
+        parameters = setting['parameters']
+        client = LLMClient(setting['base_url'],'',model=setting['identity']['model_id'],
+            api_key_env=setting['api_key_env'],max_retries=0,timeout=300,
+            network_policy=model_network,billing_mode='priced',
+            request_options=parameters['request_options'], response_format_json=parameters['response_format_json'],
+            billing_prompt_token_upper_bound=setting['limits']['request_input_token_bound'],
+            billing_completion_token_upper_bound=setting['limits']['request_output_token_bound'])
+        transport = JournalModelTransport(ModelCallJournal(store),client=client,identity=setting['identity'],ledger=ledger)
+        transports[role] = transport
+        if role != 'policy':
+            models[role] = NativeResearchJSONModel(transport,role=role,context_factory=context,parameters=parameters)
+    policy = NativePolicyModel(transports['policy'],context_factory=context,parameters=config['roles']['policy']['parameters'])
+    network_transport = NetworkTransport(store)
+    adapter = SearchAdapter(openalex_enabled=True,stage0_openalex_supplement=True,
+        arxiv_pdf_max_bytes=config['network']['pdf_max_bytes'],network_policy=network,request_transport=network_transport)
+    proposer,reviewer = DeepSeekEvidenceProposer(models['proposer']),GLMEvidenceReviewer(models['scientific_reviewer'])
+    if reviewer.identity != config['roles']['scientific_reviewer']['identity']:
+        raise StateStoreError('Scientific reviewer differs from the configured native role.')
+    proposal = config['control']['target'] == 'proposal-prefix'
+    packs = [LiteratureDiscoveryCapabilityPack(workspace,proposer,LiveLiteratureProvider(adapter),reviewer,reviewer.identity),
+        FullTextAtomizationCapabilityPack(workspace,LiveFullTextAcquisition(adapter,store.run_dir),proposer,reviewer,reviewer.identity,DoclingDocumentParser()),
+        EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=proposal)]
+    skills = [skill for pack in packs for skill in pack.skills()]
+    if proposal:
+        proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'])
+        proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
+            review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix))
+        skills.extend([NativeEvidenceBindSkill(workspace),*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer).skills()])
+    return SkillRegistry(skills),policy,tuple(models.values()),network_transport
+
+
+@dataclass
+class Runtime:
+    store: AgentStateStoreV2
+    loop: NativeResearchLoop
+    policy: NativePolicyModel
+    context: NativeResearchContext
+
+    def close(self):
+        from edara.llm.client import LLMClient
+        ledger = getattr(self.policy.transport,'ledger',None)
+        if ledger is not None and LLMClient._budget_ledger is ledger:
+            LLMClient.clear_budget()
+        self.context.close()
+        self.store.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+
+def stored_config(store):
+    return validate_config(json.loads(store.read_blob(ObjectRef.parse(read_task_root(store.view())['config_capsule']))))
+
+
+def open_store(path, *, writable=False):
+    store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,writable=writable)
+    if store._metadata['source_manifest'] != {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}:
+        store.close()
+        raise StateStoreError('Run requires its original frozen package source; no implicit code migration.')
+    try:
+        root = read_task_root(store.view())
+        raw = _checked_path(store.run_dir/'inputs'/'topic.md').read_bytes()
+        topic = store.read_object(ObjectRef.parse(root['initial_input_capsules'][0]))
+        if hashlib.sha256(raw).hexdigest() != topic['source_sha256'] or raw.decode('utf-8-sig').strip() != topic['source_text']:
+            raise StateStoreError('Captured original topic differs from its committed input.')
+    except BaseException:
+        store.close()
+        raise
+    return store
+
+
+def _assemble(store, config, input_refs, context, ports_builder):
+    workspace = ResearchWorkspaceV2(store,input_refs=input_refs)
+    registry,policy,models,network = ports_builder(store,workspace,config,context)
+    loop = NativeResearchLoop(store,registry=registry,model_ports=models,network_transport=network,research_context=context)
+    return Runtime(store,loop,policy,context)
+
+
+def create_run(path, *, topic_path, config, target, ports_builder=None):
+    from .research_evidence_skills import build_research_topic_input
+    config = validate_config(config,target=target)
+    path = local_directory(path,must_exist=False)
+    if path.exists() and any(path.iterdir()):
+        raise StateStoreError('A new run requires an empty directory; use resume for existing work.')
+    source = _checked_path(Path(topic_path))
+    raw = source.read_bytes()
+    text = raw.decode('utf-8-sig')
+    if not text.strip():
+        raise StateStoreError('The captured topic is empty.')
+    topic = build_research_topic_input(topic=text.strip().splitlines()[0].lstrip('# ').strip(),
+        intent=config['research']['intent'],source_id='captured-topic',
+        source_sha256=hashlib.sha256(raw).hexdigest(),source_text=text.strip())
+    context = create_context(config)
+    store = None
+    try:
+        store = AgentStateStoreV2.create(path,codecs=CODECS,validators=VALIDATORS,
+            source_manifest={'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()})
+        (path/'inputs').mkdir()
+        with (path/'inputs'/'topic.md').open('xb') as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        input_ref = store.put_object('research_artifact',topic)
+        runtime = _assemble(store,config,[input_ref],context,ports_builder or build_live_ports)
+        capsule = lambda content:store.put_blob('run_capsule',CAPSULE_SCHEMA,content).as_dict()
+        registry = runtime.loop.registry
+        root = dict(objective=topic['topic'],constraints=config['research']['constraints'],
+            uncertainties=config['research']['uncertainties'],stop_conditions=['Deliver the independently checked target or an explicit pause.'],
+            created_at=now(),initial_input_capsules=[input_ref.as_dict()],hard_budget=config['hard_budget'],
+            permission_ceiling=dict(credential_access=True,external_execution=False,filesystem_read=True,
+                filesystem_write=True,model_calls=True,network=True),
+            allowed_capabilities=sorted(['agent.plan.extend',*registry._skills]),
+            policy_identity=config['roles']['policy']['identity'],
+            reviewer_identity=dict(adapter_id='native-completion-v1',model_id='deterministic-native-completion',provider_endpoint_id='local-evaluator'),
+            prompt_capsule=capsule(POLICY_PROMPT_BYTES),config_capsule=capsule(canonical_json_bytes(config)),
+            budget_capsule=capsule(canonical_json_bytes(model_authorization(config))),
+            kernel_capsule=capsule(canonical_json_bytes({'target':target,'sources':package_sources()})),
+            skill_capsule=capsule(canonical_json_bytes([s.skill_spec for _,s in sorted(registry._skills.items())])),
+            evaluator_capsule=capsule(b'native-fixed-view-completion/v1'))
+        initialize_task(store,root)
+        runtime.loop.initialize_control(created_at=now())
+        runtime.loop.initialize_plan(created_at=now())
+        return runtime
+    except BaseException:
+        context.close()
+        if store is not None:
+            store.close()
+        raise
+
+
+def resume_run(path, *, ports_builder=None):
+    store = open_store(path,writable=True)
+    context = None
+    try:
+        config = stored_config(store)
+        context = create_context(config)
+        root = read_task_root(store.view())
+        runtime = _assemble(store,config,[ObjectRef.parse(r) for r in root['initial_input_capsules']],context,ports_builder or build_live_ports)
+        actual = canonical_json_bytes([s.skill_spec for _,s in sorted(runtime.loop.registry._skills.items())])
+        if store.read_blob(ObjectRef.parse(root['skill_capsule'])) != actual:
+            raise StateStoreError('Resumed registry differs from the frozen Skill specifications.')
+        runtime.loop.resume(created_at=now())
+        return runtime
+    except BaseException:
+        if context is not None:
+            context.close()
+        store.close()
+        raise

@@ -1749,7 +1749,12 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/test_agent_turn_state.py::test_automatic_decision_preparation_and_result_resume_as_one_turn"
+          "tests/test_agent_cli.py::test_cli_full_native_run_readonly_history_export_and_rebuild",
+          "tests/test_agent_cli.py::test_runtime_resume_preserves_task_and_configuration",
+          "tests/test_agent_cli.py::test_runtime_configuration_refuses_implicit_live_or_budget_expansion",
+          "tests/test_agent_cli.py::test_live_ports_are_explicit_without_calls_or_hidden_cache",
+          "tests/test_native_evaluation.py::test_native_judge_remains_isolated_and_reports_unverified_accessibility",
+          "tests/test_agent_model_transport.py::test_saved_priced_response_settles_after_new_process_restart"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -1804,7 +1809,22 @@
         "boundary": "\u7edf\u4e00\u547d\u4ee4\u3001\u539f\u751f\u5bfc\u51fa\u548c\u72ec\u7acb\u5b89\u88c5\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
         "commits": [],
         "paths": [
-          "pyproject.toml"
+          "MANIFEST.in",
+          "configs/evidence-prefix.json",
+          "configs/proposal-prefix.json",
+          "evaluation/native_proposal.py",
+          "pyproject.toml",
+          "src/edara/agent/cli.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/agent/runtime_export.py",
+          "src/edara/agent/runtime_registration.py",
+          "src/edara/llm/budget.py",
+          "tests/runtime_fixture.py",
+          "tests/test_agent_cli.py",
+          "tests/test_agent_model_transport.py",
+          "tests/test_native_evaluation.py",
+          "tools/export_native_evaluation.py"
         ]
       },
       "non_goals": [

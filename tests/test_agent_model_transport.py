@@ -132,6 +132,54 @@ def test_response_capture_precedes_billing_and_recovers_same_reservation(tmp_pat
         assert len(requests) == 1
 
 
+def test_saved_priced_response_settles_after_new_process_restart(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    from pathlib import Path
+    from edara.llm.budget import BudgetReservation, LLMBudgetError
+    requests = []
+    fake_http(monkeypatch, response_bytes(), requests)
+    ledger = LLMBudgetLedger(_policy(), tmp_path / 'billing.json')
+    with create(tmp_path) as store:
+        call, _ = prepare(store)
+        runner = transport(store, ledger)
+        monkeypatch.setattr(ledger, 'reconcile', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('saved before settlement')))
+        with pytest.raises(RuntimeError, match='saved before settlement'):
+            runner.obtain(call)
+    assert len(requests) == 1
+    code = '''
+import sys,json,urllib.request
+from pathlib import Path
+from test_agent_model_transport import reopen,transport,_policy,LLMBudgetLedger
+def forbidden(*a,**k): raise AssertionError('Recovery must not call the provider again.')
+urllib.request.urlopen=forbidden
+root=Path(sys.argv[1]);ledger=LLMBudgetLedger(_policy(),root/'billing.json')
+assert ledger.receipt()['attempts'][0]['status']=='billing_uncertain'
+with reopen(root) as store:
+    text,usage=transport(store,ledger).obtain(sys.argv[2])
+    assert usage['total_tokens']==7
+    assert transport(store,ledger).obtain(sys.argv[2])==(text,usage)
+print(json.dumps(ledger.receipt()))
+'''
+    result = subprocess.run([sys.executable, '-c', code, str(tmp_path), call],
+        cwd=Path(__file__).parent, capture_output=True, text=True)
+    assert result.returncode == 0, (result.stdout,result.stderr)
+    receipt=json.loads(result.stdout)
+    assert len(receipt['attempts'])==1
+    assert receipt['attempts'][0]['status']=='completed'
+    assert receipt['totals']['charged_cost_microusd']==9
+    # Unconfirmed requests cannot be cancelled after a restart to free money.
+    ledger=LLMBudgetLedger(_policy(),tmp_path/'unknown-billing.json')
+    reservation=ledger.reserve(base_url=BASE_URL,model=MODEL,input_token_upper_bound=100,output_token_limit=20)
+    ledger=LLMBudgetLedger(_policy(),tmp_path/'unknown-billing.json')
+    with pytest.raises(LLMBudgetError):
+        ledger.cancel(reservation,'not_a_confirmed_cancellation')
+    before=ledger.receipt()['totals']['charged_cost_microusd']
+    with pytest.raises(LLMBudgetError,match='usage'):
+        ledger.reconcile(reservation,response_model=MODEL,prompt_tokens=0,completion_tokens=0,total_tokens=0)
+    assert ledger.receipt()['totals']['charged_cost_microusd']==before
+
+
 @pytest.mark.parametrize("raw", [b"not provider JSON", response_bytes(model="another-model")])
 def test_invalid_provider_reply_remains_saved_and_is_never_resent(tmp_path, monkeypatch, raw):
     requests = []

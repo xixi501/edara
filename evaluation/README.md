@@ -17,7 +17,7 @@ Feature Registry 记录能力与验收范围，Test Catalog 绑定实际测试�
 | 独立质量评价 | 隔离 Judge 按冻结规则评估 Proposal 质量及局限 | Gate、来源完整性或系统完成 |
 | 实验有效性 | Stage 4 的执行、数值、复验和统计证据 | 仅凭 Stage 0–3 推断的收益 |
 
-`completion_checks.py` 提供材料级身份、当前来源匹配、评审与尝试因果关系检查；`proposal_contracts.evaluate_proposal_prefix` 处理纯跨制品验证。它们不写 verdict，也不宣称生产 canonical Evidence 或完整交付事务已接通。
+`completion_checks.py` 提供材料级身份、当前来源匹配、评审与尝试因果关系检查；`proposal_contracts.evaluate_proposal_prefix` 处理纯跨制品验证。纯检查函数不写状态，原生控制事务重新核对并保存结果；这些规则的存在不证明真实科研或实验已经通过。
 
 `arac_proposal_rules.py` 保留 ARAC Proposal 的原则解析、相关工作去重、Judge 输出验证、证据定位和评分约束，以及可独立使用的 prompt。合成测试不含基准原始答案；旧 checkpoint/capsule 读取器与旧执行器不迁入。T7 另行建立原生评价包，不能伪造旧 checkpoint 适配旧评价路径。
 
@@ -46,6 +46,10 @@ W11 使用既有上限；W12 首次冻结非金额与角色调用/token 上限�
 性能与检索目标由冻结 fixture、统一环境和配置验证。存储控制空间与科研制品、原始响应、索引分别计量；完整审计单独报告。检索比较固定中文/英文改写、冲突、失效历史及权限查询，不调用生成模型，也不根据本次 Proposal 得分反向调参。工具可运行与目标已达成分别报告。
 
 ## 原生来源证据验收
+
+T7 使用 `edara-agent` 验证显式配置、连续合成流程、恢复、状态、历史审计、索引重建和原生导出。真实端口装配检查不读取密钥或发送请求；源码外 wheel 验收单独记录实际导入位置。合成测试通过明确注入的端口运行，产品 CLI 不注册假模型或旧控制器。
+
+`tools/export_native_evaluation.py` 从已审计原生 run 生成独立评价包；`evaluation/native_proposal.py` 重新核对 Proposal 完成材料并复用 ARAC 原则、细节、基准合理性和文献标题召回规则。基准答案只在 evaluator 中读取，不写回研究 Store 或记忆。未验证的基准可获得性保留空分数，部分得分不冒充完整 40 分评价；生成评价包也不代表 Judge 已调用。
 
 T5 通过原生合成流程检查研究制品到记忆、角色范围、必要来源、失效传播及实际请求胶囊；新进程恢复不得重查并替换已发送上下文。默认测试不加载大型模型；显式提供本地 BGE 资源时，额外验证真实编码器参与合成 W11，并在仓库外保留 JSON/HTML。冻结查询集另行比较全文与混合检索，不依赖生成模型或 Proposal 分数调参。
 

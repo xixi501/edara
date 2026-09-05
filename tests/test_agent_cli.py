@@ -1,0 +1,130 @@
+import json
+from pathlib import Path
+import pytest
+from edara.agent import cli,runtime
+from edara.agent.runtime_config import validate_config
+from edara.agent.runtime_export import export_payload
+from edara.agent.store_v2 import StateStoreError
+import runtime_fixture as f
+
+
+def inputs(tmp_path,target='proposal-prefix'):
+    import os,hashlib
+    topic = tmp_path/'topic.md'
+    topic.write_text('# Error correction\nStudy bounded test-time iterative correction.\n',encoding='utf-8')
+    config = tmp_path/'runtime.json'
+    value=f.configuration(target)
+    if os.environ.get('EDARA_CLI_BGE_RESOURCE'):
+        model_root=Path(os.environ['EDARA_CLI_BGE_RESOURCE'])
+        value['memory']=dict(mode='hybrid',model_root=str(model_root),resource_manifest_sha256=
+            hashlib.sha256((model_root/'resource-manifest.json').read_bytes()).hexdigest())
+    config.write_text(json.dumps(value),encoding='utf-8')
+    return topic,config
+
+
+def test_cli_full_native_run_readonly_history_export_and_rebuild(tmp_path,monkeypatch,capsys):
+    create_context = runtime.create_context
+    monkeypatch.setattr(runtime,'build_live_ports',f.build_ports)
+    topic,config = inputs(tmp_path)
+    root = tmp_path/'run'
+    assert cli.main(['run','--target','proposal-prefix','--topic',str(topic),'--config',str(config),'--run-dir',str(root)])==0
+    result = json.loads(capsys.readouterr().out)
+    assert result['status']=='completed'
+    with runtime.open_store(root) as store:
+        source = store.view().get('run_control','current')['source_state_ref']
+        head = store.head()
+        assert (root/'inputs/topic.md').read_bytes()==topic.read_bytes()
+    def forbidden(*args,**kwargs):
+        raise AssertionError('Read-only operations must not assemble models or resources.')
+    monkeypatch.setattr(runtime,'build_live_ports',forbidden)
+    monkeypatch.setattr(runtime,'create_context',forbidden)
+    for command in [['status'],['audit','--state-ref',json.dumps(source)],['export','--output',str(tmp_path/'export')]]:
+        assert cli.main([*command,'--run-dir',str(root)])==0
+        capsys.readouterr()
+    exported = json.loads((tmp_path/'export/agent-export.json').read_bytes())
+    assert exported['completeness']=='completed'
+    assert exported['completion']['verdict']['status']=='ready_for_diagnostic'
+    assert all('source_snapshot_sha256' not in json.dumps(item) for item in exported['materials'])
+    assert (tmp_path/'export/agent-export.html').is_file()
+    monkeypatch.setattr(runtime,'create_context',create_context)
+    assert cli.main(['rebuild-index','--run-dir',str(root),'--role','policy'])==0
+    index = json.loads(capsys.readouterr().out)
+    assert index['mode']==json.loads(config.read_bytes())['memory']['mode'] and Path(index['path']).is_file()
+    with runtime.open_store(root) as store:
+        assert store.head()==head
+        assert export_payload(store)['state_ref']==exported['state_ref']
+        from evaluation.native_proposal import build_packet
+        packet=build_packet(store)
+        assert packet['status']=='ready' and packet['independent_quality_status']=='not_run'
+        assert packet['proposal'] and packet['retrieved_titles']
+
+
+def test_runtime_resume_preserves_task_and_configuration(tmp_path):
+    import subprocess,sys
+    topic,_ = inputs(tmp_path,'evidence-prefix')
+    config = f.configuration('evidence-prefix')
+    root = tmp_path/'run'
+    with runtime.create_run(root,topic_path=topic,config=config,target='evidence-prefix',ports_builder=f.build_ports) as task:
+        task.loop.step(created_at=runtime.now(),policy_model=task.policy)
+        task.loop.pause(created_at=runtime.now())
+        before = task.loop.status()['usage']
+        task_ref = task.store.view().reference('task','root')
+        calls=dict(task.store.view().references('model_calls'))
+    code='import sys;from edara.agent import cli,runtime;import runtime_fixture;runtime.build_live_ports=runtime_fixture.build_ports;sys.exit(cli.main(sys.argv[1:]))'
+    result=subprocess.run([sys.executable,'-c',code,'resume','--run-dir',str(root)],
+        cwd=Path(__file__).parent,capture_output=True,text=True)
+    assert result.returncode==0,(result.stdout,result.stderr)
+    assert json.loads(result.stdout)['status']=='completed'
+    with runtime.open_store(root) as store:
+        from edara.agent.run_control import run_usage
+        assert store.view().reference('task','root')==task_ref
+        assert all(store.view().reference('model_calls',key)==ref for key,ref in calls.items())
+        assert run_usage(store.view())['calls']>=before['calls']
+    (root/'inputs/topic.md').write_text('changed',encoding='utf-8')
+    with pytest.raises(StateStoreError,match='Captured original topic'):
+        runtime.open_store(root)
+
+
+def test_runtime_configuration_refuses_implicit_live_or_budget_expansion():
+    config = f.configuration()
+    config['network']['mode']='strict'
+    with pytest.raises(StateStoreError,match='priced billing'):
+        validate_config(config)
+    config = f.configuration()
+    config['control']['limits']['max_steps'] += 1
+    with pytest.raises(StateStoreError,match='approved target'):
+        validate_config(config)
+    with pytest.raises(StateStoreError,match='target differs'):
+        validate_config(f.configuration(),target='evidence-prefix')
+
+
+def test_live_ports_are_explicit_without_calls_or_hidden_cache(tmp_path,monkeypatch):
+    from edara.agent.runtime_config import template
+    from edara.llm.client import LLMClient
+    from edara.llm.budget import POLICY_SCHEMA_VERSION
+    import importlib.metadata
+    topic,_ = inputs(tmp_path)
+    config = template('proposal-prefix')
+    config['memory']['mode']='lexical_baseline'
+    resources = tmp_path/'parser';resources.mkdir()
+    config['parser']['artifacts_path']=str(resources)
+    config['hard_budget']['max_cost_microusd']=1000000
+    prices={(s['base_url'],s['identity']['model_id']) for s in config['roles'].values()}
+    config['billing_policy']=dict(schema_version=POLICY_SCHEMA_VERSION,currency='USD',max_calls=144,
+        max_cost_microusd=1000000,max_total_tokens=2400000,pricing=[dict(base_url=url,model=model,
+        response_model_aliases=[model],input_microusd_per_million_tokens=1000000,
+        output_microusd_per_million_tokens=2000000,source_checked_on='2026-09-06',
+        source_url='https://offline.invalid/synthetic-pricing') for url,model in sorted(prices)])
+    real_version=importlib.metadata.version
+    monkeypatch.setattr(importlib.metadata,'version',lambda name:'2.113.0' if name=='docling' else real_version(name))
+    monkeypatch.setattr(LLMClient,'_require_api_key',lambda *a:pytest.fail('Assembly must not read credentials.'))
+    with runtime.create_run(tmp_path/'run',topic_path=topic,config=config,target='proposal-prefix') as task:
+        assert task.loop.status()['usage']['calls']==0
+        for model in task.loop.model_ports:
+            client=model.transport.client
+            assert client.max_retries==0 and client.api_key==''
+            assert not client.network_policy.cache_read and not client.network_policy.cache_write
+            assert model.context_factory is task.context
+        assert task.loop.network_transport is not None
+        assert task.loop.status()['status']=='running'
+    assert LLMClient._budget_ledger is None

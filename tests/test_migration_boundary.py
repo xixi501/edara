@@ -106,7 +106,7 @@ def test_distribution_metadata_has_no_legacy_entrypoints():
     import tomllib
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert project["name"] == "e-dara-autoresearch"
-    assert not project.get("scripts")
+    assert project.get("scripts") == {"edara-agent":"edara.agent.cli:main"}
     assert {d.split("==")[0] for d in project["dependencies"]} == {"numpy", "PyYAML"}
 
 
@@ -124,10 +124,10 @@ def test_external_baseline_cannot_silently_change():
 def test_docs_describe_components_and_unfinished_integration():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
-    assert "当前没有完整 Stage 0–3 运行命令" in readme
+    assert "`edara-agent` 提供 Stage 0–3" in readme
     assert "原生来源 Evidence 随研究执行提交" in architecture
     assert "W11 独立完成事务重新核对固定状态" in architecture
-    assert "统一入口仍待接通" in architecture
+    assert "统一入口由 `cli.py` 和 `runtime.py` 装配" in architecture
     security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
     assert "canonical controller" not in security
     assert "127.0.0.1:5000" not in security

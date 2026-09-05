@@ -633,13 +633,14 @@ class LLMBudgetLedger:
             self._persist_locked()
         return BudgetReservation(reservation_id)
 
-    def _attempt_locked(self, reservation: BudgetReservation) -> dict[str, object]:
+    def _attempt_locked(self, reservation: BudgetReservation, *, reconcile=False) -> dict[str, object]:
         matches = [
             item
             for item in self._attempts
             if item["reservation_id"] == reservation.reservation_id
         ]
-        if len(matches) != 1 or matches[0]["status"] != "reserved":
+        allowed = {"reserved", "billing_uncertain"} if reconcile else {"reserved"}
+        if len(matches) != 1 or matches[0]["status"] not in allowed:
             raise LLMBudgetError(
                 "budget_receipt_invalid", "LLM budget reservation is not active."
             )
@@ -677,7 +678,9 @@ class LLMBudgetLedger:
             for value in (prompt_tokens, completion_tokens, total_tokens)
         ) and total_tokens > 0 and total_tokens >= prompt_tokens + completion_tokens
         with self._lock:
-            attempt = self._attempt_locked(reservation)
+            # A restarted ledger keeps its reservation until the journal's
+            # saved provider response can reconcile the exact same request.
+            attempt = self._attempt_locked(reservation, reconcile=True)
             if self._receipt_schema_version != LEGACY_RECEIPT_SCHEMA_VERSION:
                 attempt["response_model"] = (
                     response_model if response_model_valid else None

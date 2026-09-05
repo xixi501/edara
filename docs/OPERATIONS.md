@@ -20,7 +20,17 @@ pytest 必须通过 runner，成功 session 自动清理。任务已结束且不
 
 received 调用可复用原始响应；dispatched 且无持久化响应表示结果不明，不允许无条件重试。科学状态及调用消费标记原子提交，领域拒绝不能删除已经收到的模型结果。
 
-NativeResearchLoop 提供单步与持续研究执行、暂停、状态读取和恢复，按冻结目标使用 W11 或 Proposal 规则，尚无完整 run/resume CLI。恢复先读取 pending decision、Skill 准备与 journal，保留原请求身份。准备记录不能单独证明外部动作尚未发生。
+NativeResearchLoop 提供单步与持续研究执行、暂停、状态读取和恢复，按冻结目标使用 W11 或 Proposal 规则，由 `edara-agent run/resume` 装配。恢复先读取 pending decision、Skill 准备与 journal，保留原请求身份。准备记录不能单独证明外部动作尚未发生。
+
+## 原生命令
+
+安装后使用 `edara-agent --help`。`run` 必须显式指定 `--target evidence-prefix` 或 `--target proposal-prefix`，以及 `--topic`、`--config`、`--run-dir`。运行目录使用仓库外 D 盘的绝对路径，已有非空目录通过 `resume --run-dir` 恢复；恢复不接受替换配置。
+
+`status --run-dir` 返回状态、暂停原因及累计消耗。`audit --run-dir` 完整校验，附加 `--state-ref` 可读取完整 StateRef JSON 指定的历史状态。`export --run-dir --output` 向空目录生成原生 JSON 和 HTML，包含阶段制品、Proposal 或不完整诊断及审计引用。上述三个命令不读取模型密钥或加载模型。
+
+`rebuild-index --run-dir --role` 从当前权威记忆和来源重建指定角色的派生索引；混合模式需要原配置绑定的本地 BGE。初始运行配置从 `configs/` 的模板复制到仓库外，模板没有密钥值，也未填写本机资源和费率。真实装配要求已冻结的计费策略、Docling 资源和匹配的模型角色，不能以未计价模式发送真实调用。模型只使用显式环境变量名称读取密钥，不查找旧项目配置。
+
+CLI 返回 0 表示命令成功或目标已完成，2 表示研究已暂停，1 表示执行失败；科学拒绝及预算不足不会因此被提升为成功。Ctrl+C 保存暂停及现有调用事实；进程意外终止后使用原包版本恢复。完整包源码身份与 SkillSpec 均需匹配，不原地迁移旧运行。
 
 旧目录与 v1 运行继续由旧仓库读取。本项目只为新运行使用 v2；迁移不是已有 run 的格式转换。
 
@@ -53,7 +63,7 @@ drafts = coordinator.prepare_actions(context)
 
 `ProposalModelReviewer` 的 `review_history` 读取接口使用 `proposal_review_history` 和本次准备调用身份。初审没有前次研究自评；复审带上绑定的原问题、修改操作或补证缺口。模型请求验证器重新核对这些内容，恢复复用原请求。缺少该来源绑定不能靠略去问题继续复审。
 
-准备记录保存输入与调用身份；发送后没有确认结果的调用保持不确定。已保存响应的调用在恢复时复用原始字节和 usage，科学拒绝也保留调用事实。外部服务不保证幂等时，不能仅凭本地准备记录决定重发。
+准备记录保存输入与调用身份；发送后没有确认结果的调用保持不确定。已保存响应的调用在恢复时复用原始字节和 usage，科学拒绝也保留调用事实。收费账本重启后保留不确定预留；仅在 journal 核对保存的响应、原请求身份和 usage 后结算原预留。未知结果不能取消以释放额度，也不自动重发。外部服务不保证幂等时，不能仅凭本地准备记录决定重发。
 
 恢复使用原 run、TaskRoot、配置与模型身份，复核提交链和读取的内容。固定视图绑定某一 StateRef，不会随 Store.head 更新；继续新一轮应创建新的视图和相应 Coordinator。较旧视图只能解释当时状态，不能被当成当前执行依据。
 

@@ -1,0 +1,111 @@
+"""Explicit, credential-free configuration for the native Agent entry point."""
+from __future__ import annotations
+import copy
+import json
+from pathlib import Path
+from .model_budget_state import AUTHORIZATION_SCHEMA, validate_model_authorization
+from .provider_failure import RESEARCH_REVIEWER_IDENTITY
+from .run_control import CONFIG_SCHEMA
+from .store_v2 import StateStoreError
+
+SCHEMA = 'edara.agent-runtime-config/v1'
+ROLES = ('policy', 'proposer', 'scientific_reviewer')
+
+
+def template(target):
+    if target not in {'evidence-prefix', 'proposal-prefix'}:
+        raise StateStoreError('Unknown native task target.')
+    multiplier = 1 if target == 'evidence-prefix' else 2
+    role_limits = dict(max_calls=72*multiplier, max_input_tokens=900000*multiplier,
+        max_output_tokens=300000*multiplier, request_input_token_bound=60000,
+        request_output_token_bound=8192)
+    roles = {}
+    for role in ROLES:
+        reviewer = role == 'scientific_reviewer'
+        identity = dict(RESEARCH_REVIEWER_IDENTITY) if reviewer else dict(
+            adapter_id='openai-compatible-'+role+'-v1', model_id='deepseek-v4-flash',
+            provider_endpoint_id='deepseek-official')
+        roles[role] = dict(identity=identity, base_url='https://open.bigmodel.cn/api/paas/v4' if reviewer else 'https://api.deepseek.com',
+            api_key_env='GLM_API_KEY' if reviewer else 'DEEPSEEK_API_KEY', limits=dict(role_limits),
+            parameters=dict(max_tokens=8192, temperature=0, json_mode=True, request_options={}, response_format_json=True))
+    return dict(schema_version=SCHEMA,
+        control=dict(schema_version=CONFIG_SCHEMA, target=target, limits=dict(max_steps=96*multiplier,
+            max_executor_calls=88*multiplier, max_network_requests=120*multiplier, max_download_bytes=1073741824*multiplier)),
+        hard_budget=dict(max_model_calls=72*multiplier, max_input_tokens=900000*multiplier,
+            max_output_tokens=300000*multiplier, max_plan_nodes=300*multiplier,
+            max_plan_deltas=192*multiplier, max_cost_microusd=0),
+        roles=roles, network=dict(mode='strict', proxy=dict(mode='direct'), pdf_max_bytes=67108864),
+        memory=dict(mode='hybrid', model_root=None, resource_manifest_sha256=None),
+        parser=dict(artifacts_path=None, version='2.113.0'),
+        research=dict(intent='Produce the first independently accepted minimal research design.',
+            constraints=['Stay within the captured topic and frozen permissions.'],
+            uncertainties=['Scientific feasibility requires independent review.']), billing_policy=None)
+
+
+def model_authorization(config):
+    from edara.llm.budget import policy_sha256
+    priced = config['billing_policy'] is not None
+    return validate_model_authorization(dict(schema_version=AUTHORIZATION_SCHEMA,
+        billing_policy_sha256=policy_sha256(config['billing_policy']) if priced else None,
+        roles={role:dict(identity=value['identity'], base_url=value['base_url'],
+            billing_mode='priced' if priced else 'unpriced_authorized', **value['limits'])
+            for role,value in config['roles'].items()}))
+
+
+def validate_config(value, *, target=None):
+    from edara.agent.model_transport import PARAMETERS
+    from edara.network_policy import load_network_policy
+    from edara.llm.budget import validate_budget_policy
+    if not isinstance(value, dict) or set(value) != set(template('evidence-prefix')) or value['schema_version'] != SCHEMA:
+        raise StateStoreError('Native runtime configuration fields or schema differ.')
+    config = copy.deepcopy(value)
+    frozen_target = config['control']['target']
+    if target is not None and target != frozen_target:
+        raise StateStoreError('CLI target differs from the frozen configuration.')
+    defaults = template(frozen_target)
+    control = config['control']
+    if (set(control) != set(defaults['control']) or control['schema_version'] != CONFIG_SCHEMA
+            or set(control['limits']) != set(defaults['control']['limits'])
+            or set(config['hard_budget']) != set(defaults['hard_budget'])):
+        raise StateStoreError('Native runtime resource limits are incomplete.')
+    for group, ceilings in ((control['limits'], defaults['control']['limits']), (config['hard_budget'], defaults['hard_budget'])):
+        for key, amount in group.items():
+            if type(amount) is not int or amount < 0 or (key != 'max_cost_microusd' and amount > ceilings[key]):
+                raise StateStoreError('Runtime limits exceed the approved target profile.')
+    if control['limits']['max_steps'] == 0 or config['hard_budget']['max_plan_nodes'] == 0:
+        raise StateStoreError('Runtime requires a nonempty bounded plan.')
+    if set(config['roles']) != set(ROLES):
+        raise StateStoreError('Runtime requires the three explicit research roles.')
+    for role in ROLES:
+        item = config['roles'][role]
+        if set(item) != set(defaults['roles'][role]) or set(item['parameters']) != PARAMETERS:
+            raise StateStoreError('Model role configuration is incomplete.')
+        if item['api_key_env'] != defaults['roles'][role]['api_key_env']:
+            raise StateStoreError('Runtime credential names differ from the authorized role names.')
+        params = item['parameters']
+        if (type(params['max_tokens']) is not int or not 0 < params['max_tokens'] <= item['limits']['request_output_token_bound']
+                or params['json_mode'] is not True or type(params['response_format_json']) is not bool
+                or not isinstance(params['request_options'],dict)):
+            raise StateStoreError('Runtime model request parameters are invalid.')
+    if set(config['network']) != {'mode','proxy','pdf_max_bytes'} or not 0 < config['network']['pdf_max_bytes'] <= 67108864:
+        raise StateStoreError('Runtime network configuration is invalid.')
+    load_network_policy(config)
+    if set(config['memory']) != {'mode','model_root','resource_manifest_sha256'} or config['memory']['mode'] not in {'hybrid','lexical_baseline'}:
+        raise StateStoreError('Runtime memory configuration is invalid.')
+    if set(config['parser']) != {'artifacts_path','version'} or config['parser']['version'] != '2.113.0':
+        raise StateStoreError('Runtime parser differs from the frozen version.')
+    if set(config['research']) != {'intent','constraints','uncertainties'}:
+        raise StateStoreError('Runtime research constraints are incomplete.')
+    if config['billing_policy'] is not None:
+        validate_budget_policy(config['billing_policy'])
+        if config['billing_policy']['max_cost_microusd'] > config['hard_budget']['max_cost_microusd']:
+            raise StateStoreError('Runtime billing policy exceeds its task ceiling.')
+    elif config['network']['mode'] != 'offline':
+        raise StateStoreError('Live runtime requires an explicit frozen priced billing policy.')
+    model_authorization(config)
+    return config
+
+
+def load_config(path, *, target=None):
+    import yaml
+    return validate_config(yaml.safe_load(Path(path).read_text(encoding='utf-8')), target=target)

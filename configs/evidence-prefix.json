@@ -1,0 +1,118 @@
+{
+  "billing_policy": null,
+  "control": {
+    "limits": {
+      "max_download_bytes": 1073741824,
+      "max_executor_calls": 88,
+      "max_network_requests": 120,
+      "max_steps": 96
+    },
+    "schema_version": "edara.agent-control-config/v1",
+    "target": "evidence-prefix"
+  },
+  "hard_budget": {
+    "max_cost_microusd": 0,
+    "max_input_tokens": 900000,
+    "max_model_calls": 72,
+    "max_output_tokens": 300000,
+    "max_plan_deltas": 192,
+    "max_plan_nodes": 300
+  },
+  "memory": {
+    "mode": "hybrid",
+    "model_root": null,
+    "resource_manifest_sha256": null
+  },
+  "network": {
+    "mode": "strict",
+    "pdf_max_bytes": 67108864,
+    "proxy": {
+      "mode": "direct"
+    }
+  },
+  "parser": {
+    "artifacts_path": null,
+    "version": "2.113.0"
+  },
+  "research": {
+    "constraints": [
+      "Stay within the captured topic and frozen permissions."
+    ],
+    "intent": "Produce the first independently accepted minimal research design.",
+    "uncertainties": [
+      "Scientific feasibility requires independent review."
+    ]
+  },
+  "roles": {
+    "policy": {
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "base_url": "https://api.deepseek.com",
+      "identity": {
+        "adapter_id": "openai-compatible-policy-v1",
+        "model_id": "deepseek-v4-flash",
+        "provider_endpoint_id": "deepseek-official"
+      },
+      "limits": {
+        "max_calls": 72,
+        "max_input_tokens": 900000,
+        "max_output_tokens": 300000,
+        "request_input_token_bound": 60000,
+        "request_output_token_bound": 8192
+      },
+      "parameters": {
+        "json_mode": true,
+        "max_tokens": 8192,
+        "request_options": {},
+        "response_format_json": true,
+        "temperature": 0
+      }
+    },
+    "proposer": {
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "base_url": "https://api.deepseek.com",
+      "identity": {
+        "adapter_id": "openai-compatible-proposer-v1",
+        "model_id": "deepseek-v4-flash",
+        "provider_endpoint_id": "deepseek-official"
+      },
+      "limits": {
+        "max_calls": 72,
+        "max_input_tokens": 900000,
+        "max_output_tokens": 300000,
+        "request_input_token_bound": 60000,
+        "request_output_token_bound": 8192
+      },
+      "parameters": {
+        "json_mode": true,
+        "max_tokens": 8192,
+        "request_options": {},
+        "response_format_json": true,
+        "temperature": 0
+      }
+    },
+    "scientific_reviewer": {
+      "api_key_env": "GLM_API_KEY",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "identity": {
+        "adapter_id": "openai-compatible-research-reviewer-v1",
+        "model_id": "glm-5.3-flash",
+        "provider_endpoint_id": "zhipu-openai"
+      },
+      "limits": {
+        "max_calls": 72,
+        "max_input_tokens": 900000,
+        "max_output_tokens": 300000,
+        "request_input_token_bound": 60000,
+        "request_output_token_bound": 8192
+      },
+      "parameters": {
+        "json_mode": true,
+        "max_tokens": 8192,
+        "request_options": {},
+        "response_format_json": true,
+        "temperature": 0
+      }
+    }
+  },
+  "schema_version": "edara.agent-runtime-config/v1"
+}

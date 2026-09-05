@@ -90,7 +90,14 @@ def build_live_ports(store, workspace, config, context):
 
     network = load_network_policy(config,config_dir=store.run_dir)
     model_network = RawResponsePolicy(**network.__dict__)
-    ledger = LLMBudgetLedger(config['billing_policy'],store.run_dir/'model-budget.json')
+    if config['campaign'] is None:
+        ledger = LLMBudgetLedger(config['billing_policy'],store.run_dir/'model-budget.json')
+    else:
+        from .campaign_budget import CampaignLedger
+        ledger = CampaignLedger(config['campaign'],scope_id=store.head().run_id)
+        if ledger.receipt()['policy'] != config['billing_policy']:
+            ledger.close()
+            raise StateStoreError('Run billing policy differs from its frozen campaign.')
     LLMClient.configure_budget(ledger)
     models,transports = {},{}
     for role, setting in config['roles'].items():
@@ -137,6 +144,8 @@ class Runtime:
         ledger = getattr(self.policy.transport,'ledger',None)
         if ledger is not None and LLMClient._budget_ledger is ledger:
             LLMClient.clear_budget()
+        if ledger is not None and hasattr(ledger,'close'):
+            ledger.close()
         self.context.close()
         self.store.close()
 
@@ -169,10 +178,20 @@ def open_store(path, *, writable=False):
 
 
 def _assemble(store, config, input_refs, context, ports_builder):
+    from edara.llm.client import LLMClient
     workspace = ResearchWorkspaceV2(store,input_refs=input_refs)
-    registry,policy,models,network = ports_builder(store,workspace,config,context)
-    loop = NativeResearchLoop(store,registry=registry,model_ports=models,network_transport=network,research_context=context)
-    return Runtime(store,loop,policy,context)
+    previous = LLMClient._budget_ledger
+    try:
+        registry,policy,models,network = ports_builder(store,workspace,config,context)
+        loop = NativeResearchLoop(store,registry=registry,model_ports=models,network_transport=network,research_context=context)
+        return Runtime(store,loop,policy,context)
+    except BaseException:
+        ledger = LLMClient._budget_ledger
+        if ledger is not previous:
+            LLMClient.clear_budget()
+            if hasattr(ledger,'close'):
+                ledger.close()
+        raise
 
 
 def create_run(path, *, topic_path, config, target, ports_builder=None):
@@ -191,6 +210,7 @@ def create_run(path, *, topic_path, config, target, ports_builder=None):
         source_sha256=hashlib.sha256(raw).hexdigest(),source_text=text.strip())
     context = create_context(config)
     store = None
+    runtime = None
     try:
         store = AgentStateStoreV2.create(path,codecs=CODECS,validators=VALIDATORS,
             source_manifest={'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()})
@@ -221,15 +241,19 @@ def create_run(path, *, topic_path, config, target, ports_builder=None):
         runtime.loop.initialize_plan(created_at=now())
         return runtime
     except BaseException:
-        context.close()
-        if store is not None:
-            store.close()
+        if runtime is not None:
+            runtime.close()
+        else:
+            context.close()
+            if store is not None:
+                store.close()
         raise
 
 
 def resume_run(path, *, ports_builder=None):
     store = open_store(path,writable=True)
     context = None
+    runtime = None
     try:
         config = stored_config(store)
         context = create_context(config)
@@ -241,7 +265,10 @@ def resume_run(path, *, ports_builder=None):
         runtime.loop.resume(created_at=now())
         return runtime
     except BaseException:
-        if context is not None:
-            context.close()
-        store.close()
+        if runtime is not None:
+            runtime.close()
+        else:
+            if context is not None:
+                context.close()
+            store.close()
         raise

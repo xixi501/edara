@@ -1,0 +1,183 @@
+"""One bounded acceptance campaign reusing the existing priced call ledger."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
+from pathlib import Path
+
+from edara.artifacts import atomic_write_json
+from edara.llm.budget import LLMBudgetLedger, LLMBudgetError, POLICY_SCHEMA_VERSION, policy_sha256, validate_budget_receipt
+from .store_v2 import StateStoreError, ObjectRef, _checked_path
+
+SCHEMA = 'edara.acceptance-campaign/v1'
+BUCKETS = {'research': 9000, 'judge': 1000}
+
+
+def _directory(path):
+    path = Path(path)
+    if not path.is_absolute() or (os.name == 'nt' and path.drive.lower() != 'd:'):
+        raise StateStoreError('Campaign files require an explicit D-drive directory.')
+    return _checked_path(path)
+
+
+def _lock(root):
+    handle = _checked_path(root / '.budget.lock').open('a+b')
+    try:
+        if handle.tell() == 0:
+            handle.write(b'0'); handle.flush()
+        handle.seek(0)
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as error:
+        handle.close()
+        raise StateStoreError('Another process owns this campaign budget.') from error
+    return handle
+
+
+def campaign_policy(manifest, bucket):
+    if manifest.get('schema_version') != SCHEMA or manifest.get('budget_fen') != BUCKETS or bucket not in BUCKETS:
+        raise StateStoreError('Campaign differs from the approved 90/10 CNY allocation.')
+    fx = Decimal(manifest['conversion']['cny_per_usd'])
+    if not fx.is_finite() or fx <= 0 or not manifest['conversion']['source_url']:
+        raise StateStoreError('Campaign requires a frozen, sourced currency conversion.')
+    priced = []
+    wanted = {'deepseek-v4-pro'} if bucket == 'judge' else {'deepseek-v4-flash', 'glm-5.3-flash'}
+    for row in manifest['prices']:
+        if row['model'] not in wanted:
+            continue
+        rate = lambda key: int((Decimal(str(row[key])) * 1000000 / fx).to_integral_value(rounding=ROUND_CEILING))
+        priced.append(dict(base_url=row['base_url'], model=row['model'],
+            response_model_aliases=row['response_model_aliases'],
+            input_microusd_per_million_tokens=rate('input_cny_per_million_tokens'),
+            output_microusd_per_million_tokens=rate('output_cny_per_million_tokens'),
+            source_url=row['source_url'], source_checked_on=row['source_checked_on']))
+    if {p['model'] for p in priced} != wanted or len(priced) != len(wanted):
+        raise StateStoreError('Each exact campaign model needs one verified price.')
+    policy = dict(schema_version=POLICY_SCHEMA_VERSION, currency='USD', pricing=priced,
+        max_cost_microusd=int((Decimal(BUCKETS[bucket]) * 10000 / fx).to_integral_value(rounding=ROUND_FLOOR)),
+        max_calls=1200 if bucket == 'research' else 10,
+        max_total_tokens=20000000 if bucket == 'research' else 1000000)
+    policy_sha256(policy)
+    return policy
+
+
+def create_campaign(path, *, prices, conversion):
+    root = _directory(path)
+    if root.exists() and any(root.iterdir()):
+        raise StateStoreError('New campaign requires an empty directory; existing budgets cannot reset.')
+    root.mkdir(parents=True, exist_ok=True)
+    handle = _lock(root)
+    try:
+        manifest = dict(schema_version=SCHEMA, budget_fen=BUCKETS, prices=prices, conversion=conversion)
+        for bucket in BUCKETS:
+            LLMBudgetLedger(campaign_policy(manifest, bucket), root / (bucket + '.json'))
+        atomic_write_json(root / 'campaign.json', manifest)
+        return dict(directory=str(root), manifest_sha256=hashlib.sha256((root/'campaign.json').read_bytes()).hexdigest())
+    finally:
+        handle.close()
+
+
+class CampaignLedger(LLMBudgetLedger):
+    """A campaign writer lock lasts for the caller's run or isolated probe."""
+
+    def __init__(self, binding, *, scope_id):
+        if set(binding) != {'directory', 'manifest_sha256', 'bucket'} or binding['bucket'] not in BUCKETS or not scope_id:
+            raise StateStoreError('Invalid campaign binding.')
+        self.binding = dict(binding)
+        self.scope_id = scope_id
+        self.root = _directory(binding['directory'])
+        self._campaign_handle = _lock(self.root)
+        self._request = None
+        try:
+            raw = _checked_path(self.root/'campaign.json').read_bytes()
+            if hashlib.sha256(raw).hexdigest() != binding['manifest_sha256']:
+                raise StateStoreError('Frozen campaign manifest changed.')
+            self.manifest = json.loads(raw)
+            # Losing either ledger is corruption, not a fresh allocation.
+            if not all(_checked_path(self.root/(b+'.json')).is_file() for b in BUCKETS):
+                raise StateStoreError('Campaign ledger missing; cannot reset its budget.')
+            super().__init__(campaign_policy(self.manifest, binding['bucket']), self.root/(binding['bucket']+'.json'))
+            self._binding_root = _checked_path(self.root / 'bindings' / binding['bucket'])
+            self._binding_root.mkdir(parents=True, exist_ok=True)
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        if self._campaign_handle is not None:
+            self._campaign_handle.close()
+            self._campaign_handle = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+    def permits_store(self, store):
+        from .task_state import read_task_root
+        root = read_task_root(store.view())
+        config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
+        return (self._campaign_handle is not None and self.binding['bucket']=='research'
+            and self.scope_id==store.head().run_id and config.get('campaign')==self.binding)
+
+    def bind_request(self, request_id, request_sha256):
+        if not request_id or not isinstance(request_sha256,str) or len(request_sha256)!=64:
+            raise StateStoreError('Campaign call requires its captured request identity.')
+        self._request = dict(scope_id=self.scope_id, request_id=request_id, request_sha256=request_sha256)
+
+    def reserve(self, **kwargs):
+        if self._campaign_handle is None or self._request is None:
+            raise StateStoreError('Campaign reservation lacks an active writer or request binding.')
+        for path in self._binding_root.glob('*.json'):
+            previous = json.loads(_checked_path(path).read_bytes())
+            if previous['scope_id']==self.scope_id and previous['request_id']==self._request['request_id']:
+                raise LLMBudgetError('request_already_reserved','An existing campaign request cannot be resent.')
+        reservation = super().reserve(**kwargs)
+        # A crash here leaves a charged uncertain reservation. It cannot free
+        # money or allow an external request without the persisted binding.
+        atomic_write_json(self._binding_root/(reservation.reservation_id+'.json'), self._request)
+        return reservation
+
+    def check_request(self, attempt, *, request_id, request_sha256):
+        path = _checked_path(self._binding_root/(attempt['reservation_id']+'.json'))
+        expected = dict(scope_id=self.scope_id, request_id=request_id, request_sha256=request_sha256)
+        if json.loads(path.read_bytes()) != expected:
+            raise StateStoreError('Saved response belongs to another campaign request.')
+
+    def report(self):
+        return _report(self.manifest,self.binding,self.receipt())
+
+
+def _report(manifest,binding,receipt):
+    fx = Decimal(manifest['conversion']['cny_per_usd'])
+    amounts = {'confirmed':0, 'reserved_or_uncertain':0}
+    for attempt in receipt['attempts']:
+        key = 'confirmed' if attempt['status']=='completed' else 'reserved_or_uncertain'
+        amounts[key] += attempt['charged_cost_microusd']
+    return dict(bucket=binding['bucket'], budget_fen=BUCKETS[binding['bucket']],
+        accounting='Conservative cache-miss price upper bound; not a provider invoice.',
+        cny_upper_bound={k:str(Decimal(v)*fx/1000000) for k,v in amounts.items()},
+        remaining_cny=str(Decimal(BUCKETS[binding['bucket']])/100-sum(Decimal(v)*fx/1000000 for v in amounts.values())),
+        attempted_calls=receipt['totals']['attempted_calls'], manifest_sha256=binding['manifest_sha256'])
+
+
+def read_campaign_report(binding):
+    """Read an atomic receipt without opening a writer or changing unknown calls."""
+    root=_directory(binding['directory'])
+    raw=_checked_path(root/'campaign.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=binding['manifest_sha256']:
+        raise StateStoreError('Frozen campaign manifest changed.')
+    manifest=json.loads(raw)
+    policy=campaign_policy(manifest,binding['bucket'])
+    receipt=json.loads(_checked_path(root/(binding['bucket']+'.json')).read_bytes())
+    validate_budget_receipt(receipt)
+    if receipt['policy']!=policy:
+        raise StateStoreError('Campaign receipt differs from its frozen policy.')
+    return _report(manifest,binding,receipt)

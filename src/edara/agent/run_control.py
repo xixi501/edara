@@ -79,8 +79,31 @@ def remaining_budget(view):
     result.update(model_calls=max(0, root['hard_budget']['max_model_calls'] - used['calls']),
                   input_tokens=max(0, root['hard_budget']['max_input_tokens'] - used['input_tokens']),
                   output_tokens=max(0, root['hard_budget']['max_output_tokens'] - used['output_tokens']),
-                  cost_microusd=root['hard_budget']['max_cost_microusd'])
+                  cost_microusd=max(0,root['hard_budget']['max_cost_microusd']-run_model_cost(view)))
     return result
+
+
+def run_model_cost(view):
+    """This run's frozen-view charge bound; the shared ledger also gates sends."""
+    from edara.llm.budget import _priced_microusd
+    from .model_budget_state import read_model_authorization
+    root=read_task_root(view)
+    config=json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
+    policy=config.get('billing_policy')
+    if policy is None:
+        return 0
+    authorization=read_model_authorization(view,root)
+    total=0
+    for _,ref in view.references('model_calls'):
+        call=view.read_object(ref)
+        request=view.read_object(ObjectRef.parse(call['request_ref']))
+        context=view.read_object(ObjectRef.parse(request['context_ref']))
+        role=authorization['roles'][context['role']]
+        price=next(p for p in policy['pricing'] if p['model']==request['model_identity']['model_id'] and p['base_url']==role['base_url'])
+        usage=call['usage'] or dict(input_tokens=role['request_input_token_bound'],output_tokens=request['parameters']['max_tokens'])
+        total+=_priced_microusd(usage['input_tokens'],price['input_microusd_per_million_tokens'])
+        total+=_priced_microusd(usage['output_tokens'],price['output_microusd_per_million_tokens'])
+    return total
 
 
 def run_status(view):

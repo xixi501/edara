@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "e336e886322bc73a5786e321692e44063224bbb1dca21a0a769d94114e066a19",
+    "feature_registry_fixed_tests_sha256": "dc180e4e4e21f83787bd0f714fa119cfec9d54150d78fd78c2ebadb06adf048f",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -31,10 +31,42 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 40,
-    "test_record_count": 247
+    "test_file_count": 42,
+    "test_record_count": 252
   },
   "tests": [
+    {
+      "current_file_path": "tests/test_agent_acceptance_probe.py",
+      "current_pytest_node_id": "tests/test_agent_acceptance_probe.py::test_priced_probe_captures_and_reuses_raw_response",
+      "feature_registry_feature_ids": [
+        "P24-P4-W5"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "f9f1435c11e3114daf2167c592ffb3a66ae1f6d496c4c00186d3b664d12f5200",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "3ecc21a7d0b1c82ef7a30bb26507fa4864bbd4119cfb4b30b91cebd32a4bcb4d",
+      "stable_test_id": "test-82e7cd3abbade1c23ad5",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_acceptance_probe.py",
+      "current_pytest_node_id": "tests/test_agent_acceptance_probe.py::test_unknown_probe_is_not_resent_or_reset",
+      "feature_registry_feature_ids": [
+        "P24-P4-W5"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "f9f1435c11e3114daf2167c592ffb3a66ae1f6d496c4c00186d3b664d12f5200",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "d5ecd05216dc0064691d71ab00738959950cea0c05d2436507f3c7b54ec06709",
+      "stable_test_id": "test-3d71a6bf00d0faa141d9",
+      "suite": "unit"
+    },
     {
       "current_file_path": "tests/test_agent_call_journal.py",
       "current_pytest_node_id": "tests/test_agent_call_journal.py::test_direct_state_writes_cannot_bypass_call_transition_rules",
@@ -145,6 +177,54 @@
       "owner": "component_owner",
       "source_sha256": "a1efe0cdc8f9054b835060907778a5cf9e0121897f9562a4886f2b7785943db6",
       "stable_test_id": "test-190ed046afeb621550ad",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_campaign_budget.py",
+      "current_pytest_node_id": "tests/test_agent_campaign_budget.py::test_campaign_preserves_unknown_cost_and_separates_judge",
+      "feature_registry_feature_ids": [
+        "P24-P4-W5"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "030925109ec6a2d4f1f82949bf56c874a96dc407d39e3ae9079fc1af47026046",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "0cd79315069737b2ce18d692ece68183f29dabc1996ee6471ceec197cecac024",
+      "stable_test_id": "test-3ea0b87cb15ca120827d",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_campaign_budget.py",
+      "current_pytest_node_id": "tests/test_agent_campaign_budget.py::test_campaign_single_writer_missing_ledger_and_exact_ceiling",
+      "feature_registry_feature_ids": [
+        "P24-P4-W5"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "030925109ec6a2d4f1f82949bf56c874a96dc407d39e3ae9079fc1af47026046",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "c986f0319691e16881aca1655cd982caea5aa3c1671c6c051d7c4be2524fa54c",
+      "stable_test_id": "test-7951e08c1b811f536bed",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_campaign_budget.py",
+      "current_pytest_node_id": "tests/test_agent_campaign_budget.py::test_native_runs_share_campaign_without_reset_and_release_failed_assembly",
+      "feature_registry_feature_ids": [
+        "P24-P4-W5"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "030925109ec6a2d4f1f82949bf56c874a96dc407d39e3ae9079fc1af47026046",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "817360f697c5ddb5142eb38b8b430ade69cb8c13febfa3feaa6a7948c0c58f08",
+      "stable_test_id": "test-7ce145e6cdc0382d7ae9",
       "suite": "unit"
     },
     {

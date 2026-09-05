@@ -8,7 +8,7 @@ from .provider_failure import RESEARCH_REVIEWER_IDENTITY
 from .run_control import CONFIG_SCHEMA
 from .store_v2 import StateStoreError
 
-SCHEMA = 'edara.agent-runtime-config/v1'
+SCHEMA = 'edara.agent-runtime-config/v2'
 ROLES = ('policy', 'proposer', 'scientific_reviewer')
 
 
@@ -39,7 +39,7 @@ def template(target):
         parser=dict(artifacts_path=None, version='2.113.0'),
         research=dict(intent='Produce the first independently accepted minimal research design.',
             constraints=['Stay within the captured topic and frozen permissions.'],
-            uncertainties=['Scientific feasibility requires independent review.']), billing_policy=None)
+            uncertainties=['Scientific feasibility requires independent review.']), billing_policy=None, campaign=None)
 
 
 def model_authorization(config):
@@ -102,6 +102,11 @@ def validate_config(value, *, target=None):
             raise StateStoreError('Runtime billing policy exceeds its task ceiling.')
     elif config['network']['mode'] != 'offline':
         raise StateStoreError('Live runtime requires an explicit frozen priced billing policy.')
+    if config['campaign'] is not None:
+        binding = config['campaign']
+        if (set(binding) != {'directory','manifest_sha256','bucket'} or binding['bucket']!='research'
+                or config['billing_policy'] is None):
+            raise StateStoreError('Research runtime cannot use the independent Judge budget.')
     model_authorization(config)
     return config
 

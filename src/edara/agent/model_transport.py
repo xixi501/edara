@@ -114,9 +114,12 @@ class JournalModelTransport:
         if client.billing_mode == "unpriced_authorized":
             if self.ledger is not None:
                 raise StateStoreError("Unpriced authorization cannot be reported as priced settlement.")
-        elif (self.ledger is None or LLMClient._budget_ledger is not self.ledger
-              or not self.ledger.receipt_path.absolute().is_relative_to(self.journal.store.run_dir)):
-            raise StateStoreError("Priced transport requires its explicitly configured billing ledger.")
+        else:
+            from .campaign_budget import CampaignLedger
+            shared = isinstance(self.ledger,CampaignLedger) and self.ledger.permits_store(self.journal.store)
+            if (self.ledger is None or LLMClient._budget_ledger is not self.ledger
+                    or not (shared or self.ledger.receipt_path.absolute().is_relative_to(self.journal.store.run_dir))):
+                raise StateStoreError("Priced transport requires its explicitly configured billing ledger.")
         if self.ledger is not None:
             receipt = self.ledger.receipt()
             if (receipt["policy_sha256"] != authorization["billing_policy_sha256"]
@@ -128,6 +131,10 @@ class JournalModelTransport:
         request = self.journal.store.read_object(ObjectRef.parse(record["request_ref"]))
         self._validate_client(request)
         if record["phase"] not in {"received", "committed"}:
+            from .campaign_budget import CampaignLedger
+            if isinstance(self.ledger,CampaignLedger):
+                self.ledger.bind_request(call_id,record['request_ref']['sha256'])
+            self.client._require_api_key()
             request = self.journal.dispatch(call_id)
 
             def capture(raw, budget_attempt):
@@ -144,6 +151,9 @@ class JournalModelTransport:
                 request_options_override=parameters["request_options"], response_observer=capture)
         saved, usage = self.journal.saved_response(call_id)
         response, attempt = read_provider_delivery(saved, model_id=self.identity["model_id"], usage=usage)
+        from .campaign_budget import CampaignLedger
+        if isinstance(self.ledger,CampaignLedger):
+            self.ledger.check_request(attempt,request_id=call_id,request_sha256=record['request_ref']['sha256'])
         self._settle(attempt, self.identity["model_id"], usage)
         return provider_response_content(response), usage
 

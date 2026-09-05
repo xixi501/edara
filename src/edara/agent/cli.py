@@ -38,11 +38,19 @@ def execute(args):
                 status = task.loop.run(clock=runtime.now,policy_model=task.policy)
             except KeyboardInterrupt:
                 status = task.loop.pause(created_at=runtime.now(),reason_code='user_paused')
+            ledger=getattr(task.policy.transport,'ledger',None)
+            if hasattr(ledger,'report'):
+                status['current_campaign_budget']=ledger.report()
             return status,0 if status['status']=='completed' else 2
     with runtime.open_store(args.run_dir,writable=args.command=='rebuild-index') as store:
         reference = StateRef.parse(json.loads(args.state_ref)) if getattr(args,'state_ref',None) else None
         if args.command=='status':
-            return run_status(store.view()),0
+            status=run_status(store.view())
+            binding=runtime.stored_config(store).get('campaign')
+            if binding is not None:
+                from .campaign_budget import read_campaign_report
+                status['current_campaign_budget']=read_campaign_report(binding)
+            return status,0
         if args.command=='audit':
             result = store.verify()
             if reference is not None:

@@ -1,0 +1,140 @@
+"""The approved campaign ceiling survives runs, restarts and unknown replies."""
+import json
+import subprocess
+import sys
+from decimal import Decimal
+
+import pytest
+from edara.agent.campaign_budget import CampaignLedger, create_campaign
+from edara.agent.store_v2 import StateStoreError
+from edara.llm.budget import LLMBudgetError
+
+
+def campaign(path):
+    prices = [dict(model=model,base_url=url,response_model_aliases=[model],
+        input_cny_per_million_tokens=3,output_cny_per_million_tokens=9,
+        source_url='https://offline.invalid/synthetic-prices',source_checked_on='2026-09-06')
+        for model,url in [('deepseek-v4-flash','https://api.deepseek.com'),
+                          ('glm-5.3-flash','https://open.bigmodel.cn/api/paas/v4'),
+                          ('deepseek-v4-pro','https://api.deepseek.com')]]
+    return create_campaign(path,prices=prices,conversion=dict(cny_per_usd='6.7787',
+        source_url='https://offline.invalid/synthetic-conversion'))
+
+
+def reserve(ledger,request='one',tokens=100):
+    ledger.bind_request(request,'a'*64)
+    return ledger.reserve(base_url='https://api.deepseek.com',model='deepseek-v4-flash',
+        input_token_upper_bound=tokens,output_token_limit=tokens)
+
+
+def test_campaign_preserves_unknown_cost_and_separates_judge(tmp_path):
+    binding=campaign(tmp_path/'campaign')
+    with CampaignLedger(dict(binding,bucket='research'),scope_id='run-A') as ledger:
+        saved=reserve(ledger)
+        before=ledger.report()
+        assert Decimal(before['remaining_cny']) < 90
+        from edara.agent.campaign_budget import read_campaign_report
+        raw=(tmp_path/'campaign/research.json').read_bytes()
+        assert read_campaign_report(dict(binding,bucket='research'))==before
+        assert (tmp_path/'campaign/research.json').read_bytes()==raw
+    code='''
+import json,sys
+from edara.agent.campaign_budget import CampaignLedger
+with CampaignLedger(json.loads(sys.argv[1]),scope_id='run-C') as ledger:
+    print(json.dumps(ledger.report()))
+'''
+    child=subprocess.run([sys.executable,'-c',code,json.dumps(dict(binding,bucket='research'))],capture_output=True,text=True)
+    assert child.returncode==0,child.stderr
+    assert json.loads(child.stdout)['remaining_cny']==before['remaining_cny']
+    with CampaignLedger(dict(binding,bucket='research'),scope_id='run-A') as ledger:
+        assert ledger.attempt_record(saved)['status']=='billing_uncertain'
+        with pytest.raises(LLMBudgetError,match='cannot be resent'):
+            reserve(ledger)
+        ledger.check_request(ledger.attempt_record(saved),request_id='one',request_sha256='a'*64)
+        ledger.reconcile(saved,response_model='deepseek-v4-flash',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+        assert ledger.report()['attempted_calls']==1
+        assert Decimal(ledger.report()['cny_upper_bound']['confirmed'])>0
+    with CampaignLedger(dict(binding,bucket='research'),scope_id='run-C') as ledger:
+        with pytest.raises(StateStoreError,match='another campaign request'):
+            ledger.check_request(ledger.attempt_record(saved),request_id='one',request_sha256='a'*64)
+        reserve(ledger)
+        assert ledger.report()['attempted_calls']==2
+    with CampaignLedger(dict(binding,bucket='judge'),scope_id='judge-C') as ledger:
+        assert Decimal(ledger.report()['remaining_cny'])==10
+        with pytest.raises(LLMBudgetError):
+            reserve(ledger)
+        assert ledger.report()['attempted_calls']==0
+
+
+def test_campaign_single_writer_missing_ledger_and_exact_ceiling(tmp_path):
+    binding=campaign(tmp_path/'campaign')
+    with CampaignLedger(dict(binding,bucket='research'),scope_id='run-A') as ledger:
+        with pytest.raises(StateStoreError,match='Another process'):
+            CampaignLedger(dict(binding,bucket='research'),scope_id='run-C')
+        with pytest.raises(LLMBudgetError):
+            reserve(ledger,tokens=10000000)
+        assert ledger.report()['attempted_calls']==0
+    with pytest.raises(StateStoreError,match='cannot reset'):
+        campaign(tmp_path/'campaign')
+    (tmp_path/'campaign'/'research.json').unlink()
+    with pytest.raises(StateStoreError,match='cannot reset'):
+        CampaignLedger(dict(binding,bucket='research'),scope_id='run-A')
+
+
+def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tmp_path,monkeypatch):
+    import importlib.metadata
+    from edara.agent import runtime
+    from edara.agent.runtime_config import template
+    from edara.agent.campaign_budget import campaign_policy
+    from edara.agent.policy import _DECISION_ACTION_TYPE
+    from edara.llm.client import LLMClient
+    binding=dict(campaign(tmp_path/'campaign'),bucket='research')
+    config=template('evidence-prefix')
+    config['campaign']=binding
+    config['billing_policy']=campaign_policy(json.loads((tmp_path/'campaign/campaign.json').read_bytes()),'research')
+    config['hard_budget']['max_cost_microusd']=config['billing_policy']['max_cost_microusd']
+    config['memory']['mode']='lexical_baseline'
+    (tmp_path/'parser').mkdir()
+    config['parser']['artifacts_path']=str(tmp_path/'parser')
+    topic=tmp_path/'topic.md';topic.write_text('Synthetic topic',encoding='utf-8')
+    original_version=importlib.metadata.version
+    monkeypatch.setattr(importlib.metadata,'version',lambda name:'2.113.0' if name=='docling' else original_version(name))
+    monkeypatch.setenv('DEEPSEEK_API_KEY','synthetic-not-a-secret')
+    sends=[]
+    def send(client,request,endpoint):
+        payload=json.loads(request.data)
+        query=json.loads(payload['messages'][1]['content'])['query']
+        view=json.loads(query.split('<policy_view>\n')[1].split('\n</policy_view>')[0])
+        action=next(a for a in view['legal_actions'] if a['action_type']=='pause')
+        decision=dict(schema_version='edara.agent-policy-decision/v2',
+            decision_type=next(k for k,v in _DECISION_ACTION_TYPE.items() if v=='pause'),
+            selected_action_id=action['action_id'],reason_code='offline_pause',add_nodes=[],research_intent=None)
+        sends.append(payload)
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self,*args): pass
+            def read(self):
+                return json.dumps(dict(model=payload['model'],choices=[{'message':{'content':json.dumps(decision)}}],
+                    usage=dict(prompt_tokens=100,completion_tokens=50,total_tokens=150))).encode()
+        return Response()
+    monkeypatch.setattr(LLMClient,'_open_live',send)
+    for name in ('run-A','run-C'):
+        with runtime.create_run(tmp_path/name,topic_path=topic,config=config,target='evidence-prefix') as task:
+            initial=task.store.head()
+            task.loop.step(created_at=runtime.now(),policy_model=task.policy)
+            assert task.loop.status()['status']=='paused'
+            assert task.policy.transport.ledger.permits_store(task.store)
+            from edara.agent.run_control import remaining_budget
+            assert remaining_budget(task.store.view(initial))['cost_microusd']==config['hard_budget']['max_cost_microusd']
+            assert 0<remaining_budget(task.store.view())['cost_microusd']<config['hard_budget']['max_cost_microusd']
+    assert len(sends)==2
+    assert LLMClient._budget_ledger is None
+    with CampaignLedger(binding,scope_id='inspection') as ledger:
+        assert ledger.report()['attempted_calls']==2
+    from edara.agent.research_model_ports import GLMEvidenceReviewer
+    monkeypatch.setattr(GLMEvidenceReviewer,'__init__',lambda *a,**k:(_ for _ in ()).throw(ValueError('synthetic assembly failure')))
+    with pytest.raises(ValueError,match='synthetic assembly failure'):
+        runtime.create_run(tmp_path/'failed',topic_path=topic,config=config,target='evidence-prefix')
+    assert LLMClient._budget_ledger is None
+    with CampaignLedger(binding,scope_id='inspection') as ledger:
+        assert ledger.report()['attempted_calls']==2

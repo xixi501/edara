@@ -731,6 +731,7 @@ class LLMBudgetLedger:
             attempt["completion_tokens"] = completion_tokens
             attempt["prompt_tokens"] = prompt_tokens
             attempt["status"] = "completed"
+            attempt["error_category"] = None
             attempt["total_tokens"] = total_tokens
             self._persist_locked()
 

@@ -71,6 +71,12 @@ drafts = coordinator.prepare_actions(context)
 
 ## 资源和维护工具
 
+有统一费用上限的验收使用 `campaign_budget.py`，复用现有收费账本。仓库外 campaign 冻结官方费率、日期、换算来源与研究/独立评价额度；运行配置绑定其路径、manifest hash 和研究额度。调用绑定 run、请求及原预留，跨 run 和重启都不重新分配预算。一个进程持有 campaign 写锁；装配失败或正常关闭释放锁。账本缺失或身份改变时报错，不能按新运行重建额度。
+
+`status` 中 `remaining` 的费用是该 run 固定状态下的余额；`current_campaign_budget` 是整个验收批次当前的共享余额，可能包含其他 run 和探测。二者分别呈现，不将当前共享账本写进历史状态。共享费用仍由每次发送前的预留强制约束。费用报告采用冻结的未命中缓存费率上界，区分已确认用量与不确定预留，不声称等于供应商账单。
+
+无研究材料的按价探测由仓库工具 `tools/acceptance_probe.py --config <仓库外配置>` 执行。配置须显式提供精确模型、官方入口、已授权的环境变量名称、请求参数和 campaign 绑定。原请求、响应及费用保存在指定目录；再次执行同一配置只复用已保存结果，不重发结果不明的请求。旧 unpriced probe 保持原版本语义。
+
 原生研究记忆装配向 NativeResearchLoop 及模型端口提供同一个 `NativeResearchContext`，注册 `MEMORY_CODEC`、`CAPSULE_V2_CODEC` 和来源/上下文验证器。新决策前同步已提交制品；已有响应恢复直接复用其胶囊。编码器及切分器由运行配置显式注入，本地 BGE 使用自身的冻结段落切分；全文基线须明确选择 `lexical_baseline`，不能作为混合检索通过的证据。
 
 完整模型请求使用明确标注的 UTF-8 字节加消息封装上界计量，不冒充供应商的精确 tokenizer。上下文保留紧凑引用与完整审计引用的对应；超出必需来源预算时记录 `required_context_exceeds_budget` 暂停。索引、向量缓存和内存连接均为可重建投影，结束运行时关闭上下文对象。

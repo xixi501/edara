@@ -1862,6 +1862,11 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_acceptance_probe.py::test_priced_probe_captures_and_reuses_raw_response",
+          "tests/test_agent_acceptance_probe.py::test_unknown_probe_is_not_resent_or_reset",
+          "tests/test_agent_campaign_budget.py::test_campaign_preserves_unknown_cost_and_separates_judge",
+          "tests/test_agent_campaign_budget.py::test_campaign_single_writer_missing_ledger_and_exact_ceiling",
+          "tests/test_agent_campaign_budget.py::test_native_runs_share_campaign_without_reset_and_release_failed_assembly",
           "tests/test_agent_evidence_state.py::test_received_review_resumes_in_new_process_once"
         ],
         "historical_backtest": {
@@ -1917,7 +1922,17 @@
         "boundary": "\u8de8\u8fd0\u884c\u8d39\u7528\u3001A C B D E \u8bc1\u636e\u3001\u5f85\u5ba1\u9000\u5f79\u53ca\u53d1\u5e03\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
         "commits": [],
         "paths": [
-          "src/edara/llm/budget.py"
+          "evaluation/acceptance_probe.py",
+          "src/edara/agent/campaign_budget.py",
+          "src/edara/agent/cli.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/llm/budget.py",
+          "tests/test_agent_acceptance_probe.py",
+          "tests/test_agent_campaign_budget.py",
+          "tools/acceptance_probe.py"
         ]
       },
       "non_goals": [

@@ -1,0 +1,259 @@
+{
+  "bound_commit": "c202fb050567cc6653e4fd9a9f730ce0452a83f7",
+  "checks": {
+    "cli_six_commands": true,
+    "governance": true,
+    "hybrid_context": true,
+    "immutable_original_topic": true,
+    "isolated_evaluation_packet": true,
+    "native_acceptance": true,
+    "new_process_resume": true,
+    "package_contents": true,
+    "priced_response_reuse": true,
+    "source_outside_wheel": true,
+    "unknown_billing_reservation_preserved": true
+  },
+  "cleanup": {
+    "failed_test_sessions_deleted": 1,
+    "logical_bytes_removed": 442,
+    "successful_sessions": "runner removes its own completed sessions"
+  },
+  "development_failures": [
+    "Initial installed-test command used two incorrect file names; no tests executed; corrected command recorded separately.",
+    "New ledger instance retained an uncertain reservation but could not reconcile its saved response; fixed and checked in a new process."
+  ],
+  "environment": {
+    "BGE_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+    "PyYAML": "6.0.2",
+    "base_dependencies_offline": true,
+    "clean_venv_no_system_site_packages": true,
+    "local_resources_manifest_sha256": "3cbe0bc1947e05f51e465345709a769c84113cf7e53fc971e9e2cd31ef28005a",
+    "numpy": "2.1.3",
+    "pytest": "8.3.4",
+    "python": "3.13.5"
+  },
+  "feature_id": "P24-P4-W4",
+  "not_run": [
+    "paid model probe",
+    "real A-E scenarios",
+    "independent real quality Judge",
+    "Stage 4 experiments"
+  ],
+  "package": {
+    "audit_sha256": "a926d52aa166966e3a2e41ecda968423a1c0a01ee32e81cc208d2687af874c54",
+    "sdist": {
+      "name": "e_dara_autoresearch-0.1.0.tar.gz",
+      "sha256": "f089a21fb7eaaf209fac883753fd1ad553db04409dd7ddf65dfda3ecc237c807"
+    },
+    "wheel": {
+      "name": "e_dara_autoresearch-0.1.0-py3-none-any.whl",
+      "sha256": "c2f90c3c4e5eadaa1374792c720ba4c574de5b3193d03d825e693d7ee9886c52"
+    }
+  },
+  "rollback": {
+    "commits": [
+      "c202fb050567cc6653e4fd9a9f730ce0452a83f7"
+    ],
+    "preserve_run_evidence": true,
+    "strategy": "git_revert"
+  },
+  "schema_version": "edara.t7-cli-acceptance/v1",
+  "scope": "Native CLI with synthetic Skills/fake provider and frozen local BGE. No real research or paid model acceptance.",
+  "source_files": [
+    {
+      "git_blob_sha256": "a6c487cec4ea0b2a1998af2bfdab9dc25c5b51516048ef02e500aebdbaeb8d63",
+      "path": "MANIFEST.in",
+      "tested_sha256": "a6c487cec4ea0b2a1998af2bfdab9dc25c5b51516048ef02e500aebdbaeb8d63"
+    },
+    {
+      "git_blob_sha256": "34061bd11fd64d67e5aa24bbd8945674a2c7e65199e568def6f37c02c440a69b",
+      "path": "README.md",
+      "tested_sha256": "c5bea7f898e8a43094cb14e37f0dbf931873dc8e803264139f4d2e6cb9e65a36"
+    },
+    {
+      "git_blob_sha256": "fe671e4c7cd7528d4280500606896c69e170ab9e48c0c98504de53c6c512be22",
+      "path": "configs/evidence-prefix.json",
+      "tested_sha256": "fe671e4c7cd7528d4280500606896c69e170ab9e48c0c98504de53c6c512be22"
+    },
+    {
+      "git_blob_sha256": "8bef676e8342d097c25df16a83036f1c1035e8223e922004ebe3370138fd57fd",
+      "path": "configs/proposal-prefix.json",
+      "tested_sha256": "8bef676e8342d097c25df16a83036f1c1035e8223e922004ebe3370138fd57fd"
+    },
+    {
+      "git_blob_sha256": "556c90bd0ba680ebf5339af89186b4a4c7142cd2aad1173f2bc3865ea7e78e5d",
+      "path": "docs/ARCHITECTURE.md",
+      "tested_sha256": "5b4437e7d27a2b07c96946752f102d4e9452a51765518a2b41b34233b378ecd0"
+    },
+    {
+      "git_blob_sha256": "a1a4645609dacfbc1a3d507790d1b6120269e4d96ddc68804ed1432476fe5270",
+      "path": "docs/OPERATIONS.md",
+      "tested_sha256": "613dcdcb608603ea9e416f26c05ee83df718bf901865fb5f04e563cd311f72c0"
+    },
+    {
+      "git_blob_sha256": "9da351b40339e196aff2423a3b3e5ccbcf33158c6ae3cd76e1648d7dbaa4b4a8",
+      "path": "docs/plan.md",
+      "tested_sha256": "431d8d8e72344eaa7e3a12e9c808eee4eb91e3294a54a703cf667dc1822f4bc3"
+    },
+    {
+      "git_blob_sha256": "d6d0accc93f365e2de3ed49255cba1430c697b6c55d436f537c04ef5509cf270",
+      "path": "evaluation/README.md",
+      "tested_sha256": "6ec5b6c3bbd49a57cbcd15a8b3593e8f6e168d9fe56430bde456a9935e77ce45"
+    },
+    {
+      "git_blob_sha256": "6331cce8787316ea8aa3e5cad394ba9ba968c7a06a55c1ce81098f9a6c1c8ee1",
+      "path": "evaluation/manifests/feature-registry-v1.json",
+      "tested_sha256": "6331cce8787316ea8aa3e5cad394ba9ba968c7a06a55c1ce81098f9a6c1c8ee1"
+    },
+    {
+      "git_blob_sha256": "71e32442da7a8e7df7ec93a4c5258a1d5df8b57fcbaa4d9daf4b91f6a5aa2698",
+      "path": "evaluation/manifests/test-catalog-v1.json",
+      "tested_sha256": "71e32442da7a8e7df7ec93a4c5258a1d5df8b57fcbaa4d9daf4b91f6a5aa2698"
+    },
+    {
+      "git_blob_sha256": "59adad8be313a8fa24a40618cbc62ba9290317a7d3ed622ebce48b0308bafb58",
+      "path": "evaluation/native_proposal.py",
+      "tested_sha256": "59adad8be313a8fa24a40618cbc62ba9290317a7d3ed622ebce48b0308bafb58"
+    },
+    {
+      "git_blob_sha256": "b35d23b1d31445ea036064ff2f365fca619ed8b179d06bc5ca95893738029139",
+      "path": "pyproject.toml",
+      "tested_sha256": "b35d23b1d31445ea036064ff2f365fca619ed8b179d06bc5ca95893738029139"
+    },
+    {
+      "git_blob_sha256": "f618bb07ab8ae0a53cab127f92b2edccc184f74dfcb1e4ffbae26cafcf913e3e",
+      "path": "src/edara/agent/cli.py",
+      "tested_sha256": "f618bb07ab8ae0a53cab127f92b2edccc184f74dfcb1e4ffbae26cafcf913e3e"
+    },
+    {
+      "git_blob_sha256": "afcf4c6597ce7586553270347bb52b3deee0321159032bca2459f3679f8ca65e",
+      "path": "src/edara/agent/runtime.py",
+      "tested_sha256": "afcf4c6597ce7586553270347bb52b3deee0321159032bca2459f3679f8ca65e"
+    },
+    {
+      "git_blob_sha256": "4b021cb54a1ea95c22f5cc44e4b0dadee0a8b30303bbe067104b37ec99f02b2a",
+      "path": "src/edara/agent/runtime_config.py",
+      "tested_sha256": "4b021cb54a1ea95c22f5cc44e4b0dadee0a8b30303bbe067104b37ec99f02b2a"
+    },
+    {
+      "git_blob_sha256": "874d0d053b28ef466310326df30a1c86a39244cf63d0ab5ac19b75902d4c5fcd",
+      "path": "src/edara/agent/runtime_export.py",
+      "tested_sha256": "874d0d053b28ef466310326df30a1c86a39244cf63d0ab5ac19b75902d4c5fcd"
+    },
+    {
+      "git_blob_sha256": "b9393409428d7742d664c8092c23c6f4f16a9e09d6c29f26fec752bcb6c3f874",
+      "path": "src/edara/agent/runtime_registration.py",
+      "tested_sha256": "b9393409428d7742d664c8092c23c6f4f16a9e09d6c29f26fec752bcb6c3f874"
+    },
+    {
+      "git_blob_sha256": "97d834a8122d0475c335d60533e2f4c7f107e962b64c8f8bf6f5a657ee096b2d",
+      "path": "src/edara/llm/budget.py",
+      "tested_sha256": "97d834a8122d0475c335d60533e2f4c7f107e962b64c8f8bf6f5a657ee096b2d"
+    },
+    {
+      "git_blob_sha256": "45773331c0c6f3198eaafd7e73bcb3747b431795d29bc67f77c5f692ace26dab",
+      "path": "tests/runtime_fixture.py",
+      "tested_sha256": "45773331c0c6f3198eaafd7e73bcb3747b431795d29bc67f77c5f692ace26dab"
+    },
+    {
+      "git_blob_sha256": "1f0a1f0da1bdbbfe472e11bae073865d4847e431fa440849e92a218f28423b08",
+      "path": "tests/test_agent_cli.py",
+      "tested_sha256": "1f0a1f0da1bdbbfe472e11bae073865d4847e431fa440849e92a218f28423b08"
+    },
+    {
+      "git_blob_sha256": "ebd9b51da2c884ef611ed8baca728f4a731ce4d369dafd766d6595bf3694527d",
+      "path": "tests/test_agent_model_transport.py",
+      "tested_sha256": "ebd9b51da2c884ef611ed8baca728f4a731ce4d369dafd766d6595bf3694527d"
+    },
+    {
+      "git_blob_sha256": "5c5850b11026fb38d097912a0e95575cee5d32569f75b9b1c6ad929d87593669",
+      "path": "tests/test_migration_boundary.py",
+      "tested_sha256": "5c5850b11026fb38d097912a0e95575cee5d32569f75b9b1c6ad929d87593669"
+    },
+    {
+      "git_blob_sha256": "d89ee2851d413af9ef59cb70c621d74d76c3134b733a1c03831dc64190cf93c7",
+      "path": "tests/test_native_evaluation.py",
+      "tested_sha256": "d89ee2851d413af9ef59cb70c621d74d76c3134b733a1c03831dc64190cf93c7"
+    },
+    {
+      "git_blob_sha256": "c6d9fda9d56d5e61f383edce5de9e90d5715019f7675f378162352c6f04f5a0a",
+      "path": "tools/export_native_evaluation.py",
+      "tested_sha256": "c6d9fda9d56d5e61f383edce5de9e90d5715019f7675f378162352c6f04f5a0a"
+    }
+  ],
+  "source_suite": {
+    "changed_sources_during_execution": [
+      {
+        "original_sha256": "107254957e5afaefcf93360819312ccba7ebd2dd3b2d197ebf93ebab6f598610",
+        "path": "src/edara/llm/budget.py",
+        "supplement": "accounting-recovery and final-installed-tests/final-installed-hybrid"
+      },
+      {
+        "original_sha256": "8df3676315092a92078d32492514e3aa46324a80533c462483c1f3c9261c86f2",
+        "path": "tests/test_agent_model_transport.py",
+        "supplement": "accounting-recovery and final-installed-tests/final-installed-hybrid"
+      }
+    ],
+    "command": "python tools/test_runner.py run -- tests --ignore=tests/test_state_store_benchmark.py --ignore=tests/test_agent_memory_benchmark.py --ignore=tests/test_artifact_archive.py --ignore=tests/test_artifact_cleanup.py -q -x",
+    "exit_code": 0,
+    "observation": "OS process exit handle; original tool stream unavailable after context compaction",
+    "result_sha256": "d3934fac72ed549546833a1b408e70070e583c991224a9cc5718c4c20021f087",
+    "unrelated_exclusions": [
+      "unchanged storage/memory performance benchmarks",
+      "unchanged artifact cleanup/archive unit suites"
+    ]
+  },
+  "test_runs": [
+    {
+      "context": "initial_clean_wheel",
+      "errors": 0,
+      "failures": 0,
+      "report": "installed-tests-02.xml",
+      "report_sha256": "4e5d705233958d24f51c6136a5c10bdbff85e31f84857cd29caa3ef404b3c634",
+      "seconds": 1069.761,
+      "skipped": 0,
+      "tests": 48
+    },
+    {
+      "context": "final_clean_wheel",
+      "errors": 0,
+      "failures": 0,
+      "report": "final-installed-tests.xml",
+      "report_sha256": "aec68b306d2f7e433b7c8b4bf732747cc8edae8ef85efa63a70320a9f161ae9d",
+      "seconds": 241.066,
+      "skipped": 0,
+      "tests": 12
+    },
+    {
+      "context": "final_wheel_with_frozen_local_BGE",
+      "errors": 0,
+      "failures": 0,
+      "report": "final-installed-hybrid.xml",
+      "report_sha256": "3ffc23235e79504d85793b0d226265e0024809baf2f53a8cd09f764313544e22",
+      "seconds": 294.033,
+      "skipped": 0,
+      "tests": 8
+    },
+    {
+      "context": "source_priced_recovery",
+      "errors": 0,
+      "failures": 0,
+      "report": "accounting-recovery.xml",
+      "report_sha256": "828bc667ea6b536ec33d8f9786c76030c5f436b3ffdcb4d395f87fb52f5eed55",
+      "seconds": 5.829,
+      "skipped": 0,
+      "tests": 7
+    },
+    {
+      "context": "source_governance",
+      "errors": 0,
+      "failures": 0,
+      "report": "governance.xml",
+      "report_sha256": "7c9be9ad33b65920407f432cd3ded8dacf44c239b8a90d2a7bcc32fb950467d7",
+      "seconds": 43.057,
+      "skipped": 0,
+      "tests": 15
+    }
+  ],
+  "verdict": "passed"
+}

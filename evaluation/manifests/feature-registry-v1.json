@@ -1807,7 +1807,9 @@
       "feature_id": "P24-P4-W4",
       "implementation": {
         "boundary": "\u7edf\u4e00\u547d\u4ee4\u3001\u539f\u751f\u5bfc\u51fa\u548c\u72ec\u7acb\u5b89\u88c5\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
-        "commits": [],
+        "commits": [
+          "c202fb050567cc6653e4fd9a9f730ce0452a83f7"
+        ],
         "paths": [
           "MANIFEST.in",
           "configs/evidence-prefix.json",
@@ -1832,9 +1834,19 @@
         "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
       ],
       "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "c202fb050567cc6653e4fd9a9f730ce0452a83f7",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/t7-cli-acceptance-v1.json",
+        "schema_version": "edara.t7-cli-acceptance/v1",
+        "sha256": "88acd267183c05a25aa77efac843f7b1c20417389242ea12202b743726863459",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "c202fb050567cc6653e4fd9a9f730ce0452a83f7"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -1844,7 +1856,7 @@
         "stage-2",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u72ec\u7acb Agent \u547d\u4ee4\u4e0e\u6574\u4f53\u9a8c\u6536"
     },
     {
@@ -1925,7 +1937,7 @@
         "stage-2",
         "cross-stage"
       ],
-      "status": "planned",
+      "status": "in_progress",
       "title": "\u6709\u754c\u771f\u5b9e\u9a8c\u6536\u4e0e\u9000\u5f79\u6536\u5c3e"
     },
     {

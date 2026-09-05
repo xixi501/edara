@@ -1,0 +1,420 @@
+{
+  "bound_commit": "5ff76e3b013dfeed3a9c10ee43901732fe11fc59",
+  "budget": {
+    "judge": {
+      "accounting": "Conservative cache-miss price upper bound; not a provider invoice.",
+      "attempted_calls": 0,
+      "bucket": "judge",
+      "budget_fen": 1000,
+      "cny_upper_bound": {
+        "confirmed": "0.0000",
+        "reserved_or_uncertain": "0.0000"
+      },
+      "manifest_sha256": "926d772d2654c76737557ff185c63b9621f78e46d78e7230bcaf01f08a5043fb",
+      "remaining_cny": "10.0000"
+    },
+    "research": {
+      "accounting": "Conservative cache-miss price upper bound; not a provider invoice.",
+      "attempted_calls": 2,
+      "bucket": "research",
+      "budget_fen": 9000,
+      "cny_upper_bound": {
+        "confirmed": "0.0009761328",
+        "reserved_or_uncertain": "0.0000"
+      },
+      "manifest_sha256": "926d772d2654c76737557ff185c63b9621f78e46d78e7230bcaf01f08a5043fb",
+      "remaining_cny": "89.9990238672"
+    }
+  },
+  "checks": {
+    "current_and_historical_cost": true,
+    "governance": true,
+    "independent_judge_budget": true,
+    "native_acceptance": false,
+    "persisted_unknown_reservations": true,
+    "settlement_then_restart": true,
+    "shared_budget": true,
+    "source_outside_wheel": true
+  },
+  "cleanup": [
+    {
+      "deleted": 3,
+      "failed": 0,
+      "logical_bytes_removed": 2457288,
+      "record": "t4-temp-cleanup/receipt.json",
+      "sha256": "02e48d52d733f98eefdae3be14f8c8ea84d174ec2ba41b96f937db77f9a646ca",
+      "volume_free_bytes_delta": 2678784
+    },
+    {
+      "deleted": 7,
+      "failed": 0,
+      "logical_bytes_removed": 11529194,
+      "record": "t5-temp-cleanup/receipt.json",
+      "sha256": "c432ba7a07cb7284bd1ad0a1f85252a49a0dcb35488ee37422b912525abc4710",
+      "volume_free_bytes_delta": 12017664
+    },
+    {
+      "deleted": 12,
+      "failed": 0,
+      "logical_bytes_removed": 47376171,
+      "record": "t6-temp-cleanup/receipt.json",
+      "sha256": "587b4e53671de7cba3799e6cd30e7725b60d7c0fe2cd9af57dff06f3e92c63ed",
+      "volume_free_bytes_delta": 48828416
+    },
+    {
+      "deleted": 1,
+      "failed": 0,
+      "logical_bytes_removed": 442,
+      "record": "t7-temp-cleanup/receipt.json",
+      "sha256": "47b5187195d5ea7d08844ce5e17f0df5bcc72ef7415d52686b622a9dfb6ba360",
+      "volume_free_bytes_delta": 4096
+    },
+    {
+      "deleted": 1,
+      "failed": 0,
+      "logical_bytes_removed": 4755,
+      "record": "campaign-test-cleanup/receipt.json",
+      "sha256": "01ec4fa703c27f98b8bc6905a7dfa6c1ba2a58f52598db1201fbd781b27df4f1",
+      "volume_free_bytes_delta": 20480
+    },
+    {
+      "deleted": 18,
+      "failed": 0,
+      "logical_bytes_removed": 84156092,
+      "record": "t13-temp-cleanup/receipt.json",
+      "sha256": "5c14b5947395517c793a4ff17bbc13eb0fc7591c981dd750ac469aa370bbabab",
+      "volume_free_bytes_delta": 91279360
+    }
+  ],
+  "development_failures": [
+    "Uncertain billing error_category survived successful settlement and prevented another restart; fixed and reverified.",
+    "Optional GLM top_p was refused before transport; removed from the preparation configuration. Two actual capability calls only."
+  ],
+  "feature_id": "P24-P4-W5",
+  "input": {
+    "agent_file": "GivenTopic-Inspiration.md",
+    "case_id": "12047",
+    "evaluator_only_files_exposed": false,
+    "sha256": "8cacee914a8dd557a5311804f8bef8feac047b351048ae3d2fe71f51f589a953"
+  },
+  "not_run": [
+    "real A-E research scenarios",
+    "independent deepseek-v4-pro quality evaluation",
+    "full local Docling loading",
+    "Stage 4 experiments"
+  ],
+  "offline_tests": [
+    {
+      "boundary": "repository source and governance",
+      "elapsed_seconds": 339.107,
+      "errors": 0,
+      "failures": 0,
+      "report": "source-tests.xml",
+      "report_sha256": "76c94548984c22d1aa424daa7976447cc2276ccd3faeef5f79d5a293164d42d7",
+      "skipped": 0,
+      "tests": 36
+    },
+    {
+      "boundary": "source-outside wheel runtime",
+      "elapsed_seconds": 249.288,
+      "errors": 0,
+      "failures": 0,
+      "report": "installed-tests.xml",
+      "report_sha256": "3812227a15ad5a45b777a939d3bcbfa97c74f475afaeac927ba802b84ffd7d1a",
+      "skipped": 0,
+      "tests": 16
+    }
+  ],
+  "package": {
+    "artifacts": [
+      {
+        "bytes": 292127,
+        "name": "e_dara_autoresearch-0.1.0-py3-none-any.whl",
+        "sha256": "f773c20f4d4718f2401019981814af27f4c621e1deeccfe4aaf4df8541c87a08"
+      },
+      {
+        "bytes": 258909,
+        "name": "e_dara_autoresearch-0.1.0.tar.gz",
+        "sha256": "1fe68d8a22c75f1f12daacb9873a24c784017f0db25128a414e6aa90c78f4a24"
+      }
+    ],
+    "status": "passed"
+  },
+  "parser": {
+    "exception_approval": "pending_user_response",
+    "installed_new_parser_dependencies": 0,
+    "pending_dependencies": [
+      {
+        "compatible_wheels": [],
+        "metadata_source": "https://pypi.org/pypi/antlr4-python3-runtime/4.9.3/json",
+        "name": "antlr4-python3-runtime",
+        "source_distributions": [
+          {
+            "filename": "antlr4-python3-runtime-4.9.3.tar.gz",
+            "sha256": "f224469b4168294902bb1efa80a8bf7855f24c99aef99cbefc1bcd3cce77881b",
+            "size": 117034,
+            "url": "https://files.pythonhosted.org/packages/3e/38/7859ff46355f76f8d19459005ca000b6e7012f2f1ca597746cbcd1fbfe5e/antlr4-python3-runtime-4.9.3.tar.gz"
+          }
+        ],
+        "version": "4.9.3"
+      },
+      {
+        "compatible_wheels": [],
+        "metadata_source": "https://pypi.org/pypi/psutil/5.9.0/json",
+        "name": "psutil",
+        "source_distributions": [
+          {
+            "filename": "psutil-5.9.0.tar.gz",
+            "sha256": "869842dbd66bb80c3217158e629d6fceaecc3a3166d3d1faee515b05dd26ca25",
+            "size": 478322,
+            "url": "https://files.pythonhosted.org/packages/47/b6/ea8a7728f096a597f0032564e8013b705aa992a0990becd773dcc4d7b4a7/psutil-5.9.0.tar.gz"
+          }
+        ],
+        "version": "5.9.0"
+      }
+    ],
+    "python": "3.13.5",
+    "requested_version": "docling==2.113.0",
+    "status": "blocked",
+    "verified_official_wheels": 67,
+    "verified_wheel_bytes": 170131754
+  },
+  "prerequisite_reports": [
+    "evaluation/manifests/t4-control-acceptance-v1.json",
+    "evaluation/manifests/t5-memory-acceptance-v1.json",
+    "evaluation/manifests/t6-proposal-acceptance-v1.json",
+    "evaluation/manifests/t7-cli-acceptance-v1.json"
+  ],
+  "probes": [
+    {
+      "campaign_manifest_sha256": "926d772d2654c76737557ff185c63b9621f78e46d78e7230bcaf01f08a5043fb",
+      "configured_model": "deepseek-v4-flash",
+      "parameters": {
+        "json_mode": true,
+        "max_tokens": 8192,
+        "request_options": {
+          "reasoning_effort": "high",
+          "thinking": {
+            "type": "enabled"
+          }
+        },
+        "response_format_json": true,
+        "temperature": 1
+      },
+      "request_sha256": "35171680119bf0b44866909d311cf7939e1f253f621728f7f6559c62b6ee932f",
+      "response_model": "deepseek-v4-flash",
+      "response_sha256": "6622df1181bf63b4f3332f91f838a82b5efaac27addf0cf272c394ced2462c57",
+      "schema_version": "edara.model-capability-probe/v3",
+      "status": "passed",
+      "usage": {
+        "input_tokens": 133,
+        "output_tokens": 38,
+        "total_tokens": 171
+      }
+    },
+    {
+      "campaign_manifest_sha256": "926d772d2654c76737557ff185c63b9621f78e46d78e7230bcaf01f08a5043fb",
+      "configured_model": "glm-5.3-flash",
+      "parameters": {
+        "json_mode": true,
+        "max_tokens": 8192,
+        "request_options": {
+          "thinking": {
+            "type": "enabled"
+          }
+        },
+        "response_format_json": true,
+        "temperature": 1
+      },
+      "request_sha256": "188dfc0cda0da1968dd1e20969181a033e49c64ad8560bcbd51b848eee1c89ff",
+      "response_model": "glm-5.3-flash",
+      "response_sha256": "d2b3bb3c11d8f68e8bc6242b40a2ea6dde9a47671dc47d25141ce2e7c3174a12",
+      "schema_version": "edara.model-capability-probe/v3",
+      "status": "passed",
+      "usage": {
+        "input_tokens": 95,
+        "output_tokens": 53,
+        "total_tokens": 148
+      }
+    }
+  ],
+  "publication": {
+    "only_fast_forward": true,
+    "status": "pending_remote_verification"
+  },
+  "retirement": {
+    "candidate_count": 1,
+    "relative_path": "src/edara/agent/proposal_kernel.py",
+    "source_deleted": false,
+    "status": "pending_user_review",
+    "symbols": [
+      "EVIDENCE_PREFIX_VERIFY_CAPABILITY",
+      "ProposalAgentKernel.prepare_turn verification branch"
+    ]
+  },
+  "rollback": {
+    "commits": [
+      "5ff76e3b013dfeed3a9c10ee43901732fe11fc59"
+    ],
+    "preserve_campaign_budget": true,
+    "preserve_run_evidence": true,
+    "strategy": "git_revert"
+  },
+  "scenarios": [
+    {
+      "engineering_retries": 0,
+      "engineering_verdict": null,
+      "independent_quality": null,
+      "reason": "parser_dependencies_and_offline_resource_loading_not_ready",
+      "run_id": null,
+      "scenario": "A",
+      "scientific_verdict": null,
+      "status": "not_run",
+      "task_id": "T8"
+    },
+    {
+      "engineering_retries": 0,
+      "engineering_verdict": null,
+      "independent_quality": null,
+      "reason": "parser_dependencies_and_offline_resource_loading_not_ready",
+      "run_id": null,
+      "scenario": "C",
+      "scientific_verdict": null,
+      "status": "not_run",
+      "task_id": "T10"
+    },
+    {
+      "engineering_retries": 0,
+      "engineering_verdict": null,
+      "independent_quality": null,
+      "reason": "parser_dependencies_and_offline_resource_loading_not_ready",
+      "run_id": null,
+      "scenario": "B",
+      "scientific_verdict": null,
+      "status": "not_run",
+      "task_id": "T9"
+    },
+    {
+      "engineering_retries": 0,
+      "engineering_verdict": null,
+      "independent_quality": null,
+      "reason": "parser_dependencies_and_offline_resource_loading_not_ready",
+      "run_id": null,
+      "scenario": "D",
+      "scientific_verdict": null,
+      "status": "not_run",
+      "task_id": "T11"
+    },
+    {
+      "engineering_retries": 0,
+      "engineering_verdict": null,
+      "independent_quality": null,
+      "reason": "parser_dependencies_and_offline_resource_loading_not_ready",
+      "run_id": null,
+      "scenario": "E",
+      "scientific_verdict": null,
+      "status": "not_run",
+      "task_id": "T12"
+    }
+  ],
+  "schema_version": "edara.t8-t13-campaign-report/v1",
+  "scope": "Tested shared campaign accounting and priced capability probes; real A-E remain unrun pending parser dependency authorization and offline resource verification.",
+  "source_files": [
+    {
+      "git_blob_sha256": "f5d2e41e1cc4a5219cffb6496bcc25e4c9083abfea035138a60f5abdc94f89c0",
+      "path": "configs/evidence-prefix.json",
+      "tested_sha256": "f5d2e41e1cc4a5219cffb6496bcc25e4c9083abfea035138a60f5abdc94f89c0"
+    },
+    {
+      "git_blob_sha256": "87c43b1d7435bd94d7cf4c716edbd137f8c72a4f36180e6b23fd4f175556cf87",
+      "path": "configs/proposal-prefix.json",
+      "tested_sha256": "87c43b1d7435bd94d7cf4c716edbd137f8c72a4f36180e6b23fd4f175556cf87"
+    },
+    {
+      "git_blob_sha256": "f1a0a06791ad699b1809e064ea06745281694ea22a17df5a0fbdcb18a87dfa9a",
+      "path": "docs/ARCHITECTURE.md",
+      "tested_sha256": "a7b500278afe9bffcf107dee100f69b8f235a62b915265890f6aa3154b77cae9"
+    },
+    {
+      "git_blob_sha256": "9c5e4b8913d2a6613cc650f91024f18d53de72ef725286745caab03d0fd269ce",
+      "path": "docs/OPERATIONS.md",
+      "tested_sha256": "f54d63171ee1aab959786b80fc229093f7843b0773a240333e6512a4f8b482b4"
+    },
+    {
+      "git_blob_sha256": "0cac42a0939fe5a1966613c036a23b65af3cd641f676945491930e9e0f1b87b6",
+      "path": "docs/plan.md",
+      "tested_sha256": "eb491ca058c8e0262652dd428b0ff6ac8f9ed61173c733e980ccf11aa0a33377"
+    },
+    {
+      "git_blob_sha256": "12ee77a7206854e328853c1f43509d88049eb45952b8a8d5900d3af54890c804",
+      "path": "evaluation/README.md",
+      "tested_sha256": "138bf2d6a993d85b50c2b40d1840ea572e7df5473d8a75a5e4fc9fd33cf07031"
+    },
+    {
+      "git_blob_sha256": "62013d19ba14d76c0964a0e4c91f1f99149c2440f4a2dcd9308d261327740511",
+      "path": "evaluation/acceptance_probe.py",
+      "tested_sha256": "62013d19ba14d76c0964a0e4c91f1f99149c2440f4a2dcd9308d261327740511"
+    },
+    {
+      "git_blob_sha256": "6e831db7d4acb05a9ce56adc8e4edb2a97692c057546ffa012b12541c2c579fa",
+      "path": "evaluation/manifests/feature-registry-v1.json",
+      "tested_sha256": "6e831db7d4acb05a9ce56adc8e4edb2a97692c057546ffa012b12541c2c579fa"
+    },
+    {
+      "git_blob_sha256": "7264c48d47fe169a580062485c439b244114e7c4b7ac7c315579a4b1cfffeb28",
+      "path": "evaluation/manifests/test-catalog-v1.json",
+      "tested_sha256": "7264c48d47fe169a580062485c439b244114e7c4b7ac7c315579a4b1cfffeb28"
+    },
+    {
+      "git_blob_sha256": "d178e52abe569dedd720fd67492550a27055233c37b85ff0f5c4d3a13b9f1100",
+      "path": "src/edara/agent/campaign_budget.py",
+      "tested_sha256": "d178e52abe569dedd720fd67492550a27055233c37b85ff0f5c4d3a13b9f1100"
+    },
+    {
+      "git_blob_sha256": "8d4b800543d863edd938d2490d865b49f1c6892de99e2df2656c3763a81fea17",
+      "path": "src/edara/agent/cli.py",
+      "tested_sha256": "8d4b800543d863edd938d2490d865b49f1c6892de99e2df2656c3763a81fea17"
+    },
+    {
+      "git_blob_sha256": "820ba073b45815119f45ee6ab0da622336a7b1d56ce650ad5a3e8ce03539c8ce",
+      "path": "src/edara/agent/model_transport.py",
+      "tested_sha256": "820ba073b45815119f45ee6ab0da622336a7b1d56ce650ad5a3e8ce03539c8ce"
+    },
+    {
+      "git_blob_sha256": "0b6d933194c0a7fc7e49bdf35be99ca032eb3fc289169f083a8d988149ff5299",
+      "path": "src/edara/agent/run_control.py",
+      "tested_sha256": "0b6d933194c0a7fc7e49bdf35be99ca032eb3fc289169f083a8d988149ff5299"
+    },
+    {
+      "git_blob_sha256": "62793d586c12a7d7e3d0e9386d4e470905b4f2cc467d33701ad2b98ae47564be",
+      "path": "src/edara/agent/runtime.py",
+      "tested_sha256": "62793d586c12a7d7e3d0e9386d4e470905b4f2cc467d33701ad2b98ae47564be"
+    },
+    {
+      "git_blob_sha256": "4d3faa56150fc8cd9a7e32860bbba30db14274c429aab538748044f230c6950d",
+      "path": "src/edara/agent/runtime_config.py",
+      "tested_sha256": "4d3faa56150fc8cd9a7e32860bbba30db14274c429aab538748044f230c6950d"
+    },
+    {
+      "git_blob_sha256": "da450e0f6d56d10a1111b32104f9b001ad8ff234b399f9df4bb45c6865226c48",
+      "path": "src/edara/llm/budget.py",
+      "tested_sha256": "da450e0f6d56d10a1111b32104f9b001ad8ff234b399f9df4bb45c6865226c48"
+    },
+    {
+      "git_blob_sha256": "f9f1435c11e3114daf2167c592ffb3a66ae1f6d496c4c00186d3b664d12f5200",
+      "path": "tests/test_agent_acceptance_probe.py",
+      "tested_sha256": "f9f1435c11e3114daf2167c592ffb3a66ae1f6d496c4c00186d3b664d12f5200"
+    },
+    {
+      "git_blob_sha256": "030925109ec6a2d4f1f82949bf56c874a96dc407d39e3ae9079fc1af47026046",
+      "path": "tests/test_agent_campaign_budget.py",
+      "tested_sha256": "030925109ec6a2d4f1f82949bf56c874a96dc407d39e3ae9079fc1af47026046"
+    },
+    {
+      "git_blob_sha256": "d7526b68700b23b9b7fc8fc3f59a939abf1ab1e16d81e1882133a021ea8a8b64",
+      "path": "tools/acceptance_probe.py",
+      "tested_sha256": "d7526b68700b23b9b7fc8fc3f59a939abf1ab1e16d81e1882133a021ea8a8b64"
+    }
+  ],
+  "verdict": "blocked"
+}

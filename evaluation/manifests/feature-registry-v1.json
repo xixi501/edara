@@ -1920,7 +1920,9 @@
       "feature_id": "P24-P4-W5",
       "implementation": {
         "boundary": "\u8de8\u8fd0\u884c\u8d39\u7528\u3001A C B D E \u8bc1\u636e\u3001\u5f85\u5ba1\u9000\u5f79\u53ca\u53d1\u5e03\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
-        "commits": [],
+        "commits": [
+          "5ff76e3b013dfeed3a9c10ee43901732fe11fc59"
+        ],
         "paths": [
           "evaluation/acceptance_probe.py",
           "src/edara/agent/campaign_budget.py",
@@ -1940,9 +1942,19 @@
         "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
       ],
       "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "5ff76e3b013dfeed3a9c10ee43901732fe11fc59",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/t8-t13-campaign-report-v1.json",
+        "schema_version": "edara.t8-t13-campaign-report/v1",
+        "sha256": "f961927fa220f84a7990cccbfe56df18c736c35d1362fd53d7aa86ee2146d7f0",
+        "verdict": "blocked",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "5ff76e3b013dfeed3a9c10ee43901732fe11fc59"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -1952,7 +1964,7 @@
         "stage-2",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "blocked",
       "title": "\u6709\u754c\u771f\u5b9e\u9a8c\u6536\u4e0e\u9000\u5f79\u6536\u5c3e"
     },
     {

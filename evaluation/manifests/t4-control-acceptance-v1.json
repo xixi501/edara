@@ -1,0 +1,123 @@
+{
+  "bound_commit": "8014d486250010daffeacbeb05e8c1cc4602d526",
+  "checks": {
+    "continuous_w11": true,
+    "evidence_regression": true,
+    "governance": true,
+    "independent_atomic_completion": true,
+    "native_acceptance": true,
+    "network_retry_accounting": true,
+    "pause_and_budget_persistence": true,
+    "response_reuse_new_process": true,
+    "skill_network_permission": true
+  },
+  "development_failures": [
+    {
+      "reason": "Control resource counters exceeded the historical Policy view field set",
+      "resolution": "Keep execution/network counters in control; preserve Policy view contract."
+    },
+    {
+      "reason": "Offline Policy fixture used action type instead of decision type",
+      "resolution": "Use the existing exact decision/action mapping."
+    },
+    {
+      "reason": "Network fixture used nonexistent live policy mode",
+      "resolution": "Use strict mode with injected offline HTTP responses."
+    }
+  ],
+  "feature_id": "P24-P4-W1",
+  "not_run": [
+    "live model calls",
+    "real A-E research",
+    "wheel installation for T7",
+    "production memory and Proposal integration"
+  ],
+  "rollback": {
+    "commits": [
+      "8014d486250010daffeacbeb05e8c1cc4602d526"
+    ],
+    "preserve_historical_runs": true,
+    "strategy": "git_revert"
+  },
+  "schema_version": "edara.t4-control-acceptance/v1",
+  "scope": "offline native W11 control; not live research or complete Stage 0-3",
+  "source_bindings": [
+    {
+      "git_blob_sha256": "7116c04b17f988b3ebe9c1bd34d21a7927c070872483743daae6084a109eae30",
+      "path": "src/edara/agent/model_budget_state.py",
+      "tested_sha256": "7116c04b17f988b3ebe9c1bd34d21a7927c070872483743daae6084a109eae30"
+    },
+    {
+      "git_blob_sha256": "fc621bf8a79c0609bfdf751aea6ca6f81c5ba1f7de8dd211f3b892fd6e95f015",
+      "path": "src/edara/agent/native_loop.py",
+      "tested_sha256": "5c0b8d2f84e3e36fb3919e884cb39b9d4a2c793693e60bed4f12d2fc9092b07b"
+    },
+    {
+      "git_blob_sha256": "5fd444288d7d85ebae3b1865533b46754fde35d0a5117f1f340bd63d114cd754",
+      "path": "src/edara/agent/network_state.py",
+      "tested_sha256": "5fd444288d7d85ebae3b1865533b46754fde35d0a5117f1f340bd63d114cd754"
+    },
+    {
+      "git_blob_sha256": "0761db0c30d4dc8389c61014c42816b401f8d3fc0bdb833a9e007dd726d92e31",
+      "path": "src/edara/agent/run_control.py",
+      "tested_sha256": "0761db0c30d4dc8389c61014c42816b401f8d3fc0bdb833a9e007dd726d92e31"
+    },
+    {
+      "git_blob_sha256": "33dd7f9a4fd58c0a7bdec0ca2d4dc1d167a14267ff594212dde4f81e8513fc4c",
+      "path": "src/edara/agent/turn_state.py",
+      "tested_sha256": "33dd7f9a4fd58c0a7bdec0ca2d4dc1d167a14267ff594212dde4f81e8513fc4c"
+    },
+    {
+      "git_blob_sha256": "a52a5f1ddf49ea3518df7754cbe6840304c02e02c9fdb4a7411cad59b9680e97",
+      "path": "src/edara/search/adapter.py",
+      "tested_sha256": "a52a5f1ddf49ea3518df7754cbe6840304c02e02c9fdb4a7411cad59b9680e97"
+    },
+    {
+      "git_blob_sha256": "8ecf95068ac4bdb3f468d5af6ea3e3129b9b3de9aea6d53dce85d7e3681ca779",
+      "path": "src/edara/search/arxiv_fulltext.py",
+      "tested_sha256": "8ecf95068ac4bdb3f468d5af6ea3e3129b9b3de9aea6d53dce85d7e3681ca779"
+    },
+    {
+      "git_blob_sha256": "6abf5b9206fbe555c8ccfd01bae8db1b1212c716fae8e4c1287ec4a36d3f78d0",
+      "path": "src/edara/search/openalex_fulltext.py",
+      "tested_sha256": "6abf5b9206fbe555c8ccfd01bae8db1b1212c716fae8e4c1287ec4a36d3f78d0"
+    },
+    {
+      "git_blob_sha256": "152238f62d2dc15742aa40faada1059e73186569c7de9c82e65230a4d578f8f2",
+      "path": "tests/control_fixture.py",
+      "tested_sha256": "152238f62d2dc15742aa40faada1059e73186569c7de9c82e65230a4d578f8f2"
+    },
+    {
+      "git_blob_sha256": "04c56607836ecaaf367662dfc59cf3e4fe751aab5dda6518526887ceaf1f7692",
+      "path": "tests/test_agent_network_state.py",
+      "tested_sha256": "04c56607836ecaaf367662dfc59cf3e4fe751aab5dda6518526887ceaf1f7692"
+    },
+    {
+      "git_blob_sha256": "4968b55868e860a9351d46c90dc5686f53c1074e208f1714f76279590c5867a5",
+      "path": "tests/test_agent_run_control.py",
+      "tested_sha256": "4968b55868e860a9351d46c90dc5686f53c1074e208f1714f76279590c5867a5"
+    }
+  ],
+  "test_runs": [
+    {
+      "command": ".venv/Scripts/python.exe tools/test_runner.py run -- tests/test_agent_run_control.py tests/test_agent_network_state.py tests/test_agent_evidence_state.py tests/test_agent_model_budget_state.py tests/test_migration_boundary.py tests/test_migration_completeness.py -q -x",
+      "failed": 0,
+      "note": "Before final per-Skill network permission refinement; affected paths rechecked below.",
+      "passed": 34,
+      "seconds": 147.9
+    },
+    {
+      "command": ".venv/Scripts/python.exe tools/test_runner.py run -- tests/test_agent_network_state.py tests/test_agent_turn_state.py tests/test_search.py -q -x",
+      "failed": 0,
+      "passed": 54,
+      "seconds": 10.16
+    },
+    {
+      "command": ".venv/Scripts/python.exe tools/test_runner.py run -- tests/test_agent_network_state.py tests/test_migration_boundary.py tests/test_migration_completeness.py -q -x",
+      "failed": 0,
+      "passed": 17,
+      "seconds": 43.31
+    }
+  ],
+  "verdict": "passed"
+}

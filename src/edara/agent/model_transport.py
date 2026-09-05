@@ -191,6 +191,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         from .store_v2 import _key
 
         self._operation_prefix = _key(invocation_id)
+        bind = getattr(self.context_factory, 'bind_execution', None)
+        if bind is not None:
+            bind(invocation_id)
         self._ordinal = 0
         self.call_ids = []
         self.last_receipt = None

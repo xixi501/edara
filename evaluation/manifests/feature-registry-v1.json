@@ -1485,7 +1485,12 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/test_agent_evidence_state.py::test_evidence_atomic_sources_conflict_and_gap_history"
+          "tests/test_agent_research_context.py::test_local_bge_native_context_with_explicit_resource",
+          "tests/test_agent_research_context.py::test_native_context_cannot_omit_required_sources",
+          "tests/test_agent_research_context.py::test_native_memory_retirement_preserves_historical_sources",
+          "tests/test_agent_research_context.py::test_native_research_sources_enter_captured_policy_request",
+          "tests/test_agent_research_context.py::test_recovery_reuses_captured_native_context_in_new_process",
+          "tests/test_agent_research_context.py::test_source_labels_cannot_grant_native_reviewer_access"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -1497,6 +1502,36 @@
           {
             "evidence_field": "checks.native_acceptance",
             "metric_id": "native_acceptance",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.source_and_role_binding",
+            "metric_id": "source_and_role_binding",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.required_context_complete",
+            "metric_id": "required_context_complete",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.history_and_invalidation",
+            "metric_id": "history_and_invalidation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.response_reuse",
+            "metric_id": "response_reuse",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.local_hybrid_retrieval",
+            "metric_id": "local_hybrid_retrieval",
             "operator": "eq",
             "target": true
           }
@@ -1528,6 +1563,9 @@
       ],
       "dependencies": {
         "components": [
+          "src/edara/agent/evidence_state.py",
+          "src/edara/agent/local_embedding.py",
+          "src/edara/agent/model_budget_state.py",
           "src/edara/agent/research_memory.py"
         ],
         "feature_ids": [
@@ -1540,7 +1578,13 @@
         "boundary": "\u7814\u7a76\u5236\u54c1\u6743\u9650\u3001\u56fa\u5b9a\u68c0\u7d22\u548c\u5b9e\u9645\u6a21\u578b\u4e0a\u4e0b\u6587\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
         "commits": [],
         "paths": [
-          "src/edara/agent/research_memory.py"
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/research_context.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/research_memory_sources.py",
+          "tests/test_agent_research_context.py"
         ]
       },
       "non_goals": [

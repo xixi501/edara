@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Mapping, Sequence
-from .research_memory import CAPSULE_CODEC, validate_context_capsule, validate_context_transition
+from .research_memory import CAPSULE_CODEC, CAPSULE_V2_CODEC, validate_context_capsule, validate_context_transition
 from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectCodec, ObjectRef, StateReadView, StateRef, StateStoreError, StateUpdate, _key, canonical_bytes, digest
 
 REQUEST_SCHEMA = "edara.agent-model-request/v1"
@@ -46,7 +46,7 @@ def validate_request(value: object) -> dict[str, object]:
         raise StateStoreError("Model request fields differ.")
     _key(value["operation_id"])
     ref = ObjectRef.parse(value["context_ref"])
-    if ref.kind != "context_capsule" or ref.object_schema != CAPSULE_CODEC.schema:
+    if ref.kind != "context_capsule" or ref.object_schema not in {CAPSULE_CODEC.schema,CAPSULE_V2_CODEC.schema}:
         raise StateStoreError("Model request lacks its exact ContextCapsule.")
     if not isinstance(value["parameters"], dict) or not isinstance(value["model_identity"], dict):
         raise StateStoreError("Request identity and parameters must be explicit JSON.")

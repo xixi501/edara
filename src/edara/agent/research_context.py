@@ -1,0 +1,156 @@
+"""Build actual model contexts from committed, role-scoped research materials."""
+from __future__ import annotations
+
+import re
+from .model_budget_state import read_model_authorization
+from .research_memory import (ContextBudgetExceeded, MemoryQuery, MemoryResult, ResearchMemoryIndex,
+                             build_context_capsule)
+from .research_memory_sources import material_catalog, synchronize_memory
+from .store_v2 import ObjectRef, StateStoreError, canonical_bytes
+from .task_state import read_task_root
+
+
+def referenced_hashes(value):
+    if isinstance(value, dict):
+        for item in value.values():
+            yield from referenced_hashes(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from referenced_hashes(item)
+    elif isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value):
+        yield value
+
+
+def context_sources(view, *, role, invocation_id=None):
+    """Reviewer retrieval follows this invocation, never the whole run history."""
+    catalog = material_catalog(view)
+    active = {sha for sha, (_, status, roles) in catalog.items() if status == 'active' and role in roles}
+    inputs = {ref.sha256 for _, ref in view.references('inputs')}
+    required = set(inputs)
+    if role == 'policy':
+        allowed = active
+    else:
+        prepared = view.get('skill_invocations', invocation_id) if invocation_id else None
+        if prepared is None:
+            raise StateStoreError('Research retrieval lacks its prepared Skill invocation.')
+        selected = set(referenced_hashes(prepared['invocation']['inputs']))
+        known = {ref.sha256: ref for _, ref in view.references('research_artifacts') if ref.kind == 'research_artifact'}
+        seen, pending = set(), list(selected)
+        while pending:
+            sha = pending.pop()
+            if sha in seen or sha not in known:
+                continue
+            seen.add(sha)
+            pending.extend(set(referenced_hashes(view.read_object(known[sha]))) - seen)
+        selected |= seen
+        # Skill ports already capture their exact selected passages in prompt.
+        # A transitive parsed-paper reference is permission to retrieve, not a
+        # demand to duplicate every paragraph of the PDF in every review.
+        required |= {sha for sha in selected & active if catalog[sha][0].object_schema in {
+            'edara.technical-atom-set/v1', 'edara.evidence-statement/v1'}}
+        allowed = (inputs | selected) & active if role == 'scientific_reviewer' else active
+    # Support, counterevidence and boundaries for the selected atom remain
+    # mandatory together. A newer relation cannot overwrite a conflict.
+    from .evidence_state import read_evidence
+    for evidence in read_evidence(view):
+        bindings = evidence['bindings']
+        atom_sha = bindings['atom_set']['sha256']
+        if role == 'policy' or atom_sha in required:
+            required.add(bindings['statement']['sha256'])
+            required.add(atom_sha)
+            if role != 'scientific_reviewer':
+                required.add(evidence['artifact']['sha256'])
+    if not required <= active:
+        raise StateStoreError('Required context sources are inactive or outside the role scope.')
+    return allowed | required, required
+
+
+def request_token_upper_bound(messages):
+    # UTF-8 byte count is a conservative content bound, not a claim to use
+    # DeepSeek's or GLM's exact tokenizer. Explicit framing overhead is added.
+    return sum(len(m['content'].encode('utf-8')) + 32 for m in messages) + 32
+
+
+class NativeResearchContext:
+    def __init__(self, *, encoder, chunk_spans, mode='hybrid'):
+        if mode == 'hybrid' and encoder is None:
+            raise StateStoreError('Native hybrid memory requires its frozen local encoder.')
+        self.encoder, self.chunk_spans, self.mode = encoder, chunk_spans, mode
+        self.invocation_id = None
+        self.indexes = {}
+
+    def bind_execution(self, invocation_id):
+        self.invocation_id = invocation_id
+
+    def synchronize(self, store):
+        return synchronize_memory(store, chunk_spans=self.chunk_spans)
+
+    def close(self):
+        for index in self.indexes.values():
+            index.close()
+        self.indexes.clear()
+
+    def __call__(self, view, *, role, system, prompt, identity):
+        scope = read_task_root(view)['task_id']
+        allowed, required_sources = context_sources(view, role=role, invocation_id=self.invocation_id)
+        previous = self.indexes.get(role)
+        index = ResearchMemoryIndex(view, role=role, research_scope=scope, encoder=self.encoder,
+                                    mode=self.mode, previous=previous)
+        if previous is not None:
+            previous.close()
+        self.indexes[role] = index
+        required = tuple(key for key in index.ids if index.items[key][0]['source_ref']['sha256'] in required_sources)
+        represented = {index.items[key][0]['source_ref']['sha256'] for key in required}
+        if represented != required_sources:
+            raise StateStoreError('Required research sources are missing from the synchronized memory.')
+        if len(required) > 80:
+            raise ContextBudgetExceeded('Required research source fragments exceed the retrieval candidate bound.')
+        # The embedding query is a bounded research question, not the entire
+        # model prompt/JSON envelope. Mandatory sources remain separate.
+        query_text = read_task_root(view)['objective']
+        if self.invocation_id and role != 'policy':
+            query_text += '\n' + view.get('skill_invocations', self.invocation_id)['invocation']['capability_id']
+        if self.encoder is not None:
+            start,end = self.chunk_spans(query_text)[0]
+            query_text = query_text[start:end]
+        result = index.query(MemoryQuery(view.state_ref, role, scope, query_text, required, limit=80))
+        scoped = MemoryResult(result.query, result.index_sha256,
+            tuple(hit for hit in result.hits if hit.source_ref.sha256 in allowed), result.retrieval_mode)
+        limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
+        return build_context_capsule(scoped, instructions=system, model_identity=identity,
+            count_tokens=request_token_upper_bound, tokenizer_identity={'algorithm':'utf8-bytes-plus-framing/v1'},
+            request_token_limit=limit, request_prompt=prompt)
+
+
+def validate_native_context_transition(view, batch):
+    for update in batch.updates:
+        if update.collection != 'model_requests':
+            continue
+        request = view.read_object(update.value)
+        capsule = view.read_object(ObjectRef.parse(request['context_ref']))
+        role = capsule['role']
+        invocation = request['operation_id'].split(':model:', 1)[0] if role != 'policy' else None
+        allowed, required_sources = context_sources(view, role=role, invocation_id=invocation)
+        items = [view.read_object(ObjectRef.parse(ref)) for ref in capsule['source_refs']]
+        if any(item['source_ref']['sha256'] not in allowed for item in items):
+            raise StateStoreError('Captured context exceeds the current action source scope.')
+        required = {key for key, ref in view.references('memories')
+                    if (item := view.read_object(ref))['status'] == 'active' and role in item['roles']
+                    and item['source_ref']['sha256'] in required_sources}
+        if required != set(capsule['required_ids']):
+            raise StateStoreError('Captured context omits mandatory research evidence.')
+        if {item['source_ref']['sha256'] for item in items if item['memory_id'] in required} != required_sources:
+            raise StateStoreError('Captured context lacks the complete required source set.')
+        import json
+        retrieval = json.loads(capsule['messages'][1]['content'])['sources']
+        from .research_memory import SOURCE_COLUMNS
+        retrieval_count = request_token_upper_bound([{'role':'user','content':canonical_bytes(
+            {'source_columns':SOURCE_COLUMNS,'sources':retrieval}).decode()}])
+        limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
+        if (capsule.get('schema_version') != 'edara.agent-context-capsule/v2'
+                or capsule.get('retrieval_token_count') != retrieval_count
+                or capsule.get('retrieval_token_limit') != 6000 or capsule['token_limit'] != limit):
+            raise StateStoreError('Native context budgets differ from their frozen accounting.')
+        if (capsule['tokenizer_identity'] != {'algorithm':'utf8-bytes-plus-framing/v1'}
+                or capsule['token_count'] != request_token_upper_bound(capsule['messages'])):
+            raise StateStoreError('Native request token bound differs from its actual messages.')

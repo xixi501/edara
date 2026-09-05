@@ -57,6 +57,10 @@ drafts = coordinator.prepare_actions(context)
 
 ## 资源和维护工具
 
+原生研究记忆装配向 NativeResearchLoop 及模型端口提供同一个 `NativeResearchContext`，注册 `MEMORY_CODEC`、`CAPSULE_V2_CODEC` 和来源/上下文验证器。新决策前同步已提交制品；已有响应恢复直接复用其胶囊。编码器及切分器由运行配置显式注入，本地 BGE 使用自身的冻结段落切分；全文基线须明确选择 `lexical_baseline`，不能作为混合检索通过的证据。
+
+完整模型请求使用明确标注的 UTF-8 字节加消息封装上界计量，不冒充供应商的精确 tokenizer。上下文保留紧凑引用与完整审计引用的对应；超出必需来源预算时记录 `required_context_exceeds_budget` 暂停。索引、向量缓存和内存连接均为可重建投影，结束运行时关闭上下文对象。
+
 模型、缓存、wheelhouse 和维护记录保留在仓库外 D 盘；模板使用相对路径或调用方显式参数，不提交本机配置。BGE 资源准备工具见 `tools/prepare_agent_embedding.py`，冻结检索配置见 [可靠性配置](../evaluation/manifests/p24-agent-reliability-profile-v1.json)。基础导入不加载 BGE/Docling，正式运行只使用校验后的本地资源。
 
 `tools/agent_memory_benchmark.py` 使用冻结合成查询集比较检索，不调用生成模型。`tools/state_store_v2_benchmark.py --output-dir <外部新目录>` 仅运行 v2 控制节点增长场景，分别报告热读、提交、审计和控制空间；合成 Store 用后清理，保留 report。该工具不运行 v1，也不证明科研状态或性能目标已经验收。

@@ -20,7 +20,7 @@ The run factory supplies frozen Skills, model ports and external resource limits
 No writer fallback, implicit provider creation, or unbounded run loop is provided.
     """
 
-    def __init__(self, store, *, registry, model_ports=(), network_transport=None):
+    def __init__(self, store, *, registry, model_ports=(), network_transport=None, research_context=None):
         required = (validate_task_transition, validate_plan_transition, validate_execution_transition,
                     validate_research_execution_transition, validate_turn_transition, validate_call_transition, validate_evidence_transition)
         if any(validator not in store._validators.values() for validator in required):
@@ -30,6 +30,13 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         self.store, self.registry = store, registry
         self.model_ports = tuple(model_ports)
         self.network_transport = network_transport
+        self.research_context = research_context
+        if research_context is not None:
+            from .research_memory_sources import validate_native_memory_transition
+            from .research_context import validate_native_context_transition
+            if any(v not in store._validators.values() for v in
+                   (validate_native_memory_transition, validate_native_context_transition)):
+                raise StateStoreError('Native memory lacks its source and context validators.')
         self.kernel = ResearchEvidenceAgentKernel()
 
     def initialize_plan(self, *, created_at):
@@ -165,6 +172,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
     def step(self, *, created_at, policy_model=None):
         from .model_budget_state import ModelBudgetExceeded
         from .network_state import NetworkBudgetExceeded
+        from .research_memory import ContextBudgetExceeded
         from edara.llm.budget import LLMBudgetError
         try:
             return self._step(created_at=created_at, policy_model=policy_model)
@@ -172,6 +180,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             return self.pause(created_at=created_at, reason_code='model_budget_exhausted')
         except NetworkBudgetExceeded:
             return self.pause(created_at=created_at, reason_code='network_budget_exhausted')
+        except ContextBudgetExceeded:
+            return self.pause(created_at=created_at, reason_code='required_context_exceeds_budget')
         except LLMBudgetError as error:
             if error.code != 'budget_exhausted':
                 raise
@@ -200,6 +210,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             return self.pause(created_at=created_at, reason_code=self._uncertain_delivery())
         turn = pending_turn(self.store.view())
         if turn is None:
+            if self.research_context is not None and not (policy_model and policy_model.pending_view()):
+                self.research_context.synchronize(self.store)
             if state['remaining']['steps'] == 0:
                 return self.pause(created_at=created_at, reason_code='step_budget_exhausted')
             prepared = self.kernel.prepare_turn(plan=read_plan(self.store.view()))

@@ -16,6 +16,12 @@ MEMORY_SCHEMA = "edara.agent-research-memory/v1"
 
 
 CAPSULE_SCHEMA = "edara.agent-context-capsule/v1"
+CAPSULE_V2_SCHEMA = "edara.agent-context-capsule/v2"
+SOURCE_COLUMNS = ['source_index', 'source_group', 'field', 'text', 'required']
+
+
+class ContextBudgetExceeded(StateStoreError):
+    """Required instructions or sources cannot fit the frozen context limits."""
 
 
 ROLES = frozenset({"policy", "proposer", "scientific_reviewer"})
@@ -78,7 +84,13 @@ def validate_memory_item(value: object) -> dict[str, object]:
     return value
 
 
-def _source_text(view: StateReadView, item: Mapping[str, object]) -> str:
+def _source_text(view: StateReadView, item: Mapping[str, object], *, catalog=None) -> str:
+    if item['text_field'].startswith('/'):
+        from .research_memory_sources import native_source_text
+        fragment = native_source_text(view, item, catalog=catalog)
+        if hashlib.sha256(fragment.encode()).hexdigest() != item['text_sha256']:
+            raise StateStoreError('Native memory source span hash differs.')
+        return fragment
     source = view.read_object(ObjectRef.parse(item["source_ref"]))
     # Visibility must be assigned by the source ingestion boundary. An absent
     # label is not permission to index arbitrary research or benchmark bytes.
@@ -108,6 +120,7 @@ def build_memory_item(*, source_ref: ObjectRef, text_field: str, source_text: st
 
 
 def validate_memory_transition(view: StateReadView, batch: CommitBatch) -> None:
+    native_catalog = None
     for update in batch.updates:
         if update.collection != "memories":
             continue
@@ -116,9 +129,13 @@ def validate_memory_transition(view: StateReadView, batch: CommitBatch) -> None:
         item = validate_memory_item(view.read_object(update.value))
         if item["memory_id"] != update.key:
             raise StateStoreError("Memory key differs from its source identity.")
-        _source_text(view, item)
+        if item['text_field'].startswith('/') and native_catalog is None:
+            from .research_memory_sources import material_catalog
+            native_catalog = material_catalog(view)
+        _source_text(view, item, catalog=native_catalog)
         old = view.get("memories", update.key)
-        if old is not None and old["status"] != "active" and item["status"] == "active":
+        if (old is not None and old["status"] != "active" and item["status"] == "active"
+                and not item['text_field'].startswith('/')):
             raise StateStoreError("Invalidated memory cannot be silently reactivated.")
 
 
@@ -170,6 +187,7 @@ class MemoryHit:
     status: str
     score: float
     required: bool
+    text_field: str = ''
 
     def as_dict(self) -> dict[str, object]:
         return {"memory_id": self.memory_id, "memory_ref": self.memory_ref.as_dict(),
@@ -206,11 +224,19 @@ class ResearchMemoryIndex:
         self.statuses = statuses
         self.encoder = encoder
         self.items: dict[str, tuple[dict[str, object], ObjectRef, str]] = {}
+        native_catalog = None
         for memory_id, reference in view.references("memories"):
             item = validate_memory_item(view.read_object(reference))
             if role not in item["roles"] or item["research_scope"] != research_scope or item["status"] not in statuses:
                 continue
-            self.items[memory_id] = (item, reference, _source_text(view, item))
+            if item['text_field'].startswith('/') and native_catalog is None:
+                from .research_memory_sources import material_catalog
+                native_catalog = material_catalog(view)
+            if item['text_field'].startswith('/'):
+                access = native_catalog.get(item['source_ref']['sha256'])
+                if access is not None and access[1] != item['status']:
+                    continue
+            self.items[memory_id] = (item, reference, _source_text(view, item, catalog=native_catalog))
         self.ids = sorted(self.items)
         self.connection = sqlite3.connect(":memory:")
         try:
@@ -383,7 +409,8 @@ class ResearchMemoryIndex:
         for key in ordered:
             item, ref, text = self.items[key]
             hits.append(MemoryHit(key, ref, ObjectRef.parse(item["source_ref"]), text,
-                                  item["start"], item["end"], item["status"], scores[key], key in query.required_ids))
+                                  item["start"], item["end"], item["status"], scores[key], key in query.required_ids,
+                                  item['text_field']))
         return MemoryResult(query, self.index_sha256, tuple(hits), self.mode)
 
 
@@ -391,16 +418,30 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
                           model_identity: Mapping[str, object],
                           count_tokens: Callable[[Sequence[Mapping[str, str]]], int],
                           tokenizer_identity: Mapping[str, object],
-                          token_limit: int = 6000) -> dict[str, object]:
+                          token_limit: int = 6000, request_token_limit: int | None = None,
+                          request_prompt: str | None = None) -> dict[str, object]:
     if type(token_limit) is not int or token_limit <= 0 or token_limit > 6000:
         raise StateStoreError("Context token limit exceeds the frozen retrieval budget.")
     if not instructions.strip() or not model_identity or not tokenizer_identity:
         raise StateStoreError("Context instructions and model identity are required.")
     selected: list[MemoryHit] = []
+    if request_prompt is not None and (not request_prompt.strip() or request_token_limit is None):
+        raise StateStoreError('Separate request text requires a v2 context and nonempty prompt.')
+
+    def sources(hits):
+        if request_token_limit is None:
+            return [hit.as_dict() for hit in hits]
+        # Full ObjectRefs stay in the audited capsule. Models receive one
+        # compact citation index per fragment instead of repeated run/hashes.
+        groups = {sha:index for index,sha in enumerate(dict.fromkeys(hit.source_ref.sha256 for hit in hits))}
+        return [[index, groups[hit.source_ref.sha256], hit.text_field, hit.text, hit.required]
+                for index, hit in enumerate(hits)]
 
     def messages(hits):
-        return [{"role": "system", "content": instructions}, {"role": "user", "content": canonical_bytes({
-            "query": result.query.text, "sources": [hit.as_dict() for hit in hits]}).decode()}]
+        body = {'query': result.query.text if request_prompt is None else request_prompt, 'sources': sources(hits)}
+        if request_token_limit is not None:
+            body['source_columns'] = SOURCE_COLUMNS
+        return [{"role": "system", "content": instructions}, {"role": "user", "content": canonical_bytes(body).decode()}]
 
     def tokens(hits):
         total = count_tokens(messages(hits))
@@ -408,15 +449,26 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
             raise StateStoreError("Context tokenizer returned an invalid count.")
         return total
 
+    def retrieval_tokens(hits):
+        return count_tokens([{'role':'user','content':canonical_bytes({'source_columns':SOURCE_COLUMNS,'sources':sources(hits)}).decode()}])
+
+    def fits(hits):
+        if request_token_limit is None:
+            return tokens(hits) <= token_limit
+        return tokens(hits) <= request_token_limit and retrieval_tokens(hits) <= token_limit
+
+    if request_token_limit is not None and (type(request_token_limit) is not int or request_token_limit <= 0):
+        raise StateStoreError('Request context budget must be positive.')
+
     required = [hit for hit in result.hits if hit.required]
-    if {hit.memory_id for hit in required} != set(result.query.required_ids) or tokens(required) > token_limit:
-        raise StateStoreError("Required evidence and instructions exceed the context budget.")
+    if {hit.memory_id for hit in required} != set(result.query.required_ids) or not fits(required):
+        raise ContextBudgetExceeded("Required evidence and instructions exceed the context budget.")
     selected.extend(required)
     omitted = []
     for hit in result.hits:
         if hit.required:
             continue
-        if tokens([*selected, hit]) <= token_limit:
+        if fits([*selected, hit]):
             selected.append(hit)
         else:
             omitted.append(hit.memory_id)
@@ -428,6 +480,10 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
         "source_refs": [hit.memory_ref.as_dict() for hit in selected],
         "required_ids": list(result.query.required_ids), "omitted_ids": omitted,
         "token_count": tokens(selected), "token_limit": token_limit}
+    if request_token_limit is not None:
+        payload.update(schema_version=CAPSULE_V2_SCHEMA, token_limit=request_token_limit,
+                       retrieval_token_count=retrieval_tokens(selected), retrieval_token_limit=token_limit,
+                       retrieval_query=result.query.text)
     return validate_context_capsule({**payload, "capsule_sha256": digest(payload)})
 
 
@@ -435,7 +491,14 @@ def validate_context_capsule(value: object) -> dict[str, object]:
     fields = {"schema_version", "state_ref", "role", "research_scope", "index_sha256",
               "retrieval_mode", "model_identity", "messages", "source_refs", "required_ids",
               "omitted_ids", "token_count", "token_limit", "capsule_sha256", "tokenizer_identity"}
-    if not isinstance(value, dict) or set(value) != fields or value["schema_version"] != CAPSULE_SCHEMA:
+    native = isinstance(value, dict) and value.get('schema_version') == CAPSULE_V2_SCHEMA
+    if native:
+        fields |= {'retrieval_token_count', 'retrieval_token_limit', 'retrieval_query'}
+        _text(value.get('retrieval_query'), 'retrieval query')
+        if (type(value.get('retrieval_token_count')) is not int or type(value.get('retrieval_token_limit')) is not int
+                or not 0 <= value['retrieval_token_count'] <= value['retrieval_token_limit'] <= 6000):
+            raise StateStoreError('Retrieval context budget is invalid.')
+    if not isinstance(value, dict) or set(value) != fields or value["schema_version"] not in {CAPSULE_SCHEMA,CAPSULE_V2_SCHEMA}:
         raise StateStoreError("Context capsule fields or schema differ.")
     state_ref = StateRef.parse(value["state_ref"])
     if value["role"] not in ROLES or value["retrieval_mode"] not in {"hybrid", "lexical_baseline"}:
@@ -445,7 +508,8 @@ def validate_context_capsule(value: object) -> dict[str, object]:
             or not isinstance(value["tokenizer_identity"], dict) or not value["tokenizer_identity"]):
         raise StateStoreError("Context model identity is missing.")
     if (type(value["token_count"]) is not int or type(value["token_limit"]) is not int
-            or not 0 <= value["token_count"] <= value["token_limit"] <= 6000
+            or not 0 <= value["token_count"] <= value["token_limit"]
+            or (not native and value["token_limit"] > 6000)
             or value["token_limit"] == 0):
         raise StateStoreError("Context token accounting is invalid.")
     if not isinstance(value["messages"], list) or len(value["messages"]) != 2:
@@ -470,20 +534,32 @@ def validate_context_capsule(value: object) -> dict[str, object]:
         content = json.loads(value["messages"][1]["content"])
     except (ValueError, TypeError) as error:
         raise StateStoreError("Captured source message is not exact JSON.") from error
-    if (not isinstance(content, dict) or set(content) != {"query", "sources"}
+    message_fields = {'query','sources','source_columns'} if native else {'query','sources'}
+    if (not isinstance(content, dict) or set(content) != message_fields
             or canonical_bytes(content).decode() != value["messages"][1]["content"]
             or not isinstance(content["sources"], list)):
         raise StateStoreError("Captured source message fields differ.")
     _text(content["query"], "query")
     source_fields = {"memory_id", "memory_ref", "source_ref", "text", "start", "end", "status", "score", "required"}
+    if native:
+        if (content['source_columns'] != SOURCE_COLUMNS or any(not isinstance(row,list) or len(row)!=len(SOURCE_COLUMNS)
+                                                             for row in content['sources'])):
+            raise StateStoreError('Compact source columns or rows differ.')
+        content = dict(content,sources=[dict(zip(SOURCE_COLUMNS,row)) for row in content['sources']])
+        source_fields = set(SOURCE_COLUMNS)
     for source in content["sources"]:
         if (not isinstance(source, dict) or set(source) != source_fields
                 or not isinstance(source["text"], str) or type(source["required"]) is not bool
-                or type(source["score"]) not in {int, float} or not math.isfinite(source["score"])):
+                or (not native and (type(source["score"]) not in {int, float} or not math.isfinite(source["score"])))):
             raise StateStoreError("Captured source fields or score are invalid.")
-        ObjectRef.parse(source["memory_ref"])
-        ObjectRef.parse(source["source_ref"])
-    if ([source["memory_ref"] for source in content["sources"]] != value["source_refs"]
+        if not native:
+            ObjectRef.parse(source["memory_ref"])
+            ObjectRef.parse(source["source_ref"])
+    if native:
+        if (len(content['sources']) != len(value['source_refs'])
+                or any(type(s['source_index']) is not int or s['source_index'] != i for i,s in enumerate(content['sources']))):
+            raise StateStoreError('Compact context citation indices differ from their source references.')
+    elif ([source["memory_ref"] for source in content["sources"]] != value["source_refs"]
             or len({source["memory_id"] for source in content["sources"]}) != len(content["sources"])
             or {source["memory_id"] for source in content["sources"] if source["required"]} != set(value["required_ids"])):
         raise StateStoreError("Captured sources differ from the declared citation or required set.")
@@ -505,15 +581,34 @@ def validate_context_transition(view: StateReadView, batch: CommitBatch) -> None
         if view.reference("contexts", update.key) is not None:
             raise StateStoreError("Captured context cannot be overwritten.")
         captured = json.loads(capsule["messages"][1]["content"])["sources"]
+        if capsule['schema_version'] == CAPSULE_V2_SCHEMA:
+            captured = [dict(zip(SOURCE_COLUMNS,row)) for row in captured]
+        required = set()
+        native_catalog = None
+        groups = {}
         for raw, quote in zip(capsule["source_refs"], captured):
             ref = ObjectRef.parse(raw)
             item = validate_memory_item(view.read_object(ref))
             if (capsule["role"] not in item["roles"] or item["research_scope"] != capsule["research_scope"]
                     or item["status"] != "active" or view.reference("memories", item["memory_id"]) != ref):
                 raise StateStoreError("Context contains inactive, stale or unauthorized memory.")
-            if (quote["text"] != _source_text(view, item) or quote["source_ref"] != item["source_ref"]
-                    or any(quote[key] != item[key] for key in ("memory_id", "start", "end", "status"))):
+            if item['text_field'].startswith('/') and native_catalog is None:
+                from .research_memory_sources import material_catalog
+                native_catalog = material_catalog(view)
+            if quote['required']:
+                required.add(item['memory_id'])
+            if capsule['schema_version'] == CAPSULE_V2_SCHEMA:
+                group = groups.setdefault(item['source_ref']['sha256'],len(groups))
+                if (type(quote['source_group']) is not int or quote['source_group'] != group
+                        or quote['field'] != item['text_field']):
+                    raise StateStoreError('Compact source group or field differs from its original material.')
+            fields = () if capsule['schema_version'] == CAPSULE_V2_SCHEMA else ('memory_id','start','end','status','source_ref')
+            if (quote["text"] != _source_text(view, item, catalog=native_catalog)
+                    or any(quote[key] != item[key] for key in fields)):
                 raise StateStoreError("Captured quote differs from its original source span.")
+        if required != set(capsule['required_ids']):
+            raise StateStoreError('Captured required citations differ from the declared set.')
 
 
 CAPSULE_CODEC = ObjectCodec("context_capsule", CAPSULE_SCHEMA, validate_context_capsule)
+CAPSULE_V2_CODEC = ObjectCodec("context_capsule", CAPSULE_V2_SCHEMA, validate_context_capsule)

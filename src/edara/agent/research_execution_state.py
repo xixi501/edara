@@ -292,5 +292,10 @@ def prepare_research_execution_batch(store, *, prepared_ref, result, updates=Non
         header = next(update.value for update in batch.updates if update.collection == "plan" and update.key == "current")
         record = derive_research_pivot(view, attempt_ref=ref, attempt=attempt, result_plan_ref=header, nodes=nodes, reduction=pivot)
         extra.append(StateUpdate("pivot_cases", record["pivot_id"], store.put_object("pivot_case", record)))
-    return CommitBatch((*batch.updates, *extra),
-                       batch.audit_refs, batch.reason, batch.terminal)
+    batch = CommitBatch((*batch.updates, *extra), batch.audit_refs, batch.reason, batch.terminal)
+    from .evidence_state import validate_evidence_transition, prepare_evidence_updates
+
+    if validate_evidence_transition in store._validators.values():
+        evidence = prepare_evidence_updates(store, batch)
+        batch = CommitBatch((*batch.updates, *evidence), batch.audit_refs, batch.reason, batch.terminal)
+    return batch

@@ -115,7 +115,8 @@ def test_external_baseline_cannot_silently_change():
     from evaluation.feature_registry import _verify_repository_references, FeatureRegistryError
     registry = json.loads((ROOT / "evaluation/manifests/feature-registry-v1.json").read_text(encoding="utf-8"))
     changed = deepcopy(registry)
-    changed["features"][0]["baseline"]["commit"] = "0" * 40
+    source_feature = next(f for f in changed["features"] if f["feature_id"] == "P24-P2-W1")
+    source_feature["baseline"]["commit"] = "0" * 40
     with pytest.raises(FeatureRegistryError, match="external baseline mismatch"):
         _verify_repository_references(changed, ROOT)
 
@@ -124,7 +125,8 @@ def test_docs_describe_components_and_unfinished_integration():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
     assert "当前没有完整 Stage 0–3 运行命令" in readme
-    assert "正式 Evidence 生命周期和独立完成控制仍待后续任务" in architecture
+    assert "原生来源 Evidence 随研究执行提交" in architecture
+    assert "独立完成控制仍由后续任务接通" in architecture
     assert "尚未接通" in architecture
     security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
     assert "canonical controller" not in security

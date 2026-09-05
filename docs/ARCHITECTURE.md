@@ -12,7 +12,7 @@
 
 ResearchWorkspaceV2 保存研究制品与原始字节。研究 Skill 依赖结构化 workspace 协议，不依赖旧文件 Workspace。TechnicalAtom 校验与 PDF 解析是必要共享能力，文件中的 Stage 命名不代表存在旧控制器。
 
-原生回溯记录绑定触发尝试、源状态、失效后代和保留前缀；恢复路线已提供不等于科学问题已解决。正式 Evidence 生命周期和独立完成控制仍待后续任务。
+原生回溯记录绑定触发尝试、源状态、失效后代和保留前缀；恢复路线已提供不等于科学问题已解决。原生来源 Evidence 随研究执行提交；独立完成控制仍由后续任务接通。
 
 ## 记忆与 Proposal
 
@@ -51,7 +51,7 @@ Stage 是研究制品的分组，不驱动旧式固定编排。四个 Capability
 | --- | --- | --- |
 | LiteratureDiscovery | 课题整理、查询规划、检索、身份合并、筛选、短名单复核 | 显式注入 `SearchAdapter` 和 `LiveLiteratureProvider`；模型端口承担课题与查询建议 |
 | FullTextAtomization | 全文获取、解析、段落选择、原子提取计划、TechnicalAtom 提取/评审与焦点选择 | `LiveFullTextAcquisition`、本地 PDF 解析和 TechnicalAtom 校验；解析资源需预先准备 |
-| EvidenceGraph | 查询补证、来源陈述、关系评审、图构建、覆盖与 EvidenceGap | 研究关系制品已存在；正式 canonical Evidence 的生命周期仍由 T3 建立 |
+| EvidenceGraph | 查询补证、来源陈述、关系评审、图构建、覆盖与 EvidenceGap | 关系评审和原生来源 Evidence 已接入研究事务；完整交付控制仍待接通 |
 | ProposalDesign | 问题锚定、假设与竞争假设、选择、方法、最小实验、评审、局部修订、执行卡与 Proposal 包 | 纯 Skill 和端口可用；当前缺少原生 EvidenceView 生成与持久化接线 |
 
 `src/edara/search` 保留 arXiv/OpenAlex 检索及有界全文获取实现，网络策略、缓存和请求预算由调用方显式提供；适配器不会创建旧 Agent run。`research_model_ports.py` 和 `proposal_model_ports.py` 持有 Python prompt 与输出验证规则。旧 Markdown Skill 包没有运行时消费者，不作为第二套规则来源恢复；每个旧资源的对应关系或排除理由见 [完整性清单](../evaluation/manifests/agent-migration-completeness-v1.json)。
@@ -76,10 +76,20 @@ Proposal 规则保留假设、方法和实验三个不同修订范围，以及�
 
 | 后续任务 | 已有输入与规则 | 待建立接口与验收案例 |
 | --- | --- | --- |
-| T3 Evidence | TechnicalAtom、来源陈述、关系评审、固定视图和引用 | 从已提交关系生成 Evidence 版本，绑定来源尝试、适用范围与有效性；同状态提交、失效闭包、历史查询、损坏与过期引用拒绝 |
+| T3 Evidence 的消费者 | 原生来源 Evidence、固定视图及来源/失效验证 | T4 交付消费完整有效集合；T5 记忆接入；T6 原生 Proposal EvidenceView |
 | T4 W11 控制 | 原生单次执行、角色与模型额度、PivotCase、前缀材料检查 | 累计非模型资源、暂停/停止/恢复、交付和独立完成事务；中断不得重置额度或把未完成变成完成 |
 | T5 记忆 | FTS/dense/关系查询、ContextCapsule、调用绑定 | 从研究制品生成有来源的记忆与 ACL，把实际上下文绑定模型请求；必要反例超预算必须明确报告 |
 | T6 Stage 3 | Proposal Skills/端口/协调器/Kernel、纯前缀及来源/因果验证 | 原生 EvidenceView、Proposal codec 和执行验证、W11 非终态 gate；Stage 3 → W11 → Stage 3 保留最小有效前缀 |
 | T7 入口 | Store 审计、索引重建、组件和纯评价规则 | 统一 run/resume/只读审计/评价包，原生制品确定性输出；不写旧 checkpoint 适配评价器 |
 
-这些是后续接口要求，不是本轮新建的空实现。`completion_checks` 只能验证调用方给定的材料集合，不能代替 T3 的 canonical 集合选择、T4 的完整交付或 T6 的事务验证。
+这些是后续接口要求，不是本轮新建的空实现。`completion_checks.evaluate_evidence_state` 从固定视图选取原生有效 Evidence，检查指定图的完整关系覆盖；材料级旧接口仍用于独立规则测试。它们均不保存完成记录，不能代替 T4 的完整交付或 T6 的事务验证。
+
+## 原生来源 Evidence
+
+`evidence_state.py` 在已有研究事务内，从关系评审输出推导来源 Evidence。关系、来源片段、TechnicalAtom、查询范围、Reviewer receipt 与实际持久化响应必须一致；来源材料必须由声明依赖中的执行产生。支持、反例及边界分别保留，评审不足的材料不进入有效集合。“有效”表示该评审关系在绑定范围内可用，不表示研究结论或实验效果已经证明。
+
+Evidence 使用原生 ObjectRef/StateRef，身份绑定 run、关系和来源尝试；状态变化追加版本。节点失效或被替代时，同事务使关联 Evidence 失效并保存触发尝试，其他分支保持原引用。单纯覆盖缺口保留已验证证据。补充全文生成的陈述显式依赖既有原子焦点和证据查询，防止丢失适用范围的来源。
+
+`read_evidence` 只读取传入固定视图的集合，可按目标原子过滤；历史查询传入旧 StateRef 的视图。失效版本只能显式读取，不自动复活；新尝试建立新证据。原始来源、原 verdict 和旧版本保持原义。损坏是完整性错误，不是科学反例。
+
+新增领域 codec/validator 由运行装配显式注册，NativeResearchLoop 必须具备该注册。较低层的历史组件 fixture 可以保持原冻结注册，但不产生原生 Evidence，也不能作为当前 NativeResearchLoop 运行。旧格式纯契约及 Proposal 投影不自动接收原生 Evidence；T6 单独适配。

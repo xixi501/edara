@@ -22,7 +22,7 @@ STAGE_VALUES = {
     *(f"stage-{index}" for index in range(6)),
 }
 
-_FEATURE_ID = re.compile(r"P[0-9]+(?:-P[0-9]+)*-W[0-9]+\Z")
+_FEATURE_ID = re.compile(r"P[0-9]+(?:-P[0-9]+)*-(?:W|E)[0-9]+\Z")
 _COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 

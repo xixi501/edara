@@ -20,6 +20,42 @@ from .store_v2 import StateRef
 import hashlib
 
 
+def evaluate_evidence_state(view, *, graph_ref, coverage_ref, evaluator_identity):
+    """Check a native fixed state's complete graph coverage without writing delivery."""
+    from .evidence_state import read_evidence
+    from .model_budget_state import read_model_authorization
+    from .plan_state import read_plan
+    from .store_v2 import ObjectRef, StateStoreError
+    from .task_state import read_task_root
+
+    graph_ref, coverage_ref = ObjectRef.parse(graph_ref), ObjectRef.parse(coverage_ref)
+    graph = validate_evidence_graph(view.read_object(graph_ref))
+    coverage = validate_evidence_coverage(view.read_object(coverage_ref))
+    root = read_task_root(view)
+    reviewer = read_model_authorization(view, root)["roles"]["scientific_reviewer"]["identity"]
+    validate_completion_roles(task_root=root, evaluator_identity=evaluator_identity,
+                              scientific_reviewer_identity=reviewer)
+    nodes = {n["node_id"]: n for n in read_plan(view)["nodes"]}
+    attempts = [view.read_object(ref) for _, ref in view.references("action_attempts")]
+    for ref in (graph_ref, coverage_ref):
+        owners = [a for a in attempts if ref.as_dict() in a["output_artifacts"]
+                  and nodes[a["plan_node_id"]]["state"] == "verified" and a["result"]["state"] == "completed"]
+        if not owners:
+            raise StateStoreError("Evidence completion material has no active completed source attempt.")
+    evidence = read_evidence(view)
+    required = set(graph["accepted_relation_sha256"])
+    available = {e["artifact"]["sha256"] for e in evidence}
+    relations = [validate_evidence_relation(view.read_object(ObjectRef.parse(e["artifact"])))
+                 for e in evidence if e["artifact"]["sha256"] in required]
+    independent = bool(relations) and all(r["reviewer_identity"] == reviewer for r in relations)
+    accepted = (bool(required) and required <= available and independent
+                and coverage["graph_sha256"] == graph_ref.sha256 and not coverage["open_gap_sha256"]
+                and all(item["complete"] for item in coverage["items"]))
+    return build_evidence_prefix_verdict(graph_sha256=graph_ref.sha256, coverage_sha256=coverage_ref.sha256,
+        reviewer_independent=independent, status="accepted" if accepted else "rejected",
+        reason_code="evidence_prefix_verified" if accepted else "evidence_prefix_requirements_failed")
+
+
 def _hash(value):
     return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
 

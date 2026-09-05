@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from .call_journal import ModelCallJournal, validate_call_transition
+from .evidence_state import EVIDENCE_CODEC, validate_evidence_transition
 from .execution_state import prepare_skill, read_skill_executions, validate_execution_transition
 from .plan_state import read_plan, prepare_plan_updates, validate_plan_transition
 from .research_kernel import ResearchEvidenceAgentKernel, minimum_research_evidence_nodes
@@ -21,9 +22,11 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
 
     def __init__(self, store, *, registry, model_ports=()):
         required = (validate_task_transition, validate_plan_transition, validate_execution_transition,
-                    validate_research_execution_transition, validate_turn_transition, validate_call_transition)
+                    validate_research_execution_transition, validate_turn_transition, validate_call_transition, validate_evidence_transition)
         if any(validator not in store._validators.values() for validator in required):
             raise StateStoreError("Native research loop lacks its required state validators.")
+        if store._codecs.get((EVIDENCE_CODEC.kind, EVIDENCE_CODEC.schema)) != EVIDENCE_CODEC:
+            raise StateStoreError("Native research loop lacks its Evidence codec.")
         self.store, self.registry = store, registry
         self.model_ports = tuple(model_ports)
         self.kernel = ResearchEvidenceAgentKernel()

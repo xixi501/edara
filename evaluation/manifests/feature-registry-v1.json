@@ -3,6 +3,113 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_evidence_state.py::test_evidence_atomic_sources_conflict_and_gap_history",
+          "tests/test_agent_evidence_state.py::test_reviewer_response_cannot_be_rewritten_into_evidence",
+          "tests/test_agent_evidence_state.py::test_source_retirement_preserves_independent_branch_and_history",
+          "tests/test_agent_evidence_state.py::test_received_review_resumes_in_new_process_once",
+          "tests/test_agent_evidence_state.py::test_evidence_forgery_scope_and_corruption_are_rejected",
+          "tests/test_agent_evidence_state.py::test_insufficient_review_preserves_material_without_active_evidence",
+          "tests/test_agent_evidence_state.py::test_material_completion_requires_all_graph_relations",
+          "tests/test_agent_evidence_state.py::test_unrelated_reviewer_identity_is_not_evidence",
+          "tests/test_evidence_lifecycle_example.py::test_complete_evidence_lifecycle_example"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.evidence_lifecycle",
+            "metric_id": "evidence_lifecycle",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "011baee5ec6186b24d3dec20e0ea125b742dd4d1",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "93a10b53ebe12cae4c8e9a8e00abf19d751e3a6906f3ee17cb0cbc0f51c44ffe",
+        "inputs": [
+          {
+            "path": "src/edara/agent/research_execution_state.py",
+            "sha256": "e4cee2d90bcf7bce749572ad349f4a06c5677f846adc1776bc74ea67f48d51ed"
+          },
+          {
+            "path": "src/edara/agent/native_loop.py",
+            "sha256": "cca4a8bc1ad45025a14fc9be21cc2323a2552c8e3b8d28de447f6225594f82aa"
+          },
+          {
+            "path": "src/edara/agent/completion_checks.py",
+            "sha256": "5e4cabc28f18f9ac089d0bfb1035fc3fde3762f37329adaa863ff5995efefac7"
+          }
+        ],
+        "observation": "T2 \u8865\u5145\u9a8c\u6536\u540e\u5f00\u59cb T3\uff1b\u5386\u53f2\u6210\u679c\u4fdd\u6301\u539f\u4e49\u3002"
+      },
+      "consumers": [
+        "\u539f\u751f\u7814\u7a76\u6267\u884c",
+        "W11 \u6750\u6599\u68c0\u67e5",
+        "\u540e\u7eed\u8bb0\u5fc6\u4e0e Proposal"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-P3-W1",
+          "P24-P2-W4"
+        ]
+      },
+      "expected_behavior": "\u6765\u6e90\u8bc1\u636e\u4e0e\u6267\u884c\u539f\u5b50\u63d0\u4ea4\uff0c\u652f\u6301\u56fa\u5b9a\u89c6\u56fe\u3001\u5c40\u90e8\u5931\u6548\u548c\u54cd\u5e94\u590d\u7528\u6062\u590d\u3002",
+      "feature_id": "P24-E1",
+      "implementation": {
+        "boundary": "\u4ec5\u539f\u751f\u6765\u6e90 Evidence \u751f\u547d\u5468\u671f\uff1b\u4e0d\u58f0\u660e\u5b8c\u6574 Agent \u6216\u771f\u5b9e\u79d1\u7814\u901a\u8fc7\u3002",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/completion_checks.py",
+          "src/edara/agent/evidence_state.py",
+          "src/edara/agent/research_capability_routing.py",
+          "tests/evidence_fixture.py",
+          "tests/test_agent_evidence_state.py",
+          "tests/test_evidence_lifecycle_example.py"
+        ]
+      },
+      "non_goals": [
+        "\u5b8c\u6574 W11 \u63a7\u5236\u3001\u751f\u4ea7\u8bb0\u5fc6\u3001Stage 3 \u548c\u4ea7\u54c1 CLI",
+        "\u771f\u5b9e\u6a21\u578b\u3001\u7f51\u7edc\u3001\u4e0b\u8f7d\u53ca\u65e7\u8fd0\u884c\u6539\u5199"
+      ],
+      "problem": "\u539f\u751f\u7814\u7a76\u63d0\u4ea4\u5c1a\u672a\u5efa\u7acb\u6b63\u5f0f\u6765\u6e90\u8bc1\u636e\u3001\u5931\u6548\u7248\u672c\u548c\u5f53\u524d\u4f9d\u636e\u96c6\u5408\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "stage-1",
+        "stage-2",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "\u539f\u751f\u6765\u6e90 Evidence \u751f\u547d\u5468\u671f"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_migration_boundary.py::test_distribution_metadata_has_no_legacy_entrypoints",
           "tests/test_migration_boundary.py::test_docs_describe_components_and_unfinished_integration",
           "tests/test_migration_boundary.py::test_external_baseline_cannot_silently_change",

@@ -950,8 +950,22 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
                 result["outputs"]["focus_portfolio_sha256"],
             )
         if successor is not None:
+            dependencies = [node_id]
+            if capability_id == PDF_PARSE_CAPABILITY and successor[0] == EVIDENCE_STATEMENT_CAPABILITY:
+                # Supplemental statements consume the existing atom/query scope
+                # as well as the new parsed source. Record these actual inputs
+                # so retiring that scope also retires the downstream Evidence.
+                active = {str(item["node_id"]) for item in nodes if item["state"] == "verified"}
+                history = execution_history(_validated_store(context))
+                for capability in (ATOM_FOCUS_CAPABILITY, EVIDENCE_QUERY_CAPABILITY):
+                    owners = [str(item["skill_invocation"]["plan_node_id"]) for item in history
+                              if item["skill_invocation"]["capability_id"] == capability
+                              and item["skill_invocation"]["plan_node_id"] in active]
+                    if not owners:
+                        raise ArtifactValidationError("Supplemental source lacks its active atom/query scope.")
+                    dependencies.append(owners[-1])
             continuations.append(
-                self._continuation(successor[0], [node_id], successor[1])
+                self._continuation(successor[0], dependencies, successor[1])
             )
         return CapabilityReduction(continuations=tuple(continuations))
 

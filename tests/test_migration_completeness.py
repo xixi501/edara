@@ -57,7 +57,7 @@ def test_design_authorities_and_method_attribution_are_local_and_complete():
     authorities = {row["change_kind"]: row["document"] for row in docset["change_authorities"]}
     assert authorities["future_agent_evolution_plan"] == "docs/plan.md"
     architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf8")
-    for expected in ("Coordinator", "ContextCapsule", "T3", "T4", "T5", "T6", "T7", "尚未", "正式 Evidence"):
+    for expected in ("Coordinator", "ContextCapsule", "T3", "T4", "T5", "T6", "T7", "尚未", "来源 Evidence"):
         assert expected in architecture
     plan = (ROOT / "docs/plan.md").read_text(encoding="utf8")
     assert plan.index("| T2 补充") < plan.index("| T3")

@@ -60,3 +60,19 @@ drafts = coordinator.prepare_actions(context)
 `tools/agent_memory_benchmark.py` 使用冻结合成查询集比较检索，不调用生成模型。`tools/state_store_v2_benchmark.py --output-dir <外部新目录>` 仅运行 v2 控制节点增长场景，分别报告热读、提交、审计和控制空间；合成 Store 用后清理，保留 report。该工具不运行 v1，也不证明科研状态或性能目标已经验收。
 
 清理与归档继续使用现有 `tools/artifact_cleanup.py` 和 `tools/artifact_archive.py` 的实际接口。临时测试或基准目录成功后清理；已修复并复验的失败测试诊断用后清理并留 receipt。原始来源、真实 run、失败科研尝试、verdict、模型响应和用户材料属于证据，不按缓存删除。归档只有验证原始内容及恢复闭包后才可替代工作副本。
+
+## Evidence 读取与验收
+
+新原生研究运行在已有 codec/validator 集合中注册 `EVIDENCE_CODEC` 和 `validate_evidence_transition`。`prepare_research_execution_batch` 准备证据变化，Loop 或调用方继续通过既有 journal 事务消费本次模型响应，不单独提交 Evidence 更新。
+
+```python
+from edara.agent.evidence_state import read_evidence
+
+current = read_evidence(store.view())
+previous = read_evidence(store.view(saved_state_ref))
+audit_records = read_evidence(store.view(), include_invalidated=True)
+```
+
+固定视图中的来源内容仍经过读取校验；失败应检查对应来源、请求和执行，不删除损坏记录或改写旧 verdict。恢复必须保留原 codec/validator 注册，旧运行不原地增加新注册或补生成 Evidence。原生模型响应已经保存时，沿用相同准备记录和模型请求恢复，预算不重置。
+
+T3 的完整离线示例由统一测试 runner 执行，使用合成来源和固定分支计划。设置 `EDARA_T3_REPORT_DIR` 为仓库外 D 盘目录，可保存 JSON 与 HTML 报告；未设置时只在测试 session 中生成并验证，成功后随 session 清理。该示例不调用真实服务，也不是产品运行入口。

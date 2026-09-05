@@ -80,6 +80,7 @@ def test_policy_selection_commits_only_with_its_actual_response(tmp_path, monkey
     from budget_fixture import _policy
     from edara.agent.research_execution_state import RESEARCH_EXECUTION_CODECS, validate_research_execution_transition
     from edara.agent.native_loop import NativeResearchLoop
+    from edara.agent.evidence_state import EVIDENCE_CODEC, validate_evidence_transition
     from edara.agent.research_evidence_skills import TopicFrameV2Skill
     from edara.agent.research_workspace_v2 import ResearchWorkspaceV2
     from edara.agent.store_v2 import ObjectRef
@@ -88,8 +89,8 @@ def test_policy_selection_commits_only_with_its_actual_response(tmp_path, monkey
 
     LLMClient.clear_budget()
     try:
-        with AgentStateStoreV2.create(tmp_path, codecs=(*TURN_TEST_CODECS, *RESEARCH_EXECUTION_CODECS),
-                validators=TURN_TEST_VALIDATORS | {"research_execution": validate_research_execution_transition},
+        with AgentStateStoreV2.create(tmp_path, codecs=(*TURN_TEST_CODECS, *RESEARCH_EXECUTION_CODECS, EVIDENCE_CODEC),
+                validators=TURN_TEST_VALIDATORS | {"research_execution": validate_research_execution_transition, "evidence": validate_evidence_transition},
                 source_manifest={"fixture": "Policy selection transaction"}) as store:
             initialize_policy(store, capability=TOPIC_FRAME_CAPABILITY, additional_capabilities=[QUERY_PLAN_CAPABILITY])
             root = read_task_root(store.view())

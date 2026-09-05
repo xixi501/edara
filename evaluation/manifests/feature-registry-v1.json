@@ -1576,7 +1576,9 @@
       "feature_id": "P24-P4-W2",
       "implementation": {
         "boundary": "\u7814\u7a76\u5236\u54c1\u6743\u9650\u3001\u56fa\u5b9a\u68c0\u7d22\u548c\u5b9e\u9645\u6a21\u578b\u4e0a\u4e0b\u6587\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
-        "commits": [],
+        "commits": [
+          "99df04b3e5a6b383a7a87af01a1d436838284a74"
+        ],
         "paths": [
           "src/edara/agent/call_journal.py",
           "src/edara/agent/model_transport.py",
@@ -1592,9 +1594,19 @@
         "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
       ],
       "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "99df04b3e5a6b383a7a87af01a1d436838284a74",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/t5-memory-acceptance-v1.json",
+        "schema_version": "edara.t5-memory-acceptance/v1",
+        "sha256": "397654bf2bbeafedd78722f0511291c6887a788585a521ce36786ea8112e6835",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "99df04b3e5a6b383a7a87af01a1d436838284a74"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -1604,7 +1616,7 @@
         "stage-2",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u7814\u7a76\u8bb0\u5fc6\u751f\u4ea7\u63a5\u7ebf"
     },
     {
@@ -1685,7 +1697,7 @@
         "stage-2",
         "cross-stage"
       ],
-      "status": "planned",
+      "status": "in_progress",
       "title": "\u539f\u751f Proposal \u4e0e\u8865\u8bc1\u56de\u8def"
     },
     {

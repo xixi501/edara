@@ -1,0 +1,1304 @@
+{
+  "bound_commit": "99df04b3e5a6b383a7a87af01a1d436838284a74",
+  "checks": {
+    "governance": true,
+    "history_and_invalidation": true,
+    "local_hybrid_retrieval": true,
+    "native_acceptance": true,
+    "required_context_complete": true,
+    "response_reuse": true,
+    "source_and_role_binding": true
+  },
+  "cleanup": {
+    "t5_failed_test_sessions_deleted": 7,
+    "t5_logical_bytes_removed": 11529194
+  },
+  "development_failures": [
+    "Fixture context tokenizer differed from production authorization; bound actual native context.",
+    "PDF blob was treated as JSON; catalog now reads only typed research objects.",
+    "Required context included repeated metadata and full transitive raw materials; compact audited source rows preserve required statements, atoms and relations, while Skill prompts retain selected source passages.",
+    "Test mutation occurred after terminal completion; moved rejection check before completion.",
+    "Test insertion indentation corrected.",
+    "Documentation assertion updated to the specific remaining Proposal limitation."
+  ],
+  "feature_id": "P24-P4-W2",
+  "native_example": {
+    "capsule_count": 8,
+    "html_sha256": "dfdea9311651430a5a004a602b8d8303d62310875e621b58eda29e7b62d67d59",
+    "json_sha256": "3ba71a8b25f61457f326a606e1d88ca9d0c8adf46034b9f4a4cb2fc54ef4e1eb",
+    "model_identity": {
+      "batch_size": 4,
+      "device": "cpu",
+      "dimensions": 1024,
+      "dtype": "float32",
+      "license": "MIT",
+      "maximum_tokens": 768,
+      "model_id": "BAAI/bge-m3",
+      "normalize": true,
+      "pooling": "cls",
+      "resource_manifest_sha256": "3cbe0bc1947e05f51e465345709a769c84113cf7e53fc971e9e2cd31ef28005a",
+      "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+      "threads": 4,
+      "torch_version": "2.13.0",
+      "transformers_version": "5.4.0"
+    },
+    "schema_version": "edara.native-memory-offline-example/v1",
+    "status": "completed",
+    "verdict": "passed"
+  },
+  "not_run": [
+    "live model calls",
+    "real A-E research",
+    "Stage 3 native integration",
+    "T7 wheel and CLI acceptance"
+  ],
+  "resource_checks": {
+    "model_downloaded": false,
+    "official_wheel_hashes_verified": 35,
+    "pip_check": "passed",
+    "system_site_packages": false
+  },
+  "retrieval": {
+    "corpus_sha256": "9683ffdf1b4459a3ee69d0ba2d3865ce0697747ead8ff7a7614e1dc468dd4673",
+    "model_identity": {
+      "batch_size": 4,
+      "device": "cpu",
+      "dimensions": 1024,
+      "dtype": "float32",
+      "license": "MIT",
+      "maximum_tokens": 768,
+      "model_id": "BAAI/bge-m3",
+      "normalize": true,
+      "pooling": "cls",
+      "resource_manifest_sha256": "3cbe0bc1947e05f51e465345709a769c84113cf7e53fc971e9e2cd31ef28005a",
+      "revision": "5617a9f61b028005a4858fdac845db406aefb181",
+      "threads": 4,
+      "torch_version": "2.13.0",
+      "transformers_version": "5.4.0"
+    },
+    "modes": {
+      "hybrid": {
+        "queries": [
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "diffusion-q0",
+            "query_seconds": 0.13408329998492263,
+            "recall_at_10": 0.5,
+            "relevant_ids": [
+              "diffusion-1",
+              "diffusion-2"
+            ],
+            "retrieved_ids": [
+              "diffusion-2",
+              "optimizer-2",
+              "compression-2",
+              "retrieval-2",
+              "parser-2",
+              "graph-2",
+              "diffusion-4",
+              "forecast-2",
+              "diffusion-0",
+              "robot-2"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "diffusion-q1",
+            "query_seconds": 0.12466840000706725,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "diffusion-3"
+            ],
+            "retrieved_ids": [
+              "diffusion-1",
+              "diffusion-2",
+              "diffusion-0",
+              "diffusion-3",
+              "parser-3",
+              "parser-2",
+              "diffusion-5",
+              "diffusion-4",
+              "compression-4",
+              "optimizer-1"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "diffusion-q2",
+            "query_seconds": 0.14382590001332574,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "diffusion-4",
+              "diffusion-5"
+            ],
+            "retrieved_ids": [
+              "diffusion-4",
+              "parser-4",
+              "parser-5",
+              "diffusion-5",
+              "graph-4",
+              "compression-4",
+              "retrieval-4",
+              "optimizer-4",
+              "retrieval-1",
+              "parser-2"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "graph-q0",
+            "query_seconds": 0.1264021000242792,
+            "recall_at_10": 0.5,
+            "relevant_ids": [
+              "graph-1",
+              "graph-2"
+            ],
+            "retrieved_ids": [
+              "graph-2",
+              "compression-4",
+              "parser-2",
+              "retrieval-2",
+              "compression-2",
+              "robot-2",
+              "diffusion-4",
+              "diffusion-2",
+              "parser-4",
+              "retrieval-4"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "graph-q1",
+            "query_seconds": 0.14361060000373982,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "graph-3"
+            ],
+            "retrieved_ids": [
+              "graph-3",
+              "graph-1",
+              "graph-0",
+              "graph-2",
+              "optimizer-0",
+              "forecast-3",
+              "graph-4",
+              "robot-3",
+              "optimizer-3",
+              "graph-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "graph-q2",
+            "query_seconds": 0.15148810000391677,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "graph-4",
+              "graph-5"
+            ],
+            "retrieved_ids": [
+              "graph-5",
+              "graph-4",
+              "parser-5",
+              "graph-0",
+              "graph-3",
+              "forecast-5",
+              "parser-1",
+              "robot-5",
+              "graph-1",
+              "graph-2"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "retrieval-q0",
+            "query_seconds": 0.10497499999473803,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "retrieval-1",
+              "retrieval-2"
+            ],
+            "retrieved_ids": [
+              "retrieval-4",
+              "retrieval-2",
+              "compression-4",
+              "retrieval-1",
+              "robot-2",
+              "robot-4",
+              "parser-2",
+              "diffusion-4",
+              "graph-4",
+              "compression-2"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "retrieval-q1",
+            "query_seconds": 0.1012339000008069,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "retrieval-3"
+            ],
+            "retrieved_ids": [
+              "retrieval-1",
+              "retrieval-3",
+              "retrieval-0",
+              "graph-3",
+              "diffusion-2",
+              "retrieval-4",
+              "optimizer-3",
+              "retrieval-5",
+              "retrieval-2",
+              "parser-4"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "retrieval-q2",
+            "query_seconds": 0.1046253000095021,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "retrieval-4",
+              "retrieval-5"
+            ],
+            "retrieved_ids": [
+              "retrieval-5",
+              "parser-5",
+              "graph-5",
+              "compression-5",
+              "retrieval-3",
+              "robot-5",
+              "compression-3",
+              "retrieval-4",
+              "parser-3",
+              "forecast-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "forecast-q0",
+            "query_seconds": 0.08544520000577904,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "forecast-1",
+              "forecast-2"
+            ],
+            "retrieved_ids": [
+              "forecast-2",
+              "forecast-4",
+              "optimizer-2",
+              "forecast-1",
+              "robot-2",
+              "compression-2",
+              "compression-4",
+              "parser-2",
+              "forecast-0",
+              "optimizer-4"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "forecast-q1",
+            "query_seconds": 0.10635039999033324,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "forecast-3"
+            ],
+            "retrieved_ids": [
+              "forecast-1",
+              "forecast-0",
+              "forecast-2",
+              "forecast-4",
+              "forecast-3",
+              "compression-4",
+              "optimizer-2",
+              "graph-1",
+              "graph-2",
+              "forecast-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "forecast-q2",
+            "query_seconds": 0.10511060000862926,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "forecast-4",
+              "forecast-5"
+            ],
+            "retrieved_ids": [
+              "forecast-5",
+              "forecast-4",
+              "robot-4",
+              "compression-5",
+              "optimizer-5",
+              "optimizer-4",
+              "retrieval-4",
+              "compression-4",
+              "graph-5",
+              "robot-3"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "robot-q0",
+            "query_seconds": 0.10130000000935979,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "robot-1",
+              "robot-2"
+            ],
+            "retrieved_ids": [
+              "robot-2",
+              "robot-4",
+              "robot-1",
+              "robot-0",
+              "robot-3",
+              "optimizer-4",
+              "optimizer-5",
+              "compression-4",
+              "retrieval-4",
+              "graph-2"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "robot-q1",
+            "query_seconds": 0.09204489999683574,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "robot-3"
+            ],
+            "retrieved_ids": [
+              "robot-4",
+              "robot-1",
+              "diffusion-2",
+              "robot-0",
+              "robot-3",
+              "robot-2",
+              "retrieval-2",
+              "parser-3",
+              "diffusion-3",
+              "robot-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "robot-q2",
+            "query_seconds": 0.0957981999963522,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "robot-4",
+              "robot-5"
+            ],
+            "retrieved_ids": [
+              "robot-4",
+              "robot-5",
+              "optimizer-5",
+              "compression-5",
+              "optimizer-4",
+              "robot-3",
+              "forecast-5",
+              "forecast-4",
+              "optimizer-3",
+              "robot-1"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "compression-q0",
+            "query_seconds": 0.09466299999621697,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "compression-1",
+              "compression-2"
+            ],
+            "retrieved_ids": [
+              "compression-2",
+              "compression-0",
+              "compression-1",
+              "parser-2",
+              "diffusion-0",
+              "compression-5",
+              "compression-4",
+              "diffusion-2",
+              "compression-3",
+              "optimizer-4"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "compression-q1",
+            "query_seconds": 0.08712879999075085,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "compression-3"
+            ],
+            "retrieved_ids": [
+              "compression-1",
+              "compression-2",
+              "compression-3",
+              "parser-3",
+              "parser-4",
+              "retrieval-4",
+              "graph-5",
+              "compression-4",
+              "compression-0",
+              "diffusion-0"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "compression-q2",
+            "query_seconds": 0.10135429998626933,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "compression-4",
+              "compression-5"
+            ],
+            "retrieved_ids": [
+              "compression-5",
+              "compression-4",
+              "optimizer-5",
+              "optimizer-4",
+              "parser-2",
+              "diffusion-2",
+              "compression-3",
+              "robot-5",
+              "diffusion-5",
+              "retrieval-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "parser-q0",
+            "query_seconds": 0.1014599000045564,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "parser-1",
+              "parser-2"
+            ],
+            "retrieved_ids": [
+              "parser-2",
+              "parser-0",
+              "parser-1",
+              "compression-4",
+              "compression-2",
+              "retrieval-4",
+              "parser-3",
+              "retrieval-1",
+              "robot-2",
+              "diffusion-0"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "parser-q1",
+            "query_seconds": 0.09609560001990758,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "parser-3"
+            ],
+            "retrieved_ids": [
+              "parser-3",
+              "parser-0",
+              "parser-1",
+              "parser-2",
+              "parser-4",
+              "diffusion-2",
+              "parser-5",
+              "optimizer-0",
+              "optimizer-2",
+              "compression-4"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "parser-q2",
+            "query_seconds": 0.10168039999553002,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "parser-4",
+              "parser-5"
+            ],
+            "retrieved_ids": [
+              "parser-4",
+              "diffusion-4",
+              "parser-3",
+              "parser-5",
+              "diffusion-5",
+              "parser-0",
+              "graph-4",
+              "graph-5",
+              "compression-3",
+              "optimizer-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "optimizer-q0",
+            "query_seconds": 0.09720869999728166,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "optimizer-1",
+              "optimizer-2"
+            ],
+            "retrieved_ids": [
+              "compression-2",
+              "optimizer-0",
+              "optimizer-4",
+              "diffusion-2",
+              "optimizer-2",
+              "optimizer-1",
+              "parser-2",
+              "optimizer-5",
+              "compression-4",
+              "compression-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "optimizer-q1",
+            "query_seconds": 0.0958237000158988,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "optimizer-3"
+            ],
+            "retrieved_ids": [
+              "optimizer-1",
+              "optimizer-5",
+              "optimizer-3",
+              "diffusion-2",
+              "optimizer-4",
+              "optimizer-0",
+              "parser-3",
+              "compression-5",
+              "retrieval-2",
+              "robot-3"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.696153199998662,
+            "index_sha256": "c6ae2f97c1b966e3abfccfefee679729c91a01d9bea5a7261fe109a0bc1ad7a8",
+            "query_id": "optimizer-q2",
+            "query_seconds": 0.10493959998711944,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "optimizer-4",
+              "optimizer-5"
+            ],
+            "retrieved_ids": [
+              "optimizer-4",
+              "optimizer-5",
+              "compression-4",
+              "robot-4",
+              "retrieval-4",
+              "parser-2",
+              "graph-2",
+              "diffusion-2",
+              "robot-2",
+              "compression-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.14110430001164787,
+            "index_sha256": "a1471c00e64c63f536248b3b1aba4f91a0ae3cfec35d4091a38ef60dd6ff880b",
+            "query_id": "private-q",
+            "query_seconds": 0.08901029999833554,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "private-review"
+            ],
+            "retrieved_ids": [
+              "private-review"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 6.3899179,
+            "index_sha256": "74e613e0cf01514a82be9ede79dccdf87e6d203353c4e9df51afcbc1fdd1f9f5",
+            "query_id": "historical-q",
+            "query_seconds": 0.08934090001275763,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "old-parser"
+            ],
+            "retrieved_ids": [
+              "old-parser",
+              "parser-3",
+              "parser-0",
+              "parser-5",
+              "parser-4",
+              "retrieval-3",
+              "retrieval-4",
+              "forecast-3",
+              "compression-3",
+              "retrieval-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          }
+        ],
+        "recall_at_10": 0.9615384615384616,
+        "scope_valid": true,
+        "source_bindings_valid": true
+      },
+      "lexical_baseline": {
+        "queries": [
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "diffusion-q0",
+            "query_seconds": 0.0013399000163190067,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "diffusion-1",
+              "diffusion-2"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "diffusion-q1",
+            "query_seconds": 0.0014229000080376863,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "diffusion-3"
+            ],
+            "retrieved_ids": [
+              "diffusion-1",
+              "diffusion-2",
+              "diffusion-0",
+              "parser-3",
+              "parser-2",
+              "diffusion-4",
+              "diffusion-3",
+              "diffusion-5",
+              "optimizer-2",
+              "graph-2"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "diffusion-q2",
+            "query_seconds": 0.0013856000150553882,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "diffusion-4",
+              "diffusion-5"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "graph-q0",
+            "query_seconds": 0.0017072999908123165,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "graph-1",
+              "graph-2"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "graph-q1",
+            "query_seconds": 0.0014372000005096197,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "graph-3"
+            ],
+            "retrieved_ids": [
+              "graph-3",
+              "graph-1",
+              "graph-0",
+              "optimizer-0",
+              "graph-2",
+              "forecast-3",
+              "parser-0",
+              "graph-4",
+              "graph-5",
+              "robot-0"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "graph-q2",
+            "query_seconds": 0.0014915000065229833,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "graph-4",
+              "graph-5"
+            ],
+            "retrieved_ids": [
+              "graph-5",
+              "parser-1",
+              "parser-5",
+              "graph-4",
+              "forecast-2",
+              "robot-2",
+              "retrieval-1",
+              "robot-1",
+              "graph-0",
+              "forecast-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "retrieval-q0",
+            "query_seconds": 0.0010787000064738095,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "retrieval-1",
+              "retrieval-2"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "retrieval-q1",
+            "query_seconds": 0.001562199991894886,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "retrieval-3"
+            ],
+            "retrieved_ids": [
+              "retrieval-1",
+              "retrieval-0",
+              "retrieval-3",
+              "parser-4",
+              "graph-3",
+              "diffusion-2",
+              "optimizer-3",
+              "retrieval-5",
+              "retrieval-2",
+              "retrieval-4"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "retrieval-q2",
+            "query_seconds": 0.0014380000066012144,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "retrieval-4",
+              "retrieval-5"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "forecast-q0",
+            "query_seconds": 0.0010454000148456544,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "forecast-1",
+              "forecast-2"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "forecast-q1",
+            "query_seconds": 0.0013210999895818532,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "forecast-3"
+            ],
+            "retrieved_ids": [
+              "forecast-1",
+              "forecast-0",
+              "forecast-2",
+              "graph-1",
+              "compression-4",
+              "retrieval-2",
+              "forecast-4",
+              "forecast-5",
+              "forecast-3",
+              "optimizer-2"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "forecast-q2",
+            "query_seconds": 0.0011426999990362674,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "forecast-4",
+              "forecast-5"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "robot-q0",
+            "query_seconds": 0.0010979999788105488,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "robot-1",
+              "robot-2"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "robot-q1",
+            "query_seconds": 0.0013343000027816743,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "robot-3"
+            ],
+            "retrieved_ids": [
+              "diffusion-2",
+              "robot-4",
+              "robot-0",
+              "robot-1",
+              "parser-3",
+              "diffusion-3",
+              "robot-2",
+              "robot-3",
+              "robot-5",
+              "retrieval-0"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "robot-q2",
+            "query_seconds": 0.0015673000016249716,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "robot-4",
+              "robot-5"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "compression-q0",
+            "query_seconds": 0.0011448999866843224,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "compression-1",
+              "compression-2"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "compression-q1",
+            "query_seconds": 0.0014131999923847616,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "compression-3"
+            ],
+            "retrieved_ids": [
+              "compression-1",
+              "parser-4",
+              "compression-3",
+              "compression-2",
+              "retrieval-0",
+              "retrieval-4",
+              "parser-3",
+              "parser-5",
+              "graph-5",
+              "compression-0"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "compression-q2",
+            "query_seconds": 0.0012067000207025558,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "compression-4",
+              "compression-5"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "parser-q0",
+            "query_seconds": 0.0011000999948009849,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "parser-1",
+              "parser-2"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "parser-q1",
+            "query_seconds": 0.0013199000095482916,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "parser-3"
+            ],
+            "retrieved_ids": [
+              "parser-3",
+              "parser-1",
+              "parser-4",
+              "parser-0",
+              "parser-2",
+              "diffusion-2",
+              "diffusion-4",
+              "robot-0",
+              "forecast-0",
+              "optimizer-0"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "parser-q2",
+            "query_seconds": 0.001399700006004423,
+            "recall_at_10": 0.5,
+            "relevant_ids": [
+              "parser-4",
+              "parser-5"
+            ],
+            "retrieved_ids": [
+              "parser-4",
+              "diffusion-4",
+              "parser-3"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "optimizer-q0",
+            "query_seconds": 0.0020206000190228224,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "optimizer-1",
+              "optimizer-2"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "optimizer-q1",
+            "query_seconds": 0.0014009999867994338,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "optimizer-3"
+            ],
+            "retrieved_ids": [
+              "optimizer-1",
+              "retrieval-2",
+              "diffusion-2",
+              "parser-3",
+              "optimizer-0",
+              "optimizer-5",
+              "optimizer-4",
+              "optimizer-3",
+              "retrieval-5",
+              "compression-5"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.055131300003267825,
+            "index_sha256": "88dfc36b7ad25fda0d2cb5187abd51492a045413865c19239e594186ede01118",
+            "query_id": "optimizer-q2",
+            "query_seconds": 0.0012892999802716076,
+            "recall_at_10": 0.0,
+            "relevant_ids": [
+              "optimizer-4",
+              "optimizer-5"
+            ],
+            "retrieved_ids": [],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.0259696000139229,
+            "index_sha256": "71aaa755473879257d4a3cd14dae582ecd5268ed4ed37f08601fd9da6e1a67cd",
+            "query_id": "private-q",
+            "query_seconds": 0.0013914000010117888,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "private-review"
+            ],
+            "retrieved_ids": [
+              "private-review"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          },
+          {
+            "index_build_seconds": 0.04998929999419488,
+            "index_sha256": "61356c20196556b57dd1791c7912202599b9f71e031185b64a193934775c8755",
+            "query_id": "historical-q",
+            "query_seconds": 0.0016722000145819038,
+            "recall_at_10": 1.0,
+            "relevant_ids": [
+              "old-parser"
+            ],
+            "retrieved_ids": [
+              "old-parser",
+              "parser-5",
+              "parser-0",
+              "parser-3",
+              "parser-4",
+              "parser-1"
+            ],
+            "scope_valid": true,
+            "source_bindings_valid": true
+          }
+        ],
+        "recall_at_10": 0.4423076923076923,
+        "scope_valid": true,
+        "source_bindings_valid": true
+      }
+    },
+    "verdict": "passed"
+  },
+  "rollback": {
+    "commits": [
+      "99df04b3e5a6b383a7a87af01a1d436838284a74"
+    ],
+    "preserve_historical_runs": true,
+    "strategy": "git_revert"
+  },
+  "schema_version": "edara.t5-memory-acceptance/v1",
+  "scope": "Native research memory and offline actual local BGE; no live scientific acceptance or Stage 3 integration.",
+  "source_bindings": [
+    {
+      "git_blob_sha256": "9683ffdf1b4459a3ee69d0ba2d3865ce0697747ead8ff7a7614e1dc468dd4673",
+      "path": "evaluation/manifests/agent-memory-queries-v1.json",
+      "tested_sha256": "9683ffdf1b4459a3ee69d0ba2d3865ce0697747ead8ff7a7614e1dc468dd4673"
+    },
+    {
+      "git_blob_sha256": "3d7fb5fd513eac04066f42d91c4e66dae53e9ab4f772ec9e66bdd838be6a978d",
+      "path": "evaluation/manifests/t5-local-runtime-v1.json",
+      "tested_sha256": "3d7fb5fd513eac04066f42d91c4e66dae53e9ab4f772ec9e66bdd838be6a978d"
+    },
+    {
+      "git_blob_sha256": "f411cdbb785a0eceb62ff2e683c1a08bc1177f5a0e2606f0b14d809b63c6369e",
+      "path": "src/edara/agent/call_journal.py",
+      "tested_sha256": "f411cdbb785a0eceb62ff2e683c1a08bc1177f5a0e2606f0b14d809b63c6369e"
+    },
+    {
+      "git_blob_sha256": "4457553117acb81d25d26226afc1189a4cbdace4989c13a6132ba6a1e8949b90",
+      "path": "src/edara/agent/local_embedding.py",
+      "tested_sha256": "4457553117acb81d25d26226afc1189a4cbdace4989c13a6132ba6a1e8949b90"
+    },
+    {
+      "git_blob_sha256": "fd6a2f3bb769cf7f7dcbf41de3dfbc1f6910f0886f774858eb7e4fac9ed938d3",
+      "path": "src/edara/agent/model_transport.py",
+      "tested_sha256": "fd6a2f3bb769cf7f7dcbf41de3dfbc1f6910f0886f774858eb7e4fac9ed938d3"
+    },
+    {
+      "git_blob_sha256": "83a805168bc362118cd65f9664c1b78a3ed2e2d885f326a965636b0c238a1ff3",
+      "path": "src/edara/agent/native_loop.py",
+      "tested_sha256": "906255324ef003242f2e5d84a6781a9167ca60242e1ea4669d574b9fe6c398c4"
+    },
+    {
+      "git_blob_sha256": "c96d6a123df31c1534dc4751089cd8511ea12b7171aafc008bef0f63a3abf73e",
+      "path": "src/edara/agent/research_context.py",
+      "tested_sha256": "c96d6a123df31c1534dc4751089cd8511ea12b7171aafc008bef0f63a3abf73e"
+    },
+    {
+      "git_blob_sha256": "f9ea58fa44bbdb839fdfaad58e68132b5113505fb058ea261bd21095c392d4d6",
+      "path": "src/edara/agent/research_memory.py",
+      "tested_sha256": "f9ea58fa44bbdb839fdfaad58e68132b5113505fb058ea261bd21095c392d4d6"
+    },
+    {
+      "git_blob_sha256": "3348298bf7b60ba1e2b4d36e88fafde35eb42fb90b7f93b3cd17a5e7f3c0f567",
+      "path": "src/edara/agent/research_memory_sources.py",
+      "tested_sha256": "3348298bf7b60ba1e2b4d36e88fafde35eb42fb90b7f93b3cd17a5e7f3c0f567"
+    },
+    {
+      "git_blob_sha256": "152238f62d2dc15742aa40faada1059e73186569c7de9c82e65230a4d578f8f2",
+      "path": "tests/control_fixture.py",
+      "tested_sha256": "152238f62d2dc15742aa40faada1059e73186569c7de9c82e65230a4d578f8f2"
+    },
+    {
+      "git_blob_sha256": "fa2efdc2fc138e578a193a9f519b77b3f02adb92291d78ac43a5eeb198552f3f",
+      "path": "tests/evidence_fixture.py",
+      "tested_sha256": "3536c9d010be855263a808eaeb61f5506ecd11549f89afb0daadb9f83eccda16"
+    },
+    {
+      "git_blob_sha256": "ab1d2899208da7354fc58916faa95a259e990490399b4f698f0b5e341552e324",
+      "path": "tests/research_fixture.py",
+      "tested_sha256": "ab1d2899208da7354fc58916faa95a259e990490399b4f698f0b5e341552e324"
+    },
+    {
+      "git_blob_sha256": "7bdbd27d928c25f3037b3f3e77f6da9041ecf38e0accbeb2322130d61e008ff1",
+      "path": "tests/test_agent_research_context.py",
+      "tested_sha256": "3f25e7e2c2613f000abf858d0530c2db5999717faa16e8f3c4ce79c2cfed8f66"
+    }
+  ],
+  "test_runs": [
+    {
+      "command": "python tools/test_runner.py run -- tests/test_agent_research_context.py tests/test_agent_research_memory.py -q",
+      "environment": "lean development venv",
+      "failed": 0,
+      "passed": 14,
+      "seconds": 76.58,
+      "skip_reason": "Explicit BGE test subsequently passed in isolated local-model environment.",
+      "skipped": 1
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_agent_research_context.py::test_local_bge_native_context_with_explicit_resource tests/test_migration_boundary.py tests/test_migration_completeness.py -q",
+      "environment": "isolated frozen local BGE runtime",
+      "failed": 0,
+      "passed": 15,
+      "seconds": 89.46
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_migration_boundary.py::test_repository_payload_has_no_runtime_or_private_assets -q",
+      "environment": "lean development venv",
+      "failed": 0,
+      "note": "Final added dependency manifest verified.",
+      "passed": 1,
+      "seconds": 0.63
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_agent_research_context.py tests/test_agent_run_control.py tests/test_agent_model_transport.py tests/test_agent_research_memory.py -q",
+      "failed": 0,
+      "note": "Before final compact source rows; final affected memory and model-delivery paths rechecked by native integration above. Run control implementation unchanged.",
+      "passed": 27,
+      "seconds": 180.0
+    }
+  ],
+  "verdict": "passed"
+}

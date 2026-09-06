@@ -2268,9 +2268,10 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_cli.py::test_live_ports_are_explicit_without_calls_or_hidden_cache",
+          "tests/test_agent_network_state.py::test_loop_pauses_on_local_search_budget_without_provider_receipt",
           "tests/test_agent_network_state.py::test_request_reservation_uses_remaining_bytes_and_survives_reopen",
-          "tests/test_agent_network_state.py::test_search_preserves_local_errors_without_retry",
-          "tests/test_agent_network_state.py::test_loop_pauses_on_local_search_budget_without_provider_receipt"
+          "tests/test_agent_network_state.py::test_search_preserves_local_errors_without_retry"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -2299,11 +2300,15 @@
         "commit": "ea4b781f0d532b1721fbf88b656e57cce8b5d634",
         "dirty": false,
         "dirty_patch_sha256": null,
-        "input_bundle_sha256": "e0d08e80f68ca25b8a8be71e4c3712713bb75740a29ff379724c5ed606204762",
+        "input_bundle_sha256": "d98197a3e3bf7975b1b6467f1b114762caf192d9571ff676715951da4cb8a34c",
         "inputs": [
           {
             "path": "src/edara/agent/network_state.py",
             "sha256": "5fd444288d7d85ebae3b1865533b46754fde35d0a5117f1f340bd63d114cd754"
+          },
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "a4153789e158d51e07c464bd3dd28eccf049ce8395f623ae1a1b9638baa2170e"
           },
           {
             "path": "src/edara/search/adapter.py",
@@ -2312,6 +2317,10 @@
           {
             "path": "tests/control_fixture.py",
             "sha256": "70dfa2bb3fbdfdccf1768eebfc9fb78388c97dc7cfce50d5b81d84ccdaa84b9f"
+          },
+          {
+            "path": "tests/test_agent_cli.py",
+            "sha256": "a0bcf960b83cf0755d7b25ba6e8f9b87e6ebfbaf06deb59cb0e30bbfd3ade235"
           },
           {
             "path": "tests/test_agent_network_state.py",
@@ -2333,16 +2342,18 @@
           "P24-P5-W2"
         ]
       },
-      "expected_behavior": "Reserve at most remaining authorized bytes, preserve local validation errors through search adapters, pause on exhausted local budget without retries or false provider receipts; evaluate lower Policy thinking effort in new frozen attempts.",
+      "expected_behavior": "Reserve at most remaining authorized bytes, preserve local validation errors through search adapters, pause on exhausted local budget without retries or false provider receipts; evaluate lower Policy thinking effort in new frozen attempts. Allow a longer bounded Reviewer response wait and probe an adequate single-call output allowance without changing cumulative budgets or accepting truncation.",
       "feature_id": "P24-P5-W3",
       "implementation": {
         "boundary": "No new controller, Store schema, source deletion, budget increase or retry of uncertain calls.",
         "commits": [],
         "paths": [
-          "src/edara/search/adapter.py",
           "src/edara/agent/network_state.py",
-          "tests/test_agent_network_state.py",
-          "tests/control_fixture.py"
+          "src/edara/agent/runtime.py",
+          "src/edara/search/adapter.py",
+          "tests/control_fixture.py",
+          "tests/test_agent_cli.py",
+          "tests/test_agent_network_state.py"
         ]
       },
       "non_goals": [

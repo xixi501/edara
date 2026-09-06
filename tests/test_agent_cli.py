@@ -132,6 +132,7 @@ def test_live_ports_are_explicit_without_calls_or_hidden_cache(tmp_path,monkeypa
         for model in task.loop.model_ports:
             client=model.transport.client
             assert client.max_retries==0 and client.api_key==''
+            assert client.timeout == (900 if model.role == 'scientific_reviewer' else 300)
             assert not client.network_policy.cache_read and not client.network_policy.cache_write
             assert model.context_factory is task.context
         assert task.loop.network_transport is not None

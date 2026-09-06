@@ -105,7 +105,7 @@ def build_live_ports(store, workspace, config, context):
     for role, setting in config['roles'].items():
         parameters = setting['parameters']
         client = LLMClient(setting['base_url'],'',model=setting['identity']['model_id'],
-            api_key_env=setting['api_key_env'],max_retries=0,timeout=300,
+            api_key_env=setting['api_key_env'],max_retries=0,timeout=900 if role == 'scientific_reviewer' else 300,
             network_policy=model_network,billing_mode='priced',
             request_options=parameters['request_options'], response_format_json=parameters['response_format_json'],
             billing_prompt_token_upper_bound=setting['limits']['request_input_token_bound'],

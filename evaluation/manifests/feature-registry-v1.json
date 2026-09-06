@@ -2220,7 +2220,9 @@
       "feature_id": "P24-P5-W2",
       "implementation": {
         "boundary": "No automatic retry, model substitution, Store changes or Stage 1-3 expansion.",
-        "commits": [],
+        "commits": [
+          "ec1a1c2bfb149a99c059519994fc2e3a931fc48f"
+        ],
         "paths": [
           "evaluation/acceptance_probe.py",
           "evaluation/policy_output_probe.py",
@@ -2240,9 +2242,19 @@
         "Extend Stage 1-3"
       ],
       "problem": "A saved empty provider response is reported as generic invalid JSON and leaves control running; basic capability probes do not exercise Policy decisions.",
-      "result": null,
+      "result": {
+        "bound_commit": "ec1a1c2bfb149a99c059519994fc2e3a931fc48f",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/policy-output-acceptance-v1.json",
+        "schema_version": "edara.policy-output-acceptance/v1",
+        "sha256": "1bcc9dc1af2fbb3f910159e8bc4f66bd5439be3df82ad714c66d29725eddbd31",
+        "verdict": "inconclusive",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "ec1a1c2bfb149a99c059519994fc2e3a931fc48f"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },

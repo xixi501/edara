@@ -1872,7 +1872,7 @@
           "tests/test_local_pdf.py::test_parser_explicitly_uses_local_onnx_cpu_without_backend_fallback",
           "tests/test_agent_store_v2.py::test_short_concurrent_reader_does_not_abort_the_single_writer",
           "tests/test_agent_model_transport.py::test_truncated_response_is_retained_charged_and_not_retried",
-          "tests/test_agent_run_control.py::test_truncated_model_output_pauses_without_scientific_completion",
+          "tests/test_agent_run_control.py::test_truncated_policy_output_records_feedback_without_scientific_completion",
           "tests/test_native_scenario_hooks.py::test_source_fault_receipt_matches_access_and_resume_does_not_inject_twice",
           "tests/test_native_scenario_hooks.py::test_interruption_hooks_preserve_committed_prefix_and_saved_response",
           "tests/test_local_pdf.py::test_incomplete_pdf_conversion_cannot_supply_source_text",
@@ -1931,7 +1931,7 @@
       "expected_behavior": "\u8de8\u8fd0\u884c\u8d39\u7528\u3001A C B D E \u8bc1\u636e\u3001\u5f85\u5ba1\u9000\u5f79\u53ca\u53d1\u5e03",
       "feature_id": "P24-P4-W5",
       "implementation": {
-        "boundary": "\u8de8\u8fd0\u884c\u8d39\u7528\u3001A C B D E \u8bc1\u636e\u3001\u5f85\u5ba1\u9000\u5f79\u53ca\u53d1\u5e03\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
+        "boundary": "\u8de8\u8fd0\u884c\u8d39\u7528\u3001A C B D E \u8bc1\u636e\u3001\u5f85\u5ba1\u9000\u5f79\u53ca\u53d1\u5e03\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002 New native output-feedback behavior is scoped to P24-P5-W6; historical pause receipts retain their original meaning.",
         "commits": [
           "5ff76e3b013dfeed3a9c10ee43901732fe11fc59",
           "fb72deb240dcf7de1441344fb9bf8a09377a4721",
@@ -2151,7 +2151,7 @@
           "tests/test_policy_output_probe.py::test_policy_probe_accepts_exact_input_binding_and_reuses_delivery",
           "tests/test_policy_output_probe.py::test_policy_probe_rejects_wrong_material_and_empty_response",
           "tests/test_agent_model_transport.py::test_empty_response_is_retained_charged_and_not_retried",
-          "tests/test_agent_run_control.py::test_empty_model_output_pauses_and_resume_reuses_saved_response"
+          "tests/test_agent_run_control.py::test_empty_policy_output_commits_feedback_and_new_process_corrects"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -2219,7 +2219,7 @@
       "expected_behavior": "Describe JSON output clearly, preserve and account empty responses with explicit pause, and observe three synthetic Policy cases three times through the priced transport before a fresh bounded Stage 0 attempt.",
       "feature_id": "P24-P5-W2",
       "implementation": {
-        "boundary": "No automatic retry, model substitution, Store changes or Stage 1-3 expansion.",
+        "boundary": "No automatic retry, model substitution, Store changes or Stage 1-3 expansion. New native output-feedback behavior is scoped to P24-P5-W6; historical pause receipts retain their original meaning.",
         "commits": [
           "ec1a1c2bfb149a99c059519994fc2e3a931fc48f"
         ],
@@ -2778,6 +2778,186 @@
       ],
       "status": "in_progress",
       "title": "\u53c2\u6570\u5316 Skill \u9009\u62e9\u3001\u90e8\u5206\u8bc4\u5ba1\u9605\u8bfb\u4e0e\u6309\u4ef7\u503c\u63d0\u53d6\u539f\u5b50"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_output_feedback.py::test_failed_skill_commits_and_policy_selects_new_attempt",
+          "tests/test_agent_output_feedback.py::test_policy_invalid_output_returns_feedback_and_stops_unchanged_third",
+          "tests/test_agent_output_feedback.py::test_saved_invalid_response_recovers_without_resend",
+          "tests/test_agent_output_feedback.py::test_query_repair_retains_valid_item_and_binds_both_responses",
+          "tests/test_agent_output_feedback.py::test_atom_batch_reuses_completed_paper_when_next_paper_needs_repair",
+          "tests/test_agent_output_feedback.py::test_arxiv_only_is_explicit_at_planning_and_network_boundary",
+          "tests/test_agent_output_feedback.py::test_partial_reviewer_repair_creates_evidence_from_audited_composition",
+          "tests/test_agent_output_feedback.py::test_failure_feedback_cannot_be_omitted_from_call_consumption",
+          "tests/test_agent_output_feedback.py::test_known_bad_response_is_consumed_but_never_a_scientific_result",
+          "tests/test_agent_output_feedback.py::test_three_unchanged_skill_errors_remove_identical_repair_option"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old failed runs remain immutable; fixed context replay is a diagnostic, new acceptance uses a new run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.failure_commit",
+            "metric_id": "failure_commit",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.policy_guided_repair",
+            "metric_id": "policy_guided_repair",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.partial_candidate_provenance",
+            "metric_id": "partial_candidate_provenance",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.stagnation_control",
+            "metric_id": "stagnation_control",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.recovery",
+            "metric_id": "recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.arxiv_only",
+            "metric_id": "arxiv_only",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.offline_acceptance",
+            "metric_id": "offline_acceptance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "8773d1856dac33684287e274a7020a25c84df8c3",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "e96fa8999e3d6a34acb2478ea7cab3baacc119b3edd807a25d4176f7d3be03ff",
+        "inputs": [
+          {
+            "path": "src/edara/agent/model_transport.py",
+            "sha256": "4625f852e0d942432b2cf1489c99fe275ebcc0c373530eac0e710ac1d781d817"
+          },
+          {
+            "path": "src/edara/agent/native_loop.py",
+            "sha256": "a39606c60d2ef140fb753140b83cb6229dc397689fe199e531882046ec5e2adb"
+          },
+          {
+            "path": "src/edara/agent/native_policy.py",
+            "sha256": "4c070bd17affadfdbd30a8d08171cd4f7d48b7d4751e985c795a176e440f48f8"
+          },
+          {
+            "path": "src/edara/agent/research_execution_state.py",
+            "sha256": "dfa4e2861cf9fb9e19d8fbd15bdcae02b8bc9542e11e32d1f6b94b391b99b391"
+          },
+          {
+            "path": "src/edara/agent/research_model_ports.py",
+            "sha256": "597763491255320fa22b3d2962783db7f47741ae665b52fa08e1ddaebc1f38d5"
+          },
+          {
+            "path": "src/edara/agent/runtime_config.py",
+            "sha256": "62c6a46ba58bf98fa5a58cc0498181bb16006837dc7bd2dd0d5f1542d50f8492"
+          }
+        ],
+        "observation": "Approved overnight self-repair task; Stage 2 implementation is conditional on real Stage 0-1 acceptance."
+      },
+      "consumers": [
+        "FullTextAtomizationCapabilityPack",
+        "LiteratureDiscoveryCapabilityPack",
+        "NativeResearchLoop"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/runtime_config.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W5"
+        ]
+      },
+      "expected_behavior": "Persist actionable output feedback; Policy selects same-Skill repair or another route; preserve valid candidate origins, reject unchanged retries after three identical semantic failures, and freeze arXiv-only retrieval.",
+      "feature_id": "P24-P5-W6",
+      "implementation": {
+        "boundary": "Reuse the native loop, journal and Store; no Stage 3 strategy changes or historical run migration.",
+        "commits": [],
+        "paths": [
+          "configs/evidence-prefix.json",
+          "configs/proposal-prefix.json",
+          "src/edara/agent/discovery_planning.py",
+          "src/edara/agent/evidence_state.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/output_composition.py",
+          "src/edara/agent/output_feedback.py",
+          "src/edara/agent/parameterized_planning.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_providers.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/agent/runtime_export.py",
+          "src/edara/agent/turn_state.py",
+          "tests/test_agent_output_feedback.py",
+          "tests/test_agent_research_execution_state.py",
+          "tests/test_agent_run_control.py",
+          "tools/validate_stage0.py"
+        ]
+      },
+      "non_goals": [
+        "Stage 3 autonomy",
+        "Change scientific gates",
+        "Retry uncertain calls",
+        "Cross-run memory",
+        "Push remote"
+      ],
+      "problem": "\u6a21\u578b\u8f93\u51fa\u7ed3\u6784\u6216\u5019\u9009\u9519\u8bef\u4e0d\u80fd\u53ef\u9760\u63d0\u4ea4\u4e3a\u5931\u8d25\u5e76\u4ea4\u56de Agent\uff0c\u5bfc\u81f4\u7814\u7a76\u9700\u8981\u4eba\u5de5\u8865\u4e01\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "stage-1",
+        "stage-2",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u6a21\u578b\u8f93\u51fa\u53cd\u9988\u4e0e\u5c40\u90e8\u4fee\u8ba2"
     },
     {
       "acceptance": {

@@ -1,0 +1,312 @@
+"""Actual journal, ports and commits with synthetic responses; no network."""
+import base64
+import json
+from unittest.mock import patch
+
+import pytest
+import control_fixture as f
+from edara.agent.call_journal import ModelCallJournal
+from edara.agent.contracts import canonical_json_bytes
+from edara.agent.model_transport import NativeResearchJSONModel, DELIVERY_SCHEMA, read_provider_delivery, provider_response_content
+from edara.agent.native_policy import NativePolicyModel
+from edara.agent.output_feedback import feedbacks
+from edara.agent.research_model_ports import DeepSeekEvidenceProposer
+from edara.agent.research_evidence_skills import TOPIC_FRAME_CAPABILITY
+from edara.agent.store_v2 import ObjectRef
+from edara.agent.turn_state import pending_turn
+
+PARAMETERS = dict(max_tokens=20, temperature=0, json_mode=True, request_options={}, response_format_json=True)
+SCOPE = {k:['synthetic scope'] for k in ('objects','tasks','methods','mechanisms','constraints','unknowns','include','exclude')}
+
+
+def setup(store, *, initialize=False):
+    initialize_task = f.initialize_task
+    def task_with_repair_budget(store, root):
+        from edara.agent.task_state import CAPSULE_SCHEMA
+        authorization = json.loads(store.read_blob(ObjectRef.parse(root['budget_capsule'])))
+        authorization['roles']['proposer'].update(max_calls=20, max_input_tokens=200000,
+            max_output_tokens=10000, request_input_token_bound=40000)
+        root['budget_capsule'] = store.put_blob('run_capsule',CAPSULE_SCHEMA,canonical_json_bytes(authorization)).as_dict()
+        initialize_task(store,root)
+    with patch.object(f,'initialize_task',task_with_repair_budget):
+        return f.setup(store,initialize=initialize)
+
+
+class Transport:
+    def __init__(self, store, identity, responses):
+        self.journal, self.identity, self.responses = ModelCallJournal(store), identity, iter(responses)
+        self.ledger, self.sends, self.interrupt = None, 0, False
+        self.prompts = []
+
+    def obtain(self, call_id):
+        if self.journal.record(call_id)['phase'] not in {'received','committed'}:
+            request = self.journal.dispatch(call_id)
+            prompt = json.loads(request['messages'][1]['content'])['query']
+            self.prompts.append(prompt)
+            content = next(self.responses)
+            content = content(prompt) if callable(content) else content
+            raw = canonical_json_bytes(dict(model=self.identity['model_id'], choices=[dict(message=dict(content=content))],
+                usage=dict(prompt_tokens=5,completion_tokens=2,total_tokens=7)))
+            self.journal.save_response(call_id, canonical_json_bytes(dict(schema_version=DELIVERY_SCHEMA,
+                provider_response_base64=base64.b64encode(raw).decode(),budget_attempt=None)),
+                usage=dict(input_tokens=5,output_tokens=2,total_tokens=7))
+            self.sends += 1
+            if self.interrupt:
+                raise InterruptedError('response saved before scientific commit')
+        raw,usage = self.journal.saved_response(call_id)
+        payload,_ = read_provider_delivery(raw,model_id=self.identity['model_id'],usage=usage)
+        return provider_response_content(payload), usage
+
+
+def attach_proposer(store, loop, responses, capability=TOPIC_FRAME_CAPABILITY):
+    from edara.agent.model_budget_state import read_model_authorization
+    transport = Transport(store,read_model_authorization(store.view())['roles']['proposer']['identity'],responses)
+    model = NativeResearchJSONModel(transport,role='proposer',context_factory=f.context_factory,parameters=PARAMETERS)
+    loop.registry.resolve(capability).proposer = DeepSeekEvidenceProposer(model)
+    loop.model_ports = (model,)
+    return transport
+
+
+def choose_repair(prompt):
+    view = json.loads(prompt.split('<policy_view>\n')[1].split('\n</policy_view>')[0])
+    material = next(m for m in view['materials'] if any(i.startswith('repair:') for i in m['binding']['material_ids']))
+    intent = {k:v for k,v in view['research_intent'].items() if k not in {'schema_version','intent_id'}}
+    return json.dumps(dict(schema_version='edara.agent-skill-selection/v1',capability_id=material['capability_id'],
+        reason_code='repair_invalid_fields',material_ids=[material['material_id']],research_intent=intent))
+
+
+def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path):
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,_,_,_ = setup(store,initialize=True)
+        transport = attach_proposer(store,loop,['{',json.dumps(SCOPE)])
+        loop.step(created_at=f.NOW,policy_model=policy)
+        assert pending_turn(store.view()) is None
+        values = feedbacks(store.view())
+        assert len(values)==1 and values[0]['role']=='proposer'
+        first = store.head()
+        assert all(store.read_object(ref)['phase']=='committed' for _,ref in store.view().references('model_calls'))
+        attempts = [store.read_object(ref) for _,ref in store.view().references('action_attempts')]
+        assert attempts[0]['result']['state']=='rejected' and attempts[0]['output_artifacts']==[]
+        repair_transport = Transport(store,f.POLICY_IDENTITY,[choose_repair])
+        policy = NativePolicyModel(repair_transport,context_factory=f.context_factory,parameters=PARAMETERS)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        assert transport.sends==2 and '<output_correction>' in transport.prompts[-1], (loop.status(),feedbacks(store.view()))
+        assert len(feedbacks(store.view()))==1
+        attempts = [store.read_object(ref) for _,ref in store.view().references('action_attempts')]
+        assert {a['result']['state'] for a in attempts}=={'rejected','completed'}
+        assert len(list(store.view(first).references('action_attempts')))==1
+        store.verify()
+
+
+def test_policy_invalid_output_returns_feedback_and_stops_unchanged_third(tmp_path):
+    with f.open_store(tmp_path,create=True) as store:
+        loop,_,_,_,_ = setup(store,initialize=True)
+        transport = Transport(store,f.POLICY_IDENTITY,['{']*3)
+        policy = NativePolicyModel(transport,context_factory=f.context_factory,parameters=PARAMETERS)
+        for _ in range(4):
+            loop.step(created_at=f.NOW,policy_model=policy)
+        assert len(feedbacks(store.view()))==3 and transport.sends==3
+        assert 'exact JSON' in transport.prompts[1]
+        assert loop.status()['status']=='paused'
+        assert pending_turn(store.view()) is None
+        store.verify()
+
+
+def test_saved_invalid_response_recovers_without_resend(tmp_path):
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,_,_,_ = setup(store,initialize=True)
+        transport = attach_proposer(store,loop,['{'])
+        transport.interrupt = True
+        with pytest.raises(InterruptedError):
+            loop.step(created_at=f.NOW,policy_model=policy)
+        assert transport.sends==1
+    with f.open_store(tmp_path) as store:
+        loop,policy,_,_,_ = setup(store)
+        transport = attach_proposer(store,loop,[])
+        loop.step(created_at=f.NOW,policy_model=policy)
+        assert transport.sends==0 and len(feedbacks(store.view()))==1
+        assert pending_turn(store.view()) is None
+        store.verify()
+
+
+def test_query_repair_retains_valid_item_and_binds_both_responses(tmp_path):
+    from test_agent_discovery_planning import advance
+    from edara.agent.research_evidence_skills import QUERY_PLAN_CAPABILITY
+    from edara.agent.output_composition import effective_payload
+    first = dict(text='diffusion correction',purpose='direct_methods',providers=['arxiv'],
+                 coverage_targets=['mechanism'],parent_query_id=None)
+    second = dict(first,text='diffusion instability',purpose='failure_boundary')
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,_,_,_ = setup(store,initialize=True)
+        advance(loop,policy,QUERY_PLAN_CAPABILITY)
+        transport = attach_proposer(store,loop,[json.dumps({'queries':[first,dict(second,providers='arxiv')]}),
+            json.dumps({'replacements':{'1':second}})],QUERY_PLAN_CAPABILITY)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        feedback = feedbacks(store.view())[0]
+        assert feedback['accepted']=={'0':first} and set(feedback['errors'])=={'queries.1'}
+        repair_transport = Transport(store,f.POLICY_IDENTITY,[choose_repair])
+        policy = NativePolicyModel(repair_transport,context_factory=f.context_factory,parameters=PARAMETERS)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        compositions = list(store.view().references('output_compositions'))
+        assert len(compositions)==1, json.dumps({'status':loop.status(),'feedback':feedbacks(store.view())})
+        assert effective_payload(store.view(),compositions[0][0])=={'queries':[first,second]}
+        assert transport.sends==2
+        assert len(feedbacks(store.view()))==1
+        store.verify()
+
+
+def test_atom_batch_reuses_completed_paper_when_next_paper_needs_repair(tmp_path):
+    from test_agent_discovery_planning import advance
+    from edara.agent.research_evidence_skills import ATOM_EXTRACT_CAPABILITY
+    from research_fixture import FakeAtomProposer
+    def raw_atom(prompt):
+        base = prompt.split('\n<output_correction>\n')[0]
+        chunks = json.loads(base.split(' Exact source-clause choices: ',1)[1])
+        chosen = chunks[0]
+        value = FakeAtomProposer().extract_atoms(candidate={},roles=['core_mechanism'],
+            chunks=[dict(chunk_id=chosen['chunk_id'],text=chosen['source_clauses'][0])],max_atoms=1)[0][0]
+        value.pop('source_clause');value.pop('mechanism')
+        value['source_clause_index']=0
+        return value
+    def valid(prompt):
+        return json.dumps({'atoms':[raw_atom(prompt)]})
+    def invalid(prompt):
+        return json.dumps({'atoms':[dict(raw_atom(prompt),source_clause_index=999)]})
+    def repaired(prompt):
+        return json.dumps({'replacements':{'0':raw_atom(prompt)}})
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,_,_,_ = setup(store,initialize=True)
+        advance(loop,policy,ATOM_EXTRACT_CAPABILITY)
+        transport = attach_proposer(store,loop,[valid,invalid,repaired,*([valid]*8)],ATOM_EXTRACT_CAPABILITY)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        assert transport.sends==2 and len(feedbacks(store.view()))==1
+        repair_transport = Transport(store,f.POLICY_IDENTITY,[choose_repair])
+        policy = NativePolicyModel(repair_transport,context_factory=f.context_factory,parameters=PARAMETERS)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        reuses = list(store.view().references('output_reuses'))
+        assert len(reuses)==1, json.dumps(loop.status())
+        attempts = [store.read_object(r) for _,r in store.view().references('action_attempts')]
+        completed = [a for a in attempts if a['action_type']==ATOM_EXTRACT_CAPABILITY and a['result']['state']=='completed']
+        assert len(completed)==1
+        result = store.read_object(ObjectRef.parse(completed[0]['source_execution']))['skill_result']
+        assert result['usage']['model_calls']==transport.sends-2
+        assert len(feedbacks(store.view()))==1
+        store.verify()
+
+
+def test_arxiv_only_is_explicit_at_planning_and_network_boundary():
+    from edara.agent.research_providers import LiveLiteratureProvider
+    from edara.agent.store_v2 import StateStoreError
+    from test_agent_research_ports import _SearchAdapter
+    adapter = _SearchAdapter()
+    provider = LiveLiteratureProvider(adapter,providers=['arxiv'])
+    with pytest.raises(StateStoreError,match='disabled'):
+        provider.search('openalex',dict(text='test'))
+    assert adapter.calls==[]
+    captured = {}
+    class Model:
+        def call(self,**kwargs):
+            captured.update(kwargs)
+            return {'queries':[dict(text='diffusion correction',purpose='mechanism',providers=['openalex'],coverage_targets=['mechanism'],parent_query_id=None)]},None,{}
+    from edara.errors import ArtifactValidationError
+    with pytest.raises(ArtifactValidationError,match='enabled sources'):
+        DeepSeekEvidenceProposer(Model(),providers=['arxiv']).plan_queries(scope={},revision=1,parent_plan=None,
+            evidence_gap=None,revision_source=None,prior_model_failure=None)
+    assert 'openalex' not in captured['prompt'] and 'arxiv' in captured['prompt']
+
+
+@pytest.mark.parametrize('defect',['invalid_field','missing_item'])
+def test_partial_reviewer_repair_creates_evidence_from_audited_composition(tmp_path,defect):
+    from edara.agent.research_evidence_skills import EVIDENCE_RELATION_CAPABILITY
+    from edara.agent.research_model_ports import GLMEvidenceReviewer
+    from edara.agent.evidence_state import read_evidence
+    from edara.agent.model_budget_state import read_model_authorization
+    def assessments(prompt):
+        base = prompt.split('\n<output_correction>\n')[0]
+        pairs = json.loads(base.split(' Pairs: ',1)[1])
+        return [dict(target_atom_id=p['target_atom']['atom_id'],statement_sha256=p['statement']['statement_sha256'],
+            relation=p['expected_relation'],status='accepted',source_entailment=True,relation_entailment=True,
+            scope_consistent=True,reason_code='synthetic_source_support') for p in pairs]
+    def invalid(prompt):
+        rows = assessments(prompt)
+        assert len(rows)>1
+        if defect=='invalid_field':
+            rows[-1]['scope_consistent']='true'
+        else:
+            rows.pop()
+        return json.dumps(dict(relations=rows))
+    def repaired(prompt):
+        rows = assessments(prompt)
+        assert 'research_intent' not in prompt.split('<output_correction>\n',1)[1].split('\n</output_correction>',1)[0]
+        return json.dumps(dict(replacements={str(len(rows)-1):rows[-1]}))
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,_,_,_ = setup(store,initialize=True)
+        for _ in range(90):
+            turn = pending_turn(store.view()) or loop.select_next(created_at=f.NOW,policy_model=policy)
+            if turn['selected_action']['action_type']=='execute_skill' and turn['selected_action']['capability_id']==EVIDENCE_RELATION_CAPABILITY:
+                break
+            loop.step(created_at=f.NOW,policy_model=policy)
+        else:
+            pytest.fail('Synthetic research did not reach relation review')
+        identity = read_model_authorization(store.view())['roles']['scientific_reviewer']['identity']
+        transport = Transport(store,identity,[invalid,repaired])
+        model = NativeResearchJSONModel(transport,role='scientific_reviewer',context_factory=f.context_factory,parameters=PARAMETERS)
+        loop.registry.resolve(EVIDENCE_RELATION_CAPABILITY).reviewer = GLMEvidenceReviewer(model)
+        loop.model_ports = (model,)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        assert not read_evidence(store.view()) and len(feedbacks(store.view()))==1
+        policy = NativePolicyModel(Transport(store,f.POLICY_IDENTITY,[choose_repair]),context_factory=f.context_factory,parameters=PARAMETERS)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        assert read_evidence(store.view()) and transport.sends==2
+        assert len(store.view().references('output_compositions'))==1
+        store.verify()
+
+
+def test_failure_feedback_cannot_be_omitted_from_call_consumption(tmp_path,monkeypatch):
+    from edara.agent.store_v2 import StateStoreError
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,_,_,_ = setup(store,initialize=True)
+        transport = attach_proposer(store,loop,['{'])
+        loop.select_next(created_at=f.NOW,policy_model=policy)
+        commit = ModelCallJournal.commit_science
+        def omit(self,calls,updates,**kwargs):
+            return commit(self,calls,tuple(u for u in updates if u.collection!='output_feedback'),**kwargs)
+        with monkeypatch.context() as scoped:
+            scoped.setattr(ModelCallJournal,'commit_science',omit)
+            with pytest.raises(StateStoreError,match='Diagnostic receipt'):
+                loop.execute_pending(created_at=f.NOW)
+        assert not store.view().references('action_attempts') and pending_turn(store.view()) is not None
+        loop.execute_pending(created_at=f.NOW)
+        assert transport.sends==1 and len(feedbacks(store.view()))==1
+        store.verify()
+
+
+@pytest.mark.parametrize('content', ['', '{"objects":[]'])
+def test_known_bad_response_is_consumed_but_never_a_scientific_result(tmp_path,content):
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,_,_,_ = setup(store,initialize=True)
+        transport = attach_proposer(store,loop,[content])
+        loop.step(created_at=f.NOW,policy_model=policy)
+        assert transport.sends==1 and len(feedbacks(store.view()))==1
+        assert not store.view().references('evidence') and pending_turn(store.view()) is None
+        assert all(store.read_object(r)['phase']=='committed' for _,r in store.view().references('model_calls'))
+        store.verify()
+
+
+def test_three_unchanged_skill_errors_remove_identical_repair_option(tmp_path):
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,_,_,_ = setup(store,initialize=True)
+        transport = attach_proposer(store,loop,['{']*3)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        policy = NativePolicyModel(Transport(store,f.POLICY_IDENTITY,[choose_repair]*2),
+            context_factory=f.context_factory,parameters=PARAMETERS)
+        for _ in range(4):
+            loop.step(created_at=f.NOW,policy_model=policy)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        assert transport.sends==3 and len(feedbacks(store.view()))==3
+        assert loop.status()['status']=='paused' and loop.status()['reason_code']=='no_legal_action'
+        store.verify()

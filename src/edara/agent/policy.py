@@ -211,6 +211,14 @@ def _nonnegative_integer(value: object, context: str) -> int:
 
 
 def validate_policy_failure(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.agent-policy-failure/v2':
+        if (set(value) != {'schema_version','feedback_id','errors','unchanged_attempts'}
+                or not isinstance(value['feedback_id'],str) or not value['feedback_id'].startswith('feedback-')
+                or not isinstance(value['errors'],dict) or not value['errors']
+                or any(not isinstance(k,str) or not isinstance(v,str) for k,v in value['errors'].items())
+                or type(value['unchanged_attempts']) is not int or value['unchanged_attempts'] < 1):
+            raise ArtifactValidationError('Policy output correction fields differ.')
+        return dict(value)
     payload = _exact(
         value,
         {
@@ -677,6 +685,7 @@ The system derives the action type, dependencies, plan node and intent identity.
 Adapt intent within the objective; strategy is breadth_first, mechanism_first, or boundary_first.
 To pause, choose capability_id agent.control.pause, material_ids [], research_intent null.
 Use the sources already found when useful. Retrieval gaps need not all close before reading individually accepted or support_only sources.
+Prefer reading useful available material to discover concrete questions before searching again; you may continue searching when you explain the research need. There is no mandatory search/read order.
 Choose any compatible material subset, not a paper quota. Read central sources deeply, peripheral sources selectively;
 high transfer value can justify deep reading despite low topical relevance. Select specific chapters or revise the reading question
 when extraction or review finds a gap. Zero useful atoms is information, not a reason to repeat the same extraction unchanged.

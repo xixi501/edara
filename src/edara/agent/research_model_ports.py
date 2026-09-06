@@ -8,6 +8,7 @@ from .contracts import canonical_json_bytes
 from .provider_failure import RESEARCH_REVIEWER_IDENTITY
 from .research_contracts import build_research_scope
 from .research_evidence_contracts import build_candidate_review_v2
+from .output_feedback import output_boundary, validate_items
 
 def _source_span_for_statement(text: str, statement: str) -> tuple[str, int, int]:
     """Choose an exact, deterministic source sentence for a model-selected chunk."""
@@ -81,13 +82,15 @@ def _source_clause_options(text: str) -> list[str]:
 
 
 class DeepSeekEvidenceProposer:
-    def __init__(self, model: ResearchJSONModel) -> None:
+    def __init__(self, model: ResearchJSONModel, *, providers=('arxiv','openalex')) -> None:
         self.model = model
+        self.providers = tuple(providers)
 
     @staticmethod
     def _json(value: object) -> str:
         return canonical_json_bytes(value).decode("utf-8").strip()
 
+    @output_boundary
     def frame(self, topic: Mapping[str, object]):
         payload, receipt, usage = self.model.call(
             system="You are E-DARA's scientific scoping proposer. Return exact JSON only.",
@@ -116,6 +119,7 @@ class DeepSeekEvidenceProposer:
             usage,
         )
 
+    @output_boundary
     def plan_queries(
         self,
         *,
@@ -132,11 +136,11 @@ class DeepSeekEvidenceProposer:
         expected_counts = set(range(1, maximum + 1))
         count_instruction = f"1 to {maximum} useful, non-redundant"
         payload, receipt, usage = self.model.call(
-            system="You design bounded arXiv/OpenAlex queries. Return exact JSON only.",
+            system="You design bounded literature queries for the explicitly enabled providers. Return exact JSON only.",
             prompt=(
                 f'Create {count_instruction} query object(s). Return exactly {{"queries":[...]}}. Each query has only '
                 "text,purpose,providers,coverage_targets,parent_query_id. providers must be a non-empty subset of "
-                '["arxiv","openalex"]. purpose and coverage targets are snake_case. Initial queries must have '
+                + self._json(list(self.providers)) + '. purpose and coverage targets are snake_case. Initial queries must have '
                 "distinct purposes and null parent_query_id. Use short search expressions containing the principal concepts, "
                 "not a full research question or every constraint. Put the research motivation in purpose and coverage_targets; "
                 "retrieve direct methods, transferable mechanisms and adverse/boundary results when relevant. "
@@ -167,8 +171,18 @@ class DeepSeekEvidenceProposer:
             or len(payload["queries"]) not in expected_counts
         ):
             raise ArtifactValidationError("Query proposer output is invalid.")
+        from .research_evidence_contracts import build_literature_query
+        def validate_query(item):
+            fields = {'text','purpose','providers','coverage_targets','parent_query_id'}
+            if not isinstance(item,dict) or set(item)!=fields:
+                raise ArtifactValidationError('Query fields must be exactly '+','.join(sorted(fields)))
+            if not isinstance(item['providers'],list) or any(p not in self.providers for p in item['providers']):
+                raise ArtifactValidationError('Query providers must use the enabled sources: '+','.join(self.providers))
+            return build_literature_query(**item)
+        validate_items(self.model, 'queries', payload['queries'], validate_query)
         return payload["queries"], receipt, usage
 
+    @output_boundary
     def plan_atoms(
         self,
         *,
@@ -219,6 +233,7 @@ class DeepSeekEvidenceProposer:
             raise ArtifactValidationError("Atom-plan proposer output is invalid.")
         return payload["assignments"], receipt, usage
 
+    @output_boundary
     def extract_atoms(
         self,
         *,
@@ -290,9 +305,8 @@ class DeepSeekEvidenceProposer:
             str(item["chunk_id"]): list(item["source_clauses"])
             for item in bounded_chunks
         }
-        proposals = []
         expected = set(fields)
-        for value in payload["atoms"]:
+        def validate_atom(value):
             if not isinstance(value, Mapping) or set(value) not in (
                 expected, expected - {"technical_keyword"}
             ):
@@ -325,9 +339,11 @@ class DeepSeekEvidenceProposer:
                     words.pop()
                     label = " ".join(words)
                 proposal["technical_keyword"] = label[:64]
-            proposals.append(proposal)
+            return proposal
+        proposals = validate_items(self.model, "atoms", payload["atoms"], validate_atom)
         return proposals, receipt, usage
 
+    @output_boundary
     def plan_evidence(
         self,
         *,
@@ -350,6 +366,7 @@ class DeepSeekEvidenceProposer:
             raise ArtifactValidationError("Evidence-plan proposer output is invalid.")
         return payload["needs"], receipt, usage
 
+    @output_boundary
     def extract_statements(
         self,
         *,
@@ -396,8 +413,7 @@ class DeepSeekEvidenceProposer:
             raise ArtifactValidationError(
                 "Evidence statement proposer output is invalid."
             )
-        result = []
-        for item in payload["statements"]:
+        def validate_statement(item):
             if not isinstance(item, Mapping) or set(item) != {
                 "qualifiers",
                 "source_index",
@@ -417,6 +433,8 @@ class DeepSeekEvidenceProposer:
             statement = item["statement"]
             if not isinstance(statement, str) or not statement.strip():
                 raise ArtifactValidationError("Evidence statement text is invalid.")
+            if not isinstance(item['qualifiers'],list) or any(not isinstance(v,str) or not v.strip() for v in item['qualifiers']):
+                raise ArtifactValidationError('Evidence statement qualifiers must be strings.')
             quote, start, end = _source_span_for_statement(
                 str(chunk["text"]), statement
             )
@@ -426,7 +444,7 @@ class DeepSeekEvidenceProposer:
                 for source in index["chunks"]
                 if source["chunk_id"] == chunk["chunk_id"]
             )
-            result.append(
+            return (
                 {
                     "statement": item["statement"],
                     "qualifiers": item["qualifiers"],
@@ -437,6 +455,7 @@ class DeepSeekEvidenceProposer:
                     "char_end": int(source_chunk["char_start"]) + end,
                 }
             )
+        result = validate_items(self.model, "statements", payload["statements"], validate_statement)
         return result, receipt, usage
 
 
@@ -449,6 +468,7 @@ class GLMEvidenceReviewer:
     def _json(value: object) -> str:
         return canonical_json_bytes(value).decode("utf-8").strip()
 
+    @output_boundary
     def review(
         self, *, scope: Mapping[str, object], candidate_set: Mapping[str, object], query_context=None
     ):
@@ -495,6 +515,7 @@ class GLMEvidenceReviewer:
         )
         return review, receipt, usage
 
+    @output_boundary
     def review_atoms(self, atom_set: Mapping[str, object]):
         compact_atoms = []
         for atom in atom_set["atoms"]:
@@ -518,15 +539,32 @@ class GLMEvidenceReviewer:
             prompt=(
                 'Return exactly {"items":[...]}. Cover every atom exactly once with atom_id,verdict accepted/rejected,'
                 "reason_code. Every reason_code must be a concise lowercase snake_case identifier without spaces. Accept "
-                "only if it is atomic, topic-relevant, and entailed by its exact clause without overclaim. "
+                "only if it is atomic and entailed by its exact clause without overclaim, with a grounded use in the research. "
+                "Weak topical relevance alone is not a rejection reason when a transferable mechanism or boundary is useful. "
                 "Use only the shown fields and copy each atom_id exactly. Atoms: "
                 + self._json(compact_atoms)
             ),
         )
         if set(payload) != {"items"}:
             raise ArtifactValidationError("Atom reviewer fields are invalid.")
+        known = {a['atom_id'] for a in atom_set['atoms']}
+        if not isinstance(payload['items'],list):
+            raise ArtifactValidationError('Atom review must return one assessment per atom.')
+        seen = set()
+        def validate_item(item):
+            from .research_evidence_contracts import build_atom_review
+            if not isinstance(item,dict) or set(item)!={'atom_id','verdict','reason_code'}:
+                raise ArtifactValidationError('Atom review item fields differ.')
+            if item['atom_id'] not in known or item['atom_id'] in seen:
+                raise ArtifactValidationError('Atom review must identify distinct supplied atoms.')
+            review = build_atom_review(atom_set_sha256=hashlib.sha256(canonical_json_bytes(atom_set)).hexdigest(),
+                reviewer_identity=self.identity,items=[item],status='accepted' if item['verdict']=='accepted' else 'revision_required')
+            seen.add(item['atom_id'])
+            return review
+        validate_items(self.model,'items',payload['items'],validate_item,required_count=len(known))
         return payload["items"], receipt, usage
 
+    @output_boundary
     def review_relations(
         self,
         *,
@@ -667,28 +705,26 @@ class GLMEvidenceReviewer:
             )
             for item in review_pairs
         }
-        actual_pairs = {
-            (str(item.get("target_atom_id")), str(item.get("statement_sha256")))
-            for item in payload["relations"]
-            if isinstance(item, Mapping)
-        }
-        if actual_pairs != expected_pairs or len(payload["relations"]) != len(review_pairs):
-            raise ArtifactValidationError(
-                "Evidence reviewer did not cover each preselected pair exactly once."
-            )
         expected_relation_by_pair = {
-            (
-                str(item["target_atom"]["atom_id"]),
-                str(item["statement"]["statement_sha256"]),
-            ): str(item["expected_relation"])
-            for item in review_pairs
-        }
-        for item in payload["relations"]:
-            pair = (str(item["target_atom_id"]), str(item["statement_sha256"]))
-            if item.get("status") == "accepted" and item.get("relation") != expected_relation_by_pair[pair]:
-                raise ArtifactValidationError(
-                    "Evidence reviewer accepted a relation outside the requested need."
-                )
+            (str(item['target_atom']['atom_id']),str(item['statement']['statement_sha256'])):str(item['expected_relation'])
+            for item in review_pairs}
+        seen = set()
+        def validate_relation(item):
+            from .research_evidence_contracts import build_evidence_relation
+            fields = {'target_atom_id','statement_sha256','relation','status',
+                      'source_entailment','relation_entailment','scope_consistent','reason_code'}
+            if not isinstance(item,dict) or set(item)!=fields:
+                raise ArtifactValidationError('Evidence relation fields differ.')
+            pair = (str(item['target_atom_id']),str(item['statement_sha256']))
+            if pair not in expected_pairs or pair in seen:
+                raise ArtifactValidationError('Relation must identify one distinct requested pair.')
+            if item.get('status')=='accepted' and item.get('relation')!=expected_relation_by_pair[pair]:
+                raise ArtifactValidationError('Evidence reviewer accepted a relation outside the requested need.')
+            relation = build_evidence_relation(**item,reviewer_identity=self.identity,
+                reviewer_receipt_sha256=hashlib.sha256(canonical_json_bytes(receipt)).hexdigest())
+            seen.add(pair)
+            return relation
+        validate_items(self.model,'relations',payload['relations'],validate_relation,required_count=len(review_pairs))
         return payload["relations"], receipt, usage
 
 from typing import Protocol

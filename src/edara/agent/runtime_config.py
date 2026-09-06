@@ -8,7 +8,8 @@ from .provider_failure import RESEARCH_REVIEWER_IDENTITY
 from .run_control import CONFIG_SCHEMA
 from .store_v2 import StateStoreError
 
-SCHEMA = 'edara.agent-runtime-config/v3'
+SCHEMA = 'edara.agent-runtime-config/v4'
+PREVIOUS_SCHEMA = 'edara.agent-runtime-config/v3'
 ROLES = ('policy', 'proposer', 'scientific_reviewer')
 
 
@@ -35,6 +36,7 @@ def template(target):
             max_output_tokens=300000*multiplier, max_plan_nodes=300*multiplier,
             max_plan_deltas=192*multiplier, max_cost_microusd=0),
         roles=roles, network=dict(mode='strict', proxy=dict(mode='direct'), pdf_max_bytes=67108864),
+        literature_sources=['arxiv','openalex'],
         memory=dict(mode='hybrid', model_root=None, resource_manifest_sha256=None),
         parser=dict(artifacts_path=None, resource_manifest_sha256=None, version='2.113.0'),
         research=dict(intent='Produce the first independently accepted minimal research design.',
@@ -56,9 +58,15 @@ def validate_config(value, *, target=None):
     from edara.agent.model_transport import PARAMETERS
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
-    if not isinstance(value, dict) or set(value) != set(template('evidence-prefix')) or value['schema_version'] != SCHEMA:
+    fields = set(template('evidence-prefix'))
+    if isinstance(value,dict) and value.get('schema_version')==PREVIOUS_SCHEMA:
+        fields.remove('literature_sources')
+    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] not in {SCHEMA,PREVIOUS_SCHEMA}:
         raise StateStoreError('Native runtime configuration fields or schema differ.')
     config = copy.deepcopy(value)
+    sources = config.get('literature_sources',['arxiv','openalex'])
+    if not isinstance(sources,list) or not sources or any(s not in {'arxiv','openalex'} for s in sources) or len(set(sources))!=len(sources):
+        raise StateStoreError('Literature sources must be an explicit nonempty provider subset.')
     frozen_target = config['control']['target']
     if target is not None and target != frozen_target:
         raise StateStoreError('CLI target differs from the frozen configuration.')

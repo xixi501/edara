@@ -131,7 +131,8 @@ def _review_response(view, execution, relation, receipt, batch, *, require_consu
                 and receipt["request_sha256"] == research_request_sha256(identity, request["messages"])):
             response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
                                                   model_id=identity["model_id"], usage=call["usage"])
-            matches.append(json.loads(provider_response_content(response)))
+            from .output_composition import effective_payload
+            matches.append(effective_payload(view,call['call_id'],batch.audit_refs))
     if len(matches) != 1:
         raise StateStoreError("Evidence lacks its atomic reviewer response consumption.")
     assessment = {k: v for k, v in relation.items()
@@ -144,7 +145,7 @@ def _derive_sources(view, batch, execution_ref, attempt_ref, *, require_consumpt
     execution = view.read_object(execution_ref)
     prepared = view.read_object(ObjectRef.parse(execution["prepared_ref"]))
     call, result = prepared["invocation"], execution["skill_result"]
-    if call["capability_id"] != RELATION_CAPABILITY:
+    if call["capability_id"] != RELATION_CAPABILITY or result['status'] != 'completed':
         return []
     attempt = view.read_object(attempt_ref)
     outputs = set(result["output_artifact_sha256"])

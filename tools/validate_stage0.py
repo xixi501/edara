@@ -97,11 +97,15 @@ def collect(store):
                 if k in {'role','token_count','token_limit','retrieval_token_count','retrieval_token_limit','tokenizer_identity'}})
                 for _,r in view.references('contexts')]
     calls = [view.read_object(r) for _,r in view.references('model_calls')]
+    output_feedback = [view.read_object(r) for _,r in view.references('output_feedback')]
+    output_compositions = [view.read_object(r) for _,r in view.references('output_compositions')]
+    output_reuses = [view.read_object(r) for _,r in view.references('output_reuses')]
     failed = [a for a in attempts if a['result']['state'] in {'failed', 'rejected'}]
     following = [d for d in decisions if d['selected_action']['action_type'] == 'propose_plan_delta'
                  and any(a['source_state_ref']['sequence'] < d['source_state_ref']['sequence'] for a in failed)]
     return dict(decisions=decisions, attempts=attempts, sources=sources,
                 material_choices=material_choices, reading_outcomes=reading_outcomes, extraction_allocations=allocations, contexts=contexts, model_calls=calls,
+                output_feedback=output_feedback, output_compositions=output_compositions, output_reuses=output_reuses,
                 token_accounting="Context and menu counts are conservative UTF-8 bounds; actual model usage is recorded separately in model_calls.",
                 decisions_after_failed_feedback=following,
                 interpretation='Model decisions after failed feedback are recorded for inspection; order alone does not prove their scientific quality.')

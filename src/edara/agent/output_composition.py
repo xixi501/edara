@@ -1,0 +1,180 @@
+"""Reconstruct item repairs from saved responses without rewriting either call."""
+from __future__ import annotations
+
+import json
+from .store_v2 import ObjectCodec, ObjectRef, StateStoreError, digest
+
+SCHEMA = 'edara.model-output-composition/v1'
+
+
+def validate(value):
+    if (not isinstance(value,dict) or set(value) != {'schema_version','call_id','feedback_ref','payload_sha256'}
+            or value['schema_version'] != SCHEMA or not isinstance(value['call_id'],str)
+            or ObjectRef.parse(value['feedback_ref']).kind != 'output_feedback'
+            or not isinstance(value['payload_sha256'],str) or len(value['payload_sha256'])!=64):
+        raise StateStoreError('Output composition fields differ.')
+    return value
+
+
+CODEC = ObjectCodec('output_composition',SCHEMA,validate,'artifact_json')
+REUSE_SCHEMA = 'edara.model-output-reuse/v1'
+
+
+def validate_reuse(value):
+    if (not isinstance(value,dict) or set(value)!={'schema_version','invocation_id','call_id','feedback_ref','prompt_sha256','receipt_ref'}
+            or value['schema_version']!=REUSE_SCHEMA or not all(isinstance(value[k],str) for k in ('invocation_id','call_id','prompt_sha256'))
+            or ObjectRef.parse(value['feedback_ref']).kind!='output_feedback'
+            or ObjectRef.parse(value['receipt_ref']).kind!='research_artifact'):
+        raise StateStoreError('Model subcall reuse fields differ.')
+    return value
+
+
+REUSE_CODEC = ObjectCodec('output_reuse',REUSE_SCHEMA,validate_reuse,'artifact_json')
+
+
+def prior_calls(view,feedback):
+    calls, seen = {},set()
+    while feedback is not None:
+        if feedback['feedback_id'] in seen:
+            raise StateStoreError('Repair lineage contains a cycle.')
+        seen.add(feedback['feedback_id'])
+        for key in feedback['call_ids']:
+            call = view.get('model_calls',key)
+            request = view.read_object(ObjectRef.parse(call['request_ref']))
+            suffix = request['operation_id'].split(':model:',1)[1]
+            calls.setdefault(suffix,key)
+        feedback = None if feedback['previous_id'] is None else view.get('output_feedback',feedback['previous_id'])
+    return calls
+
+
+def reusable_call(view,feedback,role,ordinal):
+    current = view.get('model_calls',feedback['call_ids'][-1])
+    request = view.read_object(ObjectRef.parse(current['request_ref']))
+    failed_role, failed_ordinal = request['operation_id'].split(':model:',1)[1].rsplit(':',1)
+    if role!=failed_role or ordinal>=int(failed_ordinal):
+        return None
+    return prior_calls(view,feedback).get(f'{role}:{ordinal}')
+
+
+def reuse_output(view,feedback,*,role,ordinal,invocation_id,system,prompt,identity):
+    key = reusable_call(view,feedback,role,ordinal)
+    if key is None:
+        return None
+    call = view.get('model_calls',key)
+    request = view.read_object(ObjectRef.parse(call['request_ref']))
+    context = view.read_object(ObjectRef.parse(request['context_ref']))
+    old_prompt = json.loads(context['messages'][1]['content'])['query'].split('\n<output_correction>\n',1)[0]
+    if old_prompt!=prompt or context['messages'][0]['content']!=system or request['model_identity']!=identity:
+        raise StateStoreError('Reused subcall does not have the original model inputs.')
+    from .model_transport import research_request_sha256
+    request_hash = research_request_sha256(identity,request['messages'])
+    receipt_refs = {ObjectRef.parse(r) for _,ref in view.references('output_feedback')
+                    for r in view.read_object(ref)['receipt_refs']}
+    matches = [r for r in receipt_refs if view.read_object(r)['request_sha256']==request_hash]
+    if len(matches)!=1:
+        raise StateStoreError('Reused subcall lacks its unique original receipt.')
+    record = dict(schema_version=REUSE_SCHEMA,invocation_id=invocation_id,call_id=key,
+        feedback_ref=view.reference('output_feedback',feedback['feedback_id']).as_dict(),
+        prompt_sha256=digest(prompt),receipt_ref=matches[0].as_dict())
+    return effective_payload(view,key),view.read_object(matches[0]),record
+
+
+def raw_payload(view, call_id):
+    from .model_transport import read_provider_delivery, provider_response_content
+    call = view.get('model_calls',call_id)
+    if call is None or call['phase'] not in {'received','committed'}:
+        raise StateStoreError('Output composition lacks its saved response.')
+    request = view.read_object(ObjectRef.parse(call['request_ref']))
+    raw,_ = read_provider_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
+        model_id=request['model_identity']['model_id'],usage=call['usage'])
+    return json.loads(provider_response_content(raw))
+
+
+def combine(base, feedback, patch):
+    from .output_feedback import ModelOutputError
+    field = feedback['field']
+    accepted = feedback['accepted']
+    if not isinstance(base,dict) or not isinstance(base.get(field),list):
+        raise StateStoreError('Partial output feedback lacks its original item list.')
+    rows = base[field]
+    expected = {k.removeprefix(field+'.') for k in feedback['errors']}
+    if any(not k.isdecimal() for k in expected) or set(accepted)&expected:
+        raise StateStoreError('Partial feedback does not identify distinct problem positions.')
+    length = max([len(rows), *(int(k)+1 for k in expected)])
+    if set(accepted)|expected != {str(i) for i in range(length)}:
+        raise StateStoreError('Partial feedback does not cover the complete candidate positions.')
+    if (not isinstance(patch,dict) or set(patch) != {'replacements'}
+            or not isinstance(patch['replacements'],dict) or set(patch['replacements']) != expected):
+        raise ModelOutputError('Repair must replace exactly the problem item indices.',field=field,
+            accepted=accepted, candidate_source_call_id=feedback['candidate_source_call_id'],
+            errors={f'{field}.{key}':'Return this replacement and preserve accepted items.' for key in sorted(expected)})
+    return dict(base, **{field:[accepted[str(i)] if str(i) in accepted else patch['replacements'][str(i)]
+                               for i in range(length)]})
+
+
+def effective_payload(view, call_id, staged=(), trail=()):
+    if call_id in trail:
+        raise StateStoreError('Output composition contains a cycle.')
+    refs = [r for _,r in view.references('output_compositions')]
+    refs += [r for r in staged if r.kind=='output_composition']
+    matches = [view.read_object(r) for r in set(refs) if view.read_object(r)['call_id']==call_id]
+    raw = raw_payload(view,call_id)
+    if not matches:
+        return raw
+    if len(matches)!=1:
+        raise StateStoreError('Response has multiple output compositions.')
+    composition = validate(matches[0])
+    feedback = view.read_object(ObjectRef.parse(composition['feedback_ref']))
+    base = effective_payload(view,feedback['candidate_source_call_id'],staged,(*trail,call_id))
+    payload = combine(base,feedback,raw)
+    if digest(payload)!=composition['payload_sha256']:
+        raise StateStoreError('Output composition differs from its saved responses.')
+    return payload
+
+
+def validate_transition(view,batch):
+    consumed = {u.key for u in batch.updates if u.collection=='model_calls' and view.read_object(u.value)['phase']=='committed'}
+    for update in batch.updates:
+        if update.collection=='output_reuses':
+            value = validate_reuse(view.read_object(update.value))
+            prepared = view.get('skill_invocations',value['invocation_id'])
+            feedback = view.read_object(ObjectRef.parse(value['feedback_ref']))
+            repair = None if prepared is None else view.get('repair_requests',prepared['invocation']['plan_node_id'])
+            call = view.get('model_calls',value['call_id'])
+            if (repair is None or repair['feedback_id']!=feedback['feedback_id'] or call is None or call['phase']!='committed'
+                    or not any(u.collection=='executions' and view.read_object(u.value)['prepared_ref']==view.reference('skill_invocations',value['invocation_id']).as_dict() for u in batch.updates)):
+                raise StateStoreError('Subcall reuse lacks its selected repair execution.')
+            original = view.read_object(ObjectRef.parse(feedback['prepared_ref']))['invocation']
+            if prepared['invocation']['inputs']!=original['inputs'] or prepared['invocation']['capability_id']!=original['capability_id']:
+                raise StateStoreError('Subcall reuse changed the selected research inputs.')
+            request = view.read_object(ObjectRef.parse(call['request_ref']))
+            role,ordinal = request['operation_id'].split(':model:',1)[1].rsplit(':',1)
+            if (reusable_call(view,feedback,role,int(ordinal))!=value['call_id']
+                    or update.key!=value['invocation_id']+':'+role+':'+ordinal
+                    or view.reference('output_reuses',update.key) is not None):
+                raise StateStoreError('Subcall reuse is outside the verified preceding calls.')
+            context = view.read_object(ObjectRef.parse(request['context_ref']))
+            prompt = json.loads(context['messages'][1]['content'])['query'].split('\n<output_correction>\n',1)[0]
+            if digest(prompt)!=value['prompt_sha256']:
+                raise StateStoreError('Reused subcall inputs changed.')
+            receipt = view.read_object(ObjectRef.parse(value['receipt_ref']))
+            from .model_transport import research_request_sha256
+            if receipt['request_sha256']!=research_request_sha256(request['model_identity'],request['messages']):
+                raise StateStoreError('Reused receipt belongs to another request.')
+            if not any(value['receipt_ref'] in view.read_object(r)['receipt_refs'] for _,r in view.references('output_feedback')):
+                raise StateStoreError('Reused receipt is not an original committed diagnostic.')
+            continue
+        if update.collection!='output_compositions':
+            continue
+        value = validate(view.read_object(update.value))
+        if update.key!=value['call_id'] or update.key not in consumed or view.reference(update.collection,update.key) is not None:
+            raise StateStoreError('Composition must commit once with its actual new call.')
+        feedback = view.read_object(ObjectRef.parse(value['feedback_ref']))
+        call = view.get('model_calls',update.key)
+        request = view.read_object(ObjectRef.parse(call['request_ref']))
+        invocation_id = request['operation_id'].split(':model:',1)[0]
+        prepared = view.get('skill_invocations',invocation_id)
+        repair = None if prepared is None else view.get('repair_requests',prepared['invocation']['plan_node_id'])
+        if repair is None or repair['feedback_id']!=feedback['feedback_id']:
+            raise StateStoreError('Composition does not belong to the selected repair.')
+        effective_payload(view,update.key,batch.audit_refs)

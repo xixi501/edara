@@ -1,0 +1,244 @@
+"""Durable model-output diagnostics; never a source of scientific Evidence."""
+from __future__ import annotations
+
+import json
+from functools import wraps
+from edara.errors import ArtifactValidationError
+from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError, StateUpdate, digest
+
+SCHEMA = 'edara.model-output-feedback/v1'
+REQUEST_SCHEMA = 'edara.model-output-repair-request/v1'
+
+
+class ModelOutputError(ArtifactValidationError):
+    def __init__(self, message, *, field=None, accepted=None, errors=None, candidate_source_call_id=None):
+        super().__init__(message)
+        self.field = field
+        self.accepted = accepted or {}
+        self.errors = errors or {'response': str(message)}
+        self.candidate_source_call_id = candidate_source_call_id
+
+
+def output_boundary(method):
+    """Only model-port output validation becomes correctable feedback."""
+    @wraps(method)
+    def invoke(self, *args, **kwargs):
+        before = len(getattr(self.model, 'call_ids', []))
+        try:
+            return method(self, *args, **kwargs)
+        except ModelOutputError:
+            raise
+        except ArtifactValidationError as error:
+            if len(getattr(self.model, 'call_ids', [])) <= before:
+                raise
+            raise ModelOutputError(str(error)) from error
+    return invoke
+
+
+def validate_items(model, field, rows, validator, *, raw_rows=None, required_count=None):
+    """Keep raw valid items; only explicit candidate checks are repairable."""
+    if not isinstance(rows,list):
+        raise ArtifactValidationError(f'{field} must be a list.')
+    raw_rows = rows if raw_rows is None else raw_rows
+    if len(rows)!=len(raw_rows):
+        raise StateStoreError('Candidate transformation changed the item positions.')
+    accepted, errors, outputs = {}, {}, []
+    for index,item in enumerate(rows):
+        try:
+            outputs.append(validator(item))
+            accepted[str(index)] = raw_rows[index]
+        except ArtifactValidationError as error:
+            errors[f'{field}.{index}'] = str(error)
+    if required_count is not None:
+        if len(rows)>required_count:
+            raise ArtifactValidationError(f'{field} contains more items than the requested input set.')
+        for index in range(len(rows),required_count):
+            errors[f'{field}.{index}'] = 'Missing item: cover one remaining identity from the original inputs.'
+    if errors:
+        if getattr(model,'call_ids',[]):
+            raise ModelOutputError('Some model candidates require correction.',field=field,accepted=accepted,errors=errors)
+        raise ArtifactValidationError(next(iter(errors.values())))
+    return outputs
+
+
+def validate_generated(model, validator, **fields):
+    """Validate one just-generated contract, after its inputs were checked."""
+    try:
+        return validator(**fields)
+    except ArtifactValidationError as error:
+        if not getattr(model,'call_ids',[]):
+            raise
+        raise ModelOutputError(str(error)) from error
+
+
+def validate_feedback(value):
+    fields = {'schema_version','feedback_id','role','capability_id','source_state_ref',
+              'prepared_ref','policy_view','call_ids','receipt_refs','semantic_key','errors',
+              'field','accepted','previous_id','created_at','candidate_source_call_id'}
+    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] != SCHEMA:
+        raise StateStoreError('Model output feedback fields differ.')
+    StateRef.parse(value['source_state_ref'])
+    if value['role'] not in {'policy','proposer','scientific_reviewer'}:
+        raise StateStoreError('Unknown feedback role.')
+    if value['prepared_ref'] is not None:
+        ObjectRef.parse(value['prepared_ref'])
+    if not isinstance(value['call_ids'], list) or not value['call_ids'] or len(set(value['call_ids'])) != len(value['call_ids']):
+        raise StateStoreError('Feedback must bind distinct actual calls.')
+    for ref in value['receipt_refs']:
+        ObjectRef.parse(ref)
+    if (not isinstance(value['errors'], dict) or not value['errors'] or not isinstance(value['accepted'], dict)
+            or any(not isinstance(k,str) or not isinstance(v,str) for k,v in value['errors'].items())
+            or (value['field'] is None and value['accepted'])
+            or (value['field'] is not None and not isinstance(value['field'],str))):
+        raise StateStoreError('Feedback needs concrete errors and candidate locations.')
+    if value['feedback_id'] != 'feedback-' + digest({k:v for k,v in value.items() if k!='feedback_id'}):
+        raise StateStoreError('Feedback identity differs.')
+    return value
+
+
+def validate_request(value):
+    from .research_autonomy import validate_research_plan_intent
+    if not isinstance(value, dict) or set(value) != {'schema_version','feedback_id','turn_ref','source_state_ref','research_intent'} or value['schema_version'] != REQUEST_SCHEMA:
+        raise StateStoreError('Repair request fields differ.')
+    ObjectRef.parse(value['turn_ref']); StateRef.parse(value['source_state_ref'])
+    validate_research_plan_intent(value['research_intent'])
+    return value
+
+
+CODEC = ObjectCodec('output_feedback', SCHEMA, validate_feedback, 'artifact_json')
+
+
+def feedbacks(view):
+    return [view.read_object(ref) for _,ref in view.references('output_feedback')]
+
+
+def same_failure_count(view, value):
+    # Diagnostic wording and the new turn identity cannot reset stagnation.
+    signature = sorted(value['errors'].items())
+    count = 0
+    for item in sorted(feedbacks(view), key=lambda f:f['source_state_ref']['sequence'], reverse=True):
+        if item['semantic_key'] != value['semantic_key']:
+            continue
+        if sorted(item['errors'].items()) != signature:
+            break
+        count += 1
+    return count
+
+
+def repair_feedback(view, invocation):
+    request = view.get('repair_requests', invocation['plan_node_id'])
+    return None if request is None else view.get('output_feedback', request['feedback_id'])
+
+
+def prepare_feedback(store, error, *, role, capability, created_at, call_ids,
+                     receipts=(), prepared_ref=None, policy_view=None):
+    view = store.view()
+    previous = None
+    if prepared_ref is not None:
+        invocation = view.read_object(prepared_ref)['invocation']
+        previous = repair_feedback(view, invocation)
+        inputs = {k:v for k,v in invocation['inputs'].items()
+                  if k not in {'discovery_request_sha256','prior_model_failure_sha256','revision_source_sha256','revision'}}
+        key = digest({'capability':capability,'role':role,'inputs':inputs})
+    else:
+        # The plan/materials define a Policy problem, not the advancing journal head.
+        key = digest({'role':role,'plan':policy_view['plan_node'],
+                      'materials':policy_view.get('materials',[]), 'actions':policy_view['legal_actions']})
+    body = dict(schema_version=SCHEMA, role=role, capability_id=capability,
+                source_state_ref=view.state_ref.as_dict(), prepared_ref=None if prepared_ref is None else prepared_ref.as_dict(),
+                policy_view=policy_view, call_ids=list(call_ids), receipt_refs=[r.as_dict() for r in receipts],
+                semantic_key=key, errors=error.errors, field=error.field, accepted=error.accepted,
+                candidate_source_call_id=error.candidate_source_call_id or list(call_ids)[-1],
+                previous_id=None if previous is None else previous['feedback_id'], created_at=created_at)
+    value = validate_feedback(dict(body, feedback_id='feedback-'+digest(body)))
+    ref = store.put_object('output_feedback', value)
+    return value, StateUpdate('output_feedback', value['feedback_id'], ref)
+
+
+def validate_transition(view, batch):
+    feedback_values = [view.read_object(u.value) for u in batch.updates if u.collection=='output_feedback']
+    expected_receipts = {ObjectRef.parse(r) for f in feedback_values for r in f['receipt_refs']
+                         if view.reference('output_receipts',ObjectRef.parse(r).sha256) is None}
+    actual_receipts = [u for u in batch.updates if u.collection=='output_receipts']
+    if {u.value for u in actual_receipts}!=expected_receipts or any(u.key!=u.value.sha256 for u in actual_receipts):
+        raise StateStoreError('Diagnostic receipt bindings differ from the failed attempts.')
+    for update in batch.updates:
+        if update.collection != 'output_feedback':
+            continue
+        value = validate_feedback(view.read_object(update.value))
+        if StateRef.parse(value['source_state_ref']) != view.state_ref:
+            raise StateStoreError('Feedback must bind its actual commit input state.')
+        if update.key != value['feedback_id'] or view.reference('output_feedback',update.key) is not None:
+            raise StateStoreError('Model feedback cannot replace an earlier attempt.')
+        consumed = {u.key:view.read_object(u.value) for u in batch.updates if u.collection=='model_calls'}
+        for key in value['call_ids']:
+            original = view.get('model_calls', key)
+            if original is None or original['phase']!='received' or key not in consumed or consumed[key]['phase']!='committed':
+                raise StateStoreError('Feedback requires atomic consumption of its saved response.')
+            request = view.read_object(ObjectRef.parse(original['request_ref']))
+            context = view.read_object(ObjectRef.parse(request['context_ref']))
+            if value['role']=='policy' and context['role']!='policy':
+                raise StateStoreError('Policy feedback belongs to another role.')
+            if value['role']=='policy' and request['operation_id']!='policy:'+digest(value['policy_view']):
+                raise StateStoreError('Policy feedback differs from its actual captured decision input.')
+            if value['prepared_ref'] is not None:
+                invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
+                if not request['operation_id'].startswith(invocation['invocation_id']+':model:'):
+                    raise StateStoreError('Feedback belongs to another Skill invocation.')
+        if value['prepared_ref'] is not None:
+            executions = [view.read_object(u.value) for u in batch.updates if u.collection=='executions']
+            if len(executions) != 1 or executions[0]['prepared_ref'] != value['prepared_ref'] or executions[0]['skill_result']['status'] != 'failed':
+                raise StateStoreError('Skill feedback requires its failed execution.')
+            previous = repair_feedback(view,invocation)
+            if value['previous_id'] != (None if previous is None else previous['feedback_id']):
+                raise StateStoreError('Feedback revision does not follow the selected attempt.')
+            from .output_composition import prior_calls
+            allowed = set(value['call_ids']) | (set() if previous is None else set(prior_calls(view,previous).values()))
+            if value['candidate_source_call_id'] not in allowed:
+                raise StateStoreError('Candidate source does not belong to this repair lineage.')
+        if value['field'] is not None:
+            from .output_composition import effective_payload
+            payload = effective_payload(view,value['candidate_source_call_id'],batch.audit_refs)
+            rows = payload.get(value['field']) if isinstance(payload,dict) else None
+            if not isinstance(rows,list) or any(not i.isdecimal() or int(i)>=len(rows) or rows[int(i)]!=item for i,item in value['accepted'].items()):
+                raise StateStoreError('Retained candidates differ from their original response.')
+
+
+def prior_policy_failure(view):
+    values = [v for v in feedbacks(view) if v['role']=='policy']
+    if not values:
+        return None
+    value = max(values, key=lambda v:v['source_state_ref']['sequence'])
+    # A later accepted Policy decision ends the correction conversation.
+    if any(view.read_object(ref)['source_state_ref']['sequence'] > value['source_state_ref']['sequence']
+           for _,ref in view.references('turn_decisions')):
+        return None
+    return dict(schema_version='edara.agent-policy-failure/v2', feedback_id=value['feedback_id'],
+                errors=value['errors'], unchanged_attempts=same_failure_count(view,value))
+
+
+def repair_choices(context):
+    from .plan_state import read_plan
+    from .contracts import canonical_json_bytes
+    view = context.store.view
+    nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
+    if any(n['state'] in {'ready','pending'} for n in nodes.values()):
+        return []
+    choices = []
+    for value in feedbacks(view):
+        if value['prepared_ref'] is None or same_failure_count(view,value)>=3:
+            continue
+        invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
+        original = nodes.get(invocation['plan_node_id'])
+        if original is None or original['state']!='failed':
+            continue
+        if not all(nodes[k]['state']=='verified' for k in original['dependencies']):
+            continue
+        node = dict(node_id='node-repair-'+digest(value['feedback_id']), capability_id=value['capability_id'],
+                    dependencies=original['dependencies'],state='pending')
+        choices.append(dict(action_type='propose_plan_delta',capability_id=value['capability_id'],
+            plan_node_id=node['node_id'],description='Repair the failed output using these fixed inputs. '
+            'Explain the correction in research_intent; valid candidates are retained. Errors: '
+            + json.dumps(value['errors'],ensure_ascii=True)+'\n<node>\n'+canonical_json_bytes(node).decode().strip()
+            +'\n</node>\n<materials>\n'+json.dumps(['repair:'+value['feedback_id']])+'\n</materials>'))
+    return choices

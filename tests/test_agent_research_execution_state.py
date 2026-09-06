@@ -26,7 +26,7 @@ def test_injected_source_failure_is_failed_resource_not_scientific_rejection():
             "provider": "openalex", "status": "unavailable", "result_count": 0,
             "failure_class": "resource_unavailable", "reason_code": "provider_unavailable_validation_fault",
             "request_sha256": "b" * 64}], validation_injected=True, candidates=[])
-    result = {"outputs": {"search_receipt_sha256": canonical_sha256(receipt), "candidate_count": 0},
+    result = {"status": "completed", "outputs": {"search_receipt_sha256": canonical_sha256(receipt), "candidate_count": 0},
               "outcome": "not_assessed", "reason_code": "source_unavailable"}
     assessment = assess_research_result(SEARCH_CAPABILITY, result, lambda sha: receipt)
     assert assessment["provider_fault"] is True and assessment["failed"] is False

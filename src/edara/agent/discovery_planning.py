@@ -29,7 +29,7 @@ def validate_discovery_request(value):
 
 
 def current_intent(view):
-    requests = [view.read_object(r) for collection in ('discovery_requests', 'atomization_requests')
+    requests = [view.read_object(r) for collection in ('discovery_requests', 'atomization_requests', 'repair_requests')
                 for _, r in view.references(collection)]
     return (default_research_plan_intent() if not requests else
             max(requests, key=lambda r:r['source_state_ref']['sequence'])['research_intent'])
@@ -138,6 +138,8 @@ def plan_nodes(view, turn):
     from .atomization_planning import active_atomization, choices as atom_choices, CAPABILITIES as ATOM_CAPABILITIES
     context = native_routing_context(view)
     available = atom_choices(context) if active_atomization(plan) else choices(context)
+    from .output_feedback import repair_choices
+    available += repair_choices(context)
     action = turn['selected_action']
     if turn['policy_decision']['schema_version'] == 'edara.agent-policy-decision/v3':
         from .parameterized_planning import catalogue, bind_selection
@@ -152,7 +154,7 @@ def plan_nodes(view, turn):
         raise StateStoreError('Discovery planning no longer matches its committed input materials.')
     if turn['policy_decision']['add_nodes'] != [node]:
         raise StateStoreError('Discovery selection must schedule only its selected capability and exact inputs.')
-    preserved = [{**n, 'state': 'superseded'} if n['state'] == 'failed' and n['capability_id'] in (CAPABILITIES | ATOM_CAPABILITIES) else n
+    preserved = [{**n, 'state': 'superseded'} if n['state'] == 'failed' and n['capability_id'] in (CAPABILITIES | ATOM_CAPABILITIES | {node['capability_id']}) else n
                  for n in plan['nodes']]
     return [*preserved, {**node, 'state': 'ready', 'compatibility_stage_hint': None, 'legacy_step_id': None}]
 
@@ -177,6 +179,11 @@ def selected_request(view, turn):
                 source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent'])
     action = turn['selected_action']
     node_id = turn['policy_decision']['add_nodes'][0]['node_id']
+    if node_id.startswith('node-repair-'):
+        from .parameterized_planning import turn_materials
+        from .output_feedback import REQUEST_SCHEMA as SCHEMA, validate_request
+        feedback_id = turn_materials(view, turn)[0].removeprefix('repair:')
+        return 'repair_requests', node_id, validate_request(dict(schema_version=SCHEMA, feedback_id=feedback_id, **body))
     if node_id.startswith('node-atomization-'):
         from .atomization_planning import REQUEST_SCHEMA as SCHEMA, validate_atomization_request, selected_materials
         from .parameterized_planning import turn_materials

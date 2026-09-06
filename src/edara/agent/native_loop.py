@@ -12,6 +12,7 @@ from .skill_contracts import build_skill_invocation
 from .store_v2 import CommitBatch, ObjectRef, StateStoreError
 from .task_state import read_task_root, validate_task_transition
 from .turn_state import pending_turn, prepare_turn_batch, validate_turn_transition
+from .output_feedback import ModelOutputError, prepare_feedback, prior_policy_failure
 
 class NativeResearchLoop:
     """Selection and completion remain Kernel-owned; this executes one pending turn.
@@ -98,10 +99,20 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 **{key: root[key] for key in ("objective", "constraints", "stop_conditions", "uncertainties")},
                 "plan_node": {key: prepared.plan_node[key] for key in ("node_id", "capability_id", "state")},
                 "observations": observations, "legal_actions": list(prepared.legal_actions),
-                "remaining_budget": dict(remaining_budget), "prior_policy_failure": None,
+                "remaining_budget": dict(remaining_budget), "prior_policy_failure": prior_policy_failure(view),
                 "research_intent": current_intent(view),
                 "obligations": self.kernel.policy_obligations(prepared)})
-            decision = policy_model.decide(policy_view)
+            if policy_view['prior_policy_failure'] is not None and policy_view['prior_policy_failure'].get('unchanged_attempts',0) >= 3:
+                self.pause(created_at=created_at, reason_code='policy_output_stagnation')
+                return None
+            try:
+                decision = policy_model.decide(policy_view)
+            except ModelOutputError as error:
+                _, update = prepare_feedback(self.store, error, role='policy', capability='agent.policy',
+                    created_at=created_at, call_ids=[policy_model.last_call_id], policy_view=policy_view)
+                ModelCallJournal(self.store).commit_science(policy_model.last_call_id, (update,),
+                    audit_refs=(update.value,), expected_head=self.store.head())
+                return None
             selected = next(action for action in policy_view["legal_actions"]
                             if action["action_id"] == decision["selected_action_id"])
             from .store_v2 import StateRef
@@ -139,9 +150,44 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             model.bind_execution(invocation["invocation_id"])
         if self.network_transport is not None:
             self.network_transport.bind_execution(invocation['invocation_id'])
-        result = skill.execute(invocation)
+        feedback_updates, diagnostic_refs = (), ()
+        try:
+            result = skill.execute(invocation)
+        except ModelOutputError as error:
+            from .skill_contracts import build_skill_result
+            models = [m for m in self.model_ports if m.call_ids]
+            if not models:
+                raise
+            receipts = [r for m in models for r in m.receipts]
+            diagnostic_refs = tuple(self.store.put_object('research_artifact',r) for r in receipts)
+            usages = [u for m in models for u in m.usages]
+            usage = {k:sum(u[k] for u in usages) for k in ('cost_microusd','model_calls','network_requests')}
+            usage['executor_calls'] = 1
+            result = build_skill_result(skill_spec=skill.skill_spec, invocation=invocation,
+                status='failed', outcome='not_assessed', failure_class='plan_error',
+                reason_code='model_output_invalid', outputs={}, output_artifact_sha256=[], usage=usage, created_at=created_at)
+            _, update = prepare_feedback(self.store, error, role=models[-1].role, capability=selected['capability_id'],
+                created_at=created_at, call_ids=[c for m in models for c in m.call_ids],
+                receipts=diagnostic_refs, prepared_ref=prepared_ref)
+            from .store_v2 import StateUpdate
+            feedback_updates = (update, *(StateUpdate('output_receipts',ref.sha256,ref) for ref in diagnostic_refs
+                if self.store.view().reference('output_receipts',ref.sha256) is None))
+            diagnostic_refs = (*diagnostic_refs, update.value)
         source = self.store.head()
-        batch = prepare_research_execution_batch(self.store, prepared_ref=prepared_ref, result=result)
+        from .store_v2 import StateUpdate
+        compositions = tuple(ref for m in self.model_ports for ref in getattr(m,'compositions',()))
+        reuses = tuple(ref for m in self.model_ports for ref in getattr(m,'reuses',()))
+        diagnostic_refs = (*diagnostic_refs,*compositions,*reuses)
+        batch = prepare_research_execution_batch(self.store, prepared_ref=prepared_ref, result=result, audit_refs=diagnostic_refs)
+        composition_updates = tuple(StateUpdate('output_compositions',self.store.read_object(ref)['call_id'],ref) for ref in compositions)
+        reuse_updates = []
+        for ref in reuses:
+            value = self.store.read_object(ref)
+            call = self.store.view().get('model_calls',value['call_id'])
+            request = self.store.read_object(ObjectRef.parse(call['request_ref']))
+            key = invocation['invocation_id']+':'+request['operation_id'].split(':model:',1)[1]
+            reuse_updates.append(StateUpdate('output_reuses',key,ref))
+        batch = CommitBatch((*batch.updates, *feedback_updates, *composition_updates, *reuse_updates), batch.audit_refs, batch.reason, batch.terminal)
         calls = []
         for key, ref in self.store.view().references("model_calls"):
             record = self.store.read_object(ref)
@@ -234,6 +280,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             if prepared.auto_action is None and all(a['action_type'] == 'pause' for a in prepared.legal_actions):
                 return self.pause(created_at=created_at, reason_code='no_legal_action')
             turn = self.select_next(created_at=created_at, policy_model=policy_model)
+            if turn is None:
+                return self.status()
         action = turn['selected_action']['action_type']
         if action == 'execute_skill':
             if (state['remaining']['executor_calls'] == 0

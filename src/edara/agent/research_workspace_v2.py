@@ -17,8 +17,10 @@ def _raw_bytes(value: object) -> bytes:
 from .atomization_planning import REQUEST_SCHEMA as ATOM_REQUEST_SCHEMA, REQUEST_V2_SCHEMA as ATOM_REQUEST_V2_SCHEMA, validate_atomization_request
 
 from .reading_selection import SCHEMA as READING_SCHEMA, validate_reading_selection
+from .output_feedback import REQUEST_SCHEMA as REPAIR_SCHEMA, validate_request
 
 RESEARCH_VALIDATORS = {
+    REPAIR_SCHEMA: validate_request,
     READING_SCHEMA: validate_reading_selection,
     ATOM_REQUEST_SCHEMA: validate_atomization_request,
     ATOM_REQUEST_V2_SCHEMA: validate_atomization_request,

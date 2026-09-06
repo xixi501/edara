@@ -116,13 +116,14 @@ def build_live_ports(store, workspace, config, context):
             models[role] = NativeResearchJSONModel(transport,role=role,context_factory=context,parameters=parameters)
     policy = NativePolicyModel(transports['policy'],context_factory=context,parameters=config['roles']['policy']['parameters'])
     network_transport = NetworkTransport(store)
-    adapter = SearchAdapter(openalex_enabled=True,stage0_openalex_supplement=True,
+    sources = config.get('literature_sources',['arxiv','openalex'])
+    adapter = SearchAdapter(openalex_enabled='openalex' in sources,stage0_openalex_supplement='openalex' in sources,
         arxiv_pdf_max_bytes=config['network']['pdf_max_bytes'],network_policy=network,request_transport=network_transport)
-    proposer,reviewer = DeepSeekEvidenceProposer(models['proposer']),GLMEvidenceReviewer(models['scientific_reviewer'])
+    proposer,reviewer = DeepSeekEvidenceProposer(models['proposer'],providers=sources),GLMEvidenceReviewer(models['scientific_reviewer'])
     if reviewer.identity != config['roles']['scientific_reviewer']['identity']:
         raise StateStoreError('Scientific reviewer differs from the configured native role.')
     proposal = config['control']['target'] == 'proposal-prefix'
-    packs = [LiteratureDiscoveryCapabilityPack(workspace,proposer,LiveLiteratureProvider(adapter),reviewer,reviewer.identity),
+    packs = [LiteratureDiscoveryCapabilityPack(workspace,proposer,LiveLiteratureProvider(adapter,providers=sources),reviewer,reviewer.identity),
         FullTextAtomizationCapabilityPack(workspace,LiveFullTextAcquisition(adapter,store.run_dir),proposer,reviewer,reviewer.identity,DoclingDocumentParser()),
         EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=proposal)]
     skills = [skill for pack in packs for skill in pack.skills()]

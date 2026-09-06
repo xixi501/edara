@@ -65,19 +65,24 @@ def test_model_reservation_failure_pauses_without_dispatch(tmp_path):
         assert transport.sends==0 and not store.view().references('model_calls')
 
 
-def test_truncated_model_output_pauses_without_scientific_completion(tmp_path, monkeypatch):
-    from edara.agent.model_transport import ProviderOutputTruncated
+def test_truncated_policy_output_records_feedback_without_scientific_completion(tmp_path, monkeypatch):
+    import base64,json
+    from edara.agent.contracts import canonical_json_bytes
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,transport,*_=f.setup(store,initialize=True)
-        obtain=transport.obtain
-        def truncated(*args,**kwargs):
-            obtain(*args,**kwargs)
-            raise ProviderOutputTruncated('Synthetic exhausted response allowance')
-        monkeypatch.setattr(transport,'obtain',truncated)
+        save=transport.journal.save_response
+        def truncated(call_id,raw,*,usage):
+            delivery=json.loads(raw)
+            response=json.loads(base64.b64decode(delivery['provider_response_base64']))
+            response['choices'][0]['finish_reason']='length'
+            delivery['provider_response_base64']=base64.b64encode(canonical_json_bytes(response)).decode()
+            return save(call_id,canonical_json_bytes(delivery),usage=usage)
+        monkeypatch.setattr(transport.journal,'save_response',truncated)
         result=loop.step(created_at=f.NOW,policy_model=policy)
-        assert result['status']=='paused' and result['reason_code']=='model_output_truncated'
+        assert result['status']=='running' and not store.view().references('turn_decisions')
         assert transport.sends==1
-        assert any(store.read_object(ref)['phase']=='received' for _,ref in store.view().references('model_calls'))
+        assert all(store.read_object(ref)['phase']=='committed' for _,ref in store.view().references('model_calls'))
+        assert len(store.view().references('output_feedback'))==1
         assert not store.view().references('completions') and not store.view().references('evidence')
         assert store.verify()['verdict']=='passed'
     with f.open_store(tmp_path) as store:
@@ -139,7 +144,7 @@ with f.open_store(sys.argv[1]) as store:
     assert after['usage']==before and after['evidence_count']==6 and after['audit']=='passed'
 
 
-def test_empty_model_output_pauses_and_resume_reuses_saved_response(tmp_path, monkeypatch):
+def test_empty_policy_output_commits_feedback_and_new_process_corrects(tmp_path, monkeypatch):
     import base64,json
     from edara.agent.contracts import canonical_json_bytes
     with f.open_store(tmp_path,create=True) as store:
@@ -153,14 +158,15 @@ def test_empty_model_output_pauses_and_resume_reuses_saved_response(tmp_path, mo
             return save(call_id,canonical_json_bytes(delivery),usage=usage)
         monkeypatch.setattr(transport.journal,'save_response',empty)
         result=loop.step(created_at=f.NOW,policy_model=policy)
-        assert result['status']=='paused' and result['reason_code']=='model_output_empty'
+        assert result['status']=='running'
         assert transport.sends==1 and not store.view().references('turn_decisions')
+        assert len(store.view().references('output_feedback'))==1
         assert not store.view().references('completions') and store.verify()['verdict']=='passed'
     with f.open_store(tmp_path) as store:
         loop,policy,transport,*_=f.setup(store)
         assert loop.status()==result
-        loop.resume(created_at=f.NOW)
         after=loop.step(created_at=f.NOW,policy_model=policy)
-        assert after['status']=='paused' and after['reason_code']=='model_output_empty'
-        assert transport.sends==0 and after['usage']==result['usage']
+        assert after['status']=='running'
+        assert transport.sends==1 and after['usage']['calls']==result['usage']['calls']+1
+        assert len(store.view().references('output_feedback'))==1
         assert store.verify()['verdict']=='passed'

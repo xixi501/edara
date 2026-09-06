@@ -12,6 +12,7 @@ from .research_contracts import validate_research_model_call, validate_research_
 from .research_evidence_contracts import build_atom_extraction_plan, build_atom_focus_portfolio, build_atom_record, build_atom_review, build_evidence_coverage, build_evidence_gap, build_evidence_graph, build_evidence_query_plan, build_evidence_relation, build_evidence_statement, build_fulltext_acquisition_plan, build_fulltext_receipt, build_literature_query, build_literature_query_plan_v2, build_literature_search_receipt_v2, build_literature_shortlist_v2, build_paper_candidate_set_v2, build_paper_candidate_v2, build_parsed_paper, build_passage_selection, build_research_artifact_collection, build_source_chunk, build_source_chunk_index, build_technical_atom_set, validate_atom_extraction_plan, validate_atom_review, validate_candidate_review_v2, validate_evidence_graph, validate_evidence_query_plan, validate_evidence_relation, validate_evidence_statement, validate_fulltext_receipt, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_paper_candidate_set_v2, validate_paper_candidate_v2, validate_parsed_paper, validate_passage_selection, validate_research_artifact_collection, validate_research_model_failure, validate_source_chunk_index, validate_technical_atom_set
 from .skill import SkillPort
 from .skill_contracts import build_skill_result, build_skill_spec, validate_skill_invocation
+from .output_feedback import validate_generated
 
 TOPIC_FRAME_CAPABILITY = "research.topic.frame"
 
@@ -437,7 +438,7 @@ class QueryPlanV2Skill(_EvidenceSkill):
                 outputs={"query_count": 0, "query_plan_sha256": parent_sha},
                 artifacts=artifacts, usage=usage,
             )
-        plan = build_literature_query_plan_v2(
+        plan = validate_generated(getattr(self.proposer, "model", None), build_literature_query_plan_v2,
             scope_sha256=scope_sha,
             revision=revision,
             parent_plan_sha256=None if parent is None else parent_sha,
@@ -1728,8 +1729,7 @@ class AtomPlanSkill(_EvidenceSkill):
             evidence_gap=gap,
             remaining_budget=budget,
         )
-        normalized_assignments = []
-        for assignment in assignments:
+        def validate_assignment(assignment):
             if not isinstance(assignment, Mapping):
                 raise ArtifactValidationError("Atom plan assignment is invalid.")
             candidate_id = str(assignment.get("candidate_id", ""))
@@ -1744,10 +1744,13 @@ class AtomPlanSkill(_EvidenceSkill):
                 raise ArtifactValidationError(
                     "Atom plan assignment lacks a parsed candidate."
                 )
-            normalized_assignments.append(
+            return (
                 {**dict(assignment), "parsed_paper_sha256": parsed_sha}
             )
-        plan = build_atom_extraction_plan(
+        from .output_feedback import validate_items
+        normalized_assignments = validate_items(getattr(self.proposer, 'model', None),
+            'assignments', assignments, validate_assignment)
+        plan = validate_generated(getattr(self.proposer, "model", None), build_atom_extraction_plan,
             schema_version="edara.atom-extraction-plan/v2", reading_selections_sha256=reading_refs,
             scope_sha256=inputs["scope_sha256"],
             shortlist_sha256=inputs["shortlist_sha256"],
@@ -1932,7 +1935,8 @@ class AtomExtractSkill(_EvidenceSkill):
                 raise ArtifactValidationError(
                     "Atom proposer exceeded the dynamic atom plan."
                 )
-            for proposal_value in proposals:
+            def build_candidate(indexed):
+                index, proposal_value = indexed
                 if (
                     not isinstance(proposal_value, Mapping)
                     or "chunk_id" not in proposal_value
@@ -1957,10 +1961,10 @@ class AtomExtractSkill(_EvidenceSkill):
                     proposal,
                     candidate=candidate,
                     chunk=chunk_map[chunk_id],
-                    ordinal=ordinal,
+                    ordinal=ordinal+index,
                     document_sha256=str(chunk_index["document_text_sha256"]),
                 )
-                atom_records.append(
+                return (
                     build_atom_record(
                         candidate_id=str(candidate["candidate_id"]),
                         parsed_paper_sha256=parsed_sha,
@@ -1968,7 +1972,13 @@ class AtomExtractSkill(_EvidenceSkill):
                         technical_atom={**technical, "schema_version":"edara.technical-atom/v5"},
                     )
                 )
-                ordinal += 1
+            from .output_feedback import validate_items
+            model = getattr(self.proposer, 'model', None)
+            raw = getattr(model, 'last_payload', None)
+            records = validate_items(model, 'atoms', list(enumerate(proposals)), build_candidate,
+                raw_rows=raw['atoms'] if isinstance(raw,dict) and 'atoms' in raw else proposals)
+            atom_records.extend(records)
+            ordinal += len(records)
             if receipt is not None:
                 artifact_hashes.append(
                     str(self.workspace.write_json(receipt)["sha256"])
@@ -2035,7 +2045,7 @@ class AtomReviewSkill(_EvidenceSkill):
             raise ArtifactValidationError(
                 "Atom review does not cover the exact atom set."
             )
-        review = build_atom_review(
+        review = validate_generated(getattr(self.reviewer, "model", None), build_atom_review,
             atom_set_sha256=atom_set_sha,
             reviewer_identity=self.reviewer_identity,
             items=list(items),
@@ -2232,7 +2242,7 @@ class EvidenceQueryPlanSkill(_EvidenceSkill):
         needs, receipt, usage = self.proposer.plan_evidence(
             focus_portfolio=focus, atom_set=atom_set
         )
-        plan = build_evidence_query_plan(
+        plan = validate_generated(getattr(self.proposer, "model", None), build_evidence_query_plan,
             focus_portfolio_sha256=focus_sha, needs=list(needs)
         )
         plan_ref = self.workspace.write_json(plan)

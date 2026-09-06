@@ -19,6 +19,10 @@
     "max_plan_deltas": 384,
     "max_plan_nodes": 600
   },
+  "literature_sources": [
+    "arxiv",
+    "openalex"
+  ],
   "memory": {
     "mode": "hybrid",
     "model_root": null,
@@ -116,5 +120,5 @@
       }
     }
   },
-  "schema_version": "edara.agent-runtime-config/v3"
+  "schema_version": "edara.agent-runtime-config/v4"
 }

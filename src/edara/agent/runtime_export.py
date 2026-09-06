@@ -25,8 +25,10 @@ def export_payload(store, *, reference=None):
         status=run_status(view), completeness='completed' if control and control['status']=='completed' else 'incomplete',
         completion=completion,plan=read_plan(view),evidence=read_evidence(view,include_invalidated=True),
         materials=materials,pivots=[view.read_object(r) for _,r in view.references('pivot_cases')],
+        output_feedback=[view.read_object(r) for _,r in view.references('output_feedback')],
         audit_references={name:[r.as_dict() for _,r in view.references(name)] for name in
-            ('action_attempts','model_calls','contexts','control_events','completions')},
+            ('action_attempts','model_calls','contexts','control_events','completions','output_feedback',
+             'output_receipts','output_compositions','output_reuses')},
         scientific_boundary='Stage 0–3 artifacts and independent review; no Stage 4 experiment validation or isolated Judge score.')
 
 

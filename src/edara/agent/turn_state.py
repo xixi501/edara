@@ -87,6 +87,9 @@ def validate_turn_transition(view, batch):
             if len(policy_views) != 1 or policy_views[0].value != policy_ref or policy_views[0].key != turn["turn_id"]:
                 raise StateStoreError("Policy turn must capture its complete decision view.")
             policy_view = validate_agent_policy_view_v3(view.read_object(policy_ref))
+            from .output_feedback import prior_policy_failure
+            if policy_view['prior_policy_failure'] != prior_policy_failure(view):
+                raise StateStoreError('Policy correction differs from its committed feedback.')
             root = read_task_root(view)
             if (policy_view["research_intent"] != current_intent(view)
                     or policy_view["source_state_ref"] != turn["source_state_ref"]
@@ -129,7 +132,7 @@ def validate_turn_transition(view, batch):
                 nodes.update({u.key: view.read_object(u.value)['node'] for u in batch.updates if u.collection == 'plan_nodes'})
                 headers = [u for u in batch.updates if u.collection == 'plan']
                 collection, key, expected_request = selected_request(view, turn)
-                requests = [u for u in batch.updates if u.collection in {'discovery_requests', 'atomization_requests'}]
+                requests = [u for u in batch.updates if u.collection in {'discovery_requests', 'atomization_requests', 'repair_requests'}]
                 if (update.collection != 'turn_outcomes' or len(headers) != 1 or headers[0].value != update.value
                         or sorted(nodes.values(), key=lambda n:n['node_id']) != sorted(expected_nodes, key=lambda n:n['node_id'])
                         or len(requests) != 1 or requests[0].collection != collection or requests[0].key != key):
@@ -161,7 +164,7 @@ def validate_turn_transition(view, batch):
                         or ObjectRef.parse(record["prepared_ref"]) != view.reference("turn_invocations", update.key)
                         or not any(item.collection == "executions" and item.value == update.value for item in batch.updates)):
                     raise StateStoreError("Turn outcome lacks its atomic Skill result.")
-    if any(u.collection in {'discovery_requests', 'atomization_requests'} for u in batch.updates) and not any(
+    if any(u.collection in {'discovery_requests', 'atomization_requests', 'repair_requests'} for u in batch.updates) and not any(
             u.collection == 'turn_outcomes' and view.get('turn_decisions', u.key)['selected_action']['action_type'] == 'propose_plan_delta'
             for u in batch.updates):
         raise StateStoreError('Discovery intent requires its selected planning turn.')

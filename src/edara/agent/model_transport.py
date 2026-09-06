@@ -61,17 +61,17 @@ def read_provider_delivery(saved: bytes, *, model_id: str, usage):
     return response, envelope["budget_attempt"]
 
 
-def provider_response_content(response):
+def provider_response_content(response, *, allow_incomplete=False):
     try:
         choice = response["choices"][0]
         content = choice["message"]["content"]
     except (KeyError, IndexError, TypeError) as error:
         raise StateStoreError("Saved provider response lacks model content.") from error
-    if choice.get("finish_reason") == "length":
+    if choice.get("finish_reason") == "length" and not allow_incomplete:
         raise ProviderOutputTruncated("Provider output token limit reached; saved response is incomplete.")
     if not isinstance(content, str):
         raise StateStoreError("Saved model content is not text.")
-    if not content.strip():
+    if not content.strip() and not allow_incomplete:
         raise ProviderOutputEmpty("Provider returned empty content; saved response has no decision.")
     return content
 
@@ -211,6 +211,11 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.call_ids = []
         self.last_receipt = None
         self.last_usage = None
+        self.receipts = []
+        self.usages = []
+        self.compositions = []
+        self.last_payload = None
+        self.reuses = []
 
     def bind_execution(self, invocation_id: str):
         from .store_v2 import _key
@@ -223,12 +228,49 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.call_ids = []
         self.last_receipt = None
         self.last_usage = None
+        self.receipts = []
+        self.usages = []
+        self.compositions = []
+        self.last_payload = None
+        self.reuses = []
 
     def call(self, *, system: str, prompt: str):
         if self._operation_prefix is None:
             raise StateStoreError("Research model lacks its bound Skill invocation.")
         operation = f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
         journal = self.transport.journal
+        from .output_feedback import repair_feedback
+        view = journal.store.view()
+        prepared = view.get('skill_invocations', self._operation_prefix)
+        feedback = None if prepared is None else repair_feedback(view, prepared['invocation'])
+        if feedback is not None:
+            from .output_composition import reuse_output
+            reused = reuse_output(view,feedback,role=self.role,ordinal=self._ordinal,
+                invocation_id=self._operation_prefix,system=system,prompt=prompt,identity=self.transport.identity)
+            if reused is not None:
+                payload,receipt,record = reused
+                self.reuses.append(journal.store.put_object('output_reuse',record))
+                self.receipts.append(receipt)
+                self.last_receipt,self.last_payload = receipt,payload
+                self.last_usage = dict(cost_microusd=0,model_calls=0,executor_calls=1,network_requests=0)
+                self.usages.append(dict(self.last_usage))
+                self._ordinal += 1
+                return payload,dict(receipt),dict(self.last_usage)
+            failed = view.get('model_calls',feedback['call_ids'][-1])
+            request = view.read_object(ObjectRef.parse(failed['request_ref']))
+            if request['operation_id'].split(':model:',1)[1] != f'{self.role}:{self._ordinal}':
+                feedback = None
+        if feedback is not None:
+            request = view.get('repair_requests', prepared['invocation']['plan_node_id'])
+            prompt += '\n<output_correction>\n' + json.dumps({
+                'feedback_id':feedback['feedback_id'], 'errors':feedback['errors'],
+                **({'research_intent':request['research_intent']} if self.role=='proposer' else {}),
+                'instruction':'Correct these output errors for the original fixed inputs. Preserve source truth and review independence.'
+            }, ensure_ascii=True, sort_keys=True) + '\n</output_correction>'
+            if feedback['field'] is not None:
+                prompt += '\nReturn only {"replacements":{"<zero-based item index>":<corrected item>}} for the problem indices. '
+                prompt += 'The system preserves accepted items exactly. Field: '+str(feedback['field'])
+                prompt += '\nAccepted items (do not regenerate): '+json.dumps(feedback['accepted'],ensure_ascii=True,sort_keys=True)
         existing = journal.find_operation(operation)
         if existing is None:
             context = self.context_factory(journal.store.view(), role=self.role, system=system,
@@ -244,7 +286,14 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         call_id = journal.prepare(operation, context, parameters=self.parameters)
         self.last_receipt = None
         self.last_usage = None
-        content, usage = self.transport.obtain(call_id)
+        output_error = None
+        try:
+            content, usage = self.transport.obtain(call_id)
+        except (ProviderOutputEmpty,ProviderOutputTruncated) as error:
+            saved,usage = journal.saved_response(call_id)
+            raw,_ = read_provider_delivery(saved,model_id=self.transport.identity['model_id'],usage=usage)
+            content = provider_response_content(raw,allow_incomplete=True)
+            output_error = str(error)
         if usage is None:
             raise StateStoreError("Research response usage is unavailable; its raw response remains saved.")
         cost, price_source = None, None
@@ -267,11 +316,32 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.last_usage = {"cost_microusd": 0 if cost is None else cost,
                            "executor_calls": 1, "model_calls": 1, "network_requests": 1}
         self.call_ids.append(call_id)
+        self.receipts.append(receipt)
+        self.usages.append(dict(self.last_usage))
         self._ordinal += 1
+        if output_error is not None:
+            from .output_feedback import ModelOutputError
+            raise ModelOutputError(output_error, **(dict(field=feedback['field'],accepted=feedback['accepted'],
+                errors=feedback['errors'],candidate_source_call_id=feedback['candidate_source_call_id'])
+                if feedback is not None and feedback['field'] is not None else {}))
         try:
             payload = json.loads(content)
         except ValueError as error:
-            raise StateStoreError("Research response content is not exact JSON.") from error
-        if not isinstance(payload, dict):
-            raise StateStoreError("Research response content must be a JSON object.")
+            from .output_feedback import ModelOutputError
+            if feedback is not None and feedback['field'] is not None:
+                raise ModelOutputError('Repair response is not exact JSON.',field=feedback['field'],accepted=feedback['accepted'],
+                    errors=feedback['errors'],candidate_source_call_id=feedback['candidate_source_call_id']) from error
+            raise ModelOutputError("Research response content is not exact JSON.") from error
+        if not isinstance(payload, dict) and not (feedback is not None and feedback['field'] is not None):
+            from .output_feedback import ModelOutputError
+            raise ModelOutputError("Research response content must be a JSON object.")
+        if feedback is not None and feedback['field'] is not None:
+            from .output_composition import effective_payload, combine, SCHEMA
+            base = effective_payload(journal.store.view(),feedback['candidate_source_call_id'])
+            payload = combine(base,feedback,payload)
+            from .store_v2 import digest
+            composition = dict(schema_version=SCHEMA,call_id=call_id,
+                feedback_ref=view.reference('output_feedback',feedback['feedback_id']).as_dict(),payload_sha256=digest(payload))
+            self.compositions.append(journal.store.put_object('output_composition',composition))
+        self.last_payload = payload
         return payload, dict(receipt), dict(self.last_usage)

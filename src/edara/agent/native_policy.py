@@ -68,11 +68,24 @@ class NativePolicyModel:
                 or json.loads(context["messages"][1]["content"])["query"] != prompt):
             raise StateStoreError("Policy context differs from its fixed decision view.")
         self.last_call_id = journal.prepare(operation, context, parameters=self.parameters)
-        content, usage = self.transport.obtain(self.last_call_id)
+        from .model_transport import ProviderOutputEmpty,ProviderOutputTruncated
+        from .output_feedback import ModelOutputError
+        try:
+            content, usage = self.transport.obtain(self.last_call_id)
+        except (ProviderOutputEmpty,ProviderOutputTruncated) as error:
+            if journal.record(self.last_call_id)['phase']!='received':
+                raise
+            raise ModelOutputError(str(error)) from error
         if usage is None:
             raise StateStoreError("Policy response usage is unavailable; its raw response remains saved.")
         try:
             response = json.loads(content)
         except ValueError as error:
-            raise StateStoreError("Policy response content is not exact JSON.") from error
-        return validate_policy_decision_v2(response, view=view)
+            from .output_feedback import ModelOutputError
+            raise ModelOutputError("Policy response content is not exact JSON.") from error
+        from edara.errors import ArtifactValidationError
+        from .output_feedback import ModelOutputError
+        try:
+            return validate_policy_decision_v2(response, view=view)
+        except ArtifactValidationError as error:
+            raise ModelOutputError(str(error)) from error

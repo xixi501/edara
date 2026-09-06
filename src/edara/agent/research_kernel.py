@@ -43,8 +43,12 @@ class ResearchEvidenceAgentKernel:
             from .atomization_planning import choices as atom_choices, active_atomization
             if self.context.plan != plan:
                 raise ArtifactValidationError('Discovery choices require the fixed current plan.')
-            if active_discovery(plan) or active_atomization(plan):
+            from .output_feedback import repair_choices
+            repairs = repair_choices(self.context)
+            if active_discovery(plan) or active_atomization(plan) or repairs or any(
+                    n['state']=='ready' and n['node_id'].startswith('node-repair-') for n in plan['nodes']):
                 drafts = atom_choices(self.context) if active_atomization(plan) else choices(self.context)
+                drafts += repairs
                 if drafts:
                     from .parameterized_planning import catalogue
                     drafts, materials = catalogue(drafts)
@@ -57,7 +61,7 @@ class ResearchEvidenceAgentKernel:
                     return PreparedAgentTurn(plan_node=focus, legal_actions=tuple(actions),
                         obligation_state_sha256=obligation_state_sha256(obligations), obligation_state=obligations, materials=materials)
                 ready = [n for n in plan['nodes'] if n['state'] == 'ready']
-                if len(ready) == 1 and ready[0]['node_id'].startswith(('node-discovery-', 'node-atomization-')):
+                if len(ready) == 1 and ready[0]['node_id'].startswith(('node-discovery-', 'node-atomization-', 'node-repair-')):
                     selected = ready[0]
                     obligations = derive_research_obligation_state(plan)
                     return PreparedAgentTurn(plan_node=selected, legal_actions=(),
@@ -195,6 +199,14 @@ class ResearchEvidenceAgentKernel:
                  and node["capability_id"] == capability_id and node["state"] == "ready"]
         if len(ready) != 1:
             raise ArtifactValidationError("Native research invocation is not the focused ready node.")
+        request = view.get('repair_requests', plan_node_id)
+        if request is not None:
+            from .store_v2 import ObjectRef
+            feedback = view.get('output_feedback', request['feedback_id'])
+            original = view.read_object(ObjectRef.parse(feedback['prepared_ref']))['invocation']
+            if original['capability_id'] != capability_id:
+                raise ArtifactValidationError('Repair capability differs from its original attempt.')
+            return PreparedSkillInvocation(inputs=original['inputs'])
         owner = self.coordinator_for(context, capability_id)
         return PreparedSkillInvocation(inputs=owner.prepare_invocation(context, ready[0]))
 

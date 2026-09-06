@@ -15,10 +15,12 @@ class LiveLiteratureProvider:
         *,
         inject_targeted_fault: bool = False,
         fault_already_injected: bool = False,
+        providers=('arxiv','openalex'),
     ) -> None:
         self.adapter = adapter
         self.inject_targeted_fault = inject_targeted_fault
         self.injected = fault_already_injected
+        self.providers = tuple(providers)
 
     @staticmethod
     def _row(paper: SearchPaper) -> dict[str, object]:
@@ -68,6 +70,9 @@ class LiveLiteratureProvider:
         }
 
     def search(self, provider: str, query: Mapping[str, object]):
+        if provider not in self.providers:
+            from .store_v2 import StateStoreError
+            raise StateStoreError('Literature provider is disabled in the frozen run.')
         if (
             self.inject_targeted_fault
             and not self.injected

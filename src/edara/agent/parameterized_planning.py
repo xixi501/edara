@@ -66,6 +66,14 @@ def bind_selection(view, action, ids):
         raise ArtifactValidationError('Selected material is unavailable for this Skill in the fixed view.')
     selected = [available[key] for key in sorted(ids)]
     capability = action['capability_id']
+    repair = [m for m in selected if any(v.startswith('repair:') for v in m['binding']['material_ids'])]
+    if repair:
+        if len(selected) != 1 or len(repair[0]['binding']['material_ids']) != 1:
+            raise ArtifactValidationError('Repair selects one failed attempt with its original inputs.')
+        node = research_node(capability, repair[0]['binding']['dependencies'],
+                             dict(source_state_ref=view['source_state_ref'], material_ids=ids))
+        node['node_id'] = node['node_id'].replace('node-', 'node-repair-', 1)
+        return {k:node[k] for k in ('node_id','capability_id','dependencies','state')}, repair[0]['binding']['material_ids']
     if capability in {'literature.search','literature.screen','literature.shortlist.verify','research.topic.frame','literature.query.plan'} and len(ids) != 1:
         raise ArtifactValidationError('This Skill consumes one material binding per invocation.')
     dependencies = sorted({d for m in selected for d in m['binding']['dependencies']})

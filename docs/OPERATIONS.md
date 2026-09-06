@@ -40,6 +40,8 @@ CLI 返回 0 表示命令成功或目标已完成，2 表示研究已暂停，1 
 
 本地 PDF 解析使用冻结版本的 Docling、RapidOCR 与 ONNX Runtime，在 CPU 上读取预先准备的布局、表格和 OCR 资源。运行配置绑定资源目录及清单 hash，启动时逐项验证内容；缺失或内容不符时拒绝启动。解析固定使用 ONNX 后端，不自动选择其他 OCR 引擎或下载权重。独立解析接口仍要求显式的 EDARA_DOCLING_ARTIFACTS_PATH；未配置资源时返回 unavailable/resources_missing。段落选择与来源 hash 保持原义，环境验证与真实科研运行分别出具证据。
 
+解析阶段限制页面批量和阶段队列，减少与本地记忆模型同时运行时的内存占用。只有 Docling 的完整成功结果才能形成来源文本；页面失败、部分成功或状态缺失均记录 `conversion_incomplete`，原始 PDF 保留供诊断或新的合法解析尝试使用。
+
 ## 组件使用与装配
 
 调用方显式创建 Store、注册所需 codec 与领域 validator、保存输入并初始化 TaskRoot，再装配 Capability Pack 和 SkillRegistry。持续执行还要求注册 CONTROL_CODECS、NETWORK_CODEC 及对应领域验证器，并在冻结配置中提供 control 配置。调用 initialize_control 后初始化最小计划；run 复用 step，resume 沿用原额度。`NativeResearchLoop` 的接口以 [源码](../src/edara/agent/native_loop.py) 为准。每个 Skill 的实际契约及装配缺口见 [清单](../evaluation/manifests/agent-skill-inventory-v1.json)。

@@ -1874,7 +1874,8 @@
           "tests/test_agent_model_transport.py::test_truncated_response_is_retained_charged_and_not_retried",
           "tests/test_agent_run_control.py::test_truncated_model_output_pauses_without_scientific_completion",
           "tests/test_native_scenario_hooks.py::test_source_fault_receipt_matches_access_and_resume_does_not_inject_twice",
-          "tests/test_native_scenario_hooks.py::test_interruption_hooks_preserve_committed_prefix_and_saved_response"
+          "tests/test_native_scenario_hooks.py::test_interruption_hooks_preserve_committed_prefix_and_saved_response",
+          "tests/test_local_pdf.py::test_incomplete_pdf_conversion_cannot_supply_source_text"
         ],
         "historical_backtest": {
           "applicable": false,

@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "ebdc93d0c82e65a23fd3d4d8fd6c54e8eb5e2e0806e83544265e7ae1535430d5",
+    "feature_registry_fixed_tests_sha256": "4574bfc76fbcb2fa393bc069050cb2cb052e75d8d2d8b8b556b5d8f82a01aa54",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 43,
-    "test_record_count": 259
+    "test_record_count": 260
   },
   "tests": [
     {
@@ -2903,7 +2903,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_docling_is_active_by_default_without_fallback",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2917,7 +2917,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_docling_missing_dependency_is_unavailable",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2931,12 +2931,14 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_docling_stages_non_ascii_windows_path_and_cleans_temp",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "a7d12ef64123bed55b4b46bde9c0dd4d087d2a060da0b6c3ad555003389dce9b"
+      ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "a7d12ef64123bed55b4b46bde9c0dd4d087d2a060da0b6c3ad555003389dce9b",
+      "source_sha256": "79f13fee750742aa4e6238264608c9dcbb823639612713e4304bee7be60da663",
       "stable_test_id": "test-f32fb49e6fc7e78801e0",
       "suite": "unit"
     },
@@ -2945,7 +2947,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_docling_success_sections_limits_and_provenance",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2959,7 +2961,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_empty_and_corrupt_pdf_fail_closed",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2970,10 +2972,26 @@
     },
     {
       "current_file_path": "tests/test_local_pdf.py",
+      "current_pytest_node_id": "tests/test_local_pdf.py::test_incomplete_pdf_conversion_cannot_supply_source_text",
+      "feature_registry_feature_ids": [
+        "P24-P4-W5"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "67737da7ef109dd57541dd23af0522390bf3cba0a6ccd8fb7eed29450db65413",
+      "stable_test_id": "test-eb2fb229b0b1b4536abc",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_local_pdf.py",
       "current_pytest_node_id": "tests/test_local_pdf.py::test_native_parser_does_not_assume_old_workspace_depth",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2987,7 +3005,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_non_active_modes_and_fallback_are_rejected",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3003,12 +3021,14 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "4bad782d5fbf98e479c3e9180ee8b8867a14306710c4791b4058a3abd7359a4c"
+      ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "4bad782d5fbf98e479c3e9180ee8b8867a14306710c4791b4058a3abd7359a4c",
+      "source_sha256": "e85c855c787f91d1f63526f1e064f7a2f6b0cb1c565d297a84dde7d82e3a84cc",
       "stable_test_id": "test-fa92322d2446e5997fde",
       "suite": "unit"
     },
@@ -3019,7 +3039,7 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3033,7 +3053,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_select_sections_keeps_exact_source_spans",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3047,7 +3067,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_unprepared_docling_resources_do_not_construct_converter",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "file_sha256": "6de5b541f139091b5f07350dcf9e853a2631fe1ece1311b8fe143dc0641f6bb6",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],

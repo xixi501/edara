@@ -16,6 +16,7 @@ def _fake_docling(monkeypatch, text: str = "# Title\n\n## Method\n\nThe bounded 
 
     class Converted:
         document = Document()
+        status = "success"
 
     class Converter:
         def __init__(self, **kwargs): pass
@@ -94,6 +95,7 @@ def test_docling_stages_non_ascii_windows_path_and_cleans_temp(tmp_path, monkeyp
             assert Path(path).is_file()
             assert all(ord(char) < 128 for char in path)
             return types.SimpleNamespace(
+                status="success",
                 document=types.SimpleNamespace(
                     export_to_markdown=lambda: "# Title\n\n## Method\nThe bounded controller is stable."
                 )
@@ -196,6 +198,24 @@ def test_parser_explicitly_uses_local_onnx_cpu_without_backend_fallback(monkeypa
     assert seen['accelerator_options'].device == 'cpu'
     assert seen['accelerator_options'].num_threads == 4
     assert seen['enable_remote_services'] is False
+    assert (seen['ocr_batch_size'],seen['layout_batch_size'],seen['table_batch_size']) == (1,1,1)
+    assert seen['queue_max_size'] == 2
+
+
+@pytest.mark.parametrize('status', ['partial_success', 'failure', None])
+def test_incomplete_pdf_conversion_cannot_supply_source_text(tmp_path, monkeypatch, status):
+    _fake_docling(monkeypatch)
+    class Incomplete:
+        def __init__(self, **kwargs):pass
+        def convert(self, path):
+            return types.SimpleNamespace(status=status,document=types.SimpleNamespace(
+                export_to_markdown=lambda:'# Method\nOnly the pages that happened to parse.'))
+    monkeypatch.setattr(sys.modules['docling.document_converter'],'DocumentConverter',Incomplete)
+    path=tmp_path/'partial.pdf';path.write_bytes(b'%PDF-synthetic-partial')
+    result=parse_local_pdf(path,_config(),run_dir=tmp_path)
+    assert result.status=='failed' and result.error=='conversion_incomplete'
+    assert not result.usable and not result.text and not result.source_text_sha256
+    assert result.input_sha256==hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def test_native_parser_does_not_assume_old_workspace_depth(monkeypatch):

@@ -401,7 +401,8 @@ def _import_converter() -> tuple[Any | None, str, str | None]:
     from docling.datamodel.accelerator_options import AcceleratorOptions
     options = PdfPipelineOptions(artifacts_path=Path(resource), enable_remote_services=False,
         ocr_options=RapidOcrOptions(backend="onnxruntime"),
-        accelerator_options=AcceleratorOptions(device="cpu", num_threads=4))
+        accelerator_options=AcceleratorOptions(device="cpu", num_threads=4),
+        ocr_batch_size=1, layout_batch_size=1, table_batch_size=1, queue_max_size=2)
     return lambda: converter(format_options={
         InputFormat.PDF: converter_module.PdfFormatOption(pipeline_options=options)
     }), version, None
@@ -486,6 +487,13 @@ def parse_local_pdf(
     native_path, staging_dir = _stage_ascii_native_pdf(candidate, data)
     try:
         converted = converter().convert(str(native_path))
+        conversion_status = getattr(converted, "status", None)
+        if getattr(conversion_status, "value", conversion_status) != "success":
+            return DoclingParseResult(
+                input_path=display, input_sha256=input_sha, parser_version=version,
+                status="failed", sections=cfg.sections, max_chars=cfg.max_chars,
+                error="conversion_incomplete",
+            )
         raw_text = _export_document(converted)
     except Exception as error:
         return DoclingParseResult(

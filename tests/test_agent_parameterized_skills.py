@@ -97,19 +97,29 @@ def test_skip_source_records_reason_without_an_empty_review_call(tmp_path):
 def test_parameterized_prompt_and_changed_material_mapping_are_rejected(tmp_path):
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,_,_,_=f.setup(store,initialize=True)
+        initial=loop.select_next(created_at=f.NOW,policy_model=policy)
+        assert initial['policy_decision']['schema_version']=='edara.agent-policy-decision/v3'
+        assert initial['policy_decision']['decision_type']=='execute_action'
+        assert initial['policy_decision']['material_ids']==[]
+        assert initial['selected_action']['action_id']==initial['selected_action']['capability_id']
         loop.step(created_at=f.NOW,policy_model=policy)
         turn=loop.select_next(created_at=f.NOW,policy_model=policy)
         from edara.agent.store_v2 import ObjectRef
         view=store.read_object(ObjectRef.parse(turn['policy_view_ref']))
         assert all(a['action_id']==a['capability_id'] for a in view['legal_actions'])
         system,prompt=policy_messages(view)
-        assert 'NEVER emit add_nodes' in prompt and 'ALWAYS exactly "edara.agent-policy-decision/v2"' not in prompt
+        assert 'Do not emit decision_type, selected_action_id, add_nodes' in prompt and 'ALWAYS exactly "edara.agent-policy-decision/v2"' not in prompt
         raw={k:v for k,v in turn['policy_decision'].items() if k!='add_nodes'}
         assert validate_policy_decision_v2(raw,view=view)==turn['policy_decision']
         with pytest.raises(ArtifactValidationError,match='unknown Skill'):
             validate_policy_decision_v2(dict(raw,selected_action_id=raw['selected_action_id']+'-typo'),view=view)
         semantic=dict(raw,research_intent={k:v for k,v in raw['research_intent'].items() if k not in {'schema_version','intent_id'}})
         assert validate_policy_decision_v2(semantic,view=view)==turn['policy_decision']
+        skill=dict(schema_version='edara.agent-skill-selection/v1', capability_id=turn['selected_action']['capability_id'],
+                   reason_code=raw['reason_code'],material_ids=raw['material_ids'],research_intent=semantic['research_intent'])
+        assert validate_policy_decision_v2(skill,view=view)==turn['policy_decision']
+        with pytest.raises(ArtifactValidationError):
+            validate_policy_decision_v2(dict(skill,decision_type='propose_plan_delta'),view=view)
         changed=copy.deepcopy(view)
         changed['materials'][0]['binding']['dependencies']=['future-node']
         with pytest.raises(ArtifactValidationError,match='identity'):

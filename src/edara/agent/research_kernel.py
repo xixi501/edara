@@ -173,11 +173,17 @@ class ResearchEvidenceAgentKernel:
             "description": "Pause without executing a capability.",
         }
         actions.append({"action_id": self._legal_id(pause), **pause})
+        bound_topic = self.context is not None and len(action_drafts) == 1 and (
+            action_drafts[0].capability_id == TOPIC_FRAME_CAPABILITY
+        ) and planning is None
+        if bound_topic:
+            actions = [dict(action, action_id=action['capability_id']) for action in actions]
         return PreparedAgentTurn(
             plan_node=dict(nodes[str(focus["plan_node_id"])]),
             legal_actions=tuple(actions),
             obligation_state_sha256=obligation_sha,
             obligation_state=obligation_state,
+            materials=() if bound_topic else None,
         )
 
 

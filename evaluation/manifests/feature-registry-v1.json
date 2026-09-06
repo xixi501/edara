@@ -2086,7 +2086,10 @@
       "feature_id": "P24-P5-W1",
       "implementation": {
         "boundary": "Audit Stage 0\u20133; implement and verify Stage 0 only.",
-        "commits": [],
+        "commits": [
+          "211ff07eb67d044cabb6b9bda723da8c0ddc6e14",
+          "5cc28960b69bfdbbe8fb18e6132fc7b18ca491cb"
+        ],
         "paths": [
           "evaluation/manifests/decision-authority-audit-v1.json",
           "src/edara/agent/discovery_planning.py",
@@ -2118,9 +2121,20 @@
         "Modify historical runs or remove unapproved source files"
       ],
       "problem": "Native discovery hardcodes continuations and only injected provider faults receive recovery; research intent is reset in Policy views.",
-      "result": null,
+      "result": {
+        "bound_commit": "5cc28960b69bfdbbe8fb18e6132fc7b18ca491cb",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/stage0-discovery-acceptance-v1.json",
+        "schema_version": "edara.stage0-discovery-acceptance/v1",
+        "sha256": "bd48e282e749722bab6b16b37d015384c0c740482d80381a7de04b4b240d26ba",
+        "verdict": "inconclusive",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "5cc28960b69bfdbbe8fb18e6132fc7b18ca491cb",
+          "211ff07eb67d044cabb6b9bda723da8c0ddc6e14"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },

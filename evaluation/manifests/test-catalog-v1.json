@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "152a076576e17f3daa405416418a81e23616c9e8dd90d420970dfe0032724b1e",
+    "feature_registry_fixed_tests_sha256": "ebdc93d0c82e65a23fd3d4d8fd6c54e8eb5e2e0806e83544265e7ae1535430d5",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -31,8 +31,8 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 42,
-    "test_record_count": 257
+    "test_file_count": 43,
+    "test_record_count": 259
   },
   "tests": [
     {
@@ -3351,6 +3351,38 @@
       "owner": "component_owner",
       "source_sha256": "368e9df965ea790032288c5b44384d18b16da3e8c306b2aa35210646e55cbd09",
       "stable_test_id": "test-851287c20dd3cfba4515",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_native_scenario_hooks.py",
+      "current_pytest_node_id": "tests/test_native_scenario_hooks.py::test_interruption_hooks_preserve_committed_prefix_and_saved_response",
+      "feature_registry_feature_ids": [
+        "P24-P4-W5"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "4fee4c0d708c1ef70618857bd7723612d41fdc05b7d673bad82e3426f9dcec1d",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "7c312bc440a300ffdfe1f8df5cc162e0c26c13bda3ee716098133e650ddb79c0",
+      "stable_test_id": "test-5ccefb12c8891b50d3bd",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_native_scenario_hooks.py",
+      "current_pytest_node_id": "tests/test_native_scenario_hooks.py::test_source_fault_receipt_matches_access_and_resume_does_not_inject_twice",
+      "feature_registry_feature_ids": [
+        "P24-P4-W5"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "4fee4c0d708c1ef70618857bd7723612d41fdc05b7d673bad82e3426f9dcec1d",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "97a60c77fa4c4d17f470244482e61fac56225cc86d2aff407cbe5a2a8af2aeaa",
+      "stable_test_id": "test-103caf9efa4340dc727a",
       "suite": "unit"
     },
     {

@@ -1872,7 +1872,9 @@
           "tests/test_local_pdf.py::test_parser_explicitly_uses_local_onnx_cpu_without_backend_fallback",
           "tests/test_agent_store_v2.py::test_short_concurrent_reader_does_not_abort_the_single_writer",
           "tests/test_agent_model_transport.py::test_truncated_response_is_retained_charged_and_not_retried",
-          "tests/test_agent_run_control.py::test_truncated_model_output_pauses_without_scientific_completion"
+          "tests/test_agent_run_control.py::test_truncated_model_output_pauses_without_scientific_completion",
+          "tests/test_native_scenario_hooks.py::test_source_fault_receipt_matches_access_and_resume_does_not_inject_twice",
+          "tests/test_native_scenario_hooks.py::test_interruption_hooks_preserve_committed_prefix_and_saved_response"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -1947,7 +1949,10 @@
           "tests/test_agent_store_v2.py",
           "src/edara/agent/native_loop.py",
           "tests/test_agent_model_transport.py",
-          "tests/test_agent_run_control.py"
+          "tests/test_agent_run_control.py",
+          "evaluation/native_scenario_hooks.py",
+          "tests/test_native_scenario_hooks.py",
+          "tools/run_native_scenario.py"
         ]
       },
       "non_goals": [

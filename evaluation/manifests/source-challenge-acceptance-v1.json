@@ -1,0 +1,20 @@
+{
+  "checks": {
+    "governance": "5 passed",
+    "integration": "2 passed"
+  },
+  "real_backtrack": "not_run",
+  "reports": {
+    "source-challenge-governance.xml": "fdee961ef8f73032b1555ebc044fe459a44752a36db903e03a25d6e7a23ed723",
+    "source-challenge-integration-retest.xml": "8fae42eb1c1efb92266549ffcd711c460786b3a2133c066be94753d21eeceda5"
+  },
+  "rollback": "Revert acceptance driver commits; native runtime and historical runs unchanged.",
+  "schema_version": "edara.source-challenge-acceptance/v1",
+  "scope": "Offline source-bound question and native request/resume integration; no real D backtrack verdict.",
+  "sources": {
+    "evaluation/native_scenario_hooks.py": "79e3a988d08fa271a492c116324c050816a1b7c220d1abb7c349faa25b5ce5d9",
+    "tests/test_native_scenario_hooks.py": "7c67e8d4556fa01744faa2e59f433a24c9071acdd832f22889a2a80312b8a8ec",
+    "tools/run_native_scenario.py": "c8f898e5bf4c2844451a182ae9e9da8b9dafa145e21e293111db47faf940aa0f"
+  },
+  "verdict": "passed"
+}

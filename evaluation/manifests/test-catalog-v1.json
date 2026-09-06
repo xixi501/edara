@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 43,
-    "test_record_count": 260
+    "test_record_count": 262
   },
   "tests": [
     {
@@ -3380,7 +3380,7 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "4fee4c0d708c1ef70618857bd7723612d41fdc05b7d673bad82e3426f9dcec1d",
+      "file_sha256": "7c67e8d4556fa01744faa2e59f433a24c9071acdd832f22889a2a80312b8a8ec",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3391,12 +3391,42 @@
     },
     {
       "current_file_path": "tests/test_native_scenario_hooks.py",
+      "current_pytest_node_id": "tests/test_native_scenario_hooks.py::test_source_challenge_is_bound_and_does_not_prescribe_the_review",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "7c67e8d4556fa01744faa2e59f433a24c9071acdd832f22889a2a80312b8a8ec",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "d79d97510ab9f2fc36dc79590aacee47edc75c470d133aefad39e256939f9c25",
+      "stable_test_id": "test-195d11d5ed0b6ebbdb5a",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_native_scenario_hooks.py",
+      "current_pytest_node_id": "tests/test_native_scenario_hooks.py::test_source_challenge_runs_through_native_journal_and_completion",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "7c67e8d4556fa01744faa2e59f433a24c9071acdd832f22889a2a80312b8a8ec",
+      "historical_node_ids": [],
+      "historical_source_sha256": [
+        "ebf90a61debda1e034586b0a58e60e5a74f37d2a807b1301b52ec5218b4f62d4"
+      ],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "c7e530080b80097b2d58468b188ae8435d5aa80ff0554ff6892d97a18b36b9ae",
+      "stable_test_id": "test-a30734a1c906efef7f9b",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_native_scenario_hooks.py",
       "current_pytest_node_id": "tests/test_native_scenario_hooks.py::test_source_fault_receipt_matches_access_and_resume_does_not_inject_twice",
       "feature_registry_feature_ids": [
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "4fee4c0d708c1ef70618857bd7723612d41fdc05b7d673bad82e3426f9dcec1d",
+      "file_sha256": "7c67e8d4556fa01744faa2e59f433a24c9071acdd832f22889a2a80312b8a8ec",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],

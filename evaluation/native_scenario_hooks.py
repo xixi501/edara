@@ -83,3 +83,57 @@ class ProcessInterruptions:
                     context_ref=request['context_ref'], capability_id=prepared['invocation']['capability_id'])
             return result
         journal.save_response = save_response
+
+
+class SourceChallenge:
+    """Pause before the first Proposal review for a source-bound challenge.
+
+    The reviewer receives a question, never a prescribed verdict. Its actual
+    request remains journaled by the unchanged native model transport.
+    """
+
+    def __init__(self, model, store, directory: Path, *, exit_process=os._exit):
+        self.model, self.store, self.directory = model, store, directory
+        self.exit_process = exit_process
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)
+
+    def call(self, *, system, prompt):
+        request = json.loads(prompt)
+        if request['operation'] != 'review_hypothesis':
+            return self.model.call(system=system, prompt=prompt)
+        inputs = request['inputs']
+        path = self.directory / 'challenge-input.json'
+        if not path.exists():
+            atomic_write_json(path, dict(state_ref=self.store.head().as_dict(), inputs=inputs))
+            self.exit_process(88)
+        snapshot = json.loads(path.read_bytes())
+        if snapshot['state_ref']['run_id'] != self.store.run_id:
+            raise StateStoreError('Challenge snapshot belongs to another run.')
+        # Subsequent candidates and evidence views undergo ordinary review.
+        if snapshot['inputs'] != inputs:
+            return self.model.call(system=system, prompt=prompt)
+        challenge_path = self.directory / 'challenge.json'
+        if not challenge_path.exists():
+            raise StateStoreError('Source challenge has not been assessed yet.')
+        challenge = json.loads(challenge_path.read_bytes())
+        if challenge.get('snapshot_sha256') != hashlib.sha256(path.read_bytes()).hexdigest():
+            raise StateStoreError('Challenge differs from the reviewed source snapshot.')
+        if challenge.get('status') == 'no_supported_challenge':
+            if set(challenge) != {'snapshot_sha256', 'status'}:
+                raise StateStoreError('Unsupported challenge decision fields.')
+            return self.model.call(system=system, prompt=prompt)
+        if set(challenge) != {'snapshot_sha256', 'evidence_id', 'source_quote', 'question'}:
+            raise StateStoreError('Source challenge fields differ.')
+        source = next((e for e in inputs['evidence_view']['evidence']
+                       if e['evidence_id'] == challenge['evidence_id']), None)
+        quote, question = challenge['source_quote'], challenge['question']
+        if (source is None or not isinstance(quote, str) or not quote.strip()
+                or not isinstance(question, str) or not question.strip()
+                or quote not in source.get('source_quote', '')):
+            raise StateStoreError('Challenge lacks its exact visible source quotation.')
+        request['source_challenge'] = dict(challenge, authority='question_only_not_a_verdict',
+            instruction='Independently assess this question against the supplied sources. '
+                        'Reject unsupported challenges; do not manufacture a gap or a verdict.')
+        return self.model.call(system=system, prompt=canonical_json_bytes(request).decode().strip())

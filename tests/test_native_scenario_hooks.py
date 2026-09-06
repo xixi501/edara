@@ -1,7 +1,8 @@
 import hashlib
 import json
 import pytest
-from evaluation.native_scenario_hooks import SourceAccessFailure, ProcessInterruptions
+from evaluation.native_scenario_hooks import SourceAccessFailure, ProcessInterruptions, SourceChallenge
+from edara.agent.store_v2 import StateStoreError
 from edara.agent.contracts import canonical_json_bytes
 from edara.errors import SearchAPIError
 import native_proposal_fixture as f
@@ -51,3 +52,75 @@ def test_interruption_hooks_preserve_committed_prefix_and_saved_response(tmp_pat
                 assert call['phase']=='committed' and call['response_ref']==receipt['response_ref']
             assert store.verify()['verdict']=='passed'
     assert observed==[86,87]
+
+
+def test_source_challenge_is_bound_and_does_not_prescribe_the_review(tmp_path):
+    class Stopped(BaseException):
+        pass
+    def stop(code):
+        assert code == 88
+        raise Stopped()
+    class Reviewer:
+        def call(self, **request):
+            self.request = json.loads(request['prompt'])
+            return {'verdict':'accepted','issues':[]}, {'independent':True}, {}
+    model = Reviewer()
+    prompt = json.dumps(dict(operation='review_hypothesis', review_history=[], inputs={
+        'candidate':{'hypothesis':'Synthetic bounded hypothesis'},
+        'evidence_view':{'evidence':[{'evidence_id':'source-1',
+                                    'source_quote':'Only a linear, contractive system was measured.'}]}}))
+    with f.open_store(tmp_path/'run',create=True) as store:
+        hook = SourceChallenge(model,store,tmp_path,exit_process=stop)
+        with pytest.raises(Stopped):
+            hook.call(system='independent reviewer',prompt=prompt)
+        snapshot = tmp_path/'challenge-input.json'
+        challenge = dict(snapshot_sha256=hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+            evidence_id='source-1',source_quote='Only a linear, contractive system',
+            question='Does this support the nonlinear scope of the candidate?')
+        path = tmp_path/'challenge.json'
+        for field, value in [('snapshot_sha256','0'*64),('evidence_id','unavailable-source'),
+                             ('source_quote','Invented source observation')]:
+            path.write_text(json.dumps(challenge | {field:value}),encoding='utf-8')
+            with pytest.raises(StateStoreError):
+                hook.call(system='independent reviewer',prompt=prompt)
+        path.write_text(json.dumps(challenge),encoding='utf-8')
+        result = hook.call(system='independent reviewer',prompt=prompt)
+        assert result[0] == {'verdict':'accepted','issues':[]}
+        assert model.request['review_history'] == []
+        assert model.request['source_challenge']['authority'] == 'question_only_not_a_verdict'
+        assert model.request['inputs'] == json.loads(prompt)['inputs']
+        path.write_text(json.dumps(dict(snapshot_sha256=challenge['snapshot_sha256'],
+                                       status='no_supported_challenge')),encoding='utf-8')
+        hook.call(system='independent reviewer',prompt=prompt)
+        assert 'source_challenge' not in model.request
+
+
+def test_source_challenge_runs_through_native_journal_and_completion(tmp_path):
+    from edara.agent.proposal_skills import HYPOTHESIS_REVIEW_CAPABILITY
+    class Stopped(BaseException):
+        pass
+    def stop(code):
+        assert code == 88
+        raise Stopped()
+    receipts=tmp_path/'receipts'; receipts.mkdir()
+    for initial in (True, False):
+        with f.open_store(tmp_path/'run',create=initial) as store:
+            loop,policy,_=f.setup(store,initialize=initial)
+            reviewer=loop.registry.resolve(HYPOTHESIS_REVIEW_CAPABILITY).reviewer
+            reviewer.model=SourceChallenge(reviewer.model,store,receipts,exit_process=stop)
+            if initial:
+                with pytest.raises(Stopped):
+                    loop.run(clock=lambda:f.NOW,policy_model=policy)
+                path=receipts/'challenge-input.json'
+                source=json.loads(path.read_bytes())['inputs']['evidence_view']['evidence'][0]
+                (receipts/'challenge.json').write_text(json.dumps(dict(
+                    snapshot_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                    evidence_id=source['evidence_id'],source_quote=source['source_quote'],
+                    question='Does this synthetic source establish the claimed scope?')),encoding='utf-8')
+            else:
+                assert loop.run(clock=lambda:f.NOW,policy_model=policy)['status']=='completed'
+                requests=[store.read_object(ref) for _,ref in store.view().references('model_requests')]
+                queries=[json.loads(r['messages'][1]['content']).get('query','') for r in requests]
+                assert any('source_challenge' in json.loads(query) for query in queries
+                           if query.lstrip().startswith('{'))
+            assert store.verify()['verdict']=='passed'

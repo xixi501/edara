@@ -39,6 +39,10 @@ def supersede_competing_routes(nodes, *, capability, node_id):
 def assess_research_result(capability, result, read_json, *, discovery=False):
     """Preserve the existing W11 resource, revision and evidence-gap meanings."""
     outputs = result["outputs"]
+    if capability == QUERY_PLAN_CAPABILITY and outputs['query_count'] == 0:
+        return dict(failed=True, provider_fault=False, screen_revision=False, evidence_gap=False,
+                    result=_validate_result(dict(state='rejected', failure_class='plan_error',
+                        outcome='not_assessed', reason_code='query_plan_no_new_queries')))
     if discovery and capability == ATOM_EXTRACT_CAPABILITY and outputs['atom_count'] == 0:
         return dict(failed=False, provider_fault=False, screen_revision=False, evidence_gap=False,
                     result=_validate_result(dict(state='completed',failure_class=None,outcome='not_assessed',
@@ -250,6 +254,10 @@ def _derive_attempt(view, execution_ref, output_refs):
     refs = {ref.sha256: ref for ref in output_refs}
     workspace = ResearchArtifactReadView(view, staged_refs=tuple(ref for ref in refs.values()
                                                                if ref.kind == "research_artifact"))
+    if call['capability_id'] == QUERY_PLAN_CAPABILITY and result['outputs']['query_count'] == 0:
+        if (result['reason_code'] != 'query_plan_no_new_queries'
+                or result['outputs']['query_plan_sha256'] != call['inputs']['parent_plan_sha256']):
+            raise StateStoreError('Empty query revision must retain its actual parent plan.')
     if call['capability_id'] == SHORTLIST_VERIFY_CAPABILITY:
         from .reading_selection import read_selection, SCHEMA
         reading = read_selection(workspace, result['outputs']['shortlist_sha256'])

@@ -395,8 +395,8 @@ class QueryPlanV2Skill(_EvidenceSkill):
             **({'research_intent': request['research_intent']} if request is not None else {}),
         )
         built_queries = [build_literature_query(**dict(item)) for item in queries]
+        old_text: set[str] = set()
         if parent is not None:
-            old_text: set[str] = set()
             cursor = parent
             visited: set[str] = set()
             while cursor is not None:
@@ -418,13 +418,25 @@ class QueryPlanV2Skill(_EvidenceSkill):
                         self.workspace.read_json(str(ancestor_sha))
                     )
                 )
-            if any(
-                " ".join(str(item["text"]).casefold().split()) in old_text
-                for item in built_queries
-            ):
-                raise ArtifactValidationError(
-                    "Query revision repeats an earlier normalized query."
-                )
+        unique_queries = []
+        for item in built_queries:
+            normalized = " ".join(str(item["text"]).casefold().split())
+            if normalized not in old_text:
+                unique_queries.append(item)
+                old_text.add(normalized)
+        deduplicated = len(unique_queries) != len(built_queries)
+        built_queries = unique_queries
+        if not built_queries:
+            # No new plan is published. Keep the prior plan and the model receipt
+            # as diagnostic references; research assessment rejects this attempt.
+            artifacts = [parent_sha]
+            if receipt is not None:
+                artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
+            return self._complete(
+                call, reason="query_plan_no_new_queries", outcome="inconclusive",
+                outputs={"query_count": 0, "query_plan_sha256": parent_sha},
+                artifacts=artifacts, usage=usage,
+            )
         plan = build_literature_query_plan_v2(
             scope_sha256=scope_sha,
             revision=revision,
@@ -445,7 +457,7 @@ class QueryPlanV2Skill(_EvidenceSkill):
             artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
         return self._complete(
             call,
-            reason="literature_query_plan_created",
+            reason="literature_query_plan_deduplicated" if deduplicated else "literature_query_plan_created",
             outputs={
                 "query_count": len(built_queries),
                 "query_plan_sha256": plan_ref["sha256"],

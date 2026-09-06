@@ -114,6 +114,35 @@ def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outco
         store.verify()
 
 
+@pytest.mark.parametrize('all_repeated', [False, True])
+def test_repeated_query_keeps_new_queries_or_returns_feedback(tmp_path, all_repeated):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        advance(loop, policy, SEARCH_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        transport.choose_action = lambda view, default: next(a for a in view['legal_actions']
+            if a['capability_id'] == QUERY_PLAN_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)  # Policy-selected revision
+        proposer = loop.registry.resolve(QUERY_PLAN_CAPABILITY).proposer
+        original = proposer.plan_queries
+        def repeated(**kwargs):
+            rows, receipt, usage = original(**kwargs)
+            parent = kwargs['parent_plan']['queries'][0]
+            duplicate = {k:parent[k] for k in ('text','purpose','providers','coverage_targets')}
+            duplicate['parent_query_id'] = parent['query_id']
+            return ([duplicate] if all_repeated else [duplicate, *rows, rows[0]]), receipt, usage
+        proposer.plan_queries = repeated
+        loop.step(created_at=f.NOW, policy_model=policy)
+        attempts = [store.read_object(r) for _,r in store.view().references('action_attempts')]
+        reasons = {a['result']['reason_code'] for a in attempts}
+        assert ('query_plan_no_new_queries' if all_repeated else 'literature_query_plan_deduplicated') in reasons
+        assert loop.status()['status'] == 'running' and pending_turn(store.view()) is None
+        proposer.plan_queries = original
+        loop.step(created_at=f.NOW, policy_model=policy)
+        loop.step(created_at=f.NOW, policy_model=policy)  # A failed revision cannot become the parent.
+        assert store.verify()['verdict'] == 'passed'
+
+
 def test_single_source_can_be_reviewed_without_a_second_query(tmp_path):
     with f.open_store(tmp_path, create=True) as store:
         loop, policy, transport, *_ = f.setup(store, initialize=True)

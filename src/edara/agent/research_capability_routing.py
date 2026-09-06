@@ -691,7 +691,8 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 request = store.view.reference('discovery_requests', 'current')
                 if request is None:
                     raise ArtifactValidationError('Native query planning lacks its Policy research request.')
-                plans = [e for e in execution_history(store) if e['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY]
+                plans = [e for e in execution_history(store) if e['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
+                         and e['skill_result']['status'] == 'completed' and e['skill_result']['outputs']['query_count'] > 0]
                 return dict(scope_sha256=dependency(TOPIC_FRAME_CAPABILITY, 'scope_sha256'),
                     revision=len(plans)+1,
                     parent_plan_sha256=ZERO_SHA256 if not plans else plans[-1]['skill_result']['outputs']['query_plan_sha256'],

@@ -22,6 +22,12 @@ class ProviderOutputTruncated(StateStoreError):
     """A saved and accounted response exhausted its output allowance."""
 
 
+class ProviderOutputEmpty(StateStoreError):
+    """The provider returned no usable answer; the raw delivery remains saved."""
+
+    code = 'model_output_empty'
+
+
 def _provider_usage(raw: bytes):
     try:
         value = json.loads(raw)
@@ -65,6 +71,8 @@ def provider_response_content(response):
         raise ProviderOutputTruncated("Provider output token limit reached; saved response is incomplete.")
     if not isinstance(content, str):
         raise StateStoreError("Saved model content is not text.")
+    if not content.strip():
+        raise ProviderOutputEmpty("Provider returned empty content; saved response has no decision.")
     return content
 
 

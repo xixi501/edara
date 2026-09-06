@@ -120,6 +120,13 @@ remains edara.research-plan-intent/v1. The Kernel
 derives the persisted intent ID. Prefer a useful non-pause action unless a real
 budget, safety, permission, resource, or no-progress blocker exists.
 
+JSON shape example only (not a recommended action; replace the sample ID with
+the action you select from legal_actions):
+{{"schema_version":"edara.agent-policy-decision/v2","decision_type":"execute_action","selected_action_id":"selected-legal-id","reason_code":"inspect_available_material","add_nodes":[],"research_intent":null}}
+For plan_delta use the same six top-level fields, with the selected node in
+add_nodes and the research_intent object described above. Output the JSON
+object itself, without Markdown fences, comments, or an empty answer.
+
 <policy_view>
 {policy_view_json}
 </policy_view>

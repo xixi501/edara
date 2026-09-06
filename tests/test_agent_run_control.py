@@ -137,3 +137,30 @@ with f.open_store(sys.argv[1]) as store:
     after=json.loads(child.stdout)
     assert after['result']['status']=='completed' and after['sends']==0
     assert after['usage']==before and after['evidence_count']==6 and after['audit']=='passed'
+
+
+def test_empty_model_output_pauses_and_resume_reuses_saved_response(tmp_path, monkeypatch):
+    import base64,json
+    from edara.agent.contracts import canonical_json_bytes
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,transport,*_=f.setup(store,initialize=True)
+        save=transport.journal.save_response
+        def empty(call_id,raw,*,usage):
+            delivery=json.loads(raw)
+            response=json.loads(base64.b64decode(delivery['provider_response_base64']))
+            response['choices'][0].update(finish_reason='stop',message={'content':''})
+            delivery['provider_response_base64']=base64.b64encode(canonical_json_bytes(response)).decode()
+            return save(call_id,canonical_json_bytes(delivery),usage=usage)
+        monkeypatch.setattr(transport.journal,'save_response',empty)
+        result=loop.step(created_at=f.NOW,policy_model=policy)
+        assert result['status']=='paused' and result['reason_code']=='model_output_empty'
+        assert transport.sends==1 and not store.view().references('turn_decisions')
+        assert not store.view().references('completions') and store.verify()['verdict']=='passed'
+    with f.open_store(tmp_path) as store:
+        loop,policy,transport,*_=f.setup(store)
+        assert loop.status()==result
+        loop.resume(created_at=f.NOW)
+        after=loop.step(created_at=f.NOW,policy_model=policy)
+        assert after['status']=='paused' and after['reason_code']=='model_output_empty'
+        assert transport.sends==0 and after['usage']==result['usage']
+        assert store.verify()['verdict']=='passed'

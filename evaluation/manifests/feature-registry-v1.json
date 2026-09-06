@@ -2148,6 +2148,114 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_policy_output_probe.py::test_policy_probe_accepts_exact_input_binding_and_reuses_delivery",
+          "tests/test_policy_output_probe.py::test_policy_probe_rejects_wrong_material_and_empty_response",
+          "tests/test_agent_model_transport.py::test_empty_response_is_retained_charged_and_not_retried",
+          "tests/test_agent_run_control.py::test_empty_model_output_pauses_and_resume_reuses_saved_response"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Frozen runs remain unchanged; replay synthetic retrieval outcomes and create new acceptance runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.policy_output_acceptance",
+            "metric_id": "policy_output_acceptance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "f70bddd6d451bfc1d256f387c4cbec10939f21aa",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "dd43510d393a5cbe07a2a3dab11b133a3654e00514a139e965426090a2d2e43f",
+        "inputs": [
+          {
+            "path": "src/edara/agent/policy.py",
+            "sha256": "7633a8135ad816320782f1785ff19ccad44635ce520628c88b16956cccad6a80"
+          },
+          {
+            "path": "src/edara/agent/model_transport.py",
+            "sha256": "f1b936e9bc106f54f9ec085b332787410102094aae39ab0c92fd2e16e11177df"
+          },
+          {
+            "path": "src/edara/agent/native_loop.py",
+            "sha256": "711c60e84c90d6f58dd65b29ff18450765ff5dd10ad3feb2b6da4424fbdd1f88"
+          },
+          {
+            "path": "evaluation/acceptance_probe.py",
+            "sha256": "62013d19ba14d76c0964a0e4c91f1f99149c2440f4a2dcd9308d261327740511"
+          }
+        ],
+        "observation": "Stage 0 live attempt returned stop with empty content before query planning; history remains unchanged."
+      },
+      "consumers": [
+        "NativeResearchLoop",
+        "LiteratureDiscoveryCapabilityPack"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/policy.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "evaluation/acceptance_probe.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W1"
+        ]
+      },
+      "expected_behavior": "Describe JSON output clearly, preserve and account empty responses with explicit pause, and observe three synthetic Policy cases three times through the priced transport before a fresh bounded Stage 0 attempt.",
+      "feature_id": "P24-P5-W2",
+      "implementation": {
+        "boundary": "No automatic retry, model substitution, Store changes or Stage 1-3 expansion.",
+        "commits": [],
+        "paths": [
+          "evaluation/acceptance_probe.py",
+          "evaluation/policy_output_probe.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/policy.py",
+          "tests/test_agent_model_transport.py",
+          "tests/test_agent_run_control.py",
+          "tests/test_policy_output_probe.py",
+          "tools/policy_output_probe.py"
+        ]
+      },
+      "non_goals": [
+        "Guarantee statistical reliability from nine samples",
+        "Automatically retry unknown or invalid outputs",
+        "Change scientific verdicts or historical runs",
+        "Extend Stage 1-3"
+      ],
+      "problem": "A saved empty provider response is reported as generic invalid JSON and leaves control running; basic capability probes do not exercise Policy decisions.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "Policy JSON output observation and explicit empty-response pause"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_native_policy.py::test_native_policy_reuses_original_view_and_response_after_reopen",
           "tests/test_agent_research_execution_state.py::test_injected_source_failure_is_failed_resource_not_scientific_rejection",
           "tests/test_agent_research_execution_state.py::test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution",

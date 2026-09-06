@@ -24,6 +24,8 @@ pytest 必须通过 runner，成功 session 自动清理。任务已结束且不
 
 received 调用可复用原始响应；dispatched 且无持久化响应表示结果不明，不允许无条件重试。科学状态及调用消费标记原子提交，领域拒绝不能删除已经收到的模型结果。
 
+正文为空或只有空白时，响应与实际用量先保存和结算，再以 `model_output_empty` 暂停；不将推理字段当成最终答案。恢复会重新读取同一已保存响应并保持暂停，不自动请求另一个答案。DeepSeek 的 [JSON Output 文档](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)说明了偶发空正文的情况；提示词包含输出样例不能保证服务始终返回有效决策。
+
 NativeResearchLoop 提供单步与持续研究执行、暂停、状态读取和恢复，按冻结目标使用 W11 或 Proposal 规则，由 `edara-agent run/resume` 装配。恢复先读取 pending decision、Skill 准备与 journal，保留原请求身份。准备记录不能单独证明外部动作尚未发生。
 
 ## Stage 0 决策与检索诊断

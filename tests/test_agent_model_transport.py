@@ -323,3 +323,23 @@ def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, m
         assert len(store.view().references("action_attempts")) == 1
         assert store.verify()["verdict"] == "passed"
         assert not (tmp_path / "control/agent/v1").exists()
+
+
+@pytest.mark.parametrize('content', ['', '   \n'])
+def test_empty_response_is_retained_charged_and_not_retried(tmp_path, monkeypatch, content):
+    from edara.agent.model_transport import ProviderOutputEmpty
+    response=json.loads(response_bytes())
+    response['choices'][0].update(finish_reason='stop',message={'content':content})
+    raw=json.dumps(response).encode();requests=[]
+    fake_http(monkeypatch,raw,requests)
+    ledger=LLMBudgetLedger(_policy(),tmp_path/'billing.json')
+    with create(tmp_path) as store:
+        call,_=prepare(store)
+        with pytest.raises(ProviderOutputEmpty):transport(store,ledger).obtain(call)
+        assert ModelCallJournal(store).record(call)['phase']=='received'
+        assert ledger.receipt()['attempts'][0]['status']=='completed'
+        assert base64.b64decode(json.loads(ModelCallJournal(store).saved_response(call)[0])['provider_response_base64'])==raw
+    with reopen(tmp_path) as store:
+        with pytest.raises(ProviderOutputEmpty):transport(store,ledger).obtain(call)
+        assert len(requests)==1 and len(ledger.receipt()['attempts'])==1
+        assert store.verify()['verdict']=='passed'

@@ -110,14 +110,16 @@ def test_evidence_statement_source_span_is_copied_deterministically() -> None:
     assert text[start:end] == quote
 
 
-def test_atom_extraction_uses_indexed_exact_clause_and_string_fields() -> None:
+@pytest.mark.parametrize("omit_keyword", [False, True])
+@pytest.mark.parametrize("defect", [None, "missing_condition", "extra_field", "invalid_clause"])
+def test_atom_extraction_uses_indexed_exact_clause_and_string_fields(omit_keyword, defect) -> None:
     captured: dict[str, object] = {}
     exact_clause = "Iterative correction reduces accumulated approximation error."
 
     class _Model:
         def call(self, **kwargs):
             captured.update(kwargs)
-            return (
+            result = (
                 {
                     "atoms": [
                         {
@@ -145,7 +147,24 @@ def test_atom_extraction_uses_indexed_exact_clause_and_string_fields() -> None:
                 None,
                 {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
             )
+            atom = result[0]["atoms"][0]
+            if omit_keyword:
+                atom.pop("technical_keyword")
+            if defect == "missing_condition":
+                atom.pop("condition")
+            elif defect == "extra_field":
+                atom["invented"] = "unbound"
+            elif defect == "invalid_clause":
+                atom["source_clause_index"] = 99
+            return result
 
+    if defect:
+        with pytest.raises(ArtifactValidationError, match="fields are invalid|invalid source clause"):
+            DeepSeekEvidenceProposer(_Model()).extract_atoms(
+                candidate={}, roles=["core_mechanism"],
+                chunks=[{"chunk_id": "chunk-one", "text": exact_clause}], max_atoms=1,
+            )
+        return
     proposals, _receipt, _usage = DeepSeekEvidenceProposer(_Model()).extract_atoms(
         candidate={},
         roles=["core_mechanism"],
@@ -155,6 +174,9 @@ def test_atom_extraction_uses_indexed_exact_clause_and_string_fields() -> None:
 
     assert proposals[0]["source_clause"] == exact_clause
     assert proposals[0]["mechanism"] == exact_clause
+    assert proposals[0]["technical_keyword"] == (
+        "Iterative correction reduces accumulated approximation" if omit_keyword else "iterative correction"
+    )
     assert "source_clause_index" not in proposals[0]
     assert "cross_domain_hooks" in str(captured["prompt"])
     assert "never an array or object" in str(captured["prompt"])
@@ -435,4 +457,3 @@ def test_live_fulltext_reads_only_run_mounted_local_pdf(tmp_path: Path) -> None:
         "media_type": "application/pdf",
         "license": "CC-BY-4.0",
     }
-

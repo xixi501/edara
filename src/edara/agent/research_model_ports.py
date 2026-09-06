@@ -272,7 +272,9 @@ class DeepSeekEvidenceProposer:
                 "only after choosing the clause; each remains one atomic sentence fragment. category,detail_spec,design_rationale,"
                 "limitation_notes,cross_domain_hooks,priority_rationale and technical_keyword must each be one trimmed "
                 "JSON string, never an array or object; cross_domain_hooks may use a semicolon-separated string when "
-                "more than one hook is needed. evidence_need/evidence_priority and "
+                "more than one hook is needed. technical_keyword is a descriptive label of 1..5 words, 3..64 characters; "
+                "if omitted, the system uses the first source-clause words as a display label, not an inferred mechanism. "
+                "evidence_need/evidence_priority and "
                 "proposal_priority use low/medium/high; topic_relevance low/medium/high; transfer_value low/medium/high; "
                 "extraction_confidence is 0..1. Candidate: "
                 + self._json(candidate)
@@ -291,9 +293,13 @@ class DeepSeekEvidenceProposer:
         proposals = []
         expected = set(fields)
         for value in payload["atoms"]:
-            if not isinstance(value, Mapping) or set(value) != expected:
+            if not isinstance(value, Mapping) or set(value) not in (
+                expected, expected - {"technical_keyword"}
+            ):
                 raise ArtifactValidationError(
-                    "Atom extraction proposer fields are invalid."
+                    "Atom extraction proposer fields are invalid: "
+                    + (f"missing={sorted(expected - set(value))}, extra={sorted(set(value) - expected)}"
+                       if isinstance(value, Mapping) else "atom must be an object")
                 )
             chunk_id = value["chunk_id"]
             clause_index = value["source_clause_index"]
@@ -311,6 +317,14 @@ class DeepSeekEvidenceProposer:
             proposal.pop("source_clause_index")
             proposal["source_clause"] = clauses_by_chunk[chunk_id][clause_index]
             proposal["mechanism"] = proposal["source_clause"]
+            if "technical_keyword" not in proposal:
+                # A missing display label must not manufacture scientific content.
+                words = re.findall(r"[A-Za-z0-9_]+", proposal["source_clause"])[:5]
+                label = " ".join(words)
+                while len(label) > 64 and len(words) > 1:
+                    words.pop()
+                    label = " ".join(words)
+                proposal["technical_keyword"] = label[:64]
             proposals.append(proposal)
         return proposals, receipt, usage
 

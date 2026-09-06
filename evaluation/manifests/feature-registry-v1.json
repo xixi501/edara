@@ -2907,7 +2907,9 @@
       "feature_id": "P24-P5-W6",
       "implementation": {
         "boundary": "Reuse the native loop, journal and Store; no Stage 3 strategy changes or historical run migration.",
-        "commits": [],
+        "commits": [
+          "4aeaf268f0307864ba8f1abcc9a8383398d451be"
+        ],
         "paths": [
           "configs/evidence-prefix.json",
           "configs/proposal-prefix.json",
@@ -2944,9 +2946,19 @@
         "Push remote"
       ],
       "problem": "\u6a21\u578b\u8f93\u51fa\u7ed3\u6784\u6216\u5019\u9009\u9519\u8bef\u4e0d\u80fd\u53ef\u9760\u63d0\u4ea4\u4e3a\u5931\u8d25\u5e76\u4ea4\u56de Agent\uff0c\u5bfc\u81f4\u7814\u7a76\u9700\u8981\u4eba\u5de5\u8865\u4e01\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "4aeaf268f0307864ba8f1abcc9a8383398d451be",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/output-feedback-acceptance-v1.json",
+        "schema_version": "edara.output-feedback-acceptance/v1",
+        "sha256": "34b6a9fc639449ba2eb335e7a8ca8d76ee69b2ce64c05e0f8bd8d33df74bd0ff",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "4aeaf268f0307864ba8f1abcc9a8383398d451be"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -2956,7 +2968,7 @@
         "stage-2",
         "governance"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u6a21\u578b\u8f93\u51fa\u53cd\u9988\u4e0e\u5c40\u90e8\u4fee\u8ba2"
     },
     {

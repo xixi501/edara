@@ -1,0 +1,821 @@
+{
+  "bound_commit": "4aeaf268f0307864ba8f1abcc9a8383398d451be",
+  "budget": {
+    "after": {
+      "accounting": "Conservative cache-miss price upper bound; not a provider invoice.",
+      "attempted_calls": 197,
+      "bucket": "research",
+      "budget_fen": 9000,
+      "cny_upper_bound": {
+        "confirmed": "7.4640807996",
+        "reserved_or_uncertain": "1.0895946806"
+      },
+      "manifest_sha256": "926d772d2654c76737557ff185c63b9621f78e46d78e7230bcaf01f08a5043fb",
+      "remaining_cny": "81.4463245198"
+    },
+    "before": {
+      "accounting": "Conservative cache-miss price upper bound; not a provider invoice.",
+      "attempted_calls": 187,
+      "bucket": "research",
+      "budget_fen": 9000,
+      "cny_upper_bound": {
+        "confirmed": "7.2301681987",
+        "reserved_or_uncertain": "0.949831444"
+      },
+      "manifest_sha256": "926d772d2654c76737557ff185c63b9621f78e46d78e7230bcaf01f08a5043fb",
+      "remaining_cny": "81.8200003573"
+    },
+    "judge": {
+      "accounting": "Conservative cache-miss price upper bound; not a provider invoice.",
+      "attempted_calls": 0,
+      "bucket": "judge",
+      "budget_fen": 1000,
+      "cny_upper_bound": {
+        "confirmed": "0.0000",
+        "reserved_or_uncertain": "0.0000"
+      },
+      "manifest_sha256": "926d772d2654c76737557ff185c63b9621f78e46d78e7230bcaf01f08a5043fb",
+      "remaining_cny": "10.0000"
+    },
+    "task_added_reservation_cny": "0.1397632366",
+    "task_confirmed_cny_upper_bound": "0.2339126009"
+  },
+  "checks": {
+    "arxiv_only": true,
+    "failure_commit": true,
+    "offline_acceptance": true,
+    "partial_candidate_provenance": true,
+    "policy_guided_repair": true,
+    "recovery": true,
+    "stagnation_control": true
+  },
+  "cleanup": {
+    "logical_bytes_removed": 120354964.0,
+    "real_runs_preserved": true
+  },
+  "diagnostics": {
+    "interpretation": "A minimal service response does not recover the missing research response or establish its timeout cause.",
+    "service_observation_sha256": "e41659d982337d7c38f38250e08a7b8aed083a875efb56cfba8d783c62fbdb8e",
+    "service_observation_status": "passed"
+  },
+  "feature_id": "P24-P5-W6",
+  "installed_check_sha256": "69749ff70f1e5f0c8f563f1a46111e2355c36ee5bc58ea2f87947efa095a0434",
+  "installed_package_sources": {
+    "__init__.py": "bc6ccc46f1de97f82eb8306ba5a8361f9960085bac07863307e5ba659bc6bc0d",
+    "agent/__init__.py": "bc6ccc46f1de97f82eb8306ba5a8361f9960085bac07863307e5ba659bc6bc0d",
+    "agent/atomization_planning.py": "a7a461a61a610324b0806b856ee9f5cc44b5954d7990d55f9d2d4b29422a3e80",
+    "agent/call_journal.py": "f411cdbb785a0eceb62ff2e683c1a08bc1177f5a0e2606f0b14d809b63c6369e",
+    "agent/campaign_budget.py": "d178e52abe569dedd720fd67492550a27055233c37b85ff0f5c4d3a13b9f1100",
+    "agent/capability_routing.py": "0e31c18c482bc842e5b5be8c98e9133b57a2836a7a3708f5deebfbdfe1357d77",
+    "agent/cli.py": "8d4b800543d863edd938d2490d865b49f1c6892de99e2df2656c3763a81fea17",
+    "agent/completion_checks.py": "7912ab328f146c6bc5a0423080674ee6897b5074c64c6dc1c3591dd5c6eeee01",
+    "agent/contracts.py": "35cd1baf98414f9c9b8d6b260f90f5518634a12676158afeea21b92711c3369a",
+    "agent/discovery_planning.py": "31b0de9bf08ce569385e524b5ddb26334fdb5f288ca9e5dcc393bdea6b644037",
+    "agent/evidence_state.py": "85af0cee9c60ccf374d3e6b225bc4e5e39a6cb87d213ac3c0add4c310a2f6b84",
+    "agent/execution_state.py": "45689ea65f1e95ffaff66336cfb6c67ff73c80a1806401506b6ff77ccb2a77f9",
+    "agent/json_objects.py": "872badb7705740f4acdf5e5467c2f0774ed462f4e804e250a7a110ad60a8eb19",
+    "agent/kernel_contracts.py": "7cd0b52cc4232b14204a7e33ba40a7eef40cc54b69209008eeef5cd7779c0d8e",
+    "agent/kernel_types.py": "54db13b65b02ed1c562ea38b652e5662b3b75f1c23c431d5afb9323bf8369dda",
+    "agent/local_embedding.py": "4457553117acb81d25d26226afc1189a4cbdace4989c13a6132ba6a1e8949b90",
+    "agent/model_budget_state.py": "7116c04b17f988b3ebe9c1bd34d21a7927c070872483743daae6084a109eae30",
+    "agent/model_capability.py": "1f8d7f49a19e39085b7f914eec68e90d96b0ea3a5ff4334eed09dd5899911aab",
+    "agent/model_transport.py": "aa4e2222f9d51d8f2a36bd7350b9d7eeef4e7d7dba28701441846d5f2a65787d",
+    "agent/native_loop.py": "301e456e089c4829d86ae7a7bfb6eb111d2d24e7f3df4c4729e67513e15af445",
+    "agent/native_policy.py": "a41d7d561782ce9f8b880b7961816e2dd96898e67cfd4c71f28e214808917c6e",
+    "agent/native_proposal_state.py": "5ce09199aa2377b917d288d296e97b61946371a92a58ddae391c993afd7281cc",
+    "agent/native_routing.py": "c1cd7baacbd0207fe82f153b7145e2029f15c0ef06793a2b873f86e4652c6c97",
+    "agent/network_state.py": "39b926ae6dd0b5cd95801eae165f6e44795ab20af7adfdf65ee634ea065308bf",
+    "agent/output_composition.py": "84c34a0de7048edfd9bc45b70a4a2ac6666a5e1bddb1dc89665a393ebd68a8ed",
+    "agent/output_feedback.py": "c994a82e9f595e925122fa96da25cfa565d8b6bd1f7c080c876199e22c3563b8",
+    "agent/parameterized_planning.py": "21892b8bccc14f066c13ec43e14663527197d496ad0a8c0c2a493b88bc308be4",
+    "agent/plan_state.py": "5a8b82509532ef0b4f1367d82e083eeb887c06f5b4cb4c5253e501cd590e5560",
+    "agent/policy.py": "c8b9274a72e5103c6269383f1d92d3f71a34a8e124e403a32492a6104ff5b3a4",
+    "agent/proposal_capability_routing.py": "7ca84304809ab2f4d9c246bb5c24e638a8e2034afaa98cd07cb73c91d3503b32",
+    "agent/proposal_contracts.py": "031f81d5e3c40e0a2e09f0f4ab0e73bf8fcc662be10f1eef6101b6bdb7bd22b4",
+    "agent/proposal_kernel.py": "11b2a4da90d14eb625fd1f233355ef50429eec485ec8ebfced26a592cd4976b1",
+    "agent/proposal_model_ports.py": "ecfb61eb085b9235515100c291fc0ed2be77c8855b0216ad0f40c398774bd4a1",
+    "agent/proposal_review_state.py": "920bcf952e97d58529a974ed982c8873c556e819efc7ad1d2de4de6a749134b6",
+    "agent/proposal_skills.py": "a46a6e02787d8c47d52b344c321ec5e406697d57fdc10e22cdeacf246c7833b2",
+    "agent/provider_failure.py": "c70c94f11d8f327052573d07a91060f63790bc6fa051cc41c18bc3617fbb2a65",
+    "agent/reading_selection.py": "8ded12ce576c9810f619a930de8b85045620a7c6d6b44b82f370d882ec4e776e",
+    "agent/research_autonomy.py": "42e92cc74bc0f14642a864c8ce3df75fdbba0dc39ff9c7368e57dd2882c89571",
+    "agent/research_capability_routing.py": "366cf224429fc4e0a3ace17d4d73177807fa1254e707160e608fff8d0c08ba14",
+    "agent/research_context.py": "c6d2bfe424a26bc057580a8e4a1ff888d1cc621c61c64cf62caf83d210004b23",
+    "agent/research_contracts.py": "92976258f28b908099137578c766e3b7f196c019b2458b194ea825914823305a",
+    "agent/research_evidence_contracts.py": "65543c62db0ab43eea8727cc3082819006fbb2bbe1be767e18f1072fdd456663",
+    "agent/research_evidence_skills.py": "b8645e98b2d0b63c6c2918e5836874f42dab1a43f92aeb0c77b146be4d0aeadd",
+    "agent/research_execution_state.py": "1fd00a8111e9921bd366123bae84e101f967f4c27ab5d2a832b31019faa9664a",
+    "agent/research_kernel.py": "728a9e6054ec066784622f07fde21db7431d736fe61a07cd26544be564caeae1",
+    "agent/research_memory.py": "f9ea58fa44bbdb839fdfaad58e68132b5113505fb058ea261bd21095c392d4d6",
+    "agent/research_memory_sources.py": "2b3878e07e82b8914cff9d32f0a1ed88a8cad6e037d13009d5f58a12c449d877",
+    "agent/research_model_ports.py": "7a09881d6b44eae7811a253d1771dadb8f51b912313bac75e5819fb63c77dae7",
+    "agent/research_pivot_state.py": "7e4e9d41bc380f764ef740993366ce752931ac7e6b6f3e4acb8c84ed0692756f",
+    "agent/research_providers.py": "4ff197a5506377d9901999868b0baf6be81f928bc34568ac768254dcc31aba78",
+    "agent/research_workspace_v2.py": "3e6301835d483b2f28f32d3253344ad2fe4d88f3445d161199553686e4c21061",
+    "agent/run_control.py": "0b6d933194c0a7fc7e49bdf35be99ca032eb3fc289169f083a8d988149ff5299",
+    "agent/runtime.py": "ec77b29e307b652a45e95bb214e9380d6e43d2d828584209e4b606a9cb9b371d",
+    "agent/runtime_config.py": "baa1e5ac8c0b2d36247cacc11a8c619c147b36044a09ab700773270a9af02adc",
+    "agent/runtime_export.py": "b7baa54f709e00eb8d5bcfc0d3b97c4742650f195c15ca90d475f82ccc3a742a",
+    "agent/runtime_registration.py": "b9393409428d7742d664c8092c23c6f4f16a9e09d6c29f26fec752bcb6c3f874",
+    "agent/skill.py": "741b9257e99206babe3a0d901dbf16b00e9b811a1e9d8aa518b88f8cc21894a1",
+    "agent/skill_contracts.py": "8b341b56bbe865a089028216bbbcea9eb9bacf826efd939ceb1a0c7b2ddb0241",
+    "agent/store_v2.py": "d0dc998791b2e120fbb9a73fd2293f57a78ad259569bc24aa42b8a3d14d20574",
+    "agent/task_state.py": "73723303df16c4552edcca550f820c4b15365ff5b569e5c47c63315e5ad55e78",
+    "agent/turn_state.py": "5de6008294a69c69427e950e5808084ee7a1dbc3da416a57777ae6f8bf7e1177",
+    "artifacts.py": "e27d3e2fcd0ddbd27e18678c610c7a57e438d963ee8083beae6e452eae5ac979",
+    "errors.py": "6d81e266f93290f55a2a87f38ff764cd7b5c84271920e3a6c073b73cf5871af3",
+    "llm/__init__.py": "bc6ccc46f1de97f82eb8306ba5a8361f9960085bac07863307e5ba659bc6bc0d",
+    "llm/budget.py": "da450e0f6d56d10a1111b32104f9b001ad8ff234b399f9df4bb45c6865226c48",
+    "llm/client.py": "3fcd60a1309ffc6a6623e75830d90b315b7820a997813d74d45f1122247f322b",
+    "network_cache.py": "231963554350f7864583a5367fcb889d9833f5562308cda2f5a3539e848f78c4",
+    "network_policy.py": "b1f2bb5ad6118a838f920a81686b865e6a03e9f3c3a8cd65d8711484083bc208",
+    "path_utils.py": "2c2a4581c1e727b959d9e1f6e1432b3e41fd1d1268c650818e1eb29b7867ccb6",
+    "provider_error_diagnostics.py": "8ae4d822dfaea9c6de3e51dbec11b7ae6abaa2de2e5fc726d41543cd9214b532",
+    "provider_request_capability.py": "e844d8b7392f64876713aab21e104e925c300e0f67cf149b1d6d57394cb41059",
+    "search/__init__.py": "4e66bcb2df7cdde64f2cb511f93bd0b57259a30653797dc6a089a76a4652e4dc",
+    "search/adapter.py": "d0a769f32c9cfe24deb5626a7567b7dcdf56af67d7dfcd121489061240f4ca1a",
+    "search/arxiv_fulltext.py": "dd017c50a364bdc07f07881a29d39daaabd9bdd9e4cbb9f9aaad9e5a9e16be0f",
+    "search/openalex_fulltext.py": "6abf5b9206fbe555c8ccfd01bae8db1b1212c716fae8e4c1287ec4a36d3f78d0",
+    "stage1_atoms.py": "764501ba9774becf569bccbef1b22fc83783ff8a9976bce996702fce14fd5e48",
+    "stage1_docling.py": "82f8c5e24c9339dae0a201ddac0704fe2e03a05b7efd3a17999435d12a88a4a2"
+  },
+  "live_observation": {
+    "audit_verdict": "passed",
+    "pause_reason": "model_response_uncertain",
+    "policy_repairs": [
+      {
+        "feedback_id": "feedback-234cd707a15772fffe9bfdd97d7bc481f961ec07ab4666218eadfc18fcdeb5c1",
+        "followup_turn_id": "turn-7d616b7f083ae054fc4fc139ba194a954ce958eb2b6cd70f7941bcd207bc2686",
+        "original_call_ids": [
+          "call-b00c3ab1cdf1f4ebb8c2037fda9454bad6696c133642c554b139cbb45f480d21"
+        ],
+        "selected_capability": "literature.search"
+      }
+    ],
+    "report_sha256": "915387828f20c7e23b4b77d5377b3e2ce6ec8a176bb899142b9efaaf7f712a99",
+    "reviewed_atom_focus": false,
+    "run_id": "76e39893-5488-4cb9-897f-247e1c8f759f",
+    "state_ref": {
+      "run_id": "76e39893-5488-4cb9-897f-247e1c8f759f",
+      "schema_version": "edara.agent-state-ref/v2",
+      "sequence": 60,
+      "sha256": "01d0e399dfefcf39dea02b6f313af0a6ff79e23456be9270f6d2354f6be2fb78"
+    },
+    "uncertain_call_ids": [
+      "call-93fbaa2d3927ffda78cd24b3611882f997510e222073a738d812c48f731b15c6"
+    ],
+    "verdict": "inconclusive"
+  },
+  "package_artifacts": [
+    {
+      "bytes": 326625,
+      "name": "e_dara_autoresearch-0.1.0-py3-none-any.whl",
+      "sha256": "e0b5dbf0cd33ecdc2b5bc17dd6cbb071ef4c7cd74bc27d006197ee813646f0f5"
+    },
+    {
+      "bytes": 289123,
+      "name": "e_dara_autoresearch-0.1.0.tar.gz",
+      "sha256": "cc01aed28423d29878de4708bfbabdcf22ee8387ccd78f84d34e3014c164cbab"
+    }
+  ],
+  "rollback": {
+    "commit": "4aeaf268f0307864ba8f1abcc9a8383398d451be",
+    "preserve_evidence": true,
+    "strategy": "git_revert"
+  },
+  "schema_version": "edara.output-feedback-acceptance/v1",
+  "scope": "Model output feedback and local revision only; no Stage 0-1, W11 or Proposal completion claim.",
+  "source_files_git_blobs": {
+    "configs/evidence-prefix.json": "aea716416bffb596042c1b50aac4d66b80fbc50db47dce0183e0480cf0368b66",
+    "configs/proposal-prefix.json": "a51db01521f5411ee49d1f5daa20944c985bcf6d0f858792f6d7a432b131d41f",
+    "docs/ARCHITECTURE.md": "a95da5f89c0019b972df7ed721d2656076b8d58698705cf89c7d2657736ee984",
+    "docs/OPERATIONS.md": "0e9630200815c8054b0edf2b421e01335bb43645ccd8724a251e38874a10274c",
+    "docs/plan.md": "1c9daa80b30103d1132257c0dcb1ee90688483dbe14792237b980e19b3812b93",
+    "evaluation/README.md": "a20dc5a00063cc0fd27b2c0578b7b6d900185b02d9844278dce9690c7ddd233d",
+    "evaluation/manifests/feature-registry-v1.json": "a0d65aa56dd5efa0000371b19f74e56065d80f01c0899688890edea0de162fd6",
+    "evaluation/manifests/test-catalog-v1.json": "75871816ed3215b6c3c1911c15b502eecdeb21a36991dea127baf704732f9f53",
+    "src/edara/agent/discovery_planning.py": "4604ab813842dd31c111fb3a2e1d7ec4586f312aa0ce4fcaf1d37b7c17b5cce2",
+    "src/edara/agent/evidence_state.py": "c775533be12f25e5f65c1427a4c0209c5f4a8e8af186aaf1c102d40e53325fb9",
+    "src/edara/agent/model_transport.py": "aa4e2222f9d51d8f2a36bd7350b9d7eeef4e7d7dba28701441846d5f2a65787d",
+    "src/edara/agent/native_loop.py": "b01fac54b823ab1ea7adb7731e5c9a029abb698b97085d57cc4048f901cd93be",
+    "src/edara/agent/native_policy.py": "93bc6b57bb42a1d96c58a4c1a0de9ac60396e33e4cc96c9c914b62f37e3d1d52",
+    "src/edara/agent/output_composition.py": "84c34a0de7048edfd9bc45b70a4a2ac6666a5e1bddb1dc89665a393ebd68a8ed",
+    "src/edara/agent/output_feedback.py": "c994a82e9f595e925122fa96da25cfa565d8b6bd1f7c080c876199e22c3563b8",
+    "src/edara/agent/parameterized_planning.py": "f8c38edbf9c0d557927a3179ad7496b6d4d32267a0ad605e2a7194aff0897bef",
+    "src/edara/agent/policy.py": "6558e759f436c9eb1f3ae2a03f7abcbd5876125425c4694f0683e465df06eab3",
+    "src/edara/agent/research_evidence_skills.py": "ff118da9c40f400b3a4aa750e84d9fb25b9d8e00bdb0f97a1c69837d6ecf1f02",
+    "src/edara/agent/research_execution_state.py": "6c8f41a83b9a8934c27feced1979d4ef17085501e44d7acc65be01639d1f526f",
+    "src/edara/agent/research_kernel.py": "adc1f86fe4fa8bd7dd3ca22b17352efd92647959233b28bb10a7739235176473",
+    "src/edara/agent/research_model_ports.py": "97b94785ddaee0164fa5843f3de4e5f0cd0e0116467baf452cd8135e403416b0",
+    "src/edara/agent/research_providers.py": "4ff197a5506377d9901999868b0baf6be81f928bc34568ac768254dcc31aba78",
+    "src/edara/agent/research_workspace_v2.py": "91d6c5e2c3c7857b45392fc7b473964f2638f5042cecb75b86b0b0098f0f07bb",
+    "src/edara/agent/runtime.py": "ec77b29e307b652a45e95bb214e9380d6e43d2d828584209e4b606a9cb9b371d",
+    "src/edara/agent/runtime_config.py": "baa1e5ac8c0b2d36247cacc11a8c619c147b36044a09ab700773270a9af02adc",
+    "src/edara/agent/runtime_export.py": "b7baa54f709e00eb8d5bcfc0d3b97c4742650f195c15ca90d475f82ccc3a742a",
+    "src/edara/agent/turn_state.py": "96bd9fce66fe375e7f727f53b8b959dcf294066763887ea5b9e56a7bf63f500d",
+    "tests/test_agent_output_feedback.py": "421a764ca51b1565496fe120353001caf493cc8970e63f7188f0c92ee986a3e7",
+    "tests/test_agent_research_execution_state.py": "a729a644b6fc117899330e3d16b7c658759a4a297574a0fd45695fd871b72bbc",
+    "tests/test_agent_run_control.py": "18fd96ad3de1f7d2bc68ad0da4059ac4dfc2c6650bfb922a317779f831cacddd",
+    "tools/validate_stage0.py": "1bc9156d3ce0aa2d75f0f2189ee2f810a8ccab5d60f868ad44f87e9590bbaf17"
+  },
+  "unverified": [
+    "Real Proposer and Reviewer partial-item repair",
+    "Stage 0-1 reviewed atom focus",
+    "Stage 2 parameterized decisions and real W11"
+  ],
+  "validation_history": {
+    "current_cases": {
+      "tests.test_agent_atomization_planning::test_focus_keeps_other_accepted_atoms_as_context": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_atomization_planning::test_parse_failure_preserves_pdf_and_requires_explicit_retry": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_atomization_planning::test_policy_section_selection_preserves_exact_source_chunks": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_atomization_planning::test_rejected_atoms_allow_revision_without_discarding_source": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_atomization_planning::test_saved_atom_review_resumes_in_new_process_without_resend": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_atomization_planning::test_selected_source_is_atomic_and_resumes_without_reselection": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_atomization_planning::test_unavailable_source_keeps_failure_and_alternative_choices": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_cli::test_cli_full_native_run_readonly_history_export_and_rebuild": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_cli::test_live_ports_are_explicit_without_calls_or_hidden_cache": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_cli::test_runtime_configuration_refuses_implicit_live_or_budget_expansion": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_cli::test_runtime_resume_preserves_task_and_configuration": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_actual_search_feedback_changes_available_policy_choices[candidates]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_actual_search_feedback_changes_available_policy_choices[empty]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_actual_search_feedback_changes_available_policy_choices[unavailable]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_arxiv_search_compiles_each_term_and_preserves_phrases": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_discovery_plan_rejects_extra_nodes_and_missing_intent": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_discovery_selection_and_intent_resume_without_another_policy_call": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_query_proposer_uses_intent_without_fixed_two_query_quota[1]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_query_proposer_uses_intent_without_fixed_two_query_quota[3]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_repeated_query_keeps_new_queries_or_returns_feedback[False]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_repeated_query_keeps_new_queries_or_returns_feedback[True]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_reviewer_rejection_is_retained_and_does_not_force_a_route": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_discovery_planning::test_single_source_can_be_reviewed_without_a_second_query": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_evidence_state::test_evidence_atomic_sources_conflict_and_gap_history": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_evidence_state::test_evidence_forgery_scope_and_corruption_are_rejected": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_evidence_state::test_insufficient_review_preserves_material_without_active_evidence": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_evidence_state::test_material_completion_requires_all_graph_relations": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_evidence_state::test_received_review_resumes_in_new_process_once": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_evidence_state::test_reviewer_response_cannot_be_rewritten_into_evidence": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_evidence_state::test_source_retirement_preserves_independent_branch_and_history": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_evidence_state::test_unrelated_reviewer_identity_is_not_evidence": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_empty_response_is_retained_charged_and_not_retried[   \\n]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_empty_response_is_retained_charged_and_not_retried[]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_invalid_provider_reply_remains_saved_and_is_never_resent[not provider JSON]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_invalid_provider_reply_remains_saved_and_is_never_resent[{\\n   \"model\": \"another-model\",\\n   \"choices\": [\\n      {\\n         \"message\": {\\n            \"content\": \"{\\\"answer\\\": \\\"fixture\\\"}\"\\n         }\\n      }\\n   ],\\n   \"usage\": {\\n      \"prompt_tokens\": 5,\\n      \"completion_tokens\": 2,\\n      \"total_tokens\": 7\\n   }\\n}]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_original_response_and_exact_messages_survive_reopen_without_resend": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_response_capture_precedes_billing_and_recovers_same_reservation": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_saved_priced_response_settles_after_new_process_restart": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_topic_skill_uses_native_json_port_and_reuses_saved_response": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_truncated_response_is_retained_charged_and_not_retried[]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_truncated_response_is_retained_charged_and_not_retried[{\"answer\":\"partial\"}]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_model_transport::test_unknown_dispatch_and_client_drift_do_not_send": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_policy::test_native_policy_reuses_original_view_and_response_after_reopen[False]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_policy::test_native_policy_reuses_original_view_and_response_after_reopen[True]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_hypothesis_rejection_stays_rejected_and_routes[pause]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_hypothesis_rejection_stays_rejected_and_routes[switch]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_partial_evidence_view_is_rejected": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_proposal_evidence_roundtrip_preserves_sources": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_proposal_local_revision_preserves_evidence[experiment]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_proposal_local_revision_preserves_evidence[hypothesis]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_proposal_local_revision_preserves_evidence[method]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_proposal_normal_and_complete_sources": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_proposal_response_recovery_new_process": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_proposal_uses_role_scoped_research_context": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_native_proposal::test_native_review_cannot_relabel_saved_rejection": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_arxiv_only_is_explicit_at_planning_and_network_boundary": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_atom_batch_reuses_completed_paper_when_next_paper_needs_repair": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_failed_skill_commits_and_policy_selects_new_attempt": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_failure_feedback_cannot_be_omitted_from_call_consumption": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_known_bad_response_is_consumed_but_never_a_scientific_result[]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_known_bad_response_is_consumed_but_never_a_scientific_result[{\"objects\":[]]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_partial_reviewer_repair_creates_evidence_from_audited_composition[invalid_field]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_partial_reviewer_repair_creates_evidence_from_audited_composition[missing_item]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_policy_invalid_output_returns_feedback_and_stops_unchanged_third": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_query_repair_retains_valid_item_and_binds_both_responses": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_saved_invalid_response_recovers_without_resend": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_output_feedback::test_three_unchanged_skill_errors_remove_identical_repair_option": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_parameterized_skills::test_low_relevance_retains_source_checks_and_old_contract": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_parameterized_skills::test_menu_is_linear_and_three_source_subset_binds_without_model_nodes": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_parameterized_skills::test_model_allocation_and_low_relevance_survive_actual_skills": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_parameterized_skills::test_overlapping_reading_sets_and_multiple_sections_keep_selected_sources": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_parameterized_skills::test_parameterized_prompt_and_changed_material_mapping_are_rejected": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_parameterized_skills::test_partial_review_allows_reading_without_clearing_gaps[accepted]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_parameterized_skills::test_partial_review_allows_reading_without_clearing_gaps[support_only]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_parameterized_skills::test_skip_source_records_reason_without_an_empty_review_call": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_parameterized_skills::test_three_searches_merge_in_one_selected_skill_execution": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_execution_state::test_injected_source_failure_is_failed_resource_not_scientific_rejection": {
+        "report": "execution-state-current.xml",
+        "report_sha256": "451374e5811a4fc5f3437b0bc95e5b8db135570b5fa4a635a9e102a04fda6627",
+        "status": "passed"
+      },
+      "tests.test_agent_research_execution_state::test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution": {
+        "report": "execution-state-current.xml",
+        "report_sha256": "451374e5811a4fc5f3437b0bc95e5b8db135570b5fa4a635a9e102a04fda6627",
+        "status": "passed"
+      },
+      "tests.test_agent_research_execution_state::test_native_w11_gap_keeps_exact_prefix_and_atomic_pivot_after_reopen[normal]": {
+        "report": "execution-state-current.xml",
+        "report_sha256": "451374e5811a4fc5f3437b0bc95e5b8db135570b5fa4a635a9e102a04fda6627",
+        "status": "passed"
+      },
+      "tests.test_agent_research_execution_state::test_native_w11_gap_keeps_exact_prefix_and_atomic_pivot_after_reopen[provider_retry]": {
+        "report": "execution-state-current.xml",
+        "report_sha256": "451374e5811a4fc5f3437b0bc95e5b8db135570b5fa4a635a9e102a04fda6627",
+        "status": "passed"
+      },
+      "tests.test_agent_research_execution_state::test_native_w11_gap_keeps_exact_prefix_and_atomic_pivot_after_reopen[query_revision]": {
+        "report": "execution-state-current.xml",
+        "report_sha256": "451374e5811a4fc5f3437b0bc95e5b8db135570b5fa4a635a9e102a04fda6627",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_atom_extraction_uses_indexed_exact_clause_and_string_fields[None-False]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_atom_extraction_uses_indexed_exact_clause_and_string_fields[None-True]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_atom_extraction_uses_indexed_exact_clause_and_string_fields[extra_field-False]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_atom_extraction_uses_indexed_exact_clause_and_string_fields[extra_field-True]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_atom_extraction_uses_indexed_exact_clause_and_string_fields[invalid_clause-False]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_atom_extraction_uses_indexed_exact_clause_and_string_fields[invalid_clause-True]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_atom_extraction_uses_indexed_exact_clause_and_string_fields[missing_condition-False]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_atom_extraction_uses_indexed_exact_clause_and_string_fields[missing_condition-True]": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_atom_source_clause_choices_require_two_informative_grounding_terms": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_evidence_gap_query_revision_accepts_two_bounded_queries": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_evidence_statement_source_span_is_copied_deterministically": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_glm_atom_review_uses_bounded_scientific_projection": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_live_fulltext_reads_only_run_mounted_local_pdf": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_live_provider_fault_is_explicit_and_one_shot": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_relation_review_rejects_accepted_relation_outside_requested_need": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_relation_review_uses_bounded_payload_and_exact_statement_coverage": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_research_ports::test_statement_candidate_identity_is_derived_from_selected_chunk": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_run_control::test_completion_rejects_missing_evidence_and_keeps_finish_pending": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_run_control::test_continuous_reviewer_response_resumes_in_new_process": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_run_control::test_continuous_w11_completes_with_independent_current_evidence": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_run_control::test_direct_completion_and_paused_work_are_rejected": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_run_control::test_empty_policy_output_commits_feedback_and_new_process_corrects": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_run_control::test_model_reservation_failure_pauses_without_dispatch": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_run_control::test_pause_and_step_limit_survive_resume_without_reset": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_run_control::test_truncated_policy_output_records_feedback_without_scientific_completion": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_turn_state::test_automatic_decision_preparation_and_result_resume_as_one_turn": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      },
+      "tests.test_agent_turn_state::test_policy_selection_commits_only_with_its_actual_response": {
+        "report": "offline.xml",
+        "report_sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "status": "passed"
+      }
+    },
+    "explanation": "Only status=completed added to a manually constructed Skill result; all assertions unchanged. Full affected file rechecked after correction.",
+    "initial_suite_verdict": "failed",
+    "reports": {
+      "documentation-hygiene.xml": {
+        "errors": 0,
+        "failures": 0,
+        "sha256": "50f4962b4de5b12fbc431d28deb419dad4e19035590627501aaf5910ef352853",
+        "tests": 2
+      },
+      "documentation.xml": {
+        "errors": 0,
+        "failures": 0,
+        "sha256": "be91b6a6bba62018b1e7c40be4a08843cb0ca68b36fc560286be36145d027d88",
+        "tests": 1
+      },
+      "execution-state-current.xml": {
+        "errors": 0,
+        "failures": 0,
+        "sha256": "451374e5811a4fc5f3437b0bc95e5b8db135570b5fa4a635a9e102a04fda6627",
+        "tests": 5
+      },
+      "fixture-correction.xml": {
+        "errors": 0,
+        "failures": 0,
+        "sha256": "5cd920ce5c99dafc3737f8bbf1c667f3429a88f72c85e618c83cd9a2abdd3a8b",
+        "tests": 1
+      },
+      "governance.xml": {
+        "errors": 0,
+        "failures": 0,
+        "sha256": "21c74b266fac8bc68f607ef19bca00f0206b06618570f30e92cf3425145976a9",
+        "tests": 14
+      },
+      "observation-driver.xml": {
+        "errors": 0,
+        "failures": 0,
+        "sha256": "8509982753f0ab3202e3f19d034e380d1becc7996e9fb570a391217b3cb0f070",
+        "tests": 2
+      },
+      "offline.xml": {
+        "errors": 0,
+        "failures": 1,
+        "sha256": "ddc01f39767cb5bb068134e71f65690211771267b42bd8dd4ddd4eb597ea7f79",
+        "tests": 108
+      }
+    },
+    "resolved_cases": [
+      "tests.test_agent_research_execution_state::test_injected_source_failure_is_failed_resource_not_scientific_rejection"
+    ],
+    "unresolved_cases": []
+  },
+  "verdict": "passed"
+}

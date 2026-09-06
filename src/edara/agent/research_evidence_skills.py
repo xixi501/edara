@@ -703,6 +703,20 @@ def merge_paper_candidates(
             for group in groups
             if any(_shares_identity(candidate, member)[0] for member in group)
         ]
+        exact = [group for group in matching if any(
+            _shares_identity(candidate, member)[1] in {'doi', 'arxiv_id', 'openalex_id'}
+            for member in group)]
+        if exact:
+            matching = exact
+        else:
+            # Equal titles can describe distinct publication/database records.
+            # Weak metadata must not join incompatible stable identities.
+            def compatible(members):
+                return all(len({m[name] for m in members if m[name] is not None}) <= 1
+                           for name in ('doi', 'arxiv_id', 'openalex_id'))
+            matching = [group for group in matching if compatible([*group, candidate])]
+            if not compatible([candidate, *(m for group in matching for m in group)]):
+                matching = []
         if len(matching) > 1:
             destination = matching[0]
             for extra in matching[1:]:

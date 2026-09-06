@@ -123,3 +123,5 @@ Evidence 使用原生 ObjectRef/StateRef，身份绑定 run、关系和来源尝
 `read_evidence` 只读取传入固定视图的集合，可按目标原子过滤；历史查询传入旧 StateRef 的视图。失效版本只能显式读取，不自动复活；新尝试建立新证据。原始来源、原 verdict 和旧版本保持原义。损坏是完整性错误，不是科学反例。
 
 新增领域 codec/validator 由运行装配显式注册，NativeResearchLoop 必须具备该注册。较低层的历史组件 fixture 可以保持原冻结注册，但不产生原生 Evidence，也不能作为当前 NativeResearchLoop 运行。原生 Proposal 通过独立的 v2 EvidenceView 契约消费来源 Evidence，旧格式纯契约保留历史含义。
+
+候选身份归并优先使用稳定标识。仅标题、首位作者和年份相同，但 DOI 或数据库标识不兼容的记录分别保留；弱元数据不能把不同发表版本拼接成一个来源。相同稳定标识下的矛盾仍作为身份错误报告。

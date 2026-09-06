@@ -6,6 +6,42 @@ from edara.agent.research_evidence_skills import QUERY_PLAN_CAPABILITY, match_lo
 
 from edara.errors import ArtifactValidationError
 
+
+def candidate_record(doi=None, arxiv_id=None, openalex_id=None, query='query-a'):
+    return build_paper_candidate_v2(doi=doi, arxiv_id=arxiv_id, openalex_id=openalex_id,
+        title='Source-bound refinement', authors=['Ada Researcher'], year=2026,
+        abstract='A synthetic source with stable retrieval identities.',
+        retrieval_origins=[dict(provider='openalex', provider_id=openalex_id or doi or arxiv_id,
+                                query_ids=[query], ordinal=1)], access_locations=[],
+        identity_verified=True, merge_basis='provider_identifier')
+
+
+def test_candidate_merge_keeps_distinct_publications_and_duplicate_database_records():
+    from edara.agent.research_evidence_skills import merge_paper_candidates
+    preprint = candidate_record(doi='10.1000/preprint', openalex_id='W100')
+    publication = candidate_record(doi='10.1000/published', openalex_id='W200')
+    duplicate = candidate_record(openalex_id='W300')
+    repeated = candidate_record(doi='10.1000/preprint', openalex_id='W100', query='query-b')
+    merged = merge_paper_candidates([preprint, publication, duplicate, repeated])
+    assert {m['candidate_id'] for m in merged} == {r['candidate_id'] for r in [preprint, publication, duplicate]}
+    kept = next(m for m in merged if m['candidate_id'] == preprint['candidate_id'])
+    assert kept['retrieval_origins'][0]['query_ids'] == ['query-a', 'query-b']
+
+
+def test_candidate_merge_weak_bridge_does_not_join_incompatible_identities():
+    from edara.agent.research_evidence_skills import merge_paper_candidates
+    a = candidate_record(doi='10.1000/a')
+    b = candidate_record(doi='10.1000/b')
+    bridge = candidate_record(openalex_id='W300')
+    assert len(merge_paper_candidates([a, b, bridge])) == 3
+
+
+def test_candidate_merge_exact_identity_conflict_remains_an_error():
+    from edara.agent.research_evidence_skills import merge_paper_candidates
+    with pytest.raises(ArtifactValidationError, match='conflicting stable identities'):
+        merge_paper_candidates([candidate_record(doi='10.1000/a', openalex_id='W100'),
+                                candidate_record(doi='10.1000/a', openalex_id='W200')])
+
 def test_query_plan_ids_are_content_derived_and_tamper_rejected() -> None:
     query = build_literature_query(
         text="test time diffusion correction",

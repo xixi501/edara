@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "089a90b45e54d9608a0edec5b199db77b74d263edc95d9bb18331721cf463942",
+    "feature_registry_fixed_tests_sha256": "5a524e9eecf699c6fadebc0cc7fd8ab6e97cceb89fd9012639f2f40da63918b0",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 47,
-    "test_record_count": 288
+    "test_record_count": 291
   },
   "tests": [
     {
@@ -1920,7 +1920,7 @@
       "current_pytest_node_id": "tests/test_agent_research_evidence.py::test_atom_plan_builder_canonicalizes_model_role_order",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "de6ef77d1b61cc4762173a0ba7072a4cc50bfc477a5871b3c3776d1cf4c5d669",
+      "file_sha256": "8fcf2e4d7efa92548859348014335163617335a88d334f9695a66c6ebd6ef3c7",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1931,10 +1931,58 @@
     },
     {
       "current_file_path": "tests/test_agent_research_evidence.py",
+      "current_pytest_node_id": "tests/test_agent_research_evidence.py::test_candidate_merge_exact_identity_conflict_remains_an_error",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "8fcf2e4d7efa92548859348014335163617335a88d334f9695a66c6ebd6ef3c7",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "157442872e3a8a8c27bcfa47514345ee3c32fc367f3b35c851cb81348c1a0517",
+      "stable_test_id": "test-395fb083a614a987789f",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_research_evidence.py",
+      "current_pytest_node_id": "tests/test_agent_research_evidence.py::test_candidate_merge_keeps_distinct_publications_and_duplicate_database_records",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "8fcf2e4d7efa92548859348014335163617335a88d334f9695a66c6ebd6ef3c7",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "d869e6596dc5cb727e85f528fbd21851372ad04769389f9b1c7b45a34d722de8",
+      "stable_test_id": "test-8d1ad86155d1806bd2ec",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_research_evidence.py",
+      "current_pytest_node_id": "tests/test_agent_research_evidence.py::test_candidate_merge_weak_bridge_does_not_join_incompatible_identities",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "8fcf2e4d7efa92548859348014335163617335a88d334f9695a66c6ebd6ef3c7",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "252e9246a4978e8c0be807a4fc3fde37bb6784ac9c1dbd4b1480888cfb3dab23",
+      "stable_test_id": "test-add23e45fe553bb537f4",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_research_evidence.py",
       "current_pytest_node_id": "tests/test_agent_research_evidence.py::test_local_pdf_match_requires_one_exact_or_strong_identity",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "de6ef77d1b61cc4762173a0ba7072a4cc50bfc477a5871b3c3776d1cf4c5d669",
+      "file_sha256": "8fcf2e4d7efa92548859348014335163617335a88d334f9695a66c6ebd6ef3c7",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1948,7 +1996,7 @@
       "current_pytest_node_id": "tests/test_agent_research_evidence.py::test_query_plan_ids_are_content_derived_and_tamper_rejected",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "de6ef77d1b61cc4762173a0ba7072a4cc50bfc477a5871b3c3776d1cf4c5d669",
+      "file_sha256": "8fcf2e4d7efa92548859348014335163617335a88d334f9695a66c6ebd6ef3c7",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1962,7 +2010,7 @@
       "current_pytest_node_id": "tests/test_agent_research_evidence.py::test_research_model_failure_is_hash_bound",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "de6ef77d1b61cc4762173a0ba7072a4cc50bfc477a5871b3c3776d1cf4c5d669",
+      "file_sha256": "8fcf2e4d7efa92548859348014335163617335a88d334f9695a66c6ebd6ef3c7",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],

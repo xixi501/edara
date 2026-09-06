@@ -2403,7 +2403,10 @@
           "tests/test_agent_atomization_planning.py::test_saved_atom_review_resumes_in_new_process_without_resend",
           "tests/test_stage0_validation.py::test_stage1_driver_stops_after_reviewed_atoms",
           "tests/test_agent_run_control.py::test_continuous_w11_completes_with_independent_current_evidence",
-          "tests/test_agent_network_state.py::test_fulltext_preserves_local_errors_without_retry"
+          "tests/test_agent_network_state.py::test_fulltext_preserves_local_errors_without_retry",
+          "tests/test_agent_research_evidence.py::test_candidate_merge_keeps_distinct_publications_and_duplicate_database_records",
+          "tests/test_agent_research_evidence.py::test_candidate_merge_weak_bridge_does_not_join_incompatible_identities",
+          "tests/test_agent_research_evidence.py::test_candidate_merge_exact_identity_conflict_remains_an_error"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -2438,7 +2441,7 @@
         "commit": "9b90e43586575a66df390fdc24fa26bc9da482aa",
         "dirty": false,
         "dirty_patch_sha256": null,
-        "input_bundle_sha256": "28d29cca7a15c00483ba6bcd0fa9899f6e6cc6f23e2e4f3a0dd9fcf87e9ae0b5",
+        "input_bundle_sha256": "f90d81470bc32182bac57b9f2abdab40453e756444d55d69e2b9e2374880c2de",
         "inputs": [
           {
             "path": "src/edara/agent/discovery_planning.py",
@@ -2479,6 +2482,10 @@
           {
             "path": "tests/test_agent_network_state.py",
             "sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00"
+          },
+          {
+            "path": "tests/test_agent_research_evidence.py",
+            "sha256": "de6ef77d1b61cc4762173a0ba7072a4cc50bfc477a5871b3c3776d1cf4c5d669"
           }
         ],
         "observation": "Stage 0 bounded live acceptance passed; Stage 1 decisions and real full-text/atom acceptance remain unverified."
@@ -2522,6 +2529,7 @@
           "tests/native_proposal_fixture.py",
           "tests/test_agent_atomization_planning.py",
           "tests/test_agent_network_state.py",
+          "tests/test_agent_research_evidence.py",
           "tests/test_stage0_validation.py",
           "tools/validate_stage0.py"
         ]

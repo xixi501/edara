@@ -2346,7 +2346,10 @@
       "feature_id": "P24-P5-W3",
       "implementation": {
         "boundary": "No new controller, Store schema, source deletion, budget increase or retry of uncertain calls.",
-        "commits": [],
+        "commits": [
+          "5ac91d1ffde9c9bd737717e657830f2ee8fa1816",
+          "b4516062d02ad02050c32ed12e84b077f3a5f1d7"
+        ],
         "paths": [
           "src/edara/agent/network_state.py",
           "src/edara/agent/runtime.py",
@@ -2364,9 +2367,20 @@
         "Expand Stage 1-3"
       ],
       "problem": "Search adapters misclassify local Store/budget errors as provider failures; a per-request byte reservation equal to the whole budget prevents a second request after any successful response.",
-      "result": null,
+      "result": {
+        "bound_commit": "b4516062d02ad02050c32ed12e84b077f3a5f1d7",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/stage0-resource-acceptance-v1.json",
+        "schema_version": "edara.stage0-resource-acceptance/v1",
+        "sha256": "e9ea13cbb2f7e4663089a55d9419be2b0d825e59bec7d218c77bfbb285f9c818",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "5ac91d1ffde9c9bd737717e657830f2ee8fa1816",
+          "b4516062d02ad02050c32ed12e84b077f3a5f1d7"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -2374,7 +2388,7 @@
         "stage-0",
         "governance"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Preserve local retrieval failures and bound request reservations"
     },
     {

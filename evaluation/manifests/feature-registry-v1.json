@@ -1878,7 +1878,8 @@
           "tests/test_local_pdf.py::test_incomplete_pdf_conversion_cannot_supply_source_text",
           "tests/test_native_scenario_hooks.py::test_source_challenge_is_bound_and_does_not_prescribe_the_review",
           "tests/test_native_scenario_hooks.py::test_source_challenge_runs_through_native_journal_and_completion",
-          "tests/test_search.py::test_openalex_unusable_pdf_does_not_discard_source_or_abort_candidates"
+          "tests/test_search.py::test_openalex_unusable_pdf_does_not_discard_source_or_abort_candidates",
+          "tests/test_native_scenario_hooks.py::test_initial_source_fault_recovers_without_an_atom_and_preserves_prefix"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -1958,7 +1959,8 @@
           "tests/test_native_scenario_hooks.py",
           "tools/run_native_scenario.py",
           "src/edara/search/adapter.py",
-          "tests/test_search.py"
+          "tests/test_search.py",
+          "src/edara/agent/research_capability_routing.py"
         ]
       },
       "non_goals": [

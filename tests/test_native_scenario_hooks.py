@@ -28,6 +28,39 @@ def test_source_fault_receipt_matches_access_and_resume_does_not_inject_twice(tm
         assert requests==[('arxiv',query)]
 
 
+def test_initial_source_fault_recovers_without_an_atom_and_preserves_prefix(tmp_path):
+    import control_fixture as control
+    from edara.agent.store_v2 import ObjectRef
+    receipt = tmp_path/'fault.json'
+    for initial in (True,False):
+        with control.open_store(tmp_path/'run',create=initial) as store:
+            loop,policy,*_ = control.setup(store,initialize=initial)
+            search = loop.registry.resolve('literature.search')
+            search.search_port = SourceAccessFailure(search.search_port,store,receipt,'c'*64)
+            if initial:
+                for _ in range(8):
+                    loop.step(created_at=control.NOW,policy_model=policy)
+                    pivots = store.view().references('pivot_cases')
+                    if pivots:
+                        pivot=store.read_object(pivots[0][1])
+                        break
+                else:
+                    pytest.fail('Initial source failure did not create its recovery record.')
+                assert pivot['pivot_kind']=='provider_fault'
+                before=loop.status()['usage']
+                assert not any(ref.object_schema=='edara.technical-atom-set/v1'
+                               for _,ref in store.view().references('research_artifacts'))
+            else:
+                status=loop.run(clock=lambda:control.NOW,policy_model=policy)
+                assert status['status']=='completed'
+                assert status['usage']['steps']>before['steps']
+                assert len(store.view().references('pivot_cases'))==1
+                for raw in pivot['retained_nodes']:
+                    ref=ObjectRef.parse(raw);node=store.read_object(ref)['node']
+                    assert store.view().reference('plan_nodes',node['node_id'])==ref
+            assert store.verify()['verdict']=='passed'
+
+
 def test_interruption_hooks_preserve_committed_prefix_and_saved_response(tmp_path):
     class Stopped(BaseException):
         def __init__(self,code):self.code=code

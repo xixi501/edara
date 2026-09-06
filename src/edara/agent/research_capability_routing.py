@@ -572,13 +572,13 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
         """Offer query revision and provider retry without choosing either route."""
 
         nodes = {str(item["node_id"]): dict(item) for item in context.plan["nodes"]}
-        focus = next(
+        focus = next((
             item
             for item in nodes.values()
             if item["capability_id"] == ATOM_FOCUS_CAPABILITY
             and item["state"] == "verified"
-        )
-        query = research_node(
+        ), None)
+        query = None if focus is None else research_node(
             QUERY_PLAN_CAPABILITY,
             [str(focus["node_id"])],
             {"fault": fault_sha256, "strategy": "revise_query"},
@@ -608,7 +608,9 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
         # Existing node dependencies are immutable. Replace only the failed
         # branch's descendants, wiring them to the new provider retry.
         replacements = {node_id: str(retry["node_id"])}
-        continuations = [query, retry]
+        # During initial discovery there is no reviewed Atom or EvidenceGap
+        # authorizing a query revision yet. Retry the existing bounded query.
+        continuations = [retry] if query is None else [query, retry]
         pending = invalidated - {node_id}
         while pending:
             ready = sorted(key for key in pending

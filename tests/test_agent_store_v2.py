@@ -112,6 +112,41 @@ def test_incremental_history_and_fixed_views_are_independent(tmp_path):
             put(recovered, 3)
 
 
+@pytest.mark.parametrize('boundary', ['object', 'commit'])
+def test_short_concurrent_reader_does_not_abort_the_single_writer(tmp_path, boundary):
+    """A status/audit reader may overlap either durable write boundary."""
+    with create(tmp_path) as store:
+        before, _ = put(store)
+        payload = {'schema_version':'fixture.record/v1', 'number':2, 'text':'new'}
+        if boundary == 'commit':
+            ref = store.put_object('record', payload)
+        code = '''import sqlite3,sys,time
+c=sqlite3.connect(sys.argv[1],isolation_level=None)
+c.execute('BEGIN')
+c.execute('SELECT * FROM events').fetchall()
+print('reader-held',flush=True)
+time.sleep(0.5)
+c.rollback()
+c.close()
+'''
+        child = subprocess.Popen([sys.executable, '-B', '-c', code, str(store.database_path)],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            assert child.stdout.readline().strip() == 'reader-held'
+            if boundary == 'object':
+                ref = store.put_object('record', payload)
+            after = store.commit(before, CommitBatch((StateUpdate('records', 'one', ref),)))
+            assert child.wait(timeout=10) == 0
+            assert after.sequence == before.sequence + 1
+            assert store.view().get('records', 'one') == payload
+            assert store.view(before).get('records', 'one')['number'] == 1
+            assert store.verify()['verdict'] == 'passed'
+        finally:
+            if child.poll() is None:
+                child.terminate()
+            child.communicate(timeout=10)
+
+
 def test_required_validator_runs_on_commit_and_audit(tmp_path):
     with create(tmp_path) as store:
         before, _ = put(store, 10)

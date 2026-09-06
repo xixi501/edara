@@ -370,7 +370,7 @@ class AgentStateStoreV2:
     def _connect(self) -> None:
         path = _checked_path(self.database_path)
         connection = sqlite3.connect(path.as_uri() + ("?mode=rw" if self.writable else "?mode=ro"),
-                                     uri=True, timeout=0, isolation_level=None)
+                                     uri=True, timeout=5.0, isolation_level=None)
         connection.execute("PRAGMA foreign_keys=ON")
         if self.writable:
             if connection.execute("PRAGMA journal_mode=DELETE").fetchone()[0].lower() != "delete":

@@ -18,6 +18,8 @@ pytest 必须通过 runner，成功 session 自动清理。任务已结束且不
 
 创建 Store 时显式提供 codec、validator 和来源清单。打开默认只读并执行完整审计；写入需获取单写者锁。恢复时沿用原 run 注册身份、TaskRoot、调用记录与预算，不修改历史或重新计量。
 
+状态查询或审计可以与单写者并存。SQLite 对短暂读锁使用有界等待，避免查询瞬间打断对象持久化或提交；超过等待上限仍报告失败。单写者锁、事务原子性和固定视图校验保持不变。
+
 received 调用可复用原始响应；dispatched 且无持久化响应表示结果不明，不允许无条件重试。科学状态及调用消费标记原子提交，领域拒绝不能删除已经收到的模型结果。
 
 NativeResearchLoop 提供单步与持续研究执行、暂停、状态读取和恢复，按冻结目标使用 W11 或 Proposal 规则，由 `edara-agent run/resume` 装配。恢复先读取 pending decision、Skill 准备与 journal，保留原请求身份。准备记录不能单独证明外部动作尚未发生。

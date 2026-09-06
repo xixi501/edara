@@ -1869,7 +1869,8 @@
           "tests/test_agent_campaign_budget.py::test_native_runs_share_campaign_without_reset_and_release_failed_assembly",
           "tests/test_agent_evidence_state.py::test_received_review_resumes_in_new_process_once",
           "tests/test_local_pdf.py::test_parser_resources_bind_bytes_and_reject_missing_or_substituted_assets",
-          "tests/test_local_pdf.py::test_parser_explicitly_uses_local_onnx_cpu_without_backend_fallback"
+          "tests/test_local_pdf.py::test_parser_explicitly_uses_local_onnx_cpu_without_backend_fallback",
+          "tests/test_agent_store_v2.py::test_short_concurrent_reader_does_not_abort_the_single_writer"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -1939,7 +1940,9 @@
           "tools/acceptance_probe.py",
           "src/edara/stage1_docling.py",
           "tests/test_local_pdf.py",
-          "tests/test_agent_cli.py"
+          "tests/test_agent_cli.py",
+          "src/edara/agent/store_v2.py",
+          "tests/test_agent_store_v2.py"
         ]
       },
       "non_goals": [

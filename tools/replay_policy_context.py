@@ -66,8 +66,8 @@ def replay(snapshot):
     # The captured execution outputs are immutable input to pure choice derivation.
     with patch('edara.agent.research_capability_routing.outputs_by_node',return_value=snapshot['outputs']):
         actions, materials = catalogue(choices(context))
-    actions = [{'action_id':ResearchEvidenceAgentKernel._legal_id(a),**a} for a in actions]
-    actions.extend(a for a in snapshot['policy_view']['legal_actions'] if a['action_type']=='pause')
+    actions = [{**a,'action_id':a['capability_id']} for a in actions]
+    actions.extend({**a,'action_id':a['capability_id']} for a in snapshot['policy_view']['legal_actions'] if a['action_type']=='pause')
     view = validate_agent_policy_view_v3(snapshot['policy_view'] | dict(schema_version='edara.agent-policy-view/v4',
         legal_actions=actions,materials=list(materials)))
     system,prompt = policy_messages(view)

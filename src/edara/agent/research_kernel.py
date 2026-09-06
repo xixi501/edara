@@ -48,11 +48,11 @@ class ResearchEvidenceAgentKernel:
                 if drafts:
                     from .parameterized_planning import catalogue
                     drafts, materials = catalogue(drafts)
-                    actions = [{'action_id': self._legal_id(a), **a} for a in drafts]
+                    actions = [{'action_id': a['capability_id'], **a} for a in drafts]
                     focus = sorted(plan['nodes'], key=lambda n: n['node_id'])[0]
                     pause = dict(action_type='pause', capability_id='agent.control.pause',
                                  plan_node_id=focus['node_id'], description='Pause with the current discovery diagnosis.')
-                    actions.append({'action_id': self._legal_id(pause), **pause})
+                    actions.append({'action_id': pause['capability_id'], **pause})
                     obligations = derive_research_obligation_state(plan)
                     return PreparedAgentTurn(plan_node=focus, legal_actions=tuple(actions),
                         obligation_state_sha256=obligation_state_sha256(obligations), obligation_state=obligations, materials=materials)

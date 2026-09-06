@@ -148,7 +148,7 @@ def plan_nodes(view, turn):
         node, _ = bind_selection(fixed, action, turn['policy_decision']['material_ids'])
     else:
         node = selected_node(action)
-    if not any(action == {'action_id': ResearchEvidenceAgentKernel._legal_id(a), **a} for a in available):
+    if not any(action == {'action_id': a['capability_id'] if turn['policy_decision']['schema_version'].endswith('/v3') else ResearchEvidenceAgentKernel._legal_id(a), **a} for a in available):
         raise StateStoreError('Discovery planning no longer matches its committed input materials.')
     if turn['policy_decision']['add_nodes'] != [node]:
         raise StateStoreError('Discovery selection must schedule only its selected capability and exact inputs.')

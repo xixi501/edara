@@ -104,6 +104,8 @@ class PolicyTransport:
                 decision.update(add_nodes=[selected_node(selected)], research_intent=self.intent_override or view['research_intent'])
             if 'materials' in view:
                 decision.pop('add_nodes')
+                if decision['research_intent'] is not None:
+                    decision['research_intent'] = {k:v for k,v in decision['research_intent'].items() if k not in {'schema_version','intent_id'}}
                 decision.update(schema_version='edara.agent-policy-decision/v3', material_ids=selected.get('_material_ids', []))
             raw = canonical_json_bytes({'model':self.identity['model_id'], 'choices':[{'message':{'content':json.dumps(decision)}}],
                                         'usage':{'prompt_tokens':5,'completion_tokens':2,'total_tokens':7}})

@@ -101,10 +101,15 @@ def test_parameterized_prompt_and_changed_material_mapping_are_rejected(tmp_path
         turn=loop.select_next(created_at=f.NOW,policy_model=policy)
         from edara.agent.store_v2 import ObjectRef
         view=store.read_object(ObjectRef.parse(turn['policy_view_ref']))
+        assert all(a['action_id']==a['capability_id'] for a in view['legal_actions'])
         system,prompt=policy_messages(view)
         assert 'NEVER emit add_nodes' in prompt and 'ALWAYS exactly "edara.agent-policy-decision/v2"' not in prompt
         raw={k:v for k,v in turn['policy_decision'].items() if k!='add_nodes'}
         assert validate_policy_decision_v2(raw,view=view)==turn['policy_decision']
+        with pytest.raises(ArtifactValidationError,match='unknown Skill'):
+            validate_policy_decision_v2(dict(raw,selected_action_id=raw['selected_action_id']+'-typo'),view=view)
+        semantic=dict(raw,research_intent={k:v for k,v in raw['research_intent'].items() if k not in {'schema_version','intent_id'}})
+        assert validate_policy_decision_v2(semantic,view=view)==turn['policy_decision']
         changed=copy.deepcopy(view)
         changed['materials'][0]['binding']['dependencies']=['future-node']
         with pytest.raises(ArtifactValidationError,match='identity'):
@@ -182,15 +187,14 @@ def test_overlapping_reading_sets_and_multiple_sections_keep_selected_sources(tm
         expected={}
         def choose_sources(view,default):
             entries=[m for m in view['materials'] if m['capability_id']==FULLTEXT_ACQUIRE_CAPABILITY]
-            chosen=[]
-            nodes=set()
-            candidates=set()
-            for m in entries:
+            from itertools import combinations
+            pair=next((a,b) for a,b in combinations(entries,2)
+                if a['binding']['dependencies']!=b['binding']['dependencies']
+                and a['binding']['material_ids']!=b['binding']['material_ids'])
+            chosen=[m['material_id'] for m in pair]
+            for m in pair:
                 node=m['binding']['dependencies'][0]
-                candidate=m['binding']['material_ids'][0]
-                if node not in nodes and candidate not in candidates:
-                    chosen.append(m['material_id']);nodes.add(node);candidates.add(candidate)
-                    expected[candidate]=outputs_by_node(native_routing_context(store.view()).store)[node]['shortlist_sha256']
+                expected[m['binding']['material_ids'][0]]=outputs_by_node(native_routing_context(store.view()).store)[node]['shortlist_sha256']
             assert len(chosen)==2
             return next(a for a in view['legal_actions'] if a['capability_id']==FULLTEXT_ACQUIRE_CAPABILITY) | {'_material_ids':chosen}
         transport.choose_action=choose_sources

@@ -131,3 +131,5 @@ Evidence 使用原生 ObjectRef/StateRef，身份绑定 run、关系和来源尝
 新增领域 codec/validator 由运行装配显式注册，NativeResearchLoop 必须具备该注册。较低层的历史组件 fixture 可以保持原冻结注册，但不产生原生 Evidence，也不能作为当前 NativeResearchLoop 运行。原生 Proposal 通过独立的 v2 EvidenceView 契约消费来源 Evidence，旧格式纯契约保留历史含义。
 
 候选身份归并优先使用稳定标识。仅标题、首位作者和年份相同，但 DOI 或数据库标识不兼容的记录分别保留；弱元数据不能把不同发表版本拼接成一个来源。相同稳定标识下的矛盾仍作为身份错误报告。
+
+参数化选择的动作标识使用可读的 capability 名称；研究意图标识、完整提交与制品 hash 由系统生成或绑定。材料标识只在保存的固定目录中解析；未知 Skill 或材料明确拒绝，不按相似字符串猜测模型意图。

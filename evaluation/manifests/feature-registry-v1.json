@@ -2513,7 +2513,10 @@
       "feature_id": "P24-P5-W4",
       "implementation": {
         "boundary": "Same Kernel/Policy/Skill/Store; no storage redesign, new controller, source deletion or Stage 2-3 autonomy claim.",
-        "commits": [],
+        "commits": [
+          "3af7f9fa73501a912d0eebc8cd8cfaa1a75e73c8",
+          "76597e703588147ba514a62140fde6daac36979d"
+        ],
         "paths": [
           "src/edara/agent/atomization_planning.py",
           "src/edara/agent/discovery_planning.py",
@@ -2541,9 +2544,20 @@
         "Retry uncertain historical requests"
       ],
       "problem": "Stage 1 currently acquires the complete shortlist and appends research successors; reading priorities and revision choices are not fully owned by Policy.",
-      "result": null,
+      "result": {
+        "bound_commit": "76597e703588147ba514a62140fde6daac36979d",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/stage1-materials-acceptance-v1.json",
+        "schema_version": "edara.stage1-materials-acceptance/v1",
+        "sha256": "86c08340d6f25ae5d9eb0d6f98b969c3e8e8e8cbd6fe49a539eb914c9dae199d",
+        "verdict": "inconclusive",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "3af7f9fa73501a912d0eebc8cd8cfaa1a75e73c8",
+          "76597e703588147ba514a62140fde6daac36979d"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },

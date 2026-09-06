@@ -1875,7 +1875,10 @@
           "tests/test_agent_run_control.py::test_truncated_model_output_pauses_without_scientific_completion",
           "tests/test_native_scenario_hooks.py::test_source_fault_receipt_matches_access_and_resume_does_not_inject_twice",
           "tests/test_native_scenario_hooks.py::test_interruption_hooks_preserve_committed_prefix_and_saved_response",
-          "tests/test_local_pdf.py::test_incomplete_pdf_conversion_cannot_supply_source_text"
+          "tests/test_local_pdf.py::test_incomplete_pdf_conversion_cannot_supply_source_text",
+          "tests/test_native_scenario_hooks.py::test_source_challenge_is_bound_and_does_not_prescribe_the_review",
+          "tests/test_native_scenario_hooks.py::test_source_challenge_runs_through_native_journal_and_completion",
+          "tests/test_search.py::test_openalex_unusable_pdf_does_not_discard_source_or_abort_candidates"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -1953,7 +1956,9 @@
           "tests/test_agent_run_control.py",
           "evaluation/native_scenario_hooks.py",
           "tests/test_native_scenario_hooks.py",
-          "tools/run_native_scenario.py"
+          "tools/run_native_scenario.py",
+          "src/edara/search/adapter.py",
+          "tests/test_search.py"
         ]
       },
       "non_goals": [

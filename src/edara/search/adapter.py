@@ -261,6 +261,13 @@ def _openalex_direct_pdf(item: object) -> tuple[str, str | None]:
             continue
         pdf_url = location.get("pdf_url")
         if isinstance(pdf_url, str) and pdf_url.strip():
+            try:
+                parsed = urllib.parse.urlsplit(pdf_url.strip())
+            except ValueError:
+                continue
+            if (parsed.scheme.casefold() != "https" or not parsed.hostname
+                    or parsed.username or parsed.password or parsed.fragment):
+                continue
             license_uri = location.get("license")
             return pdf_url.strip(), (
                 license_uri.strip()

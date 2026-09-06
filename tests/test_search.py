@@ -379,6 +379,32 @@ def test_provider_rate_limit_reserves_shared_request_slots(monkeypatch):
 
     assert sleeps == [2.0]
 
+
+@pytest.mark.parametrize('unsafe', [
+    'http://repository.test/paper.pdf', 'https://user@repository.test/paper.pdf',
+    'https://repository.test/paper.pdf#fragment', 'https://[invalid/paper.pdf',
+])
+def test_openalex_unusable_pdf_does_not_discard_source_or_abort_candidates(unsafe):
+    from edara.agent.research_providers import LiveLiteratureProvider
+    from edara.agent.research_evidence_skills import _paper_from_provider_row
+    adapter = SearchAdapter(rate_limit_delay=0.0, openalex_enabled=True)
+    common = dict(display_name='Source with restricted access', publication_year=2025,
+        authorships=[{'author':{'display_name':'Researcher'}}],
+        abstract_inverted_index={'Bounded':[0],'source':[1]},
+        best_oa_location={'pdf_url':unsafe})
+    adapter._get_json = MagicMock(return_value={'results':[
+        dict(common, id='https://openalex.org/W1', locations=[
+            {'pdf_url':'https://repository.test/safe.pdf','license':'cc-by'}]),
+        dict(common, id='https://openalex.org/W2'),
+    ]})
+    rows = LiveLiteratureProvider(adapter).search('openalex', {'text':'bounded source'})
+    assert len(rows) == 2
+    assert rows[0]['access_locations'][0]['locator'] == 'https://repository.test/safe.pdf'
+    assert rows[1]['access_locations'] == []
+    for row in rows:
+        candidate = _paper_from_provider_row(row, provider='openalex', query_id='query-source')
+        assert candidate['title'] == 'Source with restricted access'
+
 def test_search_arxiv_raises_search_api_error_on_http_500():
     adapter = SearchAdapter()
     with patch.object(adapter._opener, "open") as mock_open:

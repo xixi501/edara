@@ -38,26 +38,38 @@ def test_initial_source_fault_recovers_without_an_atom_and_preserves_prefix(tmp_
             search = loop.registry.resolve('literature.search')
             search.search_port = SourceAccessFailure(search.search_port,store,receipt,'c'*64)
             if initial:
-                for _ in range(8):
+                for _ in range(16):
                     loop.step(created_at=control.NOW,policy_model=policy)
-                    pivots = store.view().references('pivot_cases')
-                    if pivots:
-                        pivot=store.read_object(pivots[0][1])
+                    records = [ref for _,ref in store.view().references('research_artifacts')
+                               if ref.object_schema == 'edara.literature-search-receipt/v2'
+                               and store.read_object(ref)['validation_injected']]
+                    if records:
+                        source_ref = records[0]
+                        source = store.read_object(source_ref)
                         break
                 else:
-                    pytest.fail('Initial source failure did not create its recovery record.')
-                assert pivot['pivot_kind']=='provider_fault'
+                    pytest.fail('Initial source failure did not preserve its access receipt.')
+                # This query declares only the unavailable provider. Recovery
+                # follows the real empty receipt, not the injection marker.
+                assert all(p['status']=='unavailable' for p in source['provider_attempts'])
+                assert not source['candidates']
+                failed = [ref for _,ref in store.view().references('action_attempts')
+                          if store.read_object(ref)['result']['reason_code']=='search_providers_unavailable']
+                assert len(failed)==1
+                failure = store.read_object(failed[0])
                 before=loop.status()['usage']
+                retained = {key:ref for key,ref in store.view().references('plan_nodes')
+                            if store.read_object(ref)['node']['state']=='verified'}
                 assert not any(ref.object_schema=='edara.technical-atom-set/v1'
                                for _,ref in store.view().references('research_artifacts'))
             else:
                 status=loop.run(clock=lambda:control.NOW,policy_model=policy)
                 assert status['status']=='completed'
                 assert status['usage']['steps']>before['steps']
-                assert len(store.view().references('pivot_cases'))==1
-                for raw in pivot['retained_nodes']:
-                    ref=ObjectRef.parse(raw);node=store.read_object(ref)['node']
-                    assert store.view().reference('plan_nodes',node['node_id'])==ref
+                assert store.read_object(source_ref) == source
+                assert store.read_object(failed[0]) == failure
+                for key,ref in retained.items():
+                    assert store.view().reference('plan_nodes',key)==ref
             assert store.verify()['verdict']=='passed'
 
 

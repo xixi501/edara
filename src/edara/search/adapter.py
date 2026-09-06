@@ -37,6 +37,10 @@ _SAFE_SEARCH_CATEGORIES = frozenset(
         "cache_stale",
         "policy_denied",
         "provider_error",
+        "authentication_required",
+        "provider_forbidden",
+        "rate_limited",
+        "provider_server_error",
         "proxy_auth_error",
         "proxy_error",
         "timeout",
@@ -52,7 +56,8 @@ def _safe_error_category(error: Exception) -> str:
         if message == safe_category or message.endswith(f": {safe_category}"):
             return safe_category
     if isinstance(error, urllib.error.HTTPError):
-        return "proxy_auth_error" if error.code == 407 else "provider_error"
+        return {401: 'authentication_required', 403: 'provider_forbidden', 407: 'proxy_auth_error',
+                429: 'rate_limited'}.get(error.code, 'provider_server_error' if error.code >= 500 else 'provider_error')
     if isinstance(error, TimeoutError):
         return "timeout"
     if isinstance(error, urllib.error.URLError) and isinstance(
@@ -275,6 +280,24 @@ def _openalex_direct_pdf(item: object) -> tuple[str, str | None]:
                 else None
             )
     return "", None
+
+def compile_agent_search(provider: str, query: str) -> str:
+    """Compile plain terms / quoted phrases without changing the research concepts.
+
+    arXiv requires an explicit field for each term; OpenAlex receives its plain
+    search expression. No stop-word removal or silent query truncation occurs.
+    """
+    import shlex
+    try:
+        terms = shlex.split(query)
+    except ValueError as error:
+        raise SearchAPIError("invalid_search_expression") from error
+    if not terms:
+        raise SearchAPIError("empty_search_expression")
+    if provider == 'arxiv':
+        return ' AND '.join('all:"' + term.replace('\\', '\\\\').replace('"', '\\"') + '"' for term in terms)
+    return query
+
 
 class SearchAdapter:
     """文献搜索适配器"""
@@ -751,7 +774,7 @@ class SearchAdapter:
         if provider == "arxiv":
             return [
                 paper
-                for paper in self._search_arxiv(query, limit, structured=False)
+                for paper in self._search_arxiv(compile_agent_search(provider, query), limit, structured=True)
                 if (year_from is None or paper.year >= year_from)
                 and (year_to is None or paper.year <= year_to)
             ]
@@ -972,7 +995,9 @@ class SearchAdapter:
         except Exception as error:
             category = _safe_error_category(error)
             logger.warning("OpenAlex search failed: %s", category)
-            raise SearchAPIError(f"OpenAlex search failed: {category}") from error
+            failure = SearchAPIError(f"OpenAlex search failed: {category}")
+            failure.category = category
+            raise failure from error
 
     # ── 获取引用 ──────────────────────────────────────
 

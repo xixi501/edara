@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+from .discovery_planning import current_intent
 from .call_journal import ModelCallJournal, validate_call_transition
 from .evidence_state import EVIDENCE_CODEC, validate_evidence_transition
 from .execution_state import prepare_skill, read_skill_executions, validate_execution_transition
 from .plan_state import read_plan, prepare_plan_updates, validate_plan_transition
 from .research_kernel import native_kernel, minimum_research_evidence_nodes
-from .research_autonomy import default_research_plan_intent, policy_obligation_projection
 from .policy import POLICY_VIEW_V3_SCHEMA, validate_agent_policy_view_v3
 from .research_execution_state import prepare_research_execution_batch, validate_research_execution_transition
 from .skill_contracts import build_skill_invocation
@@ -54,10 +54,10 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         if read_plan(view) is not None:
             raise StateStoreError("Native research initialization requires an absent plan.")
         root = read_task_root(view)
-        frame, query = minimum_research_evidence_nodes()
+        frame = minimum_research_evidence_nodes()[0]
         frame["state"] = "ready"
         updates = prepare_plan_updates(self.store, expected_head=view.state_ref,
-            plan_id="plan-" + root["task_id"].removeprefix("task-"), nodes=[frame, query], created_at=created_at)
+            plan_id="plan-" + root["task_id"].removeprefix("task-"), nodes=[frame], created_at=created_at)
         return self.store.commit(view.state_ref, CommitBatch(updates, reason="research_plan_initialized"))
 
     def select_next(self, *, remaining_budget=None, created_at, policy_model=None):
@@ -98,7 +98,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 "plan_node": {key: prepared.plan_node[key] for key in ("node_id", "capability_id", "state")},
                 "observations": observations, "legal_actions": list(prepared.legal_actions),
                 "remaining_budget": dict(remaining_budget), "prior_policy_failure": None,
-                "research_intent": default_research_plan_intent(),
+                "research_intent": current_intent(view),
                 "obligations": self.kernel.policy_obligations(prepared)})
             decision = policy_model.decide(policy_view)
             selected = next(action for action in policy_view["legal_actions"]
@@ -240,6 +240,9 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         elif action == 'pause':
             self.store.commit(self.store.head(), control_batch(self.store, status='paused',
                 reason_code='policy_paused', created_at=created_at, turn_id=turn['turn_id']))
+        elif action == 'propose_plan_delta':
+            from .discovery_planning import prepare_discovery_batch
+            self.store.commit(self.store.head(), prepare_discovery_batch(self.store, turn, created_at=created_at))
         elif action == 'propose_finish':
             from .native_proposal_state import target_completion, completion_status
             completion = target_completion(self.store.view())

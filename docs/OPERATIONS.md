@@ -26,6 +26,14 @@ received 调用可复用原始响应；dispatched 且无持久化响应表示结
 
 NativeResearchLoop 提供单步与持续研究执行、暂停、状态读取和恢复，按冻结目标使用 W11 或 Proposal 规则，由 `edara-agent run/resume` 装配。恢复先读取 pending decision、Skill 准备与 journal，保留原请求身份。准备记录不能单独证明外部动作尚未发生。
 
+## Stage 0 决策与检索诊断
+
+原生 Stage 0 将模型选择和实际 Skill 执行分别持久化，二者均计入步数。研究请求绑定决策和固定状态；恢复不会用新的意图替换已选择的动作。后续查询读取当前研究意图，支持在真实空结果、服务故障或筛选反馈后重新规划。
+
+搜索文本使用空格分隔的词或双引号短语，不混入提供方字段或 Boolean 操作符。arXiv 查询按其[官方 API 语法](https://info.arxiv.org/help/api/user-manual.html)编译；适配器不静默删词或截断查询。研究问题、限制和查询用途分别传入模型，不要求把全部条件写进搜索文本。
+
+诊断同时检查搜索 receipt、ActionAttempt、Policy 决策和节点版本。失败节点被后续计划替代不代表原搜索成功。小范围 Stage 0 验收在短名单形成或明确暂停时结束；运行目标的 W11/Proposal 完成条件保持原义。
+
 ## 原生命令
 
 安装后使用 `edara-agent --help`。`run` 必须显式指定 `--target evidence-prefix` 或 `--target proposal-prefix`，以及 `--topic`、`--config`、`--run-dir`。运行目录使用仓库外 D 盘的绝对路径，已有非空目录通过 `resume --run-dir` 恢复；恢复不接受替换配置。

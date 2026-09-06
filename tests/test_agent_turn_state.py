@@ -135,7 +135,8 @@ def test_policy_selection_commits_only_with_its_actual_response(tmp_path, monkey
             loop.execute_pending(created_at=NOW)
             assert pending_turn(store.view()) is None
             states = {node["capability_id"]: node["state"] for node in read_plan(store.view())["nodes"]}
-            assert states == {TOPIC_FRAME_CAPABILITY: "verified", QUERY_PLAN_CAPABILITY: "ready"}
+            # Initialization does not prescribe the next research capability.
+            assert states == {TOPIC_FRAME_CAPABILITY: "verified"}
             assert len(store.view().references("action_attempts")) == 1
             assert len(requests) == 1 and store.verify()["verdict"] == "passed"
     finally:

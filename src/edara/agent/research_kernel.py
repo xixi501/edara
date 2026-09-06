@@ -24,7 +24,8 @@ class ResearchEvidenceAgentKernel:
 
     kernel_id = "research-evidence-agent-kernel-v1"
 
-    def __init__(self, ) -> None:
+    def __init__(self, context=None) -> None:
+        self.context = context
         self.coordinators = build_research_coordinator_registry()
 
     @staticmethod
@@ -37,6 +38,30 @@ class ResearchEvidenceAgentKernel:
         return f"legal-evidence-{priority}-{canonical_sha256(body)}"
 
     def prepare_turn(self, *, plan: Mapping[str, object]) -> PreparedAgentTurn:
+        if self.context is not None:
+            from .discovery_planning import choices, active_discovery
+            if self.context.plan != plan:
+                raise ArtifactValidationError('Discovery choices require the fixed current plan.')
+            if active_discovery(plan):
+                drafts = choices(self.context)
+                if drafts:
+                    actions = [{'action_id': self._legal_id(a), **a} for a in drafts]
+                    focus = sorted(plan['nodes'], key=lambda n: n['node_id'])[0]
+                    pause = dict(action_type='pause', capability_id='agent.control.pause',
+                                 plan_node_id=focus['node_id'], description='Pause with the current discovery diagnosis.')
+                    actions.append({'action_id': self._legal_id(pause), **pause})
+                    obligations = derive_research_obligation_state(plan)
+                    return PreparedAgentTurn(plan_node=focus, legal_actions=tuple(actions),
+                        obligation_state_sha256=obligation_state_sha256(obligations), obligation_state=obligations)
+                ready = [n for n in plan['nodes'] if n['state'] == 'ready']
+                if len(ready) == 1 and ready[0]['node_id'].startswith('node-discovery-'):
+                    selected = ready[0]
+                    obligations = derive_research_obligation_state(plan)
+                    return PreparedAgentTurn(plan_node=selected, legal_actions=(),
+                        auto_action=dict(action_type='execute_skill', capability_id=selected['capability_id'],
+                                         plan_node_id=selected['node_id'], description='Execute the capability already selected by Policy.'),
+                        auto_rule_id='policy-selected-discovery-capability-v1',
+                        obligation_state_sha256=obligation_state_sha256(obligations), obligation_state=obligations)
         nodes = {str(item["node_id"]): item for item in plan["nodes"]}
         obligation_state = derive_research_obligation_state(plan)
         obligation_sha = obligation_state_sha256(obligation_state)
@@ -233,4 +258,5 @@ def native_kernel(view):
             from .native_routing import native_routing_context
             from .proposal_kernel import ProposalAgentKernel
             return ProposalAgentKernel(native_routing_context(view))
-    return ResearchEvidenceAgentKernel()
+    from .native_routing import native_routing_context
+    return ResearchEvidenceAgentKernel(native_routing_context(view) if view.get('run_control', 'current') is not None else None)

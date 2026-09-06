@@ -395,6 +395,10 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
         if not self.owns(capability_id):
             return super().reduce_execution(context, execution)
         result = execution["skill_result"]
+        from .discovery_planning import active_discovery
+        if (context.store.view.get('run_control', 'current') is not None and active_discovery(context.plan)
+                and capability_id != SHORTLIST_VERIFY_CAPABILITY):
+            return CapabilityReduction()
         node_id = str(execution["skill_invocation"]["plan_node_id"])
         nodes = {str(item["node_id"]): item for item in context.plan["nodes"]}
         continuations: list[Mapping[str, object]] = []
@@ -681,6 +685,18 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
             return {"topic_sha256": topic_capsule["sha256"]}
 
         if capability_id == QUERY_PLAN_CAPABILITY:
+            from .discovery_planning import active_discovery
+            if store.view.get('run_control', 'current') is not None and active_discovery(context.plan):
+                request = store.view.reference('discovery_requests', 'current')
+                if request is None:
+                    raise ArtifactValidationError('Native query planning lacks its Policy research request.')
+                plans = [e for e in execution_history(store) if e['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY]
+                return dict(scope_sha256=dependency(TOPIC_FRAME_CAPABILITY, 'scope_sha256'),
+                    revision=len(plans)+1,
+                    parent_plan_sha256=ZERO_SHA256 if not plans else plans[-1]['skill_result']['outputs']['query_plan_sha256'],
+                    evidence_gap_sha256=ZERO_SHA256,
+                    revision_source_sha256=request.sha256 if plans else ZERO_SHA256,
+                    prior_model_failure_sha256=ZERO_SHA256, discovery_request_sha256=request.sha256)
             if node_id.startswith(_PROPOSAL_REQUEST_EVIDENCE_PREFIX):
                 parent_sha = str(
                     latest_output(store, QUERY_PLAN_CAPABILITY, "query_plan_sha256")
@@ -689,6 +705,7 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                     _workspace_read_json(context, parent_sha)
                 )
                 return {
+                    "discovery_request_sha256": ZERO_SHA256,
                     "evidence_gap_sha256": _latest_active_typed_artifact(
                         context, validate_evidence_gap
                     ),
@@ -773,6 +790,7 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                     prior_model_failure = failure_hashes[0]
                     break
             return {
+                "discovery_request_sha256": ZERO_SHA256,
                 "scope_sha256": str(
                     latest_output(store, TOPIC_FRAME_CAPABILITY, "scope_sha256")
                 ),
@@ -843,11 +861,11 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                     output.get("candidate_set_sha256")
                     or output.get("search_receipt_sha256")
                 )
-            if len(sources) != 2 or any(item is None for item in sources):
+            if len(sources) not in {1, 2} or any(item is None for item in sources):
                 raise ArtifactValidationError(
-                    "Identity merge requires exactly two sources."
+                    "Identity merge requires one or two sources."
                 )
-            return {"left_sha256": str(sources[0]), "right_sha256": str(sources[1])}
+            return {"left_sha256": str(sources[0]), "right_sha256": ZERO_SHA256 if len(sources) == 1 else str(sources[1])}
 
         if capability_id == SCREEN_CAPABILITY:
             return {
@@ -867,11 +885,8 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 == SHORTLIST_VERIFY_CAPABILITY
             ]
             return {
-                "candidate_set_sha256": str(
-                    latest_output(
-                        store, IDENTITY_MERGE_CAPABILITY, "candidate_set_sha256"
-                    )
-                ),
+                "candidate_set_sha256": str(validate_candidate_review_v2(_workspace_read_json(context,
+                    str(dependency(SCREEN_CAPABILITY, "review_sha256"))))['candidate_set_sha256']),
                 "review_sha256": str(dependency(SCREEN_CAPABILITY, "review_sha256")),
                 "query_plan_sha256": str(
                     latest_output(store, QUERY_PLAN_CAPABILITY, "query_plan_sha256")
@@ -998,11 +1013,8 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
 
         if capability_id == FULLTEXT_ACQUIRE_CAPABILITY:
             return {
-                "candidate_set_sha256": str(
-                    latest_output(
-                        store, IDENTITY_MERGE_CAPABILITY, "candidate_set_sha256"
-                    )
-                ),
+                "candidate_set_sha256": str(_workspace_read_json(context,
+                    str(dependency(SHORTLIST_VERIFY_CAPABILITY, "shortlist_sha256")))['candidate_set_sha256']),
                 "shortlist_sha256": str(
                     dependency(SHORTLIST_VERIFY_CAPABILITY, "shortlist_sha256")
                 ),

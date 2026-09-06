@@ -45,9 +45,19 @@ E-DARA 使用自己的 Harness。模型在当前允许的动作中选择研究�
 
 一次研究动作的数据流是：固定视图 → Kernel/Coordinator 推导候选 → 自动动作或 Policy 选择 → 保存决策与调用准备 → Skill 执行 → 保存原始响应与结果 → 领域验证 → Loop 原子提交 → 下一固定视图。Reviewer 的拒绝是研究输入，不能由结构修复改为通过。Completion checker 的结果由独立交付事务保存；Proposal 任务中的 W11 gate 不结束研究。
 
+## 原生 Stage 0 的决策边界
+
+原生运行只预置课题整理。随后从已提交材料推导可用能力和输入绑定，Policy 选择规划查询、执行查询、归一化或合并候选、独立筛选、确认短名单或暂停。可用动作不会自动成为待执行计划；只有选中的能力进入计划。选择后的机械执行沿用同一 Loop 路径。能力清单与材料前提由 Kernel 检查，模型不能跳过评审、改预算或伪造来源。
+
+规划决策、节点变化与带来源引用的研究请求原子绑定。研究意图由已提交请求读取，并传给查询生成端口；恢复复用原决策。检索空结果、提供方不可用和筛选拒绝保留原始 receipt 与失败尝试，后续选择以追加节点版本替代已失败的工作，不改写历史或清空有效来源。测试注入标记不决定原生 Stage 0 的恢复资格。
+
+候选集合可以由一个检索结果归一化，也可以逐对合并多个来源。短名单和全文获取消费所选评审实际绑定的候选集合，不隐式改用全局最近的集合。查询数量受现有上限约束，不要求固定两条；arXiv 适配器将词和带引号短语逐项绑定查询字段。
+
+这项决策修正限于首次短名单前的 Stage 0。Stage 1–3 仍有按既有规则推导的研究顺序；有修订分支不等于已经完成全链自主规划。详见[决策权审查清单](../evaluation/manifests/decision-authority-audit-v1.json)。
+
 ## Stage 0–3 能力与配套
 
-Stage 是研究制品的分组，不驱动旧式固定编排。四个 Capability Pack 沿用同一个 SkillSpec、SkillPort 和 Registry。[迁移时的 Skill 清单](../evaluation/manifests/agent-skill-inventory-v1.json) 保留当时的输入、输出、权限及接线边界；后续原生绑定与补证契约以当前 SkillSpec、功能登记和测试为准，不改写历史清单。
+Stage 用于研究制品分组；当前代码仍有研究顺序约束，按上述边界逐项审查和修正。四个 Capability Pack 沿用同一个 SkillSpec、SkillPort 和 Registry。[迁移时的 Skill 清单](../evaluation/manifests/agent-skill-inventory-v1.json) 保留当时的输入、输出、权限及接线边界；后续原生绑定与补证契约以当前 SkillSpec、功能登记和测试为准，不改写历史清单。
 
 | Pack | 研究职责 | 配套与限制 |
 | --- | --- | --- |

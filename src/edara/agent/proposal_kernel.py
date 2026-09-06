@@ -22,7 +22,7 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
     kernel_id = "proposal-design-agent-kernel-v2"
 
     def __init__(self, context: CapabilityRoutingContext):
-        super().__init__()
+        super().__init__(context)
         self.context = context
         self.proposal_coordinator = ProposalDesignCoordinator(context)
 

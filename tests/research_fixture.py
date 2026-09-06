@@ -52,9 +52,17 @@ class FakeDiscoveryProposer:
         evidence_gap: Mapping[str, object] | None,
         revision_source: Mapping[str, object] | None,
         prior_model_failure: Mapping[str, object] | None,
+        research_intent: Mapping[str, object] | None = None,
     ):
         assert scope["topic"]
         assert prior_model_failure is None
+        if research_intent is not None and revision > 1:
+            assert parent_plan is not None
+            return ([dict(text=f'diffusion stability alternative mechanism {revision}',
+                purpose='feedback_repair', providers=['arxiv'],
+                coverage_targets=list(research_intent['evidence_goals']),
+                parent_query_id=parent_plan['queries'][0]['query_id'])],
+                _receipt('query_proposer', revision), ZERO_USAGE)
         if revision == 1:
             queries = [
                 {
@@ -217,7 +225,7 @@ class FakeDiscoveryReviewer:
     }
 
     def review(
-        self, *, scope: Mapping[str, object], candidate_set: Mapping[str, object]
+        self, *, scope: Mapping[str, object], candidate_set: Mapping[str, object], query_context=None
     ):
         assert scope["intent"]
         items = [

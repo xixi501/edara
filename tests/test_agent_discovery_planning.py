@@ -1,0 +1,193 @@
+"""Fixed offline policies test available choices; they do not prove live autonomy."""
+import copy
+
+import pytest
+
+import control_fixture as f
+from edara.agent.discovery_planning import current_intent, prepare_discovery_batch, selected_node
+from edara.agent.plan_state import read_plan
+from edara.agent.research_autonomy import build_research_plan_intent
+from edara.agent.research_evidence_skills import (
+    QUERY_PLAN_CAPABILITY, SEARCH_CAPABILITY, IDENTITY_MERGE_CAPABILITY,
+    SCREEN_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY,
+)
+from edara.agent.store_v2 import CommitBatch, StateStoreError
+from edara.agent.turn_state import pending_turn
+from edara.errors import SearchAPIError
+
+
+def advance(loop, policy, capability):
+    for _ in range(35):
+        turn = pending_turn(loop.store.view()) or loop.select_next(created_at=f.NOW, policy_model=policy)
+        if turn['selected_action']['action_type'] == 'execute_skill' and turn['selected_action']['capability_id'] == capability:
+            return turn
+        loop.step(created_at=f.NOW, policy_model=policy)
+    raise AssertionError('Requested capability was not reached')
+
+
+def test_discovery_selection_and_intent_resume_without_another_policy_call(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        assert len(read_plan(store.view())['nodes']) == 1
+        loop.step(created_at=f.NOW, policy_model=policy)  # captured topic
+        transport.intent_override = build_research_plan_intent(question='Find transferable stability mechanisms',
+            evidence_goals=['contraction bounds'], priorities=['theoretical boundary'], strategy='mechanism_first',
+            uncertainties=['applicability to frozen diffusion weights'])
+        turn = loop.select_next(created_at=f.NOW, policy_model=policy)
+        assert turn['selected_action']['action_type'] == 'propose_plan_delta'
+        assert len(read_plan(store.view())['nodes']) == 1  # selection alone does not execute the plan
+        saved_intent = turn['policy_decision']['research_intent']
+        calls = len(store.view().references('model_calls'))
+    with f.open_store(tmp_path) as store:
+        loop, policy, transport, *_ = f.setup(store)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert transport.sends == 0 and len(store.view().references('model_calls')) == calls
+        assert current_intent(store.view()) == saved_intent
+        assert len(read_plan(store.view())['nodes']) == 2
+        assert pending_turn(store.view()) is None
+        store.verify()
+
+
+def test_discovery_plan_rejects_extra_nodes_and_missing_intent(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, *_ = f.setup(store, initialize=True)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        turn = loop.select_next(created_at=f.NOW, policy_model=policy)
+        forged = copy.deepcopy(turn)
+        forged['policy_decision']['add_nodes'].append(forged['policy_decision']['add_nodes'][0])
+        with pytest.raises(StateStoreError, match='only its selected'):
+            prepare_discovery_batch(store, forged, created_at=f.NOW)
+        batch = prepare_discovery_batch(store, turn, created_at=f.NOW)
+        head = store.head()
+        with pytest.raises(StateStoreError, match='atomically'):
+            store.commit(head, CommitBatch(tuple(u for u in batch.updates if u.collection != 'discovery_requests')))
+        assert store.head() == head and pending_turn(store.view()) == turn
+        from edara.agent.plan_state import prepare_plan_updates
+        nodes = read_plan(store.view())['nodes']
+        extra = dict(node_id='node-discovery-forged', capability_id=QUERY_PLAN_CAPABILITY,
+                     dependencies=[nodes[0]['node_id']], state='ready', compatibility_stage_hint=None, legacy_step_id=None)
+        with pytest.raises(StateStoreError, match='require a selected'):
+            store.commit(head, CommitBatch(prepare_plan_updates(store, expected_head=head,
+                plan_id=read_plan(store.view())['plan_id'], nodes=[*nodes, extra], created_at=f.NOW)))
+
+
+@pytest.mark.parametrize('outcome', ['empty', 'unavailable', 'candidates'])
+def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outcome):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        advance(loop, policy, SEARCH_CAPABILITY)
+        skill = loop.registry.resolve(SEARCH_CAPABILITY)
+        if outcome != 'candidates':
+            class Provider:
+                def search(self, provider, query):
+                    if outcome == 'empty':
+                        return []
+                    raise SearchAPIError('provider_timeout')
+            skill.search_port = Provider()
+        loop.step(created_at=f.NOW, policy_model=policy)
+        prepared = loop.kernel.prepare_turn(plan=read_plan(store.view()))
+        capabilities = {a['capability_id'] for a in prepared.legal_actions}
+        assert QUERY_PLAN_CAPABILITY in capabilities
+        assert (IDENTITY_MERGE_CAPABILITY in capabilities) == (outcome == 'candidates')
+        from edara.agent.research_capability_routing import outputs_by_node
+        outputs = outputs_by_node(store.view())
+        receipt_sha = next(v['search_receipt_sha256'] for v in outputs.values() if 'search_receipt_sha256' in v)
+        receipt = store.read_object(store.object_ref(receipt_sha))
+        assert receipt['validation_injected'] is False
+        assert receipt['candidates'] or receipt['status'] != 'completed'
+        # A different fake model answer under the SAME state chooses a different
+        # capability; production contains no such priority table.
+        transport.choose_action = lambda view, default: next(a for a in view['legal_actions']
+            if a['capability_id'] == QUERY_PLAN_CAPABILITY)
+        turn = loop.select_next(created_at=f.NOW, policy_model=policy)
+        assert selected_node(turn['selected_action'])['capability_id'] == QUERY_PLAN_CAPABILITY
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert store.view().get('discovery_requests', 'current')['turn_ref'] == store.view().reference('turn_decisions', turn['turn_id']).as_dict()
+        request_ref = store.view().reference('discovery_requests', 'current')
+        loop.step(created_at=f.NOW, policy_model=policy)  # execute the chosen revised query plan
+        revised = [store.read_object(ref) for _, ref in store.view().references('research_artifacts')
+                   if ref.object_schema == 'edara.literature-query-plan/v2']
+        assert any(p['revision_source_sha256'] == request_ref.sha256 for p in revised)
+        if outcome != 'candidates':
+            attempts = [store.read_object(ref) for _, ref in store.view().references('action_attempts')]
+            assert any(a['action_type'] == SEARCH_CAPABILITY and a['result']['state'] == 'failed' for a in attempts)
+        store.verify()
+
+
+def test_single_source_can_be_reviewed_without_a_second_query(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        def choose(view, default):
+            options = [a for a in view['legal_actions'] if a['action_type'] == 'propose_plan_delta']
+            priority = [SHORTLIST_VERIFY_CAPABILITY, SCREEN_CAPABILITY, IDENTITY_MERGE_CAPABILITY,
+                        SEARCH_CAPABILITY, QUERY_PLAN_CAPABILITY]
+            return min(options, key=lambda a:priority.index(a['capability_id'])) if options else default
+        transport.choose_action = choose
+        advance(loop, policy, SHORTLIST_VERIFY_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        nodes = read_plan(store.view())['nodes']
+        assert sum(n['capability_id'] == SEARCH_CAPABILITY for n in nodes) == 1
+        assert any(n['capability_id'] == SHORTLIST_VERIFY_CAPABILITY and n['state'] == 'verified' for n in nodes)
+        assert loop.status()['status'] == 'running'  # discovery is not W11 completion
+        store.verify()
+
+
+def test_arxiv_search_compiles_each_term_and_preserves_phrases():
+    from unittest.mock import Mock
+    from edara.search.adapter import SearchAdapter, compile_agent_search
+    query = 'diffusion "error propagation"'
+    assert compile_agent_search('arxiv', query) == 'all:"diffusion" AND all:"error propagation"'
+    adapter = SearchAdapter(rate_limit_delay=0)
+    adapter._search_arxiv = Mock(return_value=[])
+    assert adapter.search_provider('arxiv', query) == []
+    adapter._search_arxiv.assert_called_once_with('all:"diffusion" AND all:"error propagation"', 10, structured=True)
+    with pytest.raises(SearchAPIError, match='invalid_search_expression'):
+        compile_agent_search('arxiv', '"unclosed phrase')
+
+
+def test_reviewer_rejection_is_retained_and_does_not_force_a_route(tmp_path):
+    from edara.agent.research_evidence_contracts import build_candidate_review_v2
+    from edara.agent.contracts import canonical_json_bytes
+    import hashlib
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        advance(loop, policy, SCREEN_CAPABILITY)
+        skill = loop.registry.resolve(SCREEN_CAPABILITY)
+        original = skill.reviewer.review
+        def reject(*, scope, candidate_set, query_context=None):
+            assert query_context and all(q['purpose'] for q in query_context)
+            _, receipt, usage = original(scope=scope, candidate_set=candidate_set, query_context=query_context)
+            return build_candidate_review_v2(
+                candidate_set_sha256=hashlib.sha256(canonical_json_bytes(candidate_set)).hexdigest(),
+                reviewer_identity=skill.reviewer_identity,
+                items=[dict(candidate_id=c['candidate_id'], verdict='rejected', reason_code='off_topic')
+                       for c in candidate_set['candidates']],
+                revision_requests=[dict(query_id=query_context[0]['query_id'], coverage_target='contraction', reason_code='off_topic')],
+                status='revision_required', reason_code='off_topic'), receipt, usage
+        skill.reviewer.review = reject
+        loop.step(created_at=f.NOW, policy_model=policy)
+        old = store.head()
+        options = loop.kernel.prepare_turn(plan=read_plan(store.view())).legal_actions
+        assert any(a['capability_id'] == QUERY_PLAN_CAPABILITY for a in options)
+        assert not any(a['capability_id'] == SHORTLIST_VERIFY_CAPABILITY for a in options)
+        transport.choose_action = lambda view, default: next(a for a in view['legal_actions'] if a['capability_id'] == QUERY_PLAN_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert any(n['capability_id'] == SCREEN_CAPABILITY and n['state'] == 'failed' for n in read_plan(store.view(old))['nodes'])
+        assert any(n['capability_id'] == SCREEN_CAPABILITY and n['state'] == 'superseded' for n in read_plan(store.view())['nodes'])
+        assert any(store.read_object(ref)['result']['state'] == 'rejected'
+                   for _, ref in store.view().references('action_attempts'))
+        store.verify()
+
+
+@pytest.mark.parametrize('count', [1, 3])
+def test_query_proposer_uses_intent_without_fixed_two_query_quota(count):
+    from edara.agent.research_model_ports import DeepSeekEvidenceProposer
+    class Model:
+        def call(self, *, system, prompt):
+            assert 'contraction mechanisms' in prompt and 'exactly 2' not in prompt
+            return {'queries': [dict(text=f'diffusion stability {i}', purpose='mechanism', providers=['arxiv'],
+                coverage_targets=['stability'], parent_query_id=None) for i in range(count)]}, None, {}
+    result, _, _ = DeepSeekEvidenceProposer(Model()).plan_queries(scope={}, revision=1, parent_plan=None,
+        evidence_gap=None, revision_source=None, prior_model_failure=None,
+        research_intent={'question': 'contraction mechanisms'})
+    assert len(result) == count

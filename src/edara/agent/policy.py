@@ -101,9 +101,14 @@ copy the PolicyView schema and never use decision/v1. If prior_policy_failure
 mentions unexpected_fields_research_intent, keep the research_intent field and
 correct schema_version to edara.agent-policy-decision/v2.
 
-For propose_plan_delta, decision_type is plan_delta, copy the exact nodes from
-the canonical JSON array in the action description as JSON objects (never as
-strings), and provide research_intent with exactly these fields:
+For propose_plan_delta, choose the capability and input materials that best
+address the current information need. Schedule only its <node> JSON object in
+add_nodes (as a one-element array); these IDs bind materials, not a required
+sequence. Do not plan more queries when an available query or source can
+answer the need. Empty results, unavailable services and irrelevant results
+are different observations: explain whether to change query, try another
+available query, inspect candidates, or pause. Adapt research_intent to the
+feedback; preserve the user's objective and constraints. Provide these fields:
 schema_version, intent_id, question, evidence_goals, priorities, strategy,
 uncertainties. Copy intent_id exactly from the PolicyView; you may narrow the
 other intent fields within the user's objective and constraints. The Kernel
@@ -285,7 +290,7 @@ def _legal_action(value: object) -> dict[str, str]:
             payload["plan_node_id"], "Policy legal action plan node"
         ),
         "description": _safe_text(
-            payload["description"], "Policy legal action description", limit=2048
+            payload["description"], "Policy legal action description", limit=16384
         ),
     }
 

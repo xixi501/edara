@@ -42,6 +42,8 @@ class PolicyTransport:
         self.sends = 0
         self.pause_next = False
         self.preferred_prefix = None
+        self.choose_action = None
+        self.intent_override = None
 
     def obtain(self, call_id):
         if self.journal.record(call_id)['phase'] not in {'received','committed'}:
@@ -51,15 +53,29 @@ class PolicyTransport:
             actions = view['legal_actions']
             selected = next((a for a in actions if a['action_type'] == 'pause'), actions[0]) if self.pause_next else next(
                 (a for a in actions if a['action_type'] != 'pause'), actions[0])
+            planning = [a for a in actions if a['action_type'] == 'propose_plan_delta']
+            if planning and not self.pause_next:
+                # Explicit fake-provider policy; production never uses this order.
+                from edara.agent.research_evidence_skills import (SHORTLIST_VERIFY_CAPABILITY, SCREEN_CAPABILITY,
+                    IDENTITY_MERGE_CAPABILITY, SEARCH_CAPABILITY, QUERY_PLAN_CAPABILITY)
+                priorities = [SHORTLIST_VERIFY_CAPABILITY, SCREEN_CAPABILITY, SEARCH_CAPABILITY,
+                              IDENTITY_MERGE_CAPABILITY, QUERY_PLAN_CAPABILITY]
+                from edara.agent.discovery_planning import selected_node
+                selected = min(planning, key=lambda a: (priorities.index(a['capability_id']), -len(selected_node(a)['dependencies'])))
             if self.preferred_prefix:
                 preferred = next((a for a in actions if a['plan_node_id'].startswith(self.preferred_prefix)), None)
                 if preferred is not None:
                     selected = preferred
                     self.preferred_prefix = None
+            if self.choose_action is not None:
+                selected = self.choose_action(view, selected)
             from edara.agent.policy import _DECISION_ACTION_TYPE
             decision_type = next(k for k,v in _DECISION_ACTION_TYPE.items() if v == selected['action_type'])
             decision = dict(schema_version='edara.agent-policy-decision/v2', decision_type=decision_type,
                 selected_action_id=selected['action_id'], reason_code='offline_legal_choice', add_nodes=[], research_intent=None)
+            if decision_type == 'plan_delta':
+                from edara.agent.discovery_planning import selected_node
+                decision.update(add_nodes=[selected_node(selected)], research_intent=self.intent_override or view['research_intent'])
             raw = canonical_json_bytes({'model':self.identity['model_id'], 'choices':[{'message':{'content':json.dumps(decision)}}],
                                         'usage':{'prompt_tokens':5,'completion_tokens':2,'total_tokens':7}})
             self.journal.save_response(call_id, canonical_json_bytes({'schema_version':DELIVERY_SCHEMA,

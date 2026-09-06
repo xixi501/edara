@@ -15,9 +15,10 @@ def prepare_turn(store, loop, policy):
     for _ in range(10):
         turn = loop.select_next(created_at=f.NOW, policy_model=policy)
         selected = turn['selected_action']
-        skill = loop.registry.resolve(selected['capability_id'])
-        if 'network' in skill.skill_spec['required_permissions']:
-            break
+        if selected['action_type'] == 'execute_skill':
+            skill = loop.registry.resolve(selected['capability_id'])
+            if 'network' in skill.skill_spec['required_permissions']:
+                break
         loop.step(created_at=f.NOW,policy_model=policy)
     else:
         raise AssertionError('No network Skill selected')

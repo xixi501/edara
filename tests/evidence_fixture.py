@@ -121,6 +121,8 @@ def setup(store, *, initialize=False):
                 task["permission_ceiling"][permission] = True
         initialize_task(store, task)
         nodes = minimum_research_evidence_nodes()
+        if store.view().get("run_control", "current") is not None:
+            nodes = nodes[:1]
         nodes[0]["state"] = "ready"
         store.commit(store.head(), CommitBatch(prepare_plan_updates(store, expected_head=store.head(),
             plan_id="plan-" + read_task_root(store.view())["task_id"].removeprefix("task-"), nodes=nodes, created_at=NOW)))

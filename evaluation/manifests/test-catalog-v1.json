@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "a13ee421ffa2cece768918044bd2d32a056d784fcfa64c8a2290c93c03ddfe8a",
+    "feature_registry_fixed_tests_sha256": "47e52108443d9a471e00335c4fddfba0ad715aad25ffa9936a3fdd5de70b3484",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -31,8 +31,8 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 43,
-    "test_record_count": 264
+    "test_file_count": 45,
+    "test_record_count": 272
   },
   "tests": [
     {
@@ -339,6 +339,120 @@
       "owner": "component_owner",
       "source_sha256": "96c5a0232b3b5b5c39e09d124aba7410753767f1595078a41d5bdeef957ffad8",
       "stable_test_id": "test-fbf3ab976e31cffa1d6e",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_discovery_planning.py",
+      "current_pytest_node_id": "tests/test_agent_discovery_planning.py::test_actual_search_feedback_changes_available_policy_choices",
+      "feature_registry_feature_ids": [
+        "P24-P5-W1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "1c937cf0c13daaeca69ea30d7b1a4de9226634b9b3620e15c3e1336918cafda8",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "d14d68595076eeb41654b48937a7b0ea31ffdfdceea75dd07f4d25eb1a329831",
+      "stable_test_id": "test-d27d75ee7d0f700b95f3",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_discovery_planning.py",
+      "current_pytest_node_id": "tests/test_agent_discovery_planning.py::test_arxiv_search_compiles_each_term_and_preserves_phrases",
+      "feature_registry_feature_ids": [
+        "P24-P5-W1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "1c937cf0c13daaeca69ea30d7b1a4de9226634b9b3620e15c3e1336918cafda8",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "6b56c075b3b04ad1480620da1ebefe7134b3a54503889de6ab9d247360e4100b",
+      "stable_test_id": "test-08b2b24bebcd080aeaea",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_discovery_planning.py",
+      "current_pytest_node_id": "tests/test_agent_discovery_planning.py::test_discovery_plan_rejects_extra_nodes_and_missing_intent",
+      "feature_registry_feature_ids": [
+        "P24-P5-W1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "1c937cf0c13daaeca69ea30d7b1a4de9226634b9b3620e15c3e1336918cafda8",
+      "historical_node_ids": [],
+      "historical_source_sha256": [
+        "0ab1bb18ae30f5f93f65b8a582bc8b3c89155dc545e947cb731a3f7e60256bf5"
+      ],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "f1a2692113bd09d7283952b85f3713d9172e2ca75f04911fb93600cb038db781",
+      "stable_test_id": "test-38f2d3098bb552b8a0c6",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_discovery_planning.py",
+      "current_pytest_node_id": "tests/test_agent_discovery_planning.py::test_discovery_selection_and_intent_resume_without_another_policy_call",
+      "feature_registry_feature_ids": [
+        "P24-P5-W1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "1c937cf0c13daaeca69ea30d7b1a4de9226634b9b3620e15c3e1336918cafda8",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "0bea949eee1d4ba88a996646ac5fac3fd108b6797847cba56fc4413babf43c73",
+      "stable_test_id": "test-2a9c0279c5f010a32d08",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_discovery_planning.py",
+      "current_pytest_node_id": "tests/test_agent_discovery_planning.py::test_query_proposer_uses_intent_without_fixed_two_query_quota",
+      "feature_registry_feature_ids": [
+        "P24-P5-W1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "1c937cf0c13daaeca69ea30d7b1a4de9226634b9b3620e15c3e1336918cafda8",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "9fed0527ff6ab8403c6a25e68ad4de682ae05ca54be572467e0f4e5a30ba8283",
+      "stable_test_id": "test-f0c086ca9c92c5d980c4",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_discovery_planning.py",
+      "current_pytest_node_id": "tests/test_agent_discovery_planning.py::test_reviewer_rejection_is_retained_and_does_not_force_a_route",
+      "feature_registry_feature_ids": [
+        "P24-P5-W1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "1c937cf0c13daaeca69ea30d7b1a4de9226634b9b3620e15c3e1336918cafda8",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "c0ad51f143f1c2e88d4855b385c752d23ceba1a3cde9e9eaecdda80a1780ecb1",
+      "stable_test_id": "test-b06ed873df2a582459ec",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_discovery_planning.py",
+      "current_pytest_node_id": "tests/test_agent_discovery_planning.py::test_single_source_can_be_reviewed_without_a_second_query",
+      "feature_registry_feature_ids": [
+        "P24-P5-W1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "1c937cf0c13daaeca69ea30d7b1a4de9226634b9b3620e15c3e1336918cafda8",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "1653506f4499c406b8049e6f40b02f146024cf62b77026d7e9a135376e6afcee",
+      "stable_test_id": "test-0d491712c0da4743b479",
       "suite": "unit"
     },
     {
@@ -937,7 +1051,7 @@
         "P24-P4-W1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "04c56607836ecaaf367662dfc59cf3e4fe751aab5dda6518526887ceaf1f7692",
+      "file_sha256": "2dbecd54fb9587fe423468e55d2dade77edf8e845c3a3618f7d43ff7cf5e0e8f",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -953,7 +1067,7 @@
         "P24-P4-W1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "04c56607836ecaaf367662dfc59cf3e4fe751aab5dda6518526887ceaf1f7692",
+      "file_sha256": "2dbecd54fb9587fe423468e55d2dade77edf8e845c3a3618f7d43ff7cf5e0e8f",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -969,7 +1083,7 @@
         "P24-P4-W1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "04c56607836ecaaf367662dfc59cf3e4fe751aab5dda6518526887ceaf1f7692",
+      "file_sha256": "2dbecd54fb9587fe423468e55d2dade77edf8e845c3a3618f7d43ff7cf5e0e8f",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2535,7 +2649,7 @@
         "P24-W11"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "2ee1665e6d8a1f2c04d1d3839bffca9c1b2ff03b64f5e64980ea3b81576b030a",
+      "file_sha256": "663e43bc9e6d00bcec05495ae6932d53864d31563685aeb1880c8d397bb7efa1",
       "historical_node_ids": [],
       "historical_source_sha256": [
         "aaee2e66f0b9109c6d54fc252f1b49a1dcce2d19197753ef5761e387fc9db2ab"
@@ -2553,14 +2667,15 @@
         "P24-W11"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "2ee1665e6d8a1f2c04d1d3839bffca9c1b2ff03b64f5e64980ea3b81576b030a",
+      "file_sha256": "663e43bc9e6d00bcec05495ae6932d53864d31563685aeb1880c8d397bb7efa1",
       "historical_node_ids": [],
       "historical_source_sha256": [
+        "14f0754b35372c42796974ff8b5d5d6d98912adac428497dbeb6b05fe939e597",
         "bd189afbb1c88c74a21dde698b07f3ef646034c211c9ca1416dfd8a1a4b7bed7"
       ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "14f0754b35372c42796974ff8b5d5d6d98912adac428497dbeb6b05fe939e597",
+      "source_sha256": "bdec9f60d688071fddb3ae285218872ef3580153705f82c34a3d6bb560b40124",
       "stable_test_id": "test-deaafc6fc0e1f3151d4c",
       "suite": "unit"
     },
@@ -3380,12 +3495,16 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d4cfbf8189df87df7d1233e8e43fb07615ac951ed24c7be93e83feef5f3c188e",
+      "file_sha256": "3553911346e97b03d48831ac0ffe2f7d216dbf0b8f5d7aa8f1020b293236bccf",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "11790c705839b0cd15061da87887da55a4ce2f79b9484f4b141913327cfc7a43",
+        "930d020df01f4c57537be663eeb3496c3abef391fb6558ef8e13e766590d3464",
+        "bd80718b1c8759fce0e36c81cc0899edf9766d191d7fe50f70dcd1ce27197ca2"
+      ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "930d020df01f4c57537be663eeb3496c3abef391fb6558ef8e13e766590d3464",
+      "source_sha256": "14e5a31e500efc6b1ab30821c140a599374b124ee23cd218a34331504e04fa8c",
       "stable_test_id": "test-8c3dfb6f5830d11e46ab",
       "suite": "unit"
     },
@@ -3396,7 +3515,7 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d4cfbf8189df87df7d1233e8e43fb07615ac951ed24c7be93e83feef5f3c188e",
+      "file_sha256": "3553911346e97b03d48831ac0ffe2f7d216dbf0b8f5d7aa8f1020b293236bccf",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3412,7 +3531,7 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d4cfbf8189df87df7d1233e8e43fb07615ac951ed24c7be93e83feef5f3c188e",
+      "file_sha256": "3553911346e97b03d48831ac0ffe2f7d216dbf0b8f5d7aa8f1020b293236bccf",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3428,7 +3547,7 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d4cfbf8189df87df7d1233e8e43fb07615ac951ed24c7be93e83feef5f3c188e",
+      "file_sha256": "3553911346e97b03d48831ac0ffe2f7d216dbf0b8f5d7aa8f1020b293236bccf",
       "historical_node_ids": [],
       "historical_source_sha256": [
         "ebf90a61debda1e034586b0a58e60e5a74f37d2a807b1301b52ec5218b4f62d4"
@@ -3446,7 +3565,7 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d4cfbf8189df87df7d1233e8e43fb07615ac951ed24c7be93e83feef5f3c188e",
+      "file_sha256": "3553911346e97b03d48831ac0ffe2f7d216dbf0b8f5d7aa8f1020b293236bccf",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4058,6 +4177,22 @@
       "source_sha256": "7948743ee6e73d1351a8949ffbce1890070f51929f7fa111914fc4c4452ae78b",
       "stable_test_id": "test-b0490e8017b6708b1635",
       "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_stage0_validation.py",
+      "current_pytest_node_id": "tests/test_stage0_validation.py::test_stage0_driver_stops_before_fulltext_and_keeps_auditable_report",
+      "feature_registry_feature_ids": [
+        "P24-P5-W1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "9b6c6a9b8ff56b55e7d041b6394e4f2f24872d75a2184610190bdb25b3ef9fa3",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "stage_owners",
+      "source_sha256": "6f1fe7424d44545acb049912bb7dd29812277453d6c2ba7a8e880a5dfdf2e4a5",
+      "stable_test_id": "test-518679cc0758a69418fb",
+      "suite": "integration"
     },
     {
       "current_file_path": "tests/test_state_store_benchmark.py",

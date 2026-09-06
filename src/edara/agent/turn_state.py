@@ -54,6 +54,16 @@ def pending_turn(view):
 def validate_turn_transition(view, batch):
     decisions = [update for update in batch.updates if update.collection == "turn_decisions"]
     policy_views = [update for update in batch.updates if update.collection == "policy_views"]
+    from .discovery_planning import current_intent
+    from .discovery_planning import active_discovery
+    plan = read_plan(view)
+    if (view.get('run_control', 'current') is not None and plan is not None and active_discovery(plan)
+            and any(u.collection == 'plan_nodes' for u in batch.updates)):
+        planning = any(u.collection == 'turn_outcomes' and view.get('turn_decisions', u.key) is not None
+                       and view.get('turn_decisions', u.key)['selected_action']['action_type'] == 'propose_plan_delta'
+                       for u in batch.updates)
+        if decisions or not (planning or any(u.collection == 'executions' for u in batch.updates)):
+            raise StateStoreError('Native discovery plan changes require a selected capability or its execution.')
     if decisions:
         if len(decisions) != 1 or pending_turn(view) is not None:
             raise StateStoreError("Complete the pending turn before selecting another action.")
@@ -75,7 +85,8 @@ def validate_turn_transition(view, batch):
                 raise StateStoreError("Policy turn must capture its complete decision view.")
             policy_view = validate_agent_policy_view_v3(view.read_object(policy_ref))
             root = read_task_root(view)
-            if (policy_view["source_state_ref"] != turn["source_state_ref"]
+            if (policy_view["research_intent"] != current_intent(view)
+                    or policy_view["source_state_ref"] != turn["source_state_ref"]
                     or policy_view["legal_actions"] != sorted(prepared.legal_actions, key=lambda item: item["action_id"])
                     or any(policy_view[key] != root[key] for key in ("objective", "constraints", "stop_conditions", "uncertainties"))):
                 raise StateStoreError("Policy view differs from the current task or legal actions.")
@@ -107,6 +118,26 @@ def validate_turn_transition(view, batch):
             turn = view.get("turn_decisions", update.key)
             if turn is None:
                 raise StateStoreError("Turn binding lacks a selected action.")
+            if turn["selected_action"]["action_type"] == "propose_plan_delta":
+                from .discovery_planning import plan_nodes, validate_discovery_request, REQUEST_SCHEMA
+                expected_nodes = plan_nodes(view, turn)
+                nodes = {n['node_id']: n for n in read_plan(view)['nodes']}
+                nodes.update({u.key: view.read_object(u.value)['node'] for u in batch.updates if u.collection == 'plan_nodes'})
+                headers = [u for u in batch.updates if u.collection == 'plan']
+                requests = [u for u in batch.updates if u.collection == 'discovery_requests']
+                if (update.collection != 'turn_outcomes' or len(headers) != 1 or headers[0].value != update.value
+                        or sorted(nodes.values(), key=lambda n:n['node_id']) != sorted(expected_nodes, key=lambda n:n['node_id'])
+                        or len(requests) != 1 or requests[0].key != 'current'):
+                    raise StateStoreError('Discovery choice and plan must commit atomically.')
+                request = validate_discovery_request(view.read_object(requests[0].value))
+                if request != dict(schema_version=REQUEST_SCHEMA,
+                    turn_ref=view.reference('turn_decisions', turn['turn_id']).as_dict(),
+                    source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent']):
+                    raise StateStoreError('Discovery intent differs from the captured Policy decision.')
+                if not any(u.collection == 'research_artifacts' and u.key == requests[0].value.sha256
+                           and u.value == requests[0].value for u in batch.updates):
+                    raise StateStoreError('Discovery request is not bound for subsequent Skills.')
+                continue
             if turn["selected_action"]["action_type"] != "execute_skill":
                 if (update.collection != "turn_outcomes" or update.value.kind != "run_control"
                         or not any(item.collection == "run_control" and item.value == update.value for item in batch.updates)):
@@ -127,6 +158,10 @@ def validate_turn_transition(view, batch):
                         or ObjectRef.parse(record["prepared_ref"]) != view.reference("turn_invocations", update.key)
                         or not any(item.collection == "executions" and item.value == update.value for item in batch.updates)):
                     raise StateStoreError("Turn outcome lacks its atomic Skill result.")
+    if any(u.collection == 'discovery_requests' for u in batch.updates) and not any(
+            u.collection == 'turn_outcomes' and view.get('turn_decisions', u.key)['selected_action']['action_type'] == 'propose_plan_delta'
+            for u in batch.updates):
+        raise StateStoreError('Discovery intent requires its selected planning turn.')
     for collection, binding in (("skill_invocations", "turn_invocations"), ("executions", "turn_outcomes")):
         for update in batch.updates:
             if update.collection == collection and sum(item.collection == binding and item.value == update.value

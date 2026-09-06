@@ -6,6 +6,7 @@ from .research_contracts import RESEARCH_ARTIFACT_VALIDATORS, RESEARCH_SCOPE_SCH
 from .research_evidence_contracts import STAGE0_V2_VALIDATORS, STAGE1_VALIDATORS, STAGE2_VALIDATORS, RESEARCH_MODEL_FAILURE_SCHEMA, validate_research_model_failure
 from .research_evidence_skills import RESEARCH_TOPIC_INPUT_SCHEMA, validate_research_topic_input
 from .store_v2 import AgentStateStoreV2, ObjectCodec, ObjectRef, StateReadView, StateStoreError
+from .discovery_planning import REQUEST_SCHEMA, validate_discovery_request
 
 def _raw_bytes(value: object) -> bytes:
     if not isinstance(value, bytes) or not value:
@@ -14,6 +15,7 @@ def _raw_bytes(value: object) -> bytes:
 
 
 RESEARCH_VALIDATORS = {
+    REQUEST_SCHEMA: validate_discovery_request,
     **{schema: RESEARCH_ARTIFACT_VALIDATORS[schema] for schema in (
         RESEARCH_SCOPE_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA_V2,
         RESEARCH_MODEL_FAILED_CALL_SCHEMA)},

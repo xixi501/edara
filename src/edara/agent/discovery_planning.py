@@ -1,0 +1,175 @@
+"""Material-driven Stage 0 choices, using the existing Policy and plan transaction."""
+from __future__ import annotations
+
+import json
+from itertools import combinations
+
+from .contracts import canonical_json_bytes
+from .research_autonomy import default_research_plan_intent, validate_research_plan_intent
+from .research_evidence_skills import (
+    TOPIC_FRAME_CAPABILITY, QUERY_PLAN_CAPABILITY, SEARCH_CAPABILITY,
+    IDENTITY_MERGE_CAPABILITY, SCREEN_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY,
+)
+from .store_v2 import ObjectRef, StateRef, StateStoreError
+
+REQUEST_SCHEMA = 'edara.discovery-request/v1'
+CAPABILITIES = frozenset({QUERY_PLAN_CAPABILITY, SEARCH_CAPABILITY,
+                         IDENTITY_MERGE_CAPABILITY, SCREEN_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY})
+
+
+def validate_discovery_request(value):
+    if (not isinstance(value, dict) or set(value) != {
+            'schema_version', 'turn_ref', 'source_state_ref', 'research_intent'}
+            or value['schema_version'] != REQUEST_SCHEMA):
+        raise StateStoreError('Discovery request fields differ.')
+    if ObjectRef.parse(value['turn_ref']).kind != 'turn_decision':
+        raise StateStoreError('Discovery request lacks its Policy decision.')
+    StateRef.parse(value['source_state_ref'])
+    validate_research_plan_intent(value['research_intent'])
+    return value
+
+
+def current_intent(view):
+    request = view.get('discovery_requests', 'current')
+    return default_research_plan_intent() if request is None else request['research_intent']
+
+
+def active_discovery(plan):
+    """The first verified shortlist hands control to existing Stage 1 rules."""
+    return not any(n['capability_id'] == SHORTLIST_VERIFY_CAPABILITY and n['state'] == 'verified'
+                   for n in plan['nodes']) and not any(
+        n['capability_id'].startswith('proposal.') for n in plan['nodes'])
+
+
+def choices(context):
+    """Offer runnable capabilities from committed inputs, not a fixed successor table.
+
+    A node in the offer is an input binding, not an already scheduled task.
+    Only the Policy-selected node is added to the plan.
+    """
+    from .research_capability_routing import research_node, outputs_by_node
+    plan, reader = context.plan, context.store
+    if not active_discovery(plan):
+        return []
+    nodes = {n['node_id']: n for n in plan['nodes']}
+    if any(n['state'] in {'ready', 'pending'} for n in nodes.values()):
+        return []
+    outputs = outputs_by_node(reader)
+    active = {k: n for k, n in nodes.items() if n['state'] == 'verified'}
+    topics = [k for k, n in active.items() if n['capability_id'] == TOPIC_FRAME_CAPABILITY]
+    if not topics:
+        return []
+    topic = topics[-1]
+    offered = []
+
+    def add(capability, dependencies, explanation, *, index=None):
+        node = research_node(capability, dependencies, {'discovery_revision': plan['revision'], 'index': index})
+        node['node_id'] = node['node_id'].replace('node-', 'node-discovery-', 1)
+        if index is not None:
+            node['node_id'] += f'-q{index}'
+        fields = {k: node[k] for k in ('node_id', 'capability_id', 'dependencies', 'state')}
+        action = dict(action_type='propose_plan_delta', capability_id=capability,
+                      plan_node_id=node['node_id'], description=explanation + '\n<node>\n'
+                      + canonical_json_bytes(fields).decode().strip() + '\n</node>')
+        offered.append(action)
+
+    # Planning is legal even after a successful but unhelpful search. The model
+    # supplies the reason and intent; no synthetic Reviewer verdict is required.
+    feedback = []
+    for k, n in nodes.items():
+        if k not in outputs:
+            continue
+        if n['capability_id'] == SEARCH_CAPABILITY:
+            receipt = context.workspace.read_json(outputs[k]['search_receipt_sha256'])
+            feedback.append({'node_id': k, 'query': receipt['query_text'],
+                             'providers': receipt['provider_attempts'],
+                             'titles': [c['title'] for c in receipt['candidates']]})
+        elif n['capability_id'] == SCREEN_CAPABILITY:
+            feedback.append({'node_id': k, 'review': context.workspace.read_json(outputs[k]['review_sha256'])})
+    add(QUERY_PLAN_CAPABILITY, [topic], 'Plan or revise executable queries for your current information need. '
+        'Explain what should change in research_intent. Committed retrieval feedback: '
+        + json.dumps(feedback, ensure_ascii=True, separators=(',', ':')))
+
+    for key, node in active.items():
+        if node['capability_id'] != QUERY_PLAN_CAPABILITY:
+            continue
+        query_plan = context.workspace.read_json(outputs[key]['query_plan_sha256'])
+        for index, query in enumerate(query_plan['queries']):
+            previous = [k for k, n in nodes.items() if k in outputs and n['capability_id'] == SEARCH_CAPABILITY
+                        and key in n['dependencies'] and k.endswith(f'-q{index}')]
+            if previous:
+                receipts = [context.workspace.read_json(outputs[k]['search_receipt_sha256']) for k in previous]
+                if any(any(p['status'] in {'completed', 'zero_results'} for p in r['provider_attempts']) for r in receipts):
+                    continue
+            add(SEARCH_CAPABILITY, [key], 'Execute this query, or retry its recorded unavailable providers: '
+                + json.dumps(query, ensure_ascii=True, separators=(',', ':')), index=index)
+
+    sources = [k for k, n in active.items() if n['capability_id'] in {SEARCH_CAPABILITY, IDENTITY_MERGE_CAPABILITY}
+               and outputs[k].get('candidate_count', 0) > 0]
+
+    def leaves(key):
+        if nodes[key]['capability_id'] == SEARCH_CAPABILITY:
+            return frozenset({key})
+        return frozenset().union(*(leaves(d) for d in nodes[key]['dependencies']))
+
+    normalized = {leaves(k) for k in sources if nodes[k]['capability_id'] == IDENTITY_MERGE_CAPABILITY}
+    for key in sources:
+        if nodes[key]['capability_id'] == SEARCH_CAPABILITY and leaves(key) not in normalized:
+            add(IDENTITY_MERGE_CAPABILITY, [key], 'Normalize and deduplicate this search result: ' + key)
+    seen = set(normalized)
+    for left, right in combinations(sources, 2):
+        combined = leaves(left) | leaves(right)
+        if combined in seen or leaves(left) <= leaves(right) or leaves(right) <= leaves(left):
+            continue
+        seen.add(combined)
+        add(IDENTITY_MERGE_CAPABILITY, [left, right], 'Combine these candidate sources before independent screening.')
+    for key in sources:
+        if nodes[key]['capability_id'] != IDENTITY_MERGE_CAPABILITY:
+            continue
+        if not any(n['capability_id'] == SCREEN_CAPABILITY and key in n['dependencies'] for n in nodes.values()):
+            candidates = context.workspace.read_json(outputs[key]['candidate_set_sha256'])
+            add(SCREEN_CAPABILITY, [key], 'Request independent relevance review of these candidates: '
+                + json.dumps([c['title'] for c in candidates['candidates']], ensure_ascii=True))
+    for key, node in active.items():
+        if (node['capability_id'] == SCREEN_CAPABILITY and outputs[key].get('accepted_count', 0) > 0
+                and context.workspace.read_json(outputs[key]['review_sha256'])['status'] == 'accepted'):
+            add(SHORTLIST_VERIFY_CAPABILITY, [key], 'Verify the reviewed shortlist and hand it to full-text acquisition.')
+    return [a for a in offered if a['capability_id'] in context.task_root['allowed_capabilities']]
+
+
+def selected_node(action):
+    return json.loads(action['description'].split('<node>\n', 1)[1].split('\n</node>', 1)[0])
+
+
+def plan_nodes(view, turn):
+    from .plan_state import read_plan
+    from .native_routing import native_routing_context
+    from .research_kernel import ResearchEvidenceAgentKernel
+    plan = read_plan(view)
+    available = choices(native_routing_context(view))
+    action = turn['selected_action']
+    if not any(action == {'action_id': ResearchEvidenceAgentKernel._legal_id(a), **a} for a in available):
+        raise StateStoreError('Discovery planning no longer matches its committed input materials.')
+    node = selected_node(action)
+    if turn['policy_decision']['add_nodes'] != [node]:
+        raise StateStoreError('Discovery selection must schedule only its selected capability and exact inputs.')
+    preserved = [{**n, 'state': 'superseded'} if n['state'] == 'failed' and n['capability_id'] in CAPABILITIES else n
+                 for n in plan['nodes']]
+    return [*preserved, {**node, 'state': 'ready', 'compatibility_stage_hint': None, 'legacy_step_id': None}]
+
+
+def prepare_discovery_batch(store, turn, *, created_at):
+    from .plan_state import read_plan, prepare_plan_updates
+    from .store_v2 import CommitBatch, StateUpdate
+    view = store.view()
+    nodes = plan_nodes(view, turn)
+    updates = list(prepare_plan_updates(store, expected_head=view.state_ref, plan_id=read_plan(view)['plan_id'],
+                                      nodes=nodes, created_at=created_at))
+    request = validate_discovery_request(dict(schema_version=REQUEST_SCHEMA,
+        turn_ref=view.reference('turn_decisions', turn['turn_id']).as_dict(),
+        source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent']))
+    ref = store.put_object('research_artifact', request)
+    updates.extend((StateUpdate('discovery_requests', 'current', ref),
+                    StateUpdate('research_artifacts', ref.sha256, ref),
+                    StateUpdate('turn_outcomes', turn['turn_id'], updates[0].value)))
+    return CommitBatch(tuple(updates), reason='discovery_capability_selected')

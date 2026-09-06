@@ -36,9 +36,27 @@ def supersede_competing_routes(nodes, *, capability, node_id):
         nodes[key]["state"] = "superseded"
 
 
-def assess_research_result(capability, result, read_json):
+def assess_research_result(capability, result, read_json, *, discovery=False):
     """Preserve the existing W11 resource, revision and evidence-gap meanings."""
     outputs = result["outputs"]
+    if discovery and capability in {SEARCH_CAPABILITY, SCREEN_CAPABILITY}:
+        empty = int(outputs['candidate_count' if capability == SEARCH_CAPABILITY else 'accepted_count']) == 0
+        failure = None
+        state, reason = 'completed', 'screening_feedback_recorded'
+        if capability == SEARCH_CAPABILITY:
+            receipt = validate_literature_search_receipt_v2(read_json(outputs['search_receipt_sha256']))
+            reason = ('search_candidates_available' if not empty else
+                      'search_zero_results' if any(p['status'] == 'zero_results' for p in receipt['provider_attempts'])
+                      else 'search_providers_unavailable')
+            if empty:
+                state, failure = 'failed', 'resource_unavailable'
+        elif empty or int(outputs['revision_count']) > 0:
+            state, failure, reason = 'rejected', 'plan_error', 'screening_requires_research_decision'
+        # Failure remains a failed attempt. A later Policy choice supersedes the
+        # unavailable execution node; it never rewrites its receipt or verdict.
+        return dict(failed=state != 'completed', provider_fault=False, screen_revision=False, evidence_gap=False,
+                    result=_validate_result(dict(state=state, failure_class=failure,
+                        outcome='not_assessed', reason_code=reason)))
     provider_fault = capability == SEARCH_CAPABILITY and bool(validate_literature_search_receipt_v2(
         read_json(outputs["search_receipt_sha256"]))["validation_injected"])
     screen_revision = capability == SCREEN_CAPABILITY and int(outputs["revision_count"]) > 0
@@ -114,14 +132,17 @@ def reduce_research_plan(view, execution_ref, output_refs):
     call, result = prepared["invocation"], execution["skill_result"]
     refs = tuple(ref for ref in output_refs if ref.sha256 in result["output_artifact_sha256"])
     context = native_routing_context(view, staged_refs=tuple(ref for ref in refs if ref.kind == "research_artifact"))
-    assessment = assess_research_result(call["capability_id"], result, context.workspace.read_json)
+    from .discovery_planning import active_discovery
+    discovery = view.get('run_control', 'current') is not None and active_discovery(context.plan)
+    assessment = assess_research_result(call["capability_id"], result, context.workspace.read_json, discovery=discovery)
     nodes = {node["node_id"]: dict(node) for node in read_plan(view)["nodes"]}
     node_id, capability = call["plan_node_id"], call["capability_id"]
     nodes[node_id]["state"] = "failed" if assessment["failed"] else "verified"
     kernel = native_kernel(view)
     pivot = None
     if not assessment["failed"]:
-        supersede_competing_routes(nodes, capability=capability, node_id=node_id)
+        if not discovery:
+            supersede_competing_routes(nodes, capability=capability, node_id=node_id)
         reduction = kernel.reduce_native_execution(view=view, invocation_id=call["invocation_id"],
                                                    result=result, output_refs=refs)
         for node in reduction.continuations:
@@ -220,7 +241,10 @@ def _derive_attempt(view, execution_ref, output_refs):
     refs = {ref.sha256: ref for ref in output_refs}
     workspace = ResearchArtifactReadView(view, staged_refs=tuple(ref for ref in refs.values()
                                                                if ref.kind == "research_artifact"))
-    assessment = assess_research_result(call["capability_id"], result, workspace.read_json)
+    from .discovery_planning import active_discovery
+    from .plan_state import read_plan
+    assessment = assess_research_result(call["capability_id"], result, workspace.read_json,
+        discovery=view.get('run_control', 'current') is not None and active_discovery(read_plan(view)))
     primary = refs[result["outputs"][primary_outputs[call["capability_id"]]]]
     history = [view.read_object(ref) for _, ref in view.references("action_attempts")]
     body = {"schema_version": ATTEMPT_SCHEMA, "plan_node_id": call["plan_node_id"],

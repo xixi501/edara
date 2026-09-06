@@ -151,6 +151,7 @@ class DiscoveryProposerPort(Protocol):
         evidence_gap: Mapping[str, object] | None,
         revision_source: Mapping[str, object] | None,
         prior_model_failure: Mapping[str, object] | None,
+        research_intent: Mapping[str, object] | None = None,
     ) -> tuple[
         Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
     ]: ...
@@ -168,6 +169,7 @@ class DiscoveryReviewerPort(Protocol):
         *,
         scope: Mapping[str, object],
         candidate_set: Mapping[str, object],
+        query_context=None,
     ) -> tuple[
         Mapping[str, object], Mapping[str, object] | None, Mapping[str, int]
     ]: ...
@@ -306,6 +308,7 @@ class QueryPlanV2Skill(_EvidenceSkill):
             skill_version="v2",
             capability_id=QUERY_PLAN_CAPABILITY,
             input_schema={
+                "discovery_request_sha256": "sha256",
                 "evidence_gap_sha256": "sha256",
                 "parent_plan_sha256": "sha256",
                 "prior_model_failure_sha256": "sha256",
@@ -331,6 +334,9 @@ class QueryPlanV2Skill(_EvidenceSkill):
         inputs = call["inputs"]
         scope_sha = str(inputs["scope_sha256"])
         scope = validate_research_scope(self.workspace.read_json(scope_sha))
+        from .discovery_planning import validate_discovery_request, REQUEST_SCHEMA
+        request_sha = inputs['discovery_request_sha256']
+        request = None if request_sha == ZERO_SHA256 else validate_discovery_request(self.workspace.read_json(request_sha))
         revision = int(inputs["revision"])
         parent_sha = str(inputs["parent_plan_sha256"])
         gap_sha = str(inputs["evidence_gap_sha256"])
@@ -345,9 +351,7 @@ class QueryPlanV2Skill(_EvidenceSkill):
         revision_source = (
             None
             if revision_source_sha == ZERO_SHA256
-            else validate_candidate_review_v2(
-                self.workspace.read_json(revision_source_sha)
-            )
+            else self.workspace.read_json(revision_source_sha)
         )
         prior_model_failure = (
             None
@@ -369,7 +373,14 @@ class QueryPlanV2Skill(_EvidenceSkill):
                     str(prior_model_failure["model_call_sha256"])
                 )
             )
-        if revision_source is not None and not revision_source["revision_requests"]:
+        if revision_source is not None:
+            if revision_source.get('schema_version') == REQUEST_SCHEMA:
+                validate_discovery_request(revision_source)
+                if request != revision_source:
+                    raise ArtifactValidationError('Query revision differs from its selected Policy request.')
+            else:
+                validate_candidate_review_v2(revision_source)
+        if revision_source is not None and revision_source.get('schema_version') != REQUEST_SCHEMA and not revision_source["revision_requests"]:
             raise ArtifactValidationError(
                 "Query revision source contains no screening request."
             )
@@ -380,6 +391,7 @@ class QueryPlanV2Skill(_EvidenceSkill):
             evidence_gap=gap,
             revision_source=revision_source,
             prior_model_failure=prior_model_failure,
+            **({'research_intent': request['research_intent']} if request is not None else {}),
         )
         built_queries = [build_literature_query(**dict(item)) for item in queries]
         if parent is not None:
@@ -546,7 +558,7 @@ class LiteratureSearchV2Skill(_EvidenceSkill):
                     }
                 )
             except SearchAPIError as error:
-                category = str(getattr(error, "category", "resource_unavailable"))
+                category = str(getattr(error, "category", str(error)))
                 is_injected = category == "provider_unavailable_validation_fault"
                 injected = injected or is_injected
                 attempts.append(
@@ -786,8 +798,10 @@ class IdentityMergeV2Skill(_EvidenceSkill):
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
         source_hashes = [
-            str(call["inputs"][name]) for name in ("left_sha256", "right_sha256")
+            str(call["inputs"][name]) for name in ("left_sha256", "right_sha256") if call["inputs"][name] != ZERO_SHA256
         ]
+        if not source_hashes or call['inputs']['left_sha256'] == ZERO_SHA256:
+            raise ArtifactValidationError('Identity normalization requires its first source.')
         candidates = []
         for digest in source_hashes:
             artifact = self.workspace.read_json(digest)
@@ -890,8 +904,22 @@ class LiteratureScreenV2Skill(_EvidenceSkill):
             self.workspace.read_json(set_sha)
         )
         scope = validate_research_scope(self.workspace.read_json(scope_sha))
+        query_context, seen, pending = {}, set(), list(candidate_set['source_receipt_sha256'])
+        while pending:
+            digest = pending.pop()
+            if digest in seen:
+                continue
+            seen.add(digest)
+            source = self.workspace.read_json(digest)
+            if source.get('schema_version') == 'edara.paper-candidate-set/v2':
+                pending.extend(validate_paper_candidate_set_v2(source)['source_receipt_sha256'])
+            else:
+                source = validate_literature_search_receipt_v2(source)
+                plan = validate_literature_query_plan_v2(self.workspace.read_json(source['query_plan_sha256']))
+                query = next(q for q in plan['queries'] if q['query_id'] == source['query_id'])
+                query_context[query['query_id']] = {k: query[k] for k in ('query_id', 'text', 'purpose', 'coverage_targets')}
         review, receipt, usage = self.reviewer.review(
-            scope=scope, candidate_set=candidate_set
+            scope=scope, candidate_set=candidate_set, query_context=list(query_context.values())
         )
         review = validate_candidate_review_v2(review)
         if (

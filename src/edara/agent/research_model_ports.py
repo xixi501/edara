@@ -125,38 +125,32 @@ class DeepSeekEvidenceProposer:
         evidence_gap: Mapping[str, object] | None,
         revision_source: Mapping[str, object] | None,
         prior_model_failure: Mapping[str, object] | None,
+        research_intent: Mapping[str, object] | None = None,
     ):
-        expected_counts = (
-            {2}
-            if revision == 1
-            else (
-                {min(2, len(revision_source["revision_requests"]))}
-                if revision_source is not None
-                else {1, 2}
-            )
-        )
-        count_instruction = (
-            "exactly 2"
-            if expected_counts == {2}
-            else (
-                "exactly 1" if expected_counts == {1} else "1 or 2"
-            )
-        )
+        # This is a resource ceiling, not a quota: one useful query is enough.
+        maximum = 8 if research_intent is not None else 2
+        expected_counts = set(range(1, maximum + 1))
+        count_instruction = f"1 to {maximum} useful, non-redundant"
         payload, receipt, usage = self.model.call(
             system="You design bounded arXiv/OpenAlex queries. Return exact JSON only.",
             prompt=(
                 f'Create {count_instruction} query object(s). Return exactly {{"queries":[...]}}. Each query has only '
                 "text,purpose,providers,coverage_targets,parent_query_id. providers must be a non-empty subset of "
                 '["arxiv","openalex"]. purpose and coverage targets are snake_case. Initial queries must have '
-                "distinct purposes and null parent_query_id. A revision must target exactly the supplied EvidenceGap or "
+                "distinct purposes and null parent_query_id. Use short search expressions containing the principal concepts, "
+                "not a full research question or every constraint. Put the research motivation in purpose and coverage_targets; "
+                "retrieve direct methods, transferable mechanisms and adverse/boundary results when relevant. "
+                "Use space-separated terms or double-quoted phrases; do not use Boolean operators or provider field syntax. "
+                "Providers receive keyword/phrase search, not a chat prompt. A revision must address the supplied research intent, EvidenceGap or "
                 "ScreeningRevision, copy a relevant prior query_id as parent_query_id, and must not repeat earlier text. "
                 "For a ScreeningRevision, address each requested coverage_target and reason_code. Scope: "
                 + self._json(scope)
+                + " ResearchIntent: " + self._json(research_intent)
                 + " Parent: "
                 + self._json(parent_plan)
                 + " Gap: "
                 + self._json(evidence_gap)
-                + " ScreeningRevision: "
+                + " RevisionSource (review feedback or Policy research request): "
                 + self._json(revision_source)
                 + " PriorModelFailure: "
                 + self._json(prior_model_failure)
@@ -442,7 +436,7 @@ class GLMEvidenceReviewer:
         return canonical_json_bytes(value).decode("utf-8").strip()
 
     def review(
-        self, *, scope: Mapping[str, object], candidate_set: Mapping[str, object]
+        self, *, scope: Mapping[str, object], candidate_set: Mapping[str, object], query_context=None
     ):
         compact = [
             {
@@ -466,6 +460,7 @@ class GLMEvidenceReviewer:
                 "exactly when that list is non-empty. Every reason_code must be a concise lowercase snake_case identifier "
                 "without spaces. Judge relevance to scope and query purpose; do not assume any query is broad. Scope: "
                 + self._json(scope)
+                + " Query purposes (retrieval context, not scientific approval): " + self._json(query_context)
                 + " Candidates: "
                 + self._json(compact)
             ),

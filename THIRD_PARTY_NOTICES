@@ -50,3 +50,11 @@ https://docs.letta.com/agent-sdk/memory
 https://help.getzep.com/graphiti/core-concepts/adding-episodes
 https://memos-docs.openmem.net/cn/memos_cloud/introduction/mem_lifecycle/
 https://docs.mem0.ai/core-concepts/how-it-works
+
+RapidOCR 3.9.2 and ONNX Runtime 1.25.1
+Source: https://github.com/RapidAI/RapidOCR
+Source: https://github.com/microsoft/onnxruntime
+License: Apache-2.0 (RapidOCR), MIT (ONNX Runtime)
+Purpose: explicit CPU OCR backend for the optional local PDF parser.
+Prepared OCR, layout and table weights remain external; their exact sources
+and content hashes are recorded with the local resource manifest.

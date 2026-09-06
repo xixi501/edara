@@ -17,7 +17,7 @@ edara-agent = "edara.agent.cli:main"
 [project.optional-dependencies]
 dev = ["pytest==8.3.4"]
 agent-memory = ["transformers==5.4.0", "torch>=2.6,<3", "huggingface-hub==1.8.0"]
-pdf = ["docling==2.113.0"]
+pdf = ["docling==2.113.0", "rapidocr==3.9.2", "onnxruntime==1.25.1"]
 
 [tool.setuptools]
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES", "evaluation/manifests/p24-external-skill-sources-v1.json"]

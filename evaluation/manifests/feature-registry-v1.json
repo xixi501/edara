@@ -1867,7 +1867,9 @@
           "tests/test_agent_campaign_budget.py::test_campaign_preserves_unknown_cost_and_separates_judge",
           "tests/test_agent_campaign_budget.py::test_campaign_single_writer_missing_ledger_and_exact_ceiling",
           "tests/test_agent_campaign_budget.py::test_native_runs_share_campaign_without_reset_and_release_failed_assembly",
-          "tests/test_agent_evidence_state.py::test_received_review_resumes_in_new_process_once"
+          "tests/test_agent_evidence_state.py::test_received_review_resumes_in_new_process_once",
+          "tests/test_local_pdf.py::test_parser_resources_bind_bytes_and_reject_missing_or_substituted_assets",
+          "tests/test_local_pdf.py::test_parser_explicitly_uses_local_onnx_cpu_without_backend_fallback"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -1934,7 +1936,10 @@
           "src/edara/llm/budget.py",
           "tests/test_agent_acceptance_probe.py",
           "tests/test_agent_campaign_budget.py",
-          "tools/acceptance_probe.py"
+          "tools/acceptance_probe.py",
+          "src/edara/stage1_docling.py",
+          "tests/test_local_pdf.py",
+          "tests/test_agent_cli.py"
         ]
       },
       "non_goals": [
@@ -1964,7 +1969,7 @@
         "stage-2",
         "cross-stage"
       ],
-      "status": "blocked",
+      "status": "in_progress",
       "title": "\u6709\u754c\u771f\u5b9e\u9a8c\u6536\u4e0e\u9000\u5f79\u6536\u5c3e"
     },
     {

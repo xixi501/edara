@@ -8,7 +8,7 @@ from .provider_failure import RESEARCH_REVIEWER_IDENTITY
 from .run_control import CONFIG_SCHEMA
 from .store_v2 import StateStoreError
 
-SCHEMA = 'edara.agent-runtime-config/v2'
+SCHEMA = 'edara.agent-runtime-config/v3'
 ROLES = ('policy', 'proposer', 'scientific_reviewer')
 
 
@@ -36,7 +36,7 @@ def template(target):
             max_plan_deltas=192*multiplier, max_cost_microusd=0),
         roles=roles, network=dict(mode='strict', proxy=dict(mode='direct'), pdf_max_bytes=67108864),
         memory=dict(mode='hybrid', model_root=None, resource_manifest_sha256=None),
-        parser=dict(artifacts_path=None, version='2.113.0'),
+        parser=dict(artifacts_path=None, resource_manifest_sha256=None, version='2.113.0'),
         research=dict(intent='Produce the first independently accepted minimal research design.',
             constraints=['Stay within the captured topic and frozen permissions.'],
             uncertainties=['Scientific feasibility requires independent review.']), billing_policy=None, campaign=None)
@@ -92,7 +92,7 @@ def validate_config(value, *, target=None):
     load_network_policy(config)
     if set(config['memory']) != {'mode','model_root','resource_manifest_sha256'} or config['memory']['mode'] not in {'hybrid','lexical_baseline'}:
         raise StateStoreError('Runtime memory configuration is invalid.')
-    if set(config['parser']) != {'artifacts_path','version'} or config['parser']['version'] != '2.113.0':
+    if set(config['parser']) != {'artifacts_path','resource_manifest_sha256','version'} or config['parser']['version'] != '2.113.0':
         raise StateStoreError('Runtime parser differs from the frozen version.')
     if set(config['research']) != {'intent','constraints','uncertainties'}:
         raise StateStoreError('Runtime research constraints are incomplete.')

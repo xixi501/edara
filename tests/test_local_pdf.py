@@ -1,7 +1,7 @@
 import hashlib, sys, types, tempfile
 from pathlib import Path
 import pytest
-from edara.stage1_docling import DOCLING_REQUESTED_VERSION, DoclingConfig, parse_local_pdf, select_sections
+from edara.stage1_docling import DOCLING_REQUESTED_VERSION, PARSER_RESOURCE_FILES, DoclingConfig, parse_local_pdf, select_sections, verify_parser_resources
 from edara.errors import ArtifactValidationError
 
 
@@ -23,11 +23,20 @@ def _fake_docling(monkeypatch, text: str = "# Title\n\n## Method\n\nThe bounded 
             assert Path(path).is_file()
             return Converted()
 
-    monkeypatch.setenv("EDARA_DOCLING_ARTIFACTS_PATH", tempfile.gettempdir())
+    root = Path(tempfile.gettempdir()) / 'parser-resources'
+    for name in PARSER_RESOURCE_FILES:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'synthetic parser resource')
+    monkeypatch.setenv("EDARA_DOCLING_ARTIFACTS_PATH", str(root))
     models = types.ModuleType("docling.datamodel.base_models")
     models.InputFormat = types.SimpleNamespace(PDF="pdf")
     options = types.ModuleType("docling.datamodel.pipeline_options")
     options.PdfPipelineOptions = lambda **kw: types.SimpleNamespace(**kw)
+    options.RapidOcrOptions = lambda **kw: types.SimpleNamespace(**kw)
+    accelerator = types.ModuleType("docling.datamodel.accelerator_options")
+    accelerator.AcceleratorOptions = lambda **kw: types.SimpleNamespace(**kw)
+    monkeypatch.setitem(sys.modules, "docling.datamodel.accelerator_options", accelerator)
     monkeypatch.setitem(sys.modules, "docling.datamodel.base_models", models)
     monkeypatch.setitem(sys.modules, "docling.datamodel.pipeline_options", options)
     converter_module.PdfFormatOption = lambda **kw: types.SimpleNamespace(**kw)
@@ -152,6 +161,41 @@ def test_unprepared_docling_resources_do_not_construct_converter(monkeypatch, tm
     result = parse_local_pdf(pdf)
     assert result.status == "unavailable"
     assert result.error == "resources_missing"
+
+
+def test_parser_resources_bind_bytes_and_reject_missing_or_substituted_assets(tmp_path, monkeypatch):
+    import json
+    from edara.stage1_docling import _import_converter
+    _fake_docling(monkeypatch)
+    root = Path(__import__('os').environ['EDARA_DOCLING_ARTIFACTS_PATH'])
+    entries = [dict(path=name, sha256=hashlib.sha256((root/name).read_bytes()).hexdigest())
+        for name in PARSER_RESOURCE_FILES]
+    manifest = root/'resource-manifest.json'
+    manifest.write_text(json.dumps(dict(docling_version=DOCLING_REQUESTED_VERSION, files=entries)))
+    digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    verify_parser_resources(root, digest)
+    with pytest.raises(ArtifactValidationError, match='frozen identity'):
+        verify_parser_resources(root, '0'*64)
+    (root/PARSER_RESOURCE_FILES[-1]).write_bytes(b'substituted')
+    with pytest.raises(ArtifactValidationError, match='frozen identity'):
+        verify_parser_resources(root, digest)
+    (root/PARSER_RESOURCE_FILES[-1]).unlink()
+    assert _import_converter()[2] == 'resources_missing'
+
+
+def test_parser_explicitly_uses_local_onnx_cpu_without_backend_fallback(monkeypatch):
+    from edara.stage1_docling import _import_converter
+    _fake_docling(monkeypatch)
+    seen = {}
+    def capture(**kwargs):
+        seen.update(kwargs)
+        return types.SimpleNamespace(**kwargs)
+    monkeypatch.setattr(sys.modules['docling.datamodel.pipeline_options'], 'PdfPipelineOptions', capture)
+    assert _import_converter()[0] is not None
+    assert seen['ocr_options'].backend == 'onnxruntime'
+    assert seen['accelerator_options'].device == 'cpu'
+    assert seen['accelerator_options'].num_threads == 4
+    assert seen['enable_remote_services'] is False
 
 
 def test_native_parser_does_not_assume_old_workspace_depth(monkeypatch):

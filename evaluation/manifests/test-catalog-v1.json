@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "dc180e4e4e21f83787bd0f714fa119cfec9d54150d78fd78c2ebadb06adf048f",
+    "feature_registry_fixed_tests_sha256": "1ddf7fe63d59e1ee17f5ab5e2b2492fa9bf6f2c02427ce4a197ab9c43e9bf048",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 42,
-    "test_record_count": 252
+    "test_record_count": 254
   },
   "tests": [
     {
@@ -234,7 +234,7 @@
         "P24-P4-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "1f0a1f0da1bdbbfe472e11bae073865d4847e431fa440849e92a218f28423b08",
+      "file_sha256": "a0bcf960b83cf0755d7b25ba6e8f9b87e6ebfbaf06deb59cb0e30bbfd3ade235",
       "historical_node_ids": [],
       "historical_source_sha256": [
         "6b373c3a9363882e0269082b9a16ba56e2683b65dae20411c6084873838e0c98"
@@ -252,12 +252,14 @@
         "P24-P4-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "1f0a1f0da1bdbbfe472e11bae073865d4847e431fa440849e92a218f28423b08",
+      "file_sha256": "a0bcf960b83cf0755d7b25ba6e8f9b87e6ebfbaf06deb59cb0e30bbfd3ade235",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "2f5e6bde0ca2dcb2fcd3383de4f3ec6a0f0a5fdeadd1f751d88ff0a8980c64eb"
+      ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "2f5e6bde0ca2dcb2fcd3383de4f3ec6a0f0a5fdeadd1f751d88ff0a8980c64eb",
+      "source_sha256": "4851ea60408113dc42bc6fc83455172e468f6454df92a6fd2ca08a288b2eabd0",
       "stable_test_id": "test-9d780902128ed654c948",
       "suite": "unit"
     },
@@ -268,7 +270,7 @@
         "P24-P4-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "1f0a1f0da1bdbbfe472e11bae073865d4847e431fa440849e92a218f28423b08",
+      "file_sha256": "a0bcf960b83cf0755d7b25ba6e8f9b87e6ebfbaf06deb59cb0e30bbfd3ade235",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -284,7 +286,7 @@
         "P24-P4-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "1f0a1f0da1bdbbfe472e11bae073865d4847e431fa440849e92a218f28423b08",
+      "file_sha256": "a0bcf960b83cf0755d7b25ba6e8f9b87e6ebfbaf06deb59cb0e30bbfd3ade235",
       "historical_node_ids": [],
       "historical_source_sha256": [
         "7fb24c4a0e1422edd9918d23c8d2bc9bd1621cd26c41bdb2357100e745cb8f3b"
@@ -2853,7 +2855,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_docling_is_active_by_default_without_fallback",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "53e7a332cf5374698817cae716ee692fe11e51a4766b3d681219a355d164a29b",
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2867,7 +2869,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_docling_missing_dependency_is_unavailable",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "53e7a332cf5374698817cae716ee692fe11e51a4766b3d681219a355d164a29b",
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2881,7 +2883,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_docling_stages_non_ascii_windows_path_and_cleans_temp",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "53e7a332cf5374698817cae716ee692fe11e51a4766b3d681219a355d164a29b",
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2895,7 +2897,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_docling_success_sections_limits_and_provenance",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "53e7a332cf5374698817cae716ee692fe11e51a4766b3d681219a355d164a29b",
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2909,7 +2911,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_empty_and_corrupt_pdf_fail_closed",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "53e7a332cf5374698817cae716ee692fe11e51a4766b3d681219a355d164a29b",
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2923,7 +2925,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_native_parser_does_not_assume_old_workspace_depth",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "53e7a332cf5374698817cae716ee692fe11e51a4766b3d681219a355d164a29b",
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2937,7 +2939,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_non_active_modes_and_fallback_are_rejected",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "53e7a332cf5374698817cae716ee692fe11e51a4766b3d681219a355d164a29b",
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2948,10 +2950,42 @@
     },
     {
       "current_file_path": "tests/test_local_pdf.py",
+      "current_pytest_node_id": "tests/test_local_pdf.py::test_parser_explicitly_uses_local_onnx_cpu_without_backend_fallback",
+      "feature_registry_feature_ids": [
+        "P24-P4-W5"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "4bad782d5fbf98e479c3e9180ee8b8867a14306710c4791b4058a3abd7359a4c",
+      "stable_test_id": "test-fa92322d2446e5997fde",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_local_pdf.py",
+      "current_pytest_node_id": "tests/test_local_pdf.py::test_parser_resources_bind_bytes_and_reject_missing_or_substituted_assets",
+      "feature_registry_feature_ids": [
+        "P24-P4-W5"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "b434db38e668ebc0d1e52cc64393b9128980f6e621b0b6ec090496023eb8981a",
+      "stable_test_id": "test-0583281841b15736161e",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_local_pdf.py",
       "current_pytest_node_id": "tests/test_local_pdf.py::test_select_sections_keeps_exact_source_spans",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "53e7a332cf5374698817cae716ee692fe11e51a4766b3d681219a355d164a29b",
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2965,7 +2999,7 @@
       "current_pytest_node_id": "tests/test_local_pdf.py::test_unprepared_docling_resources_do_not_construct_converter",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "53e7a332cf5374698817cae716ee692fe11e51a4766b3d681219a355d164a29b",
+      "file_sha256": "af57121f46765023e49fd977449f679f31c415e8082f527a0a28bf781219108a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],

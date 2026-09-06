@@ -34,7 +34,7 @@ CLI 返回 0 表示命令成功或目标已完成，2 表示研究已暂停，1 
 
 旧目录与 v1 运行继续由旧仓库读取。本项目只为新运行使用 v2；迁移不是已有 run 的格式转换。
 
-本地 PDF 解析要求精确 Docling 版本及显式的 EDARA_DOCLING_ARTIFACTS_PATH（已准备的绝对资源目录）。未配置资源时返回 unavailable/resources_missing，不使用 Docling 的默认自动准备路径。解析语义沿用原有段落选择与来源 hash；本轮只验收 fake parser、缺失依赖及资源失败路径，不声明大型解析环境已验收。
+本地 PDF 解析使用冻结版本的 Docling、RapidOCR 与 ONNX Runtime，在 CPU 上读取预先准备的布局、表格和 OCR 资源。运行配置绑定资源目录及清单 hash，启动时逐项验证内容；缺失或内容不符时拒绝启动。解析固定使用 ONNX 后端，不自动选择其他 OCR 引擎或下载权重。独立解析接口仍要求显式的 EDARA_DOCLING_ARTIFACTS_PATH；未配置资源时返回 unavailable/resources_missing。段落选择与来源 hash 保持原义，环境验证与真实科研运行分别出具证据。
 
 ## 组件使用与装配
 

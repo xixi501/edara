@@ -108,6 +108,15 @@ def test_live_ports_are_explicit_without_calls_or_hidden_cache(tmp_path,monkeypa
     config['memory']['mode']='lexical_baseline'
     resources = tmp_path/'parser';resources.mkdir()
     config['parser']['artifacts_path']=str(resources)
+    from edara.stage1_docling import PARSER_RESOURCE_FILES
+    import hashlib
+    entries=[]
+    for name in PARSER_RESOURCE_FILES:
+        path=resources/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b'fixture')
+        entries.append(dict(path=name,sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+    manifest=resources/'resource-manifest.json'
+    manifest.write_text(json.dumps(dict(docling_version='2.113.0',files=entries)))
+    config['parser']['resource_manifest_sha256']=hashlib.sha256(manifest.read_bytes()).hexdigest()
     config['hard_budget']['max_cost_microusd']=1000000
     prices={(s['base_url'],s['identity']['model_id']) for s in config['roles'].values()}
     config['billing_policy']=dict(schema_version=POLICY_SCHEMA_VERSION,currency='USD',max_calls=144,

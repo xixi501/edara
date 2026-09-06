@@ -71,6 +71,8 @@ def build_live_ports(store, workspace, config, context):
     if config['network']['mode'] == 'offline':
         raise StateStoreError('Offline CLI cannot dispatch live providers; synthetic ports belong to the test harness.')
     resources = local_directory(config['parser']['artifacts_path'])
+    from edara.stage1_docling import verify_parser_resources
+    verify_parser_resources(resources, config['parser']['resource_manifest_sha256'])
     try:
         if version('docling') != config['parser']['version']:
             raise StateStoreError('Installed Docling differs from the frozen parser.')

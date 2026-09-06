@@ -33,6 +33,7 @@
   },
   "parser": {
     "artifacts_path": null,
+    "resource_manifest_sha256": null,
     "version": "2.113.0"
   },
   "research": {
@@ -115,5 +116,5 @@
       }
     }
   },
-  "schema_version": "edara.agent-runtime-config/v2"
+  "schema_version": "edara.agent-runtime-config/v3"
 }

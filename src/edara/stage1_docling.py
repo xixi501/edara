@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import importlib
 import importlib.metadata
 import os
@@ -20,6 +21,39 @@ DOCLING_REQUESTED_VERSION = "2.113.0"
 
 
 DOCLING_IMPORT = "docling"
+
+PARSER_RESOURCE_FILES = (
+    "docling-project--docling-layout-heron/config.json",
+    "docling-project--docling-layout-heron/preprocessor_config.json",
+    "docling-project--docling-layout-heron/model.safetensors",
+    "docling-project--docling-models/model_artifacts/tableformer/accurate/tm_config.json",
+    "docling-project--docling-models/model_artifacts/tableformer/accurate/tableformer_accurate.safetensors",
+    "RapidOcr/onnx/PP-OCRv6/det/PP-OCRv6_det_small.onnx",
+    "RapidOcr/onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx",
+    "RapidOcr/onnx/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx",
+)
+
+
+def verify_parser_resources(root: Path, expected_sha256: str) -> None:
+    """Bind the prepared layout, table and OCR bytes before a live run."""
+    try:
+        data = (root / "resource-manifest.json").read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected_sha256:
+            raise ValueError("manifest identity differs")
+        manifest = json.loads(data)
+        entries = manifest["files"]
+        if (manifest["docling_version"] != DOCLING_REQUESTED_VERSION
+                or len(entries) != len(PARSER_RESOURCE_FILES)
+                or {item["path"] for item in entries} != set(PARSER_RESOURCE_FILES)):
+            raise ValueError("resource set differs")
+        for item in entries:
+            path = root / item["path"]
+            if any(_path_is_linklike(p) for p in (path, *path.parents)):
+                raise ValueError("resource path is a link")
+            if hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+                raise ValueError("resource bytes differ")
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise Stage1DoclingError("Prepared PDF parser resources are missing or differ from their frozen identity.") from error
 
 
 DOCILING_IMPORT = DOCLING_IMPORT
@@ -359,10 +393,15 @@ def _import_converter() -> tuple[Any | None, str, str | None]:
     resource = os.environ.get("EDARA_DOCLING_ARTIFACTS_PATH", "")
     if not resource or not Path(resource).is_absolute() or not Path(resource).is_dir():
         return None, version, "resources_missing"
+    if any(not (Path(resource) / name).is_file() for name in PARSER_RESOURCE_FILES):
+        return None, version, "resources_missing"
     # Docling uses explicit local artifacts instead of its download path.
     from docling.datamodel.base_models import InputFormat
-    from docling.datamodel.pipeline_options import PdfPipelineOptions
-    options = PdfPipelineOptions(artifacts_path=Path(resource), enable_remote_services=False)
+    from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
+    from docling.datamodel.accelerator_options import AcceleratorOptions
+    options = PdfPipelineOptions(artifacts_path=Path(resource), enable_remote_services=False,
+        ocr_options=RapidOcrOptions(backend="onnxruntime"),
+        accelerator_options=AcceleratorOptions(device="cpu", num_threads=4))
     return lambda: converter(format_options={
         InputFormat.PDF: converter_module.PdfFormatOption(pipeline_options=options)
     }), version, None

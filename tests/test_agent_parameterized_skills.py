@@ -102,6 +102,19 @@ def test_parameterized_prompt_and_changed_material_mapping_are_rejected(tmp_path
         assert initial['policy_decision']['decision_type']=='execute_action'
         assert initial['policy_decision']['material_ids']==[]
         assert initial['selected_action']['action_id']==initial['selected_action']['capability_id']
+        from edara.agent.store_v2 import ObjectRef
+        initial_view=store.read_object(ObjectRef.parse(initial['policy_view_ref']))
+        annotation=dict(question='Read the authorized topic',evidence_goals=['scope'],
+                        priorities=['source_grounding'],strategy='Initialize the fixed task',uncertainties=[])
+        selection=dict(schema_version='edara.agent-skill-selection/v1',
+                       capability_id=initial['selected_action']['capability_id'],
+                       reason_code=initial['policy_decision']['reason_code'],material_ids=[],research_intent=annotation)
+        assert validate_policy_decision_v2(selection,view=initial_view)==initial['policy_decision']
+        assert selection['research_intent']==annotation
+        with pytest.raises(ArtifactValidationError,match='cannot select materials'):
+            validate_policy_decision_v2(dict(selection,material_ids=['invented']),view=initial_view)
+        with pytest.raises(ArtifactValidationError,match='Only a plan_delta'):
+            validate_policy_decision_v2(dict({k:v for k,v in initial['policy_decision'].items() if k!='add_nodes'},research_intent=annotation),view=initial_view)
         loop.step(created_at=f.NOW,policy_model=policy)
         turn=loop.select_next(created_at=f.NOW,policy_model=policy)
         from edara.agent.store_v2 import ObjectRef

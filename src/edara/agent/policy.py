@@ -641,7 +641,8 @@ def validate_parameterized_decision(value, *, view):
         raw = dict(schema_version=POLICY_DECISION_V3_SCHEMA,
             decision_type=next(k for k,v in _DECISION_ACTION_TYPE.items() if v == action['action_type']),
             selected_action_id=action['action_id'],reason_code=selection['reason_code'],
-            material_ids=selection['material_ids'],research_intent=selection['research_intent'])
+            material_ids=selection['material_ids'],
+            research_intent=selection['research_intent'] if action['action_type'] == 'propose_plan_delta' else None)
     else:
         # The persisted normalized decision retains its internal action type.
         raw = _exact(value, {'schema_version','decision_type','selected_action_id','reason_code','material_ids','research_intent'}, 'Parameterized decision')

@@ -95,6 +95,7 @@ schema_version, decision_type, selected_action_id, reason_code, add_nodes,
 research_intent. schema_version is edara.agent-policy-decision/v2, add_nodes is
 [], and research_intent is null. decision_type maps execute_skill to
 execute_action, pause to pause, and propose_finish to propose_finish.
+For action_type propose_plan_delta, decision_type MUST be plan_delta.
 
 The response schema is ALWAYS exactly "edara.agent-policy-decision/v2". Never
 copy the PolicyView schema and never use decision/v1. If prior_policy_failure
@@ -108,10 +109,14 @@ sequence. Do not plan more queries when an available query or source can
 answer the need. Empty results, unavailable services and irrelevant results
 are different observations: explain whether to change query, try another
 available query, inspect candidates, or pause. Adapt research_intent to the
-feedback; preserve the user's objective and constraints. Provide these fields:
+feedback; preserve the user's objective and constraints. research_intent is a
+nested object with exactly these fields:
 schema_version, intent_id, question, evidence_goals, priorities, strategy,
 uncertainties. Copy intent_id exactly from the PolicyView; you may narrow the
-other intent fields within the user's objective and constraints. The Kernel
+other intent fields within the user's objective and constraints. strategy must
+be exactly breadth_first, mechanism_first, or boundary_first; put explanatory
+text in question, evidence_goals, priorities, or uncertainties. Its schema_version
+remains edara.research-plan-intent/v1. The Kernel
 derives the persisted intent ID. Prefer a useful non-pause action unless a real
 budget, safety, permission, resource, or no-progress blocker exists.
 

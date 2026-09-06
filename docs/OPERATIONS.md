@@ -58,6 +58,8 @@ CLI 返回 0 表示命令成功或目标已完成，2 表示研究已暂停，1 
 
 原生联网装配显式注入同一个 NetworkTransport 到 Loop 和 SearchAdapter。实际 HTTP 请求、内部重试与重定向计入累计额度；未知网络结果保留预留，恢复不会无条件重发。仅准备模型请求便超过冻结额度时，控制层记录预算暂停；收到但尚未科学提交的响应继续保留供复用。
 
+检索请求按单次上限与剩余下载额度中的较小值预留，并据此限制响应读取；不要求每次都剩余一个完整的单次上限。累计额度用尽时由控制层暂停。检索适配器原样传递本地预算和状态校验错误，不重试、不生成提供商故障记录；只有实际外部请求才计入网络次数。
+
 ```python
 from edara.agent.native_routing import native_routing_context
 from edara.agent.proposal_capability_routing import ProposalDesignCoordinator

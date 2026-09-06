@@ -2268,6 +2268,107 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_network_state.py::test_request_reservation_uses_remaining_bytes_and_survives_reopen",
+          "tests/test_agent_network_state.py::test_search_preserves_local_errors_without_retry",
+          "tests/test_agent_network_state.py::test_loop_pauses_on_local_search_budget_without_provider_receipt"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Frozen runs remain unchanged; replay synthetic retrieval outcomes and create new acceptance runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.resource_boundary",
+            "metric_id": "resource_boundary",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "ea4b781f0d532b1721fbf88b656e57cce8b5d634",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "e0d08e80f68ca25b8a8be71e4c3712713bb75740a29ff379724c5ed606204762",
+        "inputs": [
+          {
+            "path": "src/edara/agent/network_state.py",
+            "sha256": "5fd444288d7d85ebae3b1865533b46754fde35d0a5117f1f340bd63d114cd754"
+          },
+          {
+            "path": "src/edara/search/adapter.py",
+            "sha256": "7816585b0e89923bd71908e6a798f6004b4c1acbd20c11dd59d737cd25101a29"
+          },
+          {
+            "path": "tests/control_fixture.py",
+            "sha256": "70dfa2bb3fbdfdccf1768eebfc9fb78388c97dc7cfce50d5b81d84ccdaa84b9f"
+          },
+          {
+            "path": "tests/test_agent_network_state.py",
+            "sha256": "2dbecd54fb9587fe423468e55d2dade77edf8e845c3a3618f7d43ff7cf5e0e8f"
+          }
+        ],
+        "observation": "Prior Stage 0 retained arXiv results, misclassified a local OpenAlex reservation failure, then paused on an uncertain Policy timeout."
+      },
+      "consumers": [
+        "NativeResearchLoop",
+        "LiteratureDiscoveryCapabilityPack"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/search/adapter.py",
+          "src/edara/agent/network_state.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W2"
+        ]
+      },
+      "expected_behavior": "Reserve at most remaining authorized bytes, preserve local validation errors through search adapters, pause on exhausted local budget without retries or false provider receipts; evaluate lower Policy thinking effort in new frozen attempts.",
+      "feature_id": "P24-P5-W3",
+      "implementation": {
+        "boundary": "No new controller, Store schema, source deletion, budget increase or retry of uncertain calls.",
+        "commits": [],
+        "paths": [
+          "src/edara/search/adapter.py",
+          "src/edara/agent/network_state.py",
+          "tests/test_agent_network_state.py",
+          "tests/control_fixture.py"
+        ]
+      },
+      "non_goals": [
+        "Change scientific review or research action selection",
+        "Increase the cumulative download or monetary ceiling",
+        "Automatically retry uncertain model calls",
+        "Prove model quality from format probes",
+        "Expand Stage 1-3"
+      ],
+      "problem": "Search adapters misclassify local Store/budget errors as provider failures; a per-request byte reservation equal to the whole budget prevents a second request after any successful response.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "Preserve local retrieval failures and bound request reservations"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_native_policy.py::test_native_policy_reuses_original_view_and_response_after_reopen",
           "tests/test_agent_research_execution_state.py::test_injected_source_failure_is_failed_resource_not_scientific_rejection",
           "tests/test_agent_research_execution_state.py::test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution",

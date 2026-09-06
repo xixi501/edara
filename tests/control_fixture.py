@@ -94,13 +94,13 @@ def open_store(path, *, create=False):
     return AgentStateStoreV2.open(path, codecs=CODECS, validators=VALIDATORS, writable=True)
 
 
-def setup(store, *, initialize=False, steps=96):
+def setup(store, *, initialize=False, steps=96, download_bytes=1024**3):
     def initialize_control_task(store, root):
         root['policy_identity'] = POLICY_IDENTITY
         root['prompt_capsule'] = store.put_blob('run_capsule',CAPSULE_SCHEMA,POLICY_PROMPT_BYTES).as_dict()
         root['config_capsule'] = store.put_blob('run_capsule',CAPSULE_SCHEMA,canonical_json_bytes({'control':{
             'schema_version':CONFIG_SCHEMA,'target':'evidence-prefix','limits':{'max_steps':steps,'max_executor_calls':88,
-            'max_network_requests':120,'max_download_bytes':1024**3}}})).as_dict()
+            'max_network_requests':120,'max_download_bytes':download_bytes}}})).as_dict()
         auth = json.loads(store.read_blob(ObjectRef.parse(root['budget_capsule'])))
         auth['roles']['policy'] = auth['roles']['scientific_reviewer'] | {'identity':POLICY_IDENTITY,
             'max_calls':72,'max_input_tokens':900000,'max_output_tokens':300000,'request_input_token_bound':40000,

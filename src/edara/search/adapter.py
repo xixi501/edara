@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 from pathlib import Path
 
-from edara.errors import SearchAPIError
+from edara.errors import ArtifactValidationError, SearchAPIError
 
 from edara.network_cache import NetworkCache, request_fingerprint
 
@@ -859,6 +859,8 @@ class SearchAdapter:
                         time.sleep(delay)
                         continue
                     raise SearchAPIError(f"arXiv search failed: {category}") from error
+                except ArtifactValidationError:
+                    raise
                 except Exception as error:
                     category = _safe_error_category(error)
                     raise SearchAPIError(f"arXiv search failed: {category}") from error
@@ -992,6 +994,8 @@ class SearchAdapter:
                 )
             logger.info("OpenAlex search returned %d results", len(papers))
             return papers
+        except ArtifactValidationError:
+            raise
         except Exception as error:
             category = _safe_error_category(error)
             logger.warning("OpenAlex search failed: %s", category)
@@ -1092,6 +1096,8 @@ class SearchAdapter:
                     )
                 )
             return citations
+        except ArtifactValidationError:
+            raise
         except Exception as error:
             category = _safe_error_category(error)
             logger.warning("OpenAlex citation lookup failed: %s", category)
@@ -1180,6 +1186,8 @@ class SearchAdapter:
                 if e.code == 404:
                     return {}
                 raise SearchAPIError(_safe_error_category(e)) from e
+            except ArtifactValidationError:
+                raise
             except Exception as e:
                 category = _safe_error_category(e)
                 last_err = category

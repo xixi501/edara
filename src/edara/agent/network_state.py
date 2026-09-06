@@ -126,7 +126,7 @@ class NetworkTransport:
                 if not getattr(handler, '_edara_metered', False):
                     handler.redirect_request = tracked
                     handler._edara_metered = True
-        key = self._prepare(request.full_url, max_bytes)
+        key, max_bytes = self._prepare(request.full_url, max_bytes)
         try:
             response = opener.open(request, timeout=timeout)
         except BaseException:
@@ -140,8 +140,14 @@ class NetworkTransport:
                    if view.read_object(ref)['phase'] == 'prepared']
         if pending:
             raise StateStoreError('A network request has an uncertain result; reconcile it before more reads.')
-        return self.journal.prepare(self.invocation_id, {'url':url, 'attempt':len(view.references('network_operations'))},
-                                    byte_limit=byte_limit)
+        from .run_control import control_config
+        remaining = control_config(view)['limits']['max_download_bytes'] - network_usage(view)['download_bytes']
+        if remaining <= 0:
+            raise NetworkBudgetExceeded('Network download budget is exhausted.')
+        byte_limit = min(byte_limit, remaining)
+        key = self.journal.prepare(self.invocation_id, {'url':url, 'attempt':len(view.references('network_operations'))},
+                                   byte_limit=byte_limit)
+        return key, byte_limit
 
     def _redirect(self, url):
         view = self.journal.store.view()

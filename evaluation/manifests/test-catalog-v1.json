@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "b86d70910438a8eaee82cd7055123586baa6a278785a1365f8d040b1c0f005d4",
+    "feature_registry_fixed_tests_sha256": "1c9deb7363d33a3a34eba10e15f99abe182f0bbb5a054ef4fb024721eae2829c",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 46,
-    "test_record_count": 276
+    "test_record_count": 279
   },
   "tests": [
     {
@@ -1076,12 +1076,28 @@
     },
     {
       "current_file_path": "tests/test_agent_network_state.py",
+      "current_pytest_node_id": "tests/test_agent_network_state.py::test_loop_pauses_on_local_search_budget_without_provider_receipt",
+      "feature_registry_feature_ids": [
+        "P24-P5-W3"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "4ebb5ac994a4e74a5a5e7ab05f43f5e46776bbecf2fef815ab0a7eb65402e98c",
+      "stable_test_id": "test-824be1959163e3e03cfc",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_network_state.py",
       "current_pytest_node_id": "tests/test_agent_network_state.py::test_network_reservation_reopen_limits_and_no_implicit_resend",
       "feature_registry_feature_ids": [
         "P24-P4-W1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "2dbecd54fb9587fe423468e55d2dade77edf8e845c3a3618f7d43ff7cf5e0e8f",
+      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1097,7 +1113,7 @@
         "P24-P4-W1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "2dbecd54fb9587fe423468e55d2dade77edf8e845c3a3618f7d43ff7cf5e0e8f",
+      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1108,18 +1124,50 @@
     },
     {
       "current_file_path": "tests/test_agent_network_state.py",
+      "current_pytest_node_id": "tests/test_agent_network_state.py::test_request_reservation_uses_remaining_bytes_and_survives_reopen",
+      "feature_registry_feature_ids": [
+        "P24-P5-W3"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "34cef12d330ee6f23a552631a41bdaf20c3812032b1e2ba5a98c0c1898ff51a3",
+      "stable_test_id": "test-0a74b152e8bf11573684",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_network_state.py",
       "current_pytest_node_id": "tests/test_agent_network_state.py::test_search_internal_retry_counts_each_actual_request",
       "feature_registry_feature_ids": [
         "P24-P4-W1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "2dbecd54fb9587fe423468e55d2dade77edf8e845c3a3618f7d43ff7cf5e0e8f",
+      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
       "owner": "component_owner",
       "source_sha256": "1e23ff1f86cf3922d9e8c256826398943795657ae4cac676a71ea419c26aec0f",
       "stable_test_id": "test-1aa0c81f36dd8e882ddd",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_network_state.py",
+      "current_pytest_node_id": "tests/test_agent_network_state.py::test_search_preserves_local_errors_without_retry",
+      "feature_registry_feature_ids": [
+        "P24-P5-W3"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "e3464f34cda70dfc83d24dc429af3770b29db22a5cfda057e79d6a9d41a772f8",
+      "stable_test_id": "test-d4f17140666c8254b83d",
       "suite": "unit"
     },
     {

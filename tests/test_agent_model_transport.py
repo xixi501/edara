@@ -110,6 +110,28 @@ def test_original_response_and_exact_messages_survive_reopen_without_resend(tmp_
         assert store.verify()["verdict"] == "passed"
 
 
+@pytest.mark.parametrize('content', ['', '{"answer":"partial"}'])
+def test_truncated_response_is_retained_charged_and_not_retried(tmp_path, monkeypatch, content):
+    from edara.agent.model_transport import ProviderOutputTruncated
+    response=json.loads(response_bytes())
+    response['choices'][0].update(finish_reason='length',message={'content':content})
+    raw=json.dumps(response).encode();requests=[]
+    fake_http(monkeypatch,raw,requests)
+    ledger=LLMBudgetLedger(_policy(),tmp_path/'billing.json')
+    with create(tmp_path) as store:
+        call,_=prepare(store)
+        with pytest.raises(ProviderOutputTruncated,match='incomplete'):
+            transport(store,ledger).obtain(call)
+        assert ModelCallJournal(store).record(call)['phase']=='received'
+        assert ledger.receipt()['attempts'][0]['status']=='completed'
+        assert base64.b64decode(json.loads(ModelCallJournal(store).saved_response(call)[0])['provider_response_base64'])==raw
+    with reopen(tmp_path) as store:
+        with pytest.raises(ProviderOutputTruncated):
+            transport(store,ledger).obtain(call)
+        assert len(requests)==1 and len(ledger.receipt()['attempts'])==1
+        assert store.verify()['verdict']=='passed'
+
+
 def test_response_capture_precedes_billing_and_recovers_same_reservation(tmp_path, monkeypatch):
     raw, requests = response_bytes(), []
     fake_http(monkeypatch, raw, requests)

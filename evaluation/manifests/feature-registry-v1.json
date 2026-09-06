@@ -1870,7 +1870,9 @@
           "tests/test_agent_evidence_state.py::test_received_review_resumes_in_new_process_once",
           "tests/test_local_pdf.py::test_parser_resources_bind_bytes_and_reject_missing_or_substituted_assets",
           "tests/test_local_pdf.py::test_parser_explicitly_uses_local_onnx_cpu_without_backend_fallback",
-          "tests/test_agent_store_v2.py::test_short_concurrent_reader_does_not_abort_the_single_writer"
+          "tests/test_agent_store_v2.py::test_short_concurrent_reader_does_not_abort_the_single_writer",
+          "tests/test_agent_model_transport.py::test_truncated_response_is_retained_charged_and_not_retried",
+          "tests/test_agent_run_control.py::test_truncated_model_output_pauses_without_scientific_completion"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -1942,7 +1944,10 @@
           "tests/test_local_pdf.py",
           "tests/test_agent_cli.py",
           "src/edara/agent/store_v2.py",
-          "tests/test_agent_store_v2.py"
+          "tests/test_agent_store_v2.py",
+          "src/edara/agent/native_loop.py",
+          "tests/test_agent_model_transport.py",
+          "tests/test_agent_run_control.py"
         ]
       },
       "non_goals": [

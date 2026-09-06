@@ -1,0 +1,67 @@
+{
+  "baseline_commit": "e5aed420dbc16afaf58062bd021b608168d10bf8",
+  "checks": {
+    "installed_regression": "3 passed",
+    "new_request_probe": {
+      "campaign_manifest_sha256": "926d772d2654c76737557ff185c63b9621f78e46d78e7230bcaf01f08a5043fb",
+      "configured_model": "deepseek-v4-flash",
+      "parameters": {
+        "json_mode": true,
+        "max_tokens": 32768,
+        "request_options": {
+          "reasoning_effort": "high",
+          "thinking": {
+            "type": "enabled"
+          }
+        },
+        "response_format_json": true,
+        "temperature": 1
+      },
+      "request_sha256": "859a40642852d0e820aab39ed9b2931f4edbbe8f69cb8f02e09343a9bde7d045",
+      "response_model": "deepseek-v4-flash",
+      "response_sha256": "467cea1b70d9ff15f88ee81fb6f560660c48c4c325c7b8f3257adf7ea09da4ad",
+      "schema_version": "edara.model-capability-probe/v3",
+      "status": "passed",
+      "usage": {
+        "input_tokens": 133,
+        "output_tokens": 42,
+        "total_tokens": 175
+      }
+    },
+    "source_regression": "22 passed"
+  },
+  "configuration_change": {
+    "deepseek_request_output_bound": 32768,
+    "scope": "future new runs only",
+    "unchanged": [
+      "DeepSeek identity and thinking high",
+      "Reviewer parameters",
+      "cumulative token limits",
+      "campaign research 90 CNY and Judge 10 CNY"
+    ]
+  },
+  "reports": {
+    "parser-preparation/truncated-response-tests.xml": "9c1b4afd985e2b3ff9db8b7ad4751e288cff9b738d0a2fd831d117a2fb9cb5c4",
+    "truncated-response-fix/installed-tests.xml": "bb91ad67303de2cf323b1441b513f02bf7256fa993738ffcac8d14bcb4b830e1"
+  },
+  "rollback": "Revert this implementation; preserve A history and original wheels. No additional A attempt.",
+  "schema_version": "edara.truncated-response-fix/v1",
+  "sources": {
+    "src/edara/agent/model_transport.py": "f1b936e9bc106f54f9ec085b332787410102094aae39ab0c92fd2e16e11177df",
+    "src/edara/agent/native_loop.py": "3d48b9f145d95ed4a551eecb8b56b680d2385daa6949d3b2bc943cea3ce56729",
+    "tests/test_agent_model_transport.py": "c1faed1dd78bd36ff12caf3716009ee62816ae91da93aea669746368794b1044",
+    "tests/test_agent_run_control.py": "0b37415d87de293e182f0f28c130699764168f592640cc5d77f60d96e4da5c88"
+  },
+  "trigger": {
+    "attempt": 2,
+    "completion_tokens": 8192,
+    "engineering": "failed",
+    "final_content_chars": 0,
+    "finish_reason": "length",
+    "reruns_exhausted": true,
+    "retained_run_audit": "passed",
+    "scenario": "A",
+    "scientific": "not_completed"
+  },
+  "verdict": "passed"
+}

@@ -18,6 +18,10 @@ DELIVERY_SCHEMA = "edara.agent-provider-delivery/v1"
 PARAMETERS = {"max_tokens", "temperature", "json_mode", "request_options", "response_format_json"}
 
 
+class ProviderOutputTruncated(StateStoreError):
+    """A saved and accounted response exhausted its output allowance."""
+
+
 def _provider_usage(raw: bytes):
     try:
         value = json.loads(raw)
@@ -53,9 +57,12 @@ def read_provider_delivery(saved: bytes, *, model_id: str, usage):
 
 def provider_response_content(response):
     try:
-        content = response["choices"][0]["message"]["content"]
+        choice = response["choices"][0]
+        content = choice["message"]["content"]
     except (KeyError, IndexError, TypeError) as error:
         raise StateStoreError("Saved provider response lacks model content.") from error
+    if choice.get("finish_reason") == "length":
+        raise ProviderOutputTruncated("Provider output token limit reached; saved response is incomplete.")
     if not isinstance(content, str):
         raise StateStoreError("Saved model content is not text.")
     return content

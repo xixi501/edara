@@ -65,6 +65,26 @@ def test_model_reservation_failure_pauses_without_dispatch(tmp_path):
         assert transport.sends==0 and not store.view().references('model_calls')
 
 
+def test_truncated_model_output_pauses_without_scientific_completion(tmp_path, monkeypatch):
+    from edara.agent.model_transport import ProviderOutputTruncated
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,transport,*_=f.setup(store,initialize=True)
+        obtain=transport.obtain
+        def truncated(*args,**kwargs):
+            obtain(*args,**kwargs)
+            raise ProviderOutputTruncated('Synthetic exhausted response allowance')
+        monkeypatch.setattr(transport,'obtain',truncated)
+        result=loop.step(created_at=f.NOW,policy_model=policy)
+        assert result['status']=='paused' and result['reason_code']=='model_output_truncated'
+        assert transport.sends==1
+        assert any(store.read_object(ref)['phase']=='received' for _,ref in store.view().references('model_calls'))
+        assert not store.view().references('completions') and not store.view().references('evidence')
+        assert store.verify()['verdict']=='passed'
+    with f.open_store(tmp_path) as store:
+        loop,*_=f.setup(store)
+        assert loop.status()==result
+
+
 def test_completion_rejects_missing_evidence_and_keeps_finish_pending(tmp_path):
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,*_ = f.setup(store,initialize=True)

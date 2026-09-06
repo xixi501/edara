@@ -184,6 +184,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .network_state import NetworkBudgetExceeded
         from .research_memory import ContextBudgetExceeded
         from edara.llm.budget import LLMBudgetError
+        from .model_transport import ProviderOutputTruncated
         try:
             return self._step(created_at=created_at, policy_model=policy_model)
         except ModelBudgetExceeded:
@@ -192,6 +193,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             return self.pause(created_at=created_at, reason_code='network_budget_exhausted')
         except ContextBudgetExceeded:
             return self.pause(created_at=created_at, reason_code='required_context_exceeds_budget')
+        except ProviderOutputTruncated:
+            return self.pause(created_at=created_at, reason_code='model_output_truncated')
         except LLMBudgetError as error:
             if error.code != 'budget_exhausted':
                 raise

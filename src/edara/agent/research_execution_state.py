@@ -39,6 +39,10 @@ def supersede_competing_routes(nodes, *, capability, node_id):
 def assess_research_result(capability, result, read_json, *, discovery=False):
     """Preserve the existing W11 resource, revision and evidence-gap meanings."""
     outputs = result["outputs"]
+    if discovery and capability == ATOM_EXTRACT_CAPABILITY and outputs['atom_count'] == 0:
+        return dict(failed=False, provider_fault=False, screen_revision=False, evidence_gap=False,
+                    result=_validate_result(dict(state='completed',failure_class=None,outcome='not_assessed',
+                                                 reason_code='no_source_bound_atoms')))
     if discovery and capability == ATOM_REVIEW_CAPABILITY and outputs['accepted_count'] == 0:
         return dict(failed=True, provider_fault=False, screen_revision=False, evidence_gap=False,
                     result=_validate_result(dict(state='rejected', failure_class='plan_error', outcome='not_assessed',
@@ -54,7 +58,7 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
                       else 'search_providers_unavailable')
             if empty:
                 state, failure = 'failed', 'resource_unavailable'
-        elif empty or int(outputs['revision_count']) > 0:
+        elif not any(i['verdict'] in {'accepted','support_only'} for i in read_json(outputs['review_sha256'])['items']):
             state, failure, reason = 'rejected', 'plan_error', 'screening_requires_research_decision'
         # Failure remains a failed attempt. A later Policy choice supersedes the
         # unavailable execution node; it never rewrites its receipt or verdict.
@@ -67,7 +71,7 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
     evidence_gap = capability == EVIDENCE_COVERAGE_CAPABILITY and int(outputs["open_gap_count"]) > 0
     checks = {
         SEARCH_CAPABILITY: "candidate_count", SCREEN_CAPABILITY: "accepted_count",
-        SHORTLIST_VERIFY_CAPABILITY: "accepted_count", FULLTEXT_ACQUIRE_CAPABILITY: "acquired_count",
+        SHORTLIST_VERIFY_CAPABILITY: "readable_count", FULLTEXT_ACQUIRE_CAPABILITY: "acquired_count",
         PDF_PARSE_CAPABILITY: "parsed_count", ATOM_EXTRACT_CAPABILITY: "atom_count",
         ATOM_REVIEW_CAPABILITY: "accepted_count", ATOM_FOCUS_CAPABILITY: "core_count",
         EVIDENCE_RELATION_CAPABILITY: "accepted_count", EVIDENCE_GRAPH_CAPABILITY: "accepted_relation_count",
@@ -246,6 +250,13 @@ def _derive_attempt(view, execution_ref, output_refs):
     refs = {ref.sha256: ref for ref in output_refs}
     workspace = ResearchArtifactReadView(view, staged_refs=tuple(ref for ref in refs.values()
                                                                if ref.kind == "research_artifact"))
+    if call['capability_id'] == SHORTLIST_VERIFY_CAPABILITY:
+        from .reading_selection import read_selection, SCHEMA
+        reading = read_selection(workspace, result['outputs']['shortlist_sha256'])
+        if reading.get('schema_version') == SCHEMA and (
+                reading['source_state_ref'] != call['source_state_ref']
+                or any(reading[k] != call['inputs'][k] for k in ('candidate_set_sha256','review_sha256','query_plan_sha256'))):
+            raise StateStoreError('Reading selection differs from its fixed execution inputs.')
     from .discovery_planning import active_discovery
     from .atomization_planning import active_atomization
     from .plan_state import read_plan

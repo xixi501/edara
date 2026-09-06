@@ -100,7 +100,7 @@ def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outco
         transport.choose_action = lambda view, default: next(a for a in view['legal_actions']
             if a['capability_id'] == QUERY_PLAN_CAPABILITY)
         turn = loop.select_next(created_at=f.NOW, policy_model=policy)
-        assert selected_node(turn['selected_action'])['capability_id'] == QUERY_PLAN_CAPABILITY
+        assert turn['policy_decision']['add_nodes'][0]['capability_id'] == QUERY_PLAN_CAPABILITY
         loop.step(created_at=f.NOW, policy_model=policy)
         assert store.view().get('discovery_requests', 'current')['turn_ref'] == store.view().reference('turn_decisions', turn['turn_id']).as_dict()
         request_ref = store.view().reference('discovery_requests', 'current')

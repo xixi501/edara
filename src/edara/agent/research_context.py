@@ -47,7 +47,7 @@ def context_sources(view, *, role, invocation_id=None):
         # A transitive parsed-paper reference is permission to retrieve, not a
         # demand to duplicate every paragraph of the PDF in every review.
         required |= {sha for sha in selected & active if catalog[sha][0].object_schema in {
-            'edara.technical-atom-set/v1', 'edara.evidence-statement/v1'}}
+            'edara.technical-atom-set/v1', 'edara.technical-atom-set/v2', 'edara.evidence-statement/v1'}}
         allowed = (inputs | selected) & active if role == 'scientific_reviewer' else active
     # Support, counterevidence and boundaries for the selected atom remain
     # mandatory together. A newer relation cannot overwrite a conflict.

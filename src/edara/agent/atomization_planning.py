@@ -12,6 +12,7 @@ from .research_evidence_skills import (
 from .store_v2 import StateStoreError, digest
 
 REQUEST_SCHEMA = 'edara.atomization-request/v1'
+REQUEST_V2_SCHEMA = 'edara.atomization-request/v2'
 CAPABILITIES = frozenset({FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY,
     PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_EXTRACT_CAPABILITY,
     ATOM_REVIEW_CAPABILITY, ATOM_FOCUS_CAPABILITY})
@@ -28,16 +29,26 @@ def active_atomization(plan):
 
 def validate_atomization_request(value):
     from .discovery_planning import validate_discovery_request, REQUEST_SCHEMA as DISCOVERY_SCHEMA
-    if not isinstance(value, dict) or set(value) != {
-            'schema_version', 'turn_ref', 'source_state_ref', 'research_intent', 'material_ids'}:
+    version2 = isinstance(value, dict) and value.get('schema_version') == REQUEST_V2_SCHEMA
+    if not isinstance(value, dict) or set(value) != ({
+            'schema_version', 'turn_ref', 'source_state_ref', 'research_intent', 'material_ids'} | ({'source_materials'} if version2 else set())):
         raise StateStoreError('Atomization request fields differ.')
-    if value['schema_version'] != REQUEST_SCHEMA:
+    if value['schema_version'] not in {REQUEST_SCHEMA, REQUEST_V2_SCHEMA}:
         raise StateStoreError('Atomization request schema differs.')
     validate_discovery_request({k: DISCOVERY_SCHEMA if k == 'schema_version' else v
-                               for k, v in value.items() if k != 'material_ids'})
+                               for k, v in value.items() if k not in {'material_ids','source_materials'}})
     ids = value['material_ids']
     if not isinstance(ids, list) or any(not isinstance(s, str) or not s for s in ids) or len(ids) != len(set(ids)):
         raise StateStoreError('Selected material identities are invalid.')
+    if version2:
+        from .research_evidence_contracts import _sha
+        if not isinstance(value['source_materials'], dict) or set(value['source_materials']) != {'reading','parsed','selections','reviews','atoms'}:
+            raise StateStoreError('Selected source material groups differ.')
+        for refs in value['source_materials'].values():
+            if not isinstance(refs, list) or len(refs) != len(set(refs)):
+                raise StateStoreError('Selected source references are invalid.')
+            for ref in refs:
+                _sha(ref, 'Selected source reference')
     return value
 
 
@@ -65,7 +76,7 @@ def choices(context):
             continue
         if n['capability_id'] == ATOM_REVIEW_CAPABILITY:
             feedback.append(context.workspace.read_json(outputs[key]['atom_review_sha256']))
-        elif n['capability_id'] in {FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY}:
+        elif n['capability_id'] in {FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY, ATOM_EXTRACT_CAPABILITY}:
             feedback.append(dict(node_id=key, state=n['state'], outputs=outputs[key]))
 
     def add(capability, dependencies, description, materials=()):
@@ -89,9 +100,10 @@ def choices(context):
         if capability == SHORTLIST_VERIFY_CAPABILITY:
             shortlist = context.workspace.read_json(outputs[key]['shortlist_sha256'])
             candidates = context.workspace.read_json(shortlist['candidate_set_sha256'])['candidates']
-            remaining = [c for c in candidates if c['candidate_id'] in shortlist['accepted']
+            from .reading_selection import reading_ids
+            remaining = [c for c in candidates if c['candidate_id'] in reading_ids(shortlist)
                          and c['candidate_id'] not in acquired]
-            groups = [[c] for c in remaining] + ([remaining] if len(remaining)>1 else [])
+            groups = [[c] for c in remaining]
             for group in groups:
                 add(FULLTEXT_ACQUIRE_CAPABILITY, [key],
                     'Read these reviewed sources for the current question: '
@@ -122,7 +134,7 @@ def choices(context):
             accepted = {i['atom_id'] for i in review['items'] if i['verdict'] == 'accepted'}
             core = [a for a in atoms if a['atom_id'] in accepted and a['technical_atom']['atom_role']
                     in {'core_mechanism','boundary_constraint','evaluation_protocol'}]
-            groups = [[a] for a in core] + ([core] if len(core)>1 else [])
+            groups = [[a] for a in core]
             for group in groups:
                 add(ATOM_FOCUS_CAPABILITY, [key], 'Select the reviewed research focus for evidence gathering. '
                     'Other accepted atoms remain available as supporting/context material. Atoms: '

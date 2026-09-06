@@ -66,6 +66,7 @@
         "skill_version": "v2",
         "capability_id": "literature.query.plan",
         "input_schema": {
+          "discovery_request_sha256": "sha256",
           "evidence_gap_sha256": "sha256",
           "parent_plan_sha256": "sha256",
           "prior_model_failure_sha256": "sha256",
@@ -91,7 +92,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": null,
-        "skill_spec_id": "skill-spec-a24e665c8ca9b16da395495f65ee5a96209727d67651289a238dd637b819bb95"
+        "skill_spec_id": "skill-spec-bf6c2faeae0dbeda211da877f2db8a027a6c423d6d3bfa054287d0b2da6ee35b"
       },
       "execution_mode": "policy_choice",
       "model_role": "proposer",
@@ -172,12 +173,11 @@
       "class": "IdentityMergeV2Skill",
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
-        "skill_id": "skill.research.identity-merge-v2",
-        "skill_version": "v2",
+        "skill_id": "skill.research.identity-merge-v3",
+        "skill_version": "v3",
         "capability_id": "literature.identity.merge",
         "input_schema": {
-          "left_sha256": "sha256",
-          "right_sha256": "sha256"
+          "sources_sha256": "sha256_list"
         },
         "output_schema": {
           "candidate_count": "integer",
@@ -194,7 +194,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": null,
-        "skill_spec_id": "skill-spec-24275fff3bd869a66ad84dee0ea51ac6d4042df034d6efec630e4061a864580d"
+        "skill_spec_id": "skill-spec-ea09a56c09d506e5feb5a17e0ebe5bd93f6ff427dc1d2e898e24741c0f64ec1e"
       },
       "execution_mode": "kernel_auto",
       "model_role": null,
@@ -277,8 +277,8 @@
       "class": "ShortlistVerifyV2Skill",
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
-        "skill_id": "skill.research.shortlist-verify-v2",
-        "skill_version": "v2",
+        "skill_id": "skill.research.reading-selection",
+        "skill_version": "v1",
         "capability_id": "literature.shortlist.verify",
         "input_schema": {
           "candidate_set_sha256": "sha256",
@@ -289,6 +289,7 @@
         },
         "output_schema": {
           "accepted_count": "integer",
+          "readable_count": "integer",
           "shortlist_sha256": "sha256"
         },
         "required_permissions": [
@@ -303,7 +304,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": "literature.query.plan",
-        "skill_spec_id": "skill-spec-0ad88255dce466afbd78bc18b19f7d758cb49c21a32e09b7d104f5220d1c26ed"
+        "skill_spec_id": "skill-spec-91b5967677c304028b0ab55982379688ff93a4ce46a9e823fdb665e7f4000582"
       },
       "execution_mode": "kernel_auto",
       "model_role": null,
@@ -332,9 +333,10 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.research.fulltext-acquire",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "literature.fulltext.acquire",
         "input_schema": {
+          "atomization_request_sha256": "sha256",
           "candidate_set_sha256": "sha256",
           "prior_fulltext_index_sha256": "sha256",
           "shortlist_sha256": "sha256"
@@ -357,7 +359,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": "literature.search",
-        "skill_spec_id": "skill-spec-b7ef8f7a29eda20e5effb0d1489de66fb4f25332f4ddda9e9b2ae247be466ba5"
+        "skill_spec_id": "skill-spec-2b42fdc5a004b1528ae2cb7098c1297d43bcdce5a6c632bcf7439c4c9783b44c"
       },
       "execution_mode": "policy_choice",
       "model_role": null,
@@ -437,9 +439,10 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.research.passage-rank",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "literature.passage.rank",
         "input_schema": {
+          "atomization_request_sha256": "sha256",
           "evidence_gap_sha256": "sha256",
           "parsed_index_sha256": "sha256",
           "scope_sha256": "sha256"
@@ -459,7 +462,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": "literature.pdf.parse",
-        "skill_spec_id": "skill-spec-3a11625aeed98612b150f8faaa02731bdd76ceb813287094c079626e48b0b499"
+        "skill_spec_id": "skill-spec-6787d8e9fb6f91c5fc84bc43056b2fd5485e4733b26b6b0283bdb724432cd492"
       },
       "execution_mode": "policy_choice",
       "model_role": null,
@@ -488,9 +491,10 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.research.atom-plan",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "literature.atom.plan",
         "input_schema": {
+          "atomization_request_sha256": "sha256",
           "evidence_gap_sha256": "sha256",
           "parsed_index_sha256": "sha256",
           "remaining_cost_microusd": "integer",
@@ -518,7 +522,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": "literature.passage.rank",
-        "skill_spec_id": "skill-spec-77d9a06cf5194c0c5b783b0ded9e9ebb3d8a3393995b29329bc7119d954487ef"
+        "skill_spec_id": "skill-spec-35b546d21a5ab1be71cab7fd4ded431c4b49cac43cf9776b3c6cc66c0d681013"
       },
       "execution_mode": "policy_choice",
       "model_role": "proposer",
@@ -652,11 +656,12 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.research.atom-focus",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "literature.atom.focus",
         "input_schema": {
           "atom_review_sha256": "sha256",
-          "atom_set_sha256": "sha256"
+          "atom_set_sha256": "sha256",
+          "atomization_request_sha256": "sha256"
         },
         "output_schema": {
           "core_count": "integer",
@@ -673,7 +678,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": "literature.atom.review",
-        "skill_spec_id": "skill-spec-ca31673b3a775e35acb6d07f538f37891f46049bc8af2b17c5a008e88069d018"
+        "skill_spec_id": "skill-spec-7a1a1a7ca03b6ea8da3a6259ccb62f0f7ada40425b9070f7220a8af4b617edbb"
       },
       "execution_mode": "kernel_auto",
       "model_role": null,
@@ -1508,5 +1513,6 @@
       "capability_id": "proposal.evidence.bind",
       "reason": "v1 snapshot reader excluded; T3/T6 native binding required"
     }
-  ]
+  ],
+  "last_updated_feature_id": "P24-P5-W5"
 }

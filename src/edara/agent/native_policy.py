@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 from .contracts import canonical_json_bytes
 from .policy import _RESEARCH_POLICY_SYSTEM_PROMPT, _RESEARCH_POLICY_USER_TEMPLATE, validate_agent_policy_view_v3, validate_policy_decision_v2
+from .policy import policy_messages, _PARAMETERIZED_SYSTEM, _PARAMETERIZED_TEMPLATE
 from .store_v2 import ObjectRef, StateRef, StateStoreError, digest
 from .task_state import read_task_root
 
-POLICY_PROMPT_BYTES = (_RESEARCH_POLICY_SYSTEM_PROMPT + "\n\0\n" + _RESEARCH_POLICY_USER_TEMPLATE).encode()
+POLICY_PROMPT_BYTES = (_RESEARCH_POLICY_SYSTEM_PROMPT + "\n\0\n" + _RESEARCH_POLICY_USER_TEMPLATE + "\n\0\n" + _PARAMETERIZED_SYSTEM + "\n\0\n" + _PARAMETERIZED_TEMPLATE).encode()
 
 
 class NativePolicyModel:
@@ -36,7 +37,7 @@ class NativePolicyModel:
             except (ValueError, IndexError, TypeError) as error:
                 raise StateStoreError("Pending Policy request lacks its original decision view.") from error
             if (request["operation_id"] != "policy:" + digest(view)
-                    or query != _RESEARCH_POLICY_USER_TEMPLATE.format(policy_view_json=canonical_json_bytes(view).decode())):
+                    or query != policy_messages(view)[1]):
                 raise StateStoreError("Pending Policy request differs from its captured view.")
             pending.append(view)
         if len(pending) > 1:
@@ -50,7 +51,7 @@ class NativePolicyModel:
         if (root["policy_identity"] != self.transport.identity
                 or journal.store.read_blob(ObjectRef.parse(root["prompt_capsule"])) != POLICY_PROMPT_BYTES):
             raise StateStoreError("Policy identity or prompt differs from the frozen TaskRoot.")
-        prompt = _RESEARCH_POLICY_USER_TEMPLATE.format(policy_view_json=canonical_json_bytes(view).decode())
+        system, prompt = policy_messages(view)
         operation = "policy:" + digest(view)
         existing = journal.find_operation(operation)
         if existing is None:
@@ -58,12 +59,12 @@ class NativePolicyModel:
             if source != journal.store.head():
                 raise StateStoreError("New Policy decision requires the current fixed state.")
             context = self.context_factory(journal.store.view(source), role="policy",
-                system=_RESEARCH_POLICY_SYSTEM_PROMPT, prompt=prompt, identity=self.transport.identity)
+                system=system, prompt=prompt, identity=self.transport.identity)
         else:
             request = journal.store.read_object(ObjectRef.parse(existing["request_ref"]))
             context = journal.store.read_object(ObjectRef.parse(request["context_ref"]))
         if (context["role"] != "policy" or context["state_ref"] != view["source_state_ref"]
-                or context["messages"][0]["content"] != _RESEARCH_POLICY_SYSTEM_PROMPT
+                or context["messages"][0]["content"] != system
                 or json.loads(context["messages"][1]["content"])["query"] != prompt):
             raise StateStoreError("Policy context differs from its fixed decision view.")
         self.last_call_id = journal.prepare(operation, context, parameters=self.parameters)

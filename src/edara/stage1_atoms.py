@@ -229,8 +229,8 @@ def _validate_exact_source_clause(atom: Mapping[str, object]) -> str | None:
     return None
 
 
-def validate_and_enrich_atom_v4(
-    atom: Mapping[str, object],
+def _validate_and_enrich_atom(
+    atom: Mapping[str, object], *, schema: str,
 ) -> tuple[dict[str, object] | None, str | None]:
     """Validate a v4 assertion with role-independent identity and exact clause binding."""
     if not isinstance(atom, Mapping):
@@ -249,7 +249,7 @@ def validate_and_enrich_atom_v4(
             return None, f"{field}_not_atomic"
     if atom.get("atom_role") not in _REQUIRED_ROLES:
         return None, "atom_role_invalid"
-    if atom.get("topic_relevance") not in {"high", "medium"}:
+    if atom.get("topic_relevance") not in ({"high", "medium", "low"} if schema.endswith("/v5") else {"high", "medium"}):
         return None, "task_relevance_insufficient"
     if not _valid_technical_keyword(atom.get("technical_keyword")):
         return None, "technical_keyword_invalid"
@@ -259,7 +259,21 @@ def validate_and_enrich_atom_v4(
     if not _lexically_grounded(atom, source_field="source_clause"):
         return None, "source_clause_entailment_insufficient"
     normalized = dict(atom)
-    normalized["schema_version"] = TECHNICAL_ATOM_V4_SCHEMA_VERSION
+    normalized["schema_version"] = schema
     normalized["assertion_content_key"] = assertion_content_key(normalized)
     normalized["stable_atom_key"] = stable_atom_key_v4(normalized)
     return normalized, None
+
+
+def validate_and_enrich_atom_v4(atom):
+    return _validate_and_enrich_atom(atom, schema=TECHNICAL_ATOM_V4_SCHEMA_VERSION)
+
+
+def validate_and_enrich_atom_v5(atom):
+    return _validate_and_enrich_atom(atom, schema='edara.technical-atom/v5')
+
+
+def validate_and_enrich_atom(atom):
+    if isinstance(atom, Mapping) and atom.get('schema_version') == 'edara.technical-atom/v5':
+        return validate_and_enrich_atom_v5(atom)
+    return validate_and_enrich_atom_v4(atom)

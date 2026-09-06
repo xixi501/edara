@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-from itertools import combinations
 
 from .contracts import canonical_json_bytes
 from .research_autonomy import default_research_plan_intent, validate_research_plan_intent
@@ -109,22 +108,8 @@ def choices(context, *, after_shortlist=False):
     sources = [k for k, n in active.items() if n['capability_id'] in {SEARCH_CAPABILITY, IDENTITY_MERGE_CAPABILITY}
                and outputs[k].get('candidate_count', 0) > 0]
 
-    def leaves(key):
-        if nodes[key]['capability_id'] == SEARCH_CAPABILITY:
-            return frozenset({key})
-        return frozenset().union(*(leaves(d) for d in nodes[key]['dependencies']))
-
-    normalized = {leaves(k) for k in sources if nodes[k]['capability_id'] == IDENTITY_MERGE_CAPABILITY}
     for key in sources:
-        if nodes[key]['capability_id'] == SEARCH_CAPABILITY and leaves(key) not in normalized:
-            add(IDENTITY_MERGE_CAPABILITY, [key], 'Normalize and deduplicate this search result: ' + key)
-    seen = set(normalized)
-    for left, right in combinations(sources, 2):
-        combined = leaves(left) | leaves(right)
-        if combined in seen or leaves(left) <= leaves(right) or leaves(right) <= leaves(left):
-            continue
-        seen.add(combined)
-        add(IDENTITY_MERGE_CAPABILITY, [left, right], 'Combine these candidate sources before independent screening.')
+        add(IDENTITY_MERGE_CAPABILITY, [key], 'Candidate source for normalization or merging: ' + key)
     for key in sources:
         if nodes[key]['capability_id'] != IDENTITY_MERGE_CAPABILITY:
             continue
@@ -133,8 +118,8 @@ def choices(context, *, after_shortlist=False):
             add(SCREEN_CAPABILITY, [key], 'Request independent relevance review of these candidates: '
                 + json.dumps([c['title'] for c in candidates['candidates']], ensure_ascii=True))
     for key, node in active.items():
-        if (node['capability_id'] == SCREEN_CAPABILITY and outputs[key].get('accepted_count', 0) > 0
-                and context.workspace.read_json(outputs[key]['review_sha256'])['status'] == 'accepted'
+        if (node['capability_id'] == SCREEN_CAPABILITY
+                and any(i['verdict'] in {'accepted','support_only'} for i in context.workspace.read_json(outputs[key]['review_sha256'])['items'])
                 and not any(n['capability_id'] == SHORTLIST_VERIFY_CAPABILITY and key in n['dependencies']
                             and n['state'] == 'verified' for n in nodes.values())):
             add(SHORTLIST_VERIFY_CAPABILITY, [key], 'Verify the reviewed shortlist and hand it to full-text acquisition.')
@@ -154,9 +139,17 @@ def plan_nodes(view, turn):
     context = native_routing_context(view)
     available = atom_choices(context) if active_atomization(plan) else choices(context)
     action = turn['selected_action']
+    if turn['policy_decision']['schema_version'] == 'edara.agent-policy-decision/v3':
+        from .parameterized_planning import catalogue, bind_selection
+        available, materials = catalogue(available)
+        fixed = view.read_object(ObjectRef.parse(turn['policy_view_ref']))
+        if fixed['materials'] != list(materials):
+            raise StateStoreError('Discovery planning no longer matches its committed input materials.')
+        node, _ = bind_selection(fixed, action, turn['policy_decision']['material_ids'])
+    else:
+        node = selected_node(action)
     if not any(action == {'action_id': ResearchEvidenceAgentKernel._legal_id(a), **a} for a in available):
         raise StateStoreError('Discovery planning no longer matches its committed input materials.')
-    node = selected_node(action)
     if turn['policy_decision']['add_nodes'] != [node]:
         raise StateStoreError('Discovery selection must schedule only its selected capability and exact inputs.')
     preserved = [{**n, 'state': 'superseded'} if n['state'] == 'failed' and n['capability_id'] in (CAPABILITIES | ATOM_CAPABILITIES) else n
@@ -183,8 +176,14 @@ def selected_request(view, turn):
     body = dict(turn_ref=view.reference('turn_decisions', turn['turn_id']).as_dict(),
                 source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent'])
     action = turn['selected_action']
-    if action['plan_node_id'].startswith('node-atomization-'):
+    node_id = turn['policy_decision']['add_nodes'][0]['node_id']
+    if node_id.startswith('node-atomization-'):
         from .atomization_planning import REQUEST_SCHEMA as SCHEMA, validate_atomization_request, selected_materials
-        return ('atomization_requests', action['plan_node_id'], validate_atomization_request(
-            dict(schema_version=SCHEMA, material_ids=selected_materials(action), **body)))
+        from .parameterized_planning import turn_materials
+        materials = turn_materials(view, turn) if turn['policy_decision']['schema_version'].endswith('/v3') else selected_materials(action)
+        from .atomization_planning import REQUEST_V2_SCHEMA
+        from .parameterized_planning import selected_sources
+        extra = dict(source_materials=selected_sources(view, turn['policy_decision']['add_nodes'][0]))
+        return ('atomization_requests', node_id, validate_atomization_request(
+            dict(schema_version=REQUEST_V2_SCHEMA, material_ids=materials, **extra, **body)))
     return 'discovery_requests', 'current', validate_discovery_request(dict(schema_version=REQUEST_SCHEMA, **body))

@@ -6,7 +6,7 @@ from .evidence_state import EVIDENCE_CODEC, validate_evidence_transition
 from .execution_state import prepare_skill, read_skill_executions, validate_execution_transition
 from .plan_state import read_plan, prepare_plan_updates, validate_plan_transition
 from .research_kernel import native_kernel, minimum_research_evidence_nodes
-from .policy import POLICY_VIEW_V3_SCHEMA, validate_agent_policy_view_v3
+from .policy import POLICY_VIEW_V3_SCHEMA, POLICY_VIEW_V4_SCHEMA, validate_agent_policy_view_v3
 from .research_execution_state import prepare_research_execution_batch, validate_research_execution_transition
 from .skill_contracts import build_skill_invocation
 from .store_v2 import CommitBatch, ObjectRef, StateStoreError
@@ -92,7 +92,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             observations = [{key: item["observation"][key] for key in fields}
                             for item in read_skill_executions(view)[-8:]]
             saved_view = policy_model.pending_view()
-            policy_view = saved_view or validate_agent_policy_view_v3({"schema_version": POLICY_VIEW_V3_SCHEMA,
+            policy_view = saved_view or validate_agent_policy_view_v3({"schema_version": POLICY_VIEW_V4_SCHEMA if prepared.materials is not None else POLICY_VIEW_V3_SCHEMA,
+                **({"materials":list(prepared.materials)} if prepared.materials is not None else {}),
                 "source_state_ref": view.state_ref.as_dict(),
                 **{key: root[key] for key in ("objective", "constraints", "stop_conditions", "uncertainties")},
                 "plan_node": {key: prepared.plan_node[key] for key in ("node_id", "capability_id", "state")},

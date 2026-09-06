@@ -13,6 +13,7 @@ class PreparedAgentTurn:
     auto_rule_id: str | None = None
     obligation_state_sha256: str | None = None
     obligation_state: Mapping[str, object] | None = None
+    materials: tuple[Mapping[str, object], ...] | None = None
 
 
 @dataclass(frozen=True)

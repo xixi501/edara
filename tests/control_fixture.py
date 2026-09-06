@@ -54,6 +54,23 @@ class PolicyTransport:
             request = self.journal.dispatch(call_id)
             prompt = json.loads(request['messages'][1]['content'])['query']
             view = json.loads(prompt.split('<policy_view>\n')[1].split('\n</policy_view>')[0])
+            if 'materials' in view:
+                from edara.agent.parameterized_planning import bind_selection
+                expanded = []
+                for action in view['legal_actions']:
+                    if action['action_type'] != 'propose_plan_delta':
+                        expanded.append(action)
+                        continue
+                    entries = [m for m in view['materials'] if m['capability_id'] == action['capability_id']]
+                    groups = [[m] for m in entries]
+                    if action['capability_id'] in {'literature.identity.merge','literature.fulltext.acquire','literature.atom.focus'} and len(entries)>1:
+                        groups.append(entries)
+                    for group in groups:
+                        ids = [m['material_id'] for m in group]
+                        node, materials = bind_selection(view, action, ids)
+                        expanded.append(action | {'plan_node_id':node['node_id'], '_material_ids':ids,
+                            'description':' '.join(m['description'] for m in group) + '\n<node>\n' + json.dumps(node) + '\n</node>\n<materials>\n' + json.dumps(materials) + '\n</materials>'})
+                view = view | {'legal_actions':expanded}
             actions = view['legal_actions']
             selected = next((a for a in actions if a['action_type'] == 'pause'), actions[0]) if self.pause_next else next(
                 (a for a in actions if a['action_type'] != 'pause'), actions[0])
@@ -85,6 +102,9 @@ class PolicyTransport:
             if decision_type == 'plan_delta':
                 from edara.agent.discovery_planning import selected_node
                 decision.update(add_nodes=[selected_node(selected)], research_intent=self.intent_override or view['research_intent'])
+            if 'materials' in view:
+                decision.pop('add_nodes')
+                decision.update(schema_version='edara.agent-policy-decision/v3', material_ids=selected.get('_material_ids', []))
             raw = canonical_json_bytes({'model':self.identity['model_id'], 'choices':[{'message':{'content':json.dumps(decision)}}],
                                         'usage':{'prompt_tokens':5,'completion_tokens':2,'total_tokens':7}})
             self.journal.save_response(call_id, canonical_json_bytes({'schema_version':DELIVERY_SCHEMA,

@@ -46,6 +46,8 @@ class ResearchEvidenceAgentKernel:
             if active_discovery(plan) or active_atomization(plan):
                 drafts = atom_choices(self.context) if active_atomization(plan) else choices(self.context)
                 if drafts:
+                    from .parameterized_planning import catalogue
+                    drafts, materials = catalogue(drafts)
                     actions = [{'action_id': self._legal_id(a), **a} for a in drafts]
                     focus = sorted(plan['nodes'], key=lambda n: n['node_id'])[0]
                     pause = dict(action_type='pause', capability_id='agent.control.pause',
@@ -53,7 +55,7 @@ class ResearchEvidenceAgentKernel:
                     actions.append({'action_id': self._legal_id(pause), **pause})
                     obligations = derive_research_obligation_state(plan)
                     return PreparedAgentTurn(plan_node=focus, legal_actions=tuple(actions),
-                        obligation_state_sha256=obligation_state_sha256(obligations), obligation_state=obligations)
+                        obligation_state_sha256=obligation_state_sha256(obligations), obligation_state=obligations, materials=materials)
                 ready = [n for n in plan['nodes'] if n['state'] == 'ready']
                 if len(ready) == 1 and ready[0]['node_id'].startswith(('node-discovery-', 'node-atomization-')):
                     selected = ready[0]

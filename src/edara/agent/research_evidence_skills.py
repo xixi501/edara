@@ -795,10 +795,10 @@ class IdentityMergeV2Skill(_EvidenceSkill):
     def __init__(self, workspace: ResearchWorkspace) -> None:
         super().__init__(workspace)
         self._spec = build_skill_spec(
-            skill_id="skill.research.identity-merge-v2",
-            skill_version="v2",
+            skill_id="skill.research.identity-merge-v3",
+            skill_version="v3",
             capability_id=IDENTITY_MERGE_CAPABILITY,
-            input_schema={"left_sha256": "sha256", "right_sha256": "sha256"},
+            input_schema={"sources_sha256": "sha256_list"},
             output_schema={
                 "candidate_count": "integer",
                 "candidate_set_sha256": "sha256",
@@ -812,11 +812,7 @@ class IdentityMergeV2Skill(_EvidenceSkill):
 
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
-        source_hashes = [
-            str(call["inputs"][name]) for name in ("left_sha256", "right_sha256") if call["inputs"][name] != ZERO_SHA256
-        ]
-        if not source_hashes or call['inputs']['left_sha256'] == ZERO_SHA256:
-            raise ArtifactValidationError('Identity normalization requires its first source.')
+        source_hashes = call['inputs']['sources_sha256']
         candidates = []
         for digest in source_hashes:
             artifact = self.workspace.read_json(digest)
@@ -973,8 +969,8 @@ class ShortlistVerifyV2Skill(_EvidenceSkill):
     def __init__(self, workspace: ResearchWorkspace) -> None:
         super().__init__(workspace)
         self._spec = build_skill_spec(
-            skill_id="skill.research.shortlist-verify-v2",
-            skill_version="v2",
+            skill_id="skill.research.reading-selection",
+            skill_version="v1",
             capability_id=SHORTLIST_VERIFY_CAPABILITY,
             input_schema={
                 "candidate_set_sha256": "sha256",
@@ -983,7 +979,7 @@ class ShortlistVerifyV2Skill(_EvidenceSkill):
                 "review_sha256": "sha256",
                 "revision": "integer",
             },
-            output_schema={"accepted_count": "integer", "shortlist_sha256": "sha256"},
+            output_schema={"accepted_count": "integer", "readable_count": "integer", "shortlist_sha256": "sha256"},
             required_permissions=["filesystem_read", "filesystem_write"],
             evidence_requirement="independent_evaluator",
             failure_classes=["gate_rejected", "harness_failure", "plan_error"],
@@ -1001,52 +997,21 @@ class ShortlistVerifyV2Skill(_EvidenceSkill):
             self.workspace.read_json(set_sha)
         )
         review = validate_candidate_review_v2(self.workspace.read_json(review_sha))
-        if review["candidate_set_sha256"] != set_sha or review["status"] != "accepted":
-            raise ArtifactValidationError(
-                "Shortlist requires an accepted review of the same candidate set."
-            )
-        known = {item["candidate_id"] for item in candidate_set["candidates"]}
-        accepted = [
-            item["candidate_id"]
-            for item in review["items"]
-            if item["verdict"] == "accepted"
-        ]
-        rejected = [
-            item["candidate_id"]
-            for item in review["items"]
-            if item["verdict"] != "accepted"
-        ]
-        if not set(accepted) <= known:
-            raise ArtifactValidationError(
-                "Shortlist review contains an unknown candidate."
-            )
-        selected = accepted[:5]
-        rejected.extend(accepted[5:])
-        parent_sha = str(inputs["parent_shortlist_sha256"])
-        shortlist = build_literature_shortlist_v2(
-            revision=int(inputs["revision"]),
-            parent_shortlist_sha256=None if parent_sha == ZERO_SHA256 else parent_sha,
-            query_plan_sha256=str(inputs["query_plan_sha256"]),
-            candidate_set_sha256=set_sha,
-            review_sha256=review_sha,
-            accepted=selected,
-            rejected=rejected,
-            coverage=sorted(
-                {
-                    str(item["reason_code"])
-                    for item in review["items"]
-                    if item["verdict"] == "accepted"
-                }
-            ),
-            unresolved_gaps=[],
-            max_items=5,
-        )
+        from .reading_selection import build_reading_selection, reading_ids
+        if {item['candidate_id'] for item in review['items']} != {item['candidate_id'] for item in candidate_set['candidates']}:
+            raise ArtifactValidationError('Reading review must cover its exact candidate set.')
+        shortlist = build_reading_selection(source_state_ref=call['source_state_ref'],
+            candidate_set_sha256=set_sha, review_sha256=review_sha,
+            query_plan_sha256=str(inputs['query_plan_sha256']), review=review)
+        if not reading_ids(shortlist):
+            raise ArtifactValidationError('Reading selection has no individually qualified source.')
         reference = self.workspace.write_json(shortlist)
         return self._complete(
             call,
             reason="literature_shortlist_verified",
             outputs={
-                "accepted_count": len(shortlist["accepted"]),
+                "accepted_count": sum(i["verdict"] == "accepted" for i in shortlist["items"]),
+                "readable_count": len(reading_ids(shortlist)),
                 "shortlist_sha256": reference["sha256"],
             },
             artifacts=[str(reference["sha256"])],
@@ -1142,6 +1107,25 @@ def _atomization_request(workspace, call):
     return None if sha == ZERO_SHA256 else validate_atomization_request(workspace.read_json(sha))
 
 
+def _source_refs(request, kind, primary):
+    if request is not None and 'source_materials' in request:
+        refs = request['source_materials'][kind]
+        if primary not in refs:
+            raise ArtifactValidationError('Skill input is outside its selected source materials.')
+        return refs
+    return [primary]
+
+
+def _collection_items(workspace, refs, kind):
+    result = set()
+    for ref in refs:
+        collection = validate_research_artifact_collection(workspace.read_json(ref))
+        if collection['collection_kind'] != kind:
+            raise ArtifactValidationError('Selected collection has another material kind.')
+        result.update(collection['items'])
+    return sorted(result)
+
+
 class FullTextAcquireSkill(_EvidenceSkill):
     def __init__(
         self,
@@ -1188,18 +1172,25 @@ class FullTextAcquireSkill(_EvidenceSkill):
         candidate_set = validate_paper_candidate_set_v2(
             self.workspace.read_json(set_sha)
         )
-        from .research_evidence_contracts import validate_literature_shortlist_v2
+        from .reading_selection import read_selection, reading_ids
 
-        shortlist = validate_literature_shortlist_v2(
-            self.workspace.read_json(shortlist_sha)
-        )
+        shortlist = read_selection(self.workspace, shortlist_sha)
         if shortlist["candidate_set_sha256"] != set_sha:
             raise ArtifactValidationError(
                 "Full-text shortlist differs from its candidate set."
             )
-        candidates = {
-            str(item["candidate_id"]): item for item in candidate_set["candidates"]
-        }
+        reading_refs = _source_refs(request, 'reading', shortlist_sha)
+        from .reading_selection import selected_reading_candidates
+        selected_bindings = selected_reading_candidates(self.workspace, request)
+        candidates, source_by_candidate = {}, {}
+        for reading_sha in reading_refs:
+            selection = read_selection(self.workspace, reading_sha)
+            selected_set = validate_paper_candidate_set_v2(self.workspace.read_json(selection['candidate_set_sha256']))
+            for candidate in selected_set['candidates']:
+                key = candidate['candidate_id']
+                if key in reading_ids(selection) and (selected_bindings is None or key in selected_bindings.get(reading_sha, set())):
+                    candidates[key] = candidate
+                    source_by_candidate.setdefault(key, reading_sha)
         prior_by_candidate: dict[str, str] = {}
         if prior_index_sha != ZERO_SHA256:
             prior = validate_research_artifact_collection(
@@ -1220,8 +1211,8 @@ class FullTextAcquireSkill(_EvidenceSkill):
         receipt_refs, artifact_hashes = [], []
         acquired_count = 0
         network_requests = 0
-        selected_ids = shortlist['accepted'] if request is None else request['material_ids']
-        if not selected_ids or not set(selected_ids) <= set(shortlist['accepted']):
+        selected_ids = sorted(candidates) if request is None else request['material_ids']
+        if not selected_ids or not set(selected_ids) <= set(candidates):
             raise ArtifactValidationError('Selected full texts must belong to the independently reviewed shortlist.')
         for candidate_id in selected_ids:
             candidate = candidates.get(str(candidate_id))
@@ -1237,7 +1228,7 @@ class FullTextAcquireSkill(_EvidenceSkill):
                 continue
             routes = _origin_first_routes(candidate)
             plan = build_fulltext_acquisition_plan(
-                shortlist_sha256=shortlist_sha,
+                shortlist_sha256=source_by_candidate[candidate_id],
                 candidate_id=candidate_id,
                 routes=routes,
                 max_bytes=self.max_bytes,
@@ -1574,9 +1565,7 @@ class PassageRankSkill(_EvidenceSkill):
         call = self._call(invocation)
         request = _atomization_request(self.workspace, call)
         parsed_index_sha = str(call["inputs"]["parsed_index_sha256"])
-        parsed_collection = validate_research_artifact_collection(
-            self.workspace.read_json(parsed_index_sha)
-        )
+        parsed_items = _collection_items(self.workspace, _source_refs(request, 'parsed', parsed_index_sha), 'parsed_papers')
         scope = validate_research_scope(
             self.workspace.read_json(str(call["inputs"]["scope_sha256"]))
         )
@@ -1594,7 +1583,7 @@ class PassageRankSkill(_EvidenceSkill):
             query = ' '.join([intent['question'], *intent['evidence_goals'], *intent['priorities']])
         selections, artifacts = [], []
         consumed_sections = set()
-        for parsed_sha in parsed_collection["items"]:
+        for parsed_sha in parsed_items:
             parsed = validate_parsed_paper(self.workspace.read_json(str(parsed_sha)))
             if parsed["status"] != "parsed":
                 continue
@@ -1683,29 +1672,20 @@ class AtomPlanSkill(_EvidenceSkill):
         scope = validate_research_scope(
             self.workspace.read_json(str(inputs["scope_sha256"]))
         )
-        from .research_evidence_contracts import validate_literature_shortlist_v2
+        from .reading_selection import read_selection
 
-        shortlist = validate_literature_shortlist_v2(
-            self.workspace.read_json(str(inputs["shortlist_sha256"]))
-        )
-        parsed_collection = validate_research_artifact_collection(
-            self.workspace.read_json(str(inputs["parsed_index_sha256"]))
-        )
-        selection_collection = validate_research_artifact_collection(
-            self.workspace.read_json(str(inputs["selection_index_sha256"]))
-        )
+        shortlist = read_selection(self.workspace, str(inputs["shortlist_sha256"]))
+        reading_refs = _source_refs(request, 'reading', str(inputs['shortlist_sha256']))
+        readings = [read_selection(self.workspace, sha) for sha in reading_refs]
+        parsed_items = _collection_items(self.workspace, _source_refs(request, 'parsed', str(inputs['parsed_index_sha256'])), 'parsed_papers')
+        selection_items = _collection_items(self.workspace, _source_refs(request, 'selections', str(inputs['selection_index_sha256'])), 'passage_selections')
         parsed = [
             validate_parsed_paper(self.workspace.read_json(str(item)))
-            for item in parsed_collection["items"]
+            for item in parsed_items
         ]
-        parsed_sha_by_candidate = {
-            str(item["candidate_id"]): str(reference)
-            for reference, item in zip(parsed_collection["items"], parsed, strict=True)
-            if item["status"] == "parsed"
-        }
         selections = [
             validate_passage_selection(self.workspace.read_json(str(item)))
-            for item in selection_collection["items"]
+            for item in selection_items
         ]
         gap_sha = str(inputs["evidence_gap_sha256"])
         gap = None if gap_sha == ZERO_SHA256 else self.workspace.read_json(gap_sha)
@@ -1714,9 +1694,23 @@ class AtomPlanSkill(_EvidenceSkill):
             "model_calls": int(inputs["remaining_model_calls"]),
             "tokens": int(inputs["remaining_tokens"]),
         }
+        candidates = {}
+        for sha in reading_refs:
+            candidates.update(_candidate_map(self.workspace, sha))
+        overview = []
+        for selection in selections:
+            index = validate_source_chunk_index(self.workspace.read_json(selection['chunk_index_sha256']))
+            candidate_id = next(p['candidate_id'] for p in parsed if p.get('chunk_index_sha256') == selection['chunk_index_sha256'])
+            candidate = candidates[candidate_id]
+            overview.append(dict(candidate_id=candidate_id, title=candidate['title'], abstract=candidate['abstract'],
+                passages=[dict(chunk_id=c['chunk_id'], section=c['section'], preview=c['text'][:600], preview_only=True)
+                          for c in index['chunks'] if c['chunk_id'] in selection['selected_chunk_ids']]))
+        from .reading_selection import existing_atom_summaries
+        scope = {**scope, 'planning_materials':overview,
+                 'existing_atoms':existing_atom_summaries(self.workspace, request)}
         assignments, receipt, usage = self.proposer.plan_atoms(
             scope=scope if request is None else {**scope, 'research_intent': request['research_intent']},
-            shortlist=shortlist,
+            shortlist={"reading_selections": readings},
             parsed_papers=parsed,
             selections=selections,
             evidence_gap=gap,
@@ -1727,7 +1721,13 @@ class AtomPlanSkill(_EvidenceSkill):
             if not isinstance(assignment, Mapping):
                 raise ArtifactValidationError("Atom plan assignment is invalid.")
             candidate_id = str(assignment.get("candidate_id", ""))
-            parsed_sha = parsed_sha_by_candidate.get(candidate_id)
+            selection_sha = assignment.get('passage_selection_sha256')
+            if selection_sha not in selection_items:
+                raise ArtifactValidationError('Atom plan used an unselected passage selection.')
+            selected_passages = selections[selection_items.index(selection_sha)]
+            matches = [sha for sha,paper in zip(parsed_items, parsed, strict=True)
+                       if paper['candidate_id'] == candidate_id and paper.get('chunk_index_sha256') == selected_passages['chunk_index_sha256']]
+            parsed_sha = matches[0] if len(matches) == 1 else None
             if parsed_sha is None:
                 raise ArtifactValidationError(
                     "Atom plan assignment lacks a parsed candidate."
@@ -1736,6 +1736,7 @@ class AtomPlanSkill(_EvidenceSkill):
                 {**dict(assignment), "parsed_paper_sha256": parsed_sha}
             )
         plan = build_atom_extraction_plan(
+            schema_version="edara.atom-extraction-plan/v2", reading_selections_sha256=reading_refs,
             scope_sha256=inputs["scope_sha256"],
             shortlist_sha256=inputs["shortlist_sha256"],
             evidence_gap_sha256=None if gap is None else gap_sha,
@@ -1761,13 +1762,14 @@ class AtomPlanSkill(_EvidenceSkill):
 def _candidate_map(
     workspace: ResearchWorkspace, shortlist_sha: str
 ) -> dict[str, Mapping[str, object]]:
-    from .research_evidence_contracts import validate_literature_shortlist_v2
+    from .reading_selection import read_selection
 
-    shortlist = validate_literature_shortlist_v2(workspace.read_json(shortlist_sha))
+    shortlist = read_selection(workspace, shortlist_sha)
     candidate_set = validate_paper_candidate_set_v2(
         workspace.read_json(str(shortlist["candidate_set_sha256"]))
     )
-    return {str(item["candidate_id"]): item for item in candidate_set["candidates"]}
+    from .reading_selection import reading_ids
+    return {str(item["candidate_id"]): item for item in candidate_set["candidates"] if item["candidate_id"] in reading_ids(shortlist)}
 
 
 def _technical_atom_payload(
@@ -1873,11 +1875,15 @@ class AtomExtractSkill(_EvidenceSkill):
         call = self._call(invocation)
         plan_sha = str(call["inputs"]["atom_plan_sha256"])
         plan = validate_atom_extraction_plan(self.workspace.read_json(plan_sha))
-        candidates = _candidate_map(self.workspace, str(plan["shortlist_sha256"]))
+        candidates = {}
+        for reading in plan.get("reading_selections_sha256", [plan["shortlist_sha256"]]):
+            candidates.update(_candidate_map(self.workspace, reading))
         atom_records, artifact_hashes = [], []
         total_usage = self._usage()
         ordinal = 1
         for assignment in plan["assignments"]:
+            if assignment["max_atoms"] == 0:
+                continue
             candidate = candidates.get(str(assignment["candidate_id"]))
             if candidate is None:
                 raise ArtifactValidationError(
@@ -1947,7 +1953,7 @@ class AtomExtractSkill(_EvidenceSkill):
                         candidate_id=str(candidate["candidate_id"]),
                         parsed_paper_sha256=parsed_sha,
                         chunk_id=chunk_id,
-                        technical_atom=technical,
+                        technical_atom={**technical, "schema_version":"edara.technical-atom/v5"},
                     )
                 )
                 ordinal += 1
@@ -1960,13 +1966,13 @@ class AtomExtractSkill(_EvidenceSkill):
                     1 if name == "executor_calls" else 0
                 )
         atom_set = build_technical_atom_set(
-            extraction_plan_sha256=plan_sha, atoms=atom_records
+            schema_version="edara.technical-atom-set/v2", extraction_plan_sha256=plan_sha, atoms=atom_records
         )
         atom_ref = self.workspace.write_json(atom_set)
         artifact_hashes.append(str(atom_ref["sha256"]))
         return self._complete(
             call,
-            reason="source_bound_atoms_extracted",
+            reason="source_bound_atoms_extracted" if atom_records else "no_source_bound_atoms",
             outputs={
                 "atom_count": len(atom_records),
                 "atom_set_sha256": atom_ref["sha256"],

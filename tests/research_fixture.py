@@ -311,6 +311,7 @@ class FakeAtomProposer:
                     ).hexdigest(),
                     "roles": ["core_mechanism"],
                     "max_atoms": 1,
+                    "reason": "One source-bound mechanism addresses the synthetic research gap.",
                 }
             )
         return assignments, _receipt("atom_planner", 1), ZERO_USAGE

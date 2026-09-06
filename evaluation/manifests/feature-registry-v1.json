@@ -2571,6 +2571,187 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_discovery_planning.py::test_discovery_selection_and_intent_resume_without_another_policy_call",
+          "tests/test_agent_parameterized_skills.py::test_low_relevance_retains_source_checks_and_old_contract",
+          "tests/test_agent_parameterized_skills.py::test_menu_is_linear_and_three_source_subset_binds_without_model_nodes",
+          "tests/test_agent_parameterized_skills.py::test_model_allocation_and_low_relevance_survive_actual_skills",
+          "tests/test_agent_parameterized_skills.py::test_overlapping_reading_sets_and_multiple_sections_keep_selected_sources",
+          "tests/test_agent_parameterized_skills.py::test_parameterized_prompt_and_changed_material_mapping_are_rejected",
+          "tests/test_agent_parameterized_skills.py::test_partial_review_allows_reading_without_clearing_gaps",
+          "tests/test_agent_parameterized_skills.py::test_skip_source_records_reason_without_an_empty_review_call",
+          "tests/test_agent_parameterized_skills.py::test_three_searches_merge_in_one_selected_skill_execution"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old failed runs remain immutable; fixed context replay is a diagnostic, new acceptance uses a new run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.parameterized_selection",
+            "metric_id": "parameterized_selection",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.partial_review_reading",
+            "metric_id": "partial_review_reading",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.value_based_atoms",
+            "metric_id": "value_based_atoms",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.offline_recovery",
+            "metric_id": "offline_recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.installed_package",
+            "metric_id": "installed_package",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.bounded_live_atoms",
+            "metric_id": "bounded_live_atoms",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "8e37ca6cfb73c222478278ca08735157e4e784fd",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "94f0d4669231c336bc96908dab27981a262843906a5e2b37b5d8069dd6842459",
+        "inputs": [
+          {
+            "path": "src/edara/agent/discovery_planning.py",
+            "sha256": "1de852aae280da896e4a0cfe8ac231213613e554967d1d6a9324d45355d7cd52"
+          },
+          {
+            "path": "src/edara/agent/research_capability_routing.py",
+            "sha256": "556db8c6acd014978a0e79b58e35e7407e8be02cf86d948ee0b59443ea6d96cf"
+          },
+          {
+            "path": "src/edara/agent/research_evidence_skills.py",
+            "sha256": "1e0726b743c755ace74ae336ed0d8da3d0341ef10d99c5e7bd0abf51b37d9405"
+          },
+          {
+            "path": "src/edara/agent/research_execution_state.py",
+            "sha256": "a2663f01601e9b92ba2f967e006d2c978952cb2a9b855711d2bbdb073a28ea44"
+          },
+          {
+            "path": "src/edara/agent/research_kernel.py",
+            "sha256": "3e6e0d021bd89f9373324cc4bc1474fca8dcb3cc93f28bcde41232417ba7631d"
+          },
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "60acbfe3fd430d9f5cfb46784c597a7bc286abdcd17555f0b290b219c70bee2b"
+          },
+          {
+            "path": "src/edara/agent/turn_state.py",
+            "sha256": "0a7bec14ccff006873b5013f0d30725a87d88382fdb25b5431ec2866a8c774e9"
+          },
+          {
+            "path": "src/edara/search/arxiv_fulltext.py",
+            "sha256": "dd017c50a364bdc07f07881a29d39daaabd9bdd9e4cbb9f9aaad9e5a9e16be0f"
+          },
+          {
+            "path": "tests/native_proposal_fixture.py",
+            "sha256": "1007e7046ee92463a1806d4e08f09c23054b1c4ee0d63319a8e8acc6f54b0b59"
+          },
+          {
+            "path": "tests/test_agent_network_state.py",
+            "sha256": "92d354080ff26097d59d328f95e4458ce47a094d614fd6cd1cc90e0b9d846b38"
+          },
+          {
+            "path": "tests/test_agent_research_evidence.py",
+            "sha256": "8fcf2e4d7efa92548859348014335163617335a88d334f9695a66c6ebd6ef3c7"
+          }
+        ],
+        "observation": "Stage 1 real acceptance remains inconclusive: fixed pre-pause request exceeded its context bound."
+      },
+      "consumers": [
+        "FullTextAtomizationCapabilityPack",
+        "LiteratureDiscoveryCapabilityPack",
+        "NativeResearchLoop"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/discovery_planning.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/turn_state.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/runtime.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W4"
+        ]
+      },
+      "expected_behavior": "Policy selects a Skill and arbitrary legal materials; partial reviews permit reading without claiming completion; extraction depth follows relevance and transfer value with source-grounded review.",
+      "feature_id": "P24-P5-W5",
+      "implementation": {
+        "boundary": "Same Kernel/Policy/Skill/Store; no storage redesign, new controller, source deletion or Stage 2-3 autonomy claim.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/atomization_planning.py",
+          "src/edara/agent/discovery_planning.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/parameterized_planning.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/reading_selection.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/turn_state.py",
+          "src/edara/stage1_atoms.py",
+          "tests/test_agent_parameterized_skills.py",
+          "tools/replay_policy_context.py",
+          "tools/validate_stage0.py"
+        ]
+      },
+      "non_goals": [
+        "Redesign StateStore",
+        "Implement Stage 2-3 research choice changes",
+        "Change review or source integrity requirements",
+        "Retry uncertain historical requests"
+      ],
+      "problem": "\u7ec4\u5408\u52a8\u4f5c\u83dc\u5355\u4f7f\u8bf7\u6c42\u8d85\u9650\uff0c\u6574\u4f53\u77ed\u540d\u5355\u963b\u65ad\u53ef\u8bfb\u6765\u6e90\uff0c\u4f4e\u76f8\u5173\u6280\u672f\u539f\u5b50\u88ab\u76f4\u63a5\u62d2\u7edd\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "stage-1",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u53c2\u6570\u5316 Skill \u9009\u62e9\u3001\u90e8\u5206\u8bc4\u5ba1\u9605\u8bfb\u4e0e\u6309\u4ef7\u503c\u63d0\u53d6\u539f\u5b50"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_native_policy.py::test_native_policy_reuses_original_view_and_response_after_reopen",
           "tests/test_agent_research_execution_state.py::test_injected_source_failure_is_failed_resource_not_scientific_rejection",
           "tests/test_agent_research_execution_state.py::test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution",

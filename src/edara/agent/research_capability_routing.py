@@ -862,11 +862,11 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                     output.get("candidate_set_sha256")
                     or output.get("search_receipt_sha256")
                 )
-            if len(sources) not in {1, 2} or any(item is None for item in sources):
+            if not sources or any(item is None for item in sources):
                 raise ArtifactValidationError(
-                    "Identity merge requires one or two sources."
+                    "Identity merge requires committed source materials."
                 )
-            return {"left_sha256": str(sources[0]), "right_sha256": ZERO_SHA256 if len(sources) == 1 else str(sources[1])}
+            return {"sources_sha256": sorted(set(sources))}
 
         if capability_id == SCREEN_CAPABILITY:
             return {
@@ -927,6 +927,8 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
                           ATOM_EXTRACT_CAPABILITY: ATOM_REVIEW_CAPABILITY,
                           ATOM_FOCUS_CAPABILITY: EVIDENCE_QUERY_CAPABILITY}
             successor = mechanical.get(capability_id)
+            if capability_id == ATOM_EXTRACT_CAPABILITY and result['outputs']['atom_count'] == 0:
+                successor = None
             return CapabilityReduction(continuations=() if successor is None else (
                 self._continuation(successor, [node_id], result['outputs'][RESEARCH_PRIMARY_OUTPUT[capability_id]]),))
         continuations: list[Mapping[str, object]] = []

@@ -1456,10 +1456,11 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
             "schema_version",
             "scope_sha256",
             "shortlist_sha256",
-        },
+        } | ({"reading_selections_sha256"} if isinstance(value, Mapping) and value.get("schema_version") == "edara.atom-extraction-plan/v2" else set()),
         "AtomExtractionPlan",
     )
-    if raw["schema_version"] != ATOM_EXTRACTION_PLAN_SCHEMA:
+    schema = raw["schema_version"]
+    if schema not in {ATOM_EXTRACTION_PLAN_SCHEMA, "edara.atom-extraction-plan/v2"}:
         raise ArtifactValidationError("AtomExtractionPlan schema is unsupported.")
     assignments = []
     for item_value in (
@@ -1473,7 +1474,7 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
                 "parsed_paper_sha256",
                 "passage_selection_sha256",
                 "roles",
-            },
+            } | ({"reason"} if schema.endswith("/v2") else set()),
             "AtomExtractionPlan assignment",
         )
         roles = (
@@ -1483,7 +1484,7 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
             if isinstance(item["roles"], list)
             else []
         )
-        if not roles or not set(roles) <= _ATOM_ROLES:
+        if (not roles and item["max_atoms"] != 0) or not set(roles) <= _ATOM_ROLES:
             raise ArtifactValidationError("AtomExtractionPlan roles are invalid.")
         assignments.append(
             {
@@ -1498,11 +1499,12 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
                     "AtomExtractionPlan passage selection",
                 ),
                 "roles": roles,
+                **({"reason": _text(item["reason"], "Atom extraction allocation reason")} if schema.endswith("/v2") else {}),
                 "max_atoms": _integer(
                     item["max_atoms"],
                     "AtomExtractionPlan atom limit",
-                    minimum=1,
-                    maximum=32,
+                    minimum=0 if schema.endswith("/v2") else 1,
+                    maximum=8 if schema.endswith("/v2") else 32,
                 ),
             }
         )
@@ -1515,8 +1517,18 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
         {"cost_microusd", "model_calls", "tokens"},
         "AtomExtractionPlan budget",
     )
+    reading_selections = {}
+    if schema.endswith("/v2"):
+        refs = raw["reading_selections_sha256"]
+        if not isinstance(refs, list) or not refs:
+            raise ArtifactValidationError("AtomExtractionPlan reading selections are required.")
+        refs = [_sha(ref, "Reading selection") for ref in refs]
+        if len(refs) != len(set(refs)) or raw["shortlist_sha256"] not in refs:
+            raise ArtifactValidationError("AtomExtractionPlan reading selections differ from its primary source.")
+        reading_selections["reading_selections_sha256"] = sorted(refs)
     normalized = {
-        "schema_version": ATOM_EXTRACTION_PLAN_SCHEMA,
+        "schema_version": schema,
+        **reading_selections,
         "plan_id": _identifier(raw["plan_id"], "AtomExtractionPlan ID"),
         "scope_sha256": _sha(raw["scope_sha256"], "AtomExtractionPlan scope"),
         "shortlist_sha256": _sha(
@@ -1553,7 +1565,7 @@ def build_atom_extraction_plan(**fields: object) -> dict[str, object]:
 
 
 def _atom_record(value: object) -> dict[str, object]:
-    from edara.stage1_atoms import validate_and_enrich_atom_v4
+    from edara.stage1_atoms import validate_and_enrich_atom
 
     raw = _exact(
         value,
@@ -1566,7 +1578,7 @@ def _atom_record(value: object) -> dict[str, object]:
         },
         "TechnicalAtomSet atom",
     )
-    technical, reason = validate_and_enrich_atom_v4(
+    technical, reason = validate_and_enrich_atom(
         raw["technical_atom"] if isinstance(raw["technical_atom"], Mapping) else {}
     )
     if (
@@ -1603,9 +1615,9 @@ def build_atom_record(
     chunk_id: str,
     technical_atom: Mapping[str, object],
 ) -> dict[str, object]:
-    from edara.stage1_atoms import validate_and_enrich_atom_v4
+    from edara.stage1_atoms import validate_and_enrich_atom
 
-    normalized, reason = validate_and_enrich_atom_v4(technical_atom)
+    normalized, reason = validate_and_enrich_atom(technical_atom)
     if reason is not None or normalized is None:
         raise ArtifactValidationError(f"TechnicalAtom is invalid: {reason}.")
     identity = {
@@ -1631,17 +1643,18 @@ def validate_technical_atom_set(value: object) -> dict[str, object]:
         {"atom_set_id", "atoms", "extraction_plan_sha256", "schema_version"},
         "TechnicalAtomSet",
     )
-    if raw["schema_version"] != TECHNICAL_ATOM_SET_SCHEMA:
+    schema = raw["schema_version"]
+    if schema not in {TECHNICAL_ATOM_SET_SCHEMA, "edara.technical-atom-set/v2"}:
         raise ArtifactValidationError("TechnicalAtomSet schema is unsupported.")
     atoms = (
         [_atom_record(item) for item in raw["atoms"]]
         if isinstance(raw["atoms"], list)
         else []
     )
-    if not atoms or len({item["atom_id"] for item in atoms}) != len(atoms):
+    if (not atoms and schema == TECHNICAL_ATOM_SET_SCHEMA) or len({item["atom_id"] for item in atoms}) != len(atoms) or not isinstance(raw["atoms"], list):
         raise ArtifactValidationError("TechnicalAtomSet atoms are invalid.")
     normalized = {
-        "schema_version": TECHNICAL_ATOM_SET_SCHEMA,
+        "schema_version": schema,
         "atom_set_id": _identifier(raw["atom_set_id"], "TechnicalAtomSet ID"),
         "extraction_plan_sha256": _sha(
             raw["extraction_plan_sha256"], "TechnicalAtomSet plan"
@@ -2381,7 +2394,10 @@ def validate_research_model_failure(value: object) -> dict[str, object]:
     )
 
 
+from .reading_selection import SCHEMA as READING_SELECTION_SCHEMA, validate_reading_selection
+
 STAGE0_V2_VALIDATORS = {
+    READING_SELECTION_SCHEMA: validate_reading_selection,
     LITERATURE_QUERY_PLAN_V2_SCHEMA: validate_literature_query_plan_v2,
     PAPER_CANDIDATE_V2_SCHEMA: validate_paper_candidate_v2,
     LITERATURE_SEARCH_RECEIPT_V2_SCHEMA: validate_literature_search_receipt_v2,
@@ -2392,6 +2408,8 @@ STAGE0_V2_VALIDATORS = {
 
 
 STAGE1_VALIDATORS = {
+    "edara.atom-extraction-plan/v2": validate_atom_extraction_plan,
+    "edara.technical-atom-set/v2": validate_technical_atom_set,
     FULLTEXT_ACQUISITION_PLAN_SCHEMA: validate_fulltext_acquisition_plan,
     FULLTEXT_RECEIPT_SCHEMA: validate_fulltext_receipt,
     PARSED_PAPER_SCHEMA: validate_parsed_paper,

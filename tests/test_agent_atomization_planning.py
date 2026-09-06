@@ -5,6 +5,7 @@ import pytest
 import control_fixture as f
 from test_agent_discovery_planning import advance
 from edara.agent.atomization_planning import selected_materials
+from edara.agent.parameterized_planning import turn_materials
 from edara.agent.discovery_planning import prepare_discovery_batch
 from edara.agent.plan_state import read_plan
 from edara.agent.research_capability_routing import outputs_by_node
@@ -46,15 +47,15 @@ def test_selected_source_is_atomic_and_resumes_without_reselection(tmp_path):
         updates[i] = StateUpdate(updates[i].collection, updates[i].key, store.put_object('research_artifact', request))
         with pytest.raises(StateStoreError):
             store.commit(store.head(), CommitBatch(tuple(updates), reason=batch.reason))
-        selected = selected_materials(turn['selected_action'])
+        selected = turn_materials(store.view(), turn)
     with f.open_store(tmp_path) as store:
         loop, policy, transport, *_ = f.setup(store)
         loop.step(created_at=f.NOW, policy_model=policy)
         assert transport.sends == 0
-        request = store.view().get('atomization_requests', turn['selected_action']['plan_node_id'])
+        request = store.view().get('atomization_requests', turn['policy_decision']['add_nodes'][0]['node_id'])
         assert request['material_ids'] == selected
         loop.step(created_at=f.NOW, policy_model=policy)
-        output = outputs_by_node(native_routing_context(store.view()).store)[turn['selected_action']['plan_node_id']]
+        output = outputs_by_node(native_routing_context(store.view()).store)[turn['policy_decision']['add_nodes'][0]['node_id']]
         assert output['acquired_count'] == 1
         index = loop.registry.resolve(FULLTEXT_ACQUIRE_CAPABILITY).workspace.read_json(output['fulltext_index_sha256'])
         assert len(index['items']) == 1
@@ -75,7 +76,7 @@ def test_unavailable_source_keeps_failure_and_alternative_choices(tmp_path):
         failed = [n for n in read_plan(store.view())['nodes'] if n['state'] == 'failed']
         assert len(failed) == 1 and failed[0]['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY
         choices = loop.kernel.prepare_turn(plan=read_plan(store.view())).legal_actions
-        sources = [selected_materials(a) for a in choices if a['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY]
+        sources = [m for m in loop.kernel.prepare_turn(plan=read_plan(store.view())).materials if m['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY]
         assert len(sources) > 1
         assert not any(a['capability_id'] == PDF_PARSE_CAPABILITY for a in choices)
         assert store.verify()['verdict'] == 'passed'
@@ -135,10 +136,10 @@ def test_policy_section_selection_preserves_exact_source_chunks(tmp_path):
         transport.choose_action = lambda view, default: next(a for a in view['legal_actions']
             if a['capability_id'] == PASSAGE_RANK_CAPABILITY and selected_materials(a))
         turn = loop.select_next(created_at=f.NOW, policy_model=policy)
-        chosen = selected_materials(turn['selected_action'])
+        chosen = turn_materials(store.view(), turn)
         loop.step(created_at=f.NOW, policy_model=policy)
         loop.step(created_at=f.NOW, policy_model=policy)
-        output = outputs_by_node(native_routing_context(store.view()).store)[turn['selected_action']['plan_node_id']]
+        output = outputs_by_node(native_routing_context(store.view()).store)[turn['policy_decision']['add_nodes'][0]['node_id']]
         workspace = loop.registry.resolve(PASSAGE_RANK_CAPABILITY).workspace
         index = workspace.read_json(output['selection_index_sha256'])
         assert len(index['items']) == 1

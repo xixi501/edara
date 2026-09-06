@@ -14,10 +14,14 @@ def _raw_bytes(value: object) -> bytes:
     return value
 
 
-from .atomization_planning import REQUEST_SCHEMA as ATOM_REQUEST_SCHEMA, validate_atomization_request
+from .atomization_planning import REQUEST_SCHEMA as ATOM_REQUEST_SCHEMA, REQUEST_V2_SCHEMA as ATOM_REQUEST_V2_SCHEMA, validate_atomization_request
+
+from .reading_selection import SCHEMA as READING_SCHEMA, validate_reading_selection
 
 RESEARCH_VALIDATORS = {
+    READING_SCHEMA: validate_reading_selection,
     ATOM_REQUEST_SCHEMA: validate_atomization_request,
+    ATOM_REQUEST_V2_SCHEMA: validate_atomization_request,
     REQUEST_SCHEMA: validate_discovery_request,
     **{schema: RESEARCH_ARTIFACT_VALIDATORS[schema] for schema in (
         RESEARCH_SCOPE_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA_V2,

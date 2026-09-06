@@ -198,9 +198,9 @@ class DeepSeekEvidenceProposer:
             system="You plan source-grounded TechnicalAtom extraction. Return exact JSON only.",
             prompt=(
                 'Return exactly {"assignments":[...]}. Each assignment has only candidate_id,'
-                "passage_selection_sha256,roles,max_atoms. Copy identities exactly. roles is a subset of "
+                "passage_selection_sha256,roles,max_atoms,reason. Copy identities exactly. Give a concise allocation reason. roles is a subset of "
                 "core_mechanism,supporting_component,training_strategy,evaluation_protocol,boundary_constraint. "
-                "Allocate more atoms to central sources but remain within the available budget; max_atoms is 1..8. "
+                "Allocate depth using topical relevance, transfer value, novelty relative to known material and current gaps. Usually read central sources deeply and peripheral sources selectively; weak topical relevance with high technical transfer value can justify deep extraction. Do not force paper quotas or all roles. max_atoms is 0..8 for this assignment, not a lifetime paper limit; 0 skips a source with a reason and may use empty roles. Previews are incomplete planning aids, never evidence. Stay within the available budget. "
                 "Scope: "
                 + self._json(scope)
                 + " Shortlist: "
@@ -273,7 +273,7 @@ class DeepSeekEvidenceProposer:
                 "limitation_notes,cross_domain_hooks,priority_rationale and technical_keyword must each be one trimmed "
                 "JSON string, never an array or object; cross_domain_hooks may use a semicolon-separated string when "
                 "more than one hook is needed. evidence_need/evidence_priority and "
-                "proposal_priority use low/medium/high; topic_relevance high/medium; transfer_value low/medium/high; "
+                "proposal_priority use low/medium/high; topic_relevance low/medium/high; transfer_value low/medium/high; "
                 "extraction_confidence is 0..1. Candidate: "
                 + self._json(candidate)
                 + " Roles: "
@@ -458,7 +458,7 @@ class GLMEvidenceReviewer:
                 "with candidate_id,verdict (accepted,rejected,support_only),reason_code. revision_requests is a list of objects "
                 "with query_id,coverage_target,reason_code and is empty when status=accepted. status is revision_required "
                 "exactly when that list is non-empty. Every reason_code must be a concise lowercase snake_case identifier "
-                "without spaces. Judge relevance to scope and query purpose; do not assume any query is broad. Scope: "
+                "without spaces. Judge relevance to scope and query purpose; do not assume any query is broad. A paper need not match every topic constraint: use support_only for credible transferable mechanisms, components, training or evaluation methods, or boundary information. Reject material with no useful grounded connection or source validity problems; weak topical match alone is not a source-validity failure. Retrieval coverage gaps remain explicit and do not forbid reading individually qualified papers. Scope: "
                 + self._json(scope)
                 + " Query purposes (retrieval context, not scientific approval): " + self._json(query_context)
                 + " Candidates: "

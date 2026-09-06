@@ -1,0 +1,122 @@
+"""One capability menu and a fixed material catalogue for native research choices."""
+from __future__ import annotations
+
+import json
+
+from edara.errors import ArtifactValidationError
+from .contracts import canonical_json_bytes
+from .store_v2 import ObjectRef, digest
+
+
+def catalogue(options):
+    """Project atomic input bindings, without enumerating combinations."""
+    from .discovery_planning import selected_node
+    entries, capabilities = {}, {}
+    for option in options:
+        node = selected_node(option)
+        capability = option['capability_id']
+        text = option['description'].split('\n<node>\n', 1)[0]
+        selected = []
+        if '\n<materials>\n' in option['description']:
+            selected = json.loads(option['description'].split('\n<materials>\n')[1].split('\n</materials>')[0])
+        binding = dict(dependencies=node['dependencies'], material_ids=selected,
+                       query_index=int(node['node_id'].rsplit('-q', 1)[1]) if capability == 'literature.search' else None)
+        key = 'm-' + digest(dict(capability=capability, **binding))[:16]
+        entries[key] = dict(material_id=key, capability_id=capability, binding=binding, description=text)
+        capabilities[capability] = dict(action_type='propose_plan_delta', capability_id=capability,
+            plan_node_id='select-' + capability,
+            description='Choose material_ids from the fixed catalogue for this Skill. '
+                        'Search and screen take one entry; merge accepts any nonempty subset. '
+                        'Reading, sections and atom focus accept compatible subsets. '
+                        'The Kernel creates the selected plan node.')
+    return list(capabilities.values()), tuple(entries[k] for k in sorted(entries))
+
+
+def validate_materials(values):
+    if not isinstance(values, list):
+        raise ArtifactValidationError('Policy material catalogue must be a list.')
+    seen = set()
+    for item in values:
+        if not isinstance(item, dict) or set(item) != {'material_id','capability_id','binding','description'}:
+            raise ArtifactValidationError('Policy material fields differ.')
+        if item['material_id'] in seen:
+            raise ArtifactValidationError('Policy material identifiers are duplicated.')
+        seen.add(item['material_id'])
+        binding = item['binding']
+        if not isinstance(binding, dict) or set(binding) != {'dependencies','material_ids','query_index'}:
+            raise ArtifactValidationError('Policy material binding differs.')
+        if any(not isinstance(binding[k], list) or any(not isinstance(v, str) for v in binding[k])
+               for k in ('dependencies','material_ids')):
+            raise ArtifactValidationError('Policy material references are invalid.')
+        if not isinstance(item['description'], str) or not isinstance(item['capability_id'], str):
+            raise ArtifactValidationError('Policy material description is invalid.')
+        expected = 'm-' + digest(dict(capability=item['capability_id'], **binding))[:16]
+        if item['material_id'] != expected:
+            raise ArtifactValidationError('Policy material identity differs from its binding.')
+    return json.loads(canonical_json_bytes(values))
+
+
+def bind_selection(view, action, ids):
+    from .research_capability_routing import research_node
+    if (not isinstance(ids, list) or not ids or any(not isinstance(x, str) for x in ids)
+            or len(ids) != len(set(ids))):
+        raise ArtifactValidationError('Skill selection requires distinct material_ids.')
+    available = {m['material_id']: m for m in view['materials']}
+    if any(key not in available or available[key]['capability_id'] != action['capability_id'] for key in ids):
+        raise ArtifactValidationError('Selected material is unavailable for this Skill in the fixed view.')
+    selected = [available[key] for key in sorted(ids)]
+    capability = action['capability_id']
+    if capability in {'literature.search','literature.screen','literature.shortlist.verify','research.topic.frame','literature.query.plan'} and len(ids) != 1:
+        raise ArtifactValidationError('This Skill consumes one material binding per invocation.')
+    dependencies = sorted({d for m in selected for d in m['binding']['dependencies']})
+    materials = sorted({d for m in selected for d in m['binding']['material_ids']})
+    if capability == 'literature.atom.focus' and len(dependencies) != 1:
+        raise ArtifactValidationError('One focus portfolio consumes one reviewed atom set; choose any subset within that set.')
+    # An empty section selection means question ranking, not every section.
+    if capability == 'literature.passage.rank' and materials and any(not m['binding']['material_ids'] for m in selected):
+        raise ArtifactValidationError('Choose question ranking or explicit sections in one invocation.')
+    atom = capability in {'literature.fulltext.acquire','literature.passage.rank','literature.atom.plan','literature.atom.focus','literature.pdf.parse'}
+    node = research_node(capability, dependencies, dict(source_state_ref=view['source_state_ref'], material_ids=sorted(ids)))
+    node['node_id'] = node['node_id'].replace('node-', 'node-atomization-' if atom else 'node-discovery-', 1)
+    if capability == 'literature.search':
+        node['node_id'] += '-q' + str(selected[0]['binding']['query_index'])
+    fields = {k:node[k] for k in ('node_id','capability_id','dependencies','state')}
+    return fields, materials
+
+
+def turn_node(turn):
+    return turn['policy_decision']['add_nodes'][0]
+
+
+def turn_materials(view, turn):
+    fixed = view.read_object(ObjectRef.parse(turn['policy_view_ref']))
+    return bind_selection(fixed, turn['selected_action'], turn['policy_decision']['material_ids'])[1]
+
+
+def selected_sources(view, node):
+    from .plan_state import read_plan
+    from .research_capability_routing import outputs_by_node
+    from .native_routing import native_routing_context
+    context = native_routing_context(view)
+    outputs = outputs_by_node(context.store)
+    nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
+    kinds = {'reading':('literature.shortlist.verify','shortlist_sha256'),
+             'parsed':('literature.pdf.parse','parsed_index_sha256'),
+             'selections':('literature.passage.rank','selection_index_sha256'),
+             'reviews':('literature.atom.review','atom_review_sha256'),
+             'atoms':('literature.atom.extract','atom_set_sha256')}
+    result = {}
+    for kind, (capability, output) in kinds.items():
+        found, seen, pending = set(), set(), list(node['dependencies'])
+        while pending:
+            key = pending.pop()
+            if key in seen:
+                continue
+            seen.add(key)
+            source = nodes[key]
+            if source['capability_id'] == capability:
+                found.add(outputs[key][output])
+            else:
+                pending.extend(source['dependencies'])
+        result[kind] = sorted(found)
+    return result

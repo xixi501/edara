@@ -53,7 +53,7 @@ _PERMISSIONS = frozenset(
 )
 
 
-_VALUE_TYPES = frozenset({"boolean", "integer", "number", "sha256"})
+_VALUE_TYPES = frozenset({"boolean", "integer", "number", "sha256", "sha256_list"})
 
 
 _FAILURES = frozenset(
@@ -158,6 +158,13 @@ def _scalar(value: object, value_type: str, context: str) -> bool | int | float 
         or not math.isfinite(value)
     ):
         raise ArtifactValidationError(f"{context} must be a finite number.")
+    if value_type == 'sha256_list':
+        if not isinstance(value, list) or not value:
+            raise ArtifactValidationError(f'{context} must be a nonempty distinct reference list.')
+        references = [_sha256(item, context) for item in value]
+        if len(references) != len(set(references)):
+            raise ArtifactValidationError(f'{context} must be a nonempty distinct reference list.')
+        return references
     if value_type == "sha256":
         return _sha256(value, context)
     return value

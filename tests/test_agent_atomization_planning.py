@@ -1,0 +1,219 @@
+"""Offline choices and feedback exercise the real native selection/commit path."""
+import copy
+
+import pytest
+import control_fixture as f
+from test_agent_discovery_planning import advance
+from edara.agent.atomization_planning import selected_materials
+from edara.agent.discovery_planning import prepare_discovery_batch
+from edara.agent.plan_state import read_plan
+from edara.agent.research_capability_routing import outputs_by_node
+from edara.agent.native_routing import native_routing_context
+from edara.agent.research_evidence_skills import (
+    SHORTLIST_VERIFY_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY,
+    PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_REVIEW_CAPABILITY, ATOM_FOCUS_CAPABILITY,
+)
+from edara.agent.store_v2 import CommitBatch, StateUpdate, StateStoreError
+from edara.errors import SearchAPIError
+
+
+def shortlist(loop, policy):
+    advance(loop, policy, SHORTLIST_VERIFY_CAPABILITY)
+    loop.step(created_at=f.NOW, policy_model=policy)
+    assert not any(n['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY for n in read_plan(loop.store.view())['nodes'])
+
+
+def choose_one_source(view, default):
+    return next(a for a in view['legal_actions'] if a['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY
+                and len(selected_materials(a)) == 1)
+
+
+def test_selected_source_is_atomic_and_resumes_without_reselection(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        shortlist(loop, policy)
+        transport.choose_action = choose_one_source
+        turn = loop.select_next(created_at=f.NOW, policy_model=policy)
+        batch = prepare_discovery_batch(store, turn, created_at=f.NOW)
+        selected_ref = next(u.value for u in batch.updates if u.collection == 'atomization_requests')
+        with pytest.raises(StateStoreError, match='atomically'):
+            store.commit(store.head(), CommitBatch(batch.updates + (
+                StateUpdate('discovery_requests', 'current', selected_ref),), reason=batch.reason))
+        updates = list(batch.updates)
+        i = next(i for i,u in enumerate(updates) if u.collection == 'atomization_requests')
+        request = copy.deepcopy(store.read_object(updates[i].value))
+        request['material_ids'] = ['unrelated-candidate']
+        updates[i] = StateUpdate(updates[i].collection, updates[i].key, store.put_object('research_artifact', request))
+        with pytest.raises(StateStoreError):
+            store.commit(store.head(), CommitBatch(tuple(updates), reason=batch.reason))
+        selected = selected_materials(turn['selected_action'])
+    with f.open_store(tmp_path) as store:
+        loop, policy, transport, *_ = f.setup(store)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert transport.sends == 0
+        request = store.view().get('atomization_requests', turn['selected_action']['plan_node_id'])
+        assert request['material_ids'] == selected
+        loop.step(created_at=f.NOW, policy_model=policy)
+        output = outputs_by_node(native_routing_context(store.view()).store)[turn['selected_action']['plan_node_id']]
+        assert output['acquired_count'] == 1
+        index = loop.registry.resolve(FULLTEXT_ACQUIRE_CAPABILITY).workspace.read_json(output['fulltext_index_sha256'])
+        assert len(index['items']) == 1
+        assert any(n['capability_id'] == PDF_PARSE_CAPABILITY and n['state'] == 'ready' for n in read_plan(store.view())['nodes'])
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_unavailable_source_keeps_failure_and_alternative_choices(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        shortlist(loop, policy)
+        transport.choose_action = choose_one_source
+        loop.step(created_at=f.NOW, policy_model=policy)
+        def unavailable(**kwargs):
+            raise SearchAPIError('synthetic source unavailable')
+        loop.registry.resolve(FULLTEXT_ACQUIRE_CAPABILITY).acquisition.fetch = unavailable
+        loop.step(created_at=f.NOW, policy_model=policy)
+        failed = [n for n in read_plan(store.view())['nodes'] if n['state'] == 'failed']
+        assert len(failed) == 1 and failed[0]['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY
+        choices = loop.kernel.prepare_turn(plan=read_plan(store.view())).legal_actions
+        sources = [selected_materials(a) for a in choices if a['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY]
+        assert len(sources) > 1
+        assert not any(a['capability_id'] == PDF_PARSE_CAPABILITY for a in choices)
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_rejected_atoms_allow_revision_without_discarding_source(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        advance(loop, policy, ATOM_REVIEW_CAPABILITY)
+        skill = loop.registry.resolve(ATOM_REVIEW_CAPABILITY)
+        original = skill.reviewer.review_atoms
+        def reject(atom_set):
+            items, receipt, usage = original(atom_set)
+            return [dict(i, verdict='rejected', reason_code='scope_not_supported') for i in items], receipt, usage
+        skill.reviewer.review_atoms = reject
+        before = store.head()
+        preserved = {k:r for k,r in store.view().references('plan_nodes')
+                     if store.view().read_object(r)['node']['capability_id'] in {FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY}}
+        loop.step(created_at=f.NOW, policy_model=policy)
+        options = loop.kernel.prepare_turn(plan=read_plan(store.view())).legal_actions
+        assert {PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY} <= {a['capability_id'] for a in options}
+        assert not any(a['capability_id'] == ATOM_FOCUS_CAPABILITY for a in options)
+        attempts = [store.view().read_object(r) for _,r in store.view().references('action_attempts')]
+        rejected = next(a for a in attempts if a['action_type'] == ATOM_REVIEW_CAPABILITY)
+        assert rejected['result']['state'] == 'rejected' and rejected['result']['failure_class'] == 'plan_error'
+        assert all(store.view().reference('plan_nodes', k) == r for k,r in preserved.items())
+        transport.choose_action = lambda view, default: next(a for a in view['legal_actions'] if a['capability_id'] == ATOM_PLAN_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert all(store.view().reference('plan_nodes', k) == r for k,r in preserved.items())
+        assert store.view(before).state_ref == before
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_focus_keeps_other_accepted_atoms_as_context(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        advance(loop, policy, ATOM_REVIEW_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        transport.choose_action = lambda view, default: next(a for a in view['legal_actions']
+            if a['capability_id'] == ATOM_FOCUS_CAPABILITY and len(selected_materials(a)) == 1)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        portfolios = [store.view().read_object(r) for _,r in store.view().references('research_artifacts')
+                      if r.object_schema == 'edara.atom-focus-portfolio/v1']
+        assert len(portfolios) == 1
+        assert len(portfolios[0]['core']) == 1
+        assert portfolios[0]['supporting'] or portfolios[0]['context']
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_policy_section_selection_preserves_exact_source_chunks(tmp_path):
+    from edara.agent.atomization_planning import section_id
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        advance(loop, policy, PDF_PARSE_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        transport.choose_action = lambda view, default: next(a for a in view['legal_actions']
+            if a['capability_id'] == PASSAGE_RANK_CAPABILITY and selected_materials(a))
+        turn = loop.select_next(created_at=f.NOW, policy_model=policy)
+        chosen = selected_materials(turn['selected_action'])
+        loop.step(created_at=f.NOW, policy_model=policy)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        output = outputs_by_node(native_routing_context(store.view()).store)[turn['selected_action']['plan_node_id']]
+        workspace = loop.registry.resolve(PASSAGE_RANK_CAPABILITY).workspace
+        index = workspace.read_json(output['selection_index_sha256'])
+        assert len(index['items']) == 1
+        selection = workspace.read_json(index['items'][0])
+        chunks = workspace.read_json(selection['chunk_index_sha256'])['chunks']
+        expected = [c['chunk_id'] for c in chunks if section_id(selection['chunk_index_sha256'], c['section']) in chosen]
+        assert sorted(selection['selected_chunk_ids']) == sorted(expected)
+        assert expected
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_parse_failure_preserves_pdf_and_requires_explicit_retry(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        advance(loop, policy, PDF_PARSE_CAPABILITY)
+        parser = loop.registry.resolve(PDF_PARSE_CAPABILITY).parser
+        original = parser.parse
+        parser.parse = lambda path: dict(original(path), status='failed', document_text='', error_code='synthetic_parse_failure')
+        loop.step(created_at=f.NOW, policy_model=policy)
+        options = loop.kernel.prepare_turn(plan=read_plan(store.view())).legal_actions
+        assert any(a['capability_id'] == PDF_PARSE_CAPABILITY for a in options)
+        assert not any(a['capability_id'] in {PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY} for a in options)
+        assert any(n['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY and n['state'] == 'verified'
+                   for n in read_plan(store.view())['nodes'])
+        parser.parse = original
+        transport.choose_action = lambda view, default: next(a for a in view['legal_actions'] if a['capability_id'] == PDF_PARSE_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert any(n['capability_id'] == PDF_PARSE_CAPABILITY and n['state'] == 'verified'
+                   for n in read_plan(store.view())['nodes'])
+        assert store.verify()['verdict'] == 'passed'
+
+
+def install_journal_atom_reviewer(loop):
+    import json
+    class Reviewer:
+        model = loop.model_ports[0]
+        def review_atoms(self, atom_set):
+            payload, receipt, usage = self.model.call(system='Independent synthetic atom review.', prompt=json.dumps(
+                {'items':[dict(atom_id=a['atom_id'], verdict='accepted', reason_code='synthetic_source_checked')
+                          for a in atom_set['atoms']]}))
+            return payload['items'], receipt, usage
+    loop.registry.resolve(ATOM_REVIEW_CAPABILITY).reviewer = Reviewer()
+
+
+def test_saved_atom_review_resumes_in_new_process_without_resend(tmp_path):
+    import os
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, _, _, reviews = f.setup(store, initialize=True)
+        advance(loop, policy, ATOM_REVIEW_CAPABILITY)
+        install_journal_atom_reviewer(loop)
+        reviews.interrupt = True
+        with pytest.raises(InterruptedError):
+            loop.step(created_at=f.NOW, policy_model=policy)
+        assert reviews.sends == 1
+        calls = {k:store.view().read_object(r)['phase'] for k,r in store.view().references('model_calls')}
+        assert 'received' in calls.values()
+    code = '''
+import json, sys
+from pathlib import Path
+import control_fixture as f
+from test_agent_atomization_planning import install_journal_atom_reviewer
+with f.open_store(Path(sys.argv[1])) as store:
+    loop,policy,_,_,reviews=f.setup(store)
+    install_journal_atom_reviewer(loop)
+    loop.step(created_at=f.NOW,policy_model=policy)
+    assert reviews.sends == 0
+    assert store.verify()['verdict'] == 'passed'
+    print(json.dumps({k:store.view().read_object(r)['phase'] for k,r in store.view().references('model_calls')}))
+'''
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).parent), PYTHONDONTWRITEBYTECODE='1')
+    result = subprocess.run([sys.executable, '-B', '-c', code, str(tmp_path)], env=env, check=True, capture_output=True, text=True)
+    restored = json.loads(result.stdout)
+    assert restored.keys() == calls.keys() and set(restored.values()) == {'committed'}

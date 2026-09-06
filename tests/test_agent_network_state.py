@@ -162,3 +162,24 @@ def test_loop_pauses_on_local_search_budget_without_provider_receipt(tmp_path):
     with f.open_store(tmp_path) as store:
         loop, *_ = f.setup(store)
         assert loop.status() == status
+
+
+@pytest.mark.parametrize('provider', ['arxiv', 'openalex'])
+@pytest.mark.parametrize('error_type', ['budget', 'integrity'])
+def test_fulltext_preserves_local_errors_without_retry(monkeypatch, provider, error_type):
+    from edara.agent.network_state import NetworkBudgetExceeded
+    from edara.search.adapter import SearchAdapter
+    error = (NetworkBudgetExceeded if error_type == 'budget' else StateStoreError)('local refusal')
+    calls = []
+    class Transport:
+        def open(self, *args, **kwargs):
+            calls.append(1)
+            raise error
+    adapter = SearchAdapter(rate_limit_delay=0, request_transport=Transport())
+    monkeypatch.setattr('edara.search.arxiv_fulltext.time.sleep', lambda *_: pytest.fail('Local refusal retried'))
+    with pytest.raises(type(error)) as caught:
+        if provider == 'arxiv':
+            adapter.fetch_arxiv_pdf('2401.00001', 'https://arxiv.org/pdf/2401.00001')
+        else:
+            adapter.fetch_openalex_oa_pdf('https://example.org/paper.pdf')
+    assert caught.value is error and calls == [1]

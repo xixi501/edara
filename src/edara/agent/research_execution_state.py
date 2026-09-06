@@ -39,6 +39,10 @@ def supersede_competing_routes(nodes, *, capability, node_id):
 def assess_research_result(capability, result, read_json, *, discovery=False):
     """Preserve the existing W11 resource, revision and evidence-gap meanings."""
     outputs = result["outputs"]
+    if discovery and capability == ATOM_REVIEW_CAPABILITY and outputs['accepted_count'] == 0:
+        return dict(failed=True, provider_fault=False, screen_revision=False, evidence_gap=False,
+                    result=_validate_result(dict(state='rejected', failure_class='plan_error', outcome='not_assessed',
+                                                 reason_code='atom_review_requires_research_decision')))
     if discovery and capability in {SEARCH_CAPABILITY, SCREEN_CAPABILITY}:
         empty = int(outputs['candidate_count' if capability == SEARCH_CAPABILITY else 'accepted_count']) == 0
         failure = None
@@ -133,7 +137,8 @@ def reduce_research_plan(view, execution_ref, output_refs):
     refs = tuple(ref for ref in output_refs if ref.sha256 in result["output_artifact_sha256"])
     context = native_routing_context(view, staged_refs=tuple(ref for ref in refs if ref.kind == "research_artifact"))
     from .discovery_planning import active_discovery
-    discovery = view.get('run_control', 'current') is not None and active_discovery(context.plan)
+    from .atomization_planning import active_atomization
+    discovery = view.get('run_control', 'current') is not None and (active_discovery(context.plan) or active_atomization(context.plan))
     assessment = assess_research_result(call["capability_id"], result, context.workspace.read_json, discovery=discovery)
     nodes = {node["node_id"]: dict(node) for node in read_plan(view)["nodes"]}
     node_id, capability = call["plan_node_id"], call["capability_id"]
@@ -242,9 +247,10 @@ def _derive_attempt(view, execution_ref, output_refs):
     workspace = ResearchArtifactReadView(view, staged_refs=tuple(ref for ref in refs.values()
                                                                if ref.kind == "research_artifact"))
     from .discovery_planning import active_discovery
+    from .atomization_planning import active_atomization
     from .plan_state import read_plan
     assessment = assess_research_result(call["capability_id"], result, workspace.read_json,
-        discovery=view.get('run_control', 'current') is not None and active_discovery(read_plan(view)))
+        discovery=view.get('run_control', 'current') is not None and (active_discovery(read_plan(view)) or active_atomization(read_plan(view))))
     primary = refs[result["outputs"][primary_outputs[call["capability_id"]]]]
     history = [view.read_object(ref) for _, ref in view.references("action_attempts")]
     body = {"schema_version": ATTEMPT_SCHEMA, "plan_node_id": call["plan_node_id"],

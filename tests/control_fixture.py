@@ -11,19 +11,23 @@ from edara.agent.native_loop import NativeResearchLoop
 from edara.agent.native_policy import NativePolicyModel, POLICY_PROMPT_BYTES
 from edara.agent.network_state import NETWORK_CODEC, validate_network_transition
 from edara.agent.run_control import CONTROL_CODECS, CONFIG_SCHEMA, validate_control_transition
-from edara.agent.research_memory import ResearchMemoryIndex, MemoryQuery, build_context_capsule
+from edara.agent.research_memory import ResearchMemoryIndex, MemoryQuery, build_context_capsule, CAPSULE_V2_CODEC
 from edara.agent.store_v2 import AgentStateStoreV2, ObjectRef
 from edara.agent.task_state import initialize_task, CAPSULE_SCHEMA
 from edara.agent.turn_state import TURN_CODECS, validate_turn_transition
 
 NOW = f.NOW
 POLICY_IDENTITY = {'adapter_id':'offline-policy', 'model_id':'offline-policy', 'provider_endpoint_id':'offline'}
-CODECS = (*f.CODECS, *TURN_CODECS, *CONTROL_CODECS, NETWORK_CODEC)
+CODECS = (*f.CODECS, *TURN_CODECS, *CONTROL_CODECS, NETWORK_CODEC, CAPSULE_V2_CODEC)
 VALIDATORS = f.VALIDATORS | {'turn':validate_turn_transition, 'control':validate_control_transition,
                            'network':validate_network_transition}
 
 
 def context_factory(view, *, role, system, prompt, identity, request_token_limit=None):
+    # Match the runtime's separate request and retrieval budgets.
+    if request_token_limit is None:
+        from edara.agent.model_budget_state import read_model_authorization
+        request_token_limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
     index = ResearchMemoryIndex(view, role=role, research_scope='fixture', encoder=None, mode='lexical_baseline')
     try:
         result = index.query(MemoryQuery(view.state_ref, role, 'fixture', prompt))
@@ -57,11 +61,16 @@ class PolicyTransport:
             if planning and not self.pause_next:
                 # Explicit fake-provider policy; production never uses this order.
                 from edara.agent.research_evidence_skills import (SHORTLIST_VERIFY_CAPABILITY, SCREEN_CAPABILITY,
-                    IDENTITY_MERGE_CAPABILITY, SEARCH_CAPABILITY, QUERY_PLAN_CAPABILITY)
-                priorities = [SHORTLIST_VERIFY_CAPABILITY, SCREEN_CAPABILITY, SEARCH_CAPABILITY,
+                    IDENTITY_MERGE_CAPABILITY, SEARCH_CAPABILITY, QUERY_PLAN_CAPABILITY,
+                    FULLTEXT_ACQUIRE_CAPABILITY, PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_FOCUS_CAPABILITY, PDF_PARSE_CAPABILITY)
+                priorities = [ATOM_FOCUS_CAPABILITY, ATOM_PLAN_CAPABILITY, PASSAGE_RANK_CAPABILITY,
+                              PDF_PARSE_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY, SCREEN_CAPABILITY, SEARCH_CAPABILITY,
                               IDENTITY_MERGE_CAPABILITY, QUERY_PLAN_CAPABILITY]
                 from edara.agent.discovery_planning import selected_node
-                selected = min(planning, key=lambda a: (priorities.index(a['capability_id']), -len(selected_node(a)['dependencies'])))
+                from edara.agent.atomization_planning import selected_materials
+                selected = min(planning, key=lambda a: (priorities.index(a['capability_id']),
+                    (len(selected_materials(a)) if a['capability_id'] == PASSAGE_RANK_CAPABILITY else -len(selected_materials(a)))
+                    if a['plan_node_id'].startswith('node-atomization-') else -len(selected_node(a)['dependencies'])))
             if self.preferred_prefix:
                 preferred = next((a for a in actions if a['plan_node_id'].startswith(self.preferred_prefix)), None)
                 if preferred is not None:

@@ -2394,6 +2394,161 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_atomization_planning.py::test_selected_source_is_atomic_and_resumes_without_reselection",
+          "tests/test_agent_atomization_planning.py::test_unavailable_source_keeps_failure_and_alternative_choices",
+          "tests/test_agent_atomization_planning.py::test_rejected_atoms_allow_revision_without_discarding_source",
+          "tests/test_agent_atomization_planning.py::test_focus_keeps_other_accepted_atoms_as_context",
+          "tests/test_agent_atomization_planning.py::test_policy_section_selection_preserves_exact_source_chunks",
+          "tests/test_agent_atomization_planning.py::test_parse_failure_preserves_pdf_and_requires_explicit_retry",
+          "tests/test_agent_atomization_planning.py::test_saved_atom_review_resumes_in_new_process_without_resend",
+          "tests/test_stage0_validation.py::test_stage1_driver_stops_after_reviewed_atoms",
+          "tests/test_agent_run_control.py::test_continuous_w11_completes_with_independent_current_evidence",
+          "tests/test_agent_network_state.py::test_fulltext_preserves_local_errors_without_retry"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Frozen runs remain unchanged; replay synthetic retrieval outcomes and create new acceptance runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.stage1_material_choices",
+            "metric_id": "stage1_material_choices",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_reviewed_atoms",
+            "metric_id": "real_reviewed_atoms",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "9b90e43586575a66df390fdc24fa26bc9da482aa",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "28d29cca7a15c00483ba6bcd0fa9899f6e6cc6f23e2e4f3a0dd9fcf87e9ae0b5",
+        "inputs": [
+          {
+            "path": "src/edara/agent/discovery_planning.py",
+            "sha256": "1cbbaa85d45fa9bb71608124a0145a756ac6bf1d82685415565d157a640f6b3a"
+          },
+          {
+            "path": "src/edara/agent/research_capability_routing.py",
+            "sha256": "fb8e3e4af88de15b399ddd115c0c160c5c6e7ad4294df0efea0846f02f7e3564"
+          },
+          {
+            "path": "src/edara/agent/research_evidence_skills.py",
+            "sha256": "7987ec8f36ce89a488c31db1d15a6a76fa6a46b97f94e423c9f27986aa2fe77d"
+          },
+          {
+            "path": "src/edara/agent/research_execution_state.py",
+            "sha256": "bc8e074eac365654a17f8ae7460da1652d6f3302ca3b83dc421af8e89280b8cb"
+          },
+          {
+            "path": "src/edara/agent/research_kernel.py",
+            "sha256": "2759a667d4f5149e650c51843abcee9ee21a77420b655683be1de9f9e8f029c5"
+          },
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "60acbfe3fd430d9f5cfb46784c597a7bc286abdcd17555f0b290b219c70bee2b"
+          },
+          {
+            "path": "src/edara/agent/turn_state.py",
+            "sha256": "27f5c293760ff3644b41a155f1135c25ab5b637b9cbe0b5c89bf90bd57a0564a"
+          },
+          {
+            "path": "src/edara/search/arxiv_fulltext.py",
+            "sha256": "8ecf95068ac4bdb3f468d5af6ea3e3129b9b3de9aea6d53dce85d7e3681ca779"
+          },
+          {
+            "path": "tests/native_proposal_fixture.py",
+            "sha256": "3bef277f8f6653329b5585a429bf1b67c3ed81b6f60ed439b8a4617457c0b865"
+          },
+          {
+            "path": "tests/test_agent_network_state.py",
+            "sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00"
+          }
+        ],
+        "observation": "Stage 0 bounded live acceptance passed; Stage 1 decisions and real full-text/atom acceptance remain unverified."
+      },
+      "consumers": [
+        "FullTextAtomizationCapabilityPack",
+        "LiteratureDiscoveryCapabilityPack",
+        "NativeResearchLoop"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/discovery_planning.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/turn_state.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/runtime.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W3"
+        ]
+      },
+      "expected_behavior": "Policy selects source materials, passage/extraction intent and reviewed atom focus; mechanical parsing and independent review preserve their contracts. Failed sources and rejected atoms remain inspectable and permit another legal research choice.",
+      "feature_id": "P24-P5-W4",
+      "implementation": {
+        "boundary": "Same Kernel/Policy/Skill/Store; no storage redesign, new controller, source deletion or Stage 2-3 autonomy claim.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/atomization_planning.py",
+          "src/edara/agent/discovery_planning.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/turn_state.py",
+          "src/edara/search/arxiv_fulltext.py",
+          "tests/control_fixture.py",
+          "tests/native_proposal_fixture.py",
+          "tests/test_agent_atomization_planning.py",
+          "tests/test_agent_network_state.py",
+          "tests/test_stage0_validation.py",
+          "tools/validate_stage0.py"
+        ]
+      },
+      "non_goals": [
+        "Redesign StateStore",
+        "Implement Stage 2-3 research choice changes",
+        "Change review or source integrity requirements",
+        "Retry uncertain historical requests"
+      ],
+      "problem": "Stage 1 currently acquires the complete shortlist and appends research successors; reading priorities and revision choices are not fully owned by Policy.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-1",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "Stage 1 material choices and reviewed atom acceptance"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_native_policy.py::test_native_policy_reuses_original_view_and_response_after_reopen",
           "tests/test_agent_research_execution_state.py::test_injected_source_failure_is_failed_resource_not_scientific_rejection",
           "tests/test_agent_research_execution_state.py::test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution",

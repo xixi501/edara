@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "27a9c080f594a86d9ca93af77717953a4e31faccca57b47c004543e132667980",
+    "feature_registry_fixed_tests_sha256": "089a90b45e54d9608a0edec5b199db77b74d263edc95d9bb18331721cf463942",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -31,8 +31,8 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 46,
-    "test_record_count": 279
+    "test_file_count": 47,
+    "test_record_count": 288
   },
   "tests": [
     {
@@ -65,6 +65,120 @@
       "owner": "component_owner",
       "source_sha256": "d5ecd05216dc0064691d71ab00738959950cea0c05d2436507f3c7b54ec06709",
       "stable_test_id": "test-3d71a6bf00d0faa141d9",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_atomization_planning.py",
+      "current_pytest_node_id": "tests/test_agent_atomization_planning.py::test_focus_keeps_other_accepted_atoms_as_context",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "d9fb561e8fa5c654f06b55e6ec46d854f19f2f688dd69e9f308c0f4911ee624d",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "e2be0921a4d729b57a168fde964af3f357cce6124c9da7756fac07420739d625",
+      "stable_test_id": "test-6faa39ba0d2cc73e6fa3",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_atomization_planning.py",
+      "current_pytest_node_id": "tests/test_agent_atomization_planning.py::test_parse_failure_preserves_pdf_and_requires_explicit_retry",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "d9fb561e8fa5c654f06b55e6ec46d854f19f2f688dd69e9f308c0f4911ee624d",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "40b15d5082169eb1569a38e0f0821b800e3ee46b2cd4830eb3a72c119883e87f",
+      "stable_test_id": "test-8ff113c47f283e96c43a",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_atomization_planning.py",
+      "current_pytest_node_id": "tests/test_agent_atomization_planning.py::test_policy_section_selection_preserves_exact_source_chunks",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "d9fb561e8fa5c654f06b55e6ec46d854f19f2f688dd69e9f308c0f4911ee624d",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "ab231f656f7028ee5057ab1f4e84994dc2f41678fc0a346309780e223ab41a88",
+      "stable_test_id": "test-a6823f036a80bc300f0a",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_atomization_planning.py",
+      "current_pytest_node_id": "tests/test_agent_atomization_planning.py::test_rejected_atoms_allow_revision_without_discarding_source",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "d9fb561e8fa5c654f06b55e6ec46d854f19f2f688dd69e9f308c0f4911ee624d",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "1a34d8fd3f5628bd14ce831782be4179d39df35b96fddeee94f97f219510ebd9",
+      "stable_test_id": "test-c5fa448ae5208f3d4264",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_atomization_planning.py",
+      "current_pytest_node_id": "tests/test_agent_atomization_planning.py::test_saved_atom_review_resumes_in_new_process_without_resend",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "d9fb561e8fa5c654f06b55e6ec46d854f19f2f688dd69e9f308c0f4911ee624d",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "49faf2a9f7da7965b374cb8fd9e5227dfa03c5f1b9962f8bc7bdbd3296dc7cd9",
+      "stable_test_id": "test-f998a14673eec2002031",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_atomization_planning.py",
+      "current_pytest_node_id": "tests/test_agent_atomization_planning.py::test_selected_source_is_atomic_and_resumes_without_reselection",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "d9fb561e8fa5c654f06b55e6ec46d854f19f2f688dd69e9f308c0f4911ee624d",
+      "historical_node_ids": [],
+      "historical_source_sha256": [
+        "b5076efc1985d22830b8dfcb0a212b60f4d9d2fd51d5a1cbc118c15a84e00754"
+      ],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "814385cc9c7bc51f434a42e34321c3ec79b489d2546005b37cbbf7f7206d7455",
+      "stable_test_id": "test-b3922c5fde20b9464741",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_atomization_planning.py",
+      "current_pytest_node_id": "tests/test_agent_atomization_planning.py::test_unavailable_source_keeps_failure_and_alternative_choices",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "d9fb561e8fa5c654f06b55e6ec46d854f19f2f688dd69e9f308c0f4911ee624d",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "5054d4f852e2ce6aa096430678840d005bbea5b705794471a8aff31c6ad80de1",
+      "stable_test_id": "test-00326c9c862f401e3110",
       "suite": "unit"
     },
     {
@@ -1078,12 +1192,28 @@
     },
     {
       "current_file_path": "tests/test_agent_network_state.py",
+      "current_pytest_node_id": "tests/test_agent_network_state.py::test_fulltext_preserves_local_errors_without_retry",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "92d354080ff26097d59d328f95e4458ce47a094d614fd6cd1cc90e0b9d846b38",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "a1b0cef967ac1bab6878b50701fde1a68a69dd3ad809d6a10a54fc8cff2e3d1e",
+      "stable_test_id": "test-aa248236f76e2d17a67a",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_network_state.py",
       "current_pytest_node_id": "tests/test_agent_network_state.py::test_loop_pauses_on_local_search_budget_without_provider_receipt",
       "feature_registry_feature_ids": [
         "P24-P5-W3"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
+      "file_sha256": "92d354080ff26097d59d328f95e4458ce47a094d614fd6cd1cc90e0b9d846b38",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1099,7 +1229,7 @@
         "P24-P4-W1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
+      "file_sha256": "92d354080ff26097d59d328f95e4458ce47a094d614fd6cd1cc90e0b9d846b38",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1115,7 +1245,7 @@
         "P24-P4-W1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
+      "file_sha256": "92d354080ff26097d59d328f95e4458ce47a094d614fd6cd1cc90e0b9d846b38",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1131,7 +1261,7 @@
         "P24-P5-W3"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
+      "file_sha256": "92d354080ff26097d59d328f95e4458ce47a094d614fd6cd1cc90e0b9d846b38",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1147,7 +1277,7 @@
         "P24-P4-W1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
+      "file_sha256": "92d354080ff26097d59d328f95e4458ce47a094d614fd6cd1cc90e0b9d846b38",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1163,7 +1293,7 @@
         "P24-P5-W3"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "d77f6877772025c14782def45a011145a817f3093d547470257d4e3e0f462b00",
+      "file_sha256": "92d354080ff26097d59d328f95e4458ce47a094d614fd6cd1cc90e0b9d846b38",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2278,7 +2408,8 @@
       "current_file_path": "tests/test_agent_run_control.py",
       "current_pytest_node_id": "tests/test_agent_run_control.py::test_continuous_w11_completes_with_independent_current_evidence",
       "feature_registry_feature_ids": [
-        "P24-P4-W1"
+        "P24-P4-W1",
+        "P24-P5-W4"
       ],
       "feature_registry_referenced": true,
       "file_sha256": "1654d9a73bd586f8f0ef772cfbcefe8a75a76fee28df928ddc023919b044670a",
@@ -4329,13 +4460,33 @@
         "P24-P5-W1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "9b6c6a9b8ff56b55e7d041b6394e4f2f24872d75a2184610190bdb25b3ef9fa3",
+      "file_sha256": "85efc0aa05b7e0ee2c1d4dd076f4fc0cfd103870bde6065843d84bedd6c1af74",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "6f1fe7424d44545acb049912bb7dd29812277453d6c2ba7a8e880a5dfdf2e4a5"
+      ],
       "markers": [],
       "owner": "stage_owners",
-      "source_sha256": "6f1fe7424d44545acb049912bb7dd29812277453d6c2ba7a8e880a5dfdf2e4a5",
+      "source_sha256": "549323afd5d3789d2194fd6cebea2f3c9e7c321ce158798fe262b2fb3126198b",
       "stable_test_id": "test-518679cc0758a69418fb",
+      "suite": "integration"
+    },
+    {
+      "current_file_path": "tests/test_stage0_validation.py",
+      "current_pytest_node_id": "tests/test_stage0_validation.py::test_stage1_driver_stops_after_reviewed_atoms",
+      "feature_registry_feature_ids": [
+        "P24-P5-W4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "85efc0aa05b7e0ee2c1d4dd076f4fc0cfd103870bde6065843d84bedd6c1af74",
+      "historical_node_ids": [],
+      "historical_source_sha256": [
+        "286900fa0f5d945e0856d515f05594830745c2ed7d8a77a714c57dd724375b6e"
+      ],
+      "markers": [],
+      "owner": "stage_owners",
+      "source_sha256": "c00d9e617976e4e332fa81b9d2cff46d3cfb328a25422d059e58f35000216269",
+      "stable_test_id": "test-3ff0da2fce90a0cbe057",
       "suite": "integration"
     },
     {

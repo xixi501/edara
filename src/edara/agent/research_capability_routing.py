@@ -396,8 +396,9 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
             return super().reduce_execution(context, execution)
         result = execution["skill_result"]
         from .discovery_planning import active_discovery
-        if (context.store.view.get('run_control', 'current') is not None and active_discovery(context.plan)
-                and capability_id != SHORTLIST_VERIFY_CAPABILITY):
+        from .atomization_planning import active_atomization
+        if (context.store.view.get('run_control', 'current') is not None
+                and (active_discovery(context.plan) or active_atomization(context.plan))):
             return CapabilityReduction()
         node_id = str(execution["skill_invocation"]["plan_node_id"])
         nodes = {str(item["node_id"]): item for item in context.plan["nodes"]}
@@ -918,6 +919,16 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
         result = execution["skill_result"]
         node_id = str(execution["skill_invocation"]["plan_node_id"])
         nodes = context.plan["nodes"]
+        from .atomization_planning import active_atomization
+        if context.store.view.get('run_control', 'current') is not None and active_atomization(context.plan):
+            # These steps consume an already selected material/plan or request its independent review.
+            mechanical = {FULLTEXT_ACQUIRE_CAPABILITY: PDF_PARSE_CAPABILITY,
+                          ATOM_PLAN_CAPABILITY: ATOM_EXTRACT_CAPABILITY,
+                          ATOM_EXTRACT_CAPABILITY: ATOM_REVIEW_CAPABILITY,
+                          ATOM_FOCUS_CAPABILITY: EVIDENCE_QUERY_CAPABILITY}
+            successor = mechanical.get(capability_id)
+            return CapabilityReduction(continuations=() if successor is None else (
+                self._continuation(successor, [node_id], result['outputs'][RESEARCH_PRIMARY_OUTPUT[capability_id]]),))
         continuations: list[Mapping[str, object]] = []
         successor: tuple[str, object] | None = None
         if capability_id == FULLTEXT_ACQUIRE_CAPABILITY:
@@ -986,7 +997,36 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
             )
         return CapabilityReduction(continuations=tuple(continuations))
 
-    def prepare_invocation(
+    def prepare_invocation(self, context, node):
+        inputs = dict(self._prepare_material_invocation(context, node))
+        from .atomization_planning import REQUEST_CAPABILITIES, request_for_node
+        capability = node['capability_id']
+        if capability in REQUEST_CAPABILITIES:
+            inputs['atomization_request_sha256'] = request_for_node(context, node)
+        if node['node_id'].startswith('node-atomization-'):
+            by_node = outputs_by_node(context.store)
+            nodes = {n['node_id']:n for n in context.plan['nodes']}
+            def ancestor(capability, output):
+                pending = list(node['dependencies'])
+                while pending:
+                    key = pending.pop()
+                    if nodes[key]['capability_id'] == capability:
+                        return by_node[key][output]
+                    pending.extend(nodes[key]['dependencies'])
+                raise ArtifactValidationError('Selected materials lack their source dependency: ' + capability)
+            if capability == ATOM_PLAN_CAPABILITY:
+                inputs['parsed_index_sha256'] = ancestor(PDF_PARSE_CAPABILITY, 'parsed_index_sha256')
+                inputs['shortlist_sha256'] = ancestor(SHORTLIST_VERIFY_CAPABILITY, 'shortlist_sha256')
+                from .run_control import remaining_budget
+                budget = remaining_budget(context.store.view)
+                inputs.update(remaining_cost_microusd=budget['cost_microusd'],
+                              remaining_model_calls=budget['model_calls'],
+                              remaining_tokens=budget['input_tokens'] + budget['output_tokens'])
+            elif capability == ATOM_FOCUS_CAPABILITY:
+                inputs['atom_set_sha256'] = ancestor(ATOM_EXTRACT_CAPABILITY, 'atom_set_sha256')
+        return inputs
+
+    def _prepare_material_invocation(
         self,
         context: CapabilityRoutingContext,
         node: Mapping[str, object],

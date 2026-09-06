@@ -40,10 +40,11 @@ class ResearchEvidenceAgentKernel:
     def prepare_turn(self, *, plan: Mapping[str, object]) -> PreparedAgentTurn:
         if self.context is not None:
             from .discovery_planning import choices, active_discovery
+            from .atomization_planning import choices as atom_choices, active_atomization
             if self.context.plan != plan:
                 raise ArtifactValidationError('Discovery choices require the fixed current plan.')
-            if active_discovery(plan):
-                drafts = choices(self.context)
+            if active_discovery(plan) or active_atomization(plan):
+                drafts = atom_choices(self.context) if active_atomization(plan) else choices(self.context)
                 if drafts:
                     actions = [{'action_id': self._legal_id(a), **a} for a in drafts]
                     focus = sorted(plan['nodes'], key=lambda n: n['node_id'])[0]
@@ -54,7 +55,7 @@ class ResearchEvidenceAgentKernel:
                     return PreparedAgentTurn(plan_node=focus, legal_actions=tuple(actions),
                         obligation_state_sha256=obligation_state_sha256(obligations), obligation_state=obligations)
                 ready = [n for n in plan['nodes'] if n['state'] == 'ready']
-                if len(ready) == 1 and ready[0]['node_id'].startswith('node-discovery-'):
+                if len(ready) == 1 and ready[0]['node_id'].startswith(('node-discovery-', 'node-atomization-')):
                     selected = ready[0]
                     obligations = derive_research_obligation_state(plan)
                     return PreparedAgentTurn(plan_node=selected, legal_actions=(),

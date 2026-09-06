@@ -1,4 +1,4 @@
-"""Observe a bounded real Stage 0 through the product runtime; choose no research actions."""
+"""Observe a bounded real research prefix through the product runtime; choose no research actions."""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +26,9 @@ def collect(store):
     sources = [dict(ref=ref.as_dict(), artifact=view.read_object(ref))
                for _, ref in view.references('research_artifacts') if ref.object_schema in {
                    'edara.literature-query-plan/v2', 'edara.literature-search-receipt/v2',
-                   'edara.candidate-review/v2', 'edara.literature-shortlist/v2'}]
+                   'edara.candidate-review/v2', 'edara.literature-shortlist/v2',
+                   'edara.fulltext-receipt/v1', 'edara.parsed-paper/v1', 'edara.source-chunk-index/v1',
+                   'edara.technical-atom-set/v1', 'edara.atom-review/v1', 'edara.atom-focus-portfolio/v1'}]
     failed = [a for a in attempts if a['result']['state'] in {'failed', 'rejected'}]
     following = [d for d in decisions if d['selected_action']['action_type'] == 'propose_plan_delta'
                  and any(a['source_state_ref']['sequence'] < d['source_state_ref']['sequence'] for a in failed)]
@@ -42,23 +44,26 @@ def main(argv=None):
     parser.add_argument('--run-dir', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--live', action='store_true', required=True)
+    parser.add_argument('--boundary', choices=('stage0', 'stage1'), default='stage0')
     args = parser.parse_args(argv)
+    boundary_capability = 'literature.shortlist.verify' if args.boundary == 'stage0' else 'literature.atom.focus'
     output = runtime.local_directory(args.output, must_exist=False)
     output.mkdir(parents=True, exist_ok=False)
     config = load_config(args.config, target='evidence-prefix')
-    report = dict(schema_version='edara.stage0-observation/v1', scope='Stage 0 only; no W11/Proposal completion claim',
+    schema = 'edara.stage0-observation/v1' if args.boundary == 'stage0' else 'edara.research-prefix-observation/v1'
+    report = dict(schema_version=schema, scope=args.boundary + ' boundary; no W11/Proposal completion claim',
         package_sources=runtime.package_sources(), config_sha256=hashlib.sha256(args.config.read_bytes()).hexdigest(),
         topic_sha256=hashlib.sha256(args.topic.read_bytes()).hexdigest(), verdict='failed')
     with runtime.create_run(args.run_dir, topic_path=args.topic, config=config, target='evidence-prefix') as agent:
         try:
             def shortlisted():
-                return any(n['capability_id'] == 'literature.shortlist.verify' and n['state'] == 'verified'
+                return any(n['capability_id'] == boundary_capability and n['state'] == 'verified'
                            for n in read_plan(agent.store.view())['nodes'])
             while agent.loop.status()['status'] == 'running' and not shortlisted():
                 agent.loop.step(created_at=runtime.now(), policy_model=agent.policy)
                 atomic_write_json(output/'progress.json', agent.loop.status())
             if shortlisted():
-                agent.loop.pause(created_at=runtime.now(), reason_code='stage0_acceptance_boundary')
+                agent.loop.pause(created_at=runtime.now(), reason_code=args.boundary + '_acceptance_boundary')
             report.update(status=agent.loop.status(), audit=agent.store.verify(), **collect(agent.store))
             report['verdict'] = 'passed' if shortlisted() else 'inconclusive'
             atomic_write_json(output/'agent-export.json', export_payload(agent.store))
@@ -72,10 +77,10 @@ def main(argv=None):
     rows = ''.join('<tr><td>' + html.escape(str(a['source_state_ref']['sequence'])) + '</td><td>'
         + html.escape(a['action_type']) + '</td><td>' + html.escape(a['result']['state']) + '</td><td>'
         + html.escape(a['result']['reason_code']) + '</td></tr>' for a in report.get('attempts', []))
-    page = '<!doctype html><meta charset="utf-8"><title>Stage 0 真实检索检查</title><style>' \
+    page = '<!doctype html><meta charset="utf-8"><title>研究前缀真实检查</title><style>' \
            'body{max-width:1100px;margin:40px auto;font:16px system-ui}td,th{padding:10px;border-bottom:1px solid #ddd}' \
            'pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f5f7;padding:20px}</style>' \
-           '<h1>Stage 0 真实检索检查</h1><p>' + html.escape(report['verdict']) \
+           '<h1>研究前缀真实检查</h1><p>' + html.escape(report['verdict']) \
            + '；本报告不代表 W11 或 Proposal 完成。</p><table><tr><th>状态序号</th><th>能力</th><th>结果</th><th>原因</th></tr>' \
            + rows + '</table><details><summary>决策、查询、来源和审计明细</summary><pre>' \
            + html.escape(json.dumps(report, ensure_ascii=False, indent=2)) + '</pre></details>'

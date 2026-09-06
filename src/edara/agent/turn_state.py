@@ -56,8 +56,9 @@ def validate_turn_transition(view, batch):
     policy_views = [update for update in batch.updates if update.collection == "policy_views"]
     from .discovery_planning import current_intent
     from .discovery_planning import active_discovery
+    from .atomization_planning import active_atomization
     plan = read_plan(view)
-    if (view.get('run_control', 'current') is not None and plan is not None and active_discovery(plan)
+    if (view.get('run_control', 'current') is not None and plan is not None and (active_discovery(plan) or active_atomization(plan))
             and any(u.collection == 'plan_nodes' for u in batch.updates)):
         planning = any(u.collection == 'turn_outcomes' and view.get('turn_decisions', u.key) is not None
                        and view.get('turn_decisions', u.key)['selected_action']['action_type'] == 'propose_plan_delta'
@@ -119,20 +120,19 @@ def validate_turn_transition(view, batch):
             if turn is None:
                 raise StateStoreError("Turn binding lacks a selected action.")
             if turn["selected_action"]["action_type"] == "propose_plan_delta":
-                from .discovery_planning import plan_nodes, validate_discovery_request, REQUEST_SCHEMA
+                from .discovery_planning import plan_nodes, selected_request
                 expected_nodes = plan_nodes(view, turn)
                 nodes = {n['node_id']: n for n in read_plan(view)['nodes']}
                 nodes.update({u.key: view.read_object(u.value)['node'] for u in batch.updates if u.collection == 'plan_nodes'})
                 headers = [u for u in batch.updates if u.collection == 'plan']
-                requests = [u for u in batch.updates if u.collection == 'discovery_requests']
+                collection, key, expected_request = selected_request(view, turn)
+                requests = [u for u in batch.updates if u.collection in {'discovery_requests', 'atomization_requests'}]
                 if (update.collection != 'turn_outcomes' or len(headers) != 1 or headers[0].value != update.value
                         or sorted(nodes.values(), key=lambda n:n['node_id']) != sorted(expected_nodes, key=lambda n:n['node_id'])
-                        or len(requests) != 1 or requests[0].key != 'current'):
+                        or len(requests) != 1 or requests[0].collection != collection or requests[0].key != key):
                     raise StateStoreError('Discovery choice and plan must commit atomically.')
-                request = validate_discovery_request(view.read_object(requests[0].value))
-                if request != dict(schema_version=REQUEST_SCHEMA,
-                    turn_ref=view.reference('turn_decisions', turn['turn_id']).as_dict(),
-                    source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent']):
+                request = view.read_object(requests[0].value)
+                if request != expected_request:
                     raise StateStoreError('Discovery intent differs from the captured Policy decision.')
                 if not any(u.collection == 'research_artifacts' and u.key == requests[0].value.sha256
                            and u.value == requests[0].value for u in batch.updates):
@@ -158,7 +158,7 @@ def validate_turn_transition(view, batch):
                         or ObjectRef.parse(record["prepared_ref"]) != view.reference("turn_invocations", update.key)
                         or not any(item.collection == "executions" and item.value == update.value for item in batch.updates)):
                     raise StateStoreError("Turn outcome lacks its atomic Skill result.")
-    if any(u.collection == 'discovery_requests' for u in batch.updates) and not any(
+    if any(u.collection in {'discovery_requests', 'atomization_requests'} for u in batch.updates) and not any(
             u.collection == 'turn_outcomes' and view.get('turn_decisions', u.key)['selected_action']['action_type'] == 'propose_plan_delta'
             for u in batch.updates):
         raise StateStoreError('Discovery intent requires its selected planning turn.')

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .store_v2 import StateStoreError
 
 import hashlib
 import re
@@ -1121,6 +1122,12 @@ def _origin_first_routes(candidate: Mapping[str, object]) -> list[dict[str, obje
     )
 
 
+def _atomization_request(workspace, call):
+    from .atomization_planning import validate_atomization_request
+    sha = call['inputs']['atomization_request_sha256']
+    return None if sha == ZERO_SHA256 else validate_atomization_request(workspace.read_json(sha))
+
+
 class FullTextAcquireSkill(_EvidenceSkill):
     def __init__(
         self,
@@ -1134,9 +1141,9 @@ class FullTextAcquireSkill(_EvidenceSkill):
         self.max_bytes = max_bytes
         self._spec = build_skill_spec(
             skill_id="skill.research.fulltext-acquire",
-            skill_version="v1",
+            skill_version="v2",
             capability_id=FULLTEXT_ACQUIRE_CAPABILITY,
-            input_schema={
+            input_schema={"atomization_request_sha256": "sha256",
                 "candidate_set_sha256": "sha256",
                 "prior_fulltext_index_sha256": "sha256",
                 "shortlist_sha256": "sha256",
@@ -1159,6 +1166,7 @@ class FullTextAcquireSkill(_EvidenceSkill):
 
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
+        request = _atomization_request(self.workspace, call)
         set_sha, shortlist_sha = str(call["inputs"]["candidate_set_sha256"]), str(
             call["inputs"]["shortlist_sha256"]
         )
@@ -1198,7 +1206,10 @@ class FullTextAcquireSkill(_EvidenceSkill):
         receipt_refs, artifact_hashes = [], []
         acquired_count = 0
         network_requests = 0
-        for candidate_id in shortlist["accepted"]:
+        selected_ids = shortlist['accepted'] if request is None else request['material_ids']
+        if not selected_ids or not set(selected_ids) <= set(shortlist['accepted']):
+            raise ArtifactValidationError('Selected full texts must belong to the independently reviewed shortlist.')
+        for candidate_id in selected_ids:
             candidate = candidates.get(str(candidate_id))
             if candidate is None:
                 raise ArtifactValidationError(
@@ -1263,6 +1274,8 @@ class FullTextAcquireSkill(_EvidenceSkill):
                     acquired_count += 1
                     artifact_hashes.append(str(pdf_ref["sha256"]))
                     break
+                except StateStoreError:
+                    raise
                 except (ArtifactValidationError, SearchAPIError, OSError) as error:
                     category = str(getattr(error, "category", "resource_unavailable"))
                     attempts.append(
@@ -1525,9 +1538,9 @@ class PassageRankSkill(_EvidenceSkill):
         super().__init__(workspace)
         self._spec = build_skill_spec(
             skill_id="skill.research.passage-rank",
-            skill_version="v1",
+            skill_version="v2",
             capability_id=PASSAGE_RANK_CAPABILITY,
-            input_schema={
+            input_schema={"atomization_request_sha256": "sha256",
                 "evidence_gap_sha256": "sha256",
                 "parsed_index_sha256": "sha256",
                 "scope_sha256": "sha256",
@@ -1545,6 +1558,7 @@ class PassageRankSkill(_EvidenceSkill):
 
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
+        request = _atomization_request(self.workspace, call)
         parsed_index_sha = str(call["inputs"]["parsed_index_sha256"])
         parsed_collection = validate_research_artifact_collection(
             self.workspace.read_json(parsed_index_sha)
@@ -1561,14 +1575,29 @@ class PassageRankSkill(_EvidenceSkill):
                 "" if gap is None else str(gap.get("description", "")),
             ]
         ).strip()
+        if request is not None:
+            intent = request['research_intent']
+            query = ' '.join([intent['question'], *intent['evidence_goals'], *intent['priorities']])
         selections, artifacts = [], []
+        consumed_sections = set()
         for parsed_sha in parsed_collection["items"]:
             parsed = validate_parsed_paper(self.workspace.read_json(str(parsed_sha)))
             if parsed["status"] != "parsed":
                 continue
             chunk_sha = str(parsed["chunk_index_sha256"])
             chunks = validate_source_chunk_index(self.workspace.read_json(chunk_sha))
-            selected = _rank_chunks(chunks["chunks"], query)
+            if request is not None and request['material_ids']:
+                from .atomization_planning import section_id
+                selected = []
+                for chunk in chunks['chunks']:
+                    sid = section_id(chunk_sha, chunk['section'])
+                    if sid in request['material_ids']:
+                        consumed_sections.add(sid)
+                        selected.append(chunk['chunk_id'])
+                if not selected:
+                    continue
+            else:
+                selected = _rank_chunks(chunks['chunks'], query)
             selection = build_passage_selection(
                 chunk_index_sha256=chunk_sha,
                 evidence_gap_sha256=None if gap is None else gap_sha,
@@ -1578,6 +1607,8 @@ class PassageRankSkill(_EvidenceSkill):
             selection_ref = self.workspace.write_json(selection)
             selections.append(str(selection_ref["sha256"]))
             artifacts.append(str(selection_ref["sha256"]))
+        if request is not None and set(request['material_ids']) != consumed_sections:
+            raise ArtifactValidationError('Selected section is outside the bound parsed sources.')
         if not selections:
             raise ArtifactValidationError("Passage ranking found no parsed paper.")
         index = build_research_artifact_collection(
@@ -1606,9 +1637,9 @@ class AtomPlanSkill(_EvidenceSkill):
         self.proposer = proposer
         self._spec = build_skill_spec(
             skill_id="skill.research.atom-plan",
-            skill_version="v1",
+            skill_version="v2",
             capability_id=ATOM_PLAN_CAPABILITY,
-            input_schema={
+            input_schema={"atomization_request_sha256": "sha256",
                 "evidence_gap_sha256": "sha256",
                 "parsed_index_sha256": "sha256",
                 "remaining_cost_microusd": "integer",
@@ -1633,6 +1664,7 @@ class AtomPlanSkill(_EvidenceSkill):
 
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
+        request = _atomization_request(self.workspace, call)
         inputs = call["inputs"]
         scope = validate_research_scope(
             self.workspace.read_json(str(inputs["scope_sha256"]))
@@ -1669,7 +1701,7 @@ class AtomPlanSkill(_EvidenceSkill):
             "tokens": int(inputs["remaining_tokens"]),
         }
         assignments, receipt, usage = self.proposer.plan_atoms(
-            scope=scope,
+            scope=scope if request is None else {**scope, 'research_intent': request['research_intent']},
             shortlist=shortlist,
             parsed_papers=parsed,
             selections=selections,
@@ -2004,9 +2036,9 @@ class AtomFocusSkill(_EvidenceSkill):
         super().__init__(workspace)
         self._spec = build_skill_spec(
             skill_id="skill.research.atom-focus",
-            skill_version="v1",
+            skill_version="v2",
             capability_id=ATOM_FOCUS_CAPABILITY,
-            input_schema={"atom_review_sha256": "sha256", "atom_set_sha256": "sha256"},
+            input_schema={"atomization_request_sha256": "sha256","atom_review_sha256": "sha256", "atom_set_sha256": "sha256"},
             output_schema={"core_count": "integer", "focus_portfolio_sha256": "sha256"},
             required_permissions=["filesystem_read", "filesystem_write"],
             evidence_requirement="independent_evaluator",
@@ -2017,6 +2049,7 @@ class AtomFocusSkill(_EvidenceSkill):
 
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
+        request = _atomization_request(self.workspace, call)
         atom_set_sha, review_sha = str(call["inputs"]["atom_set_sha256"]), str(
             call["inputs"]["atom_review_sha256"]
         )
@@ -2044,6 +2077,11 @@ class AtomFocusSkill(_EvidenceSkill):
             for item in accepted
             if roles[item] in {"supporting_component", "training_strategy"}
         )
+        if request is not None:
+            selected = request['material_ids']
+            if not selected or not set(selected) <= set(core):
+                raise ArtifactValidationError('Selected focus must consist of independently accepted eligible atoms.')
+            core = sorted(selected)
         context = sorted(accepted - set(core) - set(supporting))
         portfolio = build_atom_focus_portfolio(
             atom_set_sha256=atom_set_sha,

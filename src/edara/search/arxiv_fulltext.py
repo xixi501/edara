@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 from pathlib import Path
 
-from edara.errors import SearchAPIError
+from edara.errors import ArtifactValidationError, SearchAPIError
 
 from edara.network_policy import NetworkMode, NetworkOperation, NetworkPolicy, resolve_proxy_route
 
@@ -212,6 +212,8 @@ def fetch_arxiv_pdf(
                 time.sleep(2 ** attempt)
                 continue
             raise ArxivPdfError(category) from error
+        except ArtifactValidationError:
+            raise
         except Exception as error:
             category = getattr(error, "category", "provider_error")
             if category not in {"policy_denied", "proxy_error"}:

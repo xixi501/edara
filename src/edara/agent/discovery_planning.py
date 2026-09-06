@@ -30,8 +30,10 @@ def validate_discovery_request(value):
 
 
 def current_intent(view):
-    request = view.get('discovery_requests', 'current')
-    return default_research_plan_intent() if request is None else request['research_intent']
+    requests = [view.read_object(r) for collection in ('discovery_requests', 'atomization_requests')
+                for _, r in view.references(collection)]
+    return (default_research_plan_intent() if not requests else
+            max(requests, key=lambda r:r['source_state_ref']['sequence'])['research_intent'])
 
 
 def active_discovery(plan):
@@ -41,7 +43,7 @@ def active_discovery(plan):
         n['capability_id'].startswith('proposal.') for n in plan['nodes'])
 
 
-def choices(context):
+def choices(context, *, after_shortlist=False):
     """Offer runnable capabilities from committed inputs, not a fixed successor table.
 
     A node in the offer is an input binding, not an already scheduled task.
@@ -49,7 +51,7 @@ def choices(context):
     """
     from .research_capability_routing import research_node, outputs_by_node
     plan, reader = context.plan, context.store
-    if not active_discovery(plan):
+    if not active_discovery(plan) and not after_shortlist:
         return []
     nodes = {n['node_id']: n for n in plan['nodes']}
     if any(n['state'] in {'ready', 'pending'} for n in nodes.values()):
@@ -132,7 +134,9 @@ def choices(context):
                 + json.dumps([c['title'] for c in candidates['candidates']], ensure_ascii=True))
     for key, node in active.items():
         if (node['capability_id'] == SCREEN_CAPABILITY and outputs[key].get('accepted_count', 0) > 0
-                and context.workspace.read_json(outputs[key]['review_sha256'])['status'] == 'accepted'):
+                and context.workspace.read_json(outputs[key]['review_sha256'])['status'] == 'accepted'
+                and not any(n['capability_id'] == SHORTLIST_VERIFY_CAPABILITY and key in n['dependencies']
+                            and n['state'] == 'verified' for n in nodes.values())):
             add(SHORTLIST_VERIFY_CAPABILITY, [key], 'Verify the reviewed shortlist and hand it to full-text acquisition.')
     return [a for a in offered if a['capability_id'] in context.task_root['allowed_capabilities']]
 
@@ -146,14 +150,16 @@ def plan_nodes(view, turn):
     from .native_routing import native_routing_context
     from .research_kernel import ResearchEvidenceAgentKernel
     plan = read_plan(view)
-    available = choices(native_routing_context(view))
+    from .atomization_planning import active_atomization, choices as atom_choices, CAPABILITIES as ATOM_CAPABILITIES
+    context = native_routing_context(view)
+    available = atom_choices(context) if active_atomization(plan) else choices(context)
     action = turn['selected_action']
     if not any(action == {'action_id': ResearchEvidenceAgentKernel._legal_id(a), **a} for a in available):
         raise StateStoreError('Discovery planning no longer matches its committed input materials.')
     node = selected_node(action)
     if turn['policy_decision']['add_nodes'] != [node]:
         raise StateStoreError('Discovery selection must schedule only its selected capability and exact inputs.')
-    preserved = [{**n, 'state': 'superseded'} if n['state'] == 'failed' and n['capability_id'] in CAPABILITIES else n
+    preserved = [{**n, 'state': 'superseded'} if n['state'] == 'failed' and n['capability_id'] in (CAPABILITIES | ATOM_CAPABILITIES) else n
                  for n in plan['nodes']]
     return [*preserved, {**node, 'state': 'ready', 'compatibility_stage_hint': None, 'legacy_step_id': None}]
 
@@ -165,11 +171,20 @@ def prepare_discovery_batch(store, turn, *, created_at):
     nodes = plan_nodes(view, turn)
     updates = list(prepare_plan_updates(store, expected_head=view.state_ref, plan_id=read_plan(view)['plan_id'],
                                       nodes=nodes, created_at=created_at))
-    request = validate_discovery_request(dict(schema_version=REQUEST_SCHEMA,
-        turn_ref=view.reference('turn_decisions', turn['turn_id']).as_dict(),
-        source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent']))
+    collection, key, request = selected_request(view, turn)
     ref = store.put_object('research_artifact', request)
-    updates.extend((StateUpdate('discovery_requests', 'current', ref),
+    updates.extend((StateUpdate(collection, key, ref),
                     StateUpdate('research_artifacts', ref.sha256, ref),
                     StateUpdate('turn_outcomes', turn['turn_id'], updates[0].value)))
     return CommitBatch(tuple(updates), reason='discovery_capability_selected')
+
+
+def selected_request(view, turn):
+    body = dict(turn_ref=view.reference('turn_decisions', turn['turn_id']).as_dict(),
+                source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent'])
+    action = turn['selected_action']
+    if action['plan_node_id'].startswith('node-atomization-'):
+        from .atomization_planning import REQUEST_SCHEMA as SCHEMA, validate_atomization_request, selected_materials
+        return ('atomization_requests', action['plan_node_id'], validate_atomization_request(
+            dict(schema_version=SCHEMA, material_ids=selected_materials(action), **body)))
+    return 'discovery_requests', 'current', validate_discovery_request(dict(schema_version=REQUEST_SCHEMA, **body))

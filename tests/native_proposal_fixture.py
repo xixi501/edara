@@ -15,10 +15,9 @@ from edara.agent.proposal_skills import ProposalDesignCapabilityPack, PROPOSAL_C
 from edara.agent.research_workspace_v2 import ResearchWorkspaceV2
 from edara.agent.store_v2 import AgentStateStoreV2, ObjectRef
 from edara.agent.task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
-from edara.agent.research_memory import CAPSULE_V2_CODEC
 
 NOW = c.NOW
-CODECS = (*c.CODECS, *PROPOSAL_CODECS, CAPSULE_V2_CODEC)
+CODECS = (*c.CODECS, *PROPOSAL_CODECS)
 VALIDATORS = c.VALIDATORS | {'native_proposal':validate_native_proposal_transition}
 
 

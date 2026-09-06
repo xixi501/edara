@@ -1,0 +1,144 @@
+"""Stage 1 material choices within the existing Policy/plan transaction."""
+from __future__ import annotations
+
+import json
+
+from .contracts import canonical_json_bytes
+from .research_evidence_skills import (
+    SHORTLIST_VERIFY_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY,
+    PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_EXTRACT_CAPABILITY,
+    ATOM_REVIEW_CAPABILITY, ATOM_FOCUS_CAPABILITY,
+)
+from .store_v2 import StateStoreError, digest
+
+REQUEST_SCHEMA = 'edara.atomization-request/v1'
+CAPABILITIES = frozenset({FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY,
+    PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_EXTRACT_CAPABILITY,
+    ATOM_REVIEW_CAPABILITY, ATOM_FOCUS_CAPABILITY})
+REQUEST_CAPABILITIES = frozenset({FULLTEXT_ACQUIRE_CAPABILITY, PASSAGE_RANK_CAPABILITY,
+                                ATOM_PLAN_CAPABILITY, ATOM_FOCUS_CAPABILITY})
+
+
+def active_atomization(plan):
+    return (any(n['capability_id'] == SHORTLIST_VERIFY_CAPABILITY and n['state'] == 'verified'
+                for n in plan['nodes']) and not any(
+        (n['capability_id'] == ATOM_FOCUS_CAPABILITY and n['state'] == 'verified')
+        or n['capability_id'].startswith(('evidence.', 'proposal.')) for n in plan['nodes']))
+
+
+def validate_atomization_request(value):
+    from .discovery_planning import validate_discovery_request, REQUEST_SCHEMA as DISCOVERY_SCHEMA
+    if not isinstance(value, dict) or set(value) != {
+            'schema_version', 'turn_ref', 'source_state_ref', 'research_intent', 'material_ids'}:
+        raise StateStoreError('Atomization request fields differ.')
+    if value['schema_version'] != REQUEST_SCHEMA:
+        raise StateStoreError('Atomization request schema differs.')
+    validate_discovery_request({k: DISCOVERY_SCHEMA if k == 'schema_version' else v
+                               for k, v in value.items() if k != 'material_ids'})
+    ids = value['material_ids']
+    if not isinstance(ids, list) or any(not isinstance(s, str) or not s for s in ids) or len(ids) != len(set(ids)):
+        raise StateStoreError('Selected material identities are invalid.')
+    return value
+
+
+def selected_materials(action):
+    return json.loads(action['description'].split('<materials>\n', 1)[1].split('\n</materials>', 1)[0])
+
+
+def section_id(chunk_index_sha256, section):
+    return 'section-' + digest(dict(chunk_index_sha256=chunk_index_sha256, section=section))
+
+
+def choices(context):
+    from .research_capability_routing import research_node, outputs_by_node
+    from .discovery_planning import choices as discovery_choices
+    plan = context.plan
+    if not active_atomization(plan) or any(n['state'] in {'ready', 'pending'} for n in plan['nodes']):
+        return []
+    outputs = outputs_by_node(context.store)
+    nodes = {n['node_id']: n for n in plan['nodes']}
+    active = {k:n for k,n in nodes.items() if n['state'] == 'verified'}
+    offered = discovery_choices(context, after_shortlist=True)
+    feedback = []
+    for key, n in nodes.items():
+        if key not in outputs:
+            continue
+        if n['capability_id'] == ATOM_REVIEW_CAPABILITY:
+            feedback.append(context.workspace.read_json(outputs[key]['atom_review_sha256']))
+        elif n['capability_id'] in {FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY}:
+            feedback.append(dict(node_id=key, state=n['state'], outputs=outputs[key]))
+
+    def add(capability, dependencies, description, materials=()):
+        node = research_node(capability, dependencies,
+            dict(atomization_revision=plan['revision'], material_ids=list(materials)))
+        node['node_id'] = node['node_id'].replace('node-', 'node-atomization-', 1)
+        fields = {k:node[k] for k in ('node_id','capability_id','dependencies','state')}
+        offered.append(dict(action_type='propose_plan_delta', capability_id=capability,
+            plan_node_id=node['node_id'], description=description
+            + '\n<node>\n' + canonical_json_bytes(fields).decode().strip() + '\n</node>'
+            + '\n<materials>\n' + json.dumps(list(materials)) + '\n</materials>'))
+
+    acquired = set()
+    for key,n in active.items():
+        if n['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY:
+            index = context.workspace.read_json(outputs[key]['fulltext_index_sha256'])
+            acquired.update(r['candidate_id'] for r in (context.workspace.read_json(s) for s in index['items'])
+                            if r['status'] == 'acquired')
+    for key,n in active.items():
+        capability = n['capability_id']
+        if capability == SHORTLIST_VERIFY_CAPABILITY:
+            shortlist = context.workspace.read_json(outputs[key]['shortlist_sha256'])
+            candidates = context.workspace.read_json(shortlist['candidate_set_sha256'])['candidates']
+            remaining = [c for c in candidates if c['candidate_id'] in shortlist['accepted']
+                         and c['candidate_id'] not in acquired]
+            groups = [[c] for c in remaining] + ([remaining] if len(remaining)>1 else [])
+            for group in groups:
+                add(FULLTEXT_ACQUIRE_CAPABILITY, [key],
+                    'Read these reviewed sources for the current question: '
+                    + json.dumps([{k:c[k] for k in ('candidate_id','title','abstract')} for c in group],
+                                 ensure_ascii=True, separators=(',', ':')),
+                    [c['candidate_id'] for c in group])
+        elif capability == PDF_PARSE_CAPABILITY:
+            index = context.workspace.read_json(outputs[key]['parsed_index_sha256'])
+            papers = [context.workspace.read_json(s) for s in index['items']]
+            add(PASSAGE_RANK_CAPABILITY, [key], 'Select or revise the reading question in research_intent. '
+                'Rank source passages for that question; the atom proposer then chooses exact passages and scope. Sources: '
+                + json.dumps([p['candidate_id'] for p in papers]))
+            for paper in papers:
+                if paper['status'] != 'parsed':
+                    continue
+                chunk_sha = paper['chunk_index_sha256']
+                index = context.workspace.read_json(chunk_sha)
+                for section in sorted({c['section'] for c in index['chunks']}):
+                    add(PASSAGE_RANK_CAPABILITY, [key], 'Read this complete source section for atom extraction: '
+                        + json.dumps(dict(candidate_id=paper['candidate_id'], section=section), ensure_ascii=True),
+                        [section_id(chunk_sha, section)])
+        elif capability == PASSAGE_RANK_CAPABILITY:
+            add(ATOM_PLAN_CAPABILITY, [key], 'Plan source-bound atoms from these selected passages. '
+                'Use research_intent to address the original question or the concrete review feedback.')
+        elif capability == ATOM_REVIEW_CAPABILITY:
+            review = context.workspace.read_json(outputs[key]['atom_review_sha256'])
+            atoms = context.workspace.read_json(review['atom_set_sha256'])['atoms']
+            accepted = {i['atom_id'] for i in review['items'] if i['verdict'] == 'accepted'}
+            core = [a for a in atoms if a['atom_id'] in accepted and a['technical_atom']['atom_role']
+                    in {'core_mechanism','boundary_constraint','evaluation_protocol'}]
+            groups = [[a] for a in core] + ([core] if len(core)>1 else [])
+            for group in groups:
+                add(ATOM_FOCUS_CAPABILITY, [key], 'Select the reviewed research focus for evidence gathering. '
+                    'Other accepted atoms remain available as supporting/context material. Atoms: '
+                    + json.dumps([dict(atom_id=a['atom_id'], candidate_id=a['candidate_id'],
+                        **{k:a['technical_atom'][k] for k in ('atom_role','mechanism','condition','limitation_notes')})
+                        for a in group], ensure_ascii=True, separators=(',', ':')), [a['atom_id'] for a in group])
+        elif capability == FULLTEXT_ACQUIRE_CAPABILITY and any(
+                p['capability_id'] == PDF_PARSE_CAPABILITY and key in p['dependencies'] and p['state'] == 'failed'
+                for p in nodes.values()):
+            add(PDF_PARSE_CAPABILITY, [key], 'Retry parsing this saved source only if the failure is now resolvable.')
+    if offered:
+        offered[0]['description'] += '\nStage 1 feedback: ' + json.dumps(feedback, ensure_ascii=True, separators=(',', ':'))
+    return [a for a in offered if a['capability_id'] in context.task_root['allowed_capabilities']]
+
+
+def request_for_node(context, node):
+    """Find the selection committed for this exact planning node."""
+    ref = context.store.view.reference('atomization_requests', node['node_id'])
+    return '0' * 64 if ref is None else ref.sha256

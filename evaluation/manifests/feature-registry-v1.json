@@ -1933,7 +1933,15 @@
       "implementation": {
         "boundary": "\u8de8\u8fd0\u884c\u8d39\u7528\u3001A C B D E \u8bc1\u636e\u3001\u5f85\u5ba1\u9000\u5f79\u53ca\u53d1\u5e03\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
         "commits": [
-          "5ff76e3b013dfeed3a9c10ee43901732fe11fc59"
+          "5ff76e3b013dfeed3a9c10ee43901732fe11fc59",
+          "fb72deb240dcf7de1441344fb9bf8a09377a4721",
+          "e5aed420dbc16afaf58062bd021b608168d10bf8",
+          "b2ac997cdfe16d9b514a55e76c25e975aa79ed09",
+          "f2a3191c25dea7fc263d0a630a759489a3cd84e8",
+          "63dc9a036e895e41242606dc9d36ee93a2d48715",
+          "4ea69c2c0c776d81438d31ee8f0398693cc44eef",
+          "41957c4b129ad5754573814f09cfcfde1dbcbcd6",
+          "a40e1c519978134edf9da4d7e27b50879638bdda"
         ],
         "paths": [
           "evaluation/acceptance_probe.py",
@@ -1969,12 +1977,12 @@
       ],
       "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
       "result": {
-        "bound_commit": "5ff76e3b013dfeed3a9c10ee43901732fe11fc59",
+        "bound_commit": "a40e1c519978134edf9da4d7e27b50879638bdda",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/t8-t13-campaign-report-v1.json",
-        "schema_version": "edara.t8-t13-campaign-report/v1",
-        "sha256": "f961927fa220f84a7990cccbfe56df18c736c35d1362fd53d7aa86ee2146d7f0",
-        "verdict": "blocked",
+        "location": "evaluation/manifests/t8-t13-campaign-report-v2.json",
+        "schema_version": "edara.t8-t13-campaign-report/v2",
+        "sha256": "f3c2cb8991baa411a05709c7710f7263d703eec13f70d23973e03d4b7ae8349f",
+        "verdict": "failed",
         "verdict_field": "verdict"
       },
       "rollback": {

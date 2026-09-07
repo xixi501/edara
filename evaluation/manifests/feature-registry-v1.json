@@ -2513,7 +2513,8 @@
         "commits": [
           "3a775502fe36bbbf0d2c52628eb1c2fe05174661",
           "65d45f93f4bfdd5428240259213e744929c4c5a3",
-          "b3e1ae3f495688abee7f03aa734d9d6b4b52c854"
+          "b3e1ae3f495688abee7f03aa734d9d6b4b52c854",
+          "9cab0bc7a1103c728dca0eb8da356f9321dc89c2"
         ],
         "paths": [
           "src/edara/agent/connection_recovery.py",
@@ -2540,19 +2541,20 @@
       ],
       "problem": "\u8fde\u63a5\u524d\u6807\u8bb0 dispatched \u5bfc\u81f4\u672a\u53d1\u9001\u8c03\u7528\u65e0\u6cd5\u6062\u590d\uff1b\u89e3\u6790\u5668\u539f\u751f\u5185\u5b58\u5f71\u54cd\u4e3b\u8fdb\u7a0b\u3002",
       "result": {
-        "bound_commit": "b3e1ae3f495688abee7f03aa734d9d6b4b52c854",
+        "bound_commit": "9cab0bc7a1103c728dca0eb8da356f9321dc89c2",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/run-continuity-acceptance-v1.json",
-        "schema_version": "edara.run-continuity-acceptance/v1",
-        "sha256": "573703681af067292048385768bd4bf6f3dfaf1d56541eec03a7a69cc94de8ff",
-        "verdict": "inconclusive",
+        "location": "evaluation/manifests/stage01-real-acceptance-v1.json",
+        "schema_version": "edara.stage01-real-acceptance/v1",
+        "sha256": "ab8271fc505db0341ede4639ed1ff89fcfa17da1d7e75d76c6e19062b21ec0de",
+        "verdict": "passed",
         "verdict_field": "verdict"
       },
       "rollback": {
         "commits": [
           "3a775502fe36bbbf0d2c52628eb1c2fe05174661",
           "65d45f93f4bfdd5428240259213e744929c4c5a3",
-          "b3e1ae3f495688abee7f03aa734d9d6b4b52c854"
+          "b3e1ae3f495688abee7f03aa734d9d6b4b52c854",
+          "9cab0bc7a1103c728dca0eb8da356f9321dc89c2"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"
@@ -2561,7 +2563,7 @@
         "cross-stage",
         "governance"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u672a\u53d1\u9001\u8bf7\u6c42\u8fde\u7eed\u6062\u590d\u4e0e\u9010\u7bc7\u89e3\u6790\u9694\u79bb"
     },
     {
@@ -3257,7 +3259,8 @@
         "commits": [
           "74621e855a742669bda96203269f51957ddf08c5",
           "ffb29485019a59bba08ededd1cfe5e9ac16e448e",
-          "e2140cd7877536ce874f7b6f569a6d5e16a6142c"
+          "e2140cd7877536ce874f7b6f569a6d5e16a6142c",
+          "9cab0bc7a1103c728dca0eb8da356f9321dc89c2"
         ],
         "paths": [
           "src/edara/agent/atomization_planning.py",
@@ -3298,19 +3301,20 @@
       ],
       "problem": "\u7ec4\u5408\u52a8\u4f5c\u83dc\u5355\u4f7f\u8bf7\u6c42\u8d85\u9650\uff0c\u6574\u4f53\u77ed\u540d\u5355\u963b\u65ad\u53ef\u8bfb\u6765\u6e90\uff0c\u4f4e\u76f8\u5173\u6280\u672f\u539f\u5b50\u88ab\u76f4\u63a5\u62d2\u7edd\u3002",
       "result": {
-        "bound_commit": "e2140cd7877536ce874f7b6f569a6d5e16a6142c",
+        "bound_commit": "9cab0bc7a1103c728dca0eb8da356f9321dc89c2",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/parameterized-skills-acceptance-v1.json",
-        "schema_version": "edara.parameterized-skills-acceptance/v1",
-        "sha256": "00dab7540cad0e1cae9e9327a8138cd39778efa213fc826024c8b6b64e1b94c0",
-        "verdict": "inconclusive",
+        "location": "evaluation/manifests/stage01-real-acceptance-v1.json",
+        "schema_version": "edara.stage01-real-acceptance/v1",
+        "sha256": "ab8271fc505db0341ede4639ed1ff89fcfa17da1d7e75d76c6e19062b21ec0de",
+        "verdict": "passed",
         "verdict_field": "verdict"
       },
       "rollback": {
         "commits": [
           "74621e855a742669bda96203269f51957ddf08c5",
           "ffb29485019a59bba08ededd1cfe5e9ac16e448e",
-          "e2140cd7877536ce874f7b6f569a6d5e16a6142c"
+          "e2140cd7877536ce874f7b6f569a6d5e16a6142c",
+          "9cab0bc7a1103c728dca0eb8da356f9321dc89c2"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"
@@ -3320,7 +3324,7 @@
         "stage-1",
         "governance"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u53c2\u6570\u5316 Skill \u9009\u62e9\u3001\u90e8\u5206\u8bc4\u5ba1\u9605\u8bfb\u4e0e\u6309\u4ef7\u503c\u63d0\u53d6\u539f\u5b50"
     },
     {
@@ -3731,7 +3735,8 @@
       "implementation": {
         "boundary": "Stage 0-1 task identity and direct consumers; existing Store and controller.",
         "commits": [
-          "cecbfed39eeeeffb874c0ac88b7984a16759815c"
+          "cecbfed39eeeeffb874c0ac88b7984a16759815c",
+          "9cab0bc7a1103c728dca0eb8da356f9321dc89c2"
         ],
         "paths": [
           "src/edara/agent/native_loop.py",
@@ -3753,17 +3758,18 @@
       ],
       "problem": "\u5408\u7406\u7684\u540c\u8bba\u6587\u4e0d\u540c\u7247\u6bb5\u4efb\u52a1\u88ab\u6309\u8bba\u6587\u53bb\u91cd\u62d2\u7edd\uff1b\u8bf7\u6c42\u8eab\u4efd\u548c\u5269\u4f59\u989d\u5ea6\u91cd\u7f6e\u5931\u8d25\u8ba1\u6570\u3002",
       "result": {
-        "bound_commit": "cecbfed39eeeeffb874c0ac88b7984a16759815c",
+        "bound_commit": "9cab0bc7a1103c728dca0eb8da356f9321dc89c2",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/atom-task-repair-observation-v1.json",
-        "schema_version": "edara.atom-task-repair-observation/v1",
-        "sha256": "d6f030622f6eaaf56ee6e91635e2bf1be1eb102cfe4138cf4e449e53410a844b",
-        "verdict": "inconclusive",
+        "location": "evaluation/manifests/stage01-real-acceptance-v1.json",
+        "schema_version": "edara.stage01-real-acceptance/v1",
+        "sha256": "ab8271fc505db0341ede4639ed1ff89fcfa17da1d7e75d76c6e19062b21ec0de",
+        "verdict": "passed",
         "verdict_field": "verdict"
       },
       "rollback": {
         "commits": [
-          "cecbfed39eeeeffb874c0ac88b7984a16759815c"
+          "cecbfed39eeeeffb874c0ac88b7984a16759815c",
+          "9cab0bc7a1103c728dca0eb8da356f9321dc89c2"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"
@@ -3772,7 +3778,7 @@
         "cross-stage",
         "governance"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u6309\u63d0\u53d6\u4efb\u52a1\u5206\u914d\u539f\u5b50\u4e0e\u7a33\u5b9a\u5931\u8d25\u8ba1\u6570"
     },
     {

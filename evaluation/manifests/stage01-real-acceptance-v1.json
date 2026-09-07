@@ -1,0 +1,75 @@
+{
+  "bound_commit": "9cab0bc7a1103c728dca0eb8da356f9321dc89c2",
+  "checks": {
+    "assignment_attribution": true,
+    "bounded_live_atoms": true,
+    "installed_package": true,
+    "multiple_assignments": true,
+    "offline_recovery": true,
+    "parameterized_selection": true,
+    "partial_review_reading": true,
+    "pdf_isolation": true,
+    "pre_call_guard": true,
+    "pre_send_recovery": true,
+    "single_reservation": true,
+    "stable_failure_identity": true,
+    "value_based_atoms": true
+  },
+  "documentation_impact": "No long-term documentation change: this record adds real acceptance evidence for behavior already documented and does not change a contract or operation.",
+  "external_evidence": {
+    "config_sha256": "e7ecaa3b13edb1e24f5eedc2122d450ae9b2bd0842d1b3ae0f7b3d8f60449a9a",
+    "html_sha256": "f6eb2a13fda585305a37d2adaa301bfe87b96f034653992e8a1261cddf3427d4",
+    "report_sha256": "70777a27819a1d3250b63cea36b237fd5dedbfdddd12ad7a59c5601466bdddcd",
+    "topic_sha256": "8cacee914a8dd557a5311804f8bef8feac047b351048ae3d2fe71f51f589a953"
+  },
+  "feature_ids": [
+    "P24-P5-W5",
+    "P24-P5-W9",
+    "P24-P5-W12"
+  ],
+  "limitations": [
+    "The run stopped at the first independently reviewed atom focus; it does not prove W11, Stage 2, Proposal, Judge, or experiment completion.",
+    "Three selected full-text routes were unavailable, while four PDFs were acquired; no HTTP 429 was observed.",
+    "Connection interruption, unchanged three-error rejection, and same-paper multi-assignment branches remain supported by the referenced offline acceptance records rather than this live observation."
+  ],
+  "prior_evidence": [
+    {
+      "location": "evaluation/manifests/parameterized-skills-acceptance-v1.json",
+      "verdict": "inconclusive"
+    },
+    {
+      "location": "evaluation/manifests/atom-task-repair-observation-v1.json",
+      "verdict": "inconclusive"
+    },
+    {
+      "location": "evaluation/manifests/run-continuity-acceptance-v1.json",
+      "verdict": "inconclusive"
+    }
+  ],
+  "real_observation": {
+    "accepted_atom_count": 15,
+    "audit_event_count": 312,
+    "audit_verdict": "passed",
+    "decision_count": 13,
+    "download_bytes": 46613026,
+    "extraction_assignment_count": 4,
+    "model_call_count": 24,
+    "output_composition_count": 1,
+    "output_feedback_count": 2,
+    "output_reuse_count": 2,
+    "reviewed_focus_count": 1,
+    "run_id": "582e21db-378b-4e9b-a79d-a4b56f589836",
+    "skill_call_count": 16,
+    "status": "paused",
+    "status_reason": "stage1_acceptance_boundary"
+  },
+  "runtime_source_binding": {
+    "agent/atomization_planning.py": "33321f6bb3cb62e086f2b9adddb997044a6b2d1bb9474a437aee0a056b050ad7",
+    "agent/research_capability_routing.py": "8101961b3675c998d57159b680d11b4ac94f3a51c6efc8a01dae65d31b782ecf",
+    "agent/research_evidence_contracts.py": "49e4b9e4929f01f0eccd57ff85e71983f09e43ba43e8d8e92de12ee00c01b703",
+    "agent/research_evidence_skills.py": "ae5153022d88ccb8c76a04adeedbae31c937901443d58068348a729949741fb7",
+    "search/arxiv_fulltext.py": "b0cf72f65030084a31997608a9503da5c7b47a62b60083f1565ed9f1058fa693"
+  },
+  "schema_version": "edara.stage01-real-acceptance/v1",
+  "verdict": "passed"
+}

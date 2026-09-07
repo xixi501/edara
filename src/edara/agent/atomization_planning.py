@@ -77,7 +77,15 @@ def choices(context):
         if n['capability_id'] == ATOM_REVIEW_CAPABILITY:
             feedback.append(context.workspace.read_json(outputs[key]['atom_review_sha256']))
         elif n['capability_id'] in {FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY, ATOM_EXTRACT_CAPABILITY}:
-            feedback.append(dict(node_id=key, state=n['state'], outputs=outputs[key]))
+            item = dict(node_id=key, state=n['state'], outputs=outputs[key])
+            if n['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY:
+                index = context.workspace.read_json(outputs[key]['fulltext_index_sha256'])
+                item['source_attempts'] = [{
+                    'candidate_id': receipt['candidate_id'],
+                    'status': receipt['status'],
+                    'attempts': receipt['attempts'],
+                } for receipt in (context.workspace.read_json(sha) for sha in index['items'])]
+            feedback.append(item)
 
     def add(capability, dependencies, description, materials=()):
         node = research_node(capability, dependencies,

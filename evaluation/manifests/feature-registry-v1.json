@@ -2567,6 +2567,119 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_search.py::test_fetch_arxiv_pdf_preserves_rate_limit_diagnostic",
+          "tests/test_search.py::test_fetch_arxiv_pdf_honors_bounded_retry_after",
+          "tests/test_agent_atomization_planning.py::test_unavailable_source_keeps_failure_and_alternative_choices"
+        ],
+        "historical_backtest": {
+          "applicable": true,
+          "cases": [
+            "run-continuity-20260907-01 first attempt and engineering rerun"
+          ],
+          "manifest": "evaluation/manifests/run-continuity-acceptance-v1.json",
+          "reason": null
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.fulltext_diagnostic_preserved",
+            "metric_id": "fulltext_diagnostic_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.policy_query_revision_after_fulltext_failure",
+            "metric_id": "policy_query_revision_after_fulltext_failure",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "b9de69cb9eaae596fcc6d6cded12bc09eb49982f",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "48f0d86f96723b8172f29a70786d47ee96b88fb863eb8b4af4fcced879900489",
+        "inputs": [
+          {
+            "path": "src/edara/search/arxiv_fulltext.py",
+            "sha256": "dd017c50a364bdc07f07881a29d39daaabd9bdd9e4cbb9f9aaad9e5a9e16be0f"
+          },
+          {
+            "path": "src/edara/agent/research_evidence_contracts.py",
+            "sha256": "3b5e0b10a0c4c5d423c8d03dad7b5dfb5283e49ea5e0e169563203605d8eea56"
+          },
+          {
+            "path": "src/edara/agent/research_evidence_skills.py",
+            "sha256": "12c56b63feadd584b3ec3aab9d9b1b49fe6405bc85c0dcceaffd9f52cff51b0a"
+          },
+          {
+            "path": "src/edara/agent/research_capability_routing.py",
+            "sha256": "8ab565c146884ea58a9c2809a12b2685c70967f970be21fc250842511e52369c"
+          },
+          {
+            "path": "src/edara/agent/atomization_planning.py",
+            "sha256": "b9cd615143ea6133d8a1266926814005ba5f80098813d74b971389a45998bee2"
+          }
+        ],
+        "observation": "Two preserved real Stage 0-1 attempts could not distinguish arXiv rate limiting from other provider failures; the retry attempt later rejected a Policy-selected query revision after full-text failures."
+      },
+      "consumers": [
+        "FullTextAcquireSkill",
+        "LiteratureQueryPlanningV2Skill",
+        "ResearchEvidenceAgentKernel"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/search/adapter.py",
+          "src/edara/agent/discovery_planning.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W12"
+        ]
+      },
+      "expected_behavior": "Preserve structured arXiv HTTP and timeout diagnostics in v2 full-text receipts, respect bounded Retry-After, and let a Policy-selected query revision consume the latest failed full-text collection as its source.",
+      "feature_id": "P24-P5-W13",
+      "implementation": {
+        "boundary": "Existing arXiv adapter, Evidence Skill and Policy-selected plan path; no source-health service, new scheduler, or automatic research strategy.",
+        "commits": [],
+        "paths": [
+          "src/edara/search/arxiv_fulltext.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/atomization_planning.py",
+          "tools/validate_stage0.py"
+        ]
+      },
+      "non_goals": [
+        "Circumvent arXiv rate limits",
+        "Automatically choose a replacement paper or query",
+        "Introduce source health management or a third real rerun",
+        "Change Evidence or reviewer acceptance gates"
+      ],
+      "problem": "Full-text failures collapse rate limiting, access denial, server errors and timeout phases into broad labels; a Policy-selected query revision after full-text failure can be rejected by an unrelated pre-Stage-1 revision guard.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "stage-1"
+      ],
+      "status": "in_progress",
+      "title": "\u5168\u6587\u6765\u6e90\u8bca\u65ad\u4e0e\u67e5\u8be2\u4fee\u8ba2\u8854\u63a5"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_output_probe.py::test_policy_probe_accepts_exact_input_binding_and_reuses_delivery",
           "tests/test_policy_output_probe.py::test_policy_probe_rejects_wrong_material_and_empty_response",
           "tests/test_agent_model_transport.py::test_empty_response_is_retained_charged_and_not_retried",

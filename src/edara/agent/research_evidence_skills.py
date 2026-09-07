@@ -9,7 +9,7 @@ from typing import Mapping, Protocol, Sequence
 from edara.errors import ArtifactValidationError, SearchAPIError
 from .contracts import canonical_json_bytes
 from .research_contracts import validate_research_model_call, validate_research_scope
-from .research_evidence_contracts import build_atom_extraction_plan, build_atom_focus_portfolio, build_atom_record, build_atom_review, build_evidence_coverage, build_evidence_gap, build_evidence_graph, build_evidence_query_plan, build_evidence_relation, build_evidence_statement, build_fulltext_acquisition_plan, build_fulltext_receipt, build_literature_query, build_literature_query_plan_v2, build_literature_search_receipt_v2, build_literature_shortlist_v2, build_paper_candidate_set_v2, build_paper_candidate_v2, build_parsed_paper, build_passage_selection, build_research_artifact_collection, build_source_chunk, build_source_chunk_index, build_technical_atom_set, validate_atom_extraction_plan, validate_atom_review, validate_candidate_review_v2, validate_evidence_graph, validate_evidence_query_plan, validate_evidence_relation, validate_evidence_statement, validate_fulltext_receipt, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_paper_candidate_set_v2, validate_paper_candidate_v2, validate_parsed_paper, validate_passage_selection, validate_research_artifact_collection, validate_research_model_failure, validate_source_chunk_index, validate_technical_atom_set
+from .research_evidence_contracts import build_atom_extraction_plan, build_atom_focus_portfolio, build_atom_record, build_atom_review, build_evidence_coverage, build_evidence_gap, build_evidence_graph, build_evidence_query_plan, build_evidence_relation, build_evidence_statement, build_fulltext_acquisition_plan, build_fulltext_receipt_v2, build_literature_query, build_literature_query_plan_v2, build_literature_search_receipt_v2, build_literature_shortlist_v2, build_paper_candidate_set_v2, build_paper_candidate_v2, build_parsed_paper, build_passage_selection, build_research_artifact_collection, build_source_chunk, build_source_chunk_index, build_technical_atom_set, validate_atom_extraction_plan, validate_atom_review, validate_candidate_review_v2, validate_evidence_graph, validate_evidence_query_plan, validate_evidence_relation, validate_evidence_statement, validate_fulltext_receipt, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_paper_candidate_set_v2, validate_paper_candidate_v2, validate_parsed_paper, validate_passage_selection, validate_research_artifact_collection, validate_research_model_failure, validate_source_chunk_index, validate_technical_atom_set
 from .skill import SkillPort
 from .skill_contracts import build_skill_result, build_skill_spec, validate_skill_invocation
 from .output_feedback import validate_generated
@@ -380,9 +380,20 @@ class QueryPlanV2Skill(_EvidenceSkill):
                 validate_discovery_request(revision_source)
                 if request != revision_source:
                     raise ArtifactValidationError('Query revision differs from its selected Policy request.')
+            elif revision_source.get('schema_version') == 'edara.research-artifact-collection/v1':
+                revision_source = validate_research_artifact_collection(revision_source)
+                if revision_source['collection_kind'] != 'fulltext_receipts':
+                    raise ArtifactValidationError('Query revision source is not a full-text failure collection.')
+                receipts = [validate_fulltext_receipt(self.workspace.read_json(item))
+                            for item in revision_source['items']]
+                if not receipts or all(item['status'] == 'acquired' for item in receipts):
+                    raise ArtifactValidationError('Query revision source contains no full-text failure.')
+                revision_source = {'schema_version':'edara.fulltext-revision-context/v1',
+                                   'receipts':receipts}
             else:
                 validate_candidate_review_v2(revision_source)
-        if revision_source is not None and revision_source.get('schema_version') != REQUEST_SCHEMA and not revision_source["revision_requests"]:
+        if (revision_source is not None and revision_source.get('schema_version') not in {
+                REQUEST_SCHEMA, 'edara.fulltext-revision-context/v1'} and not revision_source["revision_requests"]):
             raise ArtifactValidationError(
                 "Query revision source contains no screening request."
             )
@@ -1285,6 +1296,7 @@ class FullTextAcquireSkill(_EvidenceSkill):
                             "status": "acquired",
                             "failure_class": None,
                             "reason_code": "pdf_acquired",
+                            "diagnostic": None,
                         }
                     )
                     selected = route_index
@@ -1310,6 +1322,11 @@ class FullTextAcquireSkill(_EvidenceSkill):
                                 if re.fullmatch(r"[a-z][a-z0-9._:-]{0,159}", category)
                                 else "fulltext_route_unavailable"
                             ),
+                            "diagnostic": {
+                                "phase": str(getattr(error, "phase", None) or "unknown"),
+                                "http_status": getattr(error, "http_status", None),
+                                "retry_after": getattr(error, "retry_after", None),
+                            },
                         }
                     )
             status = (
@@ -1317,7 +1334,7 @@ class FullTextAcquireSkill(_EvidenceSkill):
                 if pdf_ref is not None
                 else "unavailable" if routes else "identity_unresolved"
             )
-            receipt = build_fulltext_receipt(
+            receipt = build_fulltext_receipt_v2(
                 plan_sha256=plan_ref["sha256"],
                 candidate_id=candidate_id,
                 status=status,

@@ -9,7 +9,7 @@ from .research_autonomy import derive_research_obligation_state
 from .research_evidence_contracts import RESEARCH_MODEL_FAILURE_SCHEMA, validate_candidate_review_v2, validate_evidence_gap, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_research_artifact_collection
 from .research_evidence_skills import ATOM_EXTRACT_CAPABILITY, ATOM_FOCUS_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_REVIEW_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY, EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_QUERY_CAPABILITY, EVIDENCE_RELATION_CAPABILITY, EVIDENCE_STATEMENT_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, IDENTITY_MERGE_CAPABILITY, PASSAGE_RANK_CAPABILITY, PDF_PARSE_CAPABILITY, QUERY_PLAN_CAPABILITY, SCREEN_CAPABILITY, SEARCH_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY, TOPIC_FRAME_CAPABILITY, ZERO_SHA256, validate_research_topic_input
 from .skill_contracts import canonical_sha256
-from .store_v2 import StateReadView
+from .store_v2 import ObjectRef, StateReadView
 from .native_routing import NativeRoutingState
 from .execution_state import read_skill_executions
 
@@ -687,17 +687,28 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
 
         if capability_id == QUERY_PLAN_CAPABILITY:
             from .discovery_planning import active_discovery
-            if store.view.get('run_control', 'current') is not None and active_discovery(context.plan):
-                request = store.view.reference('discovery_requests', 'current')
-                if request is None:
-                    raise ArtifactValidationError('Native query planning lacks its Policy research request.')
+            request = store.view.reference('discovery_requests', 'current')
+            selected_request = False
+            if request is not None:
+                request_body = store.view.read_object(request)
+                turn = store.view.read_object(ObjectRef.parse(request_body['turn_ref']))
+                selected_request = turn['policy_decision']['add_nodes'][0]['node_id'] == node_id
+            if store.view.get('run_control', 'current') is not None and selected_request:
                 plans = [e for e in execution_history(store) if e['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
                          and e['skill_result']['status'] == 'completed' and e['skill_result']['outputs']['query_count'] > 0]
+                revision_source = request.sha256 if plans else ZERO_SHA256
+                if not active_discovery(context.plan):
+                    failed_fulltext = next((e for e in reversed(execution_history(store))
+                        if e['skill_invocation']['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY
+                        and e['skill_result']['status'] == 'completed'
+                        and int(e['skill_result']['outputs']['acquired_count']) == 0), None)
+                    if failed_fulltext is not None:
+                        revision_source = str(failed_fulltext['skill_result']['outputs']['fulltext_index_sha256'])
                 return dict(scope_sha256=dependency(TOPIC_FRAME_CAPABILITY, 'scope_sha256'),
                     revision=len(plans)+1,
                     parent_plan_sha256=ZERO_SHA256 if not plans else plans[-1]['skill_result']['outputs']['query_plan_sha256'],
                     evidence_gap_sha256=ZERO_SHA256,
-                    revision_source_sha256=request.sha256 if plans else ZERO_SHA256,
+                    revision_source_sha256=revision_source,
                     prior_model_failure_sha256=ZERO_SHA256, discovery_request_sha256=request.sha256)
             if node_id.startswith(_PROPOSAL_REQUEST_EVIDENCE_PREFIX):
                 parent_sha = str(

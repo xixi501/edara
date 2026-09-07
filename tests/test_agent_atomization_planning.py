@@ -13,6 +13,7 @@ from edara.agent.native_routing import native_routing_context
 from edara.agent.research_evidence_skills import (
     SHORTLIST_VERIFY_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY,
     PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_REVIEW_CAPABILITY, ATOM_FOCUS_CAPABILITY,
+    QUERY_PLAN_CAPABILITY,
 )
 from edara.agent.store_v2 import CommitBatch, StateUpdate, StateStoreError
 from edara.errors import SearchAPIError
@@ -70,7 +71,12 @@ def test_unavailable_source_keeps_failure_and_alternative_choices(tmp_path):
         transport.choose_action = choose_one_source
         loop.step(created_at=f.NOW, policy_model=policy)
         def unavailable(**kwargs):
-            raise SearchAPIError('synthetic source unavailable')
+            error = SearchAPIError('rate_limited')
+            error.category = 'rate_limited'
+            error.http_status = 429
+            error.retry_after = '30'
+            error.phase = 'response_headers'
+            raise error
         loop.registry.resolve(FULLTEXT_ACQUIRE_CAPABILITY).acquisition.fetch = unavailable
         loop.step(created_at=f.NOW, policy_model=policy)
         failed = [n for n in read_plan(store.view())['nodes'] if n['state'] == 'failed']
@@ -79,6 +85,22 @@ def test_unavailable_source_keeps_failure_and_alternative_choices(tmp_path):
         sources = [m for m in loop.kernel.prepare_turn(plan=read_plan(store.view())).materials if m['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY]
         assert len(sources) > 1
         assert not any(a['capability_id'] == PDF_PARSE_CAPABILITY for a in choices)
+        index_sha = next(a for a in failed if a['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY)
+        output = outputs_by_node(native_routing_context(store.view()).store)[index_sha['node_id']]
+        index = loop.registry.resolve(FULLTEXT_ACQUIRE_CAPABILITY).workspace.read_json(output['fulltext_index_sha256'])
+        receipt = loop.registry.resolve(FULLTEXT_ACQUIRE_CAPABILITY).workspace.read_json(index['items'][0])
+        assert receipt['schema_version'] == 'edara.fulltext-receipt/v2'
+        assert receipt['attempts'][0]['reason_code'] == 'rate_limited'
+        assert receipt['attempts'][0]['diagnostic'] == {
+            'phase':'response_headers', 'http_status':429, 'retry_after':'30'}
+
+        transport.choose_action = lambda view, default: next(a for a in view['legal_actions']
+            if a['capability_id'] == QUERY_PLAN_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        plans = [store.view().read_object(r) for _,r in store.view().references('research_artifacts')
+                 if r.object_schema == 'edara.literature-query-plan/v2']
+        assert plans[-1]['revision_source_sha256'] == output['fulltext_index_sha256']
         assert store.verify()['verdict'] == 'passed'
 
 

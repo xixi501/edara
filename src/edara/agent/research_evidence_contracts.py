@@ -30,6 +30,7 @@ FULLTEXT_ACQUISITION_PLAN_SCHEMA = "edara.fulltext-acquisition-plan/v1"
 
 
 FULLTEXT_RECEIPT_SCHEMA = "edara.fulltext-receipt/v1"
+FULLTEXT_RECEIPT_V2_SCHEMA = "edara.fulltext-receipt/v2"
 
 
 PARSED_PAPER_SCHEMA = "edara.parsed-paper/v1"
@@ -1067,10 +1068,11 @@ def build_fulltext_acquisition_plan(**fields: object) -> dict[str, object]:
     )
 
 
-def _acquisition_attempt(value: object) -> dict[str, object]:
+def _acquisition_attempt(value: object, *, version2: bool = False) -> dict[str, object]:
     raw = _exact(
         value,
-        {"failure_class", "reason_code", "route", "status"},
+        {"failure_class", "reason_code", "route", "status"}
+        | ({"diagnostic"} if version2 else set()),
         "FullTextReceipt attempt",
     )
     if raw["status"] not in {
@@ -1086,12 +1088,30 @@ def _acquisition_attempt(value: object) -> dict[str, object]:
             raise ArtifactValidationError("Acquired full text cannot have a failure.")
     else:
         failure = _identifier(failure, "FullTextReceipt failure")
-    return {
+    normalized = {
         "route": _route(raw["route"]),
         "status": raw["status"],
         "failure_class": failure,
         "reason_code": _identifier(raw["reason_code"], "FullTextReceipt reason"),
     }
+    if version2:
+        diagnostic = raw["diagnostic"]
+        if raw["status"] == "acquired":
+            if diagnostic is not None:
+                raise ArtifactValidationError("Acquired full text cannot have a failure diagnostic.")
+        else:
+            details = _exact(diagnostic, {"http_status", "phase", "retry_after"},
+                             "FullTextReceipt diagnostic")
+            status = details["http_status"]
+            if status is not None:
+                status = _integer(status, "FullTextReceipt HTTP status", minimum=100, maximum=599)
+            details = {"phase": _identifier(details["phase"], "FullTextReceipt failure phase"),
+                       "http_status": status,
+                       "retry_after": _optional_text(details["retry_after"],
+                                                       "FullTextReceipt Retry-After", limit=128)}
+            diagnostic = details
+        normalized["diagnostic"] = diagnostic
+    return normalized
 
 
 def validate_fulltext_receipt(value: object) -> dict[str, object]:
@@ -1112,7 +1132,7 @@ def validate_fulltext_receipt(value: object) -> dict[str, object]:
         },
         "FullTextReceipt",
     )
-    if raw["schema_version"] != FULLTEXT_RECEIPT_SCHEMA or raw["status"] not in {
+    if raw["schema_version"] not in {FULLTEXT_RECEIPT_SCHEMA, FULLTEXT_RECEIPT_V2_SCHEMA} or raw["status"] not in {
         "acquired",
         "failed",
         "unavailable",
@@ -1120,7 +1140,13 @@ def validate_fulltext_receipt(value: object) -> dict[str, object]:
     }:
         raise ArtifactValidationError("FullTextReceipt schema or status is invalid.")
     attempts = (
-        [_acquisition_attempt(item) for item in raw["attempts"]]
+        [
+            _acquisition_attempt(
+                item,
+                version2=raw["schema_version"] == FULLTEXT_RECEIPT_V2_SCHEMA,
+            )
+            for item in raw["attempts"]
+        ]
         if isinstance(raw["attempts"], list)
         else []
     )
@@ -1154,7 +1180,7 @@ def validate_fulltext_receipt(value: object) -> dict[str, object]:
         ):
             raise ArtifactValidationError("Unacquired FullTextReceipt publishes a PDF.")
     normalized = {
-        "schema_version": FULLTEXT_RECEIPT_SCHEMA,
+        "schema_version": raw["schema_version"],
         "receipt_id": _identifier(raw["receipt_id"], "FullTextReceipt ID"),
         "plan_sha256": _sha(raw["plan_sha256"], "FullTextReceipt plan"),
         "candidate_id": _identifier(raw["candidate_id"], "FullTextReceipt candidate"),
@@ -1168,15 +1194,25 @@ def validate_fulltext_receipt(value: object) -> dict[str, object]:
         ),
         "license": _optional_text(raw["license"], "FullTextReceipt license", limit=512),
     }
-    return _content_derived(
-        normalized, id_field="receipt_id", prefix="fulltext-receipt"
+    prefix = (
+        "fulltext-receipt-v2"
+        if raw["schema_version"] == FULLTEXT_RECEIPT_V2_SCHEMA
+        else "fulltext-receipt"
     )
+    return _content_derived(normalized, id_field="receipt_id", prefix=prefix)
 
 
 def build_fulltext_receipt(**fields: object) -> dict[str, object]:
     body = {"schema_version": FULLTEXT_RECEIPT_SCHEMA, **fields}
     return validate_fulltext_receipt(
         {"receipt_id": _derived("fulltext-receipt", body), **body}
+    )
+
+
+def build_fulltext_receipt_v2(**fields: object) -> dict[str, object]:
+    body = {"schema_version": FULLTEXT_RECEIPT_V2_SCHEMA, **fields}
+    return validate_fulltext_receipt(
+        {"receipt_id": _derived("fulltext-receipt-v2", body), **body}
     )
 
 
@@ -2458,6 +2494,7 @@ STAGE1_VALIDATORS = {
     "edara.technical-atom-set/v3": validate_technical_atom_set,
     FULLTEXT_ACQUISITION_PLAN_SCHEMA: validate_fulltext_acquisition_plan,
     FULLTEXT_RECEIPT_SCHEMA: validate_fulltext_receipt,
+    FULLTEXT_RECEIPT_V2_SCHEMA: validate_fulltext_receipt,
     PARSED_PAPER_SCHEMA: validate_parsed_paper,
     SOURCE_CHUNK_INDEX_SCHEMA: validate_source_chunk_index,
     PASSAGE_SELECTION_SCHEMA: validate_passage_selection,

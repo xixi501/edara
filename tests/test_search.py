@@ -895,6 +895,53 @@ def test_fetch_arxiv_pdf_retries_transient_provider_error(tmp_path, monkeypatch)
     assert artifact.data == response._data
     assert len(calls) == 2
 
+
+def test_fetch_arxiv_pdf_preserves_rate_limit_diagnostic(tmp_path, monkeypatch):
+    policy = load_network_policy(
+        {"network": {"mode": "strict", "proxy": {"mode": "direct"}}},
+        config_dir=tmp_path,
+    )
+    adapter = SearchAdapter(rate_limit_delay=0.0, network_policy=policy)
+    calls = []
+
+    def open_live(*args):
+        calls.append(args)
+        raise urllib.error.HTTPError(args[2], 429, "rate limited",
+                                    {"Retry-After": "120"}, None)
+
+    monkeypatch.setattr("edara.search.arxiv_fulltext._open_live", open_live)
+    monkeypatch.setattr("edara.search.arxiv_fulltext.time.sleep",
+                        lambda _: pytest.fail("Retry-After beyond this bounded call was ignored"))
+    with pytest.raises(ArxivPdfError) as caught:
+        adapter.fetch_arxiv_pdf("2401.00001")
+    assert caught.value.category == "rate_limited"
+    assert caught.value.http_status == 429
+    assert caught.value.retry_after == "120"
+    assert caught.value.phase == "response_headers"
+    assert len(calls) == 1
+
+
+def test_fetch_arxiv_pdf_honors_bounded_retry_after(tmp_path, monkeypatch):
+    policy = load_network_policy(
+        {"network": {"mode": "strict", "proxy": {"mode": "direct"}}},
+        config_dir=tmp_path,
+    )
+    adapter = SearchAdapter(rate_limit_delay=0.0, network_policy=policy)
+    response = _PdfResponse(b"%PDF-1.7\ncomplete", url="https://arxiv.org/pdf/2401.00001")
+    calls, waits = [], []
+
+    def open_live(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(args[2], 429, "rate limited",
+                                        {"Retry-After": "2"}, None)
+        return response, "direct"
+
+    monkeypatch.setattr("edara.search.arxiv_fulltext._open_live", open_live)
+    monkeypatch.setattr("edara.search.arxiv_fulltext.time.sleep", waits.append)
+    assert adapter.fetch_arxiv_pdf("2401.00001").data == response._data
+    assert waits == [2.0]
+
 def test_arxiv_pdf_stream_deadline_prevents_slow_stream_hang():
     from edara.search.arxiv_fulltext import _stream_pdf
 

@@ -21,6 +21,8 @@ import urllib.error
 import urllib.parse
 
 import urllib.request
+from email.utils import parsedate_to_datetime
+from datetime import datetime, timezone
 
 from dataclasses import dataclass
 
@@ -52,9 +54,29 @@ _ARXIV_ID_RE = re.compile(
 class ArxivPdfError(SearchAPIError):
     """A normalized arXiv PDF validation, cache, or transport failure."""
 
-    def __init__(self, category: str):
+    def __init__(self, category: str, *, http_status: int | None = None,
+                 retry_after: str | None = None, phase: str | None = None):
         super().__init__(category)
         self.category = category
+        self.http_status = http_status
+        self.retry_after = retry_after
+        self.phase = phase
+
+
+def _retry_seconds(value: str | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            moment = parsedate_to_datetime(value)
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            seconds = (moment - datetime.now(timezone.utc)).total_seconds()
+        except (TypeError, ValueError, OverflowError):
+            return None
+    return max(0.0, seconds)
 
 @dataclass(frozen=True)
 class ArxivPdfArtifact:
@@ -169,6 +191,7 @@ def fetch_arxiv_pdf(
 
     network_policy.require_live(NetworkOperation.LITERATURE_FULLTEXT_FETCH)
     for attempt in range(3):
+        phase = "response_open"
         try:
             options = {} if request_transport is None else {'request_transport':request_transport, 'max_bytes':max_bytes}
             response, proxy_source = _open_live(network_policy, normalized_id, request_url, timeout, **options)
@@ -183,6 +206,7 @@ def fetch_arxiv_pdf(
                 declared_size = _declared_size(response)
                 if declared_size is not None and declared_size > max_bytes:
                     raise ArxivPdfError("pdf_too_large")
+                phase = "response_body"
                 data, digest = _stream_pdf(
                     response,
                     max_bytes,
@@ -194,13 +218,17 @@ def fetch_arxiv_pdf(
         except ArxivPdfError:
             raise
         except urllib.error.HTTPError as error:
-            if error.code in {429, 500, 502, 503, 504} and attempt < 2:
-                time.sleep(2 ** attempt)
+            retry_after = error.headers.get("Retry-After") if error.headers is not None else None
+            delay = _retry_seconds(retry_after)
+            if error.code in {429, 500, 502, 503, 504} and attempt < 2 and (
+                    delay is None or delay <= timeout):
+                time.sleep(max(float(2 ** attempt), delay or 0.0))
                 continue
-            category = (
-                "proxy_auth_error" if error.code == 407 else "provider_error"
-            )
-            raise ArxivPdfError(category) from error
+            category = {401: "authentication_required", 403: "provider_forbidden",
+                        407: "proxy_auth_error", 429: "rate_limited"}.get(
+                            error.code, "provider_server_error" if error.code >= 500 else "provider_error")
+            raise ArxivPdfError(category, http_status=error.code,
+                                retry_after=retry_after, phase="response_headers") from error
         except (TimeoutError, OSError, urllib.error.URLError) as error:
             reason = (
                 error.reason if isinstance(error, urllib.error.URLError) else error
@@ -211,7 +239,7 @@ def fetch_arxiv_pdf(
             if category == "timeout" and attempt < 2:
                 time.sleep(2 ** attempt)
                 continue
-            raise ArxivPdfError(category) from error
+            raise ArxivPdfError(category, phase=phase) from error
         except ArtifactValidationError:
             raise
         except Exception as error:

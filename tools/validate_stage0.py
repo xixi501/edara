@@ -30,7 +30,7 @@ def collect(store):
                    'edara.candidate-review/v2', 'edara.literature-shortlist/v2', 'edara.reading-selection/v1',
                    'edara.atom-extraction-plan/v2', 'edara.technical-atom-set/v2',
                    'edara.atom-extraction-plan/v3', 'edara.technical-atom-set/v3',
-                   'edara.fulltext-receipt/v1', 'edara.parsed-paper/v1', 'edara.source-chunk-index/v1',
+                   'edara.fulltext-receipt/v1', 'edara.fulltext-receipt/v2', 'edara.parsed-paper/v1', 'edara.source-chunk-index/v1',
                    'edara.technical-atom-set/v1', 'edara.atom-review/v1', 'edara.atom-focus-portfolio/v1'}]
     material_choices = []
     for decision in decisions:
@@ -67,7 +67,7 @@ def collect(store):
     reading_outcomes = []
     acquired = {}
     for s in sources:
-        if s['artifact']['schema_version']=='edara.fulltext-receipt/v1':
+        if s['artifact']['schema_version'] in {'edara.fulltext-receipt/v1','edara.fulltext-receipt/v2'}:
             receipt=s['artifact']
             plan=view.read_object(view.reference('research_artifacts',receipt['plan_sha256']))
             acquired[(plan['shortlist_sha256'],receipt['candidate_id'])]=receipt['status']

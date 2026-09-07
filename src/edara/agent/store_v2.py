@@ -680,6 +680,20 @@ class AgentStateStoreV2:
         connection = self._connection
         if connection.in_transaction:
             raise StateStoreError("Full audit requires a separate read transaction.")
+        if not self.writable:
+            # Release live read locks before the potentially long domain replay.
+            snapshot = sqlite3.connect(':memory:', isolation_level=None)
+            try:
+                connection.backup(snapshot, pages=256)
+                snapshot.execute('PRAGMA query_only=ON')
+                self._connection = snapshot
+                return self._verify_snapshot(expected_head=expected_head)
+            except BaseException:
+                self._view_cache = None
+                raise
+            finally:
+                self._connection = connection
+                snapshot.close()
         connection.execute("BEGIN")
         try:
             result = self._verify_snapshot(expected_head=expected_head)

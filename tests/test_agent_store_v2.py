@@ -160,6 +160,27 @@ def test_required_validator_runs_on_commit_and_audit(tmp_path):
         AgentStateStoreV2.open(tmp_path, codecs=CODECS, validators={"different": transition})
 
 
+def test_readonly_audit_releases_live_database_before_domain_validation(tmp_path):
+    with create(tmp_path) as writer:
+        first, _ = put(writer)
+        with reopen(tmp_path) as reader:
+            writer._connection.execute('PRAGMA busy_timeout=50')
+            committed = []
+
+            def validate_during_write(view, batch):
+                transition(view, batch)
+                if not committed:
+                    committed.append(put(writer, 2)[0])
+
+            reader._validators['fixture_transition_v1'] = validate_during_write
+            report = reader.verify(expected_head=first)
+            assert report['head'] == first.as_dict()
+            assert committed[0].sequence == first.sequence + 1
+            assert reader.head() == committed[0]
+            assert reader.view(first).get('records', 'one')['number'] == 1
+            assert reader.view().get('records', 'one')['number'] == 2
+
+
 def test_stale_duplicate_cross_run_and_terminal_updates_fail(tmp_path):
     with create(tmp_path / "a") as store, create(tmp_path / "b") as other:
         stale = store.head()

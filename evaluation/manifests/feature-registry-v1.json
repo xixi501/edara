@@ -2424,7 +2424,8 @@
           "tests/test_pdf_process.py::test_actual_package_child_reports_missing_optional_dependency",
           "tests/test_pdf_process.py::test_failed_child_isolated_and_next_paper_can_parse",
           "tests/test_pdf_process.py::test_fixed_child_success_has_verified_text_no_keys_and_exits_per_paper",
-          "tests/test_pdf_process.py::test_parent_hard_termination_ends_its_parser_child"
+          "tests/test_pdf_process.py::test_parent_hard_termination_ends_its_parser_child",
+          "tests/test_agent_store_v2.py::test_readonly_audit_releases_live_database_before_domain_validation"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -2523,7 +2524,8 @@
           "src/edara/llm/client.py",
           "src/edara/llm/https_connection.py",
           "src/edara/pdf_process.py",
-          "src/edara/pdf_worker.py"
+          "src/edara/pdf_worker.py",
+          "src/edara/agent/store_v2.py"
         ]
       },
       "non_goals": [

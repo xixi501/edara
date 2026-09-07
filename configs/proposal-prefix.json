@@ -3,21 +3,21 @@
   "campaign": null,
   "control": {
     "limits": {
-      "max_download_bytes": 2147483648,
-      "max_executor_calls": 176,
-      "max_network_requests": 240,
-      "max_steps": 192
+      "max_download_bytes": 34359738368,
+      "max_executor_calls": 704,
+      "max_network_requests": 960,
+      "max_steps": 768
     },
     "schema_version": "edara.agent-control-config/v1",
     "target": "proposal-prefix"
   },
   "hard_budget": {
     "max_cost_microusd": 0,
-    "max_input_tokens": 1800000,
-    "max_model_calls": 144,
-    "max_output_tokens": 600000,
-    "max_plan_deltas": 384,
-    "max_plan_nodes": 600
+    "max_input_tokens": 7200000,
+    "max_model_calls": 576,
+    "max_output_tokens": 2400000,
+    "max_plan_deltas": 1536,
+    "max_plan_nodes": 2400
   },
   "literature_sources": [
     "arxiv",
@@ -30,7 +30,7 @@
   },
   "network": {
     "mode": "strict",
-    "pdf_max_bytes": 67108864,
+    "pdf_max_bytes": 536870912,
     "proxy": {
       "mode": "direct"
     }
@@ -59,15 +59,15 @@
         "provider_endpoint_id": "deepseek-official"
       },
       "limits": {
-        "max_calls": 144,
-        "max_input_tokens": 1800000,
-        "max_output_tokens": 600000,
-        "request_input_token_bound": 60000,
-        "request_output_token_bound": 8192
+        "max_calls": 576,
+        "max_input_tokens": 7200000,
+        "max_output_tokens": 2400000,
+        "request_input_token_bound": 120000,
+        "request_output_token_bound": 32768
       },
       "parameters": {
         "json_mode": true,
-        "max_tokens": 8192,
+        "max_tokens": 32768,
         "request_options": {},
         "response_format_json": true,
         "temperature": 0
@@ -82,15 +82,15 @@
         "provider_endpoint_id": "deepseek-official"
       },
       "limits": {
-        "max_calls": 144,
-        "max_input_tokens": 1800000,
-        "max_output_tokens": 600000,
-        "request_input_token_bound": 60000,
-        "request_output_token_bound": 8192
+        "max_calls": 576,
+        "max_input_tokens": 7200000,
+        "max_output_tokens": 2400000,
+        "request_input_token_bound": 120000,
+        "request_output_token_bound": 32768
       },
       "parameters": {
         "json_mode": true,
-        "max_tokens": 8192,
+        "max_tokens": 32768,
         "request_options": {},
         "response_format_json": true,
         "temperature": 0
@@ -105,15 +105,15 @@
         "provider_endpoint_id": "zhipu-openai"
       },
       "limits": {
-        "max_calls": 144,
-        "max_input_tokens": 1800000,
-        "max_output_tokens": 600000,
-        "request_input_token_bound": 60000,
-        "request_output_token_bound": 8192
+        "max_calls": 576,
+        "max_input_tokens": 7200000,
+        "max_output_tokens": 2400000,
+        "request_input_token_bound": 120000,
+        "request_output_token_bound": 32768
       },
       "parameters": {
         "json_mode": true,
-        "max_tokens": 8192,
+        "max_tokens": 32768,
         "request_options": {},
         "response_format_json": true,
         "temperature": 0

@@ -2795,6 +2795,129 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_cli.py::test_runtime_profiles_leave_non_monetary_headroom_without_expanding_cost"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Frozen runs retain their original resource limits; the calibrated profile applies only to new runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.evidence_profile_headroom",
+            "metric_id": "evidence_profile_headroom",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.proposal_profile_headroom",
+            "metric_id": "proposal_profile_headroom",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.campaign_budget_unchanged",
+            "metric_id": "campaign_budget_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_w11_attempt",
+            "metric_id": "real_w11_attempt",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "0c9de4dcf472e41fef3dcce0440a5d47b39103fd",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "6385dc7369359158ca817b091aeeb499289d8ea0c1e35ff50fc4b2ec5bb2bbe2",
+        "inputs": [
+          {
+            "path": "src/edara/agent/runtime_config.py",
+            "sha256": "baa1e5ac8c0b2d36247cacc11a8c619c147b36044a09ab700773270a9af02adc"
+          },
+          {
+            "path": "configs/evidence-prefix.json",
+            "sha256": "aea716416bffb596042c1b50aac4d66b80fbc50db47dce0183e0480cf0368b66"
+          },
+          {
+            "path": "configs/proposal-prefix.json",
+            "sha256": "a51db01521f5411ee49d1f5daa20944c985bcf6d0f858792f6d7a432b131d41f"
+          }
+        ],
+        "observation": "A real W11 run reached source-bound atom extraction but paused before independent atom review because the original non-monetary output-token envelope could not reserve the next reviewer request."
+      },
+      "consumers": [
+        "NativeResearchLoop",
+        "edara-agent run",
+        "edara-agent resume"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/runtime_config.py",
+          "configs/evidence-prefix.json",
+          "configs/proposal-prefix.json",
+          "src/edara/search/arxiv_fulltext.py",
+          "src/edara/search/adapter.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W7",
+          "P24-P5-W14"
+        ]
+      },
+      "expected_behavior": "New W11 and Proposal runs receive generous bounded non-monetary capacity for the full research chain while paid calls remain governed by the separately frozen cross-run campaign budget.",
+      "feature_id": "P24-P5-W15",
+      "implementation": {
+        "boundary": "Calibrate only new-run resource profiles and per-request/PDF capacity. Preserve the CNY 100 authorization, request accounting, source integrity, scientific gates and every frozen historical run.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/runtime_config.py",
+          "configs/evidence-prefix.json",
+          "configs/proposal-prefix.json",
+          "tests/test_agent_cli.py",
+          "src/edara/search/arxiv_fulltext.py",
+          "src/edara/search/adapter.py"
+        ]
+      },
+      "non_goals": [
+        "Extend or rewrite an existing run's frozen budget",
+        "Remove the cross-run CNY authorization boundary",
+        "Lower reviewer independence or Evidence coverage requirements",
+        "Add a new scheduler or budget service",
+        "Push remote"
+      ],
+      "problem": "The empirically uncalibrated W11 resource profile can interrupt a valid long research chain before independent review even when the shared monetary budget remains available.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "governance",
+        "cross-stage",
+        "stage-0",
+        "stage-1",
+        "stage-2",
+        "stage-3"
+      ],
+      "status": "in_progress",
+      "title": "\u65b0\u8fd0\u884c\u7684\u5bbd\u88d5\u975e\u91d1\u989d\u8d44\u6e90\u6a21\u677f"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_output_probe.py::test_policy_probe_accepts_exact_input_binding_and_reuses_delivery",
           "tests/test_policy_output_probe.py::test_policy_probe_rejects_wrong_material_and_empty_response",
           "tests/test_agent_model_transport.py::test_empty_response_is_retained_charged_and_not_retried",

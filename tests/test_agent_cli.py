@@ -98,6 +98,24 @@ def test_runtime_configuration_refuses_implicit_live_or_budget_expansion():
         validate_config(f.configuration(),target='evidence-prefix')
 
 
+def test_runtime_profiles_leave_non_monetary_headroom_without_expanding_cost():
+    from edara.agent.runtime_config import template
+    evidence = template('evidence-prefix')
+    proposal = template('proposal-prefix')
+    assert evidence['control']['limits'] == {
+        'max_steps':384, 'max_executor_calls':352,
+        'max_network_requests':480, 'max_download_bytes':17179869184}
+    assert evidence['hard_budget'] == {
+        'max_model_calls':288, 'max_input_tokens':3600000,
+        'max_output_tokens':1200000, 'max_plan_nodes':1200,
+        'max_plan_deltas':768, 'max_cost_microusd':0}
+    for field in ('max_steps','max_executor_calls','max_network_requests','max_download_bytes'):
+        assert proposal['control']['limits'][field] == 2 * evidence['control']['limits'][field]
+    for field in ('max_model_calls','max_input_tokens','max_output_tokens','max_plan_nodes','max_plan_deltas'):
+        assert proposal['hard_budget'][field] == 2 * evidence['hard_budget'][field]
+    assert proposal['hard_budget']['max_cost_microusd'] == evidence['hard_budget']['max_cost_microusd'] == 0
+
+
 def test_live_ports_are_explicit_without_calls_or_hidden_cache(tmp_path,monkeypatch):
     from edara.agent.runtime_config import template
     from edara.llm.client import LLMClient

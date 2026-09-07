@@ -36,7 +36,7 @@ from edara.path_utils import filesystem_path as _filesystem_path
 
 DEFAULT_PDF_MAX_BYTES = 64 * 1024 * 1024
 
-MAX_PDF_BYTES = 128 * 1024 * 1024
+MAX_PDF_BYTES = 512 * 1024 * 1024
 
 _READ_CHUNK_BYTES = 64 * 1024
 

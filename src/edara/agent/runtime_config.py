@@ -16,10 +16,14 @@ ROLES = ('policy', 'proposer', 'scientific_reviewer')
 def template(target):
     if target not in {'evidence-prefix', 'proposal-prefix'}:
         raise StateStoreError('Unknown native task target.')
-    multiplier = 1 if target == 'evidence-prefix' else 2
+    # Real W11 observations showed that the original profile could exhaust its
+    # non-monetary envelope before the first independent atom review.  Keep a
+    # generous bounded envelope; the separately persisted campaign ledger is
+    # still the authority for paid-call spending.
+    multiplier = 4 if target == 'evidence-prefix' else 8
     role_limits = dict(max_calls=72*multiplier, max_input_tokens=900000*multiplier,
-        max_output_tokens=300000*multiplier, request_input_token_bound=60000,
-        request_output_token_bound=8192)
+        max_output_tokens=300000*multiplier, request_input_token_bound=120000,
+        request_output_token_bound=32768)
     roles = {}
     for role in ROLES:
         reviewer = role == 'scientific_reviewer'
@@ -28,14 +32,14 @@ def template(target):
             provider_endpoint_id='deepseek-official')
         roles[role] = dict(identity=identity, base_url='https://open.bigmodel.cn/api/paas/v4' if reviewer else 'https://api.deepseek.com',
             api_key_env='GLM_API_KEY' if reviewer else 'DEEPSEEK_API_KEY', limits=dict(role_limits),
-            parameters=dict(max_tokens=8192, temperature=0, json_mode=True, request_options={}, response_format_json=True))
+            parameters=dict(max_tokens=32768, temperature=0, json_mode=True, request_options={}, response_format_json=True))
     return dict(schema_version=SCHEMA,
         control=dict(schema_version=CONFIG_SCHEMA, target=target, limits=dict(max_steps=96*multiplier,
-            max_executor_calls=88*multiplier, max_network_requests=120*multiplier, max_download_bytes=1073741824*multiplier)),
+            max_executor_calls=88*multiplier, max_network_requests=120*multiplier, max_download_bytes=4294967296*multiplier)),
         hard_budget=dict(max_model_calls=72*multiplier, max_input_tokens=900000*multiplier,
             max_output_tokens=300000*multiplier, max_plan_nodes=300*multiplier,
             max_plan_deltas=192*multiplier, max_cost_microusd=0),
-        roles=roles, network=dict(mode='strict', proxy=dict(mode='direct'), pdf_max_bytes=67108864),
+        roles=roles, network=dict(mode='strict', proxy=dict(mode='direct'), pdf_max_bytes=536870912),
         literature_sources=['arxiv','openalex'],
         memory=dict(mode='hybrid', model_root=None, resource_manifest_sha256=None),
         parser=dict(artifacts_path=None, resource_manifest_sha256=None, version='2.113.0'),
@@ -95,7 +99,7 @@ def validate_config(value, *, target=None):
                 or params['json_mode'] is not True or type(params['response_format_json']) is not bool
                 or not isinstance(params['request_options'],dict)):
             raise StateStoreError('Runtime model request parameters are invalid.')
-    if set(config['network']) != {'mode','proxy','pdf_max_bytes'} or not 0 < config['network']['pdf_max_bytes'] <= 67108864:
+    if set(config['network']) != {'mode','proxy','pdf_max_bytes'} or not 0 < config['network']['pdf_max_bytes'] <= 536870912:
         raise StateStoreError('Runtime network configuration is invalid.')
     load_network_policy(config)
     if set(config['memory']) != {'mode','model_root','resource_manifest_sha256'} or config['memory']['mode'] not in {'hybrid','lexical_baseline'}:

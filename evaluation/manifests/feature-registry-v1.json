@@ -2647,7 +2647,9 @@
       "feature_id": "P24-P5-W13",
       "implementation": {
         "boundary": "Existing arXiv adapter, Evidence Skill and Policy-selected plan path; no source-health service, new scheduler, or automatic research strategy.",
-        "commits": [],
+        "commits": [
+          "9cab0bc7a1103c728dca0eb8da356f9321dc89c2"
+        ],
         "paths": [
           "src/edara/search/arxiv_fulltext.py",
           "src/edara/agent/research_evidence_contracts.py",
@@ -2664,9 +2666,19 @@
         "Change Evidence or reviewer acceptance gates"
       ],
       "problem": "Full-text failures collapse rate limiting, access denial, server errors and timeout phases into broad labels; a Policy-selected query revision after full-text failure can be rejected by an unrelated pre-Stage-1 revision guard.",
-      "result": null,
+      "result": {
+        "bound_commit": "9cab0bc7a1103c728dca0eb8da356f9321dc89c2",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/fulltext-recovery-acceptance-v1.json",
+        "schema_version": "edara.fulltext-recovery-acceptance/v1",
+        "sha256": "d3321462eb029da6728e0e0aefe8e3e170ce443df801e072f728fa015d0e6672",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "9cab0bc7a1103c728dca0eb8da356f9321dc89c2"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -2674,7 +2686,7 @@
         "stage-0",
         "stage-1"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u5168\u6587\u6765\u6e90\u8bca\u65ad\u4e0e\u67e5\u8be2\u4fee\u8ba2\u8854\u63a5"
     },
     {

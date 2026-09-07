@@ -2764,7 +2764,9 @@
       "feature_id": "P24-P5-W14",
       "implementation": {
         "boundary": "Filter current actionable query materials in the existing Stage 0 catalogue; no forced reading order, fixed search count, raised context limit or historical mutation.",
-        "commits": [],
+        "commits": [
+          "0c9de4dcf472e41fef3dcce0440a5d47b39103fd"
+        ],
         "paths": [
           "src/edara/agent/discovery_planning.py",
           "tests/test_agent_discovery_planning.py"
@@ -2780,7 +2782,9 @@
       "problem": "Every unexecuted query from all earlier verified plans remained actionable, making the material catalogue grow across revisions until a real Policy request exceeded its bound.",
       "result": null,
       "rollback": {
-        "commits": [],
+        "commits": [
+          "0c9de4dcf472e41fef3dcce0440a5d47b39103fd"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -2880,7 +2884,9 @@
       "feature_id": "P24-P5-W15",
       "implementation": {
         "boundary": "Calibrate only new-run resource profiles and per-request/PDF capacity. Preserve the CNY 100 authorization, request accounting, source integrity, scientific gates and every frozen historical run.",
-        "commits": [],
+        "commits": [
+          "c34a7a98d04ecd729579d3daf5bd3af3f7cdf165"
+        ],
         "paths": [
           "src/edara/agent/runtime_config.py",
           "configs/evidence-prefix.json",
@@ -2900,7 +2906,9 @@
       "problem": "The empirically uncalibrated W11 resource profile can interrupt a valid long research chain before independent review even when the shared monetary budget remains available.",
       "result": null,
       "rollback": {
-        "commits": [],
+        "commits": [
+          "c34a7a98d04ecd729579d3daf5bd3af3f7cdf165"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -2914,6 +2922,107 @@
       ],
       "status": "in_progress",
       "title": "\u65b0\u8fd0\u884c\u7684\u5bbd\u88d5\u975e\u91d1\u989d\u8d44\u6e90\u6a21\u677f"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_atomization_planning.py::test_unavailable_source_keeps_failure_and_alternative_choices",
+          "tests/test_agent_parameterized_skills.py::test_model_allocation_and_low_relevance_survive_actual_skills",
+          "tests/test_agent_parameterized_skills.py::test_overlapping_reading_sets_and_multiple_sections_keep_selected_sources"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "The frozen real run remains unchanged; a new run validates material-bound source feedback."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.material_bound_source_feedback",
+            "metric_id": "material_bound_source_feedback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.current_branch_success_scope",
+            "metric_id": "current_branch_success_scope",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_w11_attempt",
+            "metric_id": "real_w11_attempt",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "c34a7a98d04ecd729579d3daf5bd3af3f7cdf165",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "28a1fcf65ac5db956edff0116d9996bc7379c6437e528f80b5c4efe77c7abd7f",
+        "inputs": [
+          {
+            "path": "src/edara/agent/atomization_planning.py",
+            "sha256": "72ca8003964562e831f745fc6c259ba0a58fcaf31da2bc134ae6c3cfe49d0d21"
+          }
+        ],
+        "observation": "A real W11 run received aggregate full-text timeout history but each current material appeared unattempted, so Policy repeated the same source until the semantic stagnation guard paused the run."
+      },
+      "consumers": [
+        "FullTextAtomizationCapabilityPack",
+        "NativeResearchLoop"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/atomization_planning.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W5",
+          "P24-P5-W12",
+          "P24-P5-W15"
+        ]
+      },
+      "expected_behavior": "Expose each selected source's prior full-text attempt status in that material's Policy description while treating only acquired results from the current active branch as complete, so Policy can choose whether to retry, change source or revise search.",
+      "feature_id": "P24-P5-W16",
+      "implementation": {
+        "boundary": "Annotate existing Stage 1 materials only; do not force a recovery action, auto-retry failed sources, revive retired branches or add another controller.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/atomization_planning.py",
+          "tests/test_agent_atomization_planning.py",
+          "tests/test_agent_parameterized_skills.py"
+        ]
+      },
+      "non_goals": [
+        "Choose a replacement source for Policy",
+        "Automatically retry a failed PDF",
+        "Treat an inactive branch's acquired PDF as current",
+        "Rewrite or resume a frozen run with new code",
+        "Push remote"
+      ],
+      "problem": "Aggregate Stage 1 feedback reported full-text failures but did not bind them to the corresponding current materials, allowing Policy to mistake the same failed source for a fresh option.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-1",
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u5168\u6587\u6765\u6e90\u5931\u8d25\u4e0e\u5f53\u524d\u6750\u6599\u7ed1\u5b9a"
     },
     {
       "acceptance": {

@@ -98,11 +98,15 @@ def choices(context):
             + '\n<materials>\n' + json.dumps(list(materials)) + '\n</materials>'))
 
     acquired = set()
-    for key,n in active.items():
-        if n['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY:
+    source_attempts = {}
+    for key,n in nodes.items():
+        if n['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY and key in outputs:
             index = context.workspace.read_json(outputs[key]['fulltext_index_sha256'])
-            acquired.update(r['candidate_id'] for r in (context.workspace.read_json(s) for s in index['items'])
-                            if r['status'] == 'acquired')
+            for receipt in (context.workspace.read_json(s) for s in index['items']):
+                source_attempts[receipt['candidate_id']] = {
+                    'status': receipt['status'], 'attempts': receipt['attempts']}
+                if receipt['status'] == 'acquired' and key in active:
+                    acquired.add(receipt['candidate_id'])
     for key,n in active.items():
         capability = n['capability_id']
         if capability == SHORTLIST_VERIFY_CAPABILITY:
@@ -113,10 +117,15 @@ def choices(context):
                          and c['candidate_id'] not in acquired]
             groups = [[c] for c in remaining]
             for group in groups:
+                descriptions = []
+                for candidate in group:
+                    item = {k:candidate[k] for k in ('candidate_id','title','abstract')}
+                    if candidate['candidate_id'] in source_attempts:
+                        item['prior_source_attempts'] = source_attempts[candidate['candidate_id']]
+                    descriptions.append(item)
                 add(FULLTEXT_ACQUIRE_CAPABILITY, [key],
                     'Read these reviewed sources for the current question: '
-                    + json.dumps([{k:c[k] for k in ('candidate_id','title','abstract')} for c in group],
-                                 ensure_ascii=True, separators=(',', ':')),
+                    + json.dumps(descriptions, ensure_ascii=True, separators=(',', ':')),
                     [c['candidate_id'] for c in group])
         elif capability == PDF_PARSE_CAPABILITY:
             index = context.workspace.read_json(outputs[key]['parsed_index_sha256'])

@@ -84,6 +84,9 @@ def test_unavailable_source_keeps_failure_and_alternative_choices(tmp_path):
         choices = loop.kernel.prepare_turn(plan=read_plan(store.view())).legal_actions
         sources = [m for m in loop.kernel.prepare_turn(plan=read_plan(store.view())).materials if m['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY]
         assert len(sources) > 1
+        attempted = [m for m in sources if 'rate_limited' in m['description']]
+        assert len(attempted) == 1
+        assert 'prior_source_attempts' in attempted[0]['description']
         assert not any(a['capability_id'] == PDF_PARSE_CAPABILITY for a in choices)
         index_sha = next(a for a in failed if a['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY)
         output = outputs_by_node(native_routing_context(store.view()).store)[index_sha['node_id']]

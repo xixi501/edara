@@ -159,11 +159,11 @@ def test_model_allocation_and_low_relevance_survive_actual_skills(tmp_path):
             return [dict(a,topic_relevance='low',transfer_value='high') for a in rows],receipt,usage
         proposer.extract_atoms=extract
         loop.step(created_at=f.NOW,policy_model=policy)
-        plans=[store.read_object(r) for _,r in store.view().references('research_artifacts') if r.object_schema=='edara.atom-extraction-plan/v2']
+        plans=[store.read_object(r) for _,r in store.view().references('research_artifacts') if r.object_schema=='edara.atom-extraction-plan/v3']
         assert sorted(a['max_atoms'] for a in plans[0]['assignments'])==[1,6]
         advance(loop,policy,ATOM_REVIEW_CAPABILITY)
         loop.step(created_at=f.NOW,policy_model=policy)
-        atoms=next(store.read_object(r)['atoms'] for _,r in store.view().references('research_artifacts') if r.object_schema=='edara.technical-atom-set/v2')
+        atoms=next(store.read_object(r)['atoms'] for _,r in store.view().references('research_artifacts') if r.object_schema=='edara.technical-atom-set/v3')
         assert len(atoms)==2  # Planned upper bounds are not mandatory output counts.
         assert all(a['technical_atom']['topic_relevance']=='low' for a in atoms)
         assert store.verify()['verdict']=='passed'
@@ -237,7 +237,7 @@ def test_overlapping_reading_sets_and_multiple_sections_keep_selected_sources(tm
         transport.choose_action=None
         advance(loop,policy,ATOM_REVIEW_CAPABILITY)
         loop.step(created_at=f.NOW,policy_model=policy)
-        plans=[store.read_object(r) for _,r in store.view().references('research_artifacts') if r.object_schema=='edara.atom-extraction-plan/v2']
+        plans=[store.read_object(r) for _,r in store.view().references('research_artifacts') if r.object_schema=='edara.atom-extraction-plan/v3']
         assert len(plans)==1 and len(plans[0]['reading_selections_sha256'])==2
         assert {a['candidate_id'] for a in plans[0]['assignments']}==set(expected)
         assert store.verify()['verdict']=='passed'

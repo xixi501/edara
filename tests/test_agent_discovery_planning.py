@@ -143,6 +143,35 @@ def test_repeated_query_keeps_new_queries_or_returns_feedback(tmp_path, all_repe
         assert store.verify()['verdict'] == 'passed'
 
 
+def test_query_revision_only_offers_unexecuted_queries_from_the_current_plan(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        advance(loop, policy, SEARCH_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        transport.choose_action = lambda view, default: next(
+            action for action in view['legal_actions']
+            if action['capability_id'] == QUERY_PLAN_CAPABILITY
+        )
+        loop.step(created_at=f.NOW, policy_model=policy)
+        loop.step(created_at=f.NOW, policy_model=policy)
+
+        prepared = loop.kernel.prepare_turn(plan=read_plan(store.view()))
+        from edara.agent.research_capability_routing import execution_history
+        current_query_node = [
+            item['skill_invocation']['plan_node_id']
+            for item in execution_history(store.view())
+            if item['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
+        ][-1]
+        offered_queries = [
+            material for material in prepared.materials
+            if material['capability_id'] == SEARCH_CAPABILITY
+        ]
+        assert offered_queries
+        assert {material['binding']['dependencies'][0] for material in offered_queries} == {
+            current_query_node
+        }
+
+
 def test_single_source_can_be_reviewed_without_a_second_query(tmp_path):
     with f.open_store(tmp_path, create=True) as store:
         loop, policy, transport, *_ = f.setup(store, initialize=True)

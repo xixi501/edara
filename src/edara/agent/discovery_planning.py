@@ -48,7 +48,7 @@ def choices(context, *, after_shortlist=False):
     A node in the offer is an input binding, not an already scheduled task.
     Only the Policy-selected node is added to the plan.
     """
-    from .research_capability_routing import research_node, outputs_by_node
+    from .research_capability_routing import research_node, outputs_by_node, execution_history
     plan, reader = context.plan, context.store
     if not active_discovery(plan) and not after_shortlist:
         return []
@@ -91,8 +91,15 @@ def choices(context, *, after_shortlist=False):
         'Explain what should change in research_intent. Committed retrieval feedback: '
         + json.dumps(feedback, ensure_ascii=True, separators=(',', ':')))
 
+    current_query_nodes = [
+        item['skill_invocation']['plan_node_id']
+        for item in execution_history(reader)
+        if item['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
+        and item['skill_invocation']['plan_node_id'] in active
+    ]
+    current_query_node = current_query_nodes[-1] if current_query_nodes else None
     for key, node in active.items():
-        if node['capability_id'] != QUERY_PLAN_CAPABILITY:
+        if node['capability_id'] != QUERY_PLAN_CAPABILITY or key != current_query_node:
             continue
         query_plan = context.workspace.read_json(outputs[key]['query_plan_sha256'])
         for index, query in enumerate(query_plan['queries']):

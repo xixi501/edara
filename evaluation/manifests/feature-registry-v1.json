@@ -2694,6 +2694,107 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_discovery_planning.py::test_query_revision_only_offers_unexecuted_queries_from_the_current_plan"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "The paused real run remains frozen evidence; a new run validates the bounded current-query catalogue."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.current_query_only",
+            "metric_id": "current_query_only",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_w11_attempt",
+            "metric_id": "real_w11_attempt",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "8d9078de27fc55dd118b1b5525a6d637408b9e02",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "c595f0fe30e56b7425d74f19cb56451e2f70e6e7c176a3bae655627e198d379a",
+        "inputs": [
+          {
+            "path": "src/edara/agent/discovery_planning.py",
+            "sha256": "5736cacf1f2ac0510239d947ce7b511186067a096c5c037b25f73052ea7d69bb"
+          },
+          {
+            "path": "src/edara/agent/parameterized_planning.py",
+            "sha256": "a5e4785c4eb65c5b3e82287fff9582539866da82b552bd2afe57d890794668e6"
+          },
+          {
+            "path": "src/edara/agent/research_kernel.py",
+            "sha256": "29005f4bc58e3d412a86f9d49ba183e18a4583f494284fcc52e9950ff2b28fa3"
+          }
+        ],
+        "observation": "The first real W11 attempt accumulated 40 executable search materials from superseded query plans and paused before reading when the fixed Policy request exceeded its input bound."
+      },
+      "consumers": [
+        "LiteratureDiscoveryCapabilityPack",
+        "NativeResearchLoop"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/discovery_planning.py",
+          "src/edara/agent/parameterized_planning.py",
+          "src/edara/agent/research_kernel.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W5",
+          "P24-P5-W7"
+        ]
+      },
+      "expected_behavior": "Keep historical query plans auditable while offering search actions only from the latest verified query plan, so obsolete unexecuted queries do not crowd the current Policy material catalogue.",
+      "feature_id": "P24-P5-W14",
+      "implementation": {
+        "boundary": "Filter current actionable query materials in the existing Stage 0 catalogue; no forced reading order, fixed search count, raised context limit or historical mutation.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/discovery_planning.py",
+          "tests/test_agent_discovery_planning.py"
+        ]
+      },
+      "non_goals": [
+        "Force Policy to read after a fixed search count",
+        "Delete historical queries or search results",
+        "Raise model context limits",
+        "Change Stage 2 scientific gates",
+        "Push remote"
+      ],
+      "problem": "Every unexecuted query from all earlier verified plans remained actionable, making the material catalogue grow across revisions until a real Policy request exceeded its bound.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u5f53\u524d\u67e5\u8be2\u8ba1\u5212\u7684\u6709\u754c\u52a8\u4f5c\u76ee\u5f55"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_output_probe.py::test_policy_probe_accepts_exact_input_binding_and_reuses_delivery",
           "tests/test_policy_output_probe.py::test_policy_probe_rejects_wrong_material_and_empty_response",
           "tests/test_agent_model_transport.py::test_empty_response_is_retained_charged_and_not_retried",
@@ -3625,7 +3726,9 @@
       "feature_id": "P24-P5-W7",
       "implementation": {
         "boundary": "Existing Policy, Kernel, Coordinator, Skills, Store and Evidence contracts; no second scheduler, weaker coverage gate, Stage 3 changes or old-run migration.",
-        "commits": [],
+        "commits": [
+          "8d9078de27fc55dd118b1b5525a6d637408b9e02"
+        ],
         "paths": [
           "src/edara/agent/discovery_planning.py",
           "src/edara/agent/evidence_planning.py",
@@ -3653,7 +3756,9 @@
       "problem": "Coverage gaps directly scheduled Coordinator-selected search or reinspection nodes, preventing Policy from choosing the next scientific route and its source materials.",
       "result": null,
       "rollback": {
-        "commits": [],
+        "commits": [
+          "8d9078de27fc55dd118b1b5525a6d637408b9e02"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },

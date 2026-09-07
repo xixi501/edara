@@ -146,11 +146,20 @@ class JournalModelTransport:
         request = self.journal.store.read_object(ObjectRef.parse(record["request_ref"]))
         self._validate_client(request)
         if record["phase"] not in {"received", "committed"}:
+            from .connection_recovery import ConnectionRecovery, validate_recovery_transition
+            native = validate_recovery_transition in self.journal.store._validators.values()
+            if native and (not self.client._policy_enforced or not self.client.base_url.startswith('https://')):
+                raise StateStoreError('Native unsent recovery requires its policy-enforced HTTPS write gate.')
+            if record['phase']=='dispatched':
+                from .call_journal import CallOutcomeUnknown
+                raise CallOutcomeUnknown('Provider outcome is unknown; do not resend.')
+            recovery = ConnectionRecovery(self.journal.store,call_id) if native else None
             from .campaign_budget import CampaignLedger
             if isinstance(self.ledger,CampaignLedger):
                 self.ledger.bind_request(call_id,record['request_ref']['sha256'])
             self.client._require_api_key()
-            request = self.journal.dispatch(call_id)
+            if not native:
+                request = self.journal.dispatch(call_id)
 
             def capture(raw, budget_attempt):
                 envelope = {"schema_version": DELIVERY_SCHEMA,
@@ -164,6 +173,8 @@ class JournalModelTransport:
                 path = _checked_path(self.journal.store.run_dir / 'control' / 'model_transfers' / (call_id + '.json'))
                 value = dict(diagnostic, call_id=call_id, request_ref=record['request_ref'],
                     partial_response_base64=None if partial is None else base64.b64encode(partial).decode('ascii'))
+                if native:
+                    path = path.with_name(call_id + '-connection-' + str(recovery.row()['attempts']) + '.json')
                 if path.exists():
                     raise StateStoreError('A model transfer diagnostic already exists for this call.')
                 atomic_write_json(path, value)
@@ -188,7 +199,9 @@ class JournalModelTransport:
                 self.client.chat(request["messages"], max_tokens=parameters["max_tokens"],
                     temperature=parameters["temperature"], json_mode=True,
                     request_options_override=parameters["request_options"], response_observer=capture,
-                    transfer_observer=transfer_diagnostic, connection_observer=connection_event)
+                    transfer_observer=transfer_diagnostic, connection_observer=None if native else connection_event,
+                    connection_recovery=recovery,
+                    before_request_write=(lambda:self.journal.dispatch(call_id)) if native else None)
             except LLMError as error:
                 # Local reservation/persistence failures keep their domain
                 # meaning; the client has already retained the billing reserve.

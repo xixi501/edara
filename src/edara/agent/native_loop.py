@@ -238,6 +238,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         return self.status()
 
     def step(self, *, created_at, policy_model=None):
+        from .connection_recovery import ConnectionUnavailable
         from .model_budget_state import ModelBudgetExceeded
         from .network_state import NetworkBudgetExceeded
         from .research_memory import ContextBudgetExceeded
@@ -245,6 +246,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .model_transport import ProviderOutputTruncated, ProviderOutputEmpty
         try:
             return self._step(created_at=created_at, policy_model=policy_model)
+        except ConnectionUnavailable:
+            return self.pause(created_at=created_at, reason_code='connection_unavailable')
         except ModelBudgetExceeded:
             return self.pause(created_at=created_at, reason_code='model_budget_exhausted')
         except NetworkBudgetExceeded:
@@ -270,7 +273,10 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         view = self.store.view()
         if any(view.read_object(ref)['phase'] == 'dispatched' for _,ref in view.references('model_calls')):
             return 'model_response_uncertain'
-        if any(view.read_object(ref)['phase'] == 'prepared' for _,ref in view.references('network_operations')):
+        if any((row:=view.read_object(ref))['phase'] == 'prepared'
+               and not (view.get('connection_recovery',row['invocation_id']) is not None
+                        and view.get('model_calls',row['invocation_id'])['phase']=='prepared')
+               for _,ref in view.references('network_operations')):
             return 'network_response_uncertain'
         return None
 

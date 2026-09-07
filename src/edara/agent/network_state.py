@@ -54,8 +54,9 @@ def validate_network_transition(view, batch):
                 raise StateStoreError('Network request lacks an active authorized task.')
             model_call = view.get('model_calls', row['invocation_id'])
             if model_call is not None:
-                if model_call['phase'] != 'dispatched' or row['reserved_bytes'] != 0:
-                    raise StateStoreError('Model connection must bind a dispatched call without a download reservation.')
+                native_unsent = view.get('connection_recovery',row['invocation_id']) is not None
+                if model_call['phase'] != ('prepared' if native_unsent else 'dispatched') or row['reserved_bytes'] != 0:
+                    raise StateStoreError('Model connection must bind its permitted call phase without a download reservation.')
             else:
                 preparation = view.get('skill_invocations', row['invocation_id'])
                 if (preparation is None or view.reference('executions', row['invocation_id']) is not None

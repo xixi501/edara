@@ -221,8 +221,8 @@ def test_incomplete_pdf_conversion_cannot_supply_source_text(tmp_path, monkeypat
 def test_native_parser_does_not_assume_old_workspace_depth(monkeypatch):
     from edara.agent.research_evidence_skills import DoclingDocumentParser
     from edara.stage1_docling import DoclingParseResult
-    def parse(path, config, *, run_dir):
-        assert run_dir == path.parent
+    def parse(path, config, *, process_root):
+        assert process_root is None
         return DoclingParseResult(input_path=path.name, status="unavailable", error="fixture")
-    monkeypatch.setattr("edara.stage1_docling.parse_local_pdf", parse)
+    monkeypatch.setattr("edara.pdf_process.parse_isolated_pdf", parse)
     assert DoclingDocumentParser().parse(Path("a.pdf"))["status"] == "unavailable"

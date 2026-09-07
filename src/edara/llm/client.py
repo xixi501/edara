@@ -578,6 +578,8 @@ class LLMClient:
         request_options_override: Mapping[str, object] | None = None,
         response_observer: Callable[[bytes, Mapping[str, object] | None], None] | None = None,
         transfer_observer: Callable[[dict, bytes | None], None] | None = None,
+        connection_recovery=None,
+        before_request_write=None,
         connection_observer: Callable[[str, int], None] | None = None,
     ) -> LLMResponse:
         """发送聊天请求
@@ -646,7 +648,8 @@ class LLMClient:
                 ledger = None
             reservation = None
             if ledger is not None:
-                reservation = ledger.reserve(
+                reserve = ledger.reserve if connection_recovery is None else lambda **kw: connection_recovery.reserve(ledger, **kw)
+                reservation = reserve(
                     base_url=self.base_url,
                     model=self.model,
                     input_token_upper_bound=max(
@@ -678,7 +681,7 @@ class LLMClient:
                 )
                 from .transfer_diagnostics import read_response
                 from .https_connection import ConnectionTrace
-                trace = (ConnectionTrace(connection_observer) if transfer_observer is not None
+                trace = (ConnectionTrace(connection_observer, recovery=connection_recovery, before_write=before_request_write) if transfer_observer is not None
                          and self._policy_enforced and endpoint_url.startswith('https://') else None)
                 raw_response_bytes = read_response(
                     lambda: self._open_live(req, endpoint_url, trace) if trace is not None else self._open_live(req, endpoint_url), req,

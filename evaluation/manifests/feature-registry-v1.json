@@ -2410,6 +2410,145 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_campaign_budget.py::test_native_runs_share_campaign_without_reset_and_release_failed_assembly",
+          "tests/test_agent_unsent_recovery.py::test_certificate_error_is_not_automatically_retried",
+          "tests/test_agent_unsent_recovery.py::test_crash_after_dispatch_before_write_remains_unknown",
+          "tests/test_agent_unsent_recovery.py::test_dispatch_commit_failure_prevents_request_bytes",
+          "tests/test_agent_unsent_recovery.py::test_failed_handshake_reuses_one_reservation_and_dispatches_before_write",
+          "tests/test_agent_unsent_recovery.py::test_interrupt_during_wait_preserves_deadline_and_reservation",
+          "tests/test_agent_unsent_recovery.py::test_native_call_cannot_bypass_https_write_gate",
+          "tests/test_agent_unsent_recovery.py::test_new_process_resumes_wait_and_saved_response_without_new_reservation",
+          "tests/test_agent_unsent_recovery.py::test_possible_send_never_retries",
+          "tests/test_agent_unsent_recovery.py::test_wait_exhaustion_reopen_and_single_explicit_resume",
+          "tests/test_agent_unsent_recovery.py::test_wait_record_cannot_reset_deadline",
+          "tests/test_pdf_process.py::test_actual_package_child_reports_missing_optional_dependency",
+          "tests/test_pdf_process.py::test_failed_child_isolated_and_next_paper_can_parse",
+          "tests/test_pdf_process.py::test_fixed_child_success_has_verified_text_no_keys_and_exits_per_paper",
+          "tests/test_pdf_process.py::test_parent_hard_termination_ends_its_parser_child"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old failed runs remain immutable; fixed context replay is a diagnostic, new acceptance uses a new run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.pre_send_recovery",
+            "metric_id": "pre_send_recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.single_reservation",
+            "metric_id": "single_reservation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.pdf_isolation",
+            "metric_id": "pdf_isolation",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "14254f2a6b1c856b1f3ebab0e50cdca97b138df7",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "09eb4713c250dfafe1dc871f25f8936388d02e0f8ba30a1691d28de2ab02e799",
+        "inputs": [
+          {
+            "path": "src/edara/agent/model_transport.py",
+            "sha256": "bdf8fe1cb1397051abf9ba8e78fa563cf209d781d171eac9b2b57e93a1a5580f"
+          },
+          {
+            "path": "src/edara/agent/network_state.py",
+            "sha256": "9ebddae5c5b0c44949ea1f3d3128038d83ec1f30f5b3424d2585ee7f49ebdf7d"
+          },
+          {
+            "path": "src/edara/llm/https_connection.py",
+            "sha256": "bcea0e2fdf7b21164e480ad177d39cf9b31189112d1b8c80e217f02449aff7d1"
+          },
+          {
+            "path": "src/edara/llm/client.py",
+            "sha256": "ae130991c699919cfb0b59873b7cd52d3d5dcc9f4d0169fb430f99060706c20c"
+          },
+          {
+            "path": "src/edara/agent/campaign_budget.py",
+            "sha256": "d178e52abe569dedd720fd67492550a27055233c37b85ff0f5c4d3a13b9f1100"
+          },
+          {
+            "path": "src/edara/stage1_docling.py",
+            "sha256": "82f8c5e24c9339dae0a201ddac0704fe2e03a05b7efd3a17999435d12a88a4a2"
+          }
+        ],
+        "observation": "Known pre-send TLS failure and per-paper Docling allocation failure in preserved real observation."
+      },
+      "consumers": [
+        "NativeResearchLoop",
+        "JournalModelTransport",
+        "PdfParseSkill"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/run_control.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W11"
+        ]
+      },
+      "expected_behavior": "Persist dispatch immediately before model HTTP write; recover bounded pre-send connections and their single reservation; parse each PDF in a fixed child process.",
+      "feature_id": "P24-P5-W12",
+      "implementation": {
+        "boundary": "Existing native journal and fixed PDF parser process; no generic controller or worker framework.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/connection_recovery.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/network_state.py",
+          "src/edara/agent/campaign_budget.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_registration.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/llm/client.py",
+          "src/edara/llm/https_connection.py",
+          "src/edara/pdf_process.py",
+          "src/edara/pdf_worker.py"
+        ]
+      },
+      "non_goals": [
+        "Rewrite old runs or reservations",
+        "Stage 2-3 decision changes",
+        "Dependency upgrades",
+        "Remote push"
+      ],
+      "problem": "\u8fde\u63a5\u524d\u6807\u8bb0 dispatched \u5bfc\u81f4\u672a\u53d1\u9001\u8c03\u7528\u65e0\u6cd5\u6062\u590d\uff1b\u89e3\u6790\u5668\u539f\u751f\u5185\u5b58\u5f71\u54cd\u4e3b\u8fdb\u7a0b\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u672a\u53d1\u9001\u8bf7\u6c42\u8fde\u7eed\u6062\u590d\u4e0e\u9010\u7bc7\u89e3\u6790\u9694\u79bb"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_output_probe.py::test_policy_probe_accepts_exact_input_binding_and_reuses_delivery",
           "tests/test_policy_output_probe.py::test_policy_probe_rejects_wrong_material_and_empty_response",
           "tests/test_agent_model_transport.py::test_empty_response_is_retained_charged_and_not_retried",

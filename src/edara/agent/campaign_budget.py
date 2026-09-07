@@ -145,6 +145,25 @@ class CampaignLedger(LLMBudgetLedger):
         atomic_write_json(self._binding_root/(reservation.reservation_id+'.json'), self._request)
         return reservation
 
+    def find_native_reservation(self, store, call_id):
+        from .connection_recovery import validate_recovery_transition
+        call=store.view().get('model_calls',call_id)
+        if (not self.permits_store(store) or validate_recovery_transition not in store._validators.values()
+                or call is None or call['phase']!='prepared'
+                or store.view().get('connection_recovery',call_id) is None):
+            raise StateStoreError('Campaign reuse requires the new native unsent request boundary.')
+        expected=dict(scope_id=self.scope_id,request_id=call_id,request_sha256=call['request_ref']['sha256'])
+        if self._request!=expected:
+            raise StateStoreError('Campaign request binding differs.')
+        matches=[]
+        for path in self._binding_root.glob('*.json'):
+            value=json.loads(_checked_path(path).read_bytes())
+            if value.get('scope_id')==self.scope_id and value.get('request_id')==call_id:
+                if value!=expected:raise StateStoreError('Campaign reservation belongs to different request bytes.')
+                matches.append(path.stem)
+        if len(matches)>1:raise StateStoreError('Campaign request has duplicate reservations.')
+        return matches[0] if matches else None
+
     def check_request(self, attempt, *, request_id, request_sha256):
         path = _checked_path(self._binding_root/(attempt['reservation_id']+'.json'))
         expected = dict(scope_id=self.scope_id, request_id=request_id, request_sha256=request_sha256)

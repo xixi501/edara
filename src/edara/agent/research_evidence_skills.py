@@ -1083,13 +1083,17 @@ class AtomReviewerPort(Protocol):
 class DoclingDocumentParser:
     """Pinned local Python-SDK parser; it never accepts a URL or shell command."""
 
-    def parse(self, pdf_path: Path) -> Mapping[str, object]:
-        from edara.stage1_docling import DoclingConfig, parse_local_pdf
+    def __init__(self, process_root=None):
+        self.process_root=process_root
 
-        result = parse_local_pdf(
+    def parse(self, pdf_path: Path) -> Mapping[str, object]:
+        from edara.stage1_docling import DoclingConfig
+        from edara.pdf_process import parse_isolated_pdf
+
+        result = parse_isolated_pdf(
             pdf_path,
             DoclingConfig(max_chars=750_000),
-            run_dir=pdf_path.parent,
+            process_root=self.process_root,
         )
         return {
             "document_text": result.text,

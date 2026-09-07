@@ -107,10 +107,11 @@ def run_model_cost(view):
 
 
 def run_status(view):
+    from .connection_recovery import connection_status
     record = view.get('run_control', 'current')
     return {'state_ref': view.state_ref.as_dict(), 'status': 'uninitialized' if record is None else record['status'],
             'reason_code': None if record is None else record['reason_code'], 'usage': run_usage(view),
-            'remaining': remaining_budget(view)}
+            'remaining': remaining_budget(view), 'connections': connection_status(view)}
 
 
 def completion_materials(view):

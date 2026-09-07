@@ -11,12 +11,14 @@ MAX_CONNECTION_ATTEMPTS = 3
 
 
 class ConnectionTrace:
-    def __init__(self, observer=None):
+    def __init__(self, observer=None, *, recovery=None, before_write=None):
         self.started = time.monotonic()
         self.phase = 'open'
         self.request_write_started = False
         self.attempts = []
         self.observer = observer
+        self.recovery = recovery
+        self.before_write = before_write
 
     def stage(self, phase):
         self.phase = phase
@@ -25,7 +27,7 @@ class ConnectionTrace:
 
     def begin(self):
         number = len(self.attempts)+1
-        if number > MAX_CONNECTION_ATTEMPTS or self.request_write_started:
+        if (self.recovery is None and number > MAX_CONNECTION_ATTEMPTS) or self.request_write_started:
             raise OSError('Connection retry is outside the pre-send boundary.')
         # The native observer durably reserves a network attempt first.
         if self.observer:
@@ -93,6 +95,9 @@ class TrackedHTTPSConnection(http.client.HTTPSConnection):
         if self._deadline is None:
             self._deadline = time.monotonic()+self.timeout
         while True:
+            if self.trace.recovery is not None:
+                remaining = self.trace.recovery.before_attempt()
+                self._deadline = time.monotonic()+min(self.timeout, remaining if remaining is not None else self.timeout)
             self.trace.begin()
             try:
                 http.client.HTTPConnection.connect(self)
@@ -104,12 +109,18 @@ class TrackedHTTPSConnection(http.client.HTTPSConnection):
                     self.sock.close()
                     self.sock = None
                 self.trace.finish('failed', error)
+                if self.trace.recovery is not None:
+                    self.trace.recovery.finish('failed', error)
+                    if self.trace.recovery.can_retry(error):
+                        continue
                 if (self.trace.request_write_started or len(self.trace.attempts) >= MAX_CONNECTION_ATTEMPTS
                         or not transient_connection_error(error) or time.monotonic() >= self._deadline):
                     raise
                 time.sleep(min(0.25, self._remaining()))
                 continue
             self.trace.finish('success')
+            if self.trace.recovery is not None:
+                self.trace.recovery.finish('success')
             # Connection recovery shares one deadline; response reading keeps
             # the caller's original timeout rather than a new enlarged limit.
             self.sock.settimeout(self.timeout)
@@ -119,6 +130,8 @@ class TrackedHTTPSConnection(http.client.HTTPSConnection):
         if self.sock is None:
             self.connect()
         if not self._in_tunnel:
+            if not self.trace.request_write_started and self.trace.before_write is not None:
+                self.trace.before_write()
             # Mark BEFORE sendall: a write error may already have sent bytes.
             self.trace.request_write_started = True
             self.trace.stage('request_write')

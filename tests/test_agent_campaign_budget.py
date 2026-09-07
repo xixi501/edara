@@ -112,7 +112,16 @@ def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tm
     monkeypatch.setattr(importlib.metadata,'version',lambda name:'2.113.0' if name=='docling' else original_version(name))
     monkeypatch.setenv('DEEPSEEK_API_KEY','synthetic-not-a-secret')
     sends=[]
-    def send(client,request,endpoint):
+    interrupted=[False]
+    def send(client,request,endpoint,trace=None):
+        if trace is not None:
+            trace.recovery.before_attempt()
+            if not interrupted[0]:
+                interrupted[0]=True
+                trace.recovery.finish('failed',TimeoutError('synthetic pre-send timeout'))
+                raise KeyboardInterrupt()
+            trace.recovery.finish('success')
+            trace.before_write()
         payload=json.loads(request.data)
         query=json.loads(payload['messages'][1]['content'])['query']
         view=json.loads(query.split('<policy_view>\n')[1].split('\n</policy_view>')[0])
@@ -129,6 +138,18 @@ def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tm
         return Response()
     monkeypatch.setattr(LLMClient,'_open_live',send)
     for name in ('run-A','run-C'):
+        if name=='run-A':
+            with runtime.create_run(tmp_path/name,topic_path=topic,config=config,target='evidence-prefix') as task:
+                with pytest.raises(KeyboardInterrupt):task.loop.step(created_at=runtime.now(),policy_model=task.policy)
+                assert task.policy.transport.ledger.report()['attempted_calls']==1
+                pending=task.policy.last_call_id
+                deadline=task.store.view().get('connection_recovery',pending)['deadline']
+            with runtime.resume_run(tmp_path/name) as task:
+                task.loop.step(created_at=runtime.now(),policy_model=task.policy)
+                assert task.loop.status()['status']=='paused'
+                assert task.policy.transport.ledger.report()['attempted_calls']==1
+                assert task.store.view().get('connection_recovery',pending)['deadline']==deadline
+            continue
         with runtime.create_run(tmp_path/name,topic_path=topic,config=config,target='evidence-prefix') as task:
             initial=task.store.head()
             task.loop.step(created_at=runtime.now(),policy_model=task.policy)

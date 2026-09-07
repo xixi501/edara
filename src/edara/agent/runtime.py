@@ -124,7 +124,7 @@ def build_live_ports(store, workspace, config, context):
         raise StateStoreError('Scientific reviewer differs from the configured native role.')
     proposal = config['control']['target'] == 'proposal-prefix'
     packs = [LiteratureDiscoveryCapabilityPack(workspace,proposer,LiveLiteratureProvider(adapter,providers=sources),reviewer,reviewer.identity),
-        FullTextAtomizationCapabilityPack(workspace,LiveFullTextAcquisition(adapter,store.run_dir),proposer,reviewer,reviewer.identity,DoclingDocumentParser()),
+        FullTextAtomizationCapabilityPack(workspace,LiveFullTextAcquisition(adapter,store.run_dir),proposer,reviewer,reviewer.identity,DoclingDocumentParser(store.run_dir/'control'/'parser_processes')),
         EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=proposal)]
     skills = [skill for pack in packs for skill in pack.skills()]
     if proposal:

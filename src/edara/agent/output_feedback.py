@@ -130,6 +130,59 @@ def repair_feedback(view, invocation):
     return None if request is None else view.get('output_feedback', request['feedback_id'])
 
 
+def research_failure_key(view, capability, role, inputs):
+    """Bind research inputs, not the request envelope, quota or repair wording."""
+    def material(sha):
+        ref = view.reference('research_artifacts', sha) if isinstance(sha, str) else None
+        if ref is None:
+            return sha
+        value = view.read_object(ref)
+        schema = value.get('schema_version', '')
+        if schema.startswith('edara.research-artifact-collection/'):
+            return dict(collection_kind=value['collection_kind'],
+                        items=sorted((material(s) for s in value['items']), key=digest))
+        if schema.startswith('edara.passage-selection/'):
+            return {k:value[k] for k in ('chunk_index_sha256','selected_chunk_ids')}
+        if schema.startswith('edara.atom-extraction-plan/'):
+            return {k:([{a:b for a,b in item.items() if a!='reason'} for item in v]
+                       if k=='assignments' else v)
+                    for k,v in value.items() if k not in {'plan_id','remaining_budget'}}
+        return sha
+
+    request_keys = {'discovery_request_sha256','atomization_request_sha256'}
+    ignored = request_keys | {'prior_model_failure_sha256','revision_source_sha256','revision',
+                              'remaining_cost_microusd','remaining_model_calls','remaining_tokens'}
+    bound = {k:material(v) for k,v in inputs.items() if k not in ignored}
+    for key in sorted(request_keys & inputs.keys()):
+        ref = view.reference('research_artifacts', inputs[key])
+        if ref is None:
+            if inputs[key] != '0'*64:
+                raise StateStoreError('Failure identity lacks its committed research request.')
+            continue
+        request = view.read_object(ref)
+        bound[key] = dict(material_ids=sorted(request.get('material_ids',[])),
+            source_materials={k:[material(s) for s in sorted(v)] for k,v in request.get('source_materials',{}).items()},
+            strategy=request['research_intent']['strategy'])
+    return digest(dict(identity_version=2, capability=capability, role=role, inputs=bound))
+
+
+def exhausted_feedback(view, invocation):
+    """Shared by ordinary execution and repair, before either spends money."""
+    keys = {}
+    for value in sorted(feedbacks(view), key=lambda f:f['source_state_ref']['sequence'], reverse=True):
+        if value['prepared_ref'] is None or value['capability_id'] != invocation['capability_id']:
+            continue
+        role = value['role']
+        if role not in keys:
+            keys[role] = research_failure_key(view, invocation['capability_id'], role, invocation['inputs'])
+        if value['semantic_key'] == keys[role]:
+            if same_failure_count(view,value) >= 3:
+                return value
+            # Only the latest problem for a role defines a consecutive streak.
+            keys[role] = None
+    return None
+
+
 def prepare_feedback(store, error, *, role, capability, created_at, call_ids,
                      receipts=(), prepared_ref=None, policy_view=None):
     view = store.view()
@@ -137,9 +190,7 @@ def prepare_feedback(store, error, *, role, capability, created_at, call_ids,
     if prepared_ref is not None:
         invocation = view.read_object(prepared_ref)['invocation']
         previous = repair_feedback(view, invocation)
-        inputs = {k:v for k,v in invocation['inputs'].items()
-                  if k not in {'discovery_request_sha256','prior_model_failure_sha256','revision_source_sha256','revision'}}
-        key = digest({'capability':capability,'role':role,'inputs':inputs})
+        key = research_failure_key(view, capability, role, invocation['inputs'])
     else:
         # The plan/materials define a Policy problem, not the advancing journal head.
         key = digest({'role':role,'plan':policy_view['plan_node'],

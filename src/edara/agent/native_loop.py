@@ -152,7 +152,18 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             self.network_transport.bind_execution(invocation['invocation_id'])
         feedback_updates, diagnostic_refs = (), ()
         try:
-            result = skill.execute(invocation)
+            from .output_feedback import exhausted_feedback
+            blocked = exhausted_feedback(self.store.view(), invocation)
+            if blocked is None:
+                result = skill.execute(invocation)
+            else:
+                from .skill_contracts import build_skill_result
+                diagnostic_refs = (self.store.view().reference('output_feedback', blocked['feedback_id']),)
+                result = build_skill_result(skill_spec=skill.skill_spec, invocation=invocation,
+                    status='failed', outcome='not_assessed', failure_class='plan_error',
+                    reason_code='unchanged_input_exhausted_choose_other_materials_or_strategy', outputs={},
+                    output_artifact_sha256=[], usage=dict(cost_microusd=0,model_calls=0,network_requests=0,executor_calls=1),
+                    created_at=created_at)
         except ModelOutputError as error:
             from .skill_contracts import build_skill_result
             models = [m for m in self.model_ports if m.call_ids]

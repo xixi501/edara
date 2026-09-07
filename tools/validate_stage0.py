@@ -29,6 +29,7 @@ def collect(store):
                    'edara.literature-query-plan/v2', 'edara.literature-search-receipt/v2',
                    'edara.candidate-review/v2', 'edara.literature-shortlist/v2', 'edara.reading-selection/v1',
                    'edara.atom-extraction-plan/v2', 'edara.technical-atom-set/v2',
+                   'edara.atom-extraction-plan/v3', 'edara.technical-atom-set/v3',
                    'edara.fulltext-receipt/v1', 'edara.parsed-paper/v1', 'edara.source-chunk-index/v1',
                    'edara.technical-atom-set/v1', 'edara.atom-review/v1', 'edara.atom-focus-portfolio/v1'}]
     material_choices = []
@@ -47,13 +48,17 @@ def collect(store):
                if s['artifact']['schema_version']=='edara.atom-review/v1'}
     allocations = []
     for source in sources:
-        if source['artifact']['schema_version']!='edara.atom-extraction-plan/v2':
+        if source['artifact']['schema_version'] not in {'edara.atom-extraction-plan/v2','edara.atom-extraction-plan/v3'}:
             continue
         for assignment in source['artifact']['assignments']:
+            from edara.agent.research_evidence_contracts import atom_assignment_id
+            task_id = atom_assignment_id(assignment)
             extracted = [(a,sets['ref']['sha256']) for sets in atom_sets
                          if sets['artifact']['extraction_plan_sha256']==source['ref']['sha256']
-                         for a in sets['artifact']['atoms'] if a['candidate_id']==assignment['candidate_id']]
-            allocations.append(dict(plan_ref=source['ref'],**assignment,actual_count=len(extracted),
+                         for a in sets['artifact']['atoms'] if (
+                             a['atom_id'] in sets['artifact']['assignment_atoms'].get(task_id,[])
+                             if 'assignment_atoms' in sets['artifact'] else a['candidate_id']==assignment['candidate_id'])]
+            allocations.append(dict(plan_ref=source['ref'],assignment_id=task_id,**assignment,actual_count=len(extracted),
                 atoms=[dict(atom_id=a['atom_id'],role=a['technical_atom']['atom_role'],
                     topic_relevance=a['technical_atom']['topic_relevance'],
                     source_bindings={k:v for k,v in a.items() if k!='technical_atom'},

@@ -8,7 +8,7 @@ from .plan_state import read_plan
 RESEARCH_ROLES = ('policy', 'proposer')
 SOURCE_ROLES = ('policy', 'proposer', 'scientific_reviewer')
 NEUTRAL_SCHEMAS = {
-    'edara.research-topic-input/v1', 'edara.source-chunk-index/v1', 'edara.technical-atom-set/v1', 'edara.technical-atom-set/v2',
+    'edara.research-topic-input/v1', 'edara.source-chunk-index/v1', 'edara.technical-atom-set/v1', 'edara.technical-atom-set/v2', 'edara.technical-atom-set/v3',
     'edara.evidence-statement/v1', 'edara.paper-candidate/v2',
     'edara.proposal-evidence-view/v2', 'edara.problem-anchor/v1', 'edara.hypothesis-candidate/v1',
     'edara.method-design/v1', 'edara.minimum-experiment-plan/v1',

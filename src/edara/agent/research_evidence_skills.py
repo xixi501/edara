@@ -1729,9 +1729,12 @@ class AtomPlanSkill(_EvidenceSkill):
             evidence_gap=gap,
             remaining_budget=budget,
         )
+        seen_tasks = set()
         def validate_assignment(assignment):
-            if not isinstance(assignment, Mapping):
-                raise ArtifactValidationError("Atom plan assignment is invalid.")
+            if (not isinstance(assignment, Mapping) or set(assignment) != {
+                    'candidate_id','passage_selection_sha256','roles','max_atoms','reason'}
+                    or not isinstance(assignment['roles'], list)):
+                raise ArtifactValidationError("Assignment requires candidate_id, passage_selection_sha256, roles list, max_atoms and reason.")
             candidate_id = str(assignment.get("candidate_id", ""))
             selection_sha = assignment.get('passage_selection_sha256')
             if selection_sha not in selection_items:
@@ -1744,14 +1747,24 @@ class AtomPlanSkill(_EvidenceSkill):
                 raise ArtifactValidationError(
                     "Atom plan assignment lacks a parsed candidate."
                 )
-            return (
-                {**dict(assignment), "parsed_paper_sha256": parsed_sha}
-            )
+            from .research_evidence_contracts import atom_assignment_key
+            # A singleton contract check gives precise item feedback, including
+            # malformed roles/quotas, before any cross-item duplicate check.
+            single = build_atom_extraction_plan(schema_version='edara.atom-extraction-plan/v3',
+                reading_selections_sha256=reading_refs, scope_sha256=inputs['scope_sha256'],
+                shortlist_sha256=inputs['shortlist_sha256'], evidence_gap_sha256=None if gap is None else gap_sha,
+                remaining_budget=budget, assignments=[{**dict(assignment), 'parsed_paper_sha256':parsed_sha}])
+            item = single['assignments'][0]
+            key = atom_assignment_key(item)
+            if key in seen_tasks:
+                raise ArtifactValidationError('Duplicate source/passage/role task: select different passages or roles; reason and quota alone do not create a new task.')
+            seen_tasks.add(key)
+            return item
         from .output_feedback import validate_items
         normalized_assignments = validate_items(getattr(self.proposer, 'model', None),
             'assignments', assignments, validate_assignment)
         plan = validate_generated(getattr(self.proposer, "model", None), build_atom_extraction_plan,
-            schema_version="edara.atom-extraction-plan/v2", reading_selections_sha256=reading_refs,
+            schema_version="edara.atom-extraction-plan/v3", reading_selections_sha256=reading_refs,
             scope_sha256=inputs["scope_sha256"],
             shortlist_sha256=inputs["shortlist_sha256"],
             evidence_gap_sha256=None if gap is None else gap_sha,
@@ -1893,7 +1906,9 @@ class AtomExtractSkill(_EvidenceSkill):
         candidates = {}
         for reading in plan.get("reading_selections_sha256", [plan["shortlist_sha256"]]):
             candidates.update(_candidate_map(self.workspace, reading))
+        from .research_evidence_contracts import atom_assignment_id, validate_atom_assignment_bindings
         atom_records, artifact_hashes = [], []
+        assignment_atoms = {atom_assignment_id(a):[] for a in plan['assignments']}
         total_usage = self._usage()
         ordinal = 1
         for assignment in plan["assignments"]:
@@ -1932,9 +1947,8 @@ class AtomExtractSkill(_EvidenceSkill):
                 max_atoms=int(assignment["max_atoms"]),
             )
             if len(proposals) > int(assignment["max_atoms"]):
-                raise ArtifactValidationError(
-                    "Atom proposer exceeded the dynamic atom plan."
-                )
+                from .output_feedback import ModelOutputError
+                raise ModelOutputError("Atom proposer exceeded the selected assignment limit; reduce this output batch.")
             def build_candidate(indexed):
                 index, proposal_value = indexed
                 if (
@@ -1945,6 +1959,8 @@ class AtomExtractSkill(_EvidenceSkill):
                         "Atom proposer output lacks a selected chunk identity."
                     )
                 chunk_id = str(proposal_value["chunk_id"])
+                if proposal_value.get('atom_role') not in assignment['roles']:
+                    raise ArtifactValidationError('Atom role is outside this selected extraction assignment.')
                 if (
                     chunk_id not in chunk_map
                     or chunk_id not in selection["selected_chunk_ids"]
@@ -1978,6 +1994,7 @@ class AtomExtractSkill(_EvidenceSkill):
             records = validate_items(model, 'atoms', list(enumerate(proposals)), build_candidate,
                 raw_rows=raw['atoms'] if isinstance(raw,dict) and 'atoms' in raw else proposals)
             atom_records.extend(records)
+            assignment_atoms[atom_assignment_id(assignment)] = [r['atom_id'] for r in records]
             ordinal += len(records)
             if receipt is not None:
                 artifact_hashes.append(
@@ -1988,8 +2005,10 @@ class AtomExtractSkill(_EvidenceSkill):
                     1 if name == "executor_calls" else 0
                 )
         atom_set = build_technical_atom_set(
-            schema_version="edara.technical-atom-set/v2", extraction_plan_sha256=plan_sha, atoms=atom_records
+            schema_version="edara.technical-atom-set/v3", extraction_plan_sha256=plan_sha, atoms=atom_records,
+            assignment_atoms=assignment_atoms,
         )
+        validate_atom_assignment_bindings(atom_set, plan, self.workspace.read_json)
         atom_ref = self.workspace.write_json(atom_set)
         artifact_hashes.append(str(atom_ref["sha256"]))
         return self._complete(

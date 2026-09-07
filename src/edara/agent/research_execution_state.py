@@ -45,6 +45,10 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
                     result=_validate_result(dict(state='rejected' if result['failure_class']=='plan_error' else result['status'], failure_class=result['failure_class'],
                         outcome='not_assessed', reason_code=result['reason_code'])))
     outputs = result["outputs"]
+    if capability == ATOM_EXTRACT_CAPABILITY:
+        from .research_evidence_contracts import validate_atom_assignment_bindings
+        atoms = read_json(outputs['atom_set_sha256'])
+        validate_atom_assignment_bindings(atoms, read_json(atoms['extraction_plan_sha256']), read_json)
     if capability == QUERY_PLAN_CAPABILITY and outputs['query_count'] == 0:
         return dict(failed=True, provider_fault=False, screen_revision=False, evidence_gap=False,
                     result=_validate_result(dict(state='rejected', failure_class='plan_error',

@@ -3091,6 +3091,137 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_output_feedback.py::test_failed_skill_commits_and_policy_selects_new_attempt",
+          "tests/test_agent_output_feedback.py::test_atom_batch_reuses_completed_paper_when_next_paper_needs_repair",
+          "tests/test_agent_output_feedback.py::test_three_unchanged_skill_errors_remove_identical_repair_option"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old failed runs remain immutable; fixed context replay is a diagnostic, new acceptance uses a new run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.multiple_assignments",
+            "metric_id": "multiple_assignments",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.stable_failure_identity",
+            "metric_id": "stable_failure_identity",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.pre_call_guard",
+            "metric_id": "pre_call_guard",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.assignment_attribution",
+            "metric_id": "assignment_attribution",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "995046e0ae13f444c14cac09fd97182c01945417",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "66bfc02360615d80e674b93311db2da3b0b43999eb22c7978545264fe72d0972",
+        "inputs": [
+          {
+            "path": "src/edara/agent/research_evidence_contracts.py",
+            "sha256": "0c56b2d8e7ae2f9453a3871cc6baa485e92a269570c63695f93c5cbbbfc2da69"
+          },
+          {
+            "path": "src/edara/agent/research_evidence_skills.py",
+            "sha256": "ff118da9c40f400b3a4aa750e84d9fb25b9d8e00bdb0f97a1c69837d6ecf1f02"
+          },
+          {
+            "path": "src/edara/agent/output_feedback.py",
+            "sha256": "c994a82e9f595e925122fa96da25cfa565d8b6bd1f7c080c876199e22c3563b8"
+          },
+          {
+            "path": "src/edara/agent/native_loop.py",
+            "sha256": "b01fac54b823ab1ea7adb7731e5c9a029abb698b97085d57cc4048f901cd93be"
+          },
+          {
+            "path": "src/edara/agent/research_model_ports.py",
+            "sha256": "97b94785ddaee0164fa5843f3de4e5f0cd0e0116467baf452cd8135e403416b0"
+          },
+          {
+            "path": "tools/validate_stage0.py",
+            "sha256": "1bc9156d3ce0aa2d75f0f2189ee2f810a8ccab5d60f868ad44f87e9590bbaf17"
+          }
+        ],
+        "observation": "User authorized minimal syntax/import/contract checks followed by a fresh real run; unobserved branches remain unverified."
+      },
+      "consumers": [
+        "AtomPlanSkill",
+        "AtomExtractSkill",
+        "NativeResearchLoop",
+        "Stage 1 observation tool"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/call_journal.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W5",
+          "P24-P5-W6"
+        ]
+      },
+      "expected_behavior": "Allow distinct passage/role extraction assignments per paper, preserve item repairs, attribute atoms to assignments, and check unchanged exhausted inputs before paid execution through the existing loop.",
+      "feature_id": "P24-P5-W9",
+      "implementation": {
+        "boundary": "Stage 0-1 task identity and direct consumers; existing Store and controller.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/output_feedback.py",
+          "src/edara/agent/research_context.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_memory_sources.py",
+          "src/edara/agent/research_model_ports.py",
+          "tools/validate_stage0.py"
+        ]
+      },
+      "non_goals": [
+        "Stage 2 research strategy",
+        "New controller or recovery framework",
+        "Rewrite old contracts or runs",
+        "Push remote"
+      ],
+      "problem": "\u5408\u7406\u7684\u540c\u8bba\u6587\u4e0d\u540c\u7247\u6bb5\u4efb\u52a1\u88ab\u6309\u8bba\u6587\u53bb\u91cd\u62d2\u7edd\uff1b\u8bf7\u6c42\u8eab\u4efd\u548c\u5269\u4f59\u989d\u5ea6\u91cd\u7f6e\u5931\u8d25\u8ba1\u6570\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u6309\u63d0\u53d6\u4efb\u52a1\u5206\u914d\u539f\u5b50\u4e0e\u7a33\u5b9a\u5931\u8d25\u8ba1\u6570"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_native_policy.py::test_native_policy_reuses_original_view_and_response_after_reopen",
           "tests/test_agent_research_execution_state.py::test_injected_source_failure_is_failed_resource_not_scientific_rejection",
           "tests/test_agent_research_execution_state.py::test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution",

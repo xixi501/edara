@@ -1445,6 +1445,16 @@ _ATOM_ROLES = frozenset(
 )
 
 
+def atom_assignment_key(item):
+    """One source/selected-passage/role task, independent of its prose or quota."""
+    return (str(item['candidate_id']), str(item['parsed_paper_sha256']),
+            str(item['passage_selection_sha256']), tuple(sorted(item['roles'])))
+
+
+def atom_assignment_id(item):
+    return hashlib.sha256(canonical_json_bytes(list(atom_assignment_key(item)))).hexdigest()
+
+
 def validate_atom_extraction_plan(value: object) -> dict[str, object]:
     raw = _exact(
         value,
@@ -1456,12 +1466,13 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
             "schema_version",
             "scope_sha256",
             "shortlist_sha256",
-        } | ({"reading_selections_sha256"} if isinstance(value, Mapping) and value.get("schema_version") == "edara.atom-extraction-plan/v2" else set()),
+        } | ({"reading_selections_sha256"} if isinstance(value, Mapping) and value.get("schema_version") in {"edara.atom-extraction-plan/v2", "edara.atom-extraction-plan/v3"} else set()),
         "AtomExtractionPlan",
     )
     schema = raw["schema_version"]
-    if schema not in {ATOM_EXTRACTION_PLAN_SCHEMA, "edara.atom-extraction-plan/v2"}:
+    if schema not in {ATOM_EXTRACTION_PLAN_SCHEMA, "edara.atom-extraction-plan/v2", "edara.atom-extraction-plan/v3"}:
         raise ArtifactValidationError("AtomExtractionPlan schema is unsupported.")
+    current = schema != ATOM_EXTRACTION_PLAN_SCHEMA
     assignments = []
     for item_value in (
         raw["assignments"] if isinstance(raw["assignments"], list) else []
@@ -1474,7 +1485,7 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
                 "parsed_paper_sha256",
                 "passage_selection_sha256",
                 "roles",
-            } | ({"reason"} if schema.endswith("/v2") else set()),
+            } | ({"reason"} if current else set()),
             "AtomExtractionPlan assignment",
         )
         roles = (
@@ -1499,18 +1510,17 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
                     "AtomExtractionPlan passage selection",
                 ),
                 "roles": roles,
-                **({"reason": _text(item["reason"], "Atom extraction allocation reason")} if schema.endswith("/v2") else {}),
+                **({"reason": _text(item["reason"], "Atom extraction allocation reason")} if current else {}),
                 "max_atoms": _integer(
                     item["max_atoms"],
                     "AtomExtractionPlan atom limit",
-                    minimum=0 if schema.endswith("/v2") else 1,
-                    maximum=8 if schema.endswith("/v2") else 32,
+                    minimum=0 if current else 1,
+                    maximum=8 if current else 32,
                 ),
             }
         )
-    if not assignments or len({item["candidate_id"] for item in assignments}) != len(
-        assignments
-    ):
+    assignment_key = atom_assignment_key if schema.endswith('/v3') else lambda item: str(item['candidate_id'])
+    if not assignments or len({assignment_key(item) for item in assignments}) != len(assignments):
         raise ArtifactValidationError("AtomExtractionPlan assignments are invalid.")
     budget = _exact(
         raw["remaining_budget"],
@@ -1518,7 +1528,7 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
         "AtomExtractionPlan budget",
     )
     reading_selections = {}
-    if schema.endswith("/v2"):
+    if current:
         refs = raw["reading_selections_sha256"]
         if not isinstance(refs, list) or not refs:
             raise ArtifactValidationError("AtomExtractionPlan reading selections are required.")
@@ -1541,7 +1551,7 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
             key: _integer(budget[key], f"AtomExtractionPlan {key}")
             for key in sorted(budget)
         },
-        "assignments": sorted(assignments, key=lambda item: str(item["candidate_id"])),
+        "assignments": sorted(assignments, key=assignment_key),
     }
     return _content_derived(normalized, id_field="plan_id", prefix="atom-plan")
 
@@ -1556,7 +1566,7 @@ def build_atom_extraction_plan(**fields: object) -> dict[str, object]:
                 {**dict(item), "roles": sorted(item["roles"])}
                 for item in fields["assignments"]
             ],
-            key=lambda item: str(item["candidate_id"]),
+            key=atom_assignment_key if fields.get('schema_version') == 'edara.atom-extraction-plan/v3' else lambda item: str(item["candidate_id"]),
         ),
     }
     return validate_atom_extraction_plan(
@@ -1640,11 +1650,12 @@ def build_atom_record(
 def validate_technical_atom_set(value: object) -> dict[str, object]:
     raw = _exact(
         value,
-        {"atom_set_id", "atoms", "extraction_plan_sha256", "schema_version"},
+        {"atom_set_id", "atoms", "extraction_plan_sha256", "schema_version"}
+        | ({'assignment_atoms'} if isinstance(value, Mapping) and value.get('schema_version') == 'edara.technical-atom-set/v3' else set()),
         "TechnicalAtomSet",
     )
     schema = raw["schema_version"]
-    if schema not in {TECHNICAL_ATOM_SET_SCHEMA, "edara.technical-atom-set/v2"}:
+    if schema not in {TECHNICAL_ATOM_SET_SCHEMA, "edara.technical-atom-set/v2", "edara.technical-atom-set/v3"}:
         raise ArtifactValidationError("TechnicalAtomSet schema is unsupported.")
     atoms = (
         [_atom_record(item) for item in raw["atoms"]]
@@ -1661,6 +1672,19 @@ def validate_technical_atom_set(value: object) -> dict[str, object]:
         ),
         "atoms": sorted(atoms, key=lambda item: str(item["atom_id"])),
     }
+    if schema.endswith('/v3'):
+        assignments = raw['assignment_atoms']
+        if not isinstance(assignments, dict) or not assignments:
+            raise ArtifactValidationError('TechnicalAtomSet requires assignment attribution.')
+        all_ids = []
+        for key, ids in assignments.items():
+            _sha(key, 'Atom assignment')
+            if not isinstance(ids, list) or any(not isinstance(i, str) for i in ids):
+                raise ArtifactValidationError('Atom assignment references must be lists of atom IDs.')
+            all_ids.extend(ids)
+        if len(all_ids) != len(set(all_ids)) or set(all_ids) != {a['atom_id'] for a in atoms}:
+            raise ArtifactValidationError('Each extracted atom must belong to exactly one assignment.')
+        normalized['assignment_atoms'] = {key:sorted(ids) for key,ids in sorted(assignments.items())}
     return _content_derived(normalized, id_field="atom_set_id", prefix="atom-set")
 
 
@@ -1669,10 +1693,30 @@ def build_technical_atom_set(**fields: object) -> dict[str, object]:
         "schema_version": TECHNICAL_ATOM_SET_SCHEMA,
         **fields,
         "atoms": sorted(fields["atoms"], key=lambda item: str(item["atom_id"])),
+        **({'assignment_atoms':{key:sorted(ids) for key,ids in sorted(fields['assignment_atoms'].items())}}
+           if 'assignment_atoms' in fields else {}),
     }
     return validate_technical_atom_set(
         {"atom_set_id": _derived("atom-set", body), **body}
     )
+
+
+def validate_atom_assignment_bindings(atom_set, plan, read_json):
+    if atom_set['schema_version'] != 'edara.technical-atom-set/v3':
+        return
+    assignments = {atom_assignment_id(a):a for a in plan['assignments']}
+    if set(assignments) != set(atom_set['assignment_atoms']):
+        raise ArtifactValidationError('Atom attribution differs from its extraction plan.')
+    atoms = {a['atom_id']:a for a in atom_set['atoms']}
+    for key, ids in atom_set['assignment_atoms'].items():
+        assignment = assignments[key]
+        selection = validate_passage_selection(read_json(assignment['passage_selection_sha256']))
+        if len(ids) > assignment['max_atoms'] or any(
+                atoms[i]['candidate_id'] != assignment['candidate_id'] or
+                atoms[i]['parsed_paper_sha256'] != assignment['parsed_paper_sha256'] or
+                atoms[i]['chunk_id'] not in selection['selected_chunk_ids'] or
+                atoms[i]['technical_atom']['atom_role'] not in assignment['roles'] for i in ids):
+            raise ArtifactValidationError('Atom task source or extraction limit differs from the plan.')
 
 
 def validate_atom_review(value: object) -> dict[str, object]:
@@ -2409,7 +2453,9 @@ STAGE0_V2_VALIDATORS = {
 
 STAGE1_VALIDATORS = {
     "edara.atom-extraction-plan/v2": validate_atom_extraction_plan,
+    "edara.atom-extraction-plan/v3": validate_atom_extraction_plan,
     "edara.technical-atom-set/v2": validate_technical_atom_set,
+    "edara.technical-atom-set/v3": validate_technical_atom_set,
     FULLTEXT_ACQUISITION_PLAN_SCHEMA: validate_fulltext_acquisition_plan,
     FULLTEXT_RECEIPT_SCHEMA: validate_fulltext_receipt,
     PARSED_PAPER_SCHEMA: validate_parsed_paper,

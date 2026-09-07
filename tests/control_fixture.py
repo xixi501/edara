@@ -63,8 +63,13 @@ class PolicyTransport:
                         continue
                     entries = [m for m in view['materials'] if m['capability_id'] == action['capability_id']]
                     groups = [[m] for m in entries]
-                    if action['capability_id'] in {'literature.identity.merge','literature.fulltext.acquire','literature.atom.focus'} and len(entries)>1:
+                    if action['capability_id'] in {'literature.identity.merge','literature.fulltext.acquire'} and len(entries)>1:
                         groups.append(entries)
+                    elif action['capability_id'] == 'literature.atom.focus':
+                        by_review = {}
+                        for entry in entries:
+                            by_review.setdefault(tuple(entry['binding']['dependencies']), []).append(entry)
+                        groups.extend(group for group in by_review.values() if len(group) > 1)
                     for group in groups:
                         ids = [m['material_id'] for m in group]
                         node, materials = bind_selection(view, action, ids)

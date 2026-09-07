@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "99f120e064ac0f8457fc9669049b2390cc65e4d3bf7401edfabbf8df8aea3294",
+    "feature_registry_fixed_tests_sha256": "3ec4be217526d2b11d043ab7aa225dcd7a953ec8b2b52f287f6fa9781bb837b6",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 54,
-    "test_record_count": 340
+    "test_record_count": 341
   },
   "tests": [
     {
@@ -69,17 +69,33 @@
     },
     {
       "current_file_path": "tests/test_agent_atomization_planning.py",
+      "current_pytest_node_id": "tests/test_agent_atomization_planning.py::test_evidence_query_uses_the_atom_set_bound_to_an_older_selected_focus",
+      "feature_registry_feature_ids": [
+        "P24-P5-W17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "802759ae1631cb938c9381969a8176c0f130c59cf0534267c3d60f22f78f4a35",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "8cae695d998412ce45aeab5f2d84f5b9f0d36ea7996d702a4efe95d8670cde12",
+      "stable_test_id": "test-b5fc6e881e5a1bc32520",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_atomization_planning.py",
       "current_pytest_node_id": "tests/test_agent_atomization_planning.py::test_focus_keeps_other_accepted_atoms_as_context",
       "feature_registry_feature_ids": [
         "P24-P5-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "4143fb1c69fddef25278de59abdeea5db8dd10faeeb9d034af2533625393bf10",
+      "file_sha256": "802759ae1631cb938c9381969a8176c0f130c59cf0534267c3d60f22f78f4a35",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "f481d332badc366419c7602e5425c206543dd6f29f92846a21035c08b455ea2d",
+      "source_sha256": "23ba71379b3a3dced7bfa0d39b7375ed9ef42466388c9f629ac2abc6aed865aa",
       "stable_test_id": "test-6faa39ba0d2cc73e6fa3",
       "suite": "unit"
     },
@@ -90,7 +106,7 @@
         "P24-P5-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "4143fb1c69fddef25278de59abdeea5db8dd10faeeb9d034af2533625393bf10",
+      "file_sha256": "802759ae1631cb938c9381969a8176c0f130c59cf0534267c3d60f22f78f4a35",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -106,7 +122,7 @@
         "P24-P5-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "4143fb1c69fddef25278de59abdeea5db8dd10faeeb9d034af2533625393bf10",
+      "file_sha256": "802759ae1631cb938c9381969a8176c0f130c59cf0534267c3d60f22f78f4a35",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -122,7 +138,7 @@
         "P24-P5-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "4143fb1c69fddef25278de59abdeea5db8dd10faeeb9d034af2533625393bf10",
+      "file_sha256": "802759ae1631cb938c9381969a8176c0f130c59cf0534267c3d60f22f78f4a35",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -138,7 +154,7 @@
         "P24-P5-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "4143fb1c69fddef25278de59abdeea5db8dd10faeeb9d034af2533625393bf10",
+      "file_sha256": "802759ae1631cb938c9381969a8176c0f130c59cf0534267c3d60f22f78f4a35",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -154,7 +170,7 @@
         "P24-P5-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "4143fb1c69fddef25278de59abdeea5db8dd10faeeb9d034af2533625393bf10",
+      "file_sha256": "802759ae1631cb938c9381969a8176c0f130c59cf0534267c3d60f22f78f4a35",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -172,7 +188,7 @@
         "P24-P5-W4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "4143fb1c69fddef25278de59abdeea5db8dd10faeeb9d034af2533625393bf10",
+      "file_sha256": "802759ae1631cb938c9381969a8176c0f130c59cf0534267c3d60f22f78f4a35",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],

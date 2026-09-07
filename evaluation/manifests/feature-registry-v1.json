@@ -2995,7 +2995,9 @@
       "feature_id": "P24-P5-W16",
       "implementation": {
         "boundary": "Annotate existing Stage 1 materials only; do not force a recovery action, auto-retry failed sources, revive retired branches or add another controller.",
-        "commits": [],
+        "commits": [
+          "2f9540346abc413f38d79a45690242b5ed600e1a"
+        ],
         "paths": [
           "src/edara/agent/atomization_planning.py",
           "tests/test_agent_atomization_planning.py",
@@ -3012,7 +3014,9 @@
       "problem": "Aggregate Stage 1 feedback reported full-text failures but did not bind them to the corresponding current materials, allowing Policy to mistake the same failed source for a fresh option.",
       "result": null,
       "rollback": {
-        "commits": [],
+        "commits": [
+          "2f9540346abc413f38d79a45690242b5ed600e1a"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -3023,6 +3027,100 @@
       ],
       "status": "in_progress",
       "title": "\u5168\u6587\u6765\u6e90\u5931\u8d25\u4e0e\u5f53\u524d\u6750\u6599\u7ed1\u5b9a"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_atomization_planning.py::test_evidence_query_uses_the_atom_set_bound_to_an_older_selected_focus"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "The interrupted real run preserves its selected focus and ready Evidence query; the repaired package resumes that same run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.focus_atom_set_binding",
+            "metric_id": "focus_atom_set_binding",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_run_resumed",
+            "metric_id": "real_run_resumed",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "2f9540346abc413f38d79a45690242b5ed600e1a",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "79fea8dd90ec92b3106f36bac146aca5fbf9841ad4b721540d591d3d894d2ea3",
+        "inputs": [
+          {
+            "path": "src/edara/agent/research_capability_routing.py",
+            "sha256": "2f426fd886eb6febe6b639c8249d9d49266075652348bfe9f46d1d230123b169"
+          }
+        ],
+        "observation": "A real run selected a reviewed focus from one atom set after producing several sets, but Evidence invocation paired that focus with the globally latest extraction and failed input validation."
+      },
+      "consumers": [
+        "EvidenceGraphCapabilityPack",
+        "NativeResearchLoop"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/research_capability_routing.py"
+        ],
+        "feature_ids": [
+          "P24-E1",
+          "P24-P5-W5",
+          "P24-P5-W7"
+        ]
+      },
+      "expected_behavior": "Build an Evidence query invocation from the atom set named by the selected focus portfolio, even when later independently reviewed atom sets exist, and resume the already persisted real run without repeating its prefix.",
+      "feature_id": "P24-P5-W17",
+      "implementation": {
+        "boundary": "Correct the existing Stage 1-to-2 invocation binding and its multi-review fixture; do not choose a focus, merge atom sets, alter scientific gates or add recovery infrastructure.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/research_capability_routing.py",
+          "tests/control_fixture.py",
+          "tests/test_agent_atomization_planning.py"
+        ]
+      },
+      "non_goals": [
+        "Choose the scientific focus for Policy",
+        "Merge independently reviewed atom sets automatically",
+        "Change Evidence qualification or coverage",
+        "Restart the real run from Stage 0",
+        "Push remote"
+      ],
+      "problem": "Evidence query invocation used the latest atom extraction rather than the atom set explicitly bound to the Policy-selected focus, causing a valid multi-round run to fail at the Stage 2 boundary.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-1",
+        "stage-2",
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "Evidence \u67e5\u8be2\u7ed1\u5b9a\u6240\u9009\u7126\u70b9\u539f\u5b50\u96c6\u5408"
     },
     {
       "acceptance": {

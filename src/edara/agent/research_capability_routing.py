@@ -1295,13 +1295,16 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
             )
 
         if capability_id == EVIDENCE_QUERY_CAPABILITY:
+            focus_sha256 = str(
+                dependency(ATOM_FOCUS_CAPABILITY, "focus_portfolio_sha256")
+            )
+            from .research_evidence_contracts import validate_atom_focus_portfolio
+            focus = validate_atom_focus_portfolio(
+                _workspace_read_json(context, focus_sha256)
+            )
             return {
-                "atom_set_sha256": str(
-                    latest_output(store, ATOM_EXTRACT_CAPABILITY, "atom_set_sha256")
-                ),
-                "focus_portfolio_sha256": str(
-                    dependency(ATOM_FOCUS_CAPABILITY, "focus_portfolio_sha256")
-                ),
+                "atom_set_sha256": str(focus["atom_set_sha256"]),
+                "focus_portfolio_sha256": focus_sha256,
             }
         if capability_id == EVIDENCE_STATEMENT_CAPABILITY:
             from .evidence_planning import current_gap_sha256

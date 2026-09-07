@@ -13,7 +13,7 @@ from edara.agent.native_routing import native_routing_context
 from edara.agent.research_evidence_skills import (
     SHORTLIST_VERIFY_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY,
     PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_REVIEW_CAPABILITY, ATOM_FOCUS_CAPABILITY,
-    QUERY_PLAN_CAPABILITY,
+    EVIDENCE_QUERY_CAPABILITY, QUERY_PLAN_CAPABILITY,
 )
 from edara.agent.store_v2 import CommitBatch, StateUpdate, StateStoreError
 from edara.errors import SearchAPIError
@@ -149,6 +149,63 @@ def test_focus_keeps_other_accepted_atoms_as_context(tmp_path):
         assert len(portfolios) == 1
         assert len(portfolios[0]['core']) == 1
         assert portfolios[0]['supporting'] or portfolios[0]['context']
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_evidence_query_uses_the_atom_set_bound_to_an_older_selected_focus(tmp_path):
+    from edara.agent.research_capability_routing import latest_output
+
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        first_review_turn = advance(loop, policy, ATOM_REVIEW_CAPABILITY)
+        first_review_node = first_review_turn['selected_action']['plan_node_id']
+        loop.step(created_at=f.NOW, policy_model=policy)
+
+        transport.choose_action = lambda view, default: next(
+            action for action in view['legal_actions']
+            if action['capability_id'] == ATOM_PLAN_CAPABILITY
+        )
+        loop.step(created_at=f.NOW, policy_model=policy)
+        transport.choose_action = None
+        advance(loop, policy, ATOM_REVIEW_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+
+        def choose_first_focus(view, default):
+            material = next(
+                item for item in view['materials']
+                if item['capability_id'] == ATOM_FOCUS_CAPABILITY
+                and first_review_node in item['binding']['dependencies']
+            )
+            return next(
+                action for action in view['legal_actions']
+                if action['capability_id'] == ATOM_FOCUS_CAPABILITY
+                and material['material_id'] in action.get('_material_ids', [])
+            )
+
+        transport.choose_action = choose_first_focus
+        focus_turn = loop.select_next(created_at=f.NOW, policy_model=policy)
+        assert focus_turn['selected_action']['capability_id'] == ATOM_FOCUS_CAPABILITY
+        assert first_review_node in focus_turn['policy_decision']['add_nodes'][0]['dependencies']
+        loop.step(created_at=f.NOW, policy_model=policy)
+        transport.choose_action = None
+        evidence_turn = advance(loop, policy, EVIDENCE_QUERY_CAPABILITY)
+        node_id = evidence_turn['selected_action']['plan_node_id']
+        inputs = loop.kernel.prepare_native_invocation(
+            view=store.view(), capability_id=EVIDENCE_QUERY_CAPABILITY,
+            plan_node_id=node_id,
+        ).inputs
+        workspace = loop.registry.resolve(ATOM_FOCUS_CAPABILITY).workspace
+        focus = workspace.read_json(inputs['focus_portfolio_sha256'])
+        assert inputs['atom_set_sha256'] == focus['atom_set_sha256']
+        assert inputs['atom_set_sha256'] != latest_output(
+            native_routing_context(store.view()).store,
+            'literature.atom.extract', 'atom_set_sha256',
+        )
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert any(
+            node['capability_id'] == EVIDENCE_QUERY_CAPABILITY and node['state'] == 'verified'
+            for node in read_plan(store.view())['nodes']
+        )
         assert store.verify()['verdict'] == 'passed'
 
 

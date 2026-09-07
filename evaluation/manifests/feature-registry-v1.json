@@ -3037,7 +3037,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "The interrupted real run preserves its selected focus and ready Evidence query; the repaired package resumes that same run."
+          "reason": "The failed real run retains its frozen package identity; a repaired source identity is validated in one new engineering attempt."
         },
         "metrics": [
           {
@@ -3047,8 +3047,8 @@
             "target": true
           },
           {
-            "evidence_field": "checks.real_run_resumed",
-            "metric_id": "real_run_resumed",
+            "evidence_field": "checks.real_w11_attempt",
+            "metric_id": "real_w11_attempt",
             "operator": "eq",
             "target": true
           }
@@ -3088,11 +3088,13 @@
           "P24-P5-W7"
         ]
       },
-      "expected_behavior": "Build an Evidence query invocation from the atom set named by the selected focus portfolio, even when later independently reviewed atom sets exist, and resume the already persisted real run without repeating its prefix.",
+      "expected_behavior": "Build an Evidence query invocation from the atom set named by the selected focus portfolio, even when later independently reviewed atom sets exist, and preserve the failed run while validating the repair in a new frozen run.",
       "feature_id": "P24-P5-W17",
       "implementation": {
-        "boundary": "Correct the existing Stage 1-to-2 invocation binding and its multi-review fixture; do not choose a focus, merge atom sets, alter scientific gates or add recovery infrastructure.",
-        "commits": [],
+        "boundary": "Correct the existing Stage 1-to-2 invocation binding and its multi-review fixture; do not choose a focus, merge atom sets, alter scientific gates or add cross-version recovery infrastructure.",
+        "commits": [
+          "0d039badf0eb49b9822f75444277d76be6f3480e"
+        ],
         "paths": [
           "src/edara/agent/research_capability_routing.py",
           "tests/control_fixture.py",
@@ -3103,13 +3105,15 @@
         "Choose the scientific focus for Policy",
         "Merge independently reviewed atom sets automatically",
         "Change Evidence qualification or coverage",
-        "Restart the real run from Stage 0",
+        "Modify or migrate the frozen failed run",
         "Push remote"
       ],
       "problem": "Evidence query invocation used the latest atom extraction rather than the atom set explicitly bound to the Policy-selected focus, causing a valid multi-round run to fail at the Stage 2 boundary.",
       "result": null,
       "rollback": {
-        "commits": [],
+        "commits": [
+          "0d039badf0eb49b9822f75444277d76be6f3480e"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },

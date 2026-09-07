@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "d0fc8c3eb4cdf033bc4212acd967cf84a60eae0dc137dfbb9c88ee2c172ec284",
+    "feature_registry_fixed_tests_sha256": "66eba9487e463797d4524005699c8727bb42891cf5361be147b2016b913d0615",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -31,8 +31,8 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 49,
-    "test_record_count": 312
+    "test_file_count": 50,
+    "test_record_count": 315
   },
   "tests": [
     {
@@ -472,6 +472,54 @@
       "source_sha256": "96c5a0232b3b5b5c39e09d124aba7410753767f1595078a41d5bdeef957ffad8",
       "stable_test_id": "test-fbf3ab976e31cffa1d6e",
       "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_connection_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_connection_recovery.py::test_network_limit_prevents_second_socket_attempt",
+      "feature_registry_feature_ids": [
+        "P24-P5-W10"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "b65f01d649927e55053556db7f2be090a75b01f89bde5f4b902967c30dc1a71c",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "c7d883d731bce3b4a38aa5754d8c6401c04d9d085e1043be0ccb84a731031ed8",
+      "stable_test_id": "test-e5ad653e76060d3446bb",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_connection_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_connection_recovery.py::test_no_retry_after_request_write_or_permanent_error",
+      "feature_registry_feature_ids": [
+        "P24-P5-W10"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "b65f01d649927e55053556db7f2be090a75b01f89bde5f4b902967c30dc1a71c",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "3f0778269bce0cdb0cfce98fbdee0f143c3ff7e46bb78102bfec8fae8289706c",
+      "stable_test_id": "test-b517a92d99a6c0cb95d2",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_connection_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_connection_recovery.py::test_presend_reconnect_has_one_model_call_and_two_network_reservations",
+      "feature_registry_feature_ids": [
+        "P24-P5-W10"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "b65f01d649927e55053556db7f2be090a75b01f89bde5f4b902967c30dc1a71c",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "a202c2dd898304e7aeb4ff0d57899e1cce0a1ea473ce71645e87dc14d7edb125",
+      "stable_test_id": "test-88e1632f80d5c1c998f3",
+      "suite": "recovery"
     },
     {
       "current_file_path": "tests/test_agent_discovery_planning.py",
@@ -1111,8 +1159,10 @@
     {
       "current_file_path": "tests/test_agent_model_transport.py",
       "current_pytest_node_id": "tests/test_agent_model_transport.py::test_unknown_dispatch_and_client_drift_do_not_send",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-P5-W10"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "c94d1f97b08fc67e0f9046a569237ecdfd9f03bf1fb03f0915ff145c5648890a",
       "historical_node_ids": [],
       "historical_source_sha256": [
@@ -1400,7 +1450,8 @@
       "current_file_path": "tests/test_agent_output_feedback.py",
       "current_pytest_node_id": "tests/test_agent_output_feedback.py::test_atom_batch_reuses_completed_paper_when_next_paper_needs_repair",
       "feature_registry_feature_ids": [
-        "P24-P5-W6"
+        "P24-P5-W6",
+        "P24-P5-W9"
       ],
       "feature_registry_referenced": true,
       "file_sha256": "421a764ca51b1565496fe120353001caf493cc8970e63f7188f0c92ee986a3e7",
@@ -1416,7 +1467,8 @@
       "current_file_path": "tests/test_agent_output_feedback.py",
       "current_pytest_node_id": "tests/test_agent_output_feedback.py::test_failed_skill_commits_and_policy_selects_new_attempt",
       "feature_registry_feature_ids": [
-        "P24-P5-W6"
+        "P24-P5-W6",
+        "P24-P5-W9"
       ],
       "feature_registry_referenced": true,
       "file_sha256": "421a764ca51b1565496fe120353001caf493cc8970e63f7188f0c92ee986a3e7",
@@ -1530,7 +1582,8 @@
       "current_file_path": "tests/test_agent_output_feedback.py",
       "current_pytest_node_id": "tests/test_agent_output_feedback.py::test_three_unchanged_skill_errors_remove_identical_repair_option",
       "feature_registry_feature_ids": [
-        "P24-P5-W6"
+        "P24-P5-W6",
+        "P24-P5-W9"
       ],
       "feature_registry_referenced": true,
       "file_sha256": "421a764ca51b1565496fe120353001caf493cc8970e63f7188f0c92ee986a3e7",

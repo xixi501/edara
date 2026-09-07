@@ -169,12 +169,32 @@ class JournalModelTransport:
                 atomic_write_json(path, value)
 
             parameters = request["parameters"]
+            from .network_state import NetworkJournal, validate_network_transition
+            network = (NetworkJournal(self.journal.store) if validate_network_transition
+                       in self.journal.store._validators.values() else None)
+            connection_keys = {}
+            def connection_event(outcome, number):
+                if network is None:
+                    return
+                if outcome == 'prepared':
+                    connection_keys[number] = network.prepare(call_id,
+                        dict(model_request_ref=record['request_ref'],connection_attempt=number), byte_limit=0)
+                else:
+                    network.receive(connection_keys[number], byte_count=0, outcome=outcome)
             # The callback persists even malformed JSON before the client tries
             # parsing or reconciling its price ledger. Errors remain errors.
-            self.client.chat(request["messages"], max_tokens=parameters["max_tokens"],
-                temperature=parameters["temperature"], json_mode=True,
-                request_options_override=parameters["request_options"], response_observer=capture,
-                transfer_observer=transfer_diagnostic)
+            from edara.errors import LLMError
+            try:
+                self.client.chat(request["messages"], max_tokens=parameters["max_tokens"],
+                    temperature=parameters["temperature"], json_mode=True,
+                    request_options_override=parameters["request_options"], response_observer=capture,
+                    transfer_observer=transfer_diagnostic, connection_observer=connection_event)
+            except LLMError as error:
+                # Local reservation/persistence failures keep their domain
+                # meaning; the client has already retained the billing reserve.
+                if isinstance(error.__cause__, StateStoreError):
+                    raise error.__cause__
+                raise
         saved, usage = self.journal.saved_response(call_id)
         response, attempt = read_provider_delivery(saved, model_id=self.identity["model_id"], usage=usage)
         from .campaign_budget import CampaignLedger
@@ -324,8 +344,11 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             cost_microusd=cost, pricing_source=price_source, status="completed")
         journal.store.put_object("research_artifact", receipt)
         self.last_receipt = receipt
+        view = journal.store.view()
+        connection_count = sum(view.read_object(ref)['invocation_id'] == call_id
+                               for _, ref in view.references('network_operations'))
         self.last_usage = {"cost_microusd": 0 if cost is None else cost,
-                           "executor_calls": 1, "model_calls": 1, "network_requests": 1}
+                           "executor_calls": 1, "model_calls": 1, "network_requests": connection_count or 1}
         self.call_ids.append(call_id)
         self.receipts.append(receipt)
         self.usages.append(dict(self.last_usage))

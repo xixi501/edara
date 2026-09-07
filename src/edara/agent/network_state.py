@@ -50,13 +50,17 @@ def validate_network_transition(view, batch):
             root = read_task_root(view)
             control = view.get('run_control', 'current')
             if (not root['permission_ceiling']['network'] or control is None or control['status'] != 'running'
-                    or row['phase'] != 'prepared' or row['source_state_ref'] != view.state_ref.as_dict()
-                    or view.reference('skill_invocations', row['invocation_id']) is None
-                    or view.reference('executions', row['invocation_id']) is not None):
-                raise StateStoreError('Network request lacks an active authorized Skill.')
-            preparation = view.get('skill_invocations', row['invocation_id'])
-            if 'network' not in preparation['invocation']['granted_permissions']:
-                raise StateStoreError('The active Skill lacks its explicit network permission.')
+                    or row['phase'] != 'prepared' or row['source_state_ref'] != view.state_ref.as_dict()):
+                raise StateStoreError('Network request lacks an active authorized task.')
+            model_call = view.get('model_calls', row['invocation_id'])
+            if model_call is not None:
+                if model_call['phase'] != 'dispatched' or row['reserved_bytes'] != 0:
+                    raise StateStoreError('Model connection must bind a dispatched call without a download reservation.')
+            else:
+                preparation = view.get('skill_invocations', row['invocation_id'])
+                if (preparation is None or view.reference('executions', row['invocation_id']) is not None
+                        or 'network' not in preparation['invocation']['granted_permissions']):
+                    raise StateStoreError('The active Skill lacks its explicit network permission.')
             limits, usage = control_config(view)['limits'], network_usage(view)
             pending = [view.read_object(u.value) for u in batch.updates if u.collection == 'network_operations'
                        and view.reference('network_operations',u.key) is None]

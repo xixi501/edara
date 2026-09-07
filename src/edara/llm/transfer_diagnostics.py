@@ -11,12 +11,19 @@ SAFE_HEADERS = ('content-type', 'content-length', 'transfer-encoding', 'date',
                 'server', 'x-request-id', 'request-id', 'cf-ray')
 
 
-def read_response(open_response, request, *, timeout, observer=None):
+def read_response(open_response, request, *, timeout, observer=None, connection_trace=None):
     started = time.monotonic()
     diagnostic = dict(schema_version='edara.model-transfer/v1', phase='open',
         timeout_seconds=timeout, request_sha256=hashlib.sha256(request.data).hexdigest(),
         http_status=None, response_headers={}, headers_elapsed_seconds=None)
     chunks = []
+    def connection_details():
+        if connection_trace is not None:
+            diagnostic.update(schema_version='edara.model-transfer/v2',
+                connection_attempts=connection_trace.attempts,
+                model_request_write_started=connection_trace.request_write_started if connection_trace.attempts else None)
+            if diagnostic['phase'] == 'open':
+                diagnostic['phase'] = connection_trace.phase
     try:
         with open_response() as response:
             diagnostic.update(phase='body', http_status=getattr(response, 'status', None),
@@ -51,12 +58,14 @@ def read_response(open_response, request, *, timeout, observer=None):
         body = b''.join(chunks)
         diagnostic.update(status='interrupted', elapsed_seconds=time.monotonic()-started,
             errors=chain, received_bytes=len(body), received_sha256=hashlib.sha256(body).hexdigest())
+        connection_details()
         if observer is not None:
             observer(diagnostic, body)
         raise
     body = b''.join(chunks)
     diagnostic.update(status='complete', elapsed_seconds=time.monotonic()-started,
         errors=[], received_bytes=len(body), received_sha256=hashlib.sha256(body).hexdigest())
+    connection_details()
     if observer is not None:
         observer(diagnostic, None)
     return body

@@ -2148,6 +2148,125 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_model_transport.py::test_unknown_dispatch_and_client_drift_do_not_send",
+          "tests/test_agent_connection_recovery.py::test_presend_reconnect_has_one_model_call_and_two_network_reservations",
+          "tests/test_agent_connection_recovery.py::test_no_retry_after_request_write_or_permanent_error",
+          "tests/test_agent_connection_recovery.py::test_network_limit_prevents_second_socket_attempt"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old failed runs remain immutable; fixed context replay is a diagnostic, new acceptance uses a new run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.pre_send_reconnect",
+            "metric_id": "pre_send_reconnect",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.no_post_send_retry",
+            "metric_id": "no_post_send_retry",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.single_reservation",
+            "metric_id": "single_reservation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.network_attempt_accounting",
+            "metric_id": "network_attempt_accounting",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "b83a4af069262ad2d654351fe88fc45cb28445e6",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "17d59914429782ded5ad824a91299ee3b45b3aa675718e9f62bf4e3a027ee602",
+        "inputs": [
+          {
+            "path": "src/edara/llm/transfer_diagnostics.py",
+            "sha256": "1a18127029c044262e90918538ae54e627064a364016048690f339c2e8d0feb1"
+          },
+          {
+            "path": "src/edara/llm/client.py",
+            "sha256": "da09e32eed4bab3bf93fc1b6fa0f33e224db61111f1b7818faab86ea0fa574c2"
+          },
+          {
+            "path": "src/edara/agent/model_transport.py",
+            "sha256": "4de6c896a8c526493e1b107daa46bb4683d6e7b393e9a9163285b639edb654d6"
+          },
+          {
+            "path": "src/edara/agent/network_state.py",
+            "sha256": "39b926ae6dd0b5cd95801eae165f6e44795ab20af7adfdf65ee634ea065308bf"
+          }
+        ],
+        "observation": "User authorized bounded pre-send reconnection; no historical replay or proxy configuration change."
+      },
+      "consumers": [
+        "LLMClient",
+        "JournalModelTransport",
+        "NetworkJournal"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/call_journal.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W8"
+        ]
+      },
+      "expected_behavior": "Track DNS/TCP/TLS/proxy tunnel/request write/response headers; reconnect only before any model request write, with one call and reservation and durable network-attempt accounting.",
+      "feature_id": "P24-P5-W10",
+      "implementation": {
+        "boundary": "Existing HTTPS client and network journal; no new controller, Store schema or cross-process retry framework.",
+        "commits": [],
+        "paths": [
+          "src/edara/llm/transfer_diagnostics.py",
+          "src/edara/llm/client.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/network_state.py",
+          "src/edara/llm/https_connection.py",
+          "tests/test_agent_connection_recovery.py"
+        ]
+      },
+      "non_goals": [
+        "Replay historical unknown calls",
+        "Change proxy routing",
+        "Increase model timeouts",
+        "Cross-process retry after exhausted or interrupted transport",
+        "Push remote"
+      ],
+      "problem": "\u8fde\u63a5\u4e0e\u8bf7\u6c42\u53d1\u9001\u5171\u7528\u4e0d\u660e\u786e\u7684 open \u9636\u6bb5\uff0c\u65e0\u6cd5\u5b89\u5168\u5904\u7406\u672a\u53d1\u9001\u8bf7\u6c42\u7684\u77ed\u6682\u8fde\u63a5\u5931\u8d25\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u6a21\u578b\u8bf7\u6c42\u53d1\u9001\u524d\u7684\u6709\u754c\u8fde\u63a5\u6062\u590d"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_output_probe.py::test_policy_probe_accepts_exact_input_binding_and_reuses_delivery",
           "tests/test_policy_output_probe.py::test_policy_probe_rejects_wrong_material_and_empty_response",
           "tests/test_agent_model_transport.py::test_empty_response_is_retained_charged_and_not_retried",

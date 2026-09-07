@@ -545,7 +545,7 @@ class LLMClient:
             capability=self.request_capability,
         )
 
-    def _open_live(self, request: urllib.request.Request, endpoint_url: str):
+    def _open_live(self, request: urllib.request.Request, endpoint_url: str, connection_trace=None):
         if not self._policy_enforced:
             return urllib.request.urlopen(request, timeout=self.timeout)
         route = resolve_proxy_route(
@@ -553,13 +553,17 @@ class LLMClient:
             endpoint_url,
             NetworkOperation.LLM_COMPLETION,
         )
+        handlers = []
+        if connection_trace is not None:
+            from .https_connection import TrackedHTTPSHandler, NoModelRedirect
+            handlers = [TrackedHTTPSHandler(connection_trace), NoModelRedirect()]
         opener = urllib.request.build_opener(
             urllib.request.ProxyHandler(
                 {} if route.url is None else {
                     "http": route.url,
                     "https": route.url,
                 }
-            )
+            ), *handlers
         )
         return opener.open(request, timeout=self.timeout)
 
@@ -574,6 +578,7 @@ class LLMClient:
         request_options_override: Mapping[str, object] | None = None,
         response_observer: Callable[[bytes, Mapping[str, object] | None], None] | None = None,
         transfer_observer: Callable[[dict, bytes | None], None] | None = None,
+        connection_observer: Callable[[str, int], None] | None = None,
     ) -> LLMResponse:
         """发送聊天请求
 
@@ -672,10 +677,12 @@ class LLMClient:
                     },
                 )
                 from .transfer_diagnostics import read_response
-
+                from .https_connection import ConnectionTrace
+                trace = (ConnectionTrace(connection_observer) if transfer_observer is not None
+                         and self._policy_enforced and endpoint_url.startswith('https://') else None)
                 raw_response_bytes = read_response(
-                    lambda: self._open_live(req, endpoint_url), req,
-                    timeout=self.timeout, observer=transfer_observer)
+                    lambda: self._open_live(req, endpoint_url, trace) if trace is not None else self._open_live(req, endpoint_url), req,
+                    timeout=self.timeout, observer=transfer_observer, connection_trace=trace)
                 if response_observer is not None:
                     response_observer(raw_response_bytes, None if ledger is None or reservation is None
                                       else ledger.attempt_record(reservation))
@@ -693,6 +700,13 @@ class LLMClient:
                 if ledger is not None and reservation is not None:
                     ledger.retain_uncertain(reservation, last_error)
                     audit_attempts.append(ledger.attempt_record(reservation))
+                    if not 400 <= code <= 599:
+                        # The native transport refuses redirects. Preserve the
+                        # transfer diagnostic without fabricating a 4xx/5xx record.
+                        error = LLMError(last_error)
+                        error.audit_attempts = tuple(audit_attempts)
+                        error.elapsed_sec = time.time() - t_start
+                        raise error from e
                     from edara.provider_error_diagnostics import (
                         build_provider_error_diagnostic,
                         response_body_sample,

@@ -2510,7 +2510,11 @@
       "feature_id": "P24-P5-W12",
       "implementation": {
         "boundary": "Existing native journal and fixed PDF parser process; no generic controller or worker framework.",
-        "commits": [],
+        "commits": [
+          "3a775502fe36bbbf0d2c52628eb1c2fe05174661",
+          "65d45f93f4bfdd5428240259213e744929c4c5a3",
+          "b3e1ae3f495688abee7f03aa734d9d6b4b52c854"
+        ],
         "paths": [
           "src/edara/agent/connection_recovery.py",
           "src/edara/agent/model_transport.py",
@@ -2535,9 +2539,21 @@
         "Remote push"
       ],
       "problem": "\u8fde\u63a5\u524d\u6807\u8bb0 dispatched \u5bfc\u81f4\u672a\u53d1\u9001\u8c03\u7528\u65e0\u6cd5\u6062\u590d\uff1b\u89e3\u6790\u5668\u539f\u751f\u5185\u5b58\u5f71\u54cd\u4e3b\u8fdb\u7a0b\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "b3e1ae3f495688abee7f03aa734d9d6b4b52c854",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/run-continuity-acceptance-v1.json",
+        "schema_version": "edara.run-continuity-acceptance/v1",
+        "sha256": "573703681af067292048385768bd4bf6f3dfaf1d56541eec03a7a69cc94de8ff",
+        "verdict": "inconclusive",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "3a775502fe36bbbf0d2c52628eb1c2fe05174661",
+          "65d45f93f4bfdd5428240259213e744929c4c5a3",
+          "b3e1ae3f495688abee7f03aa734d9d6b4b52c854"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },

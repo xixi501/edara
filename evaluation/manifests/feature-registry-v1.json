@@ -2365,7 +2365,9 @@
       "feature_id": "P24-P5-W11",
       "implementation": {
         "boundary": "Existing atom Reviewer port, fixed invocation and context validator; no new Store or capsule schema.",
-        "commits": [],
+        "commits": [
+          "3a19c9e4ee725daa6c22fcde2570064c13d345b9"
+        ],
         "paths": [
           "src/edara/agent/research_context.py",
           "src/edara/agent/research_model_ports.py",
@@ -2382,9 +2384,19 @@
         "Push remote"
       ],
       "problem": "\u56fa\u5b9a\u539f\u5b50\u8bc4\u5ba1\u8f93\u5165\u53c8\u88ab\u5168\u91cf\u52a0\u5165\u5fc5\u9700\u8bb0\u5fc6\uff0c\u91cd\u590d\u5185\u5bb9\u89e6\u53d1\u68c0\u7d22\u5b50\u9884\u7b97\u5e76\u963b\u65ad\u72ec\u7acb\u8bc4\u5ba1\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "3a19c9e4ee725daa6c22fcde2570064c13d345b9",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/review-input-budget-acceptance-v1.json",
+        "schema_version": "edara.review-input-budget-acceptance/v1",
+        "sha256": "6d59a7771876044d000973c7c8c418250359adf653db9e2cf5ed73202e6020e1",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "3a19c9e4ee725daa6c22fcde2570064c13d345b9"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -2392,7 +2404,7 @@
         "cross-stage",
         "governance"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u539f\u5b50\u8bc4\u5ba1\u5fc5\u9700\u8f93\u5165\u4e0e\u68c0\u7d22\u9884\u7b97\u5206\u79bb"
     },
     {

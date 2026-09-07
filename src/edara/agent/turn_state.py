@@ -59,8 +59,12 @@ def validate_turn_transition(view, batch):
     from .discovery_planning import current_intent
     from .discovery_planning import active_discovery
     from .atomization_planning import active_atomization
+    from .evidence_planning import active_supplementation
+    from .native_routing import native_routing_context
     plan = read_plan(view)
-    if (view.get('run_control', 'current') is not None and plan is not None and (active_discovery(plan) or active_atomization(plan))
+    if (view.get('run_control', 'current') is not None and plan is not None and
+            (active_discovery(plan) or active_atomization(plan) or
+             active_supplementation(native_routing_context(view)))
             and any(u.collection == 'plan_nodes' for u in batch.updates)):
         planning = any(u.collection == 'turn_outcomes' and view.get('turn_decisions', u.key) is not None
                        and view.get('turn_decisions', u.key)['selected_action']['action_type'] == 'propose_plan_delta'

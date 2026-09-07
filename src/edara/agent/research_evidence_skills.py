@@ -2310,13 +2310,13 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-statement-extract",
-            skill_version='v2' if native_gaps else 'v1',
+            skill_version="v2" if native_gaps else "v1",
             capability_id=EVIDENCE_STATEMENT_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",
                 "evidence_plan_sha256": "sha256",
                 "parsed_index_sha256": "sha256",
-            } | ({'evidence_gap_sha256':'sha256'} if native_gaps else {}),
+            } | ({"evidence_gap_sha256": "sha256"} if native_gaps else {}),
             output_schema={
                 "statement_count": "integer",
                 "statement_index_sha256": "sha256",

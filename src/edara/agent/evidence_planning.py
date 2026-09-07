@@ -1,0 +1,212 @@
+"""Material-driven Stage 2 supplementation choices."""
+from __future__ import annotations
+
+import json
+
+from .contracts import canonical_json_bytes
+from .research_evidence_contracts import validate_evidence_gap
+from .research_evidence_skills import (
+    ATOM_FOCUS_CAPABILITY,
+    ATOM_REVIEW_CAPABILITY,
+    EVIDENCE_COVERAGE_CAPABILITY,
+    EVIDENCE_QUERY_CAPABILITY,
+    EVIDENCE_STATEMENT_CAPABILITY,
+    PDF_PARSE_CAPABILITY,
+    QUERY_PLAN_CAPABILITY,
+    TOPIC_FRAME_CAPABILITY,
+)
+
+
+CAPABILITIES = frozenset(
+    {QUERY_PLAN_CAPABILITY, EVIDENCE_STATEMENT_CAPABILITY, ATOM_FOCUS_CAPABILITY}
+)
+
+
+def _latest_gap(context):
+    """Return the latest unresolved coverage gap and its content hash."""
+
+    from .research_capability_routing import execution_history
+
+    for execution in reversed(execution_history(context.store)):
+        call = execution["skill_invocation"]
+        result = execution["skill_result"]
+        if (
+            call["capability_id"] == EVIDENCE_COVERAGE_CAPABILITY
+            and result["status"] == "completed"
+            and int(result["outputs"]["open_gap_count"]) > 0
+        ):
+            gap_sha = result["outputs"]["first_gap_sha256"]
+            return gap_sha, validate_evidence_gap(
+                context.workspace.read_json(gap_sha)
+            )
+        if (
+            call["capability_id"] == EVIDENCE_COVERAGE_CAPABILITY
+            and result["status"] == "completed"
+        ):
+            return None
+    return None
+
+
+def current_gap(context):
+    latest = _latest_gap(context)
+    return None if latest is None else latest[1]
+
+
+def current_gap_sha256(context):
+    latest = _latest_gap(context)
+    return None if latest is None else latest[0]
+
+
+def active_supplementation(context):
+    if context.store.view.get("run_control", "current") is None:
+        return False
+    if any(
+        node["state"] in {"ready", "pending"} for node in context.plan["nodes"]
+    ):
+        return False
+    return current_gap(context) is not None
+
+
+def choices(context):
+    """Offer concrete gap/material bindings without scheduling a route."""
+
+    if not active_supplementation(context):
+        return []
+    from .research_capability_routing import outputs_by_node, research_node
+
+    plan = context.plan
+    outputs = outputs_by_node(context.store)
+    nodes = {node["node_id"]: node for node in plan["nodes"]}
+    active = {
+        key: node
+        for key, node in nodes.items()
+        if node["state"] == "verified"
+    }
+    latest = _latest_gap(context)
+    assert latest is not None
+    gap_sha, gap = latest
+    focus_nodes = [
+        key
+        for key, node in active.items()
+        if node["capability_id"] == ATOM_FOCUS_CAPABILITY
+    ]
+    if not focus_nodes:
+        return []
+    focus_node = focus_nodes[-1]
+    evidence_query_nodes = [
+        key
+        for key, node in active.items()
+        if node["capability_id"] == EVIDENCE_QUERY_CAPABILITY
+    ]
+    if not evidence_query_nodes:
+        return []
+    evidence_query_node = evidence_query_nodes[-1]
+    topic_nodes = [
+        key
+        for key, node in active.items()
+        if node["capability_id"] == TOPIC_FRAME_CAPABILITY
+    ]
+    if not topic_nodes:
+        return []
+    topic_node = topic_nodes[-1]
+    offered = []
+
+    def add(capability, dependencies, description, materials):
+        node = research_node(
+            capability,
+            dependencies,
+            {
+                "evidence_revision": plan["revision"],
+                "gap_sha256": gap_sha,
+                "material_ids": list(materials),
+            },
+        )
+        node["node_id"] = node["node_id"].replace(
+            "node-", "node-evidence-supplement-", 1
+        )
+        fields = {
+            key: node[key]
+            for key in ("node_id", "capability_id", "dependencies", "state")
+        }
+        offered.append(
+            {
+                "action_type": "propose_plan_delta",
+                "capability_id": capability,
+                "plan_node_id": node["node_id"],
+                "description": description
+                + "\n<node>\n"
+                + canonical_json_bytes(fields).decode().strip()
+                + "\n</node>\n<materials>\n"
+                + json.dumps(list(materials))
+                + "\n</materials>",
+            }
+        )
+
+    compact_gap = json.dumps(
+        {
+            "atom_id": gap["atom_id"],
+            "required_relation": gap["required_relation"],
+            "description": gap["description"],
+        },
+        ensure_ascii=True,
+        separators=(",", ":"),
+    )
+    add(
+        QUERY_PLAN_CAPABILITY,
+        [topic_node, focus_node],
+        "Search for new literature that directly addresses this reviewed coverage gap: "
+        + compact_gap,
+        ["gap:" + gap_sha],
+    )
+    for key, node in active.items():
+        if node["capability_id"] != PDF_PARSE_CAPABILITY:
+            continue
+        parsed_sha = outputs[key]["parsed_index_sha256"]
+        add(
+            EVIDENCE_STATEMENT_CAPABILITY,
+            [key, evidence_query_node],
+            "Reinspect this already parsed source collection and revise source-bound statements for the gap: "
+            + compact_gap,
+            ["gap:" + gap_sha, "parsed:" + parsed_sha],
+        )
+
+    current_focus = context.workspace.read_json(
+        outputs[focus_node]["focus_portfolio_sha256"]
+    )
+    current_atoms = set(current_focus["core"] + current_focus["supporting"])
+    for key, node in active.items():
+        if node["capability_id"] != ATOM_REVIEW_CAPABILITY:
+            continue
+        review = context.workspace.read_json(outputs[key]["atom_review_sha256"])
+        atoms = context.workspace.read_json(review["atom_set_sha256"])["atoms"]
+        accepted = {
+            item["atom_id"]
+            for item in review["items"]
+            if item["verdict"] == "accepted"
+        }
+        for atom in atoms:
+            atom_id = atom["atom_id"]
+            if atom_id not in accepted or atom_id in current_atoms:
+                continue
+            technical = atom["technical_atom"]
+            add(
+                ATOM_FOCUS_CAPABILITY,
+                [key],
+                "Choose this independently reviewed atom as a replacement focus when the current claim is not supportable: "
+                + json.dumps(
+                    {
+                        "atom_id": atom_id,
+                        "role": technical["atom_role"],
+                        "mechanism": technical["mechanism"],
+                        "condition": technical["condition"],
+                    },
+                    ensure_ascii=True,
+                    separators=(",", ":"),
+                ),
+                ["gap:" + gap_sha, "atom:" + atom_id],
+            )
+    return [
+        option
+        for option in offered
+        if option["capability_id"] in context.task_root["allowed_capabilities"]
+    ]

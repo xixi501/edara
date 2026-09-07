@@ -1,0 +1,172 @@
+"""Offline Stage 2 route choice; fixture results are not scientific evidence."""
+from __future__ import annotations
+
+import control_fixture as fixture
+
+from edara.agent.evidence_planning import current_gap_sha256
+from edara.agent.native_routing import native_routing_context
+from edara.agent.plan_state import read_plan
+from edara.agent.research_evidence_skills import (
+    ATOM_FOCUS_CAPABILITY,
+    EVIDENCE_COVERAGE_CAPABILITY,
+    EVIDENCE_STATEMENT_CAPABILITY,
+    QUERY_PLAN_CAPABILITY,
+)
+from edara.agent.turn_state import pending_turn
+from test_agent_discovery_planning import advance
+
+
+def _reach_gap(loop, policy, reviewer):
+    reviewer.include_bounds = False
+    advance(loop, policy, EVIDENCE_COVERAGE_CAPABILITY)
+    loop.step(created_at=fixture.NOW, policy_model=policy)
+    context = native_routing_context(loop.store.view())
+    gap_sha = current_gap_sha256(context)
+    assert gap_sha is not None
+    assert not any(
+        node["state"] in {"ready", "pending"}
+        for node in read_plan(loop.store.view())["nodes"]
+    )
+    return gap_sha
+
+
+def test_gap_returns_to_policy_with_material_bound_routes(tmp_path):
+    with fixture.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, reviewer, _ = fixture.setup(store, initialize=True)
+        gap_sha = _reach_gap(loop, policy, reviewer)
+        prepared = loop.kernel.prepare_turn(plan=read_plan(store.view()))
+        capabilities = {
+            action["capability_id"]
+            for action in prepared.legal_actions
+            if action["action_type"] == "propose_plan_delta"
+        }
+        assert {QUERY_PLAN_CAPABILITY, EVIDENCE_STATEMENT_CAPABILITY} <= capabilities
+        if ATOM_FOCUS_CAPABILITY in capabilities:
+            assert any(
+                material["capability_id"] == ATOM_FOCUS_CAPABILITY
+                for material in prepared.materials
+            )
+        assert prepared.materials is not None
+        assert any(
+            "gap:" + gap_sha in material["binding"]["material_ids"]
+            for material in prepared.materials
+        )
+
+        def choose_statement(view, default):
+            entries = [
+                item
+                for item in view["materials"]
+                if item["capability_id"] == EVIDENCE_STATEMENT_CAPABILITY
+            ]
+            assert entries
+            action = next(
+                item
+                for item in view["legal_actions"]
+                if item["capability_id"] == EVIDENCE_STATEMENT_CAPABILITY
+            )
+            return action | {"_material_ids": [entries[0]["material_id"]]}
+
+        transport.choose_action = choose_statement
+        loop.step(created_at=fixture.NOW, policy_model=policy)
+        plan = read_plan(store.view())
+        selected = [
+            node
+            for node in plan["nodes"]
+            if node["state"] == "ready"
+            and node["node_id"].startswith("node-evidence-supplement-")
+        ]
+        assert len(selected) == 1
+        assert selected[0]["capability_id"] == EVIDENCE_STATEMENT_CAPABILITY
+        assert not any(
+            node["state"] == "ready" and node["capability_id"] == QUERY_PLAN_CAPABILITY
+            for node in plan["nodes"]
+        )
+
+        turn = loop.select_next(created_at=fixture.NOW, policy_model=policy)
+        assert turn == pending_turn(store.view())
+        inputs = loop.kernel.prepare_native_invocation(
+            view=store.view(),
+            capability_id=EVIDENCE_STATEMENT_CAPABILITY,
+            plan_node_id=selected[0]["node_id"],
+        ).inputs
+        assert inputs["evidence_gap_sha256"] == gap_sha
+        assert store.verify()["verdict"] == "passed"
+
+
+def test_policy_selected_statement_can_close_gap_without_research_route_duplication(tmp_path):
+    with fixture.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, reviewer, _ = fixture.setup(store, initialize=True)
+        _reach_gap(loop, policy, reviewer)
+        reviewer.include_bounds = True
+
+        def choose_statement(view, default):
+            entries = [
+                item
+                for item in view["materials"]
+                if item["capability_id"] == EVIDENCE_STATEMENT_CAPABILITY
+            ]
+            if not entries:
+                return default
+            return next(
+                item
+                for item in view["legal_actions"]
+                if item["capability_id"] == EVIDENCE_STATEMENT_CAPABILITY
+            ) | {"_material_ids": [entries[0]["material_id"]]}
+
+        transport.choose_action = choose_statement
+        closed = []
+        for _ in range(12):
+            loop.step(created_at=fixture.NOW, policy_model=policy)
+            attempts = [
+                store.read_object(ref)
+                for _, ref in store.view().references("action_attempts")
+            ]
+            closed = [
+                attempt
+                for attempt in attempts
+                if attempt["action_type"] == EVIDENCE_COVERAGE_CAPABILITY
+                and attempt["result"]["state"] == "completed"
+            ]
+            if (closed and
+                    current_gap_sha256(native_routing_context(store.view())) is None):
+                break
+        assert closed
+        plan = read_plan(store.view())
+        assert sum(
+            node["state"] == "verified"
+            and node["capability_id"] == "evidence.graph.build"
+            for node in plan["nodes"]
+        ) == 1
+        assert current_gap_sha256(native_routing_context(store.view())) is None
+        assert store.verify()["verdict"] == "passed"
+
+
+def test_policy_selected_search_binds_the_current_gap_without_scheduling_other_routes(tmp_path):
+    with fixture.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, reviewer, _ = fixture.setup(store, initialize=True)
+        gap_sha = _reach_gap(loop, policy, reviewer)
+
+        def choose_search(view, default):
+            material = next(
+                item for item in view["materials"]
+                if item["capability_id"] == QUERY_PLAN_CAPABILITY
+            )
+            action = next(
+                item for item in view["legal_actions"]
+                if item["capability_id"] == QUERY_PLAN_CAPABILITY
+            )
+            return action | {"_material_ids": [material["material_id"]]}
+
+        transport.choose_action = choose_search
+        loop.step(created_at=fixture.NOW, policy_model=policy)
+        plan = read_plan(store.view())
+        ready = [node for node in plan["nodes"] if node["state"] == "ready"]
+        assert len(ready) == 1
+        assert ready[0]["capability_id"] == QUERY_PLAN_CAPABILITY
+        assert ready[0]["node_id"].startswith("node-evidence-supplement-")
+        inputs = loop.kernel.prepare_native_invocation(
+            view=store.view(), capability_id=QUERY_PLAN_CAPABILITY,
+            plan_node_id=ready[0]["node_id"],
+        ).inputs
+        assert inputs["evidence_gap_sha256"] == gap_sha
+        assert store.verify()["verdict"] == "passed"

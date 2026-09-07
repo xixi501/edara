@@ -166,6 +166,18 @@ def reduce_research_plan(view, execution_ref, output_refs):
     if not assessment["failed"]:
         if not discovery:
             supersede_competing_routes(nodes, capability=capability, node_id=node_id)
+            pending = list(nodes[node_id]['dependencies'])
+            supplement_lineage = node_id.startswith('node-evidence-supplement-')
+            while pending and not supplement_lineage:
+                dependency_id = pending.pop()
+                supplement_lineage = dependency_id.startswith('node-evidence-supplement-')
+                pending.extend(nodes[dependency_id]['dependencies'])
+            if (supplement_lineage
+                    and capability in {EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY}):
+                for key, prior in nodes.items():
+                    if (key != node_id and prior['state'] == 'verified'
+                            and prior['capability_id'] == capability):
+                        prior['state'] = 'superseded'
         reduction = kernel.reduce_native_execution(view=view, invocation_id=call["invocation_id"],
                                                    result=result, output_refs=refs)
         for node in reduction.continuations:

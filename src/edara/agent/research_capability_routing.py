@@ -704,10 +704,12 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                         and int(e['skill_result']['outputs']['acquired_count']) == 0), None)
                     if failed_fulltext is not None:
                         revision_source = str(failed_fulltext['skill_result']['outputs']['fulltext_index_sha256'])
+                from .evidence_planning import current_gap_sha256
+                gap_sha256 = current_gap_sha256(context)
                 return dict(scope_sha256=dependency(TOPIC_FRAME_CAPABILITY, 'scope_sha256'),
                     revision=len(plans)+1,
                     parent_plan_sha256=ZERO_SHA256 if not plans else plans[-1]['skill_result']['outputs']['query_plan_sha256'],
-                    evidence_gap_sha256=ZERO_SHA256,
+                    evidence_gap_sha256=gap_sha256 or ZERO_SHA256,
                     revision_source_sha256=revision_source,
                     prior_model_failure_sha256=ZERO_SHA256, discovery_request_sha256=request.sha256)
             if node_id.startswith(_PROPOSAL_REQUEST_EVIDENCE_PREFIX):
@@ -1017,7 +1019,7 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
         capability = node['capability_id']
         if capability in REQUEST_CAPABILITIES:
             inputs['atomization_request_sha256'] = request_for_node(context, node)
-        if node['node_id'].startswith('node-atomization-'):
+        if node['node_id'].startswith(('node-atomization-', 'node-evidence-supplement-')):
             by_node = outputs_by_node(context.store)
             nodes = {n['node_id']:n for n in context.plan['nodes']}
             def ancestor(capability, output):
@@ -1219,6 +1221,16 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
             state="ready",
         )
         node_states: list[tuple[str, str]] = [(node_id, "invalidated")]
+        if context.store.view.get("run_control", "current") is not None:
+            return CapabilityReduction(
+                node_states=tuple(node_states),
+                invalidation_candidates=(node_id,),
+                pivot_candidate={
+                    "pivot_kind": "evidence_gap",
+                    "pivot_node_id": node_id,
+                    "resolution_reason_code": "policy_evidence_route_required",
+                },
+            )
         continuations: list[Mapping[str, object]] = []
         existing_query = nodes.get(str(query["node_id"]))
         if existing_query is None:
@@ -1292,6 +1304,12 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                 ),
             }
         if capability_id == EVIDENCE_STATEMENT_CAPABILITY:
+            from .evidence_planning import current_gap_sha256
+            gap_sha256 = (
+                current_gap_sha256(context)
+                if node_id.startswith("node-evidence-supplement-")
+                else None
+            )
             if node_id.startswith(_PROPOSAL_REOPEN_SEARCH_PREFIX):
                 return {
                     "atom_set_sha256": str(
@@ -1309,20 +1327,32 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                     "parsed_index_sha256": str(
                         dependency(PDF_PARSE_CAPABILITY, "parsed_index_sha256")
                     ),
+                    "evidence_gap_sha256": _latest_active_typed_artifact(
+                        context, validate_evidence_gap
+                    ),
                 }
-            return {
+            inputs = {
                 "atom_set_sha256": str(
                     latest_output(store, ATOM_EXTRACT_CAPABILITY, "atom_set_sha256")
                 ),
                 "evidence_plan_sha256": str(
-                    latest_output(
+                    dependency(EVIDENCE_QUERY_CAPABILITY, "evidence_plan_sha256")
+                    if node_id.startswith("node-evidence-supplement-")
+                    else latest_output(
                         store, EVIDENCE_QUERY_CAPABILITY, "evidence_plan_sha256"
                     )
                 ),
                 "parsed_index_sha256": str(
-                    latest_output(store, PDF_PARSE_CAPABILITY, "parsed_index_sha256")
+                    dependency(PDF_PARSE_CAPABILITY, "parsed_index_sha256")
+                    if node_id.startswith("node-evidence-supplement-")
+                    else latest_output(
+                        store, PDF_PARSE_CAPABILITY, "parsed_index_sha256"
+                    )
                 ),
             }
+            if context.store.view.get("run_control", "current") is not None:
+                inputs["evidence_gap_sha256"] = gap_sha256 or ZERO_SHA256
+            return inputs
         if capability_id == EVIDENCE_RELATION_CAPABILITY:
             if node_id.startswith(_PROPOSAL_RECOVERY_RELATION_PREFIX):
                 digest = node_id.removeprefix(

@@ -106,7 +106,7 @@ def setup(store, *, initialize=False):
     reviewer = Reviewer(model)
     packs = (LiteratureDiscoveryCapabilityPack(workspace, f.FakeDiscoveryProposer(), f.FakeProviderSearch(), f.FakeDiscoveryReviewer(), IDENTITY),
              FullTextAtomizationCapabilityPack(workspace, f.FakeAcquisition(), f.FakeAtomProposer(), f.FakeAtomReviewer(), IDENTITY, Parser()),
-             EvidenceGraphCapabilityPack(workspace, f.FakeEvidenceProposer(), reviewer, IDENTITY))
+             EvidenceGraphCapabilityPack(workspace, f.FakeEvidenceProposer(), reviewer, IDENTITY, native_gaps=True))
     skills = [skill for pack in packs for skill in pack.skills()]
     if initialize:
         auth = json.loads(store.read_blob(ObjectRef.parse(task["budget_capsule"])))

@@ -74,7 +74,7 @@ def bind_selection(view, action, ids):
                              dict(source_state_ref=view['source_state_ref'], material_ids=ids))
         node['node_id'] = node['node_id'].replace('node-', 'node-repair-', 1)
         return {k:node[k] for k in ('node_id','capability_id','dependencies','state')}, repair[0]['binding']['material_ids']
-    if capability in {'literature.search','literature.screen','literature.shortlist.verify','research.topic.frame','literature.query.plan'} and len(ids) != 1:
+    if capability in {'literature.search','literature.screen','literature.shortlist.verify','research.topic.frame','literature.query.plan','evidence.statement.extract'} and len(ids) != 1:
         raise ArtifactValidationError('This Skill consumes one material binding per invocation.')
     dependencies = sorted({d for m in selected for d in m['binding']['dependencies']})
     materials = sorted({d for m in selected for d in m['binding']['material_ids']})
@@ -83,9 +83,12 @@ def bind_selection(view, action, ids):
     # An empty section selection means question ranking, not every section.
     if capability == 'literature.passage.rank' and materials and any(not m['binding']['material_ids'] for m in selected):
         raise ArtifactValidationError('Choose question ranking or explicit sections in one invocation.')
+    supplement = any(value.startswith('gap:') for value in materials)
     atom = capability in {'literature.fulltext.acquire','literature.passage.rank','literature.atom.plan','literature.atom.focus','literature.pdf.parse'}
     node = research_node(capability, dependencies, dict(source_state_ref=view['source_state_ref'], material_ids=sorted(ids)))
-    node['node_id'] = node['node_id'].replace('node-', 'node-atomization-' if atom else 'node-discovery-', 1)
+    prefix = ('node-evidence-supplement-' if supplement else
+              'node-atomization-' if atom else 'node-discovery-')
+    node['node_id'] = node['node_id'].replace('node-', prefix, 1)
     if capability == 'literature.search':
         node['node_id'] += '-q' + str(selected[0]['binding']['query_index'])
     fields = {k:node[k] for k in ('node_id','capability_id','dependencies','state')}

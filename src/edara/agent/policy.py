@@ -690,6 +690,9 @@ Choose any compatible material subset, not a paper quota. Read central sources d
 high transfer value can justify deep reading despite low topical relevance. Select specific chapters or revise the reading question
 when extraction or review finds a gap. Zero useful atoms is information, not a reason to repeat the same extraction unchanged.
 Do not repeatedly normalize the same candidate source without new material. Preserve independent review and unresolved gaps.
+For an EvidenceGap, choose whether to search for a new source, reinspect an available parsed source,
+or replace the current focus with another independently accepted atom. Do not claim the gap is closed;
+the relation Reviewer and deterministic coverage check decide that after the selected Skill runs.
 reason_code is a concise lowercase snake_case identifier. Do not output Markdown or reasoning outside JSON.
 <policy_view>
 {policy_view_json}

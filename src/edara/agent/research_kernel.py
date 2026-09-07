@@ -41,13 +41,20 @@ class ResearchEvidenceAgentKernel:
         if self.context is not None:
             from .discovery_planning import choices, active_discovery
             from .atomization_planning import choices as atom_choices, active_atomization
+            from .evidence_planning import choices as evidence_choices, active_supplementation
             if self.context.plan != plan:
                 raise ArtifactValidationError('Discovery choices require the fixed current plan.')
             from .output_feedback import repair_choices
             repairs = repair_choices(self.context)
-            if active_discovery(plan) or active_atomization(plan) or repairs or any(
-                    n['state']=='ready' and n['node_id'].startswith('node-repair-') for n in plan['nodes']):
-                drafts = atom_choices(self.context) if active_atomization(plan) else choices(self.context)
+            supplement = active_supplementation(self.context)
+            selected_material_node = any(
+                n['state'] == 'ready' and n['node_id'].startswith(
+                    ('node-repair-', 'node-evidence-supplement-')
+                ) for n in plan['nodes']
+            )
+            if active_discovery(plan) or active_atomization(plan) or supplement or repairs or selected_material_node:
+                drafts = (evidence_choices(self.context) if supplement else
+                          atom_choices(self.context) if active_atomization(plan) else choices(self.context))
                 drafts += repairs
                 if drafts:
                     from .parameterized_planning import catalogue
@@ -61,7 +68,8 @@ class ResearchEvidenceAgentKernel:
                     return PreparedAgentTurn(plan_node=focus, legal_actions=tuple(actions),
                         obligation_state_sha256=obligation_state_sha256(obligations), obligation_state=obligations, materials=materials)
                 ready = [n for n in plan['nodes'] if n['state'] == 'ready']
-                if len(ready) == 1 and ready[0]['node_id'].startswith(('node-discovery-', 'node-atomization-', 'node-repair-')):
+                if len(ready) == 1 and ready[0]['node_id'].startswith(
+                        ('node-discovery-', 'node-atomization-', 'node-repair-', 'node-evidence-supplement-')):
                     selected = ready[0]
                     obligations = derive_research_obligation_state(plan)
                     return PreparedAgentTurn(plan_node=selected, legal_actions=(),

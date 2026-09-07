@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "c2058aa5790b1db50f80c32978693d62161aff81e95082c526b4aac8a9c39888",
+    "feature_registry_fixed_tests_sha256": "7eda4871fb82fd7e0e00078e557deb75c7dc7cf3e2685cc5292b21c32981da87",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -31,8 +31,8 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 53,
-    "test_record_count": 335
+    "test_file_count": 54,
+    "test_record_count": 338
   },
   "tests": [
     {
@@ -625,6 +625,54 @@
       "owner": "component_owner",
       "source_sha256": "17e95368fa719475c104c2cf41f7e7a7fc85defa7015cf99988956cb94d3f8b5",
       "stable_test_id": "test-0d491712c0da4743b479",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_evidence_planning.py",
+      "current_pytest_node_id": "tests/test_agent_evidence_planning.py::test_gap_returns_to_policy_with_material_bound_routes",
+      "feature_registry_feature_ids": [
+        "P24-P5-W7"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "f6a711d6cc2695be6ffb74590e8dab29985e66aced48b8ff6a321c45df394863",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "c23a5f6af75358b2ba071b01b2a3f77c38b378970f086048a7ce762561a652d3",
+      "stable_test_id": "test-ea4dddba42efbbd99ff6",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_evidence_planning.py",
+      "current_pytest_node_id": "tests/test_agent_evidence_planning.py::test_policy_selected_search_binds_the_current_gap_without_scheduling_other_routes",
+      "feature_registry_feature_ids": [
+        "P24-P5-W7"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "f6a711d6cc2695be6ffb74590e8dab29985e66aced48b8ff6a321c45df394863",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "229db1b2f512c712462e38d2d1afcacb45db7d427b9831c22698b76885748e38",
+      "stable_test_id": "test-f71ff80b54955f90d844",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_evidence_planning.py",
+      "current_pytest_node_id": "tests/test_agent_evidence_planning.py::test_policy_selected_statement_can_close_gap_without_research_route_duplication",
+      "feature_registry_feature_ids": [
+        "P24-P5-W7"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "f6a711d6cc2695be6ffb74590e8dab29985e66aced48b8ff6a321c45df394863",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "a591d59887a62c917cfeb58f8dc95f76a24befc74a4e7cb26ea5739b9f569963",
+      "stable_test_id": "test-da3104975cc9ad1e1faa",
       "suite": "unit"
     },
     {
@@ -2419,6 +2467,7 @@
       "current_pytest_node_id": "tests/test_agent_research_execution_state.py::test_native_w11_gap_keeps_exact_prefix_and_atomic_pivot_after_reopen",
       "feature_registry_feature_ids": [
         "P24-P3-W1",
+        "P24-P5-W7",
         "P24-W11"
       ],
       "feature_registry_referenced": true,

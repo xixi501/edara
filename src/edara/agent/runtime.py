@@ -125,7 +125,7 @@ def build_live_ports(store, workspace, config, context):
     proposal = config['control']['target'] == 'proposal-prefix'
     packs = [LiteratureDiscoveryCapabilityPack(workspace,proposer,LiveLiteratureProvider(adapter,providers=sources),reviewer,reviewer.identity),
         FullTextAtomizationCapabilityPack(workspace,LiveFullTextAcquisition(adapter,store.run_dir),proposer,reviewer,reviewer.identity,DoclingDocumentParser(store.run_dir/'control'/'parser_processes')),
-        EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=proposal)]
+        EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=True)]
     skills = [skill for pack in packs for skill in pack.skills()]
     if proposal:
         proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'])

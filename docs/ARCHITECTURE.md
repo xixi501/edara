@@ -81,7 +81,7 @@ E-DARA 使用自己的 Harness。模型在当前允许的动作中选择研究�
 
 全文 receipt 保留每条获取路线的科学状态和传输诊断。新 receipt 将 HTTP 状态、`Retry-After` 以及失败发生在响应头还是正文读取阶段分别保存，避免把限流、访问拒绝、服务端错误和超时压成同一个标签。全文全部不可用时，失败集合进入下一次 Policy 材料反馈；只有 Policy 选择查询规划，Kernel 才把该集合绑定为修订来源，协调器不会自行生成替代查询。
 
-Stage 0 和首次原子焦点形成前的 Stage 1 使用材料驱动的选择。Stage 2–3 仍有按既有规则推导的研究顺序；有修订分支不等于已经完成全链自主规划。详见[决策权审查清单](../evaluation/manifests/decision-authority-audit-v1.json)。
+Stage 0 和首次原子焦点形成前的 Stage 1 使用材料驱动的选择。Stage 2 的初次陈述、关系评审、图构建和覆盖检查仍按依赖自动推进；确定性覆盖检查产生 EvidenceGap 后，Coordinator 只报告缺口和失效候选，Policy 从绑定固定状态的材料目录选择补充搜索、重读已解析来源或更换已独立评审焦点。Kernel 验证选择后才创建一个补证节点，后续关系和覆盖仍由原有规则检查。Stage 3 仍有按既有规则推导的研究顺序；这些边界不等于已经完成全链自主规划。详见[决策权审查清单](../evaluation/manifests/decision-authority-audit-v1.json)。
 
 ## Stage 1 的材料选择
 

@@ -136,8 +136,10 @@ def plan_nodes(view, turn):
     from .research_kernel import ResearchEvidenceAgentKernel
     plan = read_plan(view)
     from .atomization_planning import active_atomization, choices as atom_choices, CAPABILITIES as ATOM_CAPABILITIES
+    from .evidence_planning import active_supplementation, choices as evidence_choices, CAPABILITIES as EVIDENCE_CAPABILITIES
     context = native_routing_context(view)
-    available = atom_choices(context) if active_atomization(plan) else choices(context)
+    available = (evidence_choices(context) if active_supplementation(context) else
+                 atom_choices(context) if active_atomization(plan) else choices(context))
     from .output_feedback import repair_choices
     available += repair_choices(context)
     action = turn['selected_action']
@@ -154,8 +156,23 @@ def plan_nodes(view, turn):
         raise StateStoreError('Discovery planning no longer matches its committed input materials.')
     if turn['policy_decision']['add_nodes'] != [node]:
         raise StateStoreError('Discovery selection must schedule only its selected capability and exact inputs.')
-    preserved = [{**n, 'state': 'superseded'} if n['state'] == 'failed' and n['capability_id'] in (CAPABILITIES | ATOM_CAPABILITIES | {node['capability_id']}) else n
-                 for n in plan['nodes']]
+    retire = set()
+    if (node['node_id'].startswith('node-evidence-supplement-')
+            and node['capability_id'] == 'literature.atom.focus'):
+        retire = {n['node_id'] for n in plan['nodes']
+                  if n['state'] == 'verified' and n['capability_id'] == 'literature.atom.focus'}
+        changed = True
+        while changed:
+            changed = False
+            for current in plan['nodes']:
+                if current['node_id'] not in retire and set(current['dependencies']) & retire:
+                    retire.add(current['node_id'])
+                    changed = True
+    preserved = [{**n, 'state': 'superseded'} if (
+        n['node_id'] in retire or
+        n['state'] == 'failed' and n['capability_id'] in
+        (CAPABILITIES | ATOM_CAPABILITIES | EVIDENCE_CAPABILITIES | {node['capability_id']})
+    ) else n for n in plan['nodes']]
     return [*preserved, {**node, 'state': 'ready', 'compatibility_stage_hint': None, 'legacy_step_id': None}]
 
 
@@ -184,10 +201,13 @@ def selected_request(view, turn):
         from .output_feedback import REQUEST_SCHEMA as SCHEMA, validate_request
         feedback_id = turn_materials(view, turn)[0].removeprefix('repair:')
         return 'repair_requests', node_id, validate_request(dict(schema_version=SCHEMA, feedback_id=feedback_id, **body))
-    if node_id.startswith('node-atomization-'):
+    if node_id.startswith(('node-atomization-', 'node-evidence-supplement-')) and action['capability_id'] in {
+            'literature.fulltext.acquire', 'literature.passage.rank', 'literature.atom.plan', 'literature.atom.focus'}:
         from .atomization_planning import REQUEST_SCHEMA as SCHEMA, validate_atomization_request, selected_materials
         from .parameterized_planning import turn_materials
         materials = turn_materials(view, turn) if turn['policy_decision']['schema_version'].endswith('/v3') else selected_materials(action)
+        if node_id.startswith('node-evidence-supplement-'):
+            materials = sorted(value.removeprefix('atom:') for value in materials if value.startswith('atom:'))
         from .atomization_planning import REQUEST_V2_SCHEMA
         from .parameterized_planning import selected_sources
         extra = dict(source_materials=selected_sources(view, turn['policy_decision']['add_nodes'][0]))

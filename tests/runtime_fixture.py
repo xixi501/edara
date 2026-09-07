@@ -51,7 +51,7 @@ def build_ports(store,workspace,config,context):
                 DeterministicPort(r.FakeDiscoveryReviewer()),e.IDENTITY),
         FullTextAtomizationCapabilityPack(workspace,r.FakeAcquisition(),DeterministicPort(r.FakeAtomProposer()),
                 DeterministicPort(r.FakeAtomReviewer()),e.IDENTITY,e.Parser()),
-        EvidenceGraphCapabilityPack(workspace,DeterministicPort(r.FakeEvidenceProposer()),reviewer,e.IDENTITY,native_gaps=proposal)]
+        EvidenceGraphCapabilityPack(workspace,DeterministicPort(r.FakeEvidenceProposer()),reviewer,e.IDENTITY,native_gaps=True)]
     skills = [s for pack in packs for s in pack.skills()]
     models = [model]
     if proposal:

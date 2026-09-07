@@ -3522,6 +3522,151 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_evidence_planning.py::test_gap_returns_to_policy_with_material_bound_routes",
+          "tests/test_agent_evidence_planning.py::test_policy_selected_search_binds_the_current_gap_without_scheduling_other_routes",
+          "tests/test_agent_evidence_planning.py::test_policy_selected_statement_can_close_gap_without_research_route_duplication",
+          "tests/test_agent_research_execution_state.py::test_native_w11_gap_keeps_exact_prefix_and_atomic_pivot_after_reopen"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs keep their frozen Coordinator and Skill identities; acceptance uses synthetic branches and a new real W11 run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.policy_route_selection",
+            "metric_id": "policy_route_selection",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.material_and_gap_binding",
+            "metric_id": "material_and_gap_binding",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.minimal_invalidation",
+            "metric_id": "minimal_invalidation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_w11_attempt",
+            "metric_id": "real_w11_attempt",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "b49f4febe481ed2356dcab26c169150b868c49a7",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "4a4f1608702202983c0190f3a95afdc2fb34568c7609effd3116a845b149fdd9",
+        "inputs": [
+          {
+            "path": "src/edara/agent/discovery_planning.py",
+            "sha256": "4604ab813842dd31c111fb3a2e1d7ec4586f312aa0ce4fcaf1d37b7c17b5cce2"
+          },
+          {
+            "path": "src/edara/agent/parameterized_planning.py",
+            "sha256": "f8c38edbf9c0d557927a3179ad7496b6d4d32267a0ad605e2a7194aff0897bef"
+          },
+          {
+            "path": "src/edara/agent/policy.py",
+            "sha256": "6558e759f436c9eb1f3ae2a03f7abcbd5876125425c4694f0683e465df06eab3"
+          },
+          {
+            "path": "src/edara/agent/research_capability_routing.py",
+            "sha256": "ff045c0293c60321065f50dc09e338a7ea806803e8bf24825b896e4097ccc82b"
+          },
+          {
+            "path": "src/edara/agent/research_execution_state.py",
+            "sha256": "1c40af46ab47704e3973cba2b561ae367c151bfda7fc2dab5e1b69c65033e196"
+          },
+          {
+            "path": "src/edara/agent/research_kernel.py",
+            "sha256": "adc1f86fe4fa8bd7dd3ca22b17352efd92647959233b28bb10a7739235176473"
+          }
+        ],
+        "observation": "The accepted real Stage 0-1 run established a reviewed atom focus; Stage 2 gap handling still chose continuations inside the Coordinator."
+      },
+      "consumers": [
+        "EvidenceGraphCoordinator",
+        "NativeResearchLoop",
+        "ResearchEvidenceAgentKernel"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/discovery_planning.py",
+          "src/edara/agent/parameterized_planning.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/turn_state.py"
+        ],
+        "feature_ids": [
+          "P24-E1",
+          "P24-P5-W6",
+          "P24-P5-W12"
+        ]
+      },
+      "expected_behavior": "On a deterministic EvidenceGap, return control to Policy to choose a gap-bound search, parsed-source reinspection or reviewed focus replacement; execute only the selected route and preserve unrelated verified evidence.",
+      "feature_id": "P24-P5-W7",
+      "implementation": {
+        "boundary": "Existing Policy, Kernel, Coordinator, Skills, Store and Evidence contracts; no second scheduler, weaker coverage gate, Stage 3 changes or old-run migration.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/discovery_planning.py",
+          "src/edara/agent/evidence_planning.py",
+          "src/edara/agent/parameterized_planning.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/turn_state.py",
+          "tests/control_fixture.py",
+          "tests/evidence_fixture.py",
+          "tests/runtime_fixture.py",
+          "tests/test_agent_evidence_planning.py"
+        ]
+      },
+      "non_goals": [
+        "Stage 3 decision changes",
+        "Change scientific coverage or reviewer independence",
+        "Migrate or rewrite old runs",
+        "Add another controller or recovery framework",
+        "Push remote"
+      ],
+      "problem": "Coverage gaps directly scheduled Coordinator-selected search or reinspection nodes, preventing Policy from choosing the next scientific route and its source materials.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-2",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "Stage 2 \u53c2\u6570\u5316\u8865\u8bc1\u51b3\u7b56"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_model_transport.py::test_interrupted_transfer_preserves_partial_and_remains_uncertain",
           "tests/test_agent_model_transport.py::test_original_response_and_exact_messages_survive_reopen_without_resend"
         ],

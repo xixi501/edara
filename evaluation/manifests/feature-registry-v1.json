@@ -2974,6 +2974,111 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_model_transport.py::test_interrupted_transfer_preserves_partial_and_remains_uncertain",
+          "tests/test_agent_model_transport.py::test_original_response_and_exact_messages_survive_reopen_without_resend"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old failed runs remain immutable; fixed context replay is a diagnostic, new acceptance uses a new run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.partial_preserved",
+            "metric_id": "partial_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.uncertain_no_resend",
+            "metric_id": "uncertain_no_resend",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.complete_bytes_unchanged",
+            "metric_id": "complete_bytes_unchanged",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.diagnostic_binding",
+            "metric_id": "diagnostic_binding",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "5a200553a2b2b4b4e51e7e7831eecbacd2ee37fb",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "250f731865d61b7a98c54537373a34460fa920c366e6d33cb3a8c65af7e08db9",
+        "inputs": [
+          {
+            "path": "src/edara/llm/client.py",
+            "sha256": "3fcd60a1309ffc6a6623e75830d90b315b7820a997813d74d45f1122247f322b"
+          },
+          {
+            "path": "src/edara/agent/model_transport.py",
+            "sha256": "aa4e2222f9d51d8f2a36bd7350b9d7eeef4e7d7dba28701441846d5f2a65787d"
+          }
+        ],
+        "observation": "Original interruptions preserved; bounded transfer diagnostics task authorized."
+      },
+      "consumers": [
+        "JournalModelTransport",
+        "LLMClient"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/call_journal.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W6"
+        ]
+      },
+      "expected_behavior": "Preserve transport phase, timings, safe response headers and received partial bytes with the original call binding. Keep interrupted calls dispatched and budget reservations uncertain; never parse partial data as science or resend it.",
+      "feature_id": "P24-P5-W8",
+      "implementation": {
+        "boundary": "Additive local transport diagnostics; unchanged scientific journal and SQLite schemas.",
+        "commits": [],
+        "paths": [
+          "src/edara/llm/client.py",
+          "src/edara/llm/transfer_diagnostics.py",
+          "src/edara/agent/model_transport.py",
+          "tests/test_agent_model_transport.py"
+        ]
+      },
+      "non_goals": [
+        "Automatic retries",
+        "Streaming protocol migration",
+        "Change research decisions or timeouts",
+        "Recover historical missing responses",
+        "Push remote"
+      ],
+      "problem": "HTTP 200 \u540e\u6b63\u6587\u4e2d\u65ad\u53ea\u80fd\u7559\u4e0b\u7ed3\u679c\u4e0d\u660e\uff0c\u7f3a\u5c11\u54cd\u5e94\u5934\u3001\u9636\u6bb5\u8017\u65f6\u53ca\u5df2\u6536\u5230\u5b57\u8282\uff0c\u65e0\u6cd5\u533a\u5206\u4f20\u8f93\u5931\u8d25\u4e0e\u6a21\u578b\u8f93\u51fa\u9519\u8bef\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u6a21\u578b\u54cd\u5e94\u4f20\u8f93\u8bca\u65ad\u4e0e\u4e2d\u65ad\u5b57\u8282\u4fdd\u7559"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_native_policy.py::test_native_policy_reuses_original_view_and_response_after_reopen",
           "tests/test_agent_research_execution_state.py::test_injected_source_failure_is_failed_resource_not_scientific_rejection",
           "tests/test_agent_research_execution_state.py::test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution",

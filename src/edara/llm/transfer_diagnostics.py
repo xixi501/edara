@@ -1,0 +1,62 @@
+"""Observe HTTP transfers without treating interrupted bytes as a model answer."""
+from __future__ import annotations
+
+import hashlib
+import http.client
+import time
+import urllib.error
+
+
+SAFE_HEADERS = ('content-type', 'content-length', 'transfer-encoding', 'date',
+                'server', 'x-request-id', 'request-id', 'cf-ray')
+
+
+def read_response(open_response, request, *, timeout, observer=None):
+    started = time.monotonic()
+    diagnostic = dict(schema_version='edara.model-transfer/v1', phase='open',
+        timeout_seconds=timeout, request_sha256=hashlib.sha256(request.data).hexdigest(),
+        http_status=None, response_headers={}, headers_elapsed_seconds=None)
+    chunks = []
+    try:
+        with open_response() as response:
+            diagnostic.update(phase='body', http_status=getattr(response, 'status', None),
+                headers_elapsed_seconds=time.monotonic()-started)
+            headers = getattr(response, 'headers', {})
+            diagnostic['response_headers'] = {name: headers.get(name) for name in SAFE_HEADERS
+                                               if headers.get(name) is not None}
+            # read1 preserves already received chunks if a later socket read
+            # times out. File-like test adapters may only expose read().
+            if hasattr(response, 'read1'):
+                while chunk := response.read1(65536):
+                    chunks.append(chunk)
+                remaining = getattr(response, 'length', None)
+                if remaining is not None and remaining > 0:
+                    raise http.client.IncompleteRead(b'', remaining)
+            else:
+                chunks.append(response.read())
+    except (OSError, urllib.error.URLError, http.client.HTTPException) as error:
+        partial = getattr(error, 'partial', b'')
+        if isinstance(partial, bytes):
+            chunks.append(partial)
+        chain, current, seen = [], error, set()
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            chain.append(dict(type=type(current).__name__, errno=getattr(current, 'errno', None)))
+            current = current.__cause__ or (getattr(current, 'reason', None)
+                        if isinstance(getattr(current, 'reason', None), BaseException) else None)
+        if isinstance(error, urllib.error.HTTPError):
+            diagnostic['http_status'] = error.code
+            diagnostic['response_headers'] = {name: error.headers.get(name) for name in SAFE_HEADERS
+                                               if error.headers and error.headers.get(name) is not None}
+        body = b''.join(chunks)
+        diagnostic.update(status='interrupted', elapsed_seconds=time.monotonic()-started,
+            errors=chain, received_bytes=len(body), received_sha256=hashlib.sha256(body).hexdigest())
+        if observer is not None:
+            observer(diagnostic, body)
+        raise
+    body = b''.join(chunks)
+    diagnostic.update(status='complete', elapsed_seconds=time.monotonic()-started,
+        errors=[], received_bytes=len(body), received_sha256=hashlib.sha256(body).hexdigest())
+    if observer is not None:
+        observer(diagnostic, None)
+    return body

@@ -86,7 +86,7 @@ def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tm
     from edara.agent import runtime
     from edara.agent.runtime_config import template
     from edara.agent.campaign_budget import campaign_policy
-    from edara.agent.policy import _DECISION_ACTION_TYPE
+    from edara.agent.policy import SKILL_SELECTION_SCHEMA
     from edara.llm.client import LLMClient
     binding=dict(campaign(tmp_path/'campaign'),bucket='research')
     config=template('evidence-prefix')
@@ -96,6 +96,17 @@ def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tm
     config['memory']['mode']='lexical_baseline'
     (tmp_path/'parser').mkdir()
     config['parser']['artifacts_path']=str(tmp_path/'parser')
+    from edara.stage1_docling import PARSER_RESOURCE_FILES, DOCLING_REQUESTED_VERSION
+    import hashlib
+    entries=[]
+    for name in PARSER_RESOURCE_FILES:
+        path=tmp_path/'parser'/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes(b'synthetic unused parser resource')
+        entries.append(dict(path=name,sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+    manifest=tmp_path/'parser'/'resource-manifest.json'
+    manifest.write_text(json.dumps(dict(docling_version=DOCLING_REQUESTED_VERSION,files=entries)))
+    config['parser']['resource_manifest_sha256']=hashlib.sha256(manifest.read_bytes()).hexdigest()
     topic=tmp_path/'topic.md';topic.write_text('Synthetic topic',encoding='utf-8')
     original_version=importlib.metadata.version
     monkeypatch.setattr(importlib.metadata,'version',lambda name:'2.113.0' if name=='docling' else original_version(name))
@@ -106,9 +117,8 @@ def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tm
         query=json.loads(payload['messages'][1]['content'])['query']
         view=json.loads(query.split('<policy_view>\n')[1].split('\n</policy_view>')[0])
         action=next(a for a in view['legal_actions'] if a['action_type']=='pause')
-        decision=dict(schema_version='edara.agent-policy-decision/v2',
-            decision_type=next(k for k,v in _DECISION_ACTION_TYPE.items() if v=='pause'),
-            selected_action_id=action['action_id'],reason_code='offline_pause',add_nodes=[],research_intent=None)
+        decision=dict(schema_version=SKILL_SELECTION_SCHEMA,
+            capability_id=action['capability_id'],reason_code='offline_pause',material_ids=[],research_intent=None)
         sends.append(payload)
         class Response:
             def __enter__(self): return self

@@ -110,6 +110,84 @@ def test_original_response_and_exact_messages_survive_reopen_without_resend(tmp_
         assert store.verify()["verdict"] == "passed"
 
 
+@pytest.mark.parametrize('failure', ['incomplete', 'timeout', 'open', 'short_length'])
+def test_interrupted_transfer_preserves_partial_and_remains_uncertain(tmp_path, monkeypatch, failure):
+    import hashlib
+    import http.client
+    from email.message import Message
+    requests = []
+    prefix, tail = b'\n{"choices":', b'[{'
+
+    class Response:
+        status = 200
+        length = 9 if failure == 'short_length' else None
+        headers = Message()
+        headers['Content-Type'] = 'application/json'
+        headers['X-Request-ID'] = 'fixture-request'
+        headers['Set-Cookie'] = 'must-not-be-recorded'
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read1(self, size):
+            if not getattr(self, 'started', False):
+                self.started = True
+                return prefix
+            if failure == 'timeout': raise TimeoutError('do-not-log-exception-content')
+            if failure == 'short_length': return b''
+            raise http.client.IncompleteRead(tail, 42)
+
+    def urlopen(request, timeout):
+        requests.append(request)
+        if failure == 'open': raise TimeoutError('do-not-log-exception-content')
+        return Response()
+    monkeypatch.setattr('urllib.request.urlopen', urlopen)
+    ledger = LLMBudgetLedger(_policy(), tmp_path / 'billing.json')
+    with create(tmp_path) as store:
+        call, _ = prepare(store)
+        with pytest.raises(LLMError): transport(store, ledger).obtain(call)
+        record = ModelCallJournal(store).record(call)
+        assert record['phase'] == 'dispatched' and record['response_ref'] is None
+        path = tmp_path / 'control' / 'model_transfers' / (call + '.json')
+        raw = path.read_text()
+        diagnostic = json.loads(raw)
+        expected = b'' if failure == 'open' else prefix + (tail if failure == 'incomplete' else b'')
+        assert base64.b64decode(diagnostic['partial_response_base64']) == expected
+        assert diagnostic['received_sha256'] == hashlib.sha256(expected).hexdigest()
+        assert diagnostic['request_ref'] == record['request_ref']
+        assert diagnostic['phase'] == ('open' if failure == 'open' else 'body')
+        assert diagnostic['status'] == 'interrupted'
+        assert diagnostic['errors'][0]['type'] == ('TimeoutError' if failure in {'timeout','open'} else 'IncompleteRead')
+        assert 'must-not-be-recorded' not in raw and 'do-not-log-exception-content' not in raw
+        assert ledger.receipt()['attempts'][0]['status'] == 'billing_uncertain'
+    with reopen(tmp_path) as store:
+        with pytest.raises(CallOutcomeUnknown): transport(store, ledger).obtain(call)
+        assert len(requests) == 1 and len(ledger.receipt()['attempts']) == 1
+        assert path.read_text() == raw
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_chunked_transfer_keepalive_and_complete_response_are_saved_exactly(tmp_path, monkeypatch):
+    import http.client
+    import io
+    class Sock:
+        def makefile(self, *args):
+            body = b'\n\n' + response_bytes()
+            chunks = [body[:2], body[2:]]
+            return io.BytesIO(b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n' +
+                b''.join(('%x\r\n' % len(c)).encode()+c+b'\r\n' for c in chunks) + b'0\r\n\r\n')
+    def urlopen(request, timeout):
+        response = http.client.HTTPResponse(Sock()); response.begin(); return response
+    monkeypatch.setattr('urllib.request.urlopen', urlopen)
+    ledger = LLMBudgetLedger(_policy(), tmp_path / 'billing.json')
+    with create(tmp_path) as store:
+        call, _ = prepare(store)
+        text, _ = transport(store, ledger).obtain(call)
+        assert json.loads(text) == {'answer':'fixture'}
+        saved, _ = ModelCallJournal(store).saved_response(call)
+        assert base64.b64decode(json.loads(saved)['provider_response_base64']) == b'\n\n' + response_bytes()
+        diagnostic = json.loads((tmp_path/'control'/'model_transfers'/(call+'.json')).read_text())
+        assert diagnostic['status'] == 'complete' and diagnostic['partial_response_base64'] is None
+
+
 @pytest.mark.parametrize('content', ['', '{"answer":"partial"}'])
 def test_truncated_response_is_retained_charged_and_not_retried(tmp_path, monkeypatch, content):
     from edara.agent.model_transport import ProviderOutputTruncated

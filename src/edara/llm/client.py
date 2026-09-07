@@ -573,6 +573,7 @@ class LLMClient:
         json_mode: bool = False,
         request_options_override: Mapping[str, object] | None = None,
         response_observer: Callable[[bytes, Mapping[str, object] | None], None] | None = None,
+        transfer_observer: Callable[[dict, bytes | None], None] | None = None,
     ) -> LLMResponse:
         """发送聊天请求
 
@@ -670,8 +671,11 @@ class LLMClient:
                         "Authorization": f"Bearer {api_key}",
                     },
                 )
-                with self._open_live(req, endpoint_url) as resp:
-                    raw_response_bytes = resp.read()
+                from .transfer_diagnostics import read_response
+
+                raw_response_bytes = read_response(
+                    lambda: self._open_live(req, endpoint_url), req,
+                    timeout=self.timeout, observer=transfer_observer)
                 if response_observer is not None:
                     response_observer(raw_response_bytes, None if ledger is None or reservation is None
                                       else ledger.attempt_record(reservation))

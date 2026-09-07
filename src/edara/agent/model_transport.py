@@ -158,12 +158,23 @@ class JournalModelTransport:
                             "budget_attempt": budget_attempt}
                 self.journal.save_response(call_id, canonical_bytes(envelope), usage=_provider_usage(raw))
 
+            def transfer_diagnostic(diagnostic, partial):
+                from edara.artifacts import atomic_write_json
+                from .store_v2 import _checked_path
+                path = _checked_path(self.journal.store.run_dir / 'control' / 'model_transfers' / (call_id + '.json'))
+                value = dict(diagnostic, call_id=call_id, request_ref=record['request_ref'],
+                    partial_response_base64=None if partial is None else base64.b64encode(partial).decode('ascii'))
+                if path.exists():
+                    raise StateStoreError('A model transfer diagnostic already exists for this call.')
+                atomic_write_json(path, value)
+
             parameters = request["parameters"]
             # The callback persists even malformed JSON before the client tries
             # parsing or reconciling its price ledger. Errors remain errors.
             self.client.chat(request["messages"], max_tokens=parameters["max_tokens"],
                 temperature=parameters["temperature"], json_mode=True,
-                request_options_override=parameters["request_options"], response_observer=capture)
+                request_options_override=parameters["request_options"], response_observer=capture,
+                transfer_observer=transfer_diagnostic)
         saved, usage = self.journal.saved_response(call_id)
         response, attempt = read_provider_delivery(saved, model_id=self.identity["model_id"], usage=usage)
         from .campaign_budget import CampaignLedger

@@ -231,8 +231,10 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
 
     def resume(self, *, created_at):
         from .run_control import control_batch
+        from .connection_recovery import connection_status
         self.store.verify()
-        if self.status()['status'] == 'paused':
+        status=self.status()['status']
+        if status == 'paused' or status == 'running' and connection_status(self.store.view()):
             self.store.commit(self.store.head(), control_batch(self.store, status='running',
                 reason_code='resumed', created_at=created_at))
         return self.status()

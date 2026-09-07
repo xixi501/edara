@@ -119,7 +119,8 @@ def test_certificate_error_is_not_automatically_retried(tmp_path,monkeypatch):
         assert store.view().get('connection_recovery',call)['phase']=='blocked'
 
 
-def test_interrupt_during_wait_preserves_deadline_and_reservation(tmp_path,monkeypatch):
+@pytest.mark.parametrize('failure',['none','tcp_all'])
+def test_interrupt_during_wait_preserves_deadline_and_reservation(tmp_path,monkeypatch,failure):
     store,ledger,call,now=setup(tmp_path,monkeypatch)
     state=c.sockets(monkeypatch,'tcp_all')
     factory=recovery.ConnectionRecovery
@@ -132,12 +133,15 @@ def test_interrupt_during_wait_preserves_deadline_and_reservation(tmp_path,monke
         with pytest.raises(KeyboardInterrupt):c.transport(store,ledger).obtain(call)
         assert store.view().get('connection_recovery',call)['deadline']==1600
         request=store.view().get('model_calls',call)['request_ref']
-    now[0]=1500
+    now[0]=1500 if failure=='none' else 1599
     monkeypatch.setattr(recovery,'ConnectionRecovery',factory)
-    state=c.sockets(monkeypatch,'none')
+    state=c.sockets(monkeypatch,failure)
     with AgentStateStoreV2.open(tmp_path,codecs=c.CODECS,validators=c.VALIDATORS,writable=True) as store:
         ledger=LLMBudgetLedger(c.model._policy(),tmp_path/'billing.json')
-        c.transport(store,ledger).obtain(call)
+        store.commit(store.head(),control_batch(store,status='running',reason_code='resumed',created_at=c.NOW))
+        if failure=='none':c.transport(store,ledger).obtain(call)
+        else:
+            with pytest.raises(recovery.ConnectionUnavailable):c.transport(store,ledger).obtain(call)
         assert state['connects']==1 and len(ledger.receipt()['attempts'])==1
         assert store.view().get('model_calls',call)['request_ref']==request
         assert store.view().get('connection_recovery',call)['deadline']==1600

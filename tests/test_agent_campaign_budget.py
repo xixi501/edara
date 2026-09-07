@@ -112,6 +112,10 @@ def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tm
     monkeypatch.setattr(importlib.metadata,'version',lambda name:'2.113.0' if name=='docling' else original_version(name))
     monkeypatch.setenv('DEEPSEEK_API_KEY','synthetic-not-a-secret')
     sends=[]
+    from edara.agent import connection_recovery
+    clock=[1000.0]
+    recovery_type=connection_recovery.ConnectionRecovery
+    monkeypatch.setattr(connection_recovery,'ConnectionRecovery',lambda s,k:recovery_type(s,k,clock=lambda:clock[0]))
     interrupted=[False]
     def send(client,request,endpoint,trace=None):
         if trace is not None:
@@ -144,6 +148,7 @@ def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tm
                 assert task.policy.transport.ledger.report()['attempted_calls']==1
                 pending=task.policy.last_call_id
                 deadline=task.store.view().get('connection_recovery',pending)['deadline']
+            clock[0]=deadline+1
             with runtime.resume_run(tmp_path/name) as task:
                 task.loop.step(created_at=runtime.now(),policy_model=task.policy)
                 assert task.loop.status()['status']=='paused'

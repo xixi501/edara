@@ -200,8 +200,11 @@ def validate_control_transition(view, batch):
         elif record['status'] == 'running':
             gate = (old['status'] == 'running' and config['target'] == 'proposal-prefix'
                     and record['completion_ref'] is not None and record['reason_code'] == 'evidence_gate_passed')
-            if not gate and (old['status'] != 'paused' or record['reason_code'] != 'resumed' or record['turn_id'] is not None):
-                raise StateStoreError("Only a paused run can resume.")
+            from .connection_recovery import connection_status
+            interrupted = (old['status']=='running' and record['reason_code']=='resumed'
+                and record['turn_id'] is None and record['completion_ref'] is None and bool(connection_status(view)))
+            if not gate and not interrupted and (old['status'] != 'paused' or record['reason_code'] != 'resumed' or record['turn_id'] is not None):
+                raise StateStoreError("Resume requires a paused run or an interrupted unsent connection.")
         elif old['status'] != 'running':
             raise StateStoreError("Only a running task can pause or finish.")
         turn = pending_turn(view)

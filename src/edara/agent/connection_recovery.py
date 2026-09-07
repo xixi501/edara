@@ -119,8 +119,8 @@ class ConnectionRecovery:
     def before_attempt(self):
         row=self.row()
         now=self.clock()
+        control=self.store.view().get('run_control','current')
         if row['phase']=='blocked' or row['deadline'] is not None and now>=row['deadline']:
-            control=self.store.view().get('run_control','current')
             if (control is None or control['reason_code']!='resumed'
                     or control['control_id']==row['manual_resume_ref']):
                 if row['phase']!='blocked':self.save(row | dict(phase='exhausted'))
@@ -128,7 +128,12 @@ class ConnectionRecovery:
             self.manual=True
             row=row | dict(manual_resume_ref=control['control_id'])
             self.save(row)
-        elif row['next_attempt_at'] is not None:
+        elif control is not None and control['reason_code']=='resumed' and control['control_id']!=row['manual_resume_ref']:
+            # A resume inside the original window is not a future entitlement
+            # to an extra attempt after that window subsequently expires.
+            row=row | dict(manual_resume_ref=control['control_id'])
+            self.save(row)
+        if not self.manual and row['next_attempt_at'] is not None:
             while self.clock()<min(row['next_attempt_at'],row['deadline']):
                 self.sleep(min(1,min(row['next_attempt_at'],row['deadline'])-self.clock()))
             if self.clock()>=row['deadline']:

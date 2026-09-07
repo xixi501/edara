@@ -3047,7 +3047,9 @@
       "feature_id": "P24-P5-W8",
       "implementation": {
         "boundary": "Additive local transport diagnostics; unchanged scientific journal and SQLite schemas.",
-        "commits": [],
+        "commits": [
+          "716806b16246a57cfcdeb01dca302386c4522b7f"
+        ],
         "paths": [
           "src/edara/llm/client.py",
           "src/edara/llm/transfer_diagnostics.py",
@@ -3063,9 +3065,19 @@
         "Push remote"
       ],
       "problem": "HTTP 200 \u540e\u6b63\u6587\u4e2d\u65ad\u53ea\u80fd\u7559\u4e0b\u7ed3\u679c\u4e0d\u660e\uff0c\u7f3a\u5c11\u54cd\u5e94\u5934\u3001\u9636\u6bb5\u8017\u65f6\u53ca\u5df2\u6536\u5230\u5b57\u8282\uff0c\u65e0\u6cd5\u533a\u5206\u4f20\u8f93\u5931\u8d25\u4e0e\u6a21\u578b\u8f93\u51fa\u9519\u8bef\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "716806b16246a57cfcdeb01dca302386c4522b7f",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/model-transfer-acceptance-v1.json",
+        "schema_version": "edara.model-transfer-acceptance/v1",
+        "sha256": "e6d9acd27e36b0b643b681ceb4bfa8bc40f9304f570393cd4a675e2dd9d488c9",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "716806b16246a57cfcdeb01dca302386c4522b7f"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -3073,7 +3085,7 @@
         "cross-stage",
         "governance"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u6a21\u578b\u54cd\u5e94\u4f20\u8f93\u8bca\u65ad\u4e0e\u4e2d\u65ad\u5b57\u8282\u4fdd\u7559"
     },
     {

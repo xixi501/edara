@@ -459,6 +459,37 @@ class DeepSeekEvidenceProposer:
         return result, receipt, usage
 
 
+def atom_review_messages(atom_set):
+    compact_atoms = []
+    for atom in atom_set["atoms"]:
+        technical = atom["technical_atom"]
+        compact_atoms.append(
+            {
+                "atom_id": atom["atom_id"],
+                "atom_role": technical["atom_role"],
+                "condition": technical["condition"],
+                "mechanism": technical["mechanism"],
+                "expected_effect": technical["expected_effect"],
+                "source_clause": technical["source_clause"],
+                "limitation_notes": technical["limitation_notes"],
+            }
+        )
+    return dict(
+        system=(
+            "You independently classify source-bound TechnicalAtoms. "
+            "Do not perform extended analysis. Return exact JSON immediately."
+        ),
+        prompt=(
+            'Return exactly {"items":[...]}. Cover every atom exactly once with atom_id,verdict accepted/rejected,'
+            "reason_code. Every reason_code must be a concise lowercase snake_case identifier without spaces. Accept "
+            "only if it is atomic and entailed by its exact clause without overclaim, with a grounded use in the research. "
+            "Weak topical relevance alone is not a rejection reason when a transferable mechanism or boundary is useful. "
+            "Use only the shown fields and copy each atom_id exactly. Atoms: "
+            + canonical_json_bytes(compact_atoms).decode("utf-8").strip()
+        ),
+    )
+
+
 class GLMEvidenceReviewer:
     def __init__(self, model: ResearchJSONModel) -> None:
         self.model = model
@@ -517,34 +548,7 @@ class GLMEvidenceReviewer:
 
     @output_boundary
     def review_atoms(self, atom_set: Mapping[str, object]):
-        compact_atoms = []
-        for atom in atom_set["atoms"]:
-            technical = atom["technical_atom"]
-            compact_atoms.append(
-                {
-                    "atom_id": atom["atom_id"],
-                    "atom_role": technical["atom_role"],
-                    "condition": technical["condition"],
-                    "mechanism": technical["mechanism"],
-                    "expected_effect": technical["expected_effect"],
-                    "source_clause": technical["source_clause"],
-                    "limitation_notes": technical["limitation_notes"],
-                }
-            )
-        payload, receipt, usage = self.model.call(
-            system=(
-                "You independently classify source-bound TechnicalAtoms. "
-                "Do not perform extended analysis. Return exact JSON immediately."
-            ),
-            prompt=(
-                'Return exactly {"items":[...]}. Cover every atom exactly once with atom_id,verdict accepted/rejected,'
-                "reason_code. Every reason_code must be a concise lowercase snake_case identifier without spaces. Accept "
-                "only if it is atomic and entailed by its exact clause without overclaim, with a grounded use in the research. "
-                "Weak topical relevance alone is not a rejection reason when a transferable mechanism or boundary is useful. "
-                "Use only the shown fields and copy each atom_id exactly. Atoms: "
-                + self._json(compact_atoms)
-            ),
-        )
+        payload, receipt, usage = self.model.call(**atom_review_messages(atom_set))
         if set(payload) != {"items"}:
             raise ArtifactValidationError("Atom reviewer fields are invalid.")
         known = {a['atom_id'] for a in atom_set['atoms']}

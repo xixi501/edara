@@ -2279,6 +2279,125 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_research_context.py::test_native_context_cannot_omit_required_sources",
+          "tests/test_agent_review_context.py::test_review_inputs_fit_once_and_saved_response_reopens",
+          "tests/test_agent_review_context.py::test_forged_or_unbound_review_projection_is_rejected",
+          "tests/test_agent_review_context.py::test_reviewer_correction_uses_only_its_saved_feedback"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old failed runs remain immutable; fixed context replay is a diagnostic, new acceptance uses a new run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.single_review_projection",
+            "metric_id": "single_review_projection",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.source_binding_enforced",
+            "metric_id": "source_binding_enforced",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.reviewer_independence",
+            "metric_id": "reviewer_independence",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.fixed_state_replay",
+            "metric_id": "fixed_state_replay",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "6dfd468f85673ed537e43a0dc218a03d3caa859a",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "23a63889771e144390e622e9af6dec385b87b5971d4b3119888895660560ed8f",
+        "inputs": [
+          {
+            "path": "src/edara/agent/research_context.py",
+            "sha256": "437a677a370c412d39a117a848caa436c29cffc9695286c6b57c0d5b4a682e55"
+          },
+          {
+            "path": "src/edara/agent/research_model_ports.py",
+            "sha256": "5cd8acbcfd816a3312fad217db41a45fea09ddad820bf84a6a219867492d46be"
+          },
+          {
+            "path": "src/edara/agent/model_transport.py",
+            "sha256": "ef932bd5a25c13c688a4cd4167694b28d6ac1d3dd3bb802462cbf18e1295a49e"
+          },
+          {
+            "path": "src/edara/agent/output_feedback.py",
+            "sha256": "6a681dfddff3a1e8fbdc4272eb292966e3b89fceebe0e35d7de762dc4bd44a08"
+          }
+        ],
+        "observation": "Read-only reproduction: explicit review prompt fits total request budget; duplicate mandatory atom memory exceeds retrieval budget."
+      },
+      "consumers": [
+        "GLMEvidenceReviewer",
+        "NativeResearchContext",
+        "validate_native_context_transition"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/research_memory.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W10"
+        ]
+      },
+      "expected_behavior": "Render source-bound atom review inputs once in the model request; verify their exact projection at submission; reserve retrieval for permitted supplementary sources without raising budgets.",
+      "feature_id": "P24-P5-W11",
+      "implementation": {
+        "boundary": "Existing atom Reviewer port, fixed invocation and context validator; no new Store or capsule schema.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/research_context.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/output_feedback.py",
+          "tests/test_agent_review_context.py"
+        ]
+      },
+      "non_goals": [
+        "Raise request or retrieval limits",
+        "Change scientific review rules",
+        "Rewrite old runs",
+        "Apply unrestricted deduplication to other Evidence inputs",
+        "Push remote"
+      ],
+      "problem": "\u56fa\u5b9a\u539f\u5b50\u8bc4\u5ba1\u8f93\u5165\u53c8\u88ab\u5168\u91cf\u52a0\u5165\u5fc5\u9700\u8bb0\u5fc6\uff0c\u91cd\u590d\u5185\u5bb9\u89e6\u53d1\u68c0\u7d22\u5b50\u9884\u7b97\u5e76\u963b\u65ad\u72ec\u7acb\u8bc4\u5ba1\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u539f\u5b50\u8bc4\u5ba1\u5fc5\u9700\u8f93\u5165\u4e0e\u68c0\u7d22\u9884\u7b97\u5206\u79bb"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_output_probe.py::test_policy_probe_accepts_exact_input_binding_and_reuses_delivery",
           "tests/test_policy_output_probe.py::test_policy_probe_rejects_wrong_material_and_empty_response",
           "tests/test_agent_model_transport.py::test_empty_response_is_retained_charged_and_not_retried",

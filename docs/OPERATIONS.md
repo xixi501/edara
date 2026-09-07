@@ -119,6 +119,8 @@ OpenAlex 候选保留论文元数据，只采用符合既有 HTTPS 约束的直�
 
 完整模型请求使用明确标注的 UTF-8 字节加消息封装上界计量，不冒充供应商的精确 tokenizer。上下文保留紧凑引用与完整审计引用的对应；超出必需来源预算时记录 `required_context_exceeds_budget` 暂停。索引、向量缓存和内存连接均为可重建投影，结束运行时关闭上下文对象。
 
+原子 Reviewer 请求中的必需科学字段与固定 Skill 输入绑定，完整请求预算和补充检索预算分别计量，原子集合不重复进入检索部分。排查上下文暂停时分别检查二者，不通过增大检索预算掩盖重复装配。初审不加入研究侧自评；复审只增加该评审的已保存问题、合格项及修订要求。恢复复用原请求和胶囊，修改装配代码后的真实验收使用新 run，旧 run 仍由其冻结代码读取。
+
 模型、缓存、wheelhouse 和维护记录保留在仓库外 D 盘；模板使用相对路径或调用方显式参数，不提交本机配置。BGE 资源准备工具见 `tools/prepare_agent_embedding.py`，冻结检索配置见 [可靠性配置](../evaluation/manifests/p24-agent-reliability-profile-v1.json)。基础导入不加载 BGE/Docling，正式运行只使用校验后的本地资源。
 
 `tools/agent_memory_benchmark.py` 使用冻结合成查询集比较检索，不调用生成模型。`tools/state_store_v2_benchmark.py --output-dir <外部新目录>` 仅运行 v2 控制节点增长场景，分别报告热读、提交、审计和控制空间；合成 Store 用后清理，保留 report。该工具不运行 v1，也不证明科研状态或性能目标已经验收。

@@ -293,15 +293,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 feedback = None
         if feedback is not None:
             request = view.get('repair_requests', prepared['invocation']['plan_node_id'])
-            prompt += '\n<output_correction>\n' + json.dumps({
-                'feedback_id':feedback['feedback_id'], 'errors':feedback['errors'],
-                **({'research_intent':request['research_intent']} if self.role=='proposer' else {}),
-                'instruction':'Correct these output errors for the original fixed inputs. Preserve source truth and review independence.'
-            }, ensure_ascii=True, sort_keys=True) + '\n</output_correction>'
-            if feedback['field'] is not None:
-                prompt += '\nReturn only {"replacements":{"<zero-based item index>":<corrected item>}} for the problem indices. '
-                prompt += 'The system preserves accepted items exactly. Field: '+str(feedback['field'])
-                prompt += '\nAccepted items (do not regenerate): '+json.dumps(feedback['accepted'],ensure_ascii=True,sort_keys=True)
+            from .output_feedback import corrected_output_prompt
+            prompt = corrected_output_prompt(prompt, feedback, request, self.role)
         existing = journal.find_operation(operation)
         if existing is None:
             context = self.context_factory(journal.store.view(), role=self.role, system=system,

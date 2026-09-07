@@ -21,6 +21,37 @@ def referenced_hashes(value):
         yield value
 
 
+def atom_review_input(view, *, role, invocation_id):
+    """The existing port's exact projection, bound to a committed Skill input."""
+    if role != 'scientific_reviewer' or invocation_id is None:
+        return None
+    prepared = view.get('skill_invocations', invocation_id)
+    if prepared is None or prepared['invocation']['capability_id'] != 'literature.atom.review':
+        return None
+    invocation = prepared['invocation']
+    sha = invocation['inputs']['atom_set_sha256']
+    ref = view.reference('research_artifacts', sha)
+    if ref is None or ref.object_schema not in {
+            'edara.technical-atom-set/v1', 'edara.technical-atom-set/v2', 'edara.technical-atom-set/v3'}:
+        raise StateStoreError('Atom review requires its committed source atom set.')
+    from .research_model_ports import atom_review_messages
+    messages = atom_review_messages(view.read_object(ref))
+    from .output_feedback import repair_feedback, corrected_output_prompt
+    feedback = repair_feedback(view, invocation)
+    if feedback is not None:
+        failed = view.get('model_calls', feedback['call_ids'][-1])
+        request = view.read_object(ObjectRef.parse(failed['request_ref']))
+        if request['operation_id'].split(':model:', 1)[1] == 'scientific_reviewer:0':
+            repair = view.get('repair_requests', invocation['plan_node_id'])
+            messages['prompt'] = corrected_output_prompt(messages['prompt'], feedback, repair, role)
+    return ref, messages
+
+
+def validate_atom_review_input(binding, *, system, prompt):
+    if binding is not None and binding[1] != dict(system=system, prompt=prompt):
+        raise StateStoreError('Atom review prompt differs from its complete source-bound input and authorized correction.')
+
+
 def context_sources(view, *, role, invocation_id=None):
     """Reviewer retrieval follows this invocation, never the whole run history."""
     catalog = material_catalog(view)
@@ -60,6 +91,14 @@ def context_sources(view, *, role, invocation_id=None):
             required.add(atom_sha)
             if role != 'scientific_reviewer':
                 required.add(evidence['artifact']['sha256'])
+    direct = atom_review_input(view, role=role, invocation_id=invocation_id)
+    if direct is not None:
+        if direct[0].sha256 not in active:
+            raise StateStoreError('Atom review input is inactive or outside the role scope.')
+        # The request carries the complete existing review projection. Do not
+        # duplicate its fields or add the proposer's self-assessment via memory.
+        required.discard(direct[0].sha256)
+        allowed.discard(direct[0].sha256)
     if not required <= active:
         raise StateStoreError('Required context sources are inactive or outside the role scope.')
     return allowed | required, required
@@ -91,6 +130,8 @@ class NativeResearchContext:
         self.indexes.clear()
 
     def __call__(self, view, *, role, system, prompt, identity):
+        validate_atom_review_input(atom_review_input(view, role=role, invocation_id=self.invocation_id),
+                                   system=system, prompt=prompt)
         scope = read_task_root(view)['task_id']
         allowed, required_sources = context_sources(view, role=role, invocation_id=self.invocation_id)
         previous = self.indexes.get(role)
@@ -130,6 +171,12 @@ def validate_native_context_transition(view, batch):
         capsule = view.read_object(ObjectRef.parse(request['context_ref']))
         role = capsule['role']
         invocation = request['operation_id'].split(':model:', 1)[0] if role != 'policy' else None
+        import json
+        direct = atom_review_input(view, role=role, invocation_id=invocation)
+        if direct is not None and request['operation_id'] != invocation + ':model:scientific_reviewer:0':
+            raise StateStoreError('Atom review input belongs to its single captured model operation.')
+        validate_atom_review_input(direct, system=capsule['messages'][0]['content'],
+                                   prompt=json.loads(capsule['messages'][1]['content'])['query'])
         allowed, required_sources = context_sources(view, role=role, invocation_id=invocation)
         items = [view.read_object(ObjectRef.parse(ref)) for ref in capsule['source_refs']]
         if any(item['source_ref']['sha256'] not in allowed for item in items):
@@ -141,7 +188,6 @@ def validate_native_context_transition(view, batch):
             raise StateStoreError('Captured context omits mandatory research evidence.')
         if {item['source_ref']['sha256'] for item in items if item['memory_id'] in required} != required_sources:
             raise StateStoreError('Captured context lacks the complete required source set.')
-        import json
         retrieval = json.loads(capsule['messages'][1]['content'])['sources']
         from .research_memory import SOURCE_COLUMNS
         retrieval_count = request_token_upper_bound([{'role':'user','content':canonical_bytes(

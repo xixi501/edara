@@ -1,0 +1,80 @@
+{
+  "bound_commit": "cecbfed39eeeeffb874c0ac88b7984a16759815c",
+  "budget_after": {
+    "accounting": "Conservative cache-miss price upper bound; not a provider invoice.",
+    "attempted_calls": 242,
+    "bucket": "research",
+    "budget_fen": 9000,
+    "cny_upper_bound": {
+      "confirmed": "10.1763471288",
+      "reserved_or_uncertain": "2.0394261246"
+    },
+    "manifest_sha256": "926d772d2654c76737557ff185c63b9621f78e46d78e7230bcaf01f08a5043fb",
+    "remaining_cny": "77.7842267466"
+  },
+  "checks": {
+    "assignment_attribution": null,
+    "multiple_assignments": true,
+    "pre_call_guard": null,
+    "stable_failure_identity": true
+  },
+  "feature_id": "P24-P5-W9",
+  "interpretation": "Historical real output is accepted by the new plan contract; this is a contract replay, not a successful new research run. The fresh run paused before search on an unknown model delivery. Feature remains in progress.",
+  "live": {
+    "atom_focus_observed": false,
+    "audit": {
+      "event_count": 30,
+      "head": {
+        "run_id": "43ecec52-07d9-4048-83d4-e06d1352b57b",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 29,
+        "sha256": "225dddc4c29b49516afaa4ee89e10f891ed64673f204307f4a0cb72da8d81e26"
+      },
+      "projection_valid": true,
+      "schema_version": "edara.agent-state-audit/v2",
+      "verdict": "passed"
+    },
+    "committed_calls": 4,
+    "model_calls": 5,
+    "reason_code": "model_response_uncertain",
+    "report_sha256": "f3b47a1eb33fdcc0320a07ba5668e1a68247a8a6152d60475e11f6c1b49df040",
+    "state_ref": {
+      "run_id": "43ecec52-07d9-4048-83d4-e06d1352b57b",
+      "schema_version": "edara.agent-state-ref/v2",
+      "sequence": 29,
+      "sha256": "225dddc4c29b49516afaa4ee89e10f891ed64673f204307f4a0cb72da8d81e26"
+    },
+    "status": "paused",
+    "uncertain_calls": 1,
+    "verdict": "inconclusive"
+  },
+  "minimal_checks": {
+    "artifact_sha256": "a9cc1786e55e84876198fa185dbc3a0e72dc2424eb19a229e7f8401d1d6b06f2",
+    "details": {
+      "compared_failed_attempts": 5,
+      "distinct_papers": 5,
+      "empty_assignment_attribution": true,
+      "original_assignments": 6,
+      "stable_failure_identity": true,
+      "syntax_imports": true,
+      "v2_rejection_preserved": true,
+      "v3_accepts_original_plan": true
+    },
+    "verdict": "passed"
+  },
+  "not_run": [
+    "pytest and full governance test suite",
+    "wheel/sdist rebuild and clean installation",
+    "live atom extraction and per-assignment attribution",
+    "live exhausted-input guard",
+    "new-process recovery",
+    "Stage 2 and W11"
+  ],
+  "rollback": {
+    "commit": "cecbfed39eeeeffb874c0ac88b7984a16759815c",
+    "preserve_runs": true,
+    "strategy": "git_revert"
+  },
+  "schema_version": "edara.atom-task-repair-observation/v1",
+  "verdict": "inconclusive"
+}

@@ -34,10 +34,16 @@ def test_initial_source_fault_recovers_without_an_atom_and_preserves_prefix(tmp_
     receipt = tmp_path/'fault.json'
     for initial in (True,False):
         with control.open_store(tmp_path/'run',create=initial) as store:
-            loop,policy,*_ = control.setup(store,initialize=initial)
+            loop,policy,policy_transport,*_ = control.setup(store,initialize=initial)
             search = loop.registry.resolve('literature.search')
             search.search_port = SourceAccessFailure(search.search_port,store,receipt,'c'*64)
             if initial:
+                policy_transport.choose_action = lambda view, default: next(
+                    (action for action in view['legal_actions']
+                     if action['capability_id'] == 'literature.search'
+                     and action['plan_node_id'].endswith('-q1')),
+                    default,
+                )
                 for _ in range(16):
                     loop.step(created_at=control.NOW,policy_model=policy)
                     records = [ref for _,ref in store.view().references('research_artifacts')

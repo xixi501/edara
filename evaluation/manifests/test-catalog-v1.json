@@ -4590,12 +4590,14 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "3553911346e97b03d48831ac0ffe2f7d216dbf0b8f5d7aa8f1020b293236bccf",
+      "file_sha256": "a161ccc1c6f7e8d03b0996e8cbc49542d2531fecb9b913c655a7d669a1930b8f",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "14e5a31e500efc6b1ab30821c140a599374b124ee23cd218a34331504e04fa8c"
+      ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "14e5a31e500efc6b1ab30821c140a599374b124ee23cd218a34331504e04fa8c",
+      "source_sha256": "c63ef257b002761f50efe1a99d5fcf957c50e4ea32e5dc2a55ef60f21ef78c58",
       "stable_test_id": "test-8c3dfb6f5830d11e46ab",
       "suite": "unit"
     },
@@ -4606,7 +4608,7 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "3553911346e97b03d48831ac0ffe2f7d216dbf0b8f5d7aa8f1020b293236bccf",
+      "file_sha256": "a161ccc1c6f7e8d03b0996e8cbc49542d2531fecb9b913c655a7d669a1930b8f",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4622,7 +4624,7 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "3553911346e97b03d48831ac0ffe2f7d216dbf0b8f5d7aa8f1020b293236bccf",
+      "file_sha256": "a161ccc1c6f7e8d03b0996e8cbc49542d2531fecb9b913c655a7d669a1930b8f",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4638,7 +4640,7 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "3553911346e97b03d48831ac0ffe2f7d216dbf0b8f5d7aa8f1020b293236bccf",
+      "file_sha256": "a161ccc1c6f7e8d03b0996e8cbc49542d2531fecb9b913c655a7d669a1930b8f",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4654,7 +4656,7 @@
         "P24-P4-W5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "3553911346e97b03d48831ac0ffe2f7d216dbf0b8f5d7aa8f1020b293236bccf",
+      "file_sha256": "a161ccc1c6f7e8d03b0996e8cbc49542d2531fecb9b913c655a7d669a1930b8f",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],

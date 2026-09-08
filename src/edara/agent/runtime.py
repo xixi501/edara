@@ -258,8 +258,8 @@ def create_run(path, *, topic_path, config, target, basis_path=None, ports_build
         runtime = _assemble(store,config,[input_ref],context,ports_builder or build_live_ports)
         capsule = lambda content:store.put_blob('run_capsule',CAPSULE_SCHEMA,content).as_dict()
         registry = runtime.loop.registry
-        root = dict(objective=topic['topic'],constraints=config['research']['constraints'],
-            uncertainties=config['research']['uncertainties'],stop_conditions=['Deliver the independently checked target or an explicit pause.'],
+        root = dict(objective=topic['topic'],constraints=sorted(config['research']['constraints']),
+            uncertainties=sorted(config['research']['uncertainties']),stop_conditions=['Deliver the independently checked target or an explicit pause.'],
             created_at=now(),initial_input_capsules=[input_ref.as_dict()],hard_budget=config['hard_budget'],
             permission_ceiling=dict(credential_access=True,external_execution=target=='exploratory-experiment',filesystem_read=True,
                 filesystem_write=True,model_calls=True,network=True),

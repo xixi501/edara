@@ -108,6 +108,7 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
     dataset = tmp_path / "dataset.json"
     dataset.write_text("{}", encoding="utf-8")
     config = template("exploratory-experiment")
+    config["research"]["constraints"] = ["z constraint", "a constraint"]
     config["network"]["mode"] = "offline"
     config["memory"]["mode"] = "lexical_baseline"
     config["experiment"].update(python_executable=str(Path(__file__).parents[1] / ".venv" / "Scripts" / "python.exe"),

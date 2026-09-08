@@ -70,6 +70,12 @@ def test_model_ports_preserve_inputs_and_metered_results(operation):
     if "evidence_view" in arguments:
         quote = a["view"]["evidence"][0]["source_quote"]
         assert quote == request["inputs"]["evidence_view"]["evidence"][0]["source_quote"]
+    if operation == "design_experiment":
+        contract = request["output_contract"]
+        assert "dataset, model, code, evaluator, dependency, or input" in contract["assets"]
+        assert "local, public_https, github, huggingface, or generated" in contract["assets"]
+        assert "cpu, gpu, memory, vram, disk, or duration" in contract["resource_requirements"]
+        assert "produced_by must reference a procedure step_id" in contract["expected_artifacts"]
 
 
 def test_model_ports_flow_through_existing_skills_and_reviewer_rejection():

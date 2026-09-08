@@ -49,11 +49,29 @@ def _experiment_contract():
         "string_lists": ["ablations", "baselines", "comparators", "control_variables",
                          "dependent_variables", "independent_variables", "metrics", "non_goals",
                          "stop_conditions"],
-        "assets": "nonempty list of {asset_id, role, origin, identity, version, locator, expected_sha256, required}",
-        "procedures": "ordered nonempty list of {step_id, operation, inputs, procedure, parameters, outputs, depends_on}",
+        "assets": (
+            "nonempty list of {asset_id, role, origin, identity, version, locator, "
+            "expected_sha256, required}; role is dataset, model, code, evaluator, dependency, "
+            "or input; origin is local, public_https, github, huggingface, or generated; "
+            "generated requires locator=null; public_https/github/huggingface require a locator; "
+            "github/huggingface also require a frozen nonnull version; expected_sha256 may be null; "
+            "required is boolean"
+        ),
+        "development_split": "nonempty development-only split description; do not name final, heldout, holdout, or test data",
+        "procedures": (
+            "ordered nonempty list of {step_id, operation, inputs, procedure, parameters, outputs, "
+            "depends_on}; parameters is a list of unique {name, value}; depends_on may reference only "
+            "earlier unique step_id values"
+        ),
         "measurements": "one object per metric: {metric, definition, inputs, aggregation, interpretation}",
-        "resource_requirements": "nonempty list of {resource_type, amount, basis, status}; status is estimated or verified",
-        "expected_artifacts": "nonempty list of {artifact_id, produced_by, contents}",
+        "resource_requirements": (
+            "nonempty list of unique resource types using exactly {resource_type, amount, basis, status}; "
+            "resource_type is cpu, gpu, memory, vram, disk, or duration; status is estimated or verified"
+        ),
+        "expected_artifacts": (
+            "nonempty list of unique {artifact_id, produced_by, contents}; produced_by must reference "
+            "a procedure step_id"
+        ),
         "seeds": "nonempty list of unique nonnegative integers",
         "repetitions": "positive integer",
         "remaining_fields": "nonempty strings",

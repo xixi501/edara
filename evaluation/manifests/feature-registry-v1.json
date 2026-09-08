@@ -3231,6 +3231,106 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_atomization_planning.py::test_completed_identical_passage_request_becomes_policy_feedback",
+          "tests/test_agent_atomization_planning.py::test_completed_passage_binding_allows_changed_intent_and_other_materials"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Frozen run08 remains immutable; a new run verifies that successful no-change bindings do not recur."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.completed_identical_request_rejected",
+            "metric_id": "completed_identical_request_rejected",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.alternative_materials_remain_available",
+            "metric_id": "alternative_materials_remain_available",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "47d797ca50f166ebfeffa861a30258ea526565ff",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "83665d0d3ee99de6aa83ce7a60b780ab7ac23937f08dfc436f017bc4f7bbbc94",
+        "inputs": [
+          {
+            "path": "src/edara/agent/atomization_planning.py",
+            "sha256": "7164fbe33a08be5fc15ef19e35af02dc9c66ab2d826705533ec83f8091c254f4"
+          },
+          {
+            "path": "src/edara/agent/parameterized_planning.py",
+            "sha256": "a5e4785c4eb65c5b3e82287fff9582539866da82b552bd2afe57d890794668e6"
+          }
+        ],
+        "observation": "run08 repeatedly selected literature.passage.rank with the same committed material binding after the deterministic Skill had already completed successfully, producing no new source identity and delaying focus selection."
+      },
+      "consumers": [
+        "Stage 1 parameterized Policy view",
+        "NativeResearchLoop"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/atomization_planning.py",
+          "src/edara/agent/parameterized_planning.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W5",
+          "P24-P5-W6"
+        ]
+      },
+      "expected_behavior": "After a deterministic Stage 1 passage selection completes successfully, Policy is told that the material binding was already consumed and an identical capability, source and research-intent request becomes durable corrective feedback instead of another Skill execution; changed research intent and different sources or sections remain available.",
+      "feature_id": "P24-P5-W19",
+      "implementation": {
+        "boundary": "Annotate completed passage bindings and reject only an already completed identical capability, source and research-intent request before another Skill execution; do not force a successor, infer scientific progress, alter stored history or add another controller.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/atomization_planning.py",
+          "src/edara/agent/parameterized_planning.py",
+          "tests/test_agent_atomization_planning.py",
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/plan.md"
+        ]
+      },
+      "non_goals": [
+        "Force Policy to choose atom focus or Stage 2",
+        "Block the same Skill on a different source, section or source version",
+        "Rewrite or resume frozen run08 with new code",
+        "Add a generic scheduler or workflow successor table",
+        "Push remote"
+      ],
+      "problem": "Successful deterministic Stage 1 actions remain in the material catalogue with the same immutable inputs, so Policy can repeatedly choose an operation that cannot produce new information and consume budget without advancing research.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-1",
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u6210\u529f\u6750\u6599\u7ed1\u5b9a\u7684\u91cd\u590d\u9009\u62e9\u6291\u5236"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_output_probe.py::test_policy_probe_accepts_exact_input_binding_and_reuses_delivery",
           "tests/test_policy_output_probe.py::test_policy_probe_rejects_wrong_material_and_empty_response",
           "tests/test_agent_model_transport.py::test_empty_response_is_retained_charged_and_not_retried",

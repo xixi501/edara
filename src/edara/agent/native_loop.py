@@ -107,6 +107,17 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 return None
             try:
                 decision = policy_model.decide(policy_view)
+                from .atomization_planning import repeats_completed_passage_request
+                if repeats_completed_passage_request(view, policy_view, decision):
+                    raise ModelOutputError(
+                        'This passage selection already completed for the same fixed '
+                        'sources and research intent.',
+                        errors={'selection': (
+                            'Choose another material or Skill, or materially change the '
+                            'research question, evidence goals, priorities, strategy, or '
+                            'uncertainties before reading this source binding again.'
+                        )},
+                    )
             except ModelOutputError as error:
                 _, update = prepare_feedback(self.store, error, role='policy', capability='agent.policy',
                     created_at=created_at, call_ids=[policy_model.last_call_id], policy_view=policy_view)

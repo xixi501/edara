@@ -60,6 +60,53 @@ def section_id(chunk_index_sha256, section):
     return 'section-' + digest(dict(chunk_index_sha256=chunk_index_sha256, section=section))
 
 
+def _completed_passage_bindings(context):
+    """Return successful fixed inputs that cannot yield a new passage selection."""
+    from .research_capability_routing import execution_history
+
+    view = context.store.view
+    nodes = {node['node_id']: node for node in context.plan['nodes']}
+    bindings = []
+    for execution in execution_history(context.store):
+        invocation = execution['skill_invocation']
+        if (invocation['capability_id'] != PASSAGE_RANK_CAPABILITY
+                or execution['skill_result']['status'] != 'completed'):
+            continue
+        node = nodes.get(invocation['plan_node_id'])
+        request = view.get('atomization_requests', invocation['plan_node_id'])
+        if node is None or request is None:
+            continue
+        bindings.append({
+            'dependencies': sorted(node['dependencies']),
+            'material_ids': sorted(request['material_ids']),
+            'research_intent': request['research_intent'],
+        })
+    return bindings
+
+
+def repeats_completed_passage_request(view, policy_view, decision):
+    """Whether a valid Policy response would repeat an identical completed read."""
+    if (decision.get('decision_type') != 'plan_delta'
+            or decision.get('research_intent') is None):
+        return False
+    selected = next((action for action in policy_view['legal_actions']
+                     if action['action_id'] == decision['selected_action_id']), None)
+    if selected is None or selected['capability_id'] != PASSAGE_RANK_CAPABILITY:
+        return False
+    from .parameterized_planning import bind_selection
+    from .native_routing import native_routing_context
+
+    node, materials = bind_selection(
+        policy_view, selected, decision.get('material_ids', [])
+    )
+    expected = {
+        'dependencies': sorted(node['dependencies']),
+        'material_ids': sorted(materials),
+        'research_intent': decision['research_intent'],
+    }
+    return expected in _completed_passage_bindings(native_routing_context(view))
+
+
 def choices(context):
     from .research_capability_routing import research_node, outputs_by_node
     from .discovery_planning import choices as discovery_choices
@@ -67,6 +114,7 @@ def choices(context):
     if not active_atomization(plan) or any(n['state'] in {'ready', 'pending'} for n in plan['nodes']):
         return []
     outputs = outputs_by_node(context.store)
+    completed_passages = _completed_passage_bindings(context)
     nodes = {n['node_id']: n for n in plan['nodes']}
     active = {k:n for k,n in nodes.items() if n['state'] == 'verified'}
     offered = discovery_choices(context, after_shortlist=True)
@@ -88,6 +136,18 @@ def choices(context):
             feedback.append(item)
 
     def add(capability, dependencies, description, materials=()):
+        if capability == PASSAGE_RANK_CAPABILITY:
+            previous = sum(
+                item['dependencies'] == sorted(dependencies)
+                and item['material_ids'] == sorted(materials)
+                for item in completed_passages
+            )
+            if previous:
+                description += (
+                    f' This exact source binding has completed {previous} time(s). '
+                    'Choose it again only with a substantively changed research_intent; '
+                    'an identical request is returned as corrective feedback.'
+                )
         node = research_node(capability, dependencies,
             dict(atomization_revision=plan['revision'], material_ids=list(materials)))
         node['node_id'] = node['node_id'].replace('node-', 'node-atomization-', 1)

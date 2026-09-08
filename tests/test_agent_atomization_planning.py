@@ -10,12 +10,14 @@ from edara.agent.discovery_planning import prepare_discovery_batch
 from edara.agent.plan_state import read_plan
 from edara.agent.research_capability_routing import outputs_by_node
 from edara.agent.native_routing import native_routing_context
+from edara.agent.research_autonomy import build_research_plan_intent
 from edara.agent.research_evidence_skills import (
     SHORTLIST_VERIFY_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY,
     PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_REVIEW_CAPABILITY, ATOM_FOCUS_CAPABILITY,
     EVIDENCE_QUERY_CAPABILITY, QUERY_PLAN_CAPABILITY,
 )
 from edara.agent.store_v2 import CommitBatch, StateUpdate, StateStoreError
+from edara.agent.turn_state import pending_turn
 from edara.errors import SearchAPIError
 
 
@@ -230,6 +232,67 @@ def test_policy_section_selection_preserves_exact_source_chunks(tmp_path):
         expected = [c['chunk_id'] for c in chunks if section_id(selection['chunk_index_sha256'], c['section']) in chosen]
         assert sorted(selection['selected_chunk_ids']) == sorted(expected)
         assert expected
+        assert store.verify()['verdict'] == 'passed'
+
+
+def _choose_question_passage(view, default):
+    return next(action for action in view['legal_actions']
+                if action['capability_id'] == PASSAGE_RANK_CAPABILITY
+                and not selected_materials(action))
+
+
+def _complete_one_question_passage(loop, policy, transport):
+    advance(loop, policy, PDF_PARSE_CAPABILITY)
+    loop.step(created_at=f.NOW, policy_model=policy)
+    transport.choose_action = _choose_question_passage
+    loop.step(created_at=f.NOW, policy_model=policy)
+    loop.step(created_at=f.NOW, policy_model=policy)
+
+
+def test_completed_identical_passage_request_becomes_policy_feedback(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        _complete_one_question_passage(loop, policy, transport)
+        before_nodes = [node for node in read_plan(store.view())['nodes']
+                        if node['capability_id'] == PASSAGE_RANK_CAPABILITY]
+
+        loop.step(created_at=f.NOW, policy_model=policy)
+
+        feedback = [store.view().read_object(ref)
+                    for _, ref in store.view().references('output_feedback')]
+        assert feedback[-1]['role'] == 'policy'
+        assert 'selection' in feedback[-1]['errors']
+        assert pending_turn(store.view()) is None
+        after_nodes = [node for node in read_plan(store.view())['nodes']
+                       if node['capability_id'] == PASSAGE_RANK_CAPABILITY]
+        assert after_nodes == before_nodes
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_completed_passage_binding_allows_changed_intent_and_other_materials(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        _complete_one_question_passage(loop, policy, transport)
+        prepared = loop.kernel.prepare_turn(plan=read_plan(store.view()))
+        passage_materials = [item for item in prepared.materials
+                             if item['capability_id'] == PASSAGE_RANK_CAPABILITY]
+        assert len(passage_materials) > 1
+        assert any('already completed' in item['description'] for item in passage_materials)
+
+        transport.intent_override = build_research_plan_intent(
+            question='Read the same source for a distinct stability boundary',
+            evidence_goals=['solver-specific assumptions'],
+            priorities=['boundary conditions'],
+            strategy='boundary_first',
+            uncertainties=['transfer beyond deterministic solvers'],
+        )
+        before = sum(node['capability_id'] == PASSAGE_RANK_CAPABILITY
+                     for node in read_plan(store.view())['nodes'])
+        loop.step(created_at=f.NOW, policy_model=policy)
+        after = sum(node['capability_id'] == PASSAGE_RANK_CAPABILITY
+                    for node in read_plan(store.view())['nodes'])
+        assert after == before + 1
+        assert pending_turn(store.view()) is None
         assert store.verify()['verdict'] == 'passed'
 
 

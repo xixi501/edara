@@ -11,9 +11,10 @@ def parser():
     result = argparse.ArgumentParser(prog='edara-agent',description='原生 Stage 0–3 研究、恢复与审计')
     commands = result.add_subparsers(dest='command',required=True)
     run = commands.add_parser('run',help='按显式目标和配置创建新 run')
-    run.add_argument('--target',required=True,choices=['evidence-prefix','proposal-prefix'])
+    run.add_argument('--target',required=True,choices=['evidence-prefix','proposal-prefix','exploratory-experiment'])
     run.add_argument('--topic',required=True,type=Path)
     run.add_argument('--config',required=True,type=Path)
+    run.add_argument('--basis',type=Path,help='探索实验的来源绑定材料 JSON')
     for command in [run,*(commands.add_parser(name) for name in ['resume','status','audit','rebuild-index','export'])]:
         command.add_argument('--run-dir',required=True,type=Path)
         if command.prog.endswith(('audit','export')):
@@ -31,7 +32,7 @@ def execute(args):
     from .runtime_export import export_payload, export_run
     if args.command in {'run','resume'}:
         task = (runtime.create_run(args.run_dir,topic_path=args.topic,
-            config=load_config(args.config,target=args.target),target=args.target)
+            config=load_config(args.config,target=args.target),target=args.target,basis_path=args.basis)
             if args.command=='run' else runtime.resume_run(args.run_dir))
         with task:
             try:

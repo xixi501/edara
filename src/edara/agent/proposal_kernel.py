@@ -27,7 +27,7 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         self.proposal_coordinator = ProposalDesignCoordinator(context)
 
     def coordinator_for(self, context, capability_id):
-        if capability_id in PROPOSAL_CAPABILITIES or capability_id == EVIDENCE_BIND_CAPABILITY:
+        if capability_id in self.proposal_coordinator.capability_ids:
             return ProposalDesignCoordinator(context)
         return super().coordinator_for(context, capability_id)
 
@@ -107,9 +107,8 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
                 obligation_state_sha256=obligation_sha,
                 obligation_state={"obligations": []},
             )
-        proposal = [
-            item for item in active if item["capability_id"] in {*PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY}
-        ]
+        proposal = [item for item in active
+                    if item["capability_id"] in self.proposal_coordinator.capability_ids]
         if not proposal:
             return super().prepare_turn(plan=plan)
         drafts = list(

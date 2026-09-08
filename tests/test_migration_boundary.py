@@ -124,7 +124,8 @@ def test_external_baseline_cannot_silently_change():
 def test_docs_describe_components_and_unfinished_integration():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
-    assert "`edara-agent` 提供 Stage 0–3" in readme
+    assert "`exploratory-experiment` 目标允许" in readme
+    assert "Codex CLI 按卡片实现本机 Python 实验" in readme
     assert "原生来源 Evidence 随研究执行提交" in architecture
     assert "W11 独立完成事务重新核对固定状态" in architecture
     assert "统一入口由 `cli.py` 和 `runtime.py` 装配" in architecture

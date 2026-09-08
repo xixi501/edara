@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import hashlib
 import html
+import io
 import json
 import os
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 
 import pytest
 
 from edara.agent.experiment_resources import (
+    HTTPSResourceFetcher,
     RESOURCE_PREPARE_CAPABILITY,
     resolve_resource_locator,
     validate_resource_preparation,
@@ -52,6 +55,37 @@ class FakeFetcher:
             "resolved_locator": url,
             "media_type": "application/octet-stream",
         }
+
+
+class _Headers:
+    def get_content_type(self):
+        return "application/octet-stream"
+
+
+class _Response(io.BytesIO):
+    headers = _Headers()
+
+    def geturl(self):
+        return "https://data.example.org/final.bin"
+
+
+class _NetworkTransport:
+    @contextmanager
+    def open(self, opener, request, *, timeout, max_bytes):
+        del opener, request, timeout, max_bytes
+        yield _Response(b"downloaded bytes")
+
+
+def test_https_fetcher_writes_into_precreated_temporary_file(tmp_path):
+    target = tmp_path / ".resource.part"
+    target.touch()
+    result = HTTPSResourceFetcher(_NetworkTransport()).fetch(
+        url="https://data.example.org/source.bin",
+        target=target,
+        max_bytes=1024,
+    )
+    assert target.read_bytes() == b"downloaded bytes"
+    assert result["sha256"] == hashlib.sha256(b"downloaded bytes").hexdigest()
 
 
 def _card(workspace: MemoryWorkspace, *, assets=None, experiment_kind="exploratory"):

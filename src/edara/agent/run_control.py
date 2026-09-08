@@ -22,7 +22,7 @@ def control_config(view):
     except (ValueError, KeyError, TypeError) as error:
         raise StateStoreError("Run lacks its frozen control configuration.") from error
     if (set(value) != {"schema_version", "target", "limits"} or value['schema_version'] != CONFIG_SCHEMA
-            or value['target'] not in {"evidence-prefix", "proposal-prefix"}
+            or value['target'] not in {"evidence-prefix", "proposal-prefix", "exploratory-experiment"}
             or set(value['limits']) != set(LIMITS)
             or any(type(value['limits'][k]) is not int or value['limits'][k] < 0 for k in LIMITS)
             or value['limits']['max_steps'] == 0):

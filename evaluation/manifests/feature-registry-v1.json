@@ -5210,6 +5210,161 @@
       ],
       "status": "accepted",
       "title": "\u5b8c\u6574\u5b9e\u9a8c\u6267\u884c\u5361\u4e0e\u81ea\u52a8\u8d44\u6e90\u51c6\u5907"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
+          "tests/test_experiment_handoff.py::test_https_fetcher_writes_into_precreated_temporary_file",
+          "tests/test_experiment_handoff.py::test_resource_skill_reuses_local_acquires_public_and_defers_generated",
+          "tests/test_agent_native_proposal.py::test_native_proposal_normal_and_complete_sources",
+          "tests/test_agent_cli.py::test_runtime_configuration_refuses_implicit_live_or_budget_expansion"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs keep their frozen code and completion meaning; current acceptance uses an explicit read-only material basis and a new native experiment run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.exploratory_entry_preserves_source_status",
+            "metric_id": "exploratory_entry_preserves_source_status",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.codex_implementation_bound_to_card",
+            "metric_id": "codex_implementation_bound_to_card",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.independent_implementation_review",
+            "metric_id": "independent_implementation_review",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.formal_experiment_recorded",
+            "metric_id": "formal_experiment_recorded",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.reviewed_feedback_round_completed",
+            "metric_id": "reviewed_feedback_round_completed",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "4a2de9fb4d535240aab10147173eef7bdadd734b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "4424580b81aada0ff28e17c8b0d4065dd6311595545ee82931fc9485d9330607",
+        "inputs": [
+          {
+            "path": "src/edara/agent/proposal_contracts.py",
+            "sha256": "234fa16dbff2dc4b25aa43002cdcabdd75eb20e918d8e85fad6b69a9f370d399"
+          },
+          {
+            "path": "src/edara/agent/proposal_capability_routing.py",
+            "sha256": "1ed6e3274342bcf5ab1c9e0a05f9336d4ed16e54fe7de987ec4d6bd3e21ce7a4"
+          },
+          {
+            "path": "src/edara/agent/native_proposal_state.py",
+            "sha256": "49590ccbf1a54bce0839911a2fd887541271aeb89d7b0638698ced4e7acafeef"
+          },
+          {
+            "path": "src/edara/agent/experiment_resources.py",
+            "sha256": "d2dd9a494d6220ecac30a0bb0f6267925ee2dbe458fa98689bd8077d0786284e"
+          },
+          {
+            "path": "docs/plan.md",
+            "sha256": "8e963e292fed948a29fd94c4db996f00ca3a850388c25680bf2ed9eac4efd9fd"
+          }
+        ],
+        "observation": "P24-X1 could compile and prepare a complete experiment card, but the native Agent had no exploratory entry, Codex implementation Skill, independent code-fidelity review, formal local experiment execution, result review, or Policy feedback round."
+      },
+      "consumers": [
+        "Exploratory research run",
+        "Future experiment revision loop",
+        "Future research report generation"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X1",
+          "P24-W12"
+        ]
+      },
+      "expected_behavior": "Import a bounded set of reviewed research materials without elevating their status, design one interpretable exploratory experiment, prepare resources, have the fixed Codex CLI profile implement it, independently review scientific fidelity, execute the frozen implementation locally, review measured results, and let Policy select one recorded follow-up action.",
+      "feature_id": "P24-X2",
+      "implementation": {
+        "boundary": "Additive exploratory target, source-basis contract, Codex CLI adapter, implementation and result review Skills, local formal execution, feedback choice, and native completion. No W11 rewrite, paid Codex API fallback, remote compute, distributed execution, experiment-result Evidence promotion, or forced second experiment.",
+        "commits": [],
+        "paths": [
+          "README.md",
+          "configs/exploratory-experiment.json",
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/plan.md",
+          "evaluation/README.md",
+          "src/edara/agent/cli.py",
+          "src/edara/agent/experiment_cycle.py",
+          "src/edara/agent/experiment_resources.py",
+          "src/edara/agent/experiment_skills.py",
+          "src/edara/agent/exploration_basis.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_kernel.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/agent/runtime_registration.py",
+          "tests/test_agent_exploratory_experiment.py",
+          "tests/test_experiment_handoff.py",
+          "tools/build_exploration_basis.py"
+        ]
+      },
+      "non_goals": [
+        "Require complete W11 evidence before an exploratory experiment",
+        "Allow Codex to alter scientific choices or modify the E-DARA repository",
+        "Treat execution success or metric improvement as a scientific conclusion",
+        "Build remote compute, distributed execution, checkpoint training, or a second controller",
+        "Force a second experiment after the first reviewed feedback decision"
+      ],
+      "problem": "The independently reviewed execution card stops before implementation. E-DARA cannot yet use incomplete but accurately labelled research material to run an exploratory experiment, verify that generated code preserves the scientific design, record the actual process output, or choose a research response.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-3",
+        "stage-4",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Codex \u7f16\u7801\u3001\u9996\u6b21\u5b9e\u9a8c\u4e0e\u7814\u7a76\u53cd\u9988"
     }
   ],
   "registry_id": "edara-public-features",

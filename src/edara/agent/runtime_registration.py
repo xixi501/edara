@@ -2,6 +2,7 @@
 from .call_journal import CALL_CODECS, validate_call_transition
 from .connection_recovery import CODEC as CONNECTION_CODEC, validate_recovery_transition
 from .evidence_state import EVIDENCE_CODEC, validate_evidence_transition
+from .experiment_cycle import EXPERIMENT_CODECS
 from .execution_state import EXECUTION_CODECS, validate_execution_transition
 from .model_budget_state import validate_model_budget_transition
 from .native_proposal_state import PROPOSAL_CODECS, validate_native_proposal_transition
@@ -18,7 +19,8 @@ from .turn_state import TURN_CODECS, validate_turn_transition
 
 CODECS = (*TASK_CODECS, *PLAN_CODECS, *EXECUTION_CODECS, *CALL_CODECS, *RESEARCH_CODECS,
           *RESEARCH_EXECUTION_CODECS, EVIDENCE_CODEC, *TURN_CODECS, *CONTROL_CODECS,
-          NETWORK_CODEC, MEMORY_CODEC, CAPSULE_V2_CODEC, CONNECTION_CODEC, *PROPOSAL_CODECS)
+          NETWORK_CODEC, MEMORY_CODEC, CAPSULE_V2_CODEC, CONNECTION_CODEC, *PROPOSAL_CODECS,
+          *EXPERIMENT_CODECS)
 VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     execution=validate_execution_transition, calls=validate_call_transition,
     model_budget=validate_model_budget_transition, research_execution=validate_research_execution_transition,

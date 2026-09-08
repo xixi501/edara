@@ -82,7 +82,9 @@ class HTTPSResourceFetcher:
         digest = hashlib.sha256()
         size = 0
         with self.network_transport.open(opener, request, timeout=self.timeout_seconds, max_bytes=max_bytes) as response:
-            with target.open("xb") as handle:
+            # The caller reserves a unique temporary path with mkstemp so the
+            # transfer can be resumed and audited without a name race.
+            with target.open("wb") as handle:
                 while True:
                     block = response.read(1024 * 1024)
                     if not block:

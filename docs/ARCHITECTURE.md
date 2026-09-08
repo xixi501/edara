@@ -50,7 +50,11 @@ Proposal 模型端口及制品变换保留输入、评审与调用 receipt 语�
 
 `edara.minimum-experiment-plan/v2` 保存本次实验的类型、问题、非目标、材料、条件、顺序步骤、测量定义、重复与种子、资源估计、停止条件和三类解释。Reviewer 检查科学设计及交给编码者时是否仍有待定科学选择；`edara.diagnostic-execution-card/v2` 只从通过校验的设计确定性编译，并绑定同一候选、方法、EvidenceView 和设计版本。旧 v1 卡片继续保持轻量诊断含义。
 
-`ExperimentResourceCapabilityPack` 是同一 Skill Registry 的可选扩展。`experiment.resource.prepare` 读取 v2 执行卡，查找显式本地目录或获取冻结的公开单文件，随后保存版本、来源、hash、本机位置和缺项。资源记录不改变执行卡，也不证明编码、环境安装或实验运行成功。下一阶段的编码 Skill 只接收已评审执行卡、资源准备记录和允许的运行环境；科学含义变化必须先形成新版设计和卡片。
+`ExperimentResourceCapabilityPack` 是同一 Skill Registry 的可选扩展。`experiment.resource.prepare` 读取 v2 执行卡，查找显式本地目录或获取冻结的公开单文件，随后保存版本、来源、hash、本机位置和缺项。资源记录不改变执行卡，也不证明编码、环境安装或实验运行成功。
+
+`exploratory-experiment` 使用 `edara.exploration-basis/v1` 显式导入一个旧 run 固定状态中的少量材料。`edara.proposal-evidence-view/v3` 保留每项原有评审和状态，并保持 Evidence 集合为空；它允许 Proposal 形成可解释的探索假设，但不能冒充 W11 通过。后续仍沿用同一个 Proposal Kernel、Coordinator、Policy 和 Skill Registry。
+
+`ExperimentCapabilityPack` 依次提供 Codex 实现、独立实现评审、本机正式执行、结果评审和五种 Policy 反馈动作。Codex 输入包含执行卡、完整方法与实验设计、资源记录和允许的 Python；输出绑定源文件及卡片步骤。GLM Reviewer 检查算法、划分、对照、指标和泄漏。正式执行只读取已通过评审的实现，由 E-DARA 启动固定子进程并保存日志、输出清单和测量。反馈动作是 Policy 的一次选择，不是 Coordinator 预设的实验工作流。
 
 ## 迁移身份
 
@@ -120,6 +124,7 @@ Stage 用于研究制品分组；当前代码仍有研究顺序约束，按上�
 | EvidenceGraph | 查询补证、来源陈述、关系评审、图构建、覆盖与 EvidenceGap | 原生来源 Evidence 与研究事务共同提交；完整所需集合由 W11 gate 检查 |
 | ProposalDesign | 问题锚定、假设与竞争假设、选择、方法、本次实验、评审、局部修订、完整执行卡与 Proposal 包 | 原生 EvidenceView、执行提交及独立完成检查共用 v2 Store；尚未执行实验 |
 | ExperimentResource | 根据 v2 执行卡复用本地文件、取得冻结的公开单文件并报告缺项 | 显式注入 D 盘资源根、目录和网络 transport；不安装或执行代码 |
+| Experiment | Codex 编码、实现核对、本机正式执行、结果解释和一次研究反馈 | 固定 Codex CLI 模型；代码目录与研究仓库隔离；实验结果不自动成为来源 Evidence |
 
 `src/edara/search` 保留 arXiv/OpenAlex 检索及有界全文获取实现，网络策略、缓存和请求预算由调用方显式提供；适配器不会创建旧 Agent run。`research_model_ports.py` 和 `proposal_model_ports.py` 持有 Python prompt 与输出验证规则。旧 Markdown Skill 包没有运行时消费者，不作为第二套规则来源恢复；每个旧资源的对应关系或排除理由见 [完整性清单](../evaluation/manifests/agent-migration-completeness-v1.json)。
 

@@ -8,13 +8,13 @@ from .provider_failure import RESEARCH_REVIEWER_IDENTITY
 from .run_control import CONFIG_SCHEMA
 from .store_v2 import StateStoreError
 
-SCHEMA = 'edara.agent-runtime-config/v4'
-PREVIOUS_SCHEMA = 'edara.agent-runtime-config/v3'
+SCHEMA = 'edara.agent-runtime-config/v5'
+PREVIOUS_SCHEMAS = {'edara.agent-runtime-config/v3', 'edara.agent-runtime-config/v4'}
 ROLES = ('policy', 'proposer', 'scientific_reviewer')
 
 
 def template(target):
-    if target not in {'evidence-prefix', 'proposal-prefix'}:
+    if target not in {'evidence-prefix', 'proposal-prefix', 'exploratory-experiment'}:
         raise StateStoreError('Unknown native task target.')
     # Real W11 observations showed that the original profile could exhaust its
     # non-monetary envelope before the first independent atom review.  Keep a
@@ -43,6 +43,10 @@ def template(target):
         literature_sources=['arxiv','openalex'],
         memory=dict(mode='hybrid', model_root=None, resource_manifest_sha256=None),
         parser=dict(artifacts_path=None, resource_manifest_sha256=None, version='2.113.0'),
+        experiment=dict(codex_executable='codex', codex_model='gpt-5.6-luna',
+            codex_reasoning_effort='medium', python_executable=None,
+            coding_timeout_seconds=3600, run_timeout_seconds=86400,
+            resource_root=None, local_catalog={}, max_asset_bytes=4294967296),
         research=dict(intent='Produce the first independently accepted minimal research design.',
             constraints=['Stay within the captured topic and frozen permissions.'],
             uncertainties=['Scientific feasibility requires independent review.']), billing_policy=None, campaign=None)
@@ -63,9 +67,12 @@ def validate_config(value, *, target=None):
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
     fields = set(template('evidence-prefix'))
-    if isinstance(value,dict) and value.get('schema_version')==PREVIOUS_SCHEMA:
+    if isinstance(value,dict) and value.get('schema_version') in PREVIOUS_SCHEMAS:
         fields.remove('literature_sources')
-    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] not in {SCHEMA,PREVIOUS_SCHEMA}:
+        if value.get('schema_version') == 'edara.agent-runtime-config/v4':
+            fields.add('literature_sources')
+        fields.remove('experiment')
+    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] not in {SCHEMA,*PREVIOUS_SCHEMAS}:
         raise StateStoreError('Native runtime configuration fields or schema differ.')
     config = copy.deepcopy(value)
     sources = config.get('literature_sources',['arxiv','openalex'])
@@ -106,6 +113,23 @@ def validate_config(value, *, target=None):
         raise StateStoreError('Runtime memory configuration is invalid.')
     if set(config['parser']) != {'artifacts_path','resource_manifest_sha256','version'} or config['parser']['version'] != '2.113.0':
         raise StateStoreError('Runtime parser differs from the frozen version.')
+    if config['schema_version'] == SCHEMA:
+        experiment = config['experiment']
+        if (not isinstance(experiment,dict) or set(experiment) != set(defaults['experiment'])
+                or experiment['codex_model'] != 'gpt-5.6-luna'
+                or experiment['codex_reasoning_effort'] != 'medium'
+                or not isinstance(experiment['codex_executable'],str) or not experiment['codex_executable']
+                or experiment['python_executable'] is not None and not isinstance(experiment['python_executable'],str)
+                or experiment['resource_root'] is not None and not isinstance(experiment['resource_root'],str)
+                or not isinstance(experiment['local_catalog'],dict)
+                or any(not isinstance(k,str) or not isinstance(v,str) for k,v in experiment['local_catalog'].items())
+                or type(experiment['coding_timeout_seconds']) is not int or not 1 <= experiment['coding_timeout_seconds'] <= 7200
+                or type(experiment['run_timeout_seconds']) is not int or not 1 <= experiment['run_timeout_seconds'] <= 172800
+                or type(experiment['max_asset_bytes']) is not int or not 1 <= experiment['max_asset_bytes'] <= 4294967296):
+            raise StateStoreError('Experiment runtime configuration is invalid.')
+        if frozen_target == 'exploratory-experiment' and (experiment['python_executable'] is None
+                or experiment['resource_root'] is None):
+            raise StateStoreError('Exploratory experiment requires explicit D-drive runtime resources.')
     if set(config['research']) != {'intent','constraints','uncertainties'}:
         raise StateStoreError('Runtime research constraints are incomplete.')
     if config['billing_policy'] is not None:

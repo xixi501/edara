@@ -283,7 +283,7 @@ def native_kernel(view):
     """Choose rules from the frozen task target, never from a caller's preference."""
     if view.get('run_control', 'current') is not None:
         from .run_control import control_config
-        if control_config(view)['target'] == 'proposal-prefix':
+        if control_config(view)['target'] in {'proposal-prefix', 'exploratory-experiment'}:
             from .native_routing import native_routing_context
             from .proposal_kernel import ProposalAgentKernel
             return ProposalAgentKernel(native_routing_context(view))

@@ -10,13 +10,16 @@ from .store_v2 import ObjectRef, StateStoreError, canonical_bytes
 
 
 def export_payload(store, *, reference=None):
+    from .experiment_cycle import EXPERIMENT_CODECS
     from .native_proposal_state import PROPOSAL_VALIDATORS
     from .research_evidence_contracts import STAGE0_V2_VALIDATORS, STAGE1_VALIDATORS, STAGE2_VALIDATORS
     view = store.view(reference)
     materials = []
     for _,ref in view.references('research_artifacts'):
         stage = next((name for name,schemas in [('stage-0',STAGE0_V2_VALIDATORS),('stage-1',STAGE1_VALIDATORS),
-            ('stage-2',STAGE2_VALIDATORS),('stage-3',PROPOSAL_VALIDATORS)] if ref.object_schema in schemas),'shared')
+            ('stage-2',STAGE2_VALIDATORS),('stage-3',PROPOSAL_VALIDATORS),
+            ('stage-4',{codec.schema for codec in EXPERIMENT_CODECS})]
+            if ref.object_schema in schemas),'shared')
         if ref.kind == 'research_artifact':
             materials.append(dict(stage=stage,ref=ref.as_dict(),value=view.read_object(ref)))
     control = view.get('run_control','current')
@@ -29,7 +32,8 @@ def export_payload(store, *, reference=None):
         audit_references={name:[r.as_dict() for _,r in view.references(name)] for name in
             ('action_attempts','model_calls','contexts','control_events','completions','output_feedback',
              'output_receipts','output_compositions','output_reuses')},
-        scientific_boundary='Stage 0–3 artifacts and independent review; no Stage 4 experiment validation or isolated Judge score.')
+        scientific_boundary=('Artifacts preserve their own review status. A recorded exploratory experiment and its '
+            'review do not establish a general scientific claim or an isolated Judge score.'))
 
 
 def export_run(store, output, *, reference=None):
@@ -42,7 +46,7 @@ def export_run(store, output, *, reference=None):
     page = '<!doctype html><meta charset="utf-8"><title>E-DARA 原生研究报告</title>'
     page += '<style>body{font:16px system-ui;max-width:1100px;margin:40px auto;padding:0 20px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f7;padding:20px}summary{cursor:pointer}</style>'
     page += '<h1>E-DARA 原生研究报告</h1><p>'+html.escape(payload['completeness'])+'</p>'
-    page += '<p>系统完成、科学评审和实验有效性分别判断。本报告不提供 Stage 4 实验结论或独立 Judge 评分。</p>'
+    page += '<p>材料状态、实现评审、工程执行、实验解释和一般科学结论分别判断。本报告不提供独立 Judge 评分。</p>'
     page += '<pre>'+html.escape(json.dumps({k:v for k,v in payload.items() if k!='materials'},ensure_ascii=False,indent=2))+'</pre>'
     for item in payload['materials']:
         page += '<details><summary>'+html.escape(item['stage']+' · '+item['ref']['object_schema'])+'</summary><pre>'

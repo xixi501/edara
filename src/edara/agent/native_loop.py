@@ -35,7 +35,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         if store.view().get('run_control', 'current') is not None:
             from .run_control import control_config
             from .native_proposal_state import validate_native_proposal_transition, PROPOSAL_CODECS
-            if control_config(store.view())['target'] == 'proposal-prefix':
+            if control_config(store.view())['target'] in {'proposal-prefix', 'exploratory-experiment'}:
                 if (validate_native_proposal_transition not in store._validators.values() or any(
                         store._codecs.get((codec.kind, codec.schema)) != codec for codec in PROPOSAL_CODECS)):
                     raise StateStoreError('Native Proposal lacks its frozen codecs and domain validator.')
@@ -55,8 +55,19 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         if read_plan(view) is not None:
             raise StateStoreError("Native research initialization requires an absent plan.")
         root = read_task_root(view)
-        frame = minimum_research_evidence_nodes()[0]
-        frame["state"] = "ready"
+        from .run_control import control_config
+        target = control_config(view)['target']
+        if target == 'exploratory-experiment':
+            from .exploration_basis import EXPLORATION_BIND_CAPABILITY
+            from .research_capability_routing import research_node
+            reference = view.reference('exploration_basis', 'current')
+            if reference is None:
+                raise StateStoreError('Exploratory experiment initialization lacks its source basis.')
+            frame = research_node(EXPLORATION_BIND_CAPABILITY, [],
+                                  {'basis_sha256': reference.sha256}, state='ready')
+        else:
+            frame = minimum_research_evidence_nodes()[0]
+            frame["state"] = "ready"
         updates = prepare_plan_updates(self.store, expected_head=view.state_ref,
             plan_id="plan-" + root["task_id"].removeprefix("task-"), nodes=[frame], created_at=created_at)
         return self.store.commit(view.state_ref, CommitBatch(updates, reason="research_plan_initialized"))

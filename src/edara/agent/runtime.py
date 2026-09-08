@@ -14,7 +14,7 @@ from .research_context import NativeResearchContext
 from .research_workspace_v2 import ResearchWorkspaceV2
 from .runtime_config import model_authorization, validate_config
 from .runtime_registration import CODECS, VALIDATORS
-from .store_v2 import AgentStateStoreV2, ObjectRef, StateStoreError, _checked_path
+from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectRef, StateStoreError, StateUpdate, _checked_path
 from .task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
 
 
@@ -60,8 +60,12 @@ def build_live_ports(store, workspace, config, context):
     from .model_transport import JournalModelTransport, NativeResearchJSONModel
     from .network_state import NetworkTransport
     from .native_proposal_state import NativeEvidenceBindSkill, proposal_review_history
-    from .proposal_model_ports import ProposalModelProposer, ProposalModelReviewer
-    from .proposal_skills import ProposalDesignCapabilityPack
+    from .proposal_model_ports import ProposalModelProposer, ProposalModelReviewer, ExperimentModelReviewer
+    from .proposal_skills import ProposalDesignCapabilityPack, ExperimentResourceCapabilityPack
+    from .experiment_resources import HTTPSResourceFetcher
+    from .experiment_cycle import CodexCLIAdapter, LocalExperimentRunner
+    from .experiment_skills import ExperimentCapabilityPack
+    from .exploration_basis import NativeExplorationBindSkill
     from .research_evidence_skills import (LiteratureDiscoveryCapabilityPack, FullTextAtomizationCapabilityPack,
         EvidenceGraphCapabilityPack, DoclingDocumentParser)
     from .research_model_ports import DeepSeekEvidenceProposer, GLMEvidenceReviewer
@@ -122,7 +126,8 @@ def build_live_ports(store, workspace, config, context):
     proposer,reviewer = DeepSeekEvidenceProposer(models['proposer'],providers=sources),GLMEvidenceReviewer(models['scientific_reviewer'])
     if reviewer.identity != config['roles']['scientific_reviewer']['identity']:
         raise StateStoreError('Scientific reviewer differs from the configured native role.')
-    proposal = config['control']['target'] == 'proposal-prefix'
+    target = config['control']['target']
+    proposal = target in {'proposal-prefix', 'exploratory-experiment'}
     packs = [LiteratureDiscoveryCapabilityPack(workspace,proposer,LiveLiteratureProvider(adapter,providers=sources),reviewer,reviewer.identity),
         FullTextAtomizationCapabilityPack(workspace,LiveFullTextAcquisition(adapter,store.run_dir),proposer,reviewer,reviewer.identity,DoclingDocumentParser(store.run_dir/'control'/'parser_processes')),
         EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=True)]
@@ -131,7 +136,25 @@ def build_live_ports(store, workspace, config, context):
         proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'])
         proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
             review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix))
-        skills.extend([NativeEvidenceBindSkill(workspace),*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer).skills()])
+        binding = NativeEvidenceBindSkill(workspace) if target == 'proposal-prefix' else NativeExplorationBindSkill(workspace)
+        skills.extend([binding,*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer).skills()])
+    if target == 'exploratory-experiment':
+        experiment = config['experiment']
+        resource_root = local_directory(experiment['resource_root'], must_exist=False)
+        python_executable = _checked_path(Path(experiment['python_executable']))
+        if not python_executable.is_file() or (sys.platform == 'win32' and python_executable.drive.casefold() != 'd:'):
+            raise StateStoreError('Experiment Python requires an existing D-drive executable.')
+        catalog = {key:_checked_path(Path(value)) for key,value in experiment['local_catalog'].items()}
+        skills.extend(ExperimentResourceCapabilityPack(workspace,resource_root,
+            catalog,HTTPSResourceFetcher(network_transport),experiment['max_asset_bytes']).skills())
+        experiment_reviewer = ExperimentModelReviewer(models['scientific_reviewer'], reviewer.identity)
+        skills.extend(ExperimentCapabilityPack(workspace,
+            codex_adapter=CodexCLIAdapter(Path(experiment['codex_executable']),
+                timeout_seconds=experiment['coding_timeout_seconds']),
+            work_root=store.run_dir/'experiments', python_executable=python_executable,
+            runner=LocalExperimentRunner(python_executable=python_executable,
+                timeout_seconds=experiment['run_timeout_seconds']),
+            reviewer=experiment_reviewer).skills())
     return SkillRegistry(skills),policy,tuple(models.values()),network_transport
 
 
@@ -197,7 +220,7 @@ def _assemble(store, config, input_refs, context, ports_builder):
         raise
 
 
-def create_run(path, *, topic_path, config, target, ports_builder=None):
+def create_run(path, *, topic_path, config, target, basis_path=None, ports_builder=None):
     from .research_evidence_skills import build_research_topic_input
     config = validate_config(config,target=target)
     path = local_directory(path,must_exist=False)
@@ -223,13 +246,22 @@ def create_run(path, *, topic_path, config, target, ports_builder=None):
             handle.flush()
             os.fsync(handle.fileno())
         input_ref = store.put_object('research_artifact',topic)
+        basis_ref = None
+        if target == 'exploratory-experiment':
+            from .exploration_basis import validate_exploration_basis
+            if basis_path is None:
+                raise StateStoreError('Exploratory experiment requires an explicit source-basis file.')
+            basis = validate_exploration_basis(json.loads(_checked_path(Path(basis_path)).read_text(encoding='utf-8')))
+            if basis['topic_sha256'] != topic['source_sha256']:
+                raise StateStoreError('Exploration basis belongs to another captured topic.')
+            basis_ref = store.put_object('research_artifact', basis)
         runtime = _assemble(store,config,[input_ref],context,ports_builder or build_live_ports)
         capsule = lambda content:store.put_blob('run_capsule',CAPSULE_SCHEMA,content).as_dict()
         registry = runtime.loop.registry
         root = dict(objective=topic['topic'],constraints=config['research']['constraints'],
             uncertainties=config['research']['uncertainties'],stop_conditions=['Deliver the independently checked target or an explicit pause.'],
             created_at=now(),initial_input_capsules=[input_ref.as_dict()],hard_budget=config['hard_budget'],
-            permission_ceiling=dict(credential_access=True,external_execution=False,filesystem_read=True,
+            permission_ceiling=dict(credential_access=True,external_execution=target=='exploratory-experiment',filesystem_read=True,
                 filesystem_write=True,model_calls=True,network=True),
             allowed_capabilities=sorted(['agent.plan.extend',*registry._skills]),
             policy_identity=config['roles']['policy']['identity'],
@@ -240,6 +272,9 @@ def create_run(path, *, topic_path, config, target, ports_builder=None):
             skill_capsule=capsule(canonical_json_bytes([s.skill_spec for _,s in sorted(registry._skills.items())])),
             evaluator_capsule=capsule(b'native-fixed-view-completion/v1'))
         initialize_task(store,root)
+        if basis_ref is not None:
+            store.commit(store.head(), CommitBatch((StateUpdate('research_artifacts',basis_ref.sha256,basis_ref),
+                StateUpdate('exploration_basis','current',basis_ref)), (basis_ref,), reason='exploration_basis_imported'))
         runtime.loop.initialize_control(created_at=now())
         runtime.loop.initialize_plan(created_at=now())
         return runtime

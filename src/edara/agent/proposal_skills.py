@@ -268,6 +268,7 @@ def _validate_candidate_evidence(
         candidate,
         evidence_view,
         context="Proposal candidate",
+        allow_empty=evidence_view.get("schema_version") == "edara.proposal-evidence-view/v3",
     )
 
 
@@ -513,7 +514,11 @@ class ProblemAnchorSkill(_ProposalSkill):
             constraints=list(scope["constraints"]),
             non_goals=list(scope["exclude"]),
             success_conditions=[
-                "Produce one evidence-bound falsifiable hypothesis",
+                (
+                    "Produce one source-bound exploratory falsifiable hypothesis"
+                    if view["schema_version"] == "edara.proposal-evidence-view/v3"
+                    else "Produce one evidence-bound falsifiable hypothesis"
+                ),
                 "Compile one development-only diagnostic execution card",
             ],
             uncertainties=list(scope["unknowns"]),

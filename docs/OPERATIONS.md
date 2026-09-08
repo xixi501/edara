@@ -145,7 +145,11 @@ Policy、Proposer 和科学 Reviewer 的真实响应最多等待 900 秒。超�
 
 实验资源准备使用 `ExperimentResourceCapabilityPack` 显式注入 `resource_root`、本地材料目录及现有网络 transport。资源根必须是 D 盘绝对路径。Skill 只处理 v2 执行卡列出的本地文件和公开单文件：GitHub 与 Hugging Face 地址必须绑定卡片声明的 revision；下载完成后核对实际字节、hash 与版本，并保存内容寻址副本。已存在且身份一致的文件直接复用。缺少本地私有材料时返回 `needs_user`，传输不可用时返回 `unavailable`，实验过程生成的文件记录为 `generated_during_experiment`。只有必需外部材料均就绪时状态才是 `ready_for_coding`。
 
-资源准备不会安装 Python 包、克隆整个仓库、获取付费或私有内容，也不会启动实验。执行卡中的资源身份可移植，本机绝对路径只出现在仓库外运行记录。后续编码阶段应读取卡片引用、资源准备记录和允许的运行环境；若需要改变算法、数据划分、对照、指标或影响实验含义的计算预算，应先修订 Proposal。
+资源准备不会安装 Python 包、克隆整个仓库或获取付费或私有内容。探索实验配置还须显式提供 D 盘 `experiment.resource_root` 和 `experiment.python_executable`；`codex_executable` 必须解析为已登录的本机 Codex CLI。编码固定使用 `gpt-5.6-luna`、`medium`、`workspace-write`，不读取研究 API 密钥，也没有付费 API 回退。Codex 只能修改为该次 run 创建的空实验目录。
+
+用 `tools/build_exploration_basis.py` 从一个只读 v2 run 和课题文件生成本次材料 basis，再执行 `edara-agent run --target exploratory-experiment --topic <topic> --basis <basis.json> --config <config.json> --run-dir <new-run>`。basis 保存源 run、固定 StateRef、代码身份、对象 hash 和原评审状态；新 run 不继承旧完成结论。正式实验前必须存在已接受的实现评审。调试和正式运行分开，正式运行保存 stdout、stderr、退出状态、输出 manifest 和 `metrics.json` 中的原始测量。结果 Reviewer 的结论与 Policy 的后续动作另行保存。
+
+实现评审只要求工程修改时，可以用同一执行卡和资源记录创建新的 Codex 尝试；涉及算法、数据划分、对照、指标或科学预算的修改必须回到 Proposal。恢复读取同一对象和运行记录，不根据新目录内容重写旧尝试，也不自动重启结果不明的正式进程。
 
 `tools/agent_memory_benchmark.py` 使用冻结合成查询集比较检索，不调用生成模型。`tools/state_store_v2_benchmark.py --output-dir <外部新目录>` 仅运行 v2 控制节点增长场景，分别报告热读、提交、审计和控制空间；合成 Store 用后清理，保留 report。该工具不运行 v1，也不证明科研状态或性能目标已经验收。
 

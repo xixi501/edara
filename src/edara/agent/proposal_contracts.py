@@ -14,6 +14,7 @@ PROBLEM_ANCHOR_SCHEMA = "edara.problem-anchor/v1"
 
 PROPOSAL_EVIDENCE_VIEW_SCHEMA = "edara.proposal-evidence-view/v1"
 PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA = "edara.proposal-evidence-view/v2"
+PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA = "edara.proposal-evidence-view/v3"
 
 
 HYPOTHESIS_CANDIDATE_SCHEMA = "edara.hypothesis-candidate/v1"
@@ -300,7 +301,9 @@ def _review_rule(value: object, context: str) -> tuple[str, Mapping[str, object]
 
 def validate_proposal_evidence_view(value: object) -> dict[str, object]:
     native = isinstance(value, dict) and value.get('schema_version') == PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA
-    state_fields = {'source_state_ref', 'completion_ref'} if native else {'source_snapshot_sha256'}
+    exploratory = isinstance(value, dict) and value.get('schema_version') == PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA
+    state_fields = ({'source_state_ref', 'completion_ref'} if native else
+                    ({'source_state_ref', 'basis_sha256', 'materials'} if exploratory else {'source_snapshot_sha256'}))
     raw = _exact(
         value,
         {
@@ -311,9 +314,9 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
         } | state_fields,
         "ProposalEvidenceView",
     )
-    if raw["schema_version"] not in {PROPOSAL_EVIDENCE_VIEW_SCHEMA, PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA}:
+    if raw["schema_version"] not in {PROPOSAL_EVIDENCE_VIEW_SCHEMA, PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA, PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA}:
         raise ArtifactValidationError("ProposalEvidenceView schema is unsupported.")
-    if not isinstance(raw["evidence"], list) or not raw["evidence"]:
+    if not isinstance(raw["evidence"], list) or (not exploratory and not raw["evidence"]):
         raise ArtifactValidationError("ProposalEvidenceView requires active Evidence.")
     evidence = []
     for item in raw["evidence"]:
@@ -407,6 +410,14 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
         if completion.run_id != state.run_id or completion.kind != 'completion':
             raise ArtifactValidationError('Native Proposal view lacks its own run completion.')
         normalized.update(source_state_ref=state.as_dict(), completion_ref=completion.as_dict())
+    elif exploratory:
+        from .store_v2 import StateRef
+        state = StateRef.parse(raw['source_state_ref'])
+        materials = raw['materials']
+        if not isinstance(materials, list) or not materials:
+            raise ArtifactValidationError('Exploratory Proposal view requires source materials.')
+        normalized.update(source_state_ref=state.as_dict(), basis_sha256=_sha(raw['basis_sha256'], 'Exploration basis'),
+                          materials=[dict(item) for item in materials])
     else:
         normalized['source_snapshot_sha256'] = _sha(raw['source_snapshot_sha256'], 'Proposal Evidence snapshot')
     return _content_bound(normalized, id_field="evidence_view_id", prefix="proposal-evidence")
@@ -691,7 +702,7 @@ def validate_hypothesis_candidate(value: object) -> dict[str, object]:
         "derivation": derivation,
         "trigger_reason": _identifier(raw["trigger_reason"], "Hypothesis trigger"),
         "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "Hypothesis evidence view"),
-        "evidence_ids": sorted(_ids(raw["evidence_ids"], "Hypothesis Evidence ID")),
+        "evidence_ids": sorted(_ids(raw["evidence_ids"], "Hypothesis Evidence ID", allow_empty=True)),
         "mechanism": _text(raw["mechanism"], "Hypothesis mechanism"),
         "intervention": _text(raw["intervention"], "Hypothesis intervention"),
         "observable_prediction": _text(raw["observable_prediction"], "Hypothesis prediction"),
@@ -984,7 +995,7 @@ def validate_method_design(value: object) -> dict[str, object]:
         "method_id": _identifier(raw["method_id"], "MethodDesign ID"),
         "candidate_sha256": _sha(raw["candidate_sha256"], "MethodDesign candidate"),
         "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "MethodDesign evidence view"),
-        "evidence_ids": sorted(_ids(raw["evidence_ids"], "MethodDesign Evidence")),
+        "evidence_ids": sorted(_ids(raw["evidence_ids"], "MethodDesign Evidence", allow_empty=True)),
         "mechanism": _text(raw["mechanism"], "MethodDesign mechanism"),
         "inputs": _texts(raw["inputs"], "MethodDesign inputs"),
         "outputs": _texts(raw["outputs"], "MethodDesign outputs"),
@@ -1466,11 +1477,12 @@ def build_proposal_design_review_binding(
 
     candidate_sha256 = _digest(normalized_candidate)
     method_sha256 = _digest(normalized_method)
+    exploratory = view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA
     validate_proposal_evidence_binding(
-        normalized_candidate, view, context="Proposal review hypothesis"
+        normalized_candidate, view, context="Proposal review hypothesis", allow_empty=exploratory
     )
     validate_proposal_evidence_binding(
-        normalized_method, view, context="Proposal review method"
+        normalized_method, view, context="Proposal review method", allow_empty=exploratory
     )
     if not set(normalized_method["evidence_ids"]) <= set(
         normalized_candidate["evidence_ids"]
@@ -1994,9 +2006,10 @@ def evaluate_proposal_prefix(
     )
     if candidates["evidence_view_sha256"] != evidence_sha256:
         raise ArtifactValidationError("HypothesisSet Evidence view is cross-bound.")
-    validate_proposal_evidence_binding(selected, view, context="Selected hypothesis")
+    exploratory = view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA
+    validate_proposal_evidence_binding(selected, view, context="Selected hypothesis", allow_empty=exploratory)
     validate_proposal_evidence_binding(
-        normalized_method, view, context="MethodDesign"
+        normalized_method, view, context="MethodDesign", allow_empty=exploratory
     )
     validate_proposal_evidence_binding(
         review,

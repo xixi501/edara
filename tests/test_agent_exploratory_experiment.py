@@ -1,0 +1,154 @@
+import hashlib
+import json
+from pathlib import Path
+
+import control_fixture as c
+import evidence_fixture as e
+import native_proposal_fixture as n
+import proposal_fixture as p
+
+from edara.agent.contracts import canonical_json_bytes
+from edara.agent.experiment_cycle import (
+    CODEX_MODEL, CODEX_REASONING_EFFORT, IMPLEMENTATION_SCHEMA,
+    LocalExperimentRunner, validate_implementation,
+)
+from edara.agent.experiment_resources import HTTPSResourceFetcher
+from edara.agent.experiment_skills import ExperimentCapabilityPack
+from edara.agent.exploration_basis import NativeExplorationBindSkill, build_exploration_basis
+from edara.agent.model_transport import NativeResearchJSONModel
+from edara.agent.native_policy import NativePolicyModel
+from edara.agent.native_proposal_state import proposal_review_history
+from edara.agent.proposal_model_ports import ProposalModelProposer, ProposalModelReviewer, ExperimentModelReviewer
+from edara.agent.proposal_skills import ProposalDesignCapabilityPack, ExperimentResourceCapabilityPack
+from edara.agent.runtime import create_run
+from edara.agent.runtime_config import template
+from edara.agent.runtime_export import export_payload
+from edara.agent.skill import SkillRegistry
+from edara.agent.store_v2 import StateRef
+
+
+class FakeCodex:
+    def implement(self, *, work_directory, bundle, python_executable, source_state_ref):
+        root = Path(work_directory)
+        root.mkdir(parents=True)
+        script = root / "experiment.py"
+        script.write_text(
+            "import json\n"
+            "json.dump({'measurements':[{'metric':'mean absolute error','value':0.5,'unit':'absolute error'}]},"
+            "open('metrics.json','w',encoding='utf-8'))\n",
+            encoding="utf-8",
+        )
+        raw = script.read_bytes()
+        body = {
+            "schema_version": IMPLEMENTATION_SCHEMA,
+            "source_state_ref": StateRef.parse(source_state_ref).as_dict(),
+            "execution_card_sha256": bundle["execution_card_sha256"],
+            "experiment_plan_sha256": bundle["experiment_plan_sha256"],
+            "method_sha256": bundle["method_sha256"],
+            "resource_preparation_sha256": bundle["resource_preparation_sha256"],
+            "codex": {"model": CODEX_MODEL, "reasoning_effort": CODEX_REASONING_EFFORT,
+                      "session_id": "offline-codex", "usage": None},
+            "work_directory": str(root.resolve()),
+            "command": [str(Path(python_executable).resolve()), str(script.resolve())],
+            "metrics_path": "metrics.json",
+            "files": [{"path": "experiment.py", "sha256": hashlib.sha256(raw).hexdigest(), "size_bytes": len(raw)}],
+            "correspondence": [{"step_id": item["step_id"], "paths": ["experiment.py"],
+                                "description": "Offline implementation of the reviewed step."}
+                               for item in bundle["execution_card"]["procedures"]],
+            "checks": ["offline syntax fixture"], "status": "ready_for_review",
+            "summary": "Offline implementation fixture.", "created_at": c.NOW,
+        }
+        body["implementation_id"] = "experiment-implementation-" + hashlib.sha256(canonical_json_bytes(body)).hexdigest()
+        return validate_implementation(body)
+
+
+class CombinedReviewer(p.FakeReviewer):
+    identity = e.IDENTITY
+
+    def __init__(self):
+        super().__init__()
+        self.implementation_review_count = 0
+
+    def review_experiment_implementation(self, **_kwargs):
+        self.implementation_review_count += 1
+        if self.implementation_review_count == 1:
+            return {"verdict": "revision_required", "issues": [{
+                "code": "output_file_cleanup",
+                "message": "Remove debug outputs before the formal run.",
+                "scientific_change": False,
+                "paths": ["experiment.py"],
+            }]}, None, p.USAGE
+        return {"verdict": "accepted", "issues": []}, None, p.USAGE
+
+    def review_experiment_result(self, **_kwargs):
+        return {"verdict": "supports", "findings": ["The recorded development metric is complete."],
+                "limitations": ["This is one exploratory synthetic run."]}, None, p.USAGE
+
+
+def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
+    topic = tmp_path / "topic.md"
+    topic.write_text("# Quantized diffusion correction\nExplore a minimal correction experiment.", encoding="utf-8")
+    topic_hash = hashlib.sha256(topic.read_bytes()).hexdigest()
+    material_content = {
+        "schema_version": "edara.technical-atom/v5", "atom_role": "core_mechanism",
+        "mechanism": "Accumulated inference error can be corrected at test time.",
+        "source_paper": {"title": "Fixture paper", "arxiv_id": "2508.12094v4"},
+    }
+    basis = build_exploration_basis(source_run_id="source-run",
+        source_state_ref=StateRef("source-run", 9, "a" * 64).as_dict(),
+        source_code_identity="b" * 64, topic_sha256=topic_hash,
+        materials=[{"material_id": "technical-atom-fixture", "kind": "technical_atom",
+            "artifact_sha256": "c" * 64, "review_sha256": "d" * 64,
+            "scientific_status": "accepted", "title": "Fixture paper",
+            "summary": material_content["mechanism"], "source_quote": material_content["mechanism"],
+            "source_locator": "https://arxiv.org/abs/2508.12094v4", "content": material_content}],
+        created_at=c.NOW)
+    basis_path = tmp_path / "basis.json"
+    basis_path.write_text(json.dumps(basis), encoding="utf-8")
+    dataset = tmp_path / "dataset.json"
+    dataset.write_text("{}", encoding="utf-8")
+    config = template("exploratory-experiment")
+    config["network"]["mode"] = "offline"
+    config["memory"]["mode"] = "lexical_baseline"
+    config["experiment"].update(python_executable=str(Path(__file__).parents[1] / ".venv" / "Scripts" / "python.exe"),
+                                resource_root=str(tmp_path / "resources"),
+                                local_catalog={"fixture-dataset": str(dataset)})
+    for role, identity in (("policy", c.POLICY_IDENTITY), ("proposer", p.PROPOSER_IDENTITY),
+                           ("scientific_reviewer", e.IDENTITY)):
+        config["roles"][role]["identity"] = dict(identity)
+        config["roles"][role]["base_url"] = "https://offline.invalid/v1"
+
+    def ports(store, workspace, frozen, context):
+        policy = NativePolicyModel(c.PolicyTransport(store), context_factory=context,
+                                   parameters=frozen["roles"]["policy"]["parameters"])
+        proposer_transport = n.ProposalTransport(store, p.FakeProposer())
+        reviewer_transport = n.ProposalTransport(store, CombinedReviewer())
+        proposer_model = NativeResearchJSONModel(proposer_transport, role="proposer", context_factory=context,
+                                                  parameters=frozen["roles"]["proposer"]["parameters"])
+        reviewer_model = NativeResearchJSONModel(reviewer_transport, role="scientific_reviewer", context_factory=context,
+                                                  parameters=frozen["roles"]["scientific_reviewer"]["parameters"])
+        proposer = ProposalModelProposer(proposer_model, p.PROPOSER_IDENTITY)
+        reviewer = ProposalModelReviewer(reviewer_model, e.IDENTITY,
+            review_history=lambda: proposal_review_history(store.view(), reviewer_model._operation_prefix))
+        experiment_reviewer = ExperimentModelReviewer(reviewer_model, e.IDENTITY)
+        skills = [NativeExplorationBindSkill(workspace),
+                  *ProposalDesignCapabilityPack(workspace, proposer, reviewer).skills(),
+                  *ExperimentResourceCapabilityPack(workspace, Path(frozen["experiment"]["resource_root"]),
+                    {"fixture-dataset": dataset}, None).skills(),
+                  *ExperimentCapabilityPack(workspace, codex_adapter=FakeCodex(),
+                    work_root=store.run_dir / "experiments",
+                    python_executable=Path(frozen["experiment"]["python_executable"]),
+                    runner=LocalExperimentRunner(python_executable=Path(frozen["experiment"]["python_executable"])),
+                    reviewer=experiment_reviewer).skills()]
+        return SkillRegistry(skills), policy, (proposer_model, reviewer_model), None
+
+    with create_run(tmp_path / "run", topic_path=topic, config=config,
+                    target="exploratory-experiment", basis_path=basis_path, ports_builder=ports) as task:
+        result = task.loop.run(clock=lambda: c.NOW, policy_model=task.policy)
+        assert result["status"] == "completed", result
+        control = task.store.view().get("run_control", "current")
+        completion = task.store.read_object(task.store.object_ref(control["completion_ref"]["sha256"]))
+        assert completion["verdict"] == "feedback_round_completed"
+        exported = export_payload(task.store)
+        assert any(item["stage"] == "stage-4" for item in exported["materials"])
+        assert "do not establish a general scientific claim" in exported["scientific_boundary"]

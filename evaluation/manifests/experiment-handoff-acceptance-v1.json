@@ -1,0 +1,52 @@
+{
+  "bound_commit": "10fd66a3407de1322fad40f84551f0d2c71b61ac",
+  "checks": {
+    "complete_execution_card": true,
+    "experiment_executed": false,
+    "missing_resources_reported": true,
+    "resource_preparation": true,
+    "review_and_version_binding": true
+  },
+  "example": {
+    "evidence_boundary": "workspace_runtime",
+    "files": [
+      {
+        "name": "execution-card-v2.html",
+        "sha256": "c4b3ed5cb246a59a7f6e451ba01492ff67c51ef1f129d27706c36b01fc6ac68a"
+      },
+      {
+        "name": "execution-card-v2.json",
+        "sha256": "42dcb7bb20622cf75f7884cfbc4850f7ce30496fa64721bb1ee672b42240a02c"
+      }
+    ],
+    "location": "p24-x1-experiment-handoff"
+  },
+  "external_actions": {
+    "downloads": 0,
+    "gpu_runs": 0,
+    "model_calls": 0,
+    "network_requests": 0
+  },
+  "feature_id": "P24-X1",
+  "package_check": {
+    "import_module": "edara.agent.experiment_resources",
+    "import_origin": "installed_site_packages",
+    "result": "passed",
+    "wheel": "e_dara_autoresearch-0.1.0-py3-none-any.whl",
+    "wheel_sha256": "a9f351a9a77a7af945fd2a81eb91c9e83b3d78bd04da7bd6299d92ce1e9e357f"
+  },
+  "schema_version": "edara.experiment-handoff-acceptance/v1",
+  "tests": [
+    {
+      "command": "python tools/test_runner.py run -- tests/test_experiment_handoff.py tests/test_agent_proposal_contracts.py tests/test_agent_proposal_skills.py tests/test_agent_proposal_model_ports.py tests/test_agent_proposal_routing.py tests/test_migration_boundary.py tests/test_migration_completeness.py -q",
+      "passed": 69,
+      "result": "passed"
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_experiment_handoff.py tests/test_agent_proposal_routing.py tests/test_agent_native_proposal.py::test_native_proposal_local_revision_preserves_evidence[experiment] -q",
+      "passed": 13,
+      "result": "passed"
+    }
+  ],
+  "verdict": "passed"
+}

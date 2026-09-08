@@ -5158,7 +5158,9 @@
       "feature_id": "P24-X1",
       "implementation": {
         "boundary": "Complete experiment-design and execution-card v2 contracts, deterministic compilation, reviewer checks and an injectable D-drive resource preparation Skill. No dependency installation, generated-code execution, experiment run, scientific result interpretation or old-card rewrite.",
-        "commits": [],
+        "commits": [
+          "10fd66a3407de1322fad40f84551f0d2c71b61ac"
+        ],
         "paths": [
           "README.md",
           "docs/ARCHITECTURE.md",
@@ -5185,9 +5187,19 @@
         "Add a Stage 4 controller or fixed experiment iteration workflow"
       ],
       "problem": "The existing diagnostic card omits the concrete procedures, measurement definitions, resource identities and result interpretations required for a coding Skill to implement an experiment without redesigning its science.",
-      "result": null,
+      "result": {
+        "bound_commit": "10fd66a3407de1322fad40f84551f0d2c71b61ac",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/experiment-handoff-acceptance-v1.json",
+        "schema_version": "edara.experiment-handoff-acceptance/v1",
+        "sha256": "611de31817fe40b164530e2bf7969bd0c315e1eff3a24ea5e5d06a00a9ae3bc8",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "10fd66a3407de1322fad40f84551f0d2c71b61ac"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -5196,7 +5208,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u5b8c\u6574\u5b9e\u9a8c\u6267\u884c\u5361\u4e0e\u81ea\u52a8\u8d44\u6e90\u51c6\u5907"
     }
   ],

@@ -10,7 +10,8 @@ from edara.agent.plan_state import read_plan, prepare_plan_updates
 from edara.agent.research_kernel import ResearchEvidenceAgentKernel, minimum_research_evidence_nodes
 from edara.agent.research_evidence_skills import (
     LiteratureDiscoveryCapabilityPack, FullTextAtomizationCapabilityPack, EvidenceGraphCapabilityPack,
-    EVIDENCE_RELATION_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY,
+    EVIDENCE_STATEMENT_CAPABILITY, EVIDENCE_RELATION_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY,
+    ZERO_SHA256,
 )
 from edara.agent.research_execution_state import RESEARCH_EXECUTION_CODECS, validate_research_execution_transition, prepare_research_execution_batch
 from edara.agent.research_workspace_v2 import ResearchWorkspaceV2
@@ -129,6 +130,13 @@ def setup(store, *, initialize=False):
     return SkillRegistry(skills), reviewer, transport
 
 
+def complete_native_inputs(skill, inputs):
+    inputs = dict(inputs)
+    if skill.skill_spec["capability_id"] == EVIDENCE_STATEMENT_CAPABILITY and "evidence_gap_sha256" in skill.skill_spec["input_schema"]:
+        inputs.setdefault("evidence_gap_sha256", ZERO_SHA256)
+    return inputs
+
+
 def next_invocation(store, registry):
     kernel = ResearchEvidenceAgentKernel()
     pending = {key: ref for key, ref in store.view().references("skill_invocations") if store.view().reference("executions", key) is None}
@@ -139,8 +147,9 @@ def next_invocation(store, registry):
     turn = kernel.prepare_turn(plan=read_plan(store.view()))
     selected = turn.auto_action or next(action for action in turn.legal_actions if action["action_type"] == "execute_skill")
     skill = registry.resolve(selected["capability_id"])
-    inputs = kernel.prepare_native_invocation(view=store.view(), capability_id=selected["capability_id"],
-                                             plan_node_id=selected["plan_node_id"]).inputs
+    inputs = complete_native_inputs(skill, kernel.prepare_native_invocation(
+        view=store.view(), capability_id=selected["capability_id"],
+        plan_node_id=selected["plan_node_id"]).inputs)
     call = build_skill_invocation(skill_spec=skill.skill_spec, source_state_ref=store.head().as_dict(),
         plan_node_id=selected["plan_node_id"], inputs=inputs, granted_permissions=skill.skill_spec["required_permissions"], created_at=NOW)
     return skill, call, prepare_skill(store, skill_spec=skill.skill_spec, invocation=call)
@@ -187,6 +196,7 @@ def execute_node(store, registry, reviewer, node_id, *, inputs=None):
     if inputs is None:
         inputs = ResearchEvidenceAgentKernel().prepare_native_invocation(view=store.view(),
             capability_id=node["capability_id"], plan_node_id=node_id).inputs
+    inputs = complete_native_inputs(skill, inputs)
     call = build_skill_invocation(skill_spec=skill.skill_spec, source_state_ref=store.head().as_dict(),
         plan_node_id=node_id, inputs=inputs, granted_permissions=skill.skill_spec["required_permissions"], created_at=NOW)
     prepared = prepare_skill(store, skill_spec=skill.skill_spec, invocation=call)

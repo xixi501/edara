@@ -153,6 +153,47 @@ def resume_context_run(path):
         finally:context.close()
 
 
+def test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):
+    import evidence_fixture as e
+    from edara.agent.research_context import evidence_query_input
+    from edara.agent.research_memory import CAPSULE_V2_CODEC, MEMORY_CODEC
+    from edara.agent.research_memory_sources import validate_native_memory_transition
+    from edara.agent.research_evidence_contracts import validate_atom_focus_portfolio, validate_technical_atom_set
+    from edara.agent.research_context import validate_native_context_transition
+
+    codecs = { (c.kind, c.schema): c for c in (*e.CODECS, MEMORY_CODEC, CAPSULE_V2_CODEC) }
+    validators = e.VALIDATORS | {
+        'memory': validate_memory_transition,
+        'native_memory': validate_native_memory_transition,
+        'native_context': validate_native_context_transition,
+    }
+    with e.AgentStateStoreV2.create(tmp_path / 'run', codecs=tuple(codecs.values()), validators=validators,
+                                    source_manifest={'fixture': 'source-bound evidence query context'} ) as store:
+        registry, reviewer, _ = e.setup(store, initialize=True)
+        for _ in range(40):
+            skill, call, prepared = e.next_invocation(store, registry)
+            if call['capability_id'] == 'evidence.query.plan':
+                break
+            e.execute(store, skill, call, prepared, reviewer)
+        else:
+            raise AssertionError('Synthetic prefix did not prepare an evidence query.')
+        context = NativeResearchContext(encoder=None, chunk_spans=lambda text: [(0, min(len(text), 100))], mode='lexical_baseline')
+        context.bind_execution(call['invocation_id'])
+        try:
+            context.synchronize(store)
+            binding = evidence_query_input(store.view(), role='proposer', invocation_id=call['invocation_id'])
+            assert binding is not None
+            refs, messages = binding
+            from edara.agent.research_context import context_sources
+            allowed, required_shas = context_sources(store.view(), role='proposer', invocation_id=call['invocation_id'])
+            assert required_shas.isdisjoint({ref.sha256 for ref in refs})
+            assert messages['system'] and messages['prompt']
+            assert validate_atom_focus_portfolio(store.read_object(refs[1]))['atom_set_sha256'] == refs[0].sha256
+            assert validate_technical_atom_set(store.read_object(refs[0]))['schema_version'].startswith('edara.technical-atom-set/')
+        finally:
+            context.close()
+
+
 def test_recovery_reuses_captured_native_context_in_new_process(tmp_path):
     from pathlib import Path
     import subprocess,sys

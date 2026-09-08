@@ -47,9 +47,43 @@ def atom_review_input(view, *, role, invocation_id):
     return ref, messages
 
 
+def evidence_query_input(view, *, role, invocation_id):
+    """Return the exact direct input already rendered by the evidence proposer."""
+    if role != 'proposer' or invocation_id is None:
+        return None
+    prepared = view.get('skill_invocations', invocation_id)
+    if prepared is None or prepared['invocation']['capability_id'] != 'evidence.query.plan':
+        return None
+    inputs = prepared['invocation']['inputs']
+    atom_ref = view.reference('research_artifacts', str(inputs['atom_set_sha256']))
+    focus_ref = view.reference('research_artifacts', str(inputs['focus_portfolio_sha256']))
+    if atom_ref is None or focus_ref is None:
+        raise StateStoreError('Evidence query requires its committed atom and focus inputs.')
+    from .research_evidence_contracts import validate_atom_focus_portfolio, validate_technical_atom_set
+    atom_set = validate_technical_atom_set(view.read_object(atom_ref))
+    focus = validate_atom_focus_portfolio(view.read_object(focus_ref))
+    if focus['atom_set_sha256'] != atom_ref.sha256:
+        raise StateStoreError('Evidence query focus is bound to a different atom set.')
+    from .research_model_ports import evidence_query_messages
+    return (atom_ref, focus_ref), evidence_query_messages(focus, atom_set)
+
+
+def bound_model_input(view, *, role, invocation_id):
+    """Return a model prompt whose complete scientific input is already explicit."""
+    review = atom_review_input(view, role=role, invocation_id=invocation_id)
+    if review is not None:
+        return (review[0],), review[1]
+    return evidence_query_input(view, role=role, invocation_id=invocation_id)
+
+
 def validate_atom_review_input(binding, *, system, prompt):
     if binding is not None and binding[1] != dict(system=system, prompt=prompt):
         raise StateStoreError('Atom review prompt differs from its complete source-bound input and authorized correction.')
+
+
+def validate_bound_model_input(binding, *, system, prompt):
+    if binding is not None and binding[1] != dict(system=system, prompt=prompt):
+        raise StateStoreError('source-bound input prompt differs from its complete input.')
 
 
 def context_sources(view, *, role, invocation_id=None):
@@ -91,14 +125,15 @@ def context_sources(view, *, role, invocation_id=None):
             required.add(atom_sha)
             if role != 'scientific_reviewer':
                 required.add(evidence['artifact']['sha256'])
-    direct = atom_review_input(view, role=role, invocation_id=invocation_id)
+    direct = bound_model_input(view, role=role, invocation_id=invocation_id)
     if direct is not None:
-        if direct[0].sha256 not in active:
-            raise StateStoreError('Atom review input is inactive or outside the role scope.')
-        # The request carries the complete existing review projection. Do not
-        # duplicate its fields or add the proposer's self-assessment via memory.
-        required.discard(direct[0].sha256)
-        allowed.discard(direct[0].sha256)
+        direct_refs = {ref.sha256 for ref in direct[0]}
+        if any(sha in catalog and sha not in active for sha in direct_refs):
+            raise StateStoreError('Source-bound model input is inactive or outside the role scope.')
+        # The request carries the complete source-bound projection. Do not
+        # duplicate its fields in retrieval memory.
+        required -= direct_refs
+        allowed -= direct_refs
     if not required <= active:
         raise StateStoreError('Required context sources are inactive or outside the role scope.')
     return allowed | required, required
@@ -130,7 +165,7 @@ class NativeResearchContext:
         self.indexes.clear()
 
     def __call__(self, view, *, role, system, prompt, identity):
-        validate_atom_review_input(atom_review_input(view, role=role, invocation_id=self.invocation_id),
+        validate_bound_model_input(bound_model_input(view, role=role, invocation_id=self.invocation_id),
                                    system=system, prompt=prompt)
         scope = read_task_root(view)['task_id']
         allowed, required_sources = context_sources(view, role=role, invocation_id=self.invocation_id)
@@ -172,10 +207,12 @@ def validate_native_context_transition(view, batch):
         role = capsule['role']
         invocation = request['operation_id'].split(':model:', 1)[0] if role != 'policy' else None
         import json
-        direct = atom_review_input(view, role=role, invocation_id=invocation)
-        if direct is not None and request['operation_id'] != invocation + ':model:scientific_reviewer:0':
-            raise StateStoreError('Atom review input belongs to its single captured model operation.')
-        validate_atom_review_input(direct, system=capsule['messages'][0]['content'],
+        direct = bound_model_input(view, role=role, invocation_id=invocation)
+        if direct is not None:
+            expected_role = 'scientific_reviewer' if role == 'scientific_reviewer' else 'research_proposer'
+            if request['operation_id'] != invocation + ':model:' + expected_role + ':0':
+                raise StateStoreError('Source-bound model input belongs to its single captured model operation.')
+        validate_bound_model_input(direct, system=capsule['messages'][0]['content'],
                                    prompt=json.loads(capsule['messages'][1]['content'])['query'])
         allowed, required_sources = context_sources(view, role=role, invocation_id=invocation)
         items = [view.read_object(ObjectRef.parse(ref)) for ref in capsule['source_refs']]

@@ -10,6 +10,25 @@ from .research_contracts import build_research_scope
 from .research_evidence_contracts import build_candidate_review_v2
 from .output_feedback import output_boundary, validate_items
 
+
+def evidence_query_messages(
+    focus_portfolio: Mapping[str, object], atom_set: Mapping[str, object]
+) -> dict[str, str]:
+    """Return the source-bound prompt used by the evidence-plan proposer."""
+
+    return {
+        "system": "You plan claim-adaptive scientific evidence needs. Return exact JSON only.",
+        "prompt": (
+            'Return exactly {"needs":[...]}; each item has only atom_id,need,priority,search_hint. Copy atom IDs. '
+            "need is direct_validation, conflict_failure, extension_transfer, or boundary_condition. Every core atom "
+            "requires direct_validation and either boundary_condition or conflict_failure. Other needs must be justified "
+            "by actual use rather than a paper-count quota. Portfolio: "
+            + canonical_json_bytes(focus_portfolio).decode("utf-8")
+            + " Atoms: "
+            + canonical_json_bytes(atom_set).decode("utf-8")
+        ),
+    }
+
 def _source_span_for_statement(text: str, statement: str) -> tuple[str, int, int]:
     """Choose an exact, deterministic source sentence for a model-selected chunk."""
 
@@ -351,16 +370,7 @@ class DeepSeekEvidenceProposer:
         atom_set: Mapping[str, object],
     ):
         payload, receipt, usage = self.model.call(
-            system="You plan claim-adaptive scientific evidence needs. Return exact JSON only.",
-            prompt=(
-                'Return exactly {"needs":[...]}; each item has only atom_id,need,priority,search_hint. Copy atom IDs. '
-                "need is direct_validation, conflict_failure, extension_transfer, or boundary_condition. Every core atom "
-                "requires direct_validation and either boundary_condition or conflict_failure. Other needs must be justified "
-                "by actual use rather than a paper-count quota. Portfolio: "
-                + self._json(focus_portfolio)
-                + " Atoms: "
-                + self._json(atom_set)
-            ),
+            **evidence_query_messages(focus_portfolio, atom_set)
         )
         if set(payload) != {"needs"} or not isinstance(payload["needs"], list):
             raise ArtifactValidationError("Evidence-plan proposer output is invalid.")

@@ -3129,6 +3129,102 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_research_context.py::test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval",
+          "tests/test_agent_review_context.py::test_review_inputs_fit_once_and_saved_response_reopens",
+          "tests/test_agent_review_context.py::test_forged_or_unbound_review_projection_is_rejected",
+          "tests/test_agent_review_context.py::test_reviewer_correction_uses_only_its_saved_feedback"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Frozen run05 remains immutable; the corrected source-bound context is verified in a new run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.direct_evidence_inputs_not_retrieved_twice",
+            "metric_id": "direct_evidence_inputs_not_retrieved_twice",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "d155237af4beac6ca5762eb8046e8cca62828f73",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "0dca3790a3af48fbcddb7bdad83604260737d7d14c2bec8e88153200832fb095",
+        "inputs": [
+          {
+            "path": "src/edara/agent/research_context.py",
+            "sha256": "4cb5e1c1a33708f1daad00fba6912aac9520eeb8d28cb76e663c5bf3f5681715"
+          },
+          {
+            "path": "src/edara/agent/research_model_ports.py",
+            "sha256": "f59c579f12c4251be3941b6f742829abc45bbd926e317ee08b2647f020f71404"
+          }
+        ],
+        "observation": "run05 paused before evidence query because the selected atom set was both directly rendered and indexed as mandatory retrieval memory."
+      },
+      "consumers": [
+        "NativeResearchContext",
+        "EvidenceQueryPlanSkill",
+        "NativeResearchLoop"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/call_journal.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W11",
+          "P24-P5-W17"
+        ]
+      },
+      "expected_behavior": "Bind the selected evidence-query focus and atom set once in the proposer request, exclude those direct inputs from mandatory retrieval memory, and validate the exact prompt and operation identity on submission and recovery.",
+      "feature_id": "P24-P5-W18",
+      "implementation": {
+        "boundary": "Existing source-bound context and evidence query proposer; no retrieval budget increase, Store schema change, or old-run migration.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/research_context.py",
+          "src/edara/agent/research_model_ports.py",
+          "tests/evidence_fixture.py",
+          "tests/test_agent_research_context.py",
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md"
+        ]
+      },
+      "non_goals": [
+        "Raise the frozen retrieval budget",
+        "Modify or resume run05 with a new source identity",
+        "Change Evidence qualification or scientific review rules",
+        "Push remote"
+      ],
+      "problem": "The Evidence query proposer already receives the selected focus and full atom set directly, but NativeResearchContext also required every atom-set memory fragment. Larger reviewed atom sets therefore paused before the first Stage 2 query.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-2",
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "Evidence \u67e5\u8be2\u76f4\u63a5\u8f93\u5165\u4e0e\u68c0\u7d22\u8bb0\u5fc6\u53bb\u91cd"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_output_probe.py::test_policy_probe_accepts_exact_input_binding_and_reuses_delivery",
           "tests/test_policy_output_probe.py::test_policy_probe_rejects_wrong_material_and_empty_response",
           "tests/test_agent_model_transport.py::test_empty_response_is_retained_charged_and_not_retried",

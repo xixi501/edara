@@ -48,6 +48,10 @@ ResearchWorkspaceV2 保存研究制品与原始字节。研究 Skill 依赖结�
 
 Proposal 模型端口及制品变换保留输入、评审与调用 receipt 语义。原生 Stage 3 使用 v2 EvidenceView，已有生成、评审、修订和补证接口；统一运行装配与真实验收分别进行。摘要、相似度和 fixture 不生成科学权威结论。
 
+`edara.minimum-experiment-plan/v2` 保存本次实验的类型、问题、非目标、材料、条件、顺序步骤、测量定义、重复与种子、资源估计、停止条件和三类解释。Reviewer 检查科学设计及交给编码者时是否仍有待定科学选择；`edara.diagnostic-execution-card/v2` 只从通过校验的设计确定性编译，并绑定同一候选、方法、EvidenceView 和设计版本。旧 v1 卡片继续保持轻量诊断含义。
+
+`ExperimentResourceCapabilityPack` 是同一 Skill Registry 的可选扩展。`experiment.resource.prepare` 读取 v2 执行卡，查找显式本地目录或获取冻结的公开单文件，随后保存版本、来源、hash、本机位置和缺项。资源记录不改变执行卡，也不证明编码、环境安装或实验运行成功。下一阶段的编码 Skill 只接收已评审执行卡、资源准备记录和允许的运行环境；科学含义变化必须先形成新版设计和卡片。
+
 ## 迁移身份
 
 公共包提供显式组件导入和 `edara-agent` 命令，无旧包导出或旧命令入口。提取保持已有 canonical 编码与领域规则；模块来源 hash 变化只适用于新运行注册身份，不改写旧 run。来源映射与功能登记分别记录提取依据和验收范围。
@@ -107,14 +111,15 @@ Evidence 查询从所选焦点制品读取其 `atom_set_sha256`，并把焦点�
 
 ## Stage 0–3 能力与配套
 
-Stage 用于研究制品分组；当前代码仍有研究顺序约束，按上述边界逐项审查和修正。四个 Capability Pack 沿用同一个 SkillSpec、SkillPort 和 Registry。[迁移时的 Skill 清单](../evaluation/manifests/agent-skill-inventory-v1.json) 保留当时的输入、输出、权限及接线边界；后续原生绑定与补证契约以当前 SkillSpec、功能登记和测试为准，不改写历史清单。
+Stage 用于研究制品分组；当前代码仍有研究顺序约束，按上述边界逐项审查和修正。研究与 Proposal 的四个主 Capability Pack 及可选资源 Pack 沿用同一个 SkillSpec、SkillPort 和 Registry。[迁移时的 Skill 清单](../evaluation/manifests/agent-skill-inventory-v1.json) 保留当时的输入、输出、权限及接线边界；后续原生绑定与补证契约以当前 SkillSpec、功能登记和测试为准，不改写历史清单。
 
 | Pack | 研究职责 | 配套与限制 |
 | --- | --- | --- |
 | LiteratureDiscovery | 课题整理、查询规划、检索、身份合并、筛选、短名单复核 | 显式注入 `SearchAdapter` 和 `LiveLiteratureProvider`；模型端口承担课题与查询建议 |
 | FullTextAtomization | 全文获取、解析、段落选择、原子提取计划、TechnicalAtom 提取/评审与焦点选择 | `LiveFullTextAcquisition`、本地 PDF 解析和 TechnicalAtom 校验；解析资源需预先准备 |
 | EvidenceGraph | 查询补证、来源陈述、关系评审、图构建、覆盖与 EvidenceGap | 原生来源 Evidence 与研究事务共同提交；完整所需集合由 W11 gate 检查 |
-| ProposalDesign | 问题锚定、假设与竞争假设、选择、方法、最小实验、评审、局部修订、执行卡与 Proposal 包 | 原生 EvidenceView、执行提交及独立完成检查共用 v2 Store；统一运行装配和真实验收另行进行 |
+| ProposalDesign | 问题锚定、假设与竞争假设、选择、方法、本次实验、评审、局部修订、完整执行卡与 Proposal 包 | 原生 EvidenceView、执行提交及独立完成检查共用 v2 Store；尚未执行实验 |
+| ExperimentResource | 根据 v2 执行卡复用本地文件、取得冻结的公开单文件并报告缺项 | 显式注入 D 盘资源根、目录和网络 transport；不安装或执行代码 |
 
 `src/edara/search` 保留 arXiv/OpenAlex 检索及有界全文获取实现，网络策略、缓存和请求预算由调用方显式提供；适配器不会创建旧 Agent run。`research_model_ports.py` 和 `proposal_model_ports.py` 持有 Python prompt 与输出验证规则。旧 Markdown Skill 包没有运行时消费者，不作为第二套规则来源恢复；每个旧资源的对应关系或排除理由见 [完整性清单](../evaluation/manifests/agent-migration-completeness-v1.json)。
 

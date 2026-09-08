@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import os
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+from edara.agent.experiment_resources import (
+    RESOURCE_PREPARE_CAPABILITY,
+    resolve_resource_locator,
+    validate_resource_preparation,
+)
+from edara.agent.execution_state import (
+    EXECUTION_CODECS,
+    commit_skill_execution,
+    prepare_skill,
+    validate_execution_transition,
+)
+from edara.agent.native_proposal_state import PROPOSAL_CODECS
+from edara.agent.plan_state import PLAN_CODECS, prepare_plan_updates, validate_plan_transition
+from edara.agent.proposal_contracts import (
+    COMPLETE_EXECUTION_CARD_SCHEMA,
+    build_complete_experiment_plan,
+    compile_complete_execution_card,
+    validate_complete_experiment_plan,
+)
+from edara.agent.proposal_skills import ExperimentResourceCapabilityPack
+from edara.agent.research_workspace_v2 import ResearchWorkspaceV2
+from edara.agent.skill import SkillRegistry
+from edara.agent.skill_contracts import build_skill_invocation
+from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch
+from edara.errors import ArtifactValidationError
+from proposal_fixture import MemoryWorkspace, _complete_base_artifacts, _complete_experiment_payload, _digest, _execute
+
+
+class FakeFetcher:
+    def __init__(self, data: bytes = b"public experiment asset") -> None:
+        self.data = data
+        self.calls: list[str] = []
+
+    def fetch(self, *, url, target, max_bytes):
+        assert len(self.data) <= max_bytes
+        self.calls.append(url)
+        target.write_bytes(self.data)
+        return {
+            "sha256": hashlib.sha256(self.data).hexdigest(),
+            "size_bytes": len(self.data),
+            "resolved_locator": url,
+            "media_type": "application/octet-stream",
+        }
+
+
+def _card(workspace: MemoryWorkspace, *, assets=None, experiment_kind="exploratory"):
+    base = _complete_base_artifacts(workspace)
+    payload = _complete_experiment_payload()
+    payload["experiment_kind"] = experiment_kind
+    if assets is not None:
+        payload["assets"] = assets
+    plan = build_complete_experiment_plan(
+        candidate_sha256=_digest(base["candidate"]),
+        method_sha256=_digest(base["method"]),
+        **payload,
+    )
+    card = compile_complete_execution_card(
+        candidate_sha256=_digest(base["candidate"]),
+        method_sha256=_digest(base["method"]),
+        evidence_view_sha256=_digest(base["view"]),
+        experiment_plan=plan,
+    )
+    return card, workspace.write_json(card)["sha256"]
+
+
+@pytest.mark.parametrize("kind", ["exploratory", "validation", "full"])
+def test_complete_card_preserves_scientific_steps_and_interpretation(kind):
+    workspace = MemoryWorkspace()
+    card, _ = _card(workspace, experiment_kind=kind)
+    assert card["schema_version"] == COMPLETE_EXECUTION_CARD_SCHEMA
+    assert card["experiment_kind"] == kind
+    assert [item["step_id"] for item in card["procedures"]] == [
+        "prepare-data", "run-conditions", "measure"
+    ]
+    assert card["procedures"][1]["parameters"] == [
+        {"name": "correction_interval", "value": "2 inference steps"}
+    ]
+    assert card["measurements"][0]["definition"].startswith("Arithmetic mean")
+    assert card["repetitions"] == 3
+    assert set(card["decision_rules"]) == {"supports", "fails", "inconclusive", "stop_conditions"}
+
+
+def test_complete_plan_rejects_deferred_science_and_forward_dependencies():
+    workspace = MemoryWorkspace()
+    base = _complete_base_artifacts(workspace)
+    payload = _complete_experiment_payload()
+    payload["procedures"] = deepcopy(payload["procedures"])
+    payload["procedures"][0]["procedure"] = "TBD"
+    with pytest.raises(ArtifactValidationError, match="defers a scientific decision"):
+        build_complete_experiment_plan(
+            candidate_sha256=_digest(base["candidate"]),
+            method_sha256=_digest(base["method"]), **payload)
+
+    payload = _complete_experiment_payload()
+    payload["procedures"] = deepcopy(payload["procedures"])
+    payload["procedures"][0]["depends_on"] = ["measure"]
+    with pytest.raises(ArtifactValidationError, match="earlier unique steps"):
+        build_complete_experiment_plan(
+            candidate_sha256=_digest(base["candidate"]),
+            method_sha256=_digest(base["method"]), **payload)
+
+
+def test_resource_skill_reuses_local_acquires_public_and_defers_generated(tmp_path):
+    workspace = MemoryWorkspace()
+    local = tmp_path / "fixture.bin"
+    local.write_bytes(b"local fixture")
+    remote = b"frozen public data"
+    assets = [
+        {"asset_id": "local-data", "role": "dataset", "origin": "local",
+         "identity": "local development fixture", "version": "v1", "locator": None,
+         "expected_sha256": hashlib.sha256(b"local fixture").hexdigest(), "required": True},
+        {"asset_id": "public-code", "role": "code", "origin": "github",
+         "identity": "frozen reference implementation", "version": "abc123",
+         "locator": "https://github.com/example/project/blob/abc123/train.py",
+         "expected_sha256": hashlib.sha256(remote).hexdigest(), "required": True},
+        {"asset_id": "metrics-output", "role": "input", "origin": "generated",
+         "identity": "metrics produced during execution", "version": None, "locator": None,
+         "expected_sha256": None, "required": True},
+    ]
+    card, card_sha = _card(workspace, assets=assets)
+    fetcher = FakeFetcher(remote)
+    registry = SkillRegistry(ExperimentResourceCapabilityPack(
+        workspace, tmp_path / "resources", {"local-data": local}, fetcher
+    ).skills())
+    result = _execute(registry.resolve(RESOURCE_PREPARE_CAPABILITY),
+                      {"execution_card_sha256": card_sha})
+    preparation = validate_resource_preparation(
+        workspace.read_json(result["outputs"]["preparation_sha256"])
+    )
+    assert result["outputs"]["ready_for_coding"] is True
+    assert [item["status"] for item in preparation["items"]] == [
+        "reused", "acquired", "generated_during_experiment"
+    ]
+    assert fetcher.calls == ["https://raw.githubusercontent.com/example/project/abc123/train.py"]
+    acquired = preparation["items"][1]
+    assert acquired["sha256"] == hashlib.sha256(remote).hexdigest()
+    assert (tmp_path / "resources" / "public-code" / acquired["sha256"]).read_bytes() == remote
+
+
+def test_resource_skill_reports_user_input_and_transfer_unavailable(tmp_path):
+    workspace = MemoryWorkspace()
+    assets = [
+        {"asset_id": "private-data", "role": "dataset", "origin": "local",
+         "identity": "private labeled data", "version": "v1", "locator": None,
+         "expected_sha256": None, "required": True},
+        {"asset_id": "public-data", "role": "dataset", "origin": "public_https",
+         "identity": "public development data", "version": "2026-01",
+         "locator": "https://data.example.org/dev.json", "expected_sha256": None,
+         "required": True},
+    ]
+    _, card_sha = _card(workspace, assets=assets)
+    skill = ExperimentResourceCapabilityPack(workspace, tmp_path / "resources").skills()[0]
+    result = _execute(skill, {"execution_card_sha256": card_sha})
+    preparation = workspace.read_json(result["outputs"]["preparation_sha256"])
+    assert result["outputs"] == {
+        "preparation_sha256": result["outputs"]["preparation_sha256"],
+        "ready_for_coding": False,
+        "pending_count": 2,
+    }
+    assert [(item["status"], item["reason_code"]) for item in preparation["items"]] == [
+        ("needs_user", "local_resource_not_provided"),
+        ("unavailable", "download_transport_unavailable"),
+    ]
+
+
+def test_resource_skill_result_commits_through_native_execution(tmp_path):
+    store_path = tmp_path / "store"
+    codecs = (*PLAN_CODECS, *EXECUTION_CODECS, *PROPOSAL_CODECS)
+    validators = {"plan": validate_plan_transition, "execution": validate_execution_transition}
+    with AgentStateStoreV2.create(
+        store_path,
+        codecs=codecs,
+        validators=validators,
+        source_manifest={"fixture": "experiment resource native execution"},
+    ) as store:
+        workspace = ResearchWorkspaceV2(store, input_refs=[])
+        card, _ = _card(MemoryWorkspace())
+        card_sha = workspace.write_json(card)["sha256"]
+        skill = ExperimentResourceCapabilityPack(
+            workspace, tmp_path / "resources"
+        ).skills()[0]
+        node = {
+            "node_id": "prepare-resources",
+            "capability_id": RESOURCE_PREPARE_CAPABILITY,
+            "dependencies": [],
+            "state": "ready",
+            "compatibility_stage_hint": None,
+            "legacy_step_id": None,
+        }
+        store.commit(
+            store.head(),
+            CommitBatch(
+                prepare_plan_updates(
+                    store,
+                    expected_head=store.head(),
+                    plan_id="plan-experiment-resource",
+                    nodes=[node],
+                    created_at="2026-09-08T00:00:00Z",
+                )
+            ),
+        )
+        invocation = build_skill_invocation(
+            skill_spec=skill.skill_spec,
+            source_state_ref=store.head().as_dict(),
+            plan_node_id=node["node_id"],
+            inputs={"execution_card_sha256": card_sha},
+            granted_permissions=skill.skill_spec["required_permissions"],
+            created_at="2026-09-08T00:00:00Z",
+        )
+        prepared = prepare_skill(store, skill_spec=skill.skill_spec, invocation=invocation)
+        result = skill.execute(invocation)
+        verified = {**node, "state": "verified"}
+        updates = prepare_plan_updates(
+            store,
+            expected_head=store.head(),
+            plan_id="plan-experiment-resource",
+            nodes=[verified],
+            created_at="2026-09-08T00:00:01Z",
+        )
+        commit_skill_execution(
+            store,
+            prepared_ref=prepared,
+            result=result,
+            expected_head=store.head(),
+            updates=updates,
+        )
+        assert store.view().reference("executions", invocation["invocation_id"]) is not None
+        assert store.verify()["verdict"] == "passed"
+
+
+def test_frozen_host_locators_do_not_change_version():
+    github = {"origin": "github", "version": "deadbeef",
+              "locator": "https://github.com/org/repo/blob/deadbeef/file.py"}
+    assert resolve_resource_locator(github) == "https://raw.githubusercontent.com/org/repo/deadbeef/file.py"
+    hf = {"origin": "huggingface", "version": "revision-1",
+          "locator": "https://huggingface.co/org/model/blob/revision-1/config.json"}
+    assert resolve_resource_locator(hf) == "https://huggingface.co/org/model/resolve/revision-1/config.json"
+    with pytest.raises(ArtifactValidationError, match="frozen version"):
+        resolve_resource_locator({**github, "version": "different"})
+
+
+def test_complete_card_example_can_be_rendered_for_review():
+    workspace = MemoryWorkspace()
+    card, _ = _card(workspace)
+    summary = {
+        "question": card["research_question"],
+        "kind": card["experiment_kind"],
+        "assets": [item["asset_id"] for item in card["assets"]],
+        "steps": [item["step_id"] for item in card["procedures"]],
+        "metrics": [item["metric"] for item in card["measurements"]],
+        "decision_rules": card["decision_rules"],
+    }
+    report_root = os.environ.get("EDARA_EXPERIMENT_HANDOFF_REPORT_DIR")
+    if report_root:
+        output = Path(report_root)
+        output.mkdir(parents=True, exist_ok=True)
+        payload = {"summary": summary, "execution_card": card}
+        encoded = json.dumps(payload, ensure_ascii=False, indent=2)
+        (output / "execution-card-v2.json").write_text(encoded + "\n", encoding="utf-8")
+        (output / "execution-card-v2.html").write_text(
+            "<!doctype html><meta charset=\"utf-8\"><title>E-DARA execution card v2</title>"
+            "<h1>完整实验执行卡示例</h1><p>该卡片由已校验实验设计确定性编译，"
+            "未表示实验已经执行。</p><pre>" + html.escape(encoded) + "</pre>",
+            encoding="utf-8",
+        )
+    assert summary["steps"] == ["prepare-data", "run-conditions", "measure"]

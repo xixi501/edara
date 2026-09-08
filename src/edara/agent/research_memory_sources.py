@@ -11,7 +11,8 @@ NEUTRAL_SCHEMAS = {
     'edara.research-topic-input/v1', 'edara.source-chunk-index/v1', 'edara.technical-atom-set/v1', 'edara.technical-atom-set/v2', 'edara.technical-atom-set/v3',
     'edara.evidence-statement/v1', 'edara.paper-candidate/v2',
     'edara.proposal-evidence-view/v2', 'edara.problem-anchor/v1', 'edara.hypothesis-candidate/v1',
-    'edara.method-design/v1', 'edara.minimum-experiment-plan/v1',
+    'edara.method-design/v1', 'edara.minimum-experiment-plan/v1', 'edara.minimum-experiment-plan/v2',
+    'edara.diagnostic-execution-card/v2',
 }
 TEXT_FIELDS = frozenset({'source_text', 'text', 'topic', 'intent', 'title', 'abstract', 'statement',
     'exact_quote', 'claim', 'description', 'mechanism', 'definition', 'reason_code', 'limitation',
@@ -20,7 +21,9 @@ TEXT_FIELDS = frozenset({'source_text', 'text', 'topic', 'intent', 'title', 'abs
     'condition', 'cross_domain_hooks', 'design_rationale', 'detail_spec', 'expected_effect',
     'limitation_notes', 'priority_rationale', 'source_clause', 'technical_keyword', 'relation',
     'research_question', 'source_statement', 'source_quote', 'falsification_rule', 'observable_prediction',
-    'scope', 'intervention', 'formalism', 'success_rule', 'failure_interpretation', 'rival_explanation'})
+    'scope', 'intervention', 'formalism', 'success_rule', 'failure_interpretation', 'rival_explanation',
+    'procedure', 'aggregation', 'interpretation', 'contents', 'identity', 'basis', 'amount',
+    'inconclusive_interpretation'})
 
 
 def text_fields(value, prefix='', parent=''):

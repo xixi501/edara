@@ -42,6 +42,24 @@ def _field_contract(fields, *, string_lists=(), integer_lists=(), integers=()):
     }
 
 
+def _experiment_contract():
+    return {
+        "exact_fields": sorted(_EXPERIMENT_MODEL_FIELDS),
+        "experiment_kind": "exploratory, validation, or full",
+        "string_lists": ["ablations", "baselines", "comparators", "control_variables",
+                         "dependent_variables", "independent_variables", "metrics", "non_goals",
+                         "stop_conditions"],
+        "assets": "nonempty list of {asset_id, role, origin, identity, version, locator, expected_sha256, required}",
+        "procedures": "ordered nonempty list of {step_id, operation, inputs, procedure, parameters, outputs, depends_on}",
+        "measurements": "one object per metric: {metric, definition, inputs, aggregation, interpretation}",
+        "resource_requirements": "nonempty list of {resource_type, amount, basis, status}; status is estimated or verified",
+        "expected_artifacts": "nonempty list of {artifact_id, produced_by, contents}",
+        "seeds": "nonempty list of unique nonnegative integers",
+        "repetitions": "positive integer",
+        "remaining_fields": "nonempty strings",
+    }
+
+
 def _list_result(result, field):
     payload, receipt, usage = result
     if set(payload) != {field} or not isinstance(payload[field], list):
@@ -89,14 +107,14 @@ class ProposalModelProposer(_ProposalModelPort):
     def design_experiment(self, *, candidate, method):
         return self._call(
             system=_PROPOSER_SYSTEM, operation="design_experiment",
-            contract=_field_contract(_EXPERIMENT_MODEL_FIELDS,
-                string_lists=("ablations", "assets", "baselines", "comparators", "control_variables",
-                              "dependent_variables", "independent_variables", "metrics", "stop_conditions"),
-                integer_lists=("seeds",), integers=("repetitions",)),
+            contract=_experiment_contract(),
             inputs={"candidate": candidate, "method": method},
-            instruction=("Define a minimal identifiable development experiment, matched controls and compute, "
-                         "fixed seeds, repetitions, metrics, stop conditions, success and failure interpretation. "
-                         "Do not use final-test or evaluator-only material or claim that the experiment has run."),
+            instruction=("Define the current exploratory, validation, or full experiment completely enough for a coding "
+                         "Skill to implement without choosing scientific steps. Specify frozen data split, assets and "
+                         "versions, ordered procedures, parameters, outputs, measurement definitions, aggregation, "
+                         "resource estimates, and support, failure, inconclusive and stop interpretations. A generated "
+                         "asset has no download locator. Do not expose final-test material, invent availability, defer "
+                         "scientific choices to execution, or claim that the experiment has run."),
         )
 
     def revise(self, *, candidate, method, experiment, issues: Sequence[Mapping[str, object]], strategy):
@@ -143,6 +161,8 @@ class ProposalModelReviewer(_ProposalModelPort):
             inputs={"candidate": candidate, "method": method, "experiment": experiment,
                     "evidence_view": evidence_view},
             instruction=("Return exactly issues. Check mechanism consistency, baselines, confounding, "
-                         "discriminating measurements, resource needs and decision rules. Use an empty list "
+                         "discriminating measurements, resource needs and decision rules. Also check that the ordered "
+                         "procedures, parameters, asset identities and outputs are complete enough for coding without "
+                         "redesigning the science; use execution_handoff_incomplete when they are not. Use an empty list "
                          "when no blocking issue is supported; resource absence belongs to the acquisition rule."),
         ), "issues")

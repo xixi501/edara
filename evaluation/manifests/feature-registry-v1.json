@@ -5051,6 +5051,153 @@
       ],
       "status": "in_progress",
       "title": "Agent-native minimum Proposal and selective revision"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_experiment_handoff.py::test_complete_card_preserves_scientific_steps_and_interpretation",
+          "tests/test_experiment_handoff.py::test_complete_plan_rejects_deferred_science_and_forward_dependencies",
+          "tests/test_experiment_handoff.py::test_resource_skill_reuses_local_acquires_public_and_defers_generated",
+          "tests/test_experiment_handoff.py::test_resource_skill_reports_user_input_and_transfer_unavailable",
+          "tests/test_experiment_handoff.py::test_resource_skill_result_commits_through_native_execution",
+          "tests/test_experiment_handoff.py::test_frozen_host_locators_do_not_change_version",
+          "tests/test_experiment_handoff.py::test_complete_card_example_can_be_rendered_for_review"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old v1 execution cards keep their original lightweight diagnostic meaning; acceptance uses current synthetic Proposal artifacts and resource fixtures."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.complete_execution_card",
+            "metric_id": "complete_execution_card",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.review_and_version_binding",
+            "metric_id": "review_and_version_binding",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.resource_preparation",
+            "metric_id": "resource_preparation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.missing_resources_reported",
+            "metric_id": "missing_resources_reported",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.experiment_executed",
+            "metric_id": "experiment_executed",
+            "operator": "eq",
+            "target": false
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "832d7a392c0c3f37f7641c71adb7f22919cac090",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "5633dc6cd1a812e73fcd26e914852929699655bccea8bfd1cf338fc23d03524c",
+        "inputs": [
+          {
+            "path": "src/edara/agent/proposal_contracts.py",
+            "sha256": "031f81d5e3c40e0a2e09f0f4ab0e73bf8fcc662be10f1eef6101b6bdb7bd22b4"
+          },
+          {
+            "path": "src/edara/agent/proposal_model_ports.py",
+            "sha256": "ecfb61eb085b9235515100c291fc0ed2be77c8855b0216ad0f40c398774bd4a1"
+          },
+          {
+            "path": "src/edara/agent/proposal_skills.py",
+            "sha256": "a46a6e02787d8c47d52b344c321ec5e406697d57fdc10e22cdeacf246c7833b2"
+          },
+          {
+            "path": "src/edara/agent/native_proposal_state.py",
+            "sha256": "5ce09199aa2377b917d288d296e97b61946371a92a58ddae391c993afd7281cc"
+          },
+          {
+            "path": "docs/plan.md",
+            "sha256": "6c50b21919d4f49bc6fbf0ae0beb7e0c26711069e8e3c7e5d2685733674fc1a9"
+          }
+        ],
+        "observation": "The Proposal path could produce only a lightweight diagnostic card; coding would still need to choose scientific steps and no registered Skill prepared the declared external resources."
+      },
+      "consumers": [
+        "ProposalDesignCapabilityPack",
+        "ExperimentResourceCapabilityPack",
+        "Future experiment coding Skill"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/research_workspace_v2.py"
+        ],
+        "feature_ids": [
+          "P24-W12"
+        ]
+      },
+      "expected_behavior": "Produce an independently reviewed, version-bound execution card that fully specifies the current experiment for coding, then use a registered Skill to reuse or acquire its declared public resources and report only unresolved materials.",
+      "feature_id": "P24-X1",
+      "implementation": {
+        "boundary": "Complete experiment-design and execution-card v2 contracts, deterministic compilation, reviewer checks and an injectable D-drive resource preparation Skill. No dependency installation, generated-code execution, experiment run, scientific result interpretation or old-card rewrite.",
+        "commits": [],
+        "paths": [
+          "README.md",
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/plan.md",
+          "evaluation/README.md",
+          "evaluation/feature_registry.py",
+          "src/edara/agent/experiment_resources.py",
+          "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/research_memory_sources.py",
+          "tests/proposal_fixture.py",
+          "tests/test_experiment_handoff.py"
+        ]
+      },
+      "non_goals": [
+        "Generate experiment implementation or run commands",
+        "Install dependencies, clone complete repositories or acquire private resources",
+        "Treat prepared resources as experiment or scientific success",
+        "Rewrite historical v1 execution cards",
+        "Add a Stage 4 controller or fixed experiment iteration workflow"
+      ],
+      "problem": "The existing diagnostic card omits the concrete procedures, measurement definitions, resource identities and result interpretations required for a coding Skill to implement an experiment without redesigning its science.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-3",
+        "stage-4",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "\u5b8c\u6574\u5b9e\u9a8c\u6267\u884c\u5361\u4e0e\u81ea\u52a8\u8d44\u6e90\u51c6\u5907"
     }
   ],
   "registry_id": "edara-public-features",

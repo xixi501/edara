@@ -29,6 +29,7 @@ METHOD_DESIGN_SCHEMA = "edara.method-design/v1"
 
 
 MINIMUM_EXPERIMENT_PLAN_SCHEMA = "edara.minimum-experiment-plan/v1"
+COMPLETE_EXPERIMENT_PLAN_SCHEMA = "edara.minimum-experiment-plan/v2"
 
 
 PROPOSAL_ISSUE_LEDGER_SCHEMA = "edara.proposal-issue-ledger/v1"
@@ -38,6 +39,7 @@ PROPOSAL_REVISION_SCHEMA = "edara.proposal-revision/v1"
 
 
 DIAGNOSTIC_EXECUTION_CARD_SCHEMA = "edara.diagnostic-execution-card/v1"
+COMPLETE_EXECUTION_CARD_SCHEMA = "edara.diagnostic-execution-card/v2"
 
 
 AGENT_PROPOSAL_PACKAGE_SCHEMA = "edara.agent-proposal-package/v1"
@@ -128,6 +130,21 @@ PROPOSAL_REVIEW_RULES: Mapping[str, Mapping[str, object]] = MappingProxyType(
                 "required_action": "acquisition_required",
                 "owner_path": "/experiment",
                 "target_paths": ("/experiment/assets",),
+            }
+        ),
+        "execution_handoff_incomplete": MappingProxyType(
+            {
+                "failure_class": "experiment_unidentifiable",
+                "required_action": "revise",
+                "owner_path": "/experiment",
+                "target_paths": (
+                    "/experiment/assets",
+                    "/experiment/procedures",
+                    "/experiment/measurements",
+                    "/experiment/resource_requirements",
+                    "/experiment/expected_artifacts",
+                    "/experiment/inconclusive_interpretation",
+                ),
             }
         ),
         "hard_blocker": MappingProxyType(
@@ -1063,6 +1080,197 @@ def build_minimum_experiment_plan(**fields: object) -> dict[str, object]:
     )
 
 
+def _complete_asset(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {"asset_id", "role", "origin", "identity", "version", "locator", "expected_sha256", "required"},
+        "Experiment asset",
+    )
+    if raw["role"] not in {"dataset", "model", "code", "evaluator", "dependency", "input"}:
+        raise ArtifactValidationError("Experiment asset role is invalid.")
+    if raw["origin"] not in {"local", "public_https", "github", "huggingface", "generated"}:
+        raise ArtifactValidationError("Experiment asset origin is invalid.")
+    if type(raw["required"]) is not bool:
+        raise ArtifactValidationError("Experiment asset required flag is invalid.")
+    locator = None if raw["locator"] is None else _text(raw["locator"], "Experiment asset locator", limit=8192)
+    version = None if raw["version"] is None else _text(raw["version"], "Experiment asset version", limit=512)
+    expected = _optional_sha(raw["expected_sha256"], "Experiment asset hash")
+    if raw["origin"] == "generated" and locator is not None:
+        raise ArtifactValidationError("Generated experiment assets cannot have a download locator.")
+    if raw["origin"] in {"public_https", "github", "huggingface"} and locator is None:
+        raise ArtifactValidationError("Downloadable experiment assets require a locator.")
+    if raw["origin"] in {"github", "huggingface"} and version is None:
+        raise ArtifactValidationError("Repository experiment assets require a frozen version.")
+    return {
+        "asset_id": _identifier(raw["asset_id"], "Experiment asset ID"),
+        "role": raw["role"],
+        "origin": raw["origin"],
+        "identity": _text(raw["identity"], "Experiment asset identity"),
+        "version": version,
+        "locator": locator,
+        "expected_sha256": expected,
+        "required": raw["required"],
+    }
+
+
+def _complete_procedure(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {"step_id", "operation", "inputs", "procedure", "parameters", "outputs", "depends_on"},
+        "Experiment procedure",
+    )
+    if not isinstance(raw["parameters"], list) or len(raw["parameters"]) > 32:
+        raise ArtifactValidationError("Experiment procedure parameters are invalid.")
+    parameters = []
+    for item in raw["parameters"]:
+        row = _exact(item, {"name", "value"}, "Experiment procedure parameter")
+        parameters.append({
+            "name": _identifier(row["name"], "Experiment procedure parameter name"),
+            "value": _text(row["value"], "Experiment procedure parameter value"),
+        })
+    if len({item["name"] for item in parameters}) != len(parameters):
+        raise ArtifactValidationError("Experiment procedure repeats a parameter.")
+    procedure = _text(raw["procedure"], "Experiment procedure detail", limit=8192)
+    if procedure.casefold() in {"tbd", "to be decided", "as appropriate", "determine later"}:
+        raise ArtifactValidationError("Experiment procedure defers a scientific decision.")
+    return {
+        "step_id": _identifier(raw["step_id"], "Experiment procedure ID"),
+        "operation": _identifier(raw["operation"], "Experiment procedure operation"),
+        "inputs": _texts(raw["inputs"], "Experiment procedure inputs", allow_empty=True),
+        "procedure": procedure,
+        "parameters": parameters,
+        "outputs": _texts(raw["outputs"], "Experiment procedure outputs"),
+        "depends_on": _ids(raw["depends_on"], "Experiment procedure dependency", allow_empty=True),
+    }
+
+
+def _complete_measurement(value: object) -> dict[str, object]:
+    raw = _exact(value, {"metric", "definition", "inputs", "aggregation", "interpretation"}, "Experiment measurement")
+    return {
+        "metric": _text(raw["metric"], "Experiment measurement metric"),
+        "definition": _text(raw["definition"], "Experiment measurement definition", limit=8192),
+        "inputs": _texts(raw["inputs"], "Experiment measurement inputs"),
+        "aggregation": _text(raw["aggregation"], "Experiment measurement aggregation"),
+        "interpretation": _text(raw["interpretation"], "Experiment measurement interpretation"),
+    }
+
+
+def _resource_requirement(value: object) -> dict[str, object]:
+    raw = _exact(value, {"resource_type", "amount", "basis", "status"}, "Experiment resource requirement")
+    if raw["resource_type"] not in {"cpu", "gpu", "memory", "vram", "disk", "duration"}:
+        raise ArtifactValidationError("Experiment resource type is invalid.")
+    if raw["status"] not in {"estimated", "verified"}:
+        raise ArtifactValidationError("Experiment resource estimate status is invalid.")
+    return {
+        "resource_type": raw["resource_type"],
+        "amount": _text(raw["amount"], "Experiment resource amount"),
+        "basis": _text(raw["basis"], "Experiment resource basis"),
+        "status": raw["status"],
+    }
+
+
+def validate_complete_experiment_plan(value: object) -> dict[str, object]:
+    fields = {
+        "ablations", "assets", "baselines", "candidate_sha256", "claim", "comparators",
+        "control_variables", "dependent_variables", "development_split", "expected_artifacts",
+        "experiment_kind", "failure_interpretation", "inconclusive_interpretation",
+        "independent_variables", "measurements", "method_sha256", "metrics", "non_goals",
+        "plan_id", "procedures", "repetitions", "research_question", "resource_requirements",
+        "schema_version", "seeds", "stop_conditions", "success_rule",
+    }
+    raw = _exact(value, fields, "CompleteExperimentPlan")
+    if raw["schema_version"] != COMPLETE_EXPERIMENT_PLAN_SCHEMA:
+        raise ArtifactValidationError("CompleteExperimentPlan schema is unsupported.")
+    if raw["experiment_kind"] not in {"exploratory", "validation", "full"}:
+        raise ArtifactValidationError("CompleteExperimentPlan kind is invalid.")
+    repetitions = raw["repetitions"]
+    seeds = raw["seeds"]
+    if isinstance(repetitions, bool) or not isinstance(repetitions, int) or not 1 <= repetitions <= 64:
+        raise ArtifactValidationError("CompleteExperimentPlan repetitions are invalid.")
+    if not isinstance(seeds, list) or not seeds or len(seeds) > 16 or any(isinstance(item, bool) or not isinstance(item, int) or item < 0 for item in seeds) or len(seeds) != len(set(seeds)):
+        raise ArtifactValidationError("CompleteExperimentPlan seeds are invalid.")
+    if not isinstance(raw["assets"], list) or not raw["assets"] or len(raw["assets"]) > 64:
+        raise ArtifactValidationError("CompleteExperimentPlan assets are invalid.")
+    assets = [_complete_asset(item) for item in raw["assets"]]
+    if len({item["asset_id"] for item in assets}) != len(assets):
+        raise ArtifactValidationError("CompleteExperimentPlan repeats an asset.")
+    if not isinstance(raw["procedures"], list) or not raw["procedures"] or len(raw["procedures"]) > 64:
+        raise ArtifactValidationError("CompleteExperimentPlan procedures are invalid.")
+    procedures = [_complete_procedure(item) for item in raw["procedures"]]
+    prior_steps: set[str] = set()
+    for item in procedures:
+        if item["step_id"] in prior_steps or not set(item["depends_on"]) <= prior_steps:
+            raise ArtifactValidationError("Experiment procedures must depend only on earlier unique steps.")
+        prior_steps.add(str(item["step_id"]))
+    if not isinstance(raw["measurements"], list) or not raw["measurements"]:
+        raise ArtifactValidationError("CompleteExperimentPlan measurements are invalid.")
+    measurements = [_complete_measurement(item) for item in raw["measurements"]]
+    metrics = _texts(raw["metrics"], "CompleteExperimentPlan metrics")
+    if {item["metric"] for item in measurements} != set(metrics):
+        raise ArtifactValidationError("Experiment measurements must define every metric exactly once.")
+    if not isinstance(raw["resource_requirements"], list) or not raw["resource_requirements"]:
+        raise ArtifactValidationError("CompleteExperimentPlan resource requirements are invalid.")
+    requirements = [_resource_requirement(item) for item in raw["resource_requirements"]]
+    if len({item["resource_type"] for item in requirements}) != len(requirements):
+        raise ArtifactValidationError("CompleteExperimentPlan repeats a resource requirement.")
+    if not isinstance(raw["expected_artifacts"], list) or not raw["expected_artifacts"]:
+        raise ArtifactValidationError("CompleteExperimentPlan expected artifacts are invalid.")
+    artifacts = []
+    for item in raw["expected_artifacts"]:
+        row = _exact(item, {"artifact_id", "produced_by", "contents"}, "Expected experiment artifact")
+        produced_by = _identifier(row["produced_by"], "Expected artifact producer")
+        if produced_by not in prior_steps:
+            raise ArtifactValidationError("Expected artifact references an unknown procedure.")
+        artifacts.append({
+            "artifact_id": _identifier(row["artifact_id"], "Expected artifact ID"),
+            "produced_by": produced_by,
+            "contents": _text(row["contents"], "Expected artifact contents"),
+        })
+    if len({item["artifact_id"] for item in artifacts}) != len(artifacts):
+        raise ArtifactValidationError("CompleteExperimentPlan repeats an expected artifact.")
+    normalized = {
+        "schema_version": COMPLETE_EXPERIMENT_PLAN_SCHEMA,
+        "plan_id": _identifier(raw["plan_id"], "CompleteExperimentPlan ID"),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "CompleteExperimentPlan candidate"),
+        "method_sha256": _sha(raw["method_sha256"], "CompleteExperimentPlan method"),
+        "experiment_kind": raw["experiment_kind"],
+        "research_question": _text(raw["research_question"], "CompleteExperimentPlan question"),
+        "non_goals": _texts(raw["non_goals"], "CompleteExperimentPlan non-goals", allow_empty=True),
+        "claim": _text(raw["claim"], "CompleteExperimentPlan claim"),
+        "assets": assets,
+        "development_split": _development_split(raw["development_split"], "CompleteExperimentPlan development split"),
+        "baselines": _texts(raw["baselines"], "CompleteExperimentPlan baselines", allow_empty=raw["experiment_kind"] == "exploratory"),
+        "ablations": _texts(raw["ablations"], "CompleteExperimentPlan ablations", allow_empty=True),
+        "comparators": _texts(raw["comparators"], "CompleteExperimentPlan comparators", allow_empty=raw["experiment_kind"] == "exploratory"),
+        "independent_variables": _texts(raw["independent_variables"], "CompleteExperimentPlan independent variables"),
+        "dependent_variables": _texts(raw["dependent_variables"], "CompleteExperimentPlan dependent variables"),
+        "control_variables": _texts(raw["control_variables"], "CompleteExperimentPlan control variables", allow_empty=True),
+        "procedures": procedures,
+        "metrics": metrics,
+        "measurements": measurements,
+        "seeds": list(seeds),
+        "repetitions": repetitions,
+        "resource_requirements": requirements,
+        "success_rule": _text(raw["success_rule"], "CompleteExperimentPlan success rule"),
+        "failure_interpretation": _text(raw["failure_interpretation"], "CompleteExperimentPlan failure interpretation"),
+        "inconclusive_interpretation": _text(raw["inconclusive_interpretation"], "CompleteExperimentPlan inconclusive interpretation"),
+        "stop_conditions": _texts(raw["stop_conditions"], "CompleteExperimentPlan stop conditions"),
+        "expected_artifacts": artifacts,
+    }
+    return _content_bound(normalized, id_field="plan_id", prefix="complete-experiment")
+
+
+def build_complete_experiment_plan(**fields: object) -> dict[str, object]:
+    body = {"schema_version": COMPLETE_EXPERIMENT_PLAN_SCHEMA, **fields}
+    return validate_complete_experiment_plan({"plan_id": _derived("complete-experiment", body), **body})
+
+
+def validate_experiment_plan(value: object) -> dict[str, object]:
+    if isinstance(value, Mapping) and value.get("schema_version") == COMPLETE_EXPERIMENT_PLAN_SCHEMA:
+        return validate_complete_experiment_plan(value)
+    return validate_minimum_experiment_plan(value)
+
+
 def build_proposal_issue(
     *,
     rule_id: str,
@@ -1248,7 +1456,7 @@ def build_proposal_design_review_binding(
     )
     normalized_candidate = validate_hypothesis_candidate(candidate)
     normalized_method = validate_method_design(method)
-    plan = validate_minimum_experiment_plan(experiment_plan)
+    plan = validate_experiment_plan(experiment_plan)
     view = validate_proposal_evidence_view(evidence_view)
     if not isinstance(issues, list):
         raise ArtifactValidationError("Proposal review issues must be a list.")
@@ -1414,6 +1622,120 @@ def compile_diagnostic_execution_card(
     return validate_diagnostic_execution_card(
         {"card_id": _derived("diagnostic-card", body), **body}
     )
+
+
+def validate_complete_execution_card(value: object) -> dict[str, object]:
+    fields = {
+        "assets", "candidate_sha256", "card_id", "decision_rules", "development_split",
+        "evidence_view_sha256", "expected_artifacts", "experiment_kind",
+        "experiment_plan_sha256", "measurements", "method_sha256", "non_goals",
+        "procedures", "repetitions", "research_question", "resource_requirements", "schema_version", "seeds",
+    }
+    raw = _exact(value, fields, "CompleteExecutionCard")
+    if raw["schema_version"] != COMPLETE_EXECUTION_CARD_SCHEMA:
+        raise ArtifactValidationError("CompleteExecutionCard schema is unsupported.")
+    rules = _exact(raw["decision_rules"], {"supports", "fails", "inconclusive", "stop_conditions"}, "Execution card decision rules")
+    if raw["experiment_kind"] not in {"exploratory", "validation", "full"}:
+        raise ArtifactValidationError("CompleteExecutionCard kind is invalid.")
+    assets = [_complete_asset(item) for item in raw["assets"]] if isinstance(raw["assets"], list) else []
+    procedures = [_complete_procedure(item) for item in raw["procedures"]] if isinstance(raw["procedures"], list) else []
+    measurements = [_complete_measurement(item) for item in raw["measurements"]] if isinstance(raw["measurements"], list) else []
+    requirements = [_resource_requirement(item) for item in raw["resource_requirements"]] if isinstance(raw["resource_requirements"], list) else []
+    if not assets or not procedures or not measurements or not requirements:
+        raise ArtifactValidationError("CompleteExecutionCard handoff sections are incomplete.")
+    if len({item["asset_id"] for item in assets}) != len(assets):
+        raise ArtifactValidationError("CompleteExecutionCard repeats an asset.")
+    if len({item["metric"] for item in measurements}) != len(measurements):
+        raise ArtifactValidationError("CompleteExecutionCard repeats a measurement.")
+    if len({item["resource_type"] for item in requirements}) != len(requirements):
+        raise ArtifactValidationError("CompleteExecutionCard repeats a resource requirement.")
+    step_ids: set[str] = set()
+    for item in procedures:
+        if item["step_id"] in step_ids or not set(item["depends_on"]) <= step_ids:
+            raise ArtifactValidationError("Execution card procedures must depend only on earlier unique steps.")
+        step_ids.add(str(item["step_id"]))
+    if not isinstance(raw["expected_artifacts"], list) or not raw["expected_artifacts"]:
+        raise ArtifactValidationError("CompleteExecutionCard expected artifacts are invalid.")
+    artifacts = []
+    for item in raw["expected_artifacts"]:
+        row = _exact(item, {"artifact_id", "produced_by", "contents"}, "Expected execution artifact")
+        produced_by = _identifier(row["produced_by"], "Expected execution artifact producer")
+        if produced_by not in step_ids:
+            raise ArtifactValidationError("Expected execution artifact references an unknown procedure.")
+        artifacts.append({"artifact_id": _identifier(row["artifact_id"], "Expected execution artifact ID"),
+            "produced_by": produced_by, "contents": _text(row["contents"], "Expected execution artifact contents")})
+    if len({item["artifact_id"] for item in artifacts}) != len(artifacts):
+        raise ArtifactValidationError("CompleteExecutionCard repeats an expected artifact.")
+    repetitions = raw["repetitions"]
+    if isinstance(repetitions, bool) or not isinstance(repetitions, int) or not 1 <= repetitions <= 64:
+        raise ArtifactValidationError("CompleteExecutionCard repetitions are invalid.")
+    normalized = {
+        "schema_version": COMPLETE_EXECUTION_CARD_SCHEMA,
+        "card_id": _identifier(raw["card_id"], "CompleteExecutionCard ID"),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "CompleteExecutionCard candidate"),
+        "method_sha256": _sha(raw["method_sha256"], "CompleteExecutionCard method"),
+        "experiment_plan_sha256": _sha(raw["experiment_plan_sha256"], "CompleteExecutionCard experiment"),
+        "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "CompleteExecutionCard evidence"),
+        "experiment_kind": raw["experiment_kind"],
+        "research_question": _text(raw["research_question"], "CompleteExecutionCard question"),
+        "non_goals": _texts(raw["non_goals"], "CompleteExecutionCard non-goals", allow_empty=True),
+        "development_split": _development_split(raw["development_split"], "CompleteExecutionCard split"),
+        "assets": assets, "procedures": procedures, "measurements": measurements,
+        "seeds": list(raw["seeds"]), "repetitions": repetitions,
+        "resource_requirements": requirements,
+        "decision_rules": {
+            "supports": _text(rules["supports"], "Execution card support rule"),
+            "fails": _text(rules["fails"], "Execution card failure rule"),
+            "inconclusive": _text(rules["inconclusive"], "Execution card inconclusive rule"),
+            "stop_conditions": _texts(rules["stop_conditions"], "Execution card stop conditions"),
+        },
+        "expected_artifacts": artifacts,
+    }
+    if (not normalized["seeds"]
+            or any(isinstance(item, bool) or not isinstance(item, int) or item < 0 for item in normalized["seeds"])
+            or len(normalized["seeds"]) != len(set(normalized["seeds"]))):
+        raise ArtifactValidationError("CompleteExecutionCard seeds are invalid.")
+    return _content_bound(normalized, id_field="card_id", prefix="complete-execution-card")
+
+
+def compile_complete_execution_card(
+    *, candidate_sha256: str, method_sha256: str, evidence_view_sha256: str,
+    experiment_plan: Mapping[str, object],
+) -> dict[str, object]:
+    plan = validate_complete_experiment_plan(experiment_plan)
+    if candidate_sha256 != plan["candidate_sha256"] or method_sha256 != plan["method_sha256"]:
+        raise ArtifactValidationError("CompleteExecutionCard inputs differ from the experiment plan.")
+    body = {
+        "schema_version": COMPLETE_EXECUTION_CARD_SCHEMA,
+        "candidate_sha256": candidate_sha256,
+        "method_sha256": method_sha256,
+        "experiment_plan_sha256": _digest(plan),
+        "evidence_view_sha256": evidence_view_sha256,
+        "experiment_kind": plan["experiment_kind"],
+        "research_question": plan["research_question"],
+        "non_goals": plan["non_goals"],
+        "development_split": plan["development_split"],
+        "assets": plan["assets"],
+        "procedures": plan["procedures"],
+        "measurements": plan["measurements"],
+        "seeds": plan["seeds"],
+        "repetitions": plan["repetitions"],
+        "resource_requirements": plan["resource_requirements"],
+        "decision_rules": {
+            "supports": plan["success_rule"],
+            "fails": plan["failure_interpretation"],
+            "inconclusive": plan["inconclusive_interpretation"],
+            "stop_conditions": plan["stop_conditions"],
+        },
+        "expected_artifacts": plan["expected_artifacts"],
+    }
+    return validate_complete_execution_card({"card_id": _derived("complete-execution-card", body), **body})
+
+
+def validate_execution_card(value: object) -> dict[str, object]:
+    if isinstance(value, Mapping) and value.get("schema_version") == COMPLETE_EXECUTION_CARD_SCHEMA:
+        return validate_complete_execution_card(value)
+    return validate_diagnostic_execution_card(value)
 
 
 def validate_agent_proposal_package(value: object) -> dict[str, object]:
@@ -1628,8 +1950,8 @@ def evaluate_proposal_prefix(
     candidates = validate_hypothesis_set(hypothesis_set)
     review = validate_hypothesis_review(hypothesis_review)
     normalized_method = validate_method_design(method)
-    plan = validate_minimum_experiment_plan(experiment_plan)
-    card = validate_diagnostic_execution_card(diagnostic_card)
+    plan = validate_experiment_plan(experiment_plan)
+    card = validate_execution_card(diagnostic_card)
     ledger = validate_proposal_issue_ledger(issue_ledger)
     obligations = validate_proposal_obligation_state(obligation_state)
     role_identities = validate_proposal_role_identities(

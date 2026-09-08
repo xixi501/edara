@@ -23,6 +23,8 @@ Stage 2 参数化补证验收从确定性 EvidenceGap 开始，检查 Coordinato
 | 独立质量评价 | 隔离 Judge 按冻结规则评估 Proposal 质量及局限 | Gate、来源完整性或系统完成 |
 | 实验有效性 | Stage 4 的执行、数值、复验和统计证据 | 仅凭 Stage 0–3 推断的收益 |
 
+完整执行卡的工程验收分别检查科学设计、编码交接和资源状态。v2 卡片必须能定位同版本的候选、方法、EvidenceView、实验设计、顺序步骤、测量规则和结果解释；缺失算法步骤、数据划分或指标定义时进入设计修订。资源 Skill 的 `ready_for_coding` 只表示执行卡声明的外部材料已经核对，不代表依赖已安装、代码已生成或实验已运行。探索实验可以只回答一个局部问题，不因缺少无关消融或数据集而失败。
+
 `completion_checks.py` 提供材料级身份、当前来源匹配、评审与尝试因果关系检查；`proposal_contracts.evaluate_proposal_prefix` 处理纯跨制品验证。纯检查函数不写状态，原生控制事务重新核对并保存结果；这些规则的存在不证明真实科研或实验已经通过。
 
 `arac_proposal_rules.py` 保留 ARAC Proposal 的原则解析、相关工作去重、Judge 输出验证、证据定位和评分约束，以及可独立使用的 prompt。合成测试不含基准原始答案；旧 checkpoint/capsule 读取器与旧执行器不迁入。T7 另行建立原生评价包，不能伪造旧 checkpoint 适配旧评价路径。

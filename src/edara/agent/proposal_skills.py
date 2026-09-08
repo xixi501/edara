@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Mapping, Protocol, Sequence
 from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
-from .proposal_contracts import PROPOSAL_HYPOTHESIS_REVIEW_RULES, ZERO_SHA256, build_agent_proposal_package, build_hypothesis_semantic_fingerprint, build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_minimum_experiment_plan, build_problem_anchor, build_proposal_design_review_binding, build_proposal_issue, build_proposal_issue_from_finding, build_proposal_issue_ledger, build_proposal_revision, compile_diagnostic_execution_card, validate_diagnostic_execution_card, validate_hypothesis_candidate, validate_hypothesis_review, validate_hypothesis_set, validate_method_design, validate_minimum_experiment_plan, validate_problem_anchor, validate_proposal_evidence_binding, validate_proposal_evidence_membership, validate_proposal_evidence_view, validate_proposal_issue_ledger, validate_proposal_role_identities
+from .experiment_resources import RESOURCE_PREPARE_CAPABILITY, prepare_experiment_resources
+from .proposal_contracts import PROPOSAL_HYPOTHESIS_REVIEW_RULES, ZERO_SHA256, build_agent_proposal_package, build_complete_experiment_plan, build_hypothesis_semantic_fingerprint, build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_minimum_experiment_plan, build_problem_anchor, build_proposal_design_review_binding, build_proposal_issue, build_proposal_issue_from_finding, build_proposal_issue_ledger, build_proposal_revision, compile_complete_execution_card, compile_diagnostic_execution_card, validate_execution_card, validate_experiment_plan, validate_hypothesis_candidate, validate_hypothesis_review, validate_hypothesis_set, validate_method_design, validate_problem_anchor, validate_proposal_evidence_binding, validate_proposal_evidence_membership, validate_proposal_evidence_view, validate_proposal_issue_ledger, validate_proposal_role_identities
 from .research_contracts import validate_research_model_call, validate_research_scope
 from .research_evidence_skills import ResearchWorkspace
 from .skill import SkillPort, SkillRegistry
@@ -81,11 +83,18 @@ _EXPERIMENT_MODEL_FIELDS = frozenset(
         "control_variables",
         "dependent_variables",
         "development_split",
+        "expected_artifacts",
+        "experiment_kind",
         "failure_interpretation",
+        "inconclusive_interpretation",
         "independent_variables",
+        "measurements",
         "metrics",
+        "non_goals",
+        "procedures",
         "repetitions",
-        "resource_budget",
+        "research_question",
+        "resource_requirements",
         "seeds",
         "stop_conditions",
         "success_rule",
@@ -892,7 +901,7 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
         self._spec = build_skill_spec(
             skill_id="skill.proposal.minimum-experiment",
-            skill_version="v1",
+            skill_version="v2",
             capability_id=EXPERIMENT_DESIGN_CAPABILITY,
             input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256", "method_sha256": "sha256"},
             output_schema={"experiment_plan_sha256": "sha256"},
@@ -924,7 +933,7 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
             fields=_EXPERIMENT_MODEL_FIELDS,
             context="Experiment proposer output",
         )
-        plan = build_minimum_experiment_plan(candidate_sha256=_digest(candidate), method_sha256=_digest(method), **payload)
+        plan = build_complete_experiment_plan(candidate_sha256=_digest(candidate), method_sha256=_digest(method), **payload)
         reference = self.workspace.write_json(plan)
         artifacts = [str(reference["sha256"]), receipt_sha]
         return self._complete(call, reason="minimum_experiment_designed", outputs={"experiment_plan_sha256": reference["sha256"]}, artifacts=artifacts, usage=usage)
@@ -961,7 +970,7 @@ class ProposalDesignReviewSkill(_ProposalSkill):
         call = self._call(invocation)
         candidate = validate_hypothesis_candidate(self.workspace.read_json(str(call["inputs"]["candidate_sha256"])))
         method = validate_method_design(self.workspace.read_json(str(call["inputs"]["method_sha256"])))
-        experiment = validate_minimum_experiment_plan(self.workspace.read_json(str(call["inputs"]["experiment_plan_sha256"])))
+        experiment = validate_experiment_plan(self.workspace.read_json(str(call["inputs"]["experiment_plan_sha256"])))
         view = validate_proposal_evidence_view(self.workspace.read_json(str(call["inputs"]["evidence_view_sha256"])))
         _validate_design_chain(
             candidate=candidate,
@@ -1038,7 +1047,7 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         call = self._call(invocation)
         candidate = validate_hypothesis_candidate(self.workspace.read_json(str(call["inputs"]["candidate_sha256"])))
         method = validate_method_design(self.workspace.read_json(str(call["inputs"]["method_sha256"])))
-        experiment = validate_minimum_experiment_plan(self.workspace.read_json(str(call["inputs"]["experiment_plan_sha256"])))
+        experiment = validate_experiment_plan(self.workspace.read_json(str(call["inputs"]["experiment_plan_sha256"])))
         ledger = validate_proposal_issue_ledger(self.workspace.read_json(str(call["inputs"]["ledger_sha256"])))
         view = validate_proposal_evidence_view(
             self.workspace.read_json(str(call["inputs"]["evidence_view_sha256"]))
@@ -1132,7 +1141,11 @@ class ProposalDesignReviseSkill(_ProposalSkill):
             revised_method = method
         experiment_body["candidate_sha256"] = _digest(revised_candidate)
         experiment_body["method_sha256"] = _digest(revised_method)
-        revised_experiment = build_minimum_experiment_plan(**experiment_body)
+        revised_experiment = (
+            build_complete_experiment_plan(**experiment_body)
+            if experiment["schema_version"] == "edara.minimum-experiment-plan/v2"
+            else build_minimum_experiment_plan(**experiment_body)
+        )
         pending_issues = [
             {
                 **build_proposal_issue(
@@ -1183,7 +1196,7 @@ class ExecutionCardCompileSkill(_ProposalSkill):
         super().__init__(workspace)
         self._spec = build_skill_spec(
             skill_id="skill.proposal.execution-card",
-            skill_version="v1",
+            skill_version="v2",
             capability_id=EXECUTION_CARD_CAPABILITY,
             input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256", "experiment_plan_sha256": "sha256", "method_sha256": "sha256"},
             output_schema={"execution_card_sha256": "sha256"},
@@ -1198,7 +1211,7 @@ class ExecutionCardCompileSkill(_ProposalSkill):
         call = self._call(invocation)
         candidate = validate_hypothesis_candidate(self.workspace.read_json(str(call["inputs"]["candidate_sha256"])))
         method = validate_method_design(self.workspace.read_json(str(call["inputs"]["method_sha256"])))
-        experiment = validate_minimum_experiment_plan(self.workspace.read_json(str(call["inputs"]["experiment_plan_sha256"])))
+        experiment = validate_experiment_plan(self.workspace.read_json(str(call["inputs"]["experiment_plan_sha256"])))
         view = validate_proposal_evidence_view(
             self.workspace.read_json(str(call["inputs"]["evidence_view_sha256"]))
         )
@@ -1208,9 +1221,67 @@ class ExecutionCardCompileSkill(_ProposalSkill):
             experiment=experiment,
             evidence_view=view,
         )
-        card = compile_diagnostic_execution_card(candidate_sha256=_digest(candidate), method_sha256=_digest(method), evidence_view_sha256=_digest(view), experiment_plan=experiment)
+        card = (
+            compile_complete_execution_card(candidate_sha256=_digest(candidate), method_sha256=_digest(method), evidence_view_sha256=_digest(view), experiment_plan=experiment)
+            if experiment["schema_version"] == "edara.minimum-experiment-plan/v2"
+            else compile_diagnostic_execution_card(candidate_sha256=_digest(candidate), method_sha256=_digest(method), evidence_view_sha256=_digest(view), experiment_plan=experiment)
+        )
         reference = self.workspace.write_json(card)
         return self._complete(call, reason="diagnostic_execution_card_compiled", outputs={"execution_card_sha256": reference["sha256"]}, artifacts=[str(reference["sha256"])])
+
+
+class ExperimentResourcePrepareSkill(_ProposalSkill):
+    """Resolve and acquire the assets declared by one complete execution card."""
+
+    def __init__(self, workspace: ResearchWorkspace, *, resource_root: Path,
+                 local_catalog: Mapping[str, Path] | None = None, fetcher=None,
+                 max_asset_bytes: int = 4 * 1024 * 1024 * 1024) -> None:
+        super().__init__(workspace)
+        self.resource_root = Path(resource_root)
+        self.local_catalog = dict(local_catalog or {})
+        self.fetcher = fetcher
+        self.max_asset_bytes = max_asset_bytes
+        self._spec = build_skill_spec(
+            skill_id="skill.experiment.resource-prepare", skill_version="v1",
+            capability_id=RESOURCE_PREPARE_CAPABILITY,
+            input_schema={"execution_card_sha256": "sha256"},
+            output_schema={"preparation_sha256": "sha256", "ready_for_coding": "boolean", "pending_count": "integer"},
+            required_permissions=["filesystem_read", "filesystem_write", "network"],
+            evidence_requirement="independent_evaluator",
+            failure_classes=["harness_failure", "permission_denied", "plan_error", "resource_unavailable"],
+            idempotency="content_hash", compensation_action=None,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        card_sha = str(call["inputs"]["execution_card_sha256"])
+        card = validate_execution_card(self.workspace.read_json(card_sha))
+        if card["schema_version"] != "edara.diagnostic-execution-card/v2":
+            raise ArtifactValidationError("Resource preparation requires a complete v2 execution card.")
+        if _digest(card) != card_sha:
+            raise ArtifactValidationError("Resource preparation card identity differs from its bytes.")
+        preparation = prepare_experiment_resources(
+            card=card, execution_card_sha256=card_sha,
+            source_state_ref=call["source_state_ref"], resource_root=self.resource_root,
+            local_catalog=self.local_catalog, fetcher=self.fetcher,
+            max_asset_bytes=self.max_asset_bytes,
+        )
+        reference = self.workspace.write_json(preparation)
+        pending = sum(item["status"] in {"needs_user", "unavailable"}
+                      for item in preparation["items"])
+        network_requests = sum(
+            item["status"] in {"acquired", "unavailable"}
+            and item["source_locator"] is not None
+            for item in preparation["items"]
+        )
+        return self._complete(call, reason="experiment_resources_prepared",
+            outputs={"preparation_sha256": reference["sha256"],
+                     "ready_for_coding": preparation["status"] == "ready_for_coding",
+                     "pending_count": pending},
+            artifacts=[str(reference["sha256"])],
+            outcome="positive" if preparation["status"] == "ready_for_coding" else "inconclusive",
+            usage={"cost_microusd": 0, "executor_calls": 1,
+                   "model_calls": 0, "network_requests": network_requests})
 
 
 class ProposalPackageProjectSkill(_ProposalSkill):
@@ -1235,8 +1306,8 @@ class ProposalPackageProjectSkill(_ProposalSkill):
         anchor = validate_problem_anchor(self.workspace.read_json(str(inputs["anchor_sha256"])))
         candidate = validate_hypothesis_candidate(self.workspace.read_json(str(inputs["candidate_sha256"])))
         method = validate_method_design(self.workspace.read_json(str(inputs["method_sha256"])))
-        experiment = validate_minimum_experiment_plan(self.workspace.read_json(str(inputs["experiment_plan_sha256"])))
-        card = validate_diagnostic_execution_card(self.workspace.read_json(str(inputs["execution_card_sha256"])))
+        experiment = validate_experiment_plan(self.workspace.read_json(str(inputs["experiment_plan_sha256"])))
+        card = validate_execution_card(self.workspace.read_json(str(inputs["execution_card_sha256"])))
         view = validate_proposal_evidence_view(
             self.workspace.read_json(str(inputs["evidence_view_sha256"]))
         )
@@ -1304,7 +1375,8 @@ class ProposalPackageProjectSkill(_ProposalSkill):
             or card["evidence_view_sha256"] != _digest(view)
         ):
             raise ArtifactValidationError("Proposal package execution card is cross-bound.")
-        projection = "\n".join((f"Question: {anchor['research_question']}", f"Hypothesis: {candidate['mechanism']}", f"Method: {method['mechanism']}", f"Diagnostic: {experiment['claim']}", f"Decision: {card['decision_rule']}"))
+        decision = card["decision_rules"]["supports"] if "decision_rules" in card else card["decision_rule"]
+        projection = "\n".join((f"Question: {anchor['research_question']}", f"Hypothesis: {candidate['mechanism']}", f"Method: {method['mechanism']}", f"Diagnostic: {experiment['claim']}", f"Decision: {decision}"))
         package = build_agent_proposal_package(anchor_sha256=_digest(anchor), evidence_view_sha256=_digest(view), candidate_sha256=_digest(candidate), hypothesis_review_sha256=_digest(review), method_sha256=_digest(method), experiment_plan_sha256=_digest(experiment), diagnostic_card_sha256=_digest(card), design_ledger_sha256=_digest(ledger), projection=projection)
         reference = self.workspace.write_json(package)
         return self._complete(call, reason="agent_proposal_package_projected", outputs={"proposal_package_sha256": reference["sha256"]}, artifacts=[str(reference["sha256"])], outcome="positive")
@@ -1335,6 +1407,22 @@ class ProposalDesignCapabilityPack:
         )
 
 
+@dataclass(frozen=True)
+class ExperimentResourceCapabilityPack:
+    workspace: ResearchWorkspace
+    resource_root: Path
+    local_catalog: Mapping[str, Path] | None = None
+    fetcher: object | None = None
+    max_asset_bytes: int = 4 * 1024 * 1024 * 1024
+
+    def skills(self) -> tuple[SkillPort, ...]:
+        return (ExperimentResourcePrepareSkill(
+            self.workspace, resource_root=self.resource_root,
+            local_catalog=self.local_catalog, fetcher=self.fetcher,
+            max_asset_bytes=self.max_asset_bytes,
+        ),)
+
+
 def extend_registry_with_proposal(
     registry: SkillRegistry,
     *,
@@ -1345,6 +1433,16 @@ def extend_registry_with_proposal(
     return registry.extend(
         ProposalDesignCapabilityPack(workspace, proposer, reviewer).skills()
     )
+
+
+def extend_registry_with_experiment_resources(
+    registry: SkillRegistry, *, workspace: ResearchWorkspace, resource_root: Path,
+    local_catalog: Mapping[str, Path] | None = None, fetcher=None,
+    max_asset_bytes: int = 4 * 1024 * 1024 * 1024,
+) -> SkillRegistry:
+    return registry.extend(ExperimentResourceCapabilityPack(
+        workspace, resource_root, local_catalog, fetcher, max_asset_bytes
+    ).skills())
 
 
 def proposal_skill_model_role_binding(
@@ -1374,6 +1472,8 @@ PROPOSAL_CAPABILITIES = (
     PACKAGE_PROJECT_CAPABILITY,
 )
 
+EXPERIMENT_RESOURCE_CAPABILITIES = (RESOURCE_PREPARE_CAPABILITY,)
+
 PROPOSAL_EXECUTION_MODES = {
     PROBLEM_ANCHOR_CAPABILITY: "kernel_auto",
     HYPOTHESIS_COMPOSE_CAPABILITY: "policy_choice",
@@ -1386,4 +1486,5 @@ PROPOSAL_EXECUTION_MODES = {
     DESIGN_REVISE_CAPABILITY: "policy_choice",
     EXECUTION_CARD_CAPABILITY: "kernel_auto",
     PACKAGE_PROJECT_CAPABILITY: "kernel_auto",
+    RESOURCE_PREPARE_CAPABILITY: "policy_choice",
 }

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from . import proposal_contracts as contracts
+from .experiment_resources import RESOURCE_PREPARATION_SCHEMA, validate_resource_preparation
 from .evidence_state import read_evidence
 from .plan_state import read_plan
 from .proposal_skills import EVIDENCE_BIND_CAPABILITY, _ProposalSkill
@@ -17,10 +18,13 @@ PROPOSAL_VALIDATORS = {
     contracts.HYPOTHESIS_REVIEW_SCHEMA: contracts.validate_hypothesis_review,
     contracts.METHOD_DESIGN_SCHEMA: contracts.validate_method_design,
     contracts.MINIMUM_EXPERIMENT_PLAN_SCHEMA: contracts.validate_minimum_experiment_plan,
+    contracts.COMPLETE_EXPERIMENT_PLAN_SCHEMA: contracts.validate_complete_experiment_plan,
     contracts.PROPOSAL_ISSUE_LEDGER_SCHEMA: contracts.validate_proposal_issue_ledger,
     contracts.PROPOSAL_REVISION_SCHEMA: contracts.validate_proposal_revision,
     contracts.DIAGNOSTIC_EXECUTION_CARD_SCHEMA: contracts.validate_diagnostic_execution_card,
+    contracts.COMPLETE_EXECUTION_CARD_SCHEMA: contracts.validate_complete_execution_card,
     contracts.AGENT_PROPOSAL_PACKAGE_SCHEMA: contracts.validate_agent_proposal_package,
+    RESOURCE_PREPARATION_SCHEMA: validate_resource_preparation,
 }
 PROPOSAL_CODECS = tuple(ObjectCodec('research_artifact', schema, validator, 'artifact_json')
                         for schema, validator in sorted(PROPOSAL_VALIDATORS.items()))

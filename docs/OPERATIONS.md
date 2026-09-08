@@ -143,6 +143,10 @@ Policy、Proposer 和科学 Reviewer 的真实响应最多等待 900 秒。超�
 
 模型、缓存、wheelhouse 和维护记录保留在仓库外 D 盘；模板使用相对路径或调用方显式参数，不提交本机配置。BGE 资源准备工具见 `tools/prepare_agent_embedding.py`，冻结检索配置见 [可靠性配置](../evaluation/manifests/p24-agent-reliability-profile-v1.json)。基础导入不加载 BGE/Docling，正式运行只使用校验后的本地资源。
 
+实验资源准备使用 `ExperimentResourceCapabilityPack` 显式注入 `resource_root`、本地材料目录及现有网络 transport。资源根必须是 D 盘绝对路径。Skill 只处理 v2 执行卡列出的本地文件和公开单文件：GitHub 与 Hugging Face 地址必须绑定卡片声明的 revision；下载完成后核对实际字节、hash 与版本，并保存内容寻址副本。已存在且身份一致的文件直接复用。缺少本地私有材料时返回 `needs_user`，传输不可用时返回 `unavailable`，实验过程生成的文件记录为 `generated_during_experiment`。只有必需外部材料均就绪时状态才是 `ready_for_coding`。
+
+资源准备不会安装 Python 包、克隆整个仓库、获取付费或私有内容，也不会启动实验。执行卡中的资源身份可移植，本机绝对路径只出现在仓库外运行记录。后续编码阶段应读取卡片引用、资源准备记录和允许的运行环境；若需要改变算法、数据划分、对照、指标或影响实验含义的计算预算，应先修订 Proposal。
+
 `tools/agent_memory_benchmark.py` 使用冻结合成查询集比较检索，不调用生成模型。`tools/state_store_v2_benchmark.py --output-dir <外部新目录>` 仅运行 v2 控制节点增长场景，分别报告热读、提交、审计和控制空间；合成 Store 用后清理，保留 report。该工具不运行 v1，也不证明科研状态或性能目标已经验收。
 
 清理与归档继续使用现有 `tools/artifact_cleanup.py` 和 `tools/artifact_archive.py` 的实际接口。临时测试或基准目录成功后清理；已修复并复验的失败测试诊断用后清理并留 receipt。原始来源、真实 run、失败科研尝试、verdict、模型响应和用户材料属于证据，不按缓存删除。归档只有验证原始内容及恢复闭包后才可替代工作副本。

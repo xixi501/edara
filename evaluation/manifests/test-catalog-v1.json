@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "b7580edb3af0bda5cf7ce3f12e4e251e843f325e6037cca43a2c92f4e72d18b0",
+    "feature_registry_fixed_tests_sha256": "f5c397edec7d6b8cbc0894daf31c01c18e7e0bcde8e57b8085bcee8063734cf7",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -31,8 +31,8 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 54,
-    "test_record_count": 344
+    "test_file_count": 55,
+    "test_record_count": 351
   },
   "tests": [
     {
@@ -4000,6 +4000,120 @@
       "owner": "component_owner",
       "source_sha256": "98dfbcb49cfe8ea2e806738a66ca5a30ede5a2e959635780154988f3512d8ee6",
       "stable_test_id": "test-61286b53af964a2bdb61",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_experiment_handoff.py",
+      "current_pytest_node_id": "tests/test_experiment_handoff.py::test_complete_card_example_can_be_rendered_for_review",
+      "feature_registry_feature_ids": [
+        "P24-X1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "5fb099aedcf69ee8be142fa631e8d1f7e39d8a8ba71b40d3ba00912de38563e4",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "dd1cf2a450a3b5aca609ab4ead3661746b1c73d7c3144ae7360a5db3eb89ae0e",
+      "stable_test_id": "test-5bd92a9477df0ed7e48d",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_experiment_handoff.py",
+      "current_pytest_node_id": "tests/test_experiment_handoff.py::test_complete_card_preserves_scientific_steps_and_interpretation",
+      "feature_registry_feature_ids": [
+        "P24-X1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "5fb099aedcf69ee8be142fa631e8d1f7e39d8a8ba71b40d3ba00912de38563e4",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "a36f1fb0c6989314e8bb296debc19901e06be623c00db37260109b4d2dfeef41",
+      "stable_test_id": "test-deb13a94773c985da0aa",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_experiment_handoff.py",
+      "current_pytest_node_id": "tests/test_experiment_handoff.py::test_complete_plan_rejects_deferred_science_and_forward_dependencies",
+      "feature_registry_feature_ids": [
+        "P24-X1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "5fb099aedcf69ee8be142fa631e8d1f7e39d8a8ba71b40d3ba00912de38563e4",
+      "historical_node_ids": [],
+      "historical_source_sha256": [
+        "ed95c84bfcdefbb113ab2e8af7ec800c3a354cc0d79099d9ab81ccb968569301"
+      ],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "77eb248789f65c64e00f941dab92d03f1adaf82e3945bd8360455d33c6bba004",
+      "stable_test_id": "test-6bd8611db1da95538d39",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_experiment_handoff.py",
+      "current_pytest_node_id": "tests/test_experiment_handoff.py::test_frozen_host_locators_do_not_change_version",
+      "feature_registry_feature_ids": [
+        "P24-X1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "5fb099aedcf69ee8be142fa631e8d1f7e39d8a8ba71b40d3ba00912de38563e4",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "79be9e58d7372e3df5bf87cf5a84bce46226397f819bfc4a72d7a8f2e6f8f8ab",
+      "stable_test_id": "test-f43df5c89edd3d997377",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_experiment_handoff.py",
+      "current_pytest_node_id": "tests/test_experiment_handoff.py::test_resource_skill_reports_user_input_and_transfer_unavailable",
+      "feature_registry_feature_ids": [
+        "P24-X1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "5fb099aedcf69ee8be142fa631e8d1f7e39d8a8ba71b40d3ba00912de38563e4",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "b1f29de10df0dd291b7cffbd6de8f379551146c452e14aca3f00bff555a53fa7",
+      "stable_test_id": "test-5f7822c3384f9f2aa445",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_experiment_handoff.py",
+      "current_pytest_node_id": "tests/test_experiment_handoff.py::test_resource_skill_result_commits_through_native_execution",
+      "feature_registry_feature_ids": [
+        "P24-X1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "5fb099aedcf69ee8be142fa631e8d1f7e39d8a8ba71b40d3ba00912de38563e4",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "d5b4d6c5e0de5de628159267b1467badc381226d24c5c89e7f2d3cf893b9de4d",
+      "stable_test_id": "test-2e4587cba805d5368448",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_experiment_handoff.py",
+      "current_pytest_node_id": "tests/test_experiment_handoff.py::test_resource_skill_reuses_local_acquires_public_and_defers_generated",
+      "feature_registry_feature_ids": [
+        "P24-X1"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "5fb099aedcf69ee8be142fa631e8d1f7e39d8a8ba71b40d3ba00912de38563e4",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "b248f6aa9de29ed79b569d9b6dca7aa160554a2ce28d4a9d68c1b351fdce576f",
+      "stable_test_id": "test-1972ae57e82d7944281d",
       "suite": "unit"
     },
     {

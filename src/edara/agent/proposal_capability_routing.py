@@ -20,7 +20,7 @@ from .proposal_contracts import (
     validate_hypothesis_review,
     validate_hypothesis_set,
     validate_method_design,
-    validate_minimum_experiment_plan,
+    validate_experiment_plan,
     validate_proposal_evidence_view,
     validate_proposal_issue_ledger,
     validate_proposal_revision,
@@ -579,7 +579,7 @@ class ProposalDesignCoordinator:
             )
         validators = {
             "candidate_sha256": validate_hypothesis_candidate,
-            "experiment_plan_sha256": validate_minimum_experiment_plan,
+            "experiment_plan_sha256": validate_experiment_plan,
             "hypothesis_set_sha256": validate_hypothesis_set,
             "ledger_sha256": validate_proposal_issue_ledger,
             "method_sha256": validate_method_design,

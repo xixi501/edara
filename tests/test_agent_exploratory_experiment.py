@@ -62,6 +62,18 @@ class FakeCodex:
         return validate_implementation(body)
 
 
+class RepairingProposer(p.FakeProposer):
+    def __init__(self):
+        super().__init__()
+        self.method_calls = 0
+
+    def design_method(self, **kwargs):
+        self.method_calls += 1
+        if self.method_calls == 1:
+            return "method response must be an object", self._receipt("design_method"), dict(self.usage)
+        return super().design_method(**kwargs)
+
+
 class CombinedReviewer(p.FakeReviewer):
     identity = e.IDENTITY
 
@@ -122,7 +134,7 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
     def ports(store, workspace, frozen, context):
         policy = NativePolicyModel(c.PolicyTransport(store), context_factory=context,
                                    parameters=frozen["roles"]["policy"]["parameters"])
-        proposer_transport = n.ProposalTransport(store, p.FakeProposer())
+        proposer_transport = n.ProposalTransport(store, RepairingProposer())
         reviewer_transport = n.ProposalTransport(store, CombinedReviewer())
         proposer_model = NativeResearchJSONModel(proposer_transport, role="proposer", context_factory=context,
                                                   parameters=frozen["roles"]["proposer"]["parameters"])

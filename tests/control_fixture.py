@@ -91,7 +91,8 @@ class PolicyTransport:
                               IDENTITY_MERGE_CAPABILITY, QUERY_PLAN_CAPABILITY]
                 from edara.agent.discovery_planning import selected_node
                 from edara.agent.atomization_planning import selected_materials
-                selected = min(planning, key=lambda a: (priorities.index(a['capability_id']),
+                selected = min(planning, key=lambda a: ((priorities.index(a['capability_id'])
+                    if a['capability_id'] in priorities else len(priorities)),
                     (len(selected_materials(a)) if a['capability_id'] == PASSAGE_RANK_CAPABILITY else -len(selected_materials(a)))
                     if a['plan_node_id'].startswith('node-atomization-') else -len(selected_node(a)['dependencies'])))
             if self.preferred_prefix:

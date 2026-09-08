@@ -36,7 +36,8 @@ class ProposalTransport:
     def obtain(self, call_id):
         if self.journal.record(call_id)['phase'] not in {'received','committed'}:
             request = self.journal.dispatch(call_id)
-            prompt = json.loads(json.loads(request['messages'][1]['content'])['query'])
+            prompt_text = json.loads(request['messages'][1]['content'])['query']
+            prompt = json.loads(prompt_text.split('\n<output_correction>', 1)[0])
             operation = prompt['operation']
             value,_,_ = getattr(self.delegate, operation)(**prompt['inputs'])
             if operation in {'revise','review_design'}:

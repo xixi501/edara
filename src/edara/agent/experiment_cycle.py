@@ -460,6 +460,12 @@ class LocalExperimentRunner:
         except subprocess.TimeoutExpired as error:
             stdout, stderr, status, exit_code = error.stdout or b"\n", error.stderr or b"\n", "timed_out", -1
         finished = _now()
+        current_sources = {str(row["path"]): (str(row["sha256"]), int(row["size_bytes"]))
+                           for row in _manifest(root, ignored=ignored)}
+        if current_sources != recorded:
+            if status == "succeeded":
+                status = "failed"
+            stderr = stderr.rstrip(b"\n") + b"\nE-DARA: reviewed implementation changed during formal execution.\n"
         outputs = [row for row in _manifest(root)
                    if before.get(row["path"]) != row["sha256"] and not row["path"].startswith(".codex-")]
         body = {"schema_version": EXPERIMENT_ATTEMPT_SCHEMA,

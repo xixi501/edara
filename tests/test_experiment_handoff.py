@@ -6,19 +6,28 @@ import io
 import json
 import os
 import subprocess
+import sys
 from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 
 import pytest
 
+from edara.agent.contracts import canonical_json_bytes
 from edara.agent.experiment_resources import (
     HTTPSResourceFetcher,
     RESOURCE_PREPARE_CAPABILITY,
     resolve_resource_locator,
     validate_resource_preparation,
 )
-from edara.agent.experiment_cycle import CodexCLIAdapter
+from edara.agent.experiment_cycle import (
+    CODEX_MODEL,
+    CODEX_REASONING_EFFORT,
+    IMPLEMENTATION_SCHEMA,
+    CodexCLIAdapter,
+    LocalExperimentRunner,
+    validate_implementation,
+)
 from edara.agent.execution_state import (
     EXECUTION_CODECS,
     commit_skill_execution,
@@ -131,6 +140,53 @@ def test_codex_adapter_allows_its_empty_non_git_experiment_directory(tmp_path, m
     assert observed["command"][:4] == [str(executable), "--ask-for-approval", "never", "exec"]
     assert result["codex"]["session_id"] == "fixture"
     assert CodexCLIAdapter._schema()["properties"]["status"]["type"] == "string"
+
+
+def test_formal_runner_rejects_source_changes_after_review(tmp_path):
+    root = tmp_path / "implementation"
+    root.mkdir()
+    script = root / "experiment.py"
+    script.write_text(
+        "from pathlib import Path\n"
+        "Path(__file__).write_text('changed\\n', encoding='utf-8')\n"
+        "Path('metrics.json').write_text('{}', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    raw = script.read_bytes()
+    digest = "a" * 64
+    body = {
+        "schema_version": IMPLEMENTATION_SCHEMA,
+        "source_state_ref": StateRef("fixture-run", 1, digest).as_dict(),
+        "execution_card_sha256": digest,
+        "experiment_plan_sha256": digest,
+        "method_sha256": digest,
+        "resource_preparation_sha256": digest,
+        "codex": {"model": CODEX_MODEL, "reasoning_effort": CODEX_REASONING_EFFORT,
+                  "session_id": "fixture", "usage": None},
+        "work_directory": str(root.resolve()),
+        "command": [str(Path(sys.executable).resolve()), str(script.resolve())],
+        "metrics_path": "metrics.json",
+        "files": [{"path": "experiment.py", "sha256": hashlib.sha256(raw).hexdigest(),
+                   "size_bytes": len(raw)}],
+        "correspondence": [{"step_id": "step-1", "paths": ["experiment.py"],
+                            "description": "Implements the reviewed step."}],
+        "checks": [],
+        "status": "ready_for_review",
+        "summary": "Fixture implementation.",
+        "created_at": "2026-09-09T00:00:00Z",
+    }
+    implementation = validate_implementation({
+        **body,
+        "implementation_id": "experiment-implementation-" + hashlib.sha256(canonical_json_bytes(body)).hexdigest(),
+    })
+    attempt, _, stderr = LocalExperimentRunner(python_executable=Path(sys.executable)).run(
+        implementation=implementation,
+        review_sha256="b" * 64,
+        source_state_ref=StateRef("fixture-run", 2, "c" * 64).as_dict(),
+    )
+    assert attempt["exit_code"] == 0
+    assert attempt["status"] == "failed"
+    assert b"reviewed implementation changed" in stderr
 
 
 def _card(workspace: MemoryWorkspace, *, assets=None, experiment_kind="exploratory"):

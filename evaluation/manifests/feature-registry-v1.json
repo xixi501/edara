@@ -3191,7 +3191,10 @@
       "feature_id": "P24-P5-W18",
       "implementation": {
         "boundary": "Existing source-bound context and evidence query proposer; no retrieval budget increase, Store schema change, or old-run migration.",
-        "commits": [],
+        "commits": [
+          "1c996d60b278f869a0444a90f9503abc46193f7f",
+          "0acb000a3438233544f3a7237fbbc3148d924d35"
+        ],
         "paths": [
           "src/edara/agent/research_context.py",
           "src/edara/agent/research_model_ports.py",
@@ -3210,7 +3213,10 @@
       "problem": "The Evidence query proposer already receives the selected focus and full atom set directly, but NativeResearchContext also required every atom-set memory fragment. Larger reviewed atom sets therefore paused before the first Stage 2 query.",
       "result": null,
       "rollback": {
-        "commits": [],
+        "commits": [
+          "1c996d60b278f869a0444a90f9503abc46193f7f",
+          "0acb000a3438233544f3a7237fbbc3148d924d35"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },

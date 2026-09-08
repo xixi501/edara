@@ -5,6 +5,7 @@ import html
 import io
 import json
 import os
+import subprocess
 from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
@@ -17,6 +18,7 @@ from edara.agent.experiment_resources import (
     resolve_resource_locator,
     validate_resource_preparation,
 )
+from edara.agent.experiment_cycle import CodexCLIAdapter
 from edara.agent.execution_state import (
     EXECUTION_CODECS,
     commit_skill_execution,
@@ -35,7 +37,7 @@ from edara.agent.proposal_skills import ExperimentResourceCapabilityPack
 from edara.agent.research_workspace_v2 import ResearchWorkspaceV2
 from edara.agent.skill import SkillRegistry
 from edara.agent.skill_contracts import build_skill_invocation
-from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch
+from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateRef
 from edara.errors import ArtifactValidationError
 from proposal_fixture import MemoryWorkspace, _complete_base_artifacts, _complete_experiment_payload, _digest, _execute
 
@@ -86,6 +88,49 @@ def test_https_fetcher_writes_into_precreated_temporary_file(tmp_path):
     )
     assert target.read_bytes() == b"downloaded bytes"
     assert result["sha256"] == hashlib.sha256(b"downloaded bytes").hexdigest()
+
+
+def test_codex_adapter_allows_its_empty_non_git_experiment_directory(tmp_path, monkeypatch):
+    executable = tmp_path / "codex.exe"
+    executable.touch()
+    python = tmp_path / "python.exe"
+    python.touch()
+    work = tmp_path / "implementation"
+    observed = {}
+
+    def run(command, **kwargs):
+        observed["command"] = command
+        root = Path(command[command.index("--cd") + 1])
+        (root / "experiment.py").write_text("pass\n", encoding="utf-8")
+        output = Path(command[command.index("--output-last-message") + 1])
+        output.write_text(json.dumps({
+            "status": "ready_for_review", "summary": "Ready.",
+            "entrypoint": "experiment.py", "arguments": [], "metrics_path": "metrics.json",
+            "correspondence": [{"step_id": "step-1", "paths": ["experiment.py"],
+                                "description": "Implements the step."}],
+            "checks": [],
+        }), encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, '{"type":"thread.started","thread_id":"fixture"}\n', "")
+
+    monkeypatch.setattr("edara.agent.experiment_cycle.subprocess.run", run)
+    digest = "a" * 64
+    bundle = {
+        "execution_card_sha256": digest,
+        "experiment_plan_sha256": digest,
+        "method_sha256": digest,
+        "resource_preparation_sha256": digest,
+        "execution_card": {"procedures": [{"step_id": "step-1"}]},
+    }
+    result = CodexCLIAdapter(executable).implement(
+        work_directory=work,
+        bundle=bundle,
+        python_executable=python,
+        source_state_ref=StateRef("fixture-run", 1, digest).as_dict(),
+    )
+    assert "--skip-git-repo-check" in observed["command"]
+    assert observed["command"][:4] == [str(executable), "--ask-for-approval", "never", "exec"]
+    assert result["codex"]["session_id"] == "fixture"
+    assert CodexCLIAdapter._schema()["properties"]["status"]["type"] == "string"
 
 
 def _card(workspace: MemoryWorkspace, *, assets=None, experiment_kind="exploratory"):

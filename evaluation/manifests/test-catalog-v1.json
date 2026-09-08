@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 56,
-    "test_record_count": 353
+    "test_record_count": 354
   },
   "tests": [
     {
@@ -4027,12 +4027,26 @@
     },
     {
       "current_file_path": "tests/test_experiment_handoff.py",
+      "current_pytest_node_id": "tests/test_experiment_handoff.py::test_codex_adapter_allows_its_empty_non_git_experiment_directory",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "91f614465d5dd5a92bb279fd6308698e666cd18788c7242d0da86de48271b8c8",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "93b92fcde5b8364c95128ce770aeafa5d1ffef0d8e14f0b578bd1c3d849a4cf2",
+      "stable_test_id": "test-e4317954d4ba351d48f8",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_experiment_handoff.py",
       "current_pytest_node_id": "tests/test_experiment_handoff.py::test_complete_card_example_can_be_rendered_for_review",
       "feature_registry_feature_ids": [
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a9ac36017104a19a1a23d43371da71fcaf4e05bd541320774d281ddae42d08a8",
+      "file_sha256": "91f614465d5dd5a92bb279fd6308698e666cd18788c7242d0da86de48271b8c8",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4048,7 +4062,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a9ac36017104a19a1a23d43371da71fcaf4e05bd541320774d281ddae42d08a8",
+      "file_sha256": "91f614465d5dd5a92bb279fd6308698e666cd18788c7242d0da86de48271b8c8",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4064,7 +4078,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a9ac36017104a19a1a23d43371da71fcaf4e05bd541320774d281ddae42d08a8",
+      "file_sha256": "91f614465d5dd5a92bb279fd6308698e666cd18788c7242d0da86de48271b8c8",
       "historical_node_ids": [],
       "historical_source_sha256": [
         "ed95c84bfcdefbb113ab2e8af7ec800c3a354cc0d79099d9ab81ccb968569301"
@@ -4082,7 +4096,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a9ac36017104a19a1a23d43371da71fcaf4e05bd541320774d281ddae42d08a8",
+      "file_sha256": "91f614465d5dd5a92bb279fd6308698e666cd18788c7242d0da86de48271b8c8",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4098,7 +4112,7 @@
         "P24-X2"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a9ac36017104a19a1a23d43371da71fcaf4e05bd541320774d281ddae42d08a8",
+      "file_sha256": "91f614465d5dd5a92bb279fd6308698e666cd18788c7242d0da86de48271b8c8",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4114,7 +4128,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a9ac36017104a19a1a23d43371da71fcaf4e05bd541320774d281ddae42d08a8",
+      "file_sha256": "91f614465d5dd5a92bb279fd6308698e666cd18788c7242d0da86de48271b8c8",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4130,7 +4144,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a9ac36017104a19a1a23d43371da71fcaf4e05bd541320774d281ddae42d08a8",
+      "file_sha256": "91f614465d5dd5a92bb279fd6308698e666cd18788c7242d0da86de48271b8c8",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4147,7 +4161,7 @@
         "P24-X2"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a9ac36017104a19a1a23d43371da71fcaf4e05bd541320774d281ddae42d08a8",
+      "file_sha256": "91f614465d5dd5a92bb279fd6308698e666cd18788c7242d0da86de48271b8c8",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],

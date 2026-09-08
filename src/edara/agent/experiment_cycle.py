@@ -316,7 +316,7 @@ class CodexCLIAdapter:
             "additionalProperties": False,
             "required": ["status", "summary", "entrypoint", "arguments", "metrics_path", "correspondence", "checks"],
             "properties": {
-                "status": {"enum": ["ready_for_review", "revision_required"]},
+                "status": {"type": "string", "enum": ["ready_for_review", "revision_required"]},
                 "summary": {"type": "string", "minLength": 1},
                 "entrypoint": {"type": "string", "minLength": 1},
                 "arguments": {"type": "array", "items": {"type": "string"}},
@@ -353,7 +353,9 @@ class CodexCLIAdapter:
                 }
             ).decode("utf-8")
         )
-        command = [str(self.executable), "exec", "--ephemeral", "--ignore-user-config", "--sandbox", "workspace-write",
+        command = [str(self.executable), "--ask-for-approval", "never", "exec", "--ephemeral",
+                   "--ignore-user-config", "--skip-git-repo-check",
+                   "--sandbox", "workspace-write",
                    "--model", CODEX_MODEL, "--config", f'model_reasoning_effort="{CODEX_REASONING_EFFORT}"',
                    "--cd", str(root), "--json", "--output-schema", str(schema_path),
                    "--output-last-message", str(output_path), "-"]

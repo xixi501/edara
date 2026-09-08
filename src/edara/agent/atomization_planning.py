@@ -144,7 +144,7 @@ def choices(context):
             )
             if previous:
                 description += (
-                    f' This exact source binding has completed {previous} time(s). '
+                    f' This exact source binding has already completed {previous} time(s). '
                     'Choose it again only with a substantively changed research_intent; '
                     'an identical request is returned as corrective feedback.'
                 )

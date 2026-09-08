@@ -63,7 +63,7 @@ class ProcessInterruptions:
             result = original(expected_head, batch)
             atoms = [update.value.as_dict() for update in batch.updates
                      if update.collection == 'research_artifacts'
-                     and update.value.object_schema == 'edara.technical-atom-set/v1']
+                     and update.value.object_schema.startswith('edara.technical-atom-set/')]
             if atoms:
                 self._interrupt(store, 'atom-committed', 86, atom_refs=atoms)
             return result

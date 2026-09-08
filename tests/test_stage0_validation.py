@@ -39,4 +39,4 @@ def test_stage1_driver_stops_after_reviewed_atoms(tmp_path, monkeypatch):
     assert report['status']['reason_code'] == 'stage1_acceptance_boundary'
     assert any(a['action_type'] == 'literature.atom.review' for a in report['attempts'])
     assert all(not a['action_type'].startswith('evidence.') for a in report['attempts'])
-    assert any(s['artifact']['schema_version'] == 'edara.technical-atom-set/v2' for s in report['sources'])
+    assert any(s['artifact']['schema_version'] == 'edara.technical-atom-set/v3' for s in report['sources'])

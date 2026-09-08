@@ -27,6 +27,18 @@ def context_factory(view, *, role, system, prompt, identity):
 
 def initialize_policy(store, *, capability=None, additional_capabilities=()):
     root = payload(store, allow_models=True)
+    root["config_capsule"] = store.put_blob("run_capsule", CAPSULE_SCHEMA, canonical_json_bytes({
+        "control": {
+            "schema_version": "edara.agent-control-config/v1",
+            "target": "evidence-prefix",
+            "limits": {
+                "max_steps": 10,
+                "max_executor_calls": 10,
+                "max_network_requests": 10,
+                "max_download_bytes": 1024,
+            },
+        }
+    })).as_dict()
     root["policy_identity"] = IDENTITY
     root["prompt_capsule"] = store.put_blob("run_capsule", CAPSULE_SCHEMA, POLICY_PROMPT_BYTES).as_dict()
     authorization = json.loads(store.read_blob(ObjectRef.parse(root["budget_capsule"])))

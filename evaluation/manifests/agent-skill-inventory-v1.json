@@ -1263,7 +1263,7 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.proposal.minimum-experiment",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "proposal.experiment.minimum.design",
         "input_schema": {
           "candidate_sha256": "sha256",
@@ -1287,7 +1287,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": null,
-        "skill_spec_id": "skill-spec-3b1d5db631111a27feda066299510a76cf4a1e93fae69709c2c8832b5217eeb7"
+        "skill_spec_id": "skill-spec-540dfc323a1e25c46cc9ba127c9f98b7fd6df5af0848a48a1db871672d0aab59"
       },
       "execution_mode": "policy_choice",
       "model_role": "proposer",
@@ -1418,7 +1418,7 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.proposal.execution-card",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "proposal.execution_card.compile",
         "input_schema": {
           "candidate_sha256": "sha256",
@@ -1441,7 +1441,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": null,
-        "skill_spec_id": "skill-spec-16fa3617ef82317ba3a216de8bca4525c619cc50550f289fbce27a024f609f43"
+        "skill_spec_id": "skill-spec-6d100db3d984f5beefc3126d352381f8a3c55129163507fad7cbebe78893f358"
       },
       "execution_mode": "kernel_auto",
       "model_role": null,

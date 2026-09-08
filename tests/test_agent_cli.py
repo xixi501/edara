@@ -147,10 +147,11 @@ def test_live_ports_are_explicit_without_calls_or_hidden_cache(tmp_path,monkeypa
     monkeypatch.setattr(LLMClient,'_require_api_key',lambda *a:pytest.fail('Assembly must not read credentials.'))
     with runtime.create_run(tmp_path/'run',topic_path=topic,config=config,target='proposal-prefix') as task:
         assert task.loop.status()['usage']['calls']==0
+        assert task.policy.transport.client.timeout == 900
         for model in task.loop.model_ports:
             client=model.transport.client
             assert client.max_retries==0 and client.api_key==''
-            assert client.timeout == (900 if model.role == 'scientific_reviewer' else 300)
+            assert client.timeout == 900
             assert not client.network_policy.cache_read and not client.network_policy.cache_write
             assert model.context_factory is task.context
         assert task.loop.network_transport is not None

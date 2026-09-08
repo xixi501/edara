@@ -3451,6 +3451,92 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_cli.py::test_live_ports_are_explicit_without_calls_or_hidden_cache"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Frozen run09 keeps its dispatched uncertainty; the longer bound applies only to a new run."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.live_role_timeout_seconds",
+            "metric_id": "live_role_timeout_seconds",
+            "operator": "eq",
+            "target": 900
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "36da14f31a16a9f98dc8404fb6afeb054288eefd",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "215260b2f2cd09f4274285e496fbeebff99dfe2dbc5d2c2c1ad896426c7fb4df",
+        "inputs": [
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "6eb7fd391e156d3cf5ff0007f55a1aaa5ea7c97bbbcbf4f08c648e9a6d1870b4"
+          }
+        ],
+        "observation": "run09 paused with model_response_uncertain after a dispatched proposer query-planning call exceeded the 300-second client timeout."
+      },
+      "consumers": [
+        "Live native runtime",
+        "NativeResearchLoop"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/runtime.py",
+          "src/edara/llm/client.py"
+        ],
+        "feature_ids": [
+          "P24-P5-W12"
+        ]
+      },
+      "expected_behavior": "All configured live research model roles may wait up to 900 seconds for one response while preserving the existing pre-send recovery, dispatched uncertainty, single reservation and no-resend rules.",
+      "feature_id": "P24-P5-W20",
+      "implementation": {
+        "boundary": "Change only the explicit live LLM client response timeout used by the existing runtime; no new retry loop, state machine, scheduler or provider fallback.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/runtime.py",
+          "tests/test_agent_cli.py",
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/plan.md"
+        ]
+      },
+      "non_goals": [
+        "Retry a dispatched request",
+        "Increase model-call or monetary budgets",
+        "Change provider identities or model parameters",
+        "Modify frozen run09",
+        "Push remote"
+      ],
+      "problem": "run09 reached a legitimate DeepSeek proposer request that exceeded the runtime hard-coded 300-second response timeout, leaving a dispatched call uncertain although the run retained ample monetary and non-monetary budget.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage",
+        "governance"
+      ],
+      "status": "in_progress",
+      "title": "\u771f\u5b9e\u6a21\u578b\u957f\u54cd\u5e94\u7b49\u5f85\u8fb9\u754c"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_cli.py::test_live_ports_are_explicit_without_calls_or_hidden_cache",
           "tests/test_agent_network_state.py::test_loop_pauses_on_local_search_budget_without_provider_receipt",
           "tests/test_agent_network_state.py::test_request_reservation_uses_remaining_bytes_and_survives_reopen",

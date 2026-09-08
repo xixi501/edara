@@ -594,12 +594,18 @@ class HypothesisComposeSkill(_ProposalSkill):
             trigger_reason="rival_explanation_required" if self.rival else "minimum_initial_hypothesis",
         )
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
-        payload = _exact_model_payload(
-            payload,
-            fields=_HYPOTHESIS_MODEL_FIELDS,
-            context="Hypothesis proposer output",
+        from .output_feedback import validate_generated
+        payload = validate_generated(
+            getattr(self.proposer, "model", None),
+            lambda: _exact_model_payload(
+                payload,
+                fields=_HYPOTHESIS_MODEL_FIELDS,
+                context="Hypothesis proposer output",
+            ),
         )
-        candidate = build_hypothesis_candidate(
+        candidate = validate_generated(
+            getattr(self.proposer, "model", None),
+            build_hypothesis_candidate,
             revision=1,
             parent_candidate_id=None,
             derivation=(
@@ -883,12 +889,18 @@ class MethodDesignSkill(_ProposalSkill):
             )
         payload, receipt, usage = self.proposer.design_method(candidate=candidate, evidence_view=view)
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
-        payload = _exact_model_payload(
-            payload,
-            fields=_METHOD_MODEL_FIELDS,
-            context="Method proposer output",
+        from .output_feedback import validate_generated
+        payload = validate_generated(
+            getattr(self.proposer, "model", None),
+            lambda: _exact_model_payload(
+                payload,
+                fields=_METHOD_MODEL_FIELDS,
+                context="Method proposer output",
+            ),
         )
-        method = build_method_design(
+        method = validate_generated(
+            getattr(self.proposer, "model", None),
+            build_method_design,
             candidate_sha256=_digest(candidate),
             evidence_view_sha256=_digest(view),
             evidence_ids=list(candidate["evidence_ids"]),
@@ -933,12 +945,22 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
             raise ArtifactValidationError("Experiment method binding is invalid.")
         payload, receipt, usage = self.proposer.design_experiment(candidate=candidate, method=method)
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
-        payload = _exact_model_payload(
-            payload,
-            fields=_EXPERIMENT_MODEL_FIELDS,
-            context="Experiment proposer output",
+        from .output_feedback import validate_generated
+        payload = validate_generated(
+            getattr(self.proposer, "model", None),
+            lambda: _exact_model_payload(
+                payload,
+                fields=_EXPERIMENT_MODEL_FIELDS,
+                context="Experiment proposer output",
+            ),
         )
-        plan = build_complete_experiment_plan(candidate_sha256=_digest(candidate), method_sha256=_digest(method), **payload)
+        plan = validate_generated(
+            getattr(self.proposer, "model", None),
+            build_complete_experiment_plan,
+            candidate_sha256=_digest(candidate),
+            method_sha256=_digest(method),
+            **payload,
+        )
         reference = self.workspace.write_json(plan)
         artifacts = [str(reference["sha256"]), receipt_sha]
         return self._complete(call, reason="minimum_experiment_designed", outputs={"experiment_plan_sha256": reference["sha256"]}, artifacts=artifacts, usage=usage)

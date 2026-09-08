@@ -66,12 +66,20 @@ class RepairingProposer(p.FakeProposer):
     def __init__(self):
         super().__init__()
         self.method_calls = 0
+        self.experiment_calls = 0
 
     def design_method(self, **kwargs):
         self.method_calls += 1
         if self.method_calls == 1:
             return "method response must be an object", self._receipt("design_method"), dict(self.usage)
         return super().design_method(**kwargs)
+
+    def design_experiment(self, **kwargs):
+        self.experiment_calls += 1
+        payload, receipt, usage = super().design_experiment(**kwargs)
+        if self.experiment_calls == 1:
+            payload["assets"][0]["role"] = "unsupported-role"
+        return payload, receipt, usage
 
 
 class CombinedReviewer(p.FakeReviewer):

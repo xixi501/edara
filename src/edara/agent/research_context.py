@@ -209,8 +209,7 @@ def validate_native_context_transition(view, batch):
         import json
         direct = bound_model_input(view, role=role, invocation_id=invocation)
         if direct is not None:
-            expected_role = 'scientific_reviewer' if role == 'scientific_reviewer' else 'research_proposer'
-            if request['operation_id'] != invocation + ':model:' + expected_role + ':0':
+            if request['operation_id'] != invocation + ':model:' + role + ':0':
                 raise StateStoreError('Source-bound model input belongs to its single captured model operation.')
         validate_bound_model_input(direct, system=capsule['messages'][0]['content'],
                                    prompt=json.loads(capsule['messages'][1]['content'])['query'])

@@ -155,6 +155,8 @@ def resume_context_run(path):
 
 def test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):
     import evidence_fixture as e
+    from edara.agent.call_journal import ModelCallJournal
+    from edara.agent.model_budget_state import read_model_authorization
     from edara.agent.research_context import evidence_query_input
     from edara.agent.research_memory import CAPSULE_V2_CODEC, MEMORY_CODEC
     from edara.agent.research_memory_sources import validate_native_memory_transition
@@ -190,6 +192,13 @@ def test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):
             assert messages['system'] and messages['prompt']
             assert validate_atom_focus_portfolio(store.read_object(refs[1]))['atom_set_sha256'] == refs[0].sha256
             assert validate_technical_atom_set(store.read_object(refs[0]))['schema_version'].startswith('edara.technical-atom-set/')
+            identity = read_model_authorization(store.view())['roles']['proposer']['identity']
+            capsule = context(store.view(), role='proposer', **messages, identity=identity)
+            model_call = ModelCallJournal(store).prepare(
+                call['invocation_id'] + ':model:proposer:0', capsule,
+                parameters={'max_tokens': 20, 'temperature': 0, 'json_mode': True,
+                            'request_options': {}, 'response_format_json': True})
+            assert ModelCallJournal(store).record(model_call)['phase'] == 'prepared'
         finally:
             context.close()
 

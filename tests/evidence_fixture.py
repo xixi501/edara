@@ -111,6 +111,8 @@ def setup(store, *, initialize=False):
     skills = [skill for pack in packs for skill in pack.skills()]
     if initialize:
         auth = json.loads(store.read_blob(ObjectRef.parse(task["budget_capsule"])))
+        auth["roles"]["proposer"].update(
+            max_input_tokens=200000, request_input_token_bound=40000)
         limits = auth["roles"]["proposer"].copy()
         limits.update(identity=IDENTITY, max_calls=20, max_input_tokens=200000, request_input_token_bound=40000, max_output_tokens=1000)
         auth["roles"]["scientific_reviewer"] = limits

@@ -132,15 +132,25 @@ def test_exploratory_review_projection_keeps_science_without_storage_duplication
         }],
     }
     projected = proposal_review_evidence_view(view)
-    assert set(projected) == {"schema_version", "materials"}
+    assert set(projected) == {"schema_version", "source_view_schema", "sources", "materials"}
+    assert projected["schema_version"] == "edara.proposal-review-evidence/v1"
+    assert projected["sources"] == [{
+        "source_id": "source-1", "title": "Paper",
+        "source_locator": "https://example.test/paper", "source_quote": "Exact source text",
+    }]
     material = projected["materials"][0]
     assert material["material_id"] == "atom-1"
     assert material["scientific_status"] == "accepted"
-    assert material["source_quote"] == "Exact source text"
+    assert material["source_id"] == "source-1"
+    assert material["summary"] == "Mechanism summary"
     assert material["content"] == {
-        "condition": "Condition", "limitation_notes": "Limitation", "mechanism": "Mechanism"
+        "condition": "Condition", "limitation_notes": "Limitation"
     }
     assert "artifact_sha256" not in material and "source_quote_sha256" not in str(projected)
+    design = proposal_review_evidence_view(view, design=True)
+    assert design["materials"][0]["content"] == {
+        "condition": "Condition", "limitation_notes": "Limitation"
+    }
 
 
 @pytest.mark.parametrize("operation", ["revise", "review_design"])

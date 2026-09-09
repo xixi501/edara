@@ -34,7 +34,8 @@ def validate_proposal_review_response(view, execution, batch):
     if not hypothesis:
         inputs.update(method=workspace.read_json(call['inputs']['method_sha256']),
                       experiment=workspace.read_json(call['inputs']['experiment_plan_sha256']))
-    request_inputs = dict(inputs, evidence_view=proposal_review_evidence_view(inputs['evidence_view']))
+    request_inputs = dict(inputs, evidence_view=proposal_review_evidence_view(
+        inputs['evidence_view'], design=not hypothesis))
     if (request['messages'][0]['content']!=_REVIEWER_SYSTEM or prompt['inputs']!=request_inputs
             or prompt['operation']!=('review_hypothesis' if hypothesis else 'review_design')):
         raise StateStoreError('Proposal review request differs from its bound candidate and sources.')

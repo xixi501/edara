@@ -2109,12 +2109,14 @@
       "current_pytest_node_id": "tests/test_agent_proposal_model_ports.py::test_exploratory_review_projection_keeps_science_without_storage_duplication",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "c9a822244126fce88861992a27a338eca6be434a7de19259714cc6a72244898f",
+      "file_sha256": "6c0b485e745b65edae450d28fb3708e4e8f9f304f01716e84124f343e4400f65",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "93e7f47321075abf87672acdddc727b99c0680b6c385d0f47f86cadf710139a5"
+      ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "93e7f47321075abf87672acdddc727b99c0680b6c385d0f47f86cadf710139a5",
+      "source_sha256": "1db610ff19801c0ab450e7f0af810082a723a51255618a772ff8b43b118cbab2",
       "stable_test_id": "test-aed8d161680b3212f9a6",
       "suite": "unit"
     },
@@ -2125,7 +2127,7 @@
         "P24-W12"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "c9a822244126fce88861992a27a338eca6be434a7de19259714cc6a72244898f",
+      "file_sha256": "6c0b485e745b65edae450d28fb3708e4e8f9f304f01716e84124f343e4400f65",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2141,7 +2143,7 @@
         "P24-W12"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "c9a822244126fce88861992a27a338eca6be434a7de19259714cc6a72244898f",
+      "file_sha256": "6c0b485e745b65edae450d28fb3708e4e8f9f304f01716e84124f343e4400f65",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -2157,7 +2159,7 @@
         "P24-W12"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "c9a822244126fce88861992a27a338eca6be434a7de19259714cc6a72244898f",
+      "file_sha256": "6c0b485e745b65edae450d28fb3708e4e8f9f304f01716e84124f343e4400f65",
       "historical_node_ids": [],
       "historical_source_sha256": [
         "10c09c348ab013ad65239a452b9b984d8ee36fd357c5908a7b2d671030aa1557",

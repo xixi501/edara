@@ -42,7 +42,6 @@ _EXPLORATION_REVIEW_CONTENT_FIELDS = (
     "evidence_need",
     "expected_effect",
     "limitation_notes",
-    "mechanism",
     "principle_tags",
     "source_clause",
     "technical_keyword",
@@ -50,8 +49,20 @@ _EXPLORATION_REVIEW_CONTENT_FIELDS = (
     "transfer_value",
 )
 
+_EXPLORATION_DESIGN_REVIEW_CONTENT_FIELDS = (
+    "atom_role",
+    "category",
+    "condition",
+    "design_rationale",
+    "detail_spec",
+    "expected_effect",
+    "limitation_notes",
+    "topic_relevance",
+    "transfer_value",
+)
 
-def proposal_review_evidence_view(evidence_view):
+
+def proposal_review_evidence_view(evidence_view, *, design=False):
     """Return the complete scientific view needed by a Proposal reviewer.
 
     Exploratory materials carry storage identities and source text twice in the
@@ -61,27 +72,44 @@ def proposal_review_evidence_view(evidence_view):
     """
     if evidence_view.get("schema_version") != "edara.proposal-evidence-view/v3":
         return evidence_view
+    sources = []
+    source_ids = {}
+    content_fields = (_EXPLORATION_DESIGN_REVIEW_CONTENT_FIELDS
+                      if design else _EXPLORATION_REVIEW_CONTENT_FIELDS)
     materials = []
     for item in evidence_view["materials"]:
         content = item["content"]
+        source_key = (item["title"], item["source_locator"], item["source_quote"])
+        source_id = source_ids.get(source_key)
+        if source_id is None:
+            source_id = f"source-{len(sources) + 1}"
+            source_ids[source_key] = source_id
+            sources.append(
+                {
+                    "source_id": source_id,
+                    "title": item["title"],
+                    "source_locator": item["source_locator"],
+                    "source_quote": item["source_quote"],
+                }
+            )
         materials.append(
             {
                 "material_id": item["material_id"],
                 "kind": item["kind"],
                 "scientific_status": item["scientific_status"],
-                "title": item["title"],
+                "source_id": source_id,
                 "summary": item["summary"],
-                "source_quote": item["source_quote"],
-                "source_locator": item["source_locator"],
                 "content": {
                     key: content[key]
-                    for key in _EXPLORATION_REVIEW_CONTENT_FIELDS
+                    for key in content_fields
                     if key in content
                 },
             }
         )
     return {
-        "schema_version": evidence_view["schema_version"],
+        "schema_version": "edara.proposal-review-evidence/v1",
+        "source_view_schema": evidence_view["schema_version"],
+        "sources": sources,
         "materials": materials,
     }
 
@@ -248,7 +276,7 @@ class ProposalModelReviewer(_ProposalModelPort):
             system=_REVIEWER_SYSTEM, operation="review_design",
             contract=self._contract(PROPOSAL_REVIEW_RULES, hypothesis=False),
             inputs={"candidate": candidate, "method": method, "experiment": experiment,
-                    "evidence_view": proposal_review_evidence_view(evidence_view)},
+                    "evidence_view": proposal_review_evidence_view(evidence_view, design=True)},
             instruction=("Return exactly issues. Check mechanism consistency, baselines, confounding, "
                          "discriminating measurements, resource needs and decision rules. Also check that the ordered "
                          "procedures, parameters, asset identities and outputs are complete enough for coding without "

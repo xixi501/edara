@@ -143,6 +143,40 @@ def test_exploratory_design_gap_keeps_local_revision_without_w11_recovery(
         )
 
 
+def test_invalid_generated_design_revision_returns_feedback(tmp_path):
+    from edara.agent.output_feedback import feedbacks
+    from edara.agent.proposal_skills import (
+        DESIGN_REVIEW_CAPABILITY,
+        DESIGN_REVISE_CAPABILITY,
+    )
+
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transports = f.setup(store, initialize=True)
+        advance_to(loop, policy, DESIGN_REVIEW_CAPABILITY)
+        transports[1].delegate.design_findings = [
+            {
+                "rule_id": "execution_handoff_incomplete",
+                "evidence_ids": [],
+                "message": "The procedure needs an executable comparison step.",
+            }
+        ]
+        loop.step(created_at=f.NOW, policy_model=policy)
+        transports[0].delegate.operations = [
+            {
+                "path": "/experiment/procedures",
+                "value": [{"step_id": "compare", "operation": "Compare arms."}],
+            }
+        ]
+        advance_to(loop, policy, DESIGN_REVISE_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+
+        latest = feedbacks(store.view())[-1]
+        assert latest["capability_id"] == DESIGN_REVISE_CAPABILITY
+        assert "Experiment procedure fields are invalid" in latest["errors"]["response"]
+        assert loop.status()["status"] == "running"
+        assert store.verify()["verdict"] == "passed"
+
+
 @pytest.mark.parametrize('route',['switch','narrow'])
 def test_native_hypothesis_rejection_stays_rejected_and_routes(route,tmp_path):
     from edara.agent.proposal_skills import HYPOTHESIS_REVIEW_CAPABILITY

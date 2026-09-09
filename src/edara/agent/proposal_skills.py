@@ -1342,10 +1342,16 @@ class ProposalDesignReviseSkill(_ProposalSkill):
             strategy=strategy,
         )
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
+        from .output_feedback import validate_generated
         allowed = {path for issue in open_issues for path in issue["target_paths"]}
-        operations = _exact_revision_operations(operations)
-        if any(item["path"] not in allowed for item in operations):
-            raise ArtifactValidationError("Proposal revision exceeds the issue-owned surface.")
+        def validate_operations():
+            normalized = _exact_revision_operations(operations)
+            if any(item["path"] not in allowed for item in normalized):
+                raise ArtifactValidationError("Proposal revision exceeds the issue-owned surface.")
+            return normalized
+        operations = validate_generated(
+            getattr(self.proposer, "model", None), validate_operations
+        )
         revision = build_proposal_revision(issue_ids=[item["issue_id"] for item in open_issues], base_candidate_sha256=_digest(candidate), base_method_sha256=_digest(method), base_experiment_sha256=_digest(experiment), operations=operations)
 
         candidate_body = {key: value for key, value in candidate.items() if key not in {"candidate_id", "schema_version"}}
@@ -1371,20 +1377,33 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         )
         if hypothesis_changed:
             candidate_body.update({"revision": int(candidate["revision"]) + 1, "parent_candidate_id": candidate["candidate_id"], "trigger_reason": "issue_bound_revision", "status": "revised"})
-            revised_candidate = build_hypothesis_candidate(**candidate_body)
+            revised_candidate = validate_generated(
+                getattr(self.proposer, "model", None),
+                build_hypothesis_candidate,
+                **candidate_body,
+            )
         else:
             revised_candidate = candidate
         if hypothesis_changed or method_changed:
             method_body["candidate_sha256"] = _digest(revised_candidate)
-            revised_method = build_method_design(**method_body)
+            revised_method = validate_generated(
+                getattr(self.proposer, "model", None),
+                build_method_design,
+                **method_body,
+            )
         else:
             revised_method = method
         experiment_body["candidate_sha256"] = _digest(revised_candidate)
         experiment_body["method_sha256"] = _digest(revised_method)
-        revised_experiment = (
-            build_complete_experiment_plan(**experiment_body)
+        experiment_builder = (
+            build_complete_experiment_plan
             if experiment["schema_version"] == "edara.minimum-experiment-plan/v2"
-            else build_minimum_experiment_plan(**experiment_body)
+            else build_minimum_experiment_plan
+        )
+        revised_experiment = validate_generated(
+            getattr(self.proposer, "model", None),
+            experiment_builder,
+            **experiment_body,
         )
         pending_issues = [
             {

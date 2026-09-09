@@ -5372,6 +5372,7 @@
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
           "tests/test_agent_native_proposal.py::test_exploratory_design_gap_keeps_local_revision_without_w11_recovery",
+          "tests/test_agent_native_proposal.py::test_exploratory_hypothesis_gap_keeps_local_revision_without_w11_recovery",
           "tests/test_agent_native_proposal.py::test_native_hypothesis_rejection_stays_rejected_and_routes",
           "tests/test_agent_output_feedback.py::test_saved_invalid_response_recovers_without_resend",
           "tests/test_agent_proposal_contracts.py::test_issue_ledger_identity_uses_canonical_issue_order",
@@ -5477,7 +5478,9 @@
           "6a01f0926756679561b5618e1d0854ea937c4700",
           "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d",
           "3906ea3f966c191b03901f557283561d54c2d8e3",
-          "5201078ea8887d3e5f79727eef51cbeb3fdf819c"
+          "5201078ea8887d3e5f79727eef51cbeb3fdf819c",
+          "2632b31e81bf0bf07f3cd8ba5c475a4dcd71eed5",
+          "d55651afca4b41f61d1e08a71acee27ee8844b7c"
         ],
         "paths": [
           "README.md",
@@ -5507,11 +5510,11 @@
       ],
       "problem": "\u7814\u7a76\u53cd\u9988\u80fd\u591f\u88ab\u8bb0\u5f55\uff0c\u5374\u4e0d\u80fd\u7a33\u5b9a\u6539\u53d8\u540e\u7eed\u6267\u884c\uff1b\u90e8\u5206\u62d2\u7edd\u8def\u7ebf\u5728\u6240\u9700\u524d\u9a71\u4ea7\u751f\u524d\u8c03\u7528\u4e86\u9519\u8bef\u7684\u4fee\u8ba2\u80fd\u529b\u3002",
       "result": {
-        "bound_commit": "5201078ea8887d3e5f79727eef51cbeb3fdf819c",
+        "bound_commit": "d55651afca4b41f61d1e08a71acee27ee8844b7c",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/research-revision-experiment-acceptance-v1.json",
         "schema_version": "edara.research-revision-experiment-acceptance/v1",
-        "sha256": "5595fe3564697a9e34cf344a80719d782b313ee3eb2bb262457f7856a761bd98",
+        "sha256": "94f37a91582d7c29ec0fdeceebf37551eba0e004f57c04808862da4fb8e2524a",
         "verdict": "inconclusive",
         "verdict_field": "verdict"
       },
@@ -5521,7 +5524,9 @@
           "6a01f0926756679561b5618e1d0854ea937c4700",
           "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d",
           "3906ea3f966c191b03901f557283561d54c2d8e3",
-          "5201078ea8887d3e5f79727eef51cbeb3fdf819c"
+          "5201078ea8887d3e5f79727eef51cbeb3fdf819c",
+          "2632b31e81bf0bf07f3cd8ba5c475a4dcd71eed5",
+          "d55651afca4b41f61d1e08a71acee27ee8844b7c"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

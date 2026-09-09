@@ -37,7 +37,7 @@ _LATEX_JSON_COMMAND = re.compile(
 _INVALID_JSON_ESCAPE = re.compile(r'(?<!\\)\\(?!["\\/bfnrtu])')
 
 
-_REQUEST_OPTION_KEYS = {"do_sample", "reasoning_effort", "thinking"}
+_REQUEST_OPTION_KEYS = {"do_sample", "reasoning_effort", "stream", "thinking"}
 
 
 _REASONING_EFFORTS = {
@@ -130,6 +130,74 @@ def _safe_network_category(error: Exception) -> str:
     ):
         return "timeout"
     return "provider_error"
+
+
+def decode_chat_response(raw: bytes, *, streaming: bool = False) -> dict[str, object]:
+    """Decode one OpenAI-compatible response, including a complete SSE stream."""
+    if not streaming:
+        result = json.loads(raw.decode("utf-8"))
+        if not isinstance(result, dict):
+            raise ValueError("Provider response must be a JSON object.")
+        return result
+
+    events: list[dict[str, object]] = []
+    done = False
+    for line in raw.decode("utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith(":"):
+            continue
+        if not line.startswith("data:"):
+            raise ValueError("Streaming provider response contains a non-SSE line.")
+        data = line[5:].strip()
+        if data == "[DONE]":
+            done = True
+            continue
+        event = json.loads(data)
+        if not isinstance(event, dict):
+            raise ValueError("Streaming provider event must be a JSON object.")
+        events.append(event)
+    if not done or not events:
+        raise ValueError("Streaming provider response is incomplete.")
+
+    models = {event.get("model") for event in events if event.get("model")}
+    if len(models) != 1:
+        raise ValueError("Streaming provider model identity is missing or inconsistent.")
+    content: list[str] = []
+    reasoning: list[str] = []
+    finish_reason = None
+    usage = None
+    for event in events:
+        if isinstance(event.get("usage"), dict):
+            usage = event["usage"]
+        choices = event.get("choices")
+        if not isinstance(choices, list):
+            raise ValueError("Streaming provider choices are invalid.")
+        if not choices:
+            continue
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            raise ValueError("Streaming provider choice is invalid.")
+        delta = choice.get("delta")
+        if not isinstance(delta, dict):
+            raise ValueError("Streaming provider delta is invalid.")
+        for key, target in (("content", content), ("reasoning_content", reasoning)):
+            value = delta.get(key)
+            if value is not None:
+                if not isinstance(value, str):
+                    raise ValueError("Streaming provider text delta is invalid.")
+                target.append(value)
+        if choice.get("finish_reason") is not None:
+            finish_reason = choice["finish_reason"]
+    if usage is None:
+        raise ValueError("Streaming provider response lacks final usage.")
+    message: dict[str, object] = {"role": "assistant", "content": "".join(content)}
+    if reasoning:
+        message["reasoning_content"] = "".join(reasoning)
+    return {
+        "model": models.pop(),
+        "choices": [{"index": 0, "finish_reason": finish_reason, "message": message}],
+        "usage": usage,
+    }
 
 
 @dataclass
@@ -287,6 +355,9 @@ class LLMClient:
         effort = options.get("reasoning_effort")
         if effort is not None and effort not in _REASONING_EFFORTS:
             raise ValueError("reasoning_effort request option is invalid.")
+        stream = options.get("stream")
+        if stream is not None and not isinstance(stream, bool):
+            raise ValueError("stream request option must be boolean.")
         return dict(options)
 
     @classmethod
@@ -689,7 +760,9 @@ class LLMClient:
                 if response_observer is not None:
                     response_observer(raw_response_bytes, None if ledger is None or reservation is None
                                       else ledger.attempt_record(reservation))
-                result = json.loads(raw_response_bytes.decode("utf-8"))
+                result = decode_chat_response(
+                    raw_response_bytes, streaming=payload.get("stream") is True
+                )
 
                 choice = result["choices"][0]
                 elapsed = time.time() - t_start

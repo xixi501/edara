@@ -188,6 +188,44 @@ def test_chunked_transfer_keepalive_and_complete_response_are_saved_exactly(tmp_
         assert diagnostic['status'] == 'complete' and diagnostic['partial_response_base64'] is None
 
 
+def test_complete_sse_response_preserves_transport_and_reuses_normalized_result(tmp_path, monkeypatch):
+    chunks = [
+        {"model": MODEL, "choices": [{"index": 0, "finish_reason": None,
+          "delta": {"role": "assistant", "reasoning_content": "check "}}]},
+        {"model": MODEL, "choices": [{"index": 0, "finish_reason": None,
+          "delta": {"content": '{"answer":'}}]},
+        {"model": MODEL, "choices": [{"index": 0, "finish_reason": "stop",
+          "delta": {"content": '"fixture"}'}}],
+          "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}},
+    ]
+    raw = b"".join(b"data: " + json.dumps(item).encode() + b"\n\n" for item in chunks) + b"data: [DONE]\n\n"
+    requests = []
+    fake_http(monkeypatch, raw, requests)
+    ledger = LLMBudgetLedger(_policy(), tmp_path / "billing.json")
+    parameters = {**PARAMETERS, "request_options": {"stream": True}}
+    with create(tmp_path) as store:
+        context = capsule(store)
+        context["model_identity"] = IDENTITY
+        context["capsule_sha256"] = digest({k: v for k, v in context.items() if k != "capsule_sha256"})
+        call = ModelCallJournal(store).prepare("stream-response", context, parameters=parameters)
+        LLMClient.configure_budget(ledger)
+        runner = JournalModelTransport(ModelCallJournal(store), client=LLMClient(
+            BASE_URL, "fake-key", MODEL, max_retries=0, request_options={"stream": True}),
+            identity=IDENTITY, ledger=ledger)
+        text, usage = runner.obtain(call)
+        assert json.loads(text) == {"answer": "fixture"}
+        assert usage == {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7}
+        assert requests[0]["stream"] is True
+        saved, _ = runner.journal.saved_response(call)
+        envelope = json.loads(saved)
+        assert envelope["schema_version"] == "edara.agent-provider-delivery/v2"
+        assert base64.b64decode(envelope["provider_transport_base64"]) == raw
+        normalized = json.loads(base64.b64decode(envelope["provider_response_base64"]))
+        assert normalized["choices"][0]["message"]["reasoning_content"] == "check "
+        assert runner.obtain(call) == (text, usage)
+        assert len(requests) == 1
+
+
 @pytest.mark.parametrize('content', ['', '{"answer":"partial"}'])
 def test_truncated_response_is_retained_charged_and_not_retried(tmp_path, monkeypatch, content):
     from edara.agent.model_transport import ProviderOutputTruncated

@@ -18,7 +18,7 @@ PROVIDER_REQUEST_PREFLIGHT_SCHEMA_VERSION = (
 
 
 _OPTIONAL_FIELDS = frozenset(
-    {"do_sample", "reasoning_effort", "response_format", "thinking"}
+    {"do_sample", "reasoning_effort", "response_format", "stream", "thinking"}
 )
 
 

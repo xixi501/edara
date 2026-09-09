@@ -13,6 +13,7 @@ from .research_contracts import build_research_model_call
 from .store_v2 import ObjectRef, StateStoreError, canonical_bytes
 
 DELIVERY_SCHEMA = "edara.agent-provider-delivery/v1"
+STREAM_DELIVERY_SCHEMA = "edara.agent-provider-delivery/v2"
 
 
 PARAMETERS = {"max_tokens", "temperature", "json_mode", "request_options", "response_format_json"}
@@ -46,9 +47,16 @@ def read_provider_delivery(saved: bytes, *, model_id: str, usage):
     """Validate saved bytes identically during response reuse and state audit."""
     try:
         envelope = json.loads(saved)
-        if (not isinstance(envelope, dict)
-                or set(envelope) != {"schema_version", "provider_response_base64", "budget_attempt"}
-                or envelope["schema_version"] != DELIVERY_SCHEMA):
+        if not isinstance(envelope, dict):
+            raise ValueError("delivery fields")
+        if envelope.get("schema_version") == DELIVERY_SCHEMA:
+            if set(envelope) != {"schema_version", "provider_response_base64", "budget_attempt"}:
+                raise ValueError("delivery fields")
+        elif envelope.get("schema_version") == STREAM_DELIVERY_SCHEMA:
+            if set(envelope) != {"schema_version", "provider_transport_base64", "provider_response_base64", "budget_attempt"}:
+                raise ValueError("delivery fields")
+            base64.b64decode(envelope["provider_transport_base64"], validate=True)
+        else:
             raise ValueError("delivery fields")
         raw = base64.b64decode(envelope["provider_response_base64"], validate=True)
         response = json.loads(raw)
@@ -162,10 +170,27 @@ class JournalModelTransport:
                 request = self.journal.dispatch(call_id)
 
             def capture(raw, budget_attempt):
-                envelope = {"schema_version": DELIVERY_SCHEMA,
-                            "provider_response_base64": base64.b64encode(raw).decode("ascii"),
-                            "budget_attempt": budget_attempt}
-                self.journal.save_response(call_id, canonical_bytes(envelope), usage=_provider_usage(raw))
+                streaming = parameters["request_options"].get("stream") is True
+                normalized = raw
+                if streaming:
+                    from edara.llm.client import decode_chat_response
+                    try:
+                        normalized = canonical_json_bytes(
+                            decode_chat_response(raw, streaming=True)
+                        )
+                    except (ValueError, TypeError, UnicodeError):
+                        normalized = b""
+                    envelope = {
+                        "schema_version": STREAM_DELIVERY_SCHEMA,
+                        "provider_transport_base64": base64.b64encode(raw).decode("ascii"),
+                        "provider_response_base64": base64.b64encode(normalized).decode("ascii"),
+                        "budget_attempt": budget_attempt,
+                    }
+                else:
+                    envelope = {"schema_version": DELIVERY_SCHEMA,
+                                "provider_response_base64": base64.b64encode(raw).decode("ascii"),
+                                "budget_attempt": budget_attempt}
+                self.journal.save_response(call_id, canonical_bytes(envelope), usage=_provider_usage(normalized))
 
             def transfer_diagnostic(diagnostic, partial):
                 from edara.artifacts import atomic_write_json

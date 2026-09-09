@@ -30,7 +30,8 @@ def validate_proposal_review_response(view, execution, batch):
     response,_=read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
         model_id=request['model_identity']['model_id'],usage=record['usage'])
     payload=json.loads(provider_response_content(response))
-    prompt=json.loads(json.loads(request['messages'][1]['content'])['query'])
+    query=json.loads(request['messages'][1]['content'])['query']
+    prompt=json.loads(query.split('\n<output_correction>\n',1)[0])
     inputs={'candidate':workspace.read_json(call['inputs']['candidate_sha256']),
             'evidence_view':workspace.read_json(call['inputs']['evidence_view_sha256'])}
     if not hypothesis:

@@ -151,7 +151,8 @@ def validate_native_proposal_transition(view, batch):
         prepared = view.get('skill_invocations',invocation_id)
         if prepared is None or prepared['invocation']['capability_id'] not in {HYPOTHESIS_REVIEW_CAPABILITY,DESIGN_REVIEW_CAPABILITY}:
             continue
-        prompt = json.loads(json.loads(request['messages'][1]['content'])['query'])
+        query = json.loads(request['messages'][1]['content'])['query']
+        prompt = json.loads(query.split('\n<output_correction>\n',1)[0])
         if prompt.get('review_history',[]) != proposal_review_history(view,invocation_id):
             raise StateStoreError('Proposal review history differs from its issue-bound revision sources.')
     executions = [u for u in batch.updates if u.collection == 'executions']

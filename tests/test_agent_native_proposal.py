@@ -215,6 +215,8 @@ def test_failed_design_review_output_returns_feedback_without_reducing_success_o
         loop.step(created_at=f.NOW,policy_model=policy)
         assert len(feedbacks(store.view())) == 1
         assert loop.status()['status'] == 'running'
+        transports[1].content_suffix = ''
+        assert loop.run(clock=lambda:f.NOW,policy_model=policy)['status'] == 'completed'
         assert store.verify()['verdict'] == 'passed'
 
 

@@ -7,6 +7,7 @@ from .policy import _RESEARCH_POLICY_SYSTEM_PROMPT, _RESEARCH_POLICY_USER_TEMPLA
 from .policy import policy_messages, _PARAMETERIZED_SYSTEM, _PARAMETERIZED_TEMPLATE
 from .store_v2 import ObjectRef, StateRef, StateStoreError, digest
 from .task_state import read_task_root
+from .exploration_design import native_policy_messages
 
 POLICY_PROMPT_BYTES = (_RESEARCH_POLICY_SYSTEM_PROMPT + "\n\0\n" + _RESEARCH_POLICY_USER_TEMPLATE + "\n\0\n" + _PARAMETERIZED_SYSTEM + "\n\0\n" + _PARAMETERIZED_TEMPLATE).encode()
 
@@ -38,7 +39,7 @@ class NativePolicyModel:
             except (ValueError, IndexError, TypeError) as error:
                 raise StateStoreError("Pending Policy request lacks its original decision view.") from error
             if (request["operation_id"] != "policy:" + digest(view)
-                    or query != policy_messages(view)[1]):
+                    or query != native_policy_messages(journal.store.view(), view)[1]):
                 raise StateStoreError("Pending Policy request differs from its captured view.")
             pending.append(view)
         if len(pending) > 1:
@@ -52,7 +53,7 @@ class NativePolicyModel:
         if (root["policy_identity"] != self.transport.identity
                 or journal.store.read_blob(ObjectRef.parse(root["prompt_capsule"])) != POLICY_PROMPT_BYTES):
             raise StateStoreError("Policy identity or prompt differs from the frozen TaskRoot.")
-        system, prompt = policy_messages(view)
+        system, prompt = native_policy_messages(journal.store.view(), view)
         operation = "policy:" + digest(view)
         existing = journal.find_operation(operation)
         if existing is None:
@@ -87,6 +88,7 @@ class NativePolicyModel:
         from edara.errors import ArtifactValidationError
         from .output_feedback import ModelOutputError
         try:
-            return validate_policy_decision_v2(response, view=view)
+            from .experiment_feedback import validate_native_selection
+            return validate_native_selection(journal.store.view(),response,view=view)
         except ArtifactValidationError as error:
             raise ModelOutputError(str(error)) from error

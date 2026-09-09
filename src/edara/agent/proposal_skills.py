@@ -977,19 +977,20 @@ class HypothesisSelectSkill(_ProposalSkill):
 
 
 class MethodDesignSkill(_ProposalSkill):
-    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort) -> None:
+    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *, joint_review=False) -> None:
         super().__init__(workspace)
+        self.joint_review = joint_review
         self.proposer = proposer
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
         self._spec = build_skill_spec(
             skill_id="skill.proposal.method-design",
-            skill_version="v1",
+            skill_version="v2" if joint_review else "v1",
             capability_id=METHOD_DESIGN_CAPABILITY,
             input_schema={
                 "candidate_sha256": "sha256",
                 "evidence_view_sha256": "sha256",
-                "hypothesis_review_sha256": "sha256",
                 "hypothesis_set_sha256": "sha256",
+                **({} if joint_review else {"hypothesis_review_sha256": "sha256"}),
             },
             output_schema={"method_sha256": "sha256"},
             required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
@@ -1006,6 +1007,14 @@ class MethodDesignSkill(_ProposalSkill):
         hypothesis_set = validate_hypothesis_set(
             self.workspace.read_json(str(call["inputs"]["hypothesis_set_sha256"]))
         )
+        if self.joint_review:
+            if (view['schema_version'] != 'edara.proposal-evidence-view/v3'
+                    or candidate['status'] != 'selected'
+                    or hypothesis_set['selected_candidate_id'] != candidate['candidate_id']
+                    or hypothesis_set['evidence_view_sha256'] != _digest(view)):
+                raise ArtifactValidationError('Joint method draft requires the selected exploratory candidate.')
+            _validate_candidate_evidence(candidate, view)
+            return self._design(call, candidate, view)
         review = validate_hypothesis_review(
             self.workspace.read_json(str(call["inputs"]["hypothesis_review_sha256"]))
         )
@@ -1032,6 +1041,9 @@ class MethodDesignSkill(_ProposalSkill):
             raise ArtifactValidationError(
                 "Method design requires the selected, accepted hypothesis binding."
             )
+        return self._design(call, candidate, view)
+
+    def _design(self, call, candidate, view):
         payload, receipt, usage = self.proposer.design_method(candidate=candidate, evidence_view=view)
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
         from .output_feedback import validate_generated
@@ -1251,13 +1263,14 @@ def _replace_top_level(document: dict[str, object], path: str, value: object, pr
 
 
 class ProposalDesignReviseSkill(_ProposalSkill):
-    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort) -> None:
+    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *, joint_review=False) -> None:
         super().__init__(workspace)
+        self.joint_review = joint_review
         self.proposer = proposer
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
         self._spec = build_skill_spec(
             skill_id="skill.proposal.design-revise",
-            skill_version="v1",
+            skill_version="v2" if joint_review else "v1",
             capability_id=DESIGN_REVISE_CAPABILITY,
             input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256", "experiment_plan_sha256": "sha256", "ledger_sha256": "sha256", "method_sha256": "sha256", "strategy_code": "integer"},
             output_schema={"ledger_sha256": "sha256", "revised_candidate_sha256": "sha256", "revised_experiment_sha256": "sha256", "revised_method_sha256": "sha256", "revision_sha256": "sha256"},
@@ -1323,6 +1336,28 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         if strategy_code not in strategies:
             raise ArtifactValidationError("Proposal revision strategy is invalid.")
         strategy, target_prefix = strategies[strategy_code]
+        if self.joint_review:
+            from .exploration_design import revise_linked_design
+            from .output_feedback import validate_generated
+            issues = [item for item in ledger['issues'] if item['status'] == 'open']
+            if not issues:
+                raise ArtifactValidationError('Linked revision requires actual open issues.')
+            payload, receipt, usage = self.proposer.revise_linked(
+                candidate=candidate, method=method, experiment=experiment,
+                issues=issues, strategy=strategy)
+            receipt_sha, usage = self._write_model_receipt(receipt, usage)
+            revision, revised = validate_generated(getattr(self.proposer, 'model', None),
+                revise_linked_design, candidate=candidate, method=method, experiment=experiment,
+                payload=payload, issues=issues)
+            _validate_design_chain(candidate=revised['hypothesis'], method=revised['method'],
+                                   experiment=revised['experiment'], evidence_view=view)
+            artifacts = [revision, revised['hypothesis'], revised['method'], revised['experiment'], ledger]
+            refs = [self.workspace.write_json(item)['sha256'] for item in artifacts]
+            # The original ledger is preserved unchanged; it does not review the new design.
+            return self._complete(call, reason='linked_design_revision_prepared', outputs=dict(
+                revision_sha256=refs[0], revised_candidate_sha256=refs[1], revised_method_sha256=refs[2],
+                revised_experiment_sha256=refs[3], ledger_sha256=refs[4]),
+                artifacts=[*refs, receipt_sha], usage=usage)
         open_issues = [
             item
             for item in ledger["issues"]
@@ -1544,13 +1579,14 @@ class ExperimentResourcePrepareSkill(_ProposalSkill):
 
 
 class ProposalPackageProjectSkill(_ProposalSkill):
-    def __init__(self, workspace: ResearchWorkspace) -> None:
+    def __init__(self, workspace: ResearchWorkspace, *, joint_review=False) -> None:
         super().__init__(workspace)
+        self.joint_review = joint_review
         self._spec = build_skill_spec(
             skill_id="skill.proposal.package-project",
-            skill_version="v1",
+            skill_version="v2" if joint_review else "v1",
             capability_id=PACKAGE_PROJECT_CAPABILITY,
-            input_schema={"anchor_sha256": "sha256", "candidate_sha256": "sha256", "design_ledger_sha256": "sha256", "evidence_view_sha256": "sha256", "execution_card_sha256": "sha256", "experiment_plan_sha256": "sha256", "hypothesis_review_sha256": "sha256", "hypothesis_set_sha256": "sha256", "method_sha256": "sha256"},
+            input_schema={"anchor_sha256": "sha256", "candidate_sha256": "sha256", "design_ledger_sha256": "sha256", "evidence_view_sha256": "sha256", "execution_card_sha256": "sha256", "experiment_plan_sha256": "sha256", "method_sha256": "sha256", **({} if joint_review else {"hypothesis_review_sha256": "sha256", "hypothesis_set_sha256": "sha256"})},
             output_schema={"proposal_package_sha256": "sha256"},
             required_permissions=["filesystem_read", "filesystem_write"],
             evidence_requirement="independent_evaluator",
@@ -1561,6 +1597,9 @@ class ProposalPackageProjectSkill(_ProposalSkill):
 
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
+        if self.joint_review:
+            from .exploration_design import project_joint_package
+            return project_joint_package(self, call)
         inputs = call["inputs"]
         anchor = validate_problem_anchor(self.workspace.read_json(str(inputs["anchor_sha256"])))
         candidate = validate_hypothesis_candidate(self.workspace.read_json(str(inputs["candidate_sha256"])))
@@ -1646,6 +1685,7 @@ class ProposalDesignCapabilityPack:
     workspace: ResearchWorkspace
     proposer: ProposalProposerPort
     reviewer: ProposalReviewerPort
+    joint_review: bool = False
 
     def skills(self) -> tuple[SkillPort, ...]:
         _independent_identities(self.proposer.identity, self.reviewer.identity)
@@ -1656,14 +1696,14 @@ class ProposalDesignCapabilityPack:
             HypothesisReviseSkill(self.workspace, self.proposer),
             HypothesisSelectSkill(self.workspace),
             HypothesisReviewSkill(self.workspace, self.reviewer, self.proposer.identity),
-            MethodDesignSkill(self.workspace, self.proposer),
+            MethodDesignSkill(self.workspace, self.proposer, joint_review=self.joint_review),
             MinimumExperimentDesignSkill(self.workspace, self.proposer),
             ProposalDesignReviewSkill(
                 self.workspace, self.reviewer, self.proposer.identity
             ),
-            ProposalDesignReviseSkill(self.workspace, self.proposer),
+            ProposalDesignReviseSkill(self.workspace, self.proposer, joint_review=self.joint_review),
             ExecutionCardCompileSkill(self.workspace),
-            ProposalPackageProjectSkill(self.workspace),
+            ProposalPackageProjectSkill(self.workspace, joint_review=self.joint_review),
         )
 
 

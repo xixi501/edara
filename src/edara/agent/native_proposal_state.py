@@ -10,8 +10,11 @@ from .proposal_skills import EVIDENCE_BIND_CAPABILITY, _ProposalSkill
 from .research_capability_routing import research_node
 from .skill_contracts import build_skill_spec
 from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError
+from .exploration_design import REVISION_SCHEMA, PACKAGE_SCHEMA, validate_linked_revision, validate_joint_package
 
 PROPOSAL_VALIDATORS = {
+    REVISION_SCHEMA: validate_linked_revision,
+    PACKAGE_SCHEMA: validate_joint_package,
     contracts.PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA: contracts.validate_proposal_evidence_view,
     contracts.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA: contracts.validate_proposal_evidence_view,
     EXPLORATION_BASIS_SCHEMA: validate_exploration_basis,
@@ -153,6 +156,9 @@ def validate_native_proposal_transition(view, batch):
             continue
         query = json.loads(request['messages'][1]['content'])['query']
         prompt = json.loads(query.split('\n<output_correction>\n',1)[0])
+        from .exploration_design import frozen_resources
+        if prompt.get('resource_summary') != frozen_resources(view):
+            raise StateStoreError('Proposal resource summary differs from its frozen environment.')
         if prompt.get('review_history',[]) != proposal_review_history(view,invocation_id):
             raise StateStoreError('Proposal review history differs from its issue-bound revision sources.')
     executions = [u for u in batch.updates if u.collection == 'executions']
@@ -161,12 +167,22 @@ def validate_native_proposal_transition(view, batch):
                                                   contracts.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA}]
     if native_views and not executions:
         raise StateStoreError('Native Proposal Evidence cannot bypass its binding execution.')
+    from .experiment_cycle import ISOLATED_IMPLEMENTATION_SCHEMA, ISOLATED_ATTEMPT_SCHEMA, ISOLATED_RESULT_SCHEMA
+    from .experiment_feedback import FEEDBACK_SCHEMA
+    if not executions and any(u.collection == 'research_artifacts' and u.value.object_schema in {
+            ISOLATED_IMPLEMENTATION_SCHEMA, ISOLATED_ATTEMPT_SCHEMA, ISOLATED_RESULT_SCHEMA, FEEDBACK_SCHEMA}
+            for u in batch.updates):
+        raise StateStoreError('Isolated experiment artifacts require their native research execution.')
     for update in executions:
         execution = view.read_object(update.value)
         prepared = view.read_object(ObjectRef.parse(execution['prepared_ref']))
         call = prepared['invocation']
         from .proposal_review_state import validate_proposal_review_response
         validate_proposal_review_response(view, execution, batch)
+        from .exploration_design import validate_linked_execution
+        validate_linked_execution(view, execution, batch)
+        from .isolated_experiment import validate_native_isolated_execution
+        validate_native_isolated_execution(view, execution, batch)
         from .skill_contracts import canonical_sha256
         expected_artifacts = set(execution['skill_result']['output_artifact_sha256']) | {
             canonical_sha256(item) for item in proposal_observations(view, update.value, batch.audit_refs)}
@@ -297,6 +313,8 @@ def derive_experiment_completion(view):
         and item['skill_invocation']['plan_node_id'] == run_node_id), None)
     if decision_ref is None or review_execution is None or run_execution is None:
         raise StateStoreError('Exploratory completion lacks its result chain.')
+    from .experiment_feedback import require_executed_followup
+    require_executed_followup(view.read_object(decision_ref), decision_node['node_id'], nodes, executions)
     review_ref = view.reference('research_artifacts',
         review_execution['skill_result']['outputs']['result_review_sha256'])
     result_ref = view.reference('research_artifacts',
@@ -337,7 +355,8 @@ def proposal_pivot(context, *, call, result, attempt_sha256):
     if capability == DESIGN_REVISE_CAPABILITY:
         revision = contracts.validate_proposal_revision(context.workspace.read_json(result['outputs']['revision_sha256']))
         return owner.revision_reduction(context,node_id=node_id,attempt_sha256=attempt_sha256,
-            namespaces={operation['path'].split('/')[1] for operation in revision['operations']})
+            namespaces=(set(revision['changes']) if revision['schema_version'] == REVISION_SCHEMA else
+                        {operation['path'].split('/')[1] for operation in revision['operations']}))
     if node_id.startswith(REQUEST_EVIDENCE_PREFIX):
         reduction = owner.recovery_query_reduction(context,node_id=node_id,attempt_sha256=attempt_sha256,
                                                    query_plan_sha256=result['outputs']['query_plan_sha256'])
@@ -382,7 +401,9 @@ def proposal_review_history(view, invocation_id):
                 ledger,revision = view.read_object(ledger_ref),view.read_object(revision_ref)
                 return [dict(kind='issue_bound_revision',source_attempt_ref=ref.as_dict(),
                     issue_ledger_ref=ledger_ref.as_dict(),revision_ref=revision_ref.as_dict(),
-                    original_issues=ledger['issues'],changes=revision['operations'])]
+                    original_issues=ledger['issues'],changes=(dict(changed_artifacts=revision['changes'],
+                        responses=revision['responses'], reason=revision['reason'])
+                        if revision['schema_version'] == REVISION_SCHEMA else revision['operations']))]
             next_layer.extend(nodes[node_id]['dependencies'])
         frontier = next_layer
     # A new EvidenceView after an actual W11 return carries the original gap,

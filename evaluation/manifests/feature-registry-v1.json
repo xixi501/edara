@@ -5538,6 +5538,185 @@
       ],
       "status": "in_progress",
       "title": "\u7814\u7a76\u4fee\u8ba2\u4e0e\u5b9e\u9a8c\u53cd\u9988\u6267\u884c"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_campaign_budget.py::test_campaign_preserves_unknown_cost_and_separates_judge",
+          "tests/test_agent_campaign_budget.py::test_campaign_single_writer_missing_ledger_and_exact_ceiling",
+          "tests/test_agent_campaign_budget.py::test_followup_floor_is_not_a_charge_or_an_extra_reservation",
+          "tests/test_agent_campaign_budget.py::test_native_runs_share_campaign_without_reset_and_release_failed_assembly",
+          "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
+          "tests/test_container_execution.py::test_collected_bytes_cannot_be_replaced",
+          "tests/test_container_execution.py::test_container_create_crash_recovers_original_identity",
+          "tests/test_container_execution.py::test_container_outputs_are_separate_and_preserved",
+          "tests/test_container_execution.py::test_model_cannot_supply_host_path_or_interpreter_flag",
+          "tests/test_container_execution.py::test_restore_running_container_does_not_repeat_execution",
+          "tests/test_container_execution.py::test_timeout_stops_container_before_collection",
+          "tests/test_experiment_measurements.py::test_independent_recompute_uses_original_samples_and_condition",
+          "tests/test_experiment_measurements.py::test_missing_samples_units_and_nonfinite_values_are_invalid",
+          "tests/test_experiment_measurements.py::test_wrong_reported_aggregate_is_not_a_scientific_negative_result",
+          "tests/test_exploration_linked_design.py::test_invalid_whole_revision_cannot_create_partial_current_design",
+          "tests/test_exploration_linked_design.py::test_linked_revision_can_change_algorithm_inputs_and_procedures_together",
+          "tests/test_exploration_linked_design.py::test_whole_revision_rebinds_unchanged_content_without_fabricated_review",
+          "tests/test_isolated_experiment.py::test_cli_usage_preserves_missing_and_actual_counters",
+          "tests/test_isolated_experiment.py::test_code_only_refuses_failed_real_tool_attestation",
+          "tests/test_isolated_experiment.py::test_isolated_result_cannot_bypass_native_execution",
+          "tests/test_isolated_experiment.py::test_trials_formal_bytes_and_independent_recalculation",
+          "tests/test_isolated_experiment.py::test_v2_program_arguments_can_repeat_values"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u65e7 run \u4fdd\u6301\u51bb\u7ed3\u4ee3\u7801\u548c\u539f\u7ed3\u8bba\uff1b\u672c\u8f6e\u4f7f\u7528\u4fdd\u7559\u54cd\u5e94\u56de\u653e\u3001\u5408\u6210\u95ed\u73af\u548c\u65b0\u7684\u771f\u5b9e\u89c2\u5bdf\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.joint_design_review",
+            "metric_id": "joint_design_review",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.atomic_design_revision",
+            "metric_id": "atomic_design_revision",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.isolated_execution",
+            "metric_id": "isolated_execution",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.raw_outputs_and_metric_recomputation",
+            "metric_id": "raw_outputs_and_metric_recomputation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.x4_a_real_artifacts",
+            "metric_id": "x4_a_real_artifacts",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.x4_b_selected_action_executed",
+            "metric_id": "x4_b_selected_action_executed",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "46666d268d8704e7de5a20d56ef974e727ae8902",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "7d47992ab9351de8226933fd720835328e16d7482a2f21a312691b1d93f04381",
+        "inputs": [
+          {
+            "path": "src/edara/agent/proposal_contracts.py",
+            "sha256": "0f032f96e043ca2e3402098e0f902251af71d0082691976df8f2f09a9c45e904"
+          },
+          {
+            "path": "src/edara/agent/proposal_skills.py",
+            "sha256": "0270b342ce3cd1857f1187b1dafc242ab03fc6b69611522387408644d8dd5c10"
+          },
+          {
+            "path": "src/edara/agent/proposal_capability_routing.py",
+            "sha256": "8c5ba8bf85389e9d2c0183cc4ce2279c103640afeabc9fc77ea1ece35ac2465a"
+          },
+          {
+            "path": "src/edara/agent/experiment_cycle.py",
+            "sha256": "9a503c51654c730b19ac22024bd47a5338a328535461cbcd9cdd59b5492ed0a5"
+          },
+          {
+            "path": "src/edara/agent/experiment_skills.py",
+            "sha256": "5700e462043bcd82c1a67377b39da1eed551589a9d5356cc8b1fc0f0803907c5"
+          },
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "5499a912efe5c2ea56e84b02e011d14f4fe4732751796c3df4a7728aa2de133f"
+          },
+          {
+            "path": "docs/plan.md",
+            "sha256": "16404a20f15eff933d015041f7da6c0156ca6ae155190a93ffd1aef3cafec1b8"
+          }
+        ],
+        "observation": "\u5b9e\u65bd\u524d\u65e0 tracked \u4fee\u6539\uff0c\u4fdd\u7559\u4e09\u4efd\u7528\u6237\u6c47\u62a5\u6587\u6863\u3002X4-A \u4e0e X4-B \u5206\u522b\u9a8c\u6536\uff0c\u672a\u53d6\u5f97\u771f\u5b9e\u5b9e\u9a8c\u7ed3\u679c\u3002"
+      },
+      "consumers": [
+        "Exploratory experiment run",
+        "Proposal revision loop",
+        "Future evidence acquisition continuation"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent",
+          "src/edara/llm"
+        ],
+        "feature_ids": [
+          "P24-X1",
+          "P24-X2",
+          "P24-X3"
+        ]
+      },
+      "expected_behavior": "\u8d44\u6e90\u7ea6\u675f\u8fdb\u5165\u5c40\u90e8\u7814\u7a76\u8bbe\u8ba1\uff1b\u8054\u5408\u8bc4\u5ba1\u4e0e\u5173\u8054\u4fee\u8ba2\u8d2f\u901a\uff1bCodex \u5206\u56de\u5408\u4ea4\u63a5\uff0c\u7531 Harness \u9694\u79bb\u6267\u884c\uff1b\u539f\u59cb\u7ed3\u679c\u4e0e\u72ec\u7acb\u590d\u7b97\u5148\u4f5c\u4e3a X4-A \u4ea4\u4ed8\uff0c\u7ed3\u679c\u9a71\u52a8\u52a8\u4f5c\u53e6\u4f5c X4-B \u9a8c\u6536\u3002",
+      "feature_id": "P24-X4",
+      "implementation": {
+        "boundary": "\u590d\u7528\u539f\u751f\u63a2\u7d22\u5165\u53e3\u3001Skills\u3001\u63d0\u4ea4\u53ca\u8c03\u7528\u8d26\u672c\uff1b\u65b0\u5951\u7ea6\u4e0d\u4f2a\u9020\u65e7\u5047\u8bbe\u63a5\u53d7\u8bb0\u5f55\uff0c\u4e0d\u65b0\u589e\u7814\u7a76\u63a7\u5236\u5668\u3002",
+        "commits": [],
+        "paths": [
+          "docs/plan.md",
+          "src/edara/agent/campaign_budget.py",
+          "src/edara/agent/codex_coding.py",
+          "src/edara/agent/container_execution.py",
+          "src/edara/agent/experiment_cycle.py",
+          "src/edara/agent/experiment_export.py",
+          "src/edara/agent/experiment_feedback.py",
+          "src/edara/agent/experiment_measurements.py",
+          "src/edara/agent/experiment_skills.py",
+          "src/edara/agent/exploration_design.py",
+          "src/edara/agent/isolated_experiment.py",
+          "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "tools/check_codex_coding_tools.py"
+        ]
+      },
+      "non_goals": [
+        "\u91cd\u5efa\u5b58\u50a8\u6216\u53e6\u589e\u7814\u7a76\u63a7\u5236\u5668",
+        "\u5f3a\u8feb\u6240\u6709\u53cd\u9988\u8def\u7ebf\u5148\u901a\u8fc7",
+        "\u628a\u5de5\u7a0b\u5931\u8d25\u89e3\u91ca\u4e3a\u79d1\u5b66\u8d1f\u7ed3\u679c",
+        "\u8fdc\u7a0b\u7b97\u529b\u4e0e\u591a Agent \u8c03\u5ea6"
+      ],
+      "problem": "\u63a2\u7d22\u8bbe\u8ba1\u4ecd\u6709\u5206\u6bb5\u8bc4\u5ba1\u548c\u5b57\u6bb5\u4fee\u8ba2\u963b\u585e\uff1b\u5bbf\u4e3b\u673a\u6267\u884c\u53ca\u4ec5\u5b58\u6458\u8981\u4e0d\u8db3\u4ee5\u5f62\u6210\u53ef\u590d\u6838\u5b9e\u9a8c\u4ea4\u4ed8\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-3",
+        "stage-4",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "\u9996\u4efd\u771f\u5b9e\u5b9e\u9a8c\u4ea7\u7269\u4e0e\u7ed3\u679c\u9a71\u52a8\u884c\u52a8"
     }
   ],
   "registry_id": "edara-public-features",

@@ -70,10 +70,10 @@ def _source_files(implementation: Mapping[str, object]) -> list[dict[str, str]]:
 
 
 class ExperimentCodeGenerateSkill(_ProposalSkill):
-    def __init__(self, workspace, adapter: CodexCLIAdapter, *, work_root: Path, python_executable: Path):
+    def __init__(self, workspace, adapter: CodexCLIAdapter, *, work_root: Path, python_executable: Path, isolated=False):
         super().__init__(workspace)
         self.adapter, self.work_root, self.python_executable = adapter, Path(work_root), Path(python_executable)
-        self._spec = build_skill_spec(skill_id="skill.experiment.code-generate", skill_version="v1",
+        self._spec = build_skill_spec(skill_id="skill.experiment.code-generate", skill_version="v2" if isolated else "v1",
             capability_id=CODE_GENERATE_CAPABILITY,
             input_schema={"execution_card_sha256":"sha256", "experiment_plan_sha256":"sha256",
                           "method_sha256":"sha256", "resource_preparation_sha256":"sha256",
@@ -116,11 +116,13 @@ class ExperimentCodeGenerateSkill(_ProposalSkill):
             attempt = validate_experiment_attempt(
                 self.workspace.read_json(str(result["attempt_sha256"]))
             )
+            from .experiment_cycle import ISOLATED_ATTEMPT_SCHEMA
+            suffix = 'experiment' if attempt['schema_version']==ISOLATED_ATTEMPT_SCHEMA else 'txt'
             stdout = self.workspace.read_bytes(
-                str(attempt["stdout_sha256"]), suffix="txt"
+                str(attempt["stdout_sha256"]), suffix=suffix
             ).decode("utf-8", errors="replace")
             stderr = self.workspace.read_bytes(
-                str(attempt["stderr_sha256"]), suffix="txt"
+                str(attempt["stderr_sha256"]), suffix=suffix
             ).decode("utf-8", errors="replace")
             bundle.update(
                 feedback_decision_sha256=feedback_sha,
@@ -134,10 +136,12 @@ class ExperimentCodeGenerateSkill(_ProposalSkill):
         implementation = self.adapter.implement(work_directory=work, bundle=bundle,
             python_executable=self.python_executable, source_state_ref=call["source_state_ref"])
         reference = self.workspace.write_json(implementation)
+        saved = [r['object_ref']['sha256'] for r in implementation.get('source_artifacts',[])]
+        saved += [r['object_ref']['sha256'] for turn in implementation.get('coding_rounds',[]) for r in turn['records']]
         return self._complete(call, reason="codex_experiment_implementation_recorded",
             outputs={"implementation_sha256":reference["sha256"],
                      "ready_for_review":implementation["status"] == "ready_for_review"},
-            artifacts=[reference["sha256"]])
+            artifacts=[reference["sha256"],*saved])
 
 
 class ExperimentImplementationReviewSkill(_ProposalSkill):
@@ -189,10 +193,10 @@ class ExperimentImplementationReviewSkill(_ProposalSkill):
 
 
 class ExperimentRunSkill(_ProposalSkill):
-    def __init__(self, workspace, runner: LocalExperimentRunner):
+    def __init__(self, workspace, runner: LocalExperimentRunner, *, isolated=False):
         super().__init__(workspace)
         self.runner = runner
-        self._spec = build_skill_spec(skill_id="skill.experiment.run-local", skill_version="v1",
+        self._spec = build_skill_spec(skill_id="skill.experiment.run-local", skill_version="v2" if isolated else "v1",
             capability_id=EXPERIMENT_RUN_CAPABILITY,
             input_schema={"execution_card_sha256":"sha256", "implementation_sha256":"sha256",
                           "implementation_review_sha256":"sha256"},
@@ -214,6 +218,19 @@ class ExperimentRunSkill(_ProposalSkill):
             raise ArtifactValidationError("Formal experiment requires its accepted bound implementation review.")
         attempt, stdout, stderr = self.runner.run(implementation=implementation,
             review_sha256=_digest(review), source_state_ref=call["source_state_ref"])
+        from .experiment_cycle import ISOLATED_ATTEMPT_SCHEMA
+        if attempt['schema_version'] == ISOLATED_ATTEMPT_SCHEMA:
+            from .isolated_experiment import collect_formal_result
+            stdout_ref = self.workspace.write_bytes(stdout, suffix='experiment')
+            stderr_ref = self.workspace.write_bytes(stderr, suffix='experiment')
+            result, raw_refs = collect_formal_result(self.workspace,implementation=implementation,
+                attempt=attempt,source_state_ref=call['source_state_ref'],card=card)
+            attempt_ref, result_ref = self.workspace.write_json(attempt), self.workspace.write_json(result)
+            return self._complete(call, reason='formal_isolated_experiment_recorded',
+                outputs={'experiment_attempt_sha256':attempt_ref['sha256'],'experiment_result_sha256':result_ref['sha256'],
+                         'succeeded':result['status']=='complete'},
+                artifacts=[attempt_ref['sha256'],result_ref['sha256'],stdout_ref['sha256'],stderr_ref['sha256'],*raw_refs],
+                outcome='positive' if result['status']=='complete' else 'inconclusive')
         stdout_ref = self.workspace.write_bytes(stdout or b"\n", suffix="txt")
         stderr_ref = self.workspace.write_bytes(stderr or b"\n", suffix="txt")
         root = Path(implementation["work_directory"])
@@ -266,14 +283,18 @@ class ExperimentResultReviewSkill(_ProposalSkill):
         attempt = self.workspace.read_json(result["attempt_sha256"])
         from .experiment_cycle import validate_experiment_attempt
         attempt = validate_experiment_attempt(attempt)
-        stdout = self.workspace.read_bytes(attempt["stdout_sha256"], suffix="txt").decode("utf-8", errors="replace")
-        stderr = self.workspace.read_bytes(attempt["stderr_sha256"], suffix="txt").decode("utf-8", errors="replace")
+        from .experiment_cycle import ISOLATED_ATTEMPT_SCHEMA
+        suffix = 'experiment' if attempt['schema_version']==ISOLATED_ATTEMPT_SCHEMA else 'txt'
+        stdout = self.workspace.read_bytes(attempt["stdout_sha256"], suffix=suffix).decode("utf-8", errors="replace")
+        stderr = self.workspace.read_bytes(attempt["stderr_sha256"], suffix=suffix).decode("utf-8", errors="replace")
         payload,receipt,usage=self.reviewer.review_result(execution_card=card,result=result,stdout=stdout,stderr=stderr)
         receipt_sha,normalized_usage=self._write_model_receipt(receipt,usage)
         from .output_feedback import validate_generated
         def validate_payload():
             if not isinstance(payload,Mapping) or set(payload)!={"verdict","findings","limitations"}:
                 raise ArtifactValidationError("Result reviewer output fields differ.")
+            if result.get('execution_validity')=='invalid' and payload['verdict']!='execution_invalid':
+                raise ArtifactValidationError('Invalid execution requires execution_invalid, not a scientific conclusion.')
             return payload
         payload = validate_generated(getattr(self.reviewer, "model", None), validate_payload)
         body={"schema_version":RESULT_REVIEW_SCHEMA,"source_state_ref":StateRef.parse(call["source_state_ref"]).as_dict(),
@@ -292,12 +313,13 @@ class ExperimentResultReviewSkill(_ProposalSkill):
 
 
 class ExperimentFeedbackDecisionSkill(_ProposalSkill):
-    def __init__(self, workspace, capability_id: str):
+    def __init__(self, workspace, capability_id: str, *, isolated=False):
         super().__init__(workspace)
         if capability_id not in FEEDBACK_ACTIONS:
             raise ArtifactValidationError("Unknown experiment feedback capability.")
         self.capability_id=capability_id
-        self._spec=build_skill_spec(skill_id="skill."+capability_id,skill_version="v1",capability_id=capability_id,
+        self.isolated=isolated
+        self._spec=build_skill_spec(skill_id="skill."+capability_id,skill_version="v2" if isolated else "v1",capability_id=capability_id,
             input_schema={"result_review_sha256":"sha256"},output_schema={"feedback_decision_sha256":"sha256"},
             required_permissions=["filesystem_read","filesystem_write"],evidence_requirement="none",
             failure_classes=["harness_failure","plan_error"],idempotency="content_hash",compensation_action=None)
@@ -305,6 +327,12 @@ class ExperimentFeedbackDecisionSkill(_ProposalSkill):
     def execute(self,invocation):
         call=self._call(invocation)
         review=validate_result_review(self.workspace.read_json(call["inputs"]["result_review_sha256"]))
+        if self.isolated:
+            from .experiment_feedback import build_feedback
+            decision = build_feedback(self.workspace.store.view(StateRef.parse(call['source_state_ref'])),call,review)
+            reference = self.workspace.write_json(decision)
+            return self._complete(call,reason='policy_selected_explicit_experiment_feedback',
+                outputs={'feedback_decision_sha256':reference['sha256']},artifacts=[reference['sha256']])
         action=FEEDBACK_ACTIONS[self.capability_id]
         target = str((review["findings"] or review["limitations"])[0])
         route = {"repair":"code_repair", "revise_proposal":"experiment_redesign",
@@ -356,17 +384,18 @@ class ExperimentEvidenceRequestSkill(_ProposalSkill):
 
 
 class ExperimentCapabilityPack:
-    def __init__(self,workspace,*,codex_adapter,work_root,python_executable,runner,reviewer):
+    def __init__(self,workspace,*,codex_adapter,work_root,python_executable,runner,reviewer,isolated=False):
         self.workspace,self.codex_adapter,self.work_root,self.python_executable=workspace,codex_adapter,work_root,python_executable
         self.runner,self.reviewer=runner,reviewer
+        self.isolated=isolated
 
     def skills(self):
         return [ExperimentCodeGenerateSkill(self.workspace,self.codex_adapter,work_root=self.work_root,
-                    python_executable=self.python_executable),
+                    python_executable=self.python_executable,isolated=self.isolated),
                 ExperimentImplementationReviewSkill(self.workspace,self.reviewer),
-                ExperimentRunSkill(self.workspace,self.runner),ExperimentResultReviewSkill(self.workspace,self.reviewer),
+                ExperimentRunSkill(self.workspace,self.runner,isolated=self.isolated),ExperimentResultReviewSkill(self.workspace,self.reviewer),
                 ExperimentEvidenceRequestSkill(self.workspace),
-                *(ExperimentFeedbackDecisionSkill(self.workspace,capability) for capability in FEEDBACK_ACTIONS)]
+                *(ExperimentFeedbackDecisionSkill(self.workspace,capability,isolated=self.isolated) for capability in FEEDBACK_ACTIONS)]
 
 
 EXPERIMENT_CAPABILITIES=(CODE_GENERATE_CAPABILITY,IMPLEMENTATION_REVIEW_CAPABILITY,EXPERIMENT_RUN_CAPABILITY,

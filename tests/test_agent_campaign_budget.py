@@ -27,6 +27,24 @@ def reserve(ledger,request='one',tokens=100):
         input_token_upper_bound=tokens,output_token_limit=tokens)
 
 
+def test_followup_floor_is_not_a_charge_or_an_extra_reservation(tmp_path):
+    binding = campaign(tmp_path/'campaign')
+    with CampaignLedger(dict(binding,bucket='research'),scope_id='run-X4') as ledger:
+        ledger.bind_request('design','a'*64)
+        before = ledger.receipt()
+        ledger._future_call_minimum = before['policy']['max_cost_microusd']
+        with pytest.raises(LLMBudgetError,match='protected'):
+            ledger.reserve(base_url='https://api.deepseek.com',model='deepseek-v4-flash',
+                input_token_upper_bound=100,output_token_limit=100)
+        assert ledger.receipt()==before
+        ledger.bind_request('implementation-review','b'*64)
+        ledger._future_call_minimum = 100
+        ledger.reserve(base_url='https://api.deepseek.com',model='deepseek-v4-flash',
+            input_token_upper_bound=100,output_token_limit=100)
+        assert ledger.receipt()['totals']['attempted_calls']==1
+        assert len(ledger.receipt()['attempts'])==1
+
+
 def test_campaign_preserves_unknown_cost_and_separates_judge(tmp_path):
     binding=campaign(tmp_path/'campaign')
     with CampaignLedger(dict(binding,bucket='research'),scope_id='run-A') as ledger:

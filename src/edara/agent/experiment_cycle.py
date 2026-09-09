@@ -19,12 +19,16 @@ from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError, _checke
 
 
 IMPLEMENTATION_SCHEMA = "edara.experiment-implementation/v1"
+ISOLATED_IMPLEMENTATION_SCHEMA = "edara.experiment-implementation/v2"
 IMPLEMENTATION_REVIEW_SCHEMA = "edara.experiment-implementation-review/v1"
 EXPERIMENT_ATTEMPT_SCHEMA = "edara.experiment-attempt/v1"
+ISOLATED_ATTEMPT_SCHEMA = "edara.experiment-attempt/v2"
 EXPERIMENT_RESULT_SCHEMA = "edara.experiment-result/v1"
+ISOLATED_RESULT_SCHEMA = "edara.experiment-result/v2"
 RESULT_REVIEW_SCHEMA = "edara.experiment-result-review/v1"
 FEEDBACK_DECISION_V1_SCHEMA = "edara.experiment-feedback-decision/v1"
 FEEDBACK_DECISION_SCHEMA = "edara.experiment-feedback-decision/v2"
+EXPLICIT_FEEDBACK_SCHEMA = 'edara.experiment-feedback-decision/v3'
 EXPERIMENT_EVIDENCE_REQUEST_SCHEMA = "edara.experiment-evidence-request/v1"
 
 CODEX_MODEL = "gpt-5.6-luna"
@@ -74,11 +78,11 @@ def _d_directory(path: Path, *, create: bool = False) -> Path:
     return root
 
 
-def _string_list(value: object, context: str, *, nonempty: bool = False) -> list[str]:
+def _string_list(value: object, context: str, *, nonempty: bool = False, unique: bool = True) -> list[str]:
     if not isinstance(value, list) or (nonempty and not value):
         raise ArtifactValidationError(f"{context} must be a list.")
     result = [_text(item, context) for item in value]
-    if len(result) != len(set(result)):
+    if unique and len(result) != len(set(result)):
         raise ArtifactValidationError(f"{context} contains duplicates.")
     return result
 
@@ -92,7 +96,10 @@ def validate_implementation(value: object) -> dict[str, object]:
               "experiment_plan_sha256", "method_sha256", "resource_preparation_sha256",
               "codex", "work_directory", "command", "metrics_path", "files", "correspondence", "checks",
               "status", "summary", "created_at"}
-    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] != IMPLEMENTATION_SCHEMA:
+    isolated = isinstance(value, Mapping) and value.get('schema_version') == ISOLATED_IMPLEMENTATION_SCHEMA
+    if isolated:
+        fields |= {'isolation', 'metric_checks', 'output_bindings', 'coding_rounds', 'source_artifacts'}
+    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] not in {IMPLEMENTATION_SCHEMA, ISOLATED_IMPLEMENTATION_SCHEMA}:
         raise ArtifactValidationError("Experiment implementation fields differ.")
     StateRef.parse(value["source_state_ref"])
     for name in ("execution_card_sha256", "experiment_plan_sha256", "method_sha256", "resource_preparation_sha256"):
@@ -101,12 +108,13 @@ def validate_implementation(value: object) -> dict[str, object]:
     if (not isinstance(codex, Mapping) or set(codex) != {"model", "reasoning_effort", "session_id", "usage"}
             or codex["model"] != CODEX_MODEL or codex["reasoning_effort"] != CODEX_REASONING_EFFORT):
         raise ArtifactValidationError("Implementation Codex identity differs from the frozen coding profile.")
-    _text(codex["session_id"], "Codex session")
+    if not isolated or codex['session_id'] is not None:
+        _text(codex["session_id"], "Codex session")
     if codex["usage"] is not None and (not isinstance(codex["usage"], Mapping)
             or any(type(item) is not int or item < 0 for item in codex["usage"].values())):
         raise ArtifactValidationError("Codex usage is invalid.")
     _d_directory(Path(_text(value["work_directory"], "Implementation work directory")))
-    command = _string_list(value["command"], "Implementation command", nonempty=True)
+    command = _string_list(value["command"], "Implementation command", nonempty=True, unique=not isolated)
     metrics_path = _text(value["metrics_path"], "Implementation metrics path")
     if Path(metrics_path).is_absolute() or ".." in Path(metrics_path).parts:
         raise ArtifactValidationError("Implementation metrics path escapes its work directory.")
@@ -136,6 +144,9 @@ def validate_implementation(value: object) -> dict[str, object]:
         raise ArtifactValidationError("Implementation status is invalid.")
     _text(value["summary"], "Implementation summary")
     _utc(value["created_at"], "Implementation creation time")
+    if isolated:
+        from .isolated_experiment import validate_isolated_implementation
+        validate_isolated_implementation(value)
     body = {key: value[key] for key in fields if key != "implementation_id"}
     if value["implementation_id"] != _content_id("experiment-implementation", body):
         raise ArtifactValidationError("Implementation identity is not content-derived.")
@@ -180,13 +191,16 @@ def validate_experiment_attempt(value: object) -> dict[str, object]:
               "implementation_review_sha256", "execution_card_sha256", "command", "started_at",
               "finished_at", "exit_code", "status", "stdout_sha256", "stderr_sha256",
               "output_files", "peak_memory_bytes"}
-    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] != EXPERIMENT_ATTEMPT_SCHEMA:
+    isolated = isinstance(value, Mapping) and value.get('schema_version') == ISOLATED_ATTEMPT_SCHEMA
+    if isolated:
+        fields |= {'container_operation'}
+    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] not in {EXPERIMENT_ATTEMPT_SCHEMA, ISOLATED_ATTEMPT_SCHEMA}:
         raise ArtifactValidationError("Experiment attempt fields differ.")
     StateRef.parse(value["source_state_ref"])
     for field in ("implementation_sha256", "implementation_review_sha256", "execution_card_sha256",
                   "stdout_sha256", "stderr_sha256"):
         _sha(value[field], f"Experiment attempt {field}")
-    _string_list(value["command"], "Experiment command", nonempty=True)
+    _string_list(value["command"], "Experiment command", nonempty=True, unique=not isolated)
     _utc(value["started_at"], "Experiment start time")
     _utc(value["finished_at"], "Experiment finish time")
     if type(value["exit_code"]) is not int or value["status"] not in {"succeeded", "failed", "timed_out", "interrupted"}:
@@ -202,6 +216,9 @@ def validate_experiment_attempt(value: object) -> dict[str, object]:
             raise ArtifactValidationError("Experiment output size is invalid.")
     if value["peak_memory_bytes"] is not None and (type(value["peak_memory_bytes"]) is not int or value["peak_memory_bytes"] < 0):
         raise ArtifactValidationError("Experiment peak memory is invalid.")
+    if isolated:
+        from .isolated_experiment import validate_collected_operation
+        validate_collected_operation(value['container_operation'])
     body = {key: value[key] for key in fields if key != "attempt_id"}
     if value["attempt_id"] != _content_id("experiment-attempt", body):
         raise ArtifactValidationError("Experiment attempt identity is not content-derived.")
@@ -211,7 +228,10 @@ def validate_experiment_attempt(value: object) -> dict[str, object]:
 def validate_experiment_result(value: object) -> dict[str, object]:
     fields = {"schema_version", "result_id", "source_state_ref", "attempt_sha256",
               "execution_card_sha256", "status", "measurements", "missing_artifacts", "created_at"}
-    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] != EXPERIMENT_RESULT_SCHEMA:
+    isolated = isinstance(value, Mapping) and value.get('schema_version') == ISOLATED_RESULT_SCHEMA
+    if isolated:
+        fields |= {'raw_artifacts', 'metric_checks', 'execution_validity'}
+    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] not in {EXPERIMENT_RESULT_SCHEMA, ISOLATED_RESULT_SCHEMA}:
         raise ArtifactValidationError("Experiment result fields differ.")
     StateRef.parse(value["source_state_ref"])
     _sha(value["attempt_sha256"], "Experiment result attempt")
@@ -230,6 +250,9 @@ def validate_experiment_result(value: object) -> dict[str, object]:
         _text(item["source_file"], "Experiment metric source")
     _string_list(value["missing_artifacts"], "Missing experiment artifacts")
     _utc(value["created_at"], "Experiment result time")
+    if isolated:
+        from .isolated_experiment import validate_isolated_result
+        validate_isolated_result(value)
     body = {key: value[key] for key in fields if key != "result_id"}
     if value["result_id"] != _content_id("experiment-result", body):
         raise ArtifactValidationError("Experiment result identity is not content-derived.")
@@ -249,9 +272,11 @@ def _validate_review_or_decision(value: object, *, result: bool) -> dict[str, ob
         else:
             fields = {"schema_version", id_name, "source_state_ref", "result_review_sha256", "action",
                       "reason", "next_objective", "review_verdict", "target_problem", "parameters", "created_at"}
+        if schema==EXPLICIT_FEEDBACK_SCHEMA:
+            fields |= {'policy_turn_ref','selected_findings'}
     if (not isinstance(value, Mapping) or set(value) != fields
             or (result and value["schema_version"] != schema)
-            or (not result and schema not in {FEEDBACK_DECISION_V1_SCHEMA, FEEDBACK_DECISION_SCHEMA})):
+            or (not result and schema not in {FEEDBACK_DECISION_V1_SCHEMA, FEEDBACK_DECISION_SCHEMA, EXPLICIT_FEEDBACK_SCHEMA})):
         raise ArtifactValidationError("Experiment review or decision fields differ.")
     StateRef.parse(value["source_state_ref"])
     if result:
@@ -270,7 +295,7 @@ def _validate_review_or_decision(value: object, *, result: bool) -> dict[str, ob
             raise ArtifactValidationError("Experiment feedback action is invalid.")
         _text(value["reason"], "Feedback decision reason")
         _text(value["next_objective"], "Feedback next objective", optional=True)
-        if schema == FEEDBACK_DECISION_SCHEMA:
+        if schema in {FEEDBACK_DECISION_SCHEMA,EXPLICIT_FEEDBACK_SCHEMA}:
             if value["review_verdict"] not in {"supports", "fails", "inconclusive", "execution_invalid"}:
                 raise ArtifactValidationError("Feedback review verdict is invalid.")
             _text(value["target_problem"], "Feedback target problem")
@@ -279,6 +304,11 @@ def _validate_review_or_decision(value: object, *, result: bool) -> dict[str, ob
             for name, item in value["parameters"].items():
                 _text(name, "Feedback parameter name")
                 _text(item, "Feedback parameter value")
+        if schema==EXPLICIT_FEEDBACK_SCHEMA:
+            ref=ObjectRef.parse(value['policy_turn_ref'])
+            if ref.kind!='turn_decision' or ref.run_id!=StateRef.parse(value['source_state_ref']).run_id:
+                raise ArtifactValidationError('Feedback must bind this run\'s Policy turn.')
+            _string_list(value['selected_findings'],'Selected feedback findings',nonempty=True)
     _utc(value["created_at"], "Experiment review or decision time")
     body = {key: value[key] for key in fields if key != id_name}
     if value[id_name] != _content_id(prefix, body):
@@ -314,12 +344,16 @@ def validate_experiment_evidence_request(value: object) -> dict[str, object]:
 
 EXPERIMENT_CODECS = tuple(ObjectCodec("research_artifact", schema, validator, "artifact_json") for schema, validator in (
     (IMPLEMENTATION_SCHEMA, validate_implementation),
+    (ISOLATED_IMPLEMENTATION_SCHEMA, validate_implementation),
     (IMPLEMENTATION_REVIEW_SCHEMA, validate_implementation_review),
     (EXPERIMENT_ATTEMPT_SCHEMA, validate_experiment_attempt),
+    (ISOLATED_ATTEMPT_SCHEMA, validate_experiment_attempt),
     (EXPERIMENT_RESULT_SCHEMA, validate_experiment_result),
+    (ISOLATED_RESULT_SCHEMA, validate_experiment_result),
     (RESULT_REVIEW_SCHEMA, validate_result_review),
     (FEEDBACK_DECISION_V1_SCHEMA, validate_feedback_decision),
     (FEEDBACK_DECISION_SCHEMA, validate_feedback_decision),
+    (EXPLICIT_FEEDBACK_SCHEMA, validate_feedback_decision),
     (EXPERIMENT_EVIDENCE_REQUEST_SCHEMA, validate_experiment_evidence_request),
 ))
 

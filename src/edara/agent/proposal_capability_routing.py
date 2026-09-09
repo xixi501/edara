@@ -249,6 +249,8 @@ class ProposalDesignCoordinator:
         self.context = context
         self.state = context.store
         self.workspace = context.workspace
+        from .exploration_design import joint_exploration
+        self.joint_review = joint_exploration(context.store.view)
 
     def _validate_context(self, context: CapabilityRoutingContext) -> None:
         if context.store is not self.state or context.workspace is not self.workspace:
@@ -469,7 +471,8 @@ class ProposalDesignCoordinator:
                         "Choose this dependency-ready Proposal obligation."
                         + (f" {semantic}" if semantic else "")
                     ),
-                    execution_mode=_EXECUTION_MODES[str(node['capability_id'])],
+                    execution_mode=('policy_choice' if self.joint_review and node['capability_id'] == HYPOTHESIS_REVIEW_CAPABILITY
+                                    else _EXECUTION_MODES[str(node['capability_id'])]),
                 )
             )
         return drafts
@@ -819,9 +822,16 @@ class ProposalDesignCoordinator:
                 ),
             }
         elif capability_id == METHOD_DESIGN_CAPABILITY:
-            review = dependency(HYPOTHESIS_REVIEW_CAPABILITY)
             selection = ancestor(HYPOTHESIS_SELECT_CAPABILITY)
-            inputs = {
+            if self.joint_review:
+                inputs = {
+                    'candidate_sha256': output(selection, 'selected_candidate_sha256'),
+                    'evidence_view_sha256': input_value(selection, 'evidence_view_sha256'),
+                    'hypothesis_set_sha256': output(selection, 'selected_hypothesis_set_sha256'),
+                }
+            else:
+                review = dependency(HYPOTHESIS_REVIEW_CAPABILITY)
+                inputs = {
                 "candidate_sha256": input_value(review, "candidate_sha256"),
                 "evidence_view_sha256": input_value(
                     review, "evidence_view_sha256"
@@ -858,9 +868,8 @@ class ProposalDesignCoordinator:
                 revised = self.bound_revision_artifacts(
                     head=context.head, plan=plan, node=node
                 )
-                hypothesis_review = ancestor(HYPOTHESIS_REVIEW_CAPABILITY)
                 candidate_sha = revised["candidate_sha256"]
-                view_sha = input_value(hypothesis_review, "evidence_view_sha256")
+                view_sha = str(self.workspace.read_json(candidate_sha)['evidence_view_sha256'])
                 experiment_sha = revised["experiment_plan_sha256"]
                 method_sha = revised["method_sha256"]
             else:
@@ -902,8 +911,6 @@ class ProposalDesignCoordinator:
         elif capability_id == PACKAGE_PROJECT_CAPABILITY:
             card = dependency(EXECUTION_CARD_CAPABILITY)
             review = ancestor(DESIGN_REVIEW_CAPABILITY)
-            hypothesis_review = ancestor(HYPOTHESIS_REVIEW_CAPABILITY)
-            selection = ancestor(HYPOTHESIS_SELECT_CAPABILITY)
             anchor = ancestor(PROBLEM_ANCHOR_CAPABILITY)
             inputs = {
                 "anchor_sha256": output(anchor, "anchor_sha256"),
@@ -914,14 +921,13 @@ class ProposalDesignCoordinator:
                 "experiment_plan_sha256": input_value(
                     card, "experiment_plan_sha256"
                 ),
-                "hypothesis_review_sha256": output(
-                    hypothesis_review, "review_sha256"
-                ),
-                "hypothesis_set_sha256": output(
-                    selection, "selected_hypothesis_set_sha256"
-                ),
                 "method_sha256": input_value(card, "method_sha256"),
             }
+            if not self.joint_review:
+                hypothesis_review = ancestor(HYPOTHESIS_REVIEW_CAPABILITY)
+                selection = ancestor(HYPOTHESIS_SELECT_CAPABILITY)
+                inputs.update(hypothesis_review_sha256=output(hypothesis_review, 'review_sha256'),
+                              hypothesis_set_sha256=output(selection, 'selected_hypothesis_set_sha256'))
         elif capability_id == RESOURCE_PREPARE_CAPABILITY:
             card = ancestor(EXECUTION_CARD_CAPABILITY)
             inputs = {"execution_card_sha256": output(card, "execution_card_sha256")}
@@ -996,7 +1002,13 @@ class ProposalDesignCoordinator:
         """Own the Proposal suffix selected by one sparse issue-bound revision."""
         self._validate_context(context)
 
-        if "hypothesis" in namespaces:
+        if self.joint_review:
+            suffix = {METHOD_DESIGN_CAPABILITY, EXPERIMENT_DESIGN_CAPABILITY, DESIGN_REVIEW_CAPABILITY,
+                      DESIGN_REVISE_CAPABILITY, EXECUTION_CARD_CAPABILITY, PACKAGE_PROJECT_CAPABILITY,
+                      RESOURCE_PREPARE_CAPABILITY, *EXPERIMENT_CAPABILITIES}
+            next_capability = DESIGN_REVIEW_CAPABILITY
+            preserved_capability = PROBLEM_ANCHOR_CAPABILITY
+        elif "hypothesis" in namespaces:
             suffix = {
                 HYPOTHESIS_REVIEW_CAPABILITY,
                 HYPOTHESIS_SELECT_CAPABILITY,
@@ -1411,13 +1423,15 @@ class ProposalDesignCoordinator:
                 ):
                     node_states.append((str(sibling["node_id"]), "superseded"))
             add(HYPOTHESIS_REVIEW_CAPABILITY, [node_id], outputs)
+            if self.joint_review:
+                add(METHOD_DESIGN_CAPABILITY, [node_id], outputs)
         elif capability_id == HYPOTHESIS_REVIEW_CAPABILITY:
             review = validate_hypothesis_review(
                 self.workspace.read_json(str(outputs["review_sha256"]))
             )
-            if review["verdict"] == "accepted":
+            if review["verdict"] == "accepted" and not self.joint_review:
                 add(METHOD_DESIGN_CAPABILITY, [node_id], outputs)
-            else:
+            elif review['verdict'] != 'accepted':
                 from .run_control import control_config
 
                 target = control_config(context.store.view)["target"]
@@ -1451,6 +1465,10 @@ class ProposalDesignCoordinator:
                 elif other and not gaps:
                     install_hypothesis_alternatives(str(outputs["review_sha256"]))
         elif capability_id == METHOD_DESIGN_CAPABILITY:
+            if self.joint_review:
+                for sibling in nodes.values():
+                    if sibling['capability_id'] == HYPOTHESIS_REVIEW_CAPABILITY and sibling['state'] in {'ready','pending'}:
+                        node_states.append((sibling['node_id'], 'superseded'))
             add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs)
         elif capability_id == EXPERIMENT_DESIGN_CAPABILITY:
             add(DESIGN_REVIEW_CAPABILITY, [node_id], outputs)
@@ -1484,6 +1502,9 @@ class ProposalDesignCoordinator:
                     strategies.append("method")
                 if "experiment_unidentifiable" in classes:
                     strategies.append("experiment")
+                if self.joint_review and not strategies:
+                    # Missing resources and hard design issues also permit a changed local design.
+                    strategies.append('experiment')
                 for strategy in strategies:
                     add(
                         DESIGN_REVISE_CAPABILITY,

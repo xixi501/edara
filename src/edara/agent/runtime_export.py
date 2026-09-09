@@ -36,7 +36,7 @@ def export_payload(store, *, reference=None):
             'review do not establish a general scientific claim or an isolated Judge score.'))
 
 
-def export_run(store, output, *, reference=None):
+def export_run(store, output, *, reference=None, experiment_sha256=None):
     output = local_directory(output,must_exist=False)
     if output.exists() and any(output.iterdir()):
         raise StateStoreError('Export requires an empty destination; previous reports are preserved.')
@@ -47,6 +47,8 @@ def export_run(store, output, *, reference=None):
     page += '<style>body{font:16px system-ui;max-width:1100px;margin:40px auto;padding:0 20px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f7;padding:20px}summary{cursor:pointer}</style>'
     page += '<h1>E-DARA 原生研究报告</h1><p>'+html.escape(payload['completeness'])+'</p>'
     page += '<p>材料状态、实现评审、工程执行、实验解释和一般科学结论分别判断。本报告不提供独立 Judge 评分。</p>'
+    from .experiment_export import experiment_pages
+    page += experiment_pages(store,payload,output,result_sha256=experiment_sha256)
     page += '<pre>'+html.escape(json.dumps({k:v for k,v in payload.items() if k!='materials'},ensure_ascii=False,indent=2))+'</pre>'
     for item in payload['materials']:
         page += '<details><summary>'+html.escape(item['stage']+' · '+item['ref']['object_schema'])+'</summary><pre>'

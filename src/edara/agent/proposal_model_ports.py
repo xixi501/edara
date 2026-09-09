@@ -177,13 +177,16 @@ def _list_result(result, field):
 
 
 class _ProposalModelPort:
-    def __init__(self, model: ProposalJSONModel, identity: Mapping[str, object]) -> None:
+    def __init__(self, model: ProposalJSONModel, identity: Mapping[str, object], *, resource_summary=None) -> None:
         self.model = model
         self.identity = dict(identity)
+        self.resource_summary = resource_summary
 
     def _call(self, *, system, operation, contract, inputs, instruction):
         request = {'operation': operation, 'instruction': instruction,
                    'output_contract': contract, 'inputs': inputs}
+        if self.resource_summary is not None:
+            request['resource_summary'] = self.resource_summary
         history = getattr(self, 'review_history', None)
         if history is not None:
             request['review_history'] = history()
@@ -261,10 +264,26 @@ class ProposalModelProposer(_ProposalModelPort):
                          "Preserve all other fields and original verdicts. Do not mark issues resolved or invent evidence."),
         ), "operations")
 
+    def revise_linked(self, *, candidate, method, experiment, issues, strategy):
+        return self._call(system=_PROPOSER_SYSTEM, operation='revise_linked_design',
+            contract={
+                'hypothesis': {'nullable': True, **_field_contract(_HYPOTHESIS_MODEL_FIELDS, string_lists=('assumptions','unknowns'))},
+                'method': {'nullable': True, **_field_contract(_METHOD_MODEL_FIELDS, string_lists=('inputs','outputs','excluded_complexity'))},
+                'experiment': {'nullable': True, **_experiment_contract()},
+                'responses': 'list of {issue_id, response}; address every supplied original issue',
+                'reason': 'specific reason for the linked changes'},
+            inputs=dict(candidate=candidate, method=method, experiment=experiment, issues=issues, strategy=strategy),
+            instruction='Return the complete scientific body of every changed artifact and null for unchanged bodies. '
+                'Change related claims, algorithms, procedures and decision rules together where the review requires it. '
+                'Keep source status and distinguish paper methods from your proposed variants. Supply computable '
+                'formulas or pseudocode, initialization, update order and baseline differences. Explain each response; '
+                'do not declare reviewer issues resolved or generate IDs, hashes, versions or review status. '
+                'A smaller experiment must have correspondingly narrower claims and interpretation conditions.')
+
 
 class ProposalModelReviewer(_ProposalModelPort):
-    def __init__(self, model, identity, *, review_history=None):
-        super().__init__(model, identity)
+    def __init__(self, model, identity, *, review_history=None, resource_summary=None):
+        super().__init__(model, identity, resource_summary=resource_summary)
         self.review_history = review_history
 
     @staticmethod
@@ -314,6 +333,11 @@ class ProposalModelReviewer(_ProposalModelPort):
                          "redesigning the science; use execution_handoff_incomplete when they are not. "
                          + ("Cite visible source-* identifiers in message and leave evidence_ids empty. "
                             if exploratory else "")
+                         + ("Review the candidate, method and experiment jointly. A prior standalone hypothesis acceptance "
+                            "is not required. Reject degenerate designs, undeclared answer leakage, undefined algorithms "
+                            "or non-discriminating measurements. Missing broad literature coverage outside this local "
+                            "question is a limitation, not a blocking issue. Judge the actual local claim and available "
+                            "resources, not the long-term deployment ambition. " if self.resource_summary is not None else "")
                          + "Use an empty list "
                          "when no blocking issue is supported; resource absence belongs to the acquisition rule."),
         ), "issues")
@@ -349,7 +373,12 @@ class ExperimentModelReviewer(_ProposalModelPort):
             },
             inputs={"execution_card": execution_card, "experiment_plan": experiment_plan,
                     "method": method, "implementation": implementation, "source_files": source_files},
-            instruction="Accept only when the critical scientific implementation matches the reviewed design.",
+            instruction=("Accept only when the critical scientific implementation matches the reviewed design. "
+                "For an isolated implementation, also check each independent metric specification against the "
+                "card: raw columns, filters, expected counts, units, aggregation and tolerances. Check that output "
+                "bindings cover the actual required raw measurements and conditions. Trial outputs are retained "
+                "engineering evidence, never formal results; do not demand their deletion. A reported trial "
+                "success does not replace checking the supplied code or data-generation rules."),
         )
 
     def review_result(self, *, execution_card, result, stdout, stderr):
@@ -364,5 +393,8 @@ class ExperimentModelReviewer(_ProposalModelPort):
             },
             inputs={"execution_card": execution_card, "result": result,
                     "stdout_status": stdout, "stderr_status": stderr},
-            instruction="Apply the card's support, failure, inconclusive, and stop rules without changing them.",
+            instruction=("Apply the card's support, failure, inconclusive, and stop rules without changing them. "
+                "If execution_validity is invalid, missing outputs or failed independent recalculations prevent "
+                "a scientific negative result: report execution_invalid. Arithmetic agreement alone does not "
+                "establish correct data generation or the scientific claim."),
         )

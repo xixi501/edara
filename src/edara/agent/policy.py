@@ -569,6 +569,9 @@ def validate_policy_decision(
 def validate_policy_decision_v2(
     value: object, *, view: Mapping[str, object]
 ) -> dict[str, object]:
+    from .experiment_feedback import ACTION_SCHEMA, DECISION_SCHEMA, validate_action
+    if isinstance(value,Mapping) and value.get('schema_version') in {ACTION_SCHEMA,DECISION_SCHEMA}:
+        return validate_action(value,view=view)
     if isinstance(value, Mapping) and value.get('schema_version') in {POLICY_DECISION_V3_SCHEMA, SKILL_SELECTION_SCHEMA}:
         return validate_parameterized_decision(value, view=view)
     if view.get('schema_version') == POLICY_VIEW_V4_SCHEMA:

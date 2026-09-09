@@ -14,6 +14,12 @@ def _raw_bytes(value: object) -> bytes:
     return value
 
 
+def _experiment_bytes(value: object) -> bytes:
+    if not isinstance(value, bytes):
+        raise StateStoreError('Experiment file content must be bytes.')
+    return value
+
+
 from .atomization_planning import REQUEST_SCHEMA as ATOM_REQUEST_SCHEMA, REQUEST_V2_SCHEMA as ATOM_REQUEST_V2_SCHEMA, validate_atomization_request
 
 from .reading_selection import SCHEMA as READING_SCHEMA, validate_reading_selection
@@ -38,10 +44,12 @@ RESEARCH_CODECS = tuple(ObjectCodec("research_artifact", schema, validate, "arti
                         for schema, validate in sorted(RESEARCH_VALIDATORS.items())) + (
     ObjectCodec("research_pdf", "edara.research-pdf/v1", _raw_bytes, "bytes"),
     ObjectCodec("research_text", "edara.research-text/v1", _raw_bytes, "bytes"),
+    ObjectCodec("experiment_file", "edara.experiment-file/v1", _experiment_bytes, "bytes"),
 )
 
 
 _BYTE_KINDS = {"pdf": ("research_pdf", "edara.research-pdf/v1"),
+               "experiment": ("experiment_file", "edara.experiment-file/v1"),
                "txt": ("research_text", "edara.research-text/v1")}
 
 

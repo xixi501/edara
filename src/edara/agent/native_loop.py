@@ -329,6 +329,10 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                     and self.store.view().reference('turn_invocations', turn['turn_id']) is None):
                 return self.pause(created_at=created_at, reason_code='executor_budget_exhausted')
             self.execute_pending(created_at=created_at)
+            if turn['selected_action']['capability_id']=='experiment.run.local':
+                from .experiment_export import export_new_formal_result
+                outcome = self.store.view().reference('turn_outcomes',turn['turn_id'])
+                export_new_formal_result(self.store,self.store.read_object(outcome))
         elif action == 'pause':
             self.store.commit(self.store.head(), control_batch(self.store, status='paused',
                 reason_code='policy_paused', created_at=created_at, turn_id=turn['turn_id']))

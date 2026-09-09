@@ -1531,6 +1531,9 @@ def build_proposal_design_review_binding(
 
 
 def validate_proposal_revision(value: object) -> dict[str, object]:
+    from .exploration_design import REVISION_SCHEMA, validate_linked_revision
+    if isinstance(value, Mapping) and value.get('schema_version') == REVISION_SCHEMA:
+        return validate_linked_revision(value)
     raw = _exact(
         value,
         {"base_candidate_sha256", "base_experiment_sha256", "base_method_sha256", "issue_ids", "operations", "revision_id", "schema_version"},
@@ -1763,6 +1766,9 @@ def validate_execution_card(value: object) -> dict[str, object]:
 
 
 def validate_agent_proposal_package(value: object) -> dict[str, object]:
+    from .exploration_design import PACKAGE_SCHEMA, validate_joint_package
+    if isinstance(value, Mapping) and value.get('schema_version') == PACKAGE_SCHEMA:
+        return validate_joint_package(value)
     raw = _exact(
         value,
         {

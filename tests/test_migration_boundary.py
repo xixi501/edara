@@ -135,11 +135,13 @@ def test_docs_describe_components_and_unfinished_integration():
 
 
 def test_repository_payload_has_no_runtime_or_private_assets():
-    ignored_roots = {".git", ".venv", "build", "dist"}
-    for path in ROOT.rglob("*"):
-        relative = path.relative_to(ROOT)
-        if any(part in ignored_roots or part.endswith(".egg-info") or part == "__pycache__" for part in relative.parts):
-            continue
+    # Check the publication set, including staged additions. User-owned,
+    # untracked reports are not repository assets and must remain untouched.
+    import subprocess
+    tracked = subprocess.check_output(['git','ls-files','--cached','-z'],cwd=ROOT).decode('utf-8').split('\0')
+    for name in filter(None,tracked):
+        relative = Path(name)
+        path = ROOT / relative
         if not path.is_file():
             continue
         assert path.suffix.lower() not in {".pdf", ".db", ".sqlite", ".bin", ".pt", ".log", ".pyc", ".zip"}, relative

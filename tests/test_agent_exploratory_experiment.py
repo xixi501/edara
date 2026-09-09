@@ -1,6 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
+import pytest
 
 import control_fixture as c
 import evidence_fixture as e
@@ -124,7 +125,8 @@ class CombinedReviewer(p.FakeReviewer):
                 "limitations": ["This is one exploratory synthetic run."]}, None, p.USAGE
 
 
-def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
+@pytest.mark.parametrize('joint_review', [False, True])
+def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint_review):
     topic = tmp_path / "topic.md"
     topic.write_text("# Quantized diffusion correction\nExplore a minimal correction experiment.", encoding="utf-8")
     topic_hash = hashlib.sha256(topic.read_bytes()).hexdigest()
@@ -146,7 +148,7 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
     basis_path.write_text(json.dumps(basis), encoding="utf-8")
     dataset = tmp_path / "dataset.json"
     dataset.write_text("{}", encoding="utf-8")
-    config = template("exploratory-experiment")
+    config = template("exploratory-experiment", joint_review=joint_review)
     config["research"]["constraints"] = ["z constraint", "a constraint"]
     config["network"]["mode"] = "offline"
     config["memory"]["mode"] = "lexical_baseline"
@@ -162,6 +164,11 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
         policy_transport = c.PolicyTransport(store)
         feedback_rounds = []
         def choose_feedback(view, selected):
+            if joint_review:
+                method = next((item for item in view['legal_actions']
+                               if item['capability_id'] == 'proposal.method.design'), None)
+                if method is not None:
+                    return method
             feedback = [item for item in view["legal_actions"]
                         if item["capability_id"].startswith("experiment.feedback.")]
             if not feedback:
@@ -171,9 +178,20 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
             feedback_rounds.append(capability)
             return next(item for item in feedback if item["capability_id"] == capability)
         policy_transport.choose_action = choose_feedback
+        if joint_review:
+            def explicit_feedback(view, selected, decision):
+                if not selected['capability_id'].startswith('experiment.feedback.'):
+                    return decision
+                stop = selected['capability_id']=='experiment.feedback.stop'
+                return dict(schema_version='edara.agent-research-action/v1',selection=decision,
+                    action_parameters=dict(reason='The synthetic outcome warrants '+('stopping at the stated boundary.' if stop else 'one concrete comparison change.'),
+                        target_problem='Interpretation remains limited to the synthetic test.',
+                        next_objective=None if stop else 'Inspect a revised comparison under the same measurement definition.',
+                        parameters={'scope':'synthetic comparison only'},finding_indices=[0]))
+            policy_transport.decision_transform = explicit_feedback
         policy = NativePolicyModel(policy_transport, context_factory=context,
                                    parameters=frozen["roles"]["policy"]["parameters"])
-        proposer_transport = n.ProposalTransport(store, RepairingProposer())
+        proposer_transport = n.ProposalTransport(store, p.FakeProposer() if joint_review else RepairingProposer())
         reviewer_transport = n.ProposalTransport(store, CombinedReviewer())
         proposer_model = NativeResearchJSONModel(proposer_transport, role="proposer", context_factory=context,
                                                   parameters=frozen["roles"]["proposer"]["parameters"])
@@ -183,14 +201,26 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
         reviewer = ProposalModelReviewer(reviewer_model, e.IDENTITY,
             review_history=lambda: proposal_review_history(store.view(), reviewer_model._operation_prefix))
         experiment_reviewer = ExperimentModelReviewer(reviewer_model, e.IDENTITY)
+        coding_adapter = FakeCodex()
+        experiment_runner = LocalExperimentRunner(python_executable=Path(frozen['experiment']['python_executable']))
+        if joint_review:
+            from isolated_experiment_fixture import Coding, Containers
+            from edara.agent.container_execution import DockerExperimentExecutor
+            from edara.agent.isolated_experiment import IsolatedCodingAdapter, IsolatedExperimentRunner
+            executor = DockerExperimentExecutor(executable=Path('docker'),context='offline-docker',image='sha256:'+'a'*64,
+                cpus=1,memory_bytes=1024**3,pids_limit=64,timeout_seconds=20,
+                run_command=Containers(metric='mean absolute error'))
+            coding_adapter = IsolatedCodingAdapter(coder=Coding(),executor=executor,
+                environment={'synthetic_container_fixture':True},max_rounds=3,workspace=workspace)
+            experiment_runner = IsolatedExperimentRunner(executor)
         skills = [NativeExplorationBindSkill(workspace),
-                  *ProposalDesignCapabilityPack(workspace, proposer, reviewer).skills(),
+                  *ProposalDesignCapabilityPack(workspace, proposer, reviewer, joint_review=joint_review).skills(),
                   *ExperimentResourceCapabilityPack(workspace, Path(frozen["experiment"]["resource_root"]),
                     {"fixture-dataset": dataset}, None).skills(),
-                  *ExperimentCapabilityPack(workspace, codex_adapter=FakeCodex(),
+                  *ExperimentCapabilityPack(workspace, codex_adapter=coding_adapter,
                     work_root=store.run_dir / "experiments",
                     python_executable=Path(frozen["experiment"]["python_executable"]),
-                    runner=LocalExperimentRunner(python_executable=Path(frozen["experiment"]["python_executable"])),
+                    runner=experiment_runner,isolated=joint_review,
                     reviewer=experiment_reviewer).skills()]
         return SkillRegistry(skills), policy, (proposer_model, reviewer_model), None
 
@@ -205,8 +235,28 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
         assert any(item["stage"] == "stage-4" for item in exported["materials"])
         assert "do not establish a general scientific claim" in exported["scientific_boundary"]
         from edara.agent.execution_state import read_skill_executions
+        if joint_review:
+            executions = read_skill_executions(task.store.view())
+            assert not any(item['skill_invocation']['capability_id'] == 'proposal.hypothesis.review'
+                           for item in executions)
+            package_refs = [ref for _, ref in task.store.view().references('research_artifacts')
+                            if ref.object_schema == 'edara.agent-proposal-package/v2']
+            assert package_refs
+            assert all('hypothesis_review_sha256' not in task.store.read_object(ref) for ref in package_refs)
+            deliveries = list((task.store.run_dir/'reports').glob('x4-a-*/experiments/*/experiment.json'))
+            assert len(deliveries)==2
+            for path in deliveries:
+                delivery = json.loads(path.read_text(encoding='utf-8'))
+                assert delivery['x4_a']=='passed'
+                assert delivery['scientific_interpretation']=='pending'
+                assert delivery['feedback_observation']=='pending'
+                assert (path.parent/'outputs/raw.csv').is_file()
+                assert (path.parent/'source/experiment.py').is_file()
         decisions = [task.store.read_object(task.store.object_ref(
                          item["skill_result"]["outputs"]["feedback_decision_sha256"]))
                      for item in read_skill_executions(task.store.view())
                      if item["skill_invocation"]["capability_id"].startswith("experiment.feedback.")]
         assert [item["action"] for item in decisions] == ["revise_proposal", "stop"]
+        if joint_review:
+            assert all(d['schema_version']=='edara.experiment-feedback-decision/v3' for d in decisions)
+            assert all(d['reason'].startswith('The synthetic outcome warrants ') for d in decisions)

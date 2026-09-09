@@ -48,6 +48,7 @@ class PolicyTransport:
         self.preferred_prefix = None
         self.choose_action = None
         self.intent_override = None
+        self.decision_transform = None
 
     def obtain(self, call_id):
         if self.journal.record(call_id)['phase'] not in {'received','committed'}:
@@ -116,6 +117,8 @@ class PolicyTransport:
                 decision.pop('decision_type')
                 decision.pop('selected_action_id')
                 decision.update(schema_version='edara.agent-skill-selection/v1', capability_id=selected['capability_id'], material_ids=selected.get('_material_ids', []))
+            if self.decision_transform is not None:
+                decision = self.decision_transform(view,selected,decision)
             raw = canonical_json_bytes({'model':self.identity['model_id'], 'choices':[{'message':{'content':json.dumps(decision)}}],
                                         'usage':{'prompt_tokens':5,'completion_tokens':2,'total_tokens':7}})
             self.journal.save_response(call_id, canonical_json_bytes({'schema_version':DELIVERY_SCHEMA,

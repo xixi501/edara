@@ -1,0 +1,231 @@
+"""Versioned joint-design rules for new exploratory runs."""
+from __future__ import annotations
+
+import json
+from typing import Mapping
+
+from edara.errors import ArtifactValidationError
+from .skill_contracts import canonical_sha256
+from .store_v2 import ObjectRef
+from .task_state import read_task_root
+
+
+REVISION_SCHEMA = 'edara.proposal-linked-revision/v2'
+PACKAGE_SCHEMA = 'edara.agent-proposal-package/v2'
+
+
+def joint_exploration(view):
+    config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+    return (config.get('schema_version') == 'edara.agent-runtime-config/v6'
+            and config.get('control', {}).get('target') == 'exploratory-experiment')
+
+
+def frozen_resources(view):
+    config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+    return config.get('exploration', {}).get('resource_summary')
+
+
+def native_policy_messages(state, policy_view):
+    from .policy import policy_messages
+    from .contracts import canonical_json_bytes
+    system, prompt = policy_messages(policy_view)
+    resources = frozen_resources(state)
+    if resources is not None:
+        prompt += '\n<available_resources>\n' + canonical_json_bytes(resources).decode() + '\n</available_resources>\n'
+    if joint_exploration(state) and any(a['capability_id'].startswith('experiment.feedback.') for a in policy_view['legal_actions']):
+        from .experiment_feedback import feedback_materials
+        prompt += ('\nFor an experiment.feedback.* choice, wrap the normal selection in exactly '
+            '{"schema_version":"edara.agent-research-action/v1","selection":<normal selection>,"action_parameters":'
+            '{"reason":"your actual result-based reason","target_problem":"specific issue",'
+            '"next_objective":"concrete objective or null for stop","parameters":{"scope":"specific requested change or stopping limit"},'
+            '"finding_indices":[0]}}. Select the relevant zero-based findings, not automatically the first. '
+            'Do not change the selection schema for other actions.\n<experiment_feedback_materials>\n'
+            +canonical_json_bytes(feedback_materials(state,policy_view)).decode()+'\n</experiment_feedback_materials>\n')
+    return system, prompt
+
+
+def validate_linked_revision(value):
+    fields = {'schema_version', 'revision_id', 'base', 'revised', 'changes', 'responses', 'reason'}
+    if not isinstance(value, Mapping) or set(value) != fields or value['schema_version'] != REVISION_SCHEMA:
+        raise ArtifactValidationError('Linked design revision fields differ.')
+    from .proposal_contracts import _sha, _text
+    for group in ('base', 'revised'):
+        if not isinstance(value[group], Mapping) or set(value[group]) != {'hypothesis', 'method', 'experiment'}:
+            raise ArtifactValidationError('Linked revision must bind the whole design.')
+        for digest in value[group].values():
+            _sha(digest, 'Linked design reference')
+    changes = value['changes']
+    if (not isinstance(changes, list) or not changes or len(set(changes)) != len(changes)
+            or any(x not in value['base'] for x in changes)
+            or any(value['base'][x] == value['revised'][x] for x in changes)):
+        raise ArtifactValidationError('Linked design changes are empty or inconsistent.')
+    responses = value['responses']
+    if not isinstance(responses, list) or not responses:
+        raise ArtifactValidationError('Linked revision must respond to its review issues.')
+    for row in responses:
+        if not isinstance(row, Mapping) or set(row) != {'issue_id', 'response'}:
+            raise ArtifactValidationError('Linked revision response fields differ.')
+        _text(row['issue_id'], 'Original issue ID')
+        _text(row['response'], 'Revision response')
+    if len({r['issue_id'] for r in responses}) != len(responses):
+        raise ArtifactValidationError('Linked revision repeats an issue response.')
+    _text(value['reason'], 'Linked revision reason')
+    body = {k: v for k, v in value.items() if k != 'revision_id'}
+    if value['revision_id'] != 'proposal-linked-revision-' + canonical_sha256(body):
+        raise ArtifactValidationError('Linked revision identity differs from its content.')
+    return dict(value)
+
+
+def revise_linked_design(*, candidate, method, experiment, payload, issues):
+    """Validate every changed body and bind the entire chain before writing any part."""
+    from .proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
+    from .proposal_contracts import build_hypothesis_candidate, build_method_design, build_complete_experiment_plan
+    if (not isinstance(payload, Mapping)
+            or set(payload) != {'hypothesis', 'method', 'experiment', 'responses', 'reason'}):
+        raise ArtifactValidationError('Linked revision requires complete changed scientific bodies.')
+    base = {'hypothesis': candidate, 'method': method, 'experiment': experiment}
+    fields = {'hypothesis': _HYPOTHESIS_MODEL_FIELDS, 'method': _METHOD_MODEL_FIELDS,
+              'experiment': _EXPERIMENT_MODEL_FIELDS}
+    changed = []
+    for name, keys in fields.items():
+        replacement = payload[name]
+        if replacement is not None:
+            if not isinstance(replacement, Mapping) or set(replacement) != keys:
+                raise ArtifactValidationError(f'Linked revision {name} scientific fields differ.')
+            if dict(replacement) != {k: base[name][k] for k in keys}:
+                changed.append(name)
+    if not changed:
+        raise ArtifactValidationError('Linked revision has no scientific changes.')
+    responses = payload['responses']
+    if (not isinstance(responses, list) or any(not isinstance(r, Mapping) or not isinstance(r.get('issue_id'),str) for r in responses)
+            or {r.get('issue_id') for r in responses} != {i['issue_id'] for i in issues}):
+        raise ArtifactValidationError('Linked revision must address the original issue set without inventing IDs.')
+    revised = dict(base)
+    if 'hypothesis' in changed:
+        body = {k:v for k,v in candidate.items() if k not in {'candidate_id', 'schema_version'}}
+        body.update(payload['hypothesis'])
+        body.update(revision=candidate['revision'] + 1, parent_candidate_id=candidate['candidate_id'],
+                    trigger_reason='issue_bound_revision', status='revised')
+        revised['hypothesis'] = build_hypothesis_candidate(**body)
+    if 'method' in changed or 'hypothesis' in changed:
+        body = {k:v for k,v in method.items() if k not in {'method_id', 'schema_version'}}
+        if 'method' in changed:
+            body.update(payload['method'])
+        body['candidate_sha256'] = canonical_sha256(revised['hypothesis'])
+        revised['method'] = build_method_design(**body)
+    body = {k:v for k,v in experiment.items() if k not in {'plan_id', 'schema_version'}}
+    if 'experiment' in changed:
+        body.update(payload['experiment'])
+    body.update(candidate_sha256=canonical_sha256(revised['hypothesis']),
+                method_sha256=canonical_sha256(revised['method']))
+    revised['experiment'] = build_complete_experiment_plan(**body)
+    body = dict(schema_version=REVISION_SCHEMA, base={k:canonical_sha256(v) for k,v in base.items()},
+                revised={k:canonical_sha256(v) for k,v in revised.items()}, changes=changed,
+                responses=responses, reason=payload['reason'])
+    record = validate_linked_revision(dict(revision_id='proposal-linked-revision-' + canonical_sha256(body), **body))
+    return record, revised
+
+
+def validate_joint_package(value):
+    from .proposal_contracts import _sha, _text
+    refs = {'anchor_sha256', 'candidate_sha256', 'design_ledger_sha256', 'diagnostic_card_sha256',
+            'evidence_view_sha256', 'experiment_plan_sha256', 'method_sha256'}
+    if (not isinstance(value, Mapping) or set(value) != refs | {'schema_version', 'package_id', 'projection'}
+            or value['schema_version'] != PACKAGE_SCHEMA):
+        raise ArtifactValidationError('Joint Proposal package fields differ.')
+    for name in refs:
+        _sha(value[name], name)
+    _text(value['projection'], 'Joint Proposal projection')
+    body = {k:v for k,v in value.items() if k != 'package_id'}
+    if value['package_id'] != 'agent-proposal-' + canonical_sha256(body):
+        raise ArtifactValidationError('Joint Proposal package identity differs.')
+    return dict(value)
+
+
+def project_joint_package(skill, call):
+    from . import proposal_contracts as c
+    from .proposal_skills import _validate_design_chain, _validate_bound_reviewer_receipt, _design_review_binding
+    inputs = call['inputs']
+    def read(key, validator):
+        return validator(skill.workspace.read_json(inputs[key]))
+    anchor = read('anchor_sha256', c.validate_problem_anchor)
+    candidate = read('candidate_sha256', c.validate_hypothesis_candidate)
+    method = read('method_sha256', c.validate_method_design)
+    experiment = read('experiment_plan_sha256', c.validate_experiment_plan)
+    card = read('execution_card_sha256', c.validate_execution_card)
+    view = read('evidence_view_sha256', c.validate_proposal_evidence_view)
+    ledger = read('design_ledger_sha256', c.validate_proposal_issue_ledger)
+    if view['schema_version'] != c.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA:
+        raise ArtifactValidationError('Joint package is restricted to exploratory material.')
+    _validate_design_chain(candidate=candidate, method=method, experiment=experiment, evidence_view=view)
+    c.validate_proposal_role_identities(proposer_identity=ledger['proposer_identity'],
+                                       reviewer_identity=ledger['reviewer_identity'])
+    _validate_bound_reviewer_receipt(skill.workspace, ledger['reviewer_receipt_sha256'], ledger['reviewer_identity'])
+    if (ledger['issues'] or ledger['candidate_sha256'] != canonical_sha256(candidate)
+            or ledger['review_sha256'] != _design_review_binding(
+                proposer_identity=ledger['proposer_identity'], reviewer_identity=ledger['reviewer_identity'],
+                reviewer_receipt_sha256=ledger['reviewer_receipt_sha256'], issues=ledger['issues'],
+                candidate=candidate, method=method, experiment=experiment, evidence_view=view)
+            or anchor['evidence_view_sha256'] != canonical_sha256(view)):
+        raise ArtifactValidationError('Joint package lacks a clean review of its complete current design.')
+    for key in ('candidate_sha256', 'method_sha256', 'experiment_plan_sha256', 'evidence_view_sha256'):
+        if card[key] != inputs[key]:
+            raise ArtifactValidationError('Joint package card and reviewed design differ.')
+    body = dict(schema_version=PACKAGE_SCHEMA,
+        **{k:v for k,v in inputs.items() if k != 'execution_card_sha256'},
+        diagnostic_card_sha256=inputs['execution_card_sha256'],
+        projection='\n'.join((f"Question: {anchor['research_question']}",
+            f"Local hypothesis: {candidate['mechanism']}", f"Method: {method['mechanism']}",
+            f"Diagnostic: {experiment['claim']}", f"Decision: {card['decision_rules']['supports']}")))
+    package = validate_joint_package(dict(package_id='agent-proposal-' + canonical_sha256(body), **body))
+    ref = skill.workspace.write_json(package)
+    return skill._complete(call, reason='jointly_reviewed_proposal_projected',
+        outputs={'proposal_package_sha256': ref['sha256']}, artifacts=[ref['sha256']], outcome='positive')
+
+
+def validate_linked_execution(view, execution, batch):
+    """Derive committed linked outputs again from the saved Proposer response."""
+    from .proposal_skills import DESIGN_REVISE_CAPABILITY
+    from .research_workspace_v2 import ResearchArtifactReadView
+    from .model_transport import read_provider_delivery, provider_response_content
+    from .model_budget_state import read_model_authorization
+    from edara.llm.client import parse_json_response
+    from .store_v2 import StateStoreError
+    prepared = view.read_object(ObjectRef.parse(execution['prepared_ref']))
+    call, result = prepared['invocation'], execution['skill_result']
+    if (call['capability_id'] != DESIGN_REVISE_CAPABILITY or prepared['skill_spec']['skill_version'] != 'v2'
+            or result['status'] != 'completed'):
+        return
+    workspace = ResearchArtifactReadView(view, staged_refs=tuple(r for r in batch.audit_refs if r.kind == 'research_artifact'))
+    inputs = call['inputs']
+    originals = {name:workspace.read_json(inputs[key]) for name,key in (
+        ('candidate','candidate_sha256'), ('method','method_sha256'), ('experiment','experiment_plan_sha256'))}
+    ledger = workspace.read_json(inputs['ledger_sha256'])
+    issues = [i for i in ledger['issues'] if i['status'] == 'open']
+    calls = []
+    for _, ref in view.references('model_calls'):
+        record = view.read_object(ref)
+        request = view.read_object(ObjectRef.parse(record['request_ref']))
+        if request['operation_id'].startswith(call['invocation_id'] + ':model:'):
+            calls.append((record, request))
+    if len(calls) != 1 or calls[0][0]['phase'] != 'received':
+        raise StateStoreError('Linked revision requires one unconsumed saved Proposer response.')
+    record, request = calls[0]
+    if request['model_identity'] != read_model_authorization(view)['roles']['proposer']['identity']:
+        raise StateStoreError('Linked revision belongs to another model role.')
+    prompt = json.loads(json.loads(request['messages'][1]['content'])['query'].split('\n<output_correction>\n',1)[0])
+    strategy = {0:'narrow_hypothesis',1:'revise_method',2:'revise_experiment'}[inputs['strategy_code']]
+    if (prompt['operation'] != 'revise_linked_design'
+            or prompt['inputs'] != dict(**originals, issues=issues, strategy=strategy)
+            or prompt.get('resource_summary') != frozen_resources(view)):
+        raise StateStoreError('Linked revision request differs from its original materials and issues.')
+    response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
+        model_id=request['model_identity']['model_id'], usage=record['usage'])
+    payload, _ = parse_json_response(provider_response_content(response))
+    revision, revised = revise_linked_design(**originals, payload=payload, issues=issues)
+    expected = dict(revision_sha256=canonical_sha256(revision), ledger_sha256=inputs['ledger_sha256'],
+        revised_candidate_sha256=canonical_sha256(revised['hypothesis']),
+        revised_method_sha256=canonical_sha256(revised['method']),
+        revised_experiment_sha256=canonical_sha256(revised['experiment']))
+    if result['outputs'] != expected:
+        raise StateStoreError('Linked design outputs differ from the saved Proposer response.')

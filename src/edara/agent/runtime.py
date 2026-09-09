@@ -133,28 +133,49 @@ def build_live_ports(store, workspace, config, context):
         EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=True)]
     skills = [skill for pack in packs for skill in pack.skills()]
     if proposal:
-        proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'])
+        resource_summary = config.get('exploration', {}).get('resource_summary')
+        proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'],
+            resource_summary=resource_summary)
         proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
-            review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix))
+            review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix),
+            resource_summary=resource_summary)
         binding = NativeEvidenceBindSkill(workspace) if target == 'proposal-prefix' else NativeExplorationBindSkill(workspace)
-        skills.extend([binding,*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer).skills()])
+        skills.extend([binding,*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer,
+            joint_review=config['schema_version']=='edara.agent-runtime-config/v6').skills()])
     if target == 'exploratory-experiment':
         experiment = config['experiment']
         resource_root = local_directory(experiment['resource_root'], must_exist=False)
-        python_executable = _checked_path(Path(experiment['python_executable']))
-        if not python_executable.is_file() or (sys.platform == 'win32' and python_executable.drive.casefold() != 'd:'):
+        joint = config['schema_version']=='edara.agent-runtime-config/v6'
+        python_executable = _checked_path(Path(experiment['python_executable'] or sys.executable))
+        if not joint and (not python_executable.is_file() or (sys.platform == 'win32' and python_executable.drive.casefold() != 'd:')):
             raise StateStoreError('Experiment Python requires an existing D-drive executable.')
         catalog = {key:_checked_path(Path(value)) for key,value in experiment['local_catalog'].items()}
         skills.extend(ExperimentResourceCapabilityPack(workspace,resource_root,
             catalog,HTTPSResourceFetcher(network_transport),experiment['max_asset_bytes']).skills())
         experiment_reviewer = ExperimentModelReviewer(models['scientific_reviewer'], reviewer.identity)
+        if joint:
+            from .codex_coding import CodeOnlyCodex
+            from .container_execution import DockerExperimentExecutor
+            from .isolated_experiment import IsolatedCodingAdapter, IsolatedExperimentRunner
+            isolation = config['exploration']
+            frozen_container,coding = isolation['container'],isolation['coding']
+            if frozen_container is None or coding is None:
+                raise StateStoreError('Joint exploration cannot fall back to host coding or execution.')
+            executor = DockerExperimentExecutor(**{**frozen_container,'executable':Path(frozen_container['executable']),
+                                                   'timeout_seconds':experiment['run_timeout_seconds']})
+            attestation = json.loads(_checked_path(Path(coding['tool_attestation'])).read_bytes())
+            coder = CodeOnlyCodex(executable=Path(experiment['codex_executable']),home=Path(coding['home']),
+                tool_attestation=attestation,timeout_seconds=experiment['coding_timeout_seconds'])
+            coding_adapter = IsolatedCodingAdapter(coder=coder,executor=executor,
+                environment=isolation['resource_summary'],max_rounds=coding['max_rounds'],workspace=workspace)
+            runner = IsolatedExperimentRunner(executor)
+        else:
+            coding_adapter = CodexCLIAdapter(Path(experiment['codex_executable']),timeout_seconds=experiment['coding_timeout_seconds'])
+            runner = LocalExperimentRunner(python_executable=python_executable,timeout_seconds=experiment['run_timeout_seconds'])
         skills.extend(ExperimentCapabilityPack(workspace,
-            codex_adapter=CodexCLIAdapter(Path(experiment['codex_executable']),
-                timeout_seconds=experiment['coding_timeout_seconds']),
+            codex_adapter=coding_adapter,
             work_root=store.run_dir/'experiments', python_executable=python_executable,
-            runner=LocalExperimentRunner(python_executable=python_executable,
-                timeout_seconds=experiment['run_timeout_seconds']),
-            reviewer=experiment_reviewer).skills())
+            runner=runner,reviewer=experiment_reviewer,isolated=joint).skills())
     return SkillRegistry(skills),policy,tuple(models.values()),network_transport
 
 

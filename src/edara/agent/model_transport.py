@@ -165,6 +165,7 @@ class JournalModelTransport:
             from .campaign_budget import CampaignLedger
             if isinstance(self.ledger,CampaignLedger):
                 self.ledger.bind_request(call_id,record['request_ref']['sha256'])
+                self.ledger.protect_native_followup(self.journal.store,request)
             self.client._require_api_key()
             if not native:
                 request = self.journal.dispatch(call_id)

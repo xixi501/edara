@@ -107,7 +107,8 @@ def validate_turn_transition(view, batch):
                 raise StateStoreError("Policy decision lacks its unconsumed source-bound response.")
             request = view.read_object(ObjectRef.parse(call["request_ref"]))
             context = view.read_object(ObjectRef.parse(request["context_ref"]))
-            system, prompt = policy_messages(policy_view)
+            from .exploration_design import native_policy_messages
+            system, prompt = native_policy_messages(view, policy_view)
             if (request["model_identity"] != root["policy_identity"] or context["role"] != "policy"
                     or view.read_blob(ObjectRef.parse(root["prompt_capsule"])) != POLICY_PROMPT_BYTES
                     or context["messages"][0]["content"] != system
@@ -116,7 +117,8 @@ def validate_turn_transition(view, batch):
             response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
                 model_id=root["policy_identity"]["model_id"], usage=call["usage"])
             payload,_ = parse_json_response(provider_response_content(response))
-            decision = validate_policy_decision_v2(payload, view=policy_view)
+            from .experiment_feedback import validate_native_selection
+            decision = validate_native_selection(view,payload,view=policy_view)
             selected = next(item for item in policy_view["legal_actions"] if item["action_id"] == decision["selected_action_id"])
             consumed = [item for item in batch.updates if item.collection == "model_calls"]
             if (turn["policy_decision"] != decision or turn["selected_action"] != selected or len(consumed) != 1

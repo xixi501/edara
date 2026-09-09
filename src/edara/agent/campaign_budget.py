@@ -94,6 +94,7 @@ class CampaignLedger(LLMBudgetLedger):
         self.root = _directory(binding['directory'])
         self._campaign_handle = _lock(self.root)
         self._request = None
+        self._future_call_minimum = 0
         try:
             raw = _checked_path(self.root/'campaign.json').read_bytes()
             if hashlib.sha256(raw).hexdigest() != binding['manifest_sha256']:
@@ -131,10 +132,54 @@ class CampaignLedger(LLMBudgetLedger):
         if not request_id or not isinstance(request_sha256,str) or len(request_sha256)!=64:
             raise StateStoreError('Campaign call requires its captured request identity.')
         self._request = dict(scope_id=self.scope_id, request_id=request_id, request_sha256=request_sha256)
+        self._future_call_minimum = 0
+
+    def protect_native_followup(self, store, request):
+        """An availability floor, not another reservation or charged call."""
+        from .task_state import read_task_root
+        from .plan_state import read_plan
+        from .execution_state import read_skill_executions
+        from edara.llm.budget import _priced_microusd
+        view = store.view()
+        config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+        if config.get('schema_version') != 'edara.agent-runtime-config/v6':
+            return
+        if not self.permits_store(store):
+            raise StateStoreError('Follow-up protection lacks its campaign binding.')
+        plan = {n['node_id']:n for n in read_plan(view)['nodes']}
+        completed = [e for e in read_skill_executions(view) if e['skill_result']['status']=='completed'
+                     and plan[e['skill_invocation']['plan_node_id']]['state']=='verified']
+        active = view.get('skill_invocations',request['operation_id'].split(':model:',1)[0])
+        capability = None if active is None else active['invocation']['capability_id']
+        implementation_reviewed = any(e['skill_invocation']['capability_id']=='experiment.implementation.review'
+            and e['skill_result']['outputs'].get('accepted') is True for e in completed)
+        result_reviewed = any(e['skill_invocation']['capability_id']=='experiment.result.review' for e in completed)
+        pending = []
+        if not implementation_reviewed and capability not in {'experiment.implementation.review','experiment.result.review'}:
+            pending.append('scientific_reviewer')
+        if not result_reviewed and capability != 'experiment.result.review':
+            pending.append('scientific_reviewer')
+        if not (request['operation_id'].startswith('policy:') and result_reviewed):
+            pending.append('policy')
+        minimum = 0
+        for role in pending:
+            setting = config['roles'][role]
+            price = self._pricing(setting['base_url'],setting['identity']['model_id'])
+            minimum += _priced_microusd(setting['limits']['request_input_token_bound'],price['input_microusd_per_million_tokens'])
+            minimum += _priced_microusd(setting['limits']['request_output_token_bound'],price['output_microusd_per_million_tokens'])
+        self._future_call_minimum = minimum
 
     def reserve(self, **kwargs):
         if self._campaign_handle is None or self._request is None:
             raise StateStoreError('Campaign reservation lacks an active writer or request binding.')
+        if self._future_call_minimum:
+            from edara.llm.budget import _priced_microusd
+            price = self._pricing(kwargs['base_url'],kwargs['model'])
+            cost = (_priced_microusd(kwargs['input_token_upper_bound'],price['input_microusd_per_million_tokens'])
+                    + _priced_microusd(kwargs['output_token_limit'],price['output_microusd_per_million_tokens']))
+            receipt = self.receipt()
+            if receipt['totals']['charged_cost_microusd'] + cost + self._future_call_minimum > receipt['policy']['max_cost_microusd']:
+                raise LLMBudgetError('budget_exhausted','This call would consume the protected implementation review, result review or feedback budget.')
         for path in self._binding_root.glob('*.json'):
             previous = json.loads(_checked_path(path).read_bytes())
             if previous['scope_id']==self.scope_id and previous['request_id']==self._request['request_id']:

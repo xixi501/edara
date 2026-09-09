@@ -1,5 +1,17 @@
 # 安装、运行接口与恢复
 
+## P24-X4 新探索配置
+
+`runtime_config.template('exploratory-experiment', joint_review=True)` 生成显式 v6 配置；已提交的 v5 模板及其 `workspace-write` 编码说明保留旧行为。v6 的 `exploration.resource_summary`、`exploration.container` 和 `exploration.coding` 必须填写已核验信息；不将宿主 GPU 自动当作容器能力。容器配置绑定 Docker 可执行文件、context、镜像 digest、CPU、内存及进程数，编码配置绑定任务专用 home、工具探测记录和回合上限。资源和 Docker 数据必须位于仓库外 D 盘。
+
+新编码入口只接受通过实际工具检查的 CLI，模型固定为 `gpt-5.6-luna`、`medium`、普通速度。`tools/check_codex_coding_tools.py` 使用本地模拟服务检查真实工具声明和执行请求拒绝行为，不调用付费模型。关闭 shell 开关不等于工具隔离；若仍暴露其他执行或文件工具，入口拒绝启动。现有登录不代表已通过隔离检查，也不能用提示词代替工具限制。
+
+每个编码回合交付代码与试跑请求，Harness 在独立目录保存快照和试跑诊断；正式实验使用通过独立实现评审的快照。`operation.json` 保存唯一容器名称、操作绑定和 ID，恢复查询原容器，不重复启动。超时先停止并核验容器，保存日志和输出后才删除该容器，不执行全局 prune。编码超时保留输出；缺少 CLI session 或 usage 时记录未知，不编造用量。
+
+首次正式结果提交后自动保存 `reports/x4-a-<result hash>`，实际源码与原始文件可直接读取。执行有效性、独立科学解释和反馈动作分别表达；指标不一致会输出无效诊断，不能算方法失败。研究账本按冻结调用上界保护后续实现检查、结果解释和 Policy 决策费用，保护额度不是已发生费用。
+
+新路径仍处于实施验收阶段：真实工具隔离、容器运行环境以及剩余反馈接线没有通过时，应保留明确阻塞；不能采用旧宿主机执行器完成新契约验收。旧冻结 run 继续使用原代码和注册身份。
+
 基础环境仅安装 NumPy、PyYAML 与开发工具；BGE 和 Docling 为可选依赖，缺失时明确报错。模型、缓存、wheelhouse、构建和测试临时目录放在 D 盘，运行不隐式下载资源。
 
 ## 测试与独立安装

@@ -846,6 +846,11 @@ class ProposalDesignCoordinator:
             implementation_review_sha = ZERO_SHA256
             try:
                 method = dependency(METHOD_DESIGN_CAPABILITY)
+                scientific_inputs = {
+                    "candidate_sha256": input_value(method, "candidate_sha256"),
+                    "evidence_view_sha256": input_value(method, "evidence_view_sha256"),
+                    "method_sha256": output(method, "method_sha256"),
+                }
             except ArtifactValidationError:
                 try:
                     feedback = dependency(*FEEDBACK_ACTIONS)
@@ -855,11 +860,11 @@ class ProposalDesignCoordinator:
                     implementation_review_sha = output(
                         implementation_review, "implementation_review_sha256"
                     )
-                method = ancestor(METHOD_DESIGN_CAPABILITY)
+                card = ancestor(EXECUTION_CARD_CAPABILITY)
+                scientific_inputs = {key: input_value(card, key) for key in (
+                    "candidate_sha256", "evidence_view_sha256", "method_sha256")}
             inputs = {
-                "candidate_sha256": input_value(method, "candidate_sha256"),
-                "evidence_view_sha256": input_value(method, "evidence_view_sha256"),
-                "method_sha256": output(method, "method_sha256"),
+                **scientific_inputs,
                 "feedback_decision_sha256": feedback_sha,
                 "implementation_review_sha256": implementation_review_sha,
             }
@@ -945,25 +950,23 @@ class ProposalDesignCoordinator:
                 except ArtifactValidationError:
                     pass
             card = ancestor(EXECUTION_CARD_CAPABILITY)
-            experiment = ancestor(EXPERIMENT_DESIGN_CAPABILITY)
-            method = ancestor(METHOD_DESIGN_CAPABILITY)
             inputs = {
                 "execution_card_sha256": output(card, "execution_card_sha256"),
-                "experiment_plan_sha256": output(experiment, "experiment_plan_sha256"),
-                "method_sha256": output(method, "method_sha256"),
+                # Linked revisions replace these artifacts atomically without
+                # re-executing the original method/experiment design nodes.
+                "experiment_plan_sha256": input_value(card, "experiment_plan_sha256"),
+                "method_sha256": input_value(card, "method_sha256"),
                 "resource_preparation_sha256": output(resources, "preparation_sha256"),
                 "feedback_decision_sha256": feedback_sha,
             }
         elif capability_id == IMPLEMENTATION_REVIEW_CAPABILITY:
             implementation = dependency(CODE_GENERATE_CAPABILITY)
             card = ancestor(EXECUTION_CARD_CAPABILITY)
-            experiment = ancestor(EXPERIMENT_DESIGN_CAPABILITY)
-            method = ancestor(METHOD_DESIGN_CAPABILITY)
             inputs = {
                 "execution_card_sha256": output(card, "execution_card_sha256"),
-                "experiment_plan_sha256": output(experiment, "experiment_plan_sha256"),
+                "experiment_plan_sha256": input_value(card, "experiment_plan_sha256"),
                 "implementation_sha256": output(implementation, "implementation_sha256"),
-                "method_sha256": output(method, "method_sha256"),
+                "method_sha256": input_value(card, "method_sha256"),
             }
         elif capability_id == EXPERIMENT_RUN_CAPABILITY:
             review = dependency(IMPLEMENTATION_REVIEW_CAPABILITY)

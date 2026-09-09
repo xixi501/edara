@@ -1,6 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
+from copy import deepcopy
 import pytest
 
 import control_fixture as c
@@ -91,13 +92,37 @@ class RepairingProposer(p.FakeProposer):
         return payload, receipt, usage
 
 
+class LinkedRevisionProposer(p.FakeProposer):
+    def revise_linked_design(self, *, candidate, method, experiment, issues, strategy):
+        from edara.agent.proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
+        bodies = {name: {key: deepcopy(value[key]) for key in fields}
+                  for name, value, fields in (
+                      ('hypothesis', candidate, _HYPOTHESIS_MODEL_FIELDS),
+                      ('method', method, _METHOD_MODEL_FIELDS),
+                      ('experiment', experiment, _EXPERIMENT_MODEL_FIELDS))}
+        bodies['hypothesis']['scope'] = 'Only the declared synthetic development tensors; no deployed quality claim.'
+        bodies['method']['excluded_complexity'].append('No extrapolation beyond the synthetic development tensors.')
+        bodies['experiment']['claim'] = 'A local comparison on the declared synthetic development tensors only.'
+        return dict(**bodies, responses=[{'issue_id': issue['issue_id'],
+            'response': 'The hypothesis, method boundary and experiment claim now share the local scope.'}
+            for issue in issues], reason='Align all three scientific artifacts with the synthetic scope.'), self._receipt('revise_linked_design'), dict(self.usage)
+
+
 class CombinedReviewer(p.FakeReviewer):
     identity = e.IDENTITY
 
-    def __init__(self):
+    def __init__(self, *, require_linked_revision=False):
         super().__init__()
+        self.require_linked_revision = require_linked_revision
         self.hypothesis_review_count = 0
         self.implementation_review_count = 0
+
+    def review_design(self, **kwargs):
+        if self.require_linked_revision and self.design_calls == 0:
+            self.design_calls += 1
+            return [{'rule_id': 'method_error', 'evidence_ids': [],
+                     'message': 'source-1 requires the method boundary and claim to match the synthetic experiment.'}], self._receipt('review_design'), dict(self.usage)
+        return super().review_design(**kwargs)
 
     def review_hypothesis(self, **_kwargs):
         self.hypothesis_review_count += 1
@@ -191,8 +216,8 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
             policy_transport.decision_transform = explicit_feedback
         policy = NativePolicyModel(policy_transport, context_factory=context,
                                    parameters=frozen["roles"]["policy"]["parameters"])
-        proposer_transport = n.ProposalTransport(store, p.FakeProposer() if joint_review else RepairingProposer())
-        reviewer_transport = n.ProposalTransport(store, CombinedReviewer())
+        proposer_transport = n.ProposalTransport(store, LinkedRevisionProposer() if joint_review else RepairingProposer())
+        reviewer_transport = n.ProposalTransport(store, CombinedReviewer(require_linked_revision=joint_review and resources_present))
         proposer_model = NativeResearchJSONModel(proposer_transport, role="proposer", context_factory=context,
                                                   parameters=frozen["roles"]["proposer"]["parameters"])
         reviewer_model = NativeResearchJSONModel(reviewer_transport, role="scientific_reviewer", context_factory=context,
@@ -251,6 +276,15 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
         from edara.agent.execution_state import read_skill_executions
         if joint_review:
             executions = read_skill_executions(task.store.view())
+            assert any(item['skill_invocation']['capability_id'] == 'proposal.design.revise'
+                       and item['skill_result']['status'] == 'completed' for item in executions)
+            for item in executions:
+                invocation = item['skill_invocation']
+                if invocation['capability_id'] in {'experiment.code.generate', 'experiment.implementation.review'}:
+                    inputs = invocation['inputs']
+                    card = task.store.view().read_object(task.store.view().reference('research_artifacts', inputs['execution_card_sha256']))
+                    assert inputs['method_sha256'] == card['method_sha256']
+                    assert inputs['experiment_plan_sha256'] == card['experiment_plan_sha256']
             assert not any(item['skill_invocation']['capability_id'] == 'proposal.hypothesis.review'
                            for item in executions)
             package_refs = [ref for _, ref in task.store.view().references('research_artifacts')

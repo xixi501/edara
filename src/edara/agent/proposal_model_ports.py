@@ -246,9 +246,14 @@ class ProposalModelReviewer(_ProposalModelPort):
         self.review_history = review_history
 
     @staticmethod
-    def _contract(rules, *, hypothesis):
+    def _contract(rules, *, hypothesis, exploratory=False):
         contract = {
-            "issues": "list of objects with exactly rule_id, evidence_ids (list), message (string)",
+            "issues": (
+                "list of objects with exactly rule_id, evidence_ids (list), message (string); "
+                + ("evidence_ids must be empty because visible source-* citations are reviewed materials, "
+                   "not canonical Evidence; cite source-* identifiers in message"
+                   if exploratory else "evidence_ids may contain only active Evidence IDs from evidence_view")
+            ),
             "allowed_rules": {name: {"target_paths": list(PROPOSAL_REVIEW_RULES[name]["target_paths"])}
                               for name in sorted(rules)},
         }
@@ -260,27 +265,34 @@ class ProposalModelReviewer(_ProposalModelPort):
         exploratory = evidence_view.get("schema_version") == "edara.proposal-evidence-view/v3"
         return self._call(
             system=_REVIEWER_SYSTEM, operation="review_hypothesis",
-            contract=self._contract(PROPOSAL_HYPOTHESIS_REVIEW_RULES, hypothesis=True),
+            contract=self._contract(PROPOSAL_HYPOTHESIS_REVIEW_RULES, hypothesis=True,
+                                    exploratory=exploratory),
             inputs={"candidate": candidate,
                     "evidence_view": proposal_review_evidence_view(evidence_view)},
             instruction=("Return exactly verdict and issues. Check source scope, rival mechanisms, "
                          "observable predictions and falsification. Explain each issue using the visible sources. "
                          + ("For this exploratory view, reviewed materials may justify a useful test even though they "
-                            "are not canonical Evidence; preserve that uncertainty as a limitation and reject only "
+                            "are not canonical Evidence; cite their source-* identifiers in the issue message and "
+                            "leave evidence_ids empty. Preserve that uncertainty as a limitation and reject only "
                             "when the hypothesis is not source-traceable or the test would be uninterpretable. "
                             if exploratory else "")),
         )
 
     def review_design(self, *, candidate, method, experiment, evidence_view):
+        exploratory = evidence_view.get("schema_version") == "edara.proposal-evidence-view/v3"
         return _list_result(self._call(
             system=_REVIEWER_SYSTEM, operation="review_design",
-            contract=self._contract(PROPOSAL_REVIEW_RULES, hypothesis=False),
+            contract=self._contract(PROPOSAL_REVIEW_RULES, hypothesis=False,
+                                    exploratory=exploratory),
             inputs={"candidate": candidate, "method": method, "experiment": experiment,
                     "evidence_view": proposal_review_evidence_view(evidence_view, design=True)},
             instruction=("Return exactly issues. Check mechanism consistency, baselines, confounding, "
                          "discriminating measurements, resource needs and decision rules. Also check that the ordered "
                          "procedures, parameters, asset identities and outputs are complete enough for coding without "
-                         "redesigning the science; use execution_handoff_incomplete when they are not. Use an empty list "
+                         "redesigning the science; use execution_handoff_incomplete when they are not. "
+                         + ("Cite visible source-* identifiers in message and leave evidence_ids empty. "
+                            if exploratory else "")
+                         + "Use an empty list "
                          "when no blocking issue is supported; resource absence belongs to the acquisition rule."),
         ), "issues")
 

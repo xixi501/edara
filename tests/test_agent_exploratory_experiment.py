@@ -87,7 +87,18 @@ class CombinedReviewer(p.FakeReviewer):
 
     def __init__(self):
         super().__init__()
+        self.hypothesis_review_count = 0
         self.implementation_review_count = 0
+
+    def review_hypothesis(self, **_kwargs):
+        self.hypothesis_review_count += 1
+        if self.hypothesis_review_count == 1:
+            return {"verdict": "rejected", "issues": [{
+                "rule_id": "hypothesis_evidence_gap",
+                "evidence_ids": ["source-1"],
+                "message": "source-1 supports a useful exploratory test but is not canonical Evidence.",
+            }]}, self._receipt("review_hypothesis"), dict(self.usage)
+        return super().review_hypothesis(**_kwargs)
 
     def review_experiment_implementation(self, **_kwargs):
         self.implementation_review_count += 1

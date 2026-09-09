@@ -693,36 +693,39 @@ class HypothesisReviewSkill(_ProposalSkill):
             raise ArtifactValidationError("Proposal reviewer identity drifted.")
         payload, receipt, usage = self.reviewer.review_hypothesis(candidate=candidate, evidence_view=view)
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
-        if not isinstance(payload, Mapping) or set(payload) != {"issues", "verdict"}:
-            raise ArtifactValidationError("Hypothesis reviewer output is invalid.")
-        if not isinstance(payload["issues"], list):
-            raise ArtifactValidationError("Hypothesis reviewer issues are invalid.")
-        mapped_issues = []
-        for finding in payload["issues"]:
-            issue = _reviewer_finding(
-                finding,
+        from .output_feedback import validate_generated
+        def validate_review_output():
+            if not isinstance(payload, Mapping) or set(payload) != {"issues", "verdict"}:
+                raise ArtifactValidationError("Hypothesis reviewer output is invalid.")
+            if not isinstance(payload["issues"], list):
+                raise ArtifactValidationError("Hypothesis reviewer issues are invalid.")
+            mapped_issues = []
+            for finding in payload["issues"]:
+                issue = _reviewer_finding(
+                    finding,
+                    candidate_sha256=_digest(candidate),
+                    allowed_rules=set(PROPOSAL_HYPOTHESIS_REVIEW_RULES),
+                )
+                mapped_issues.append(
+                    {
+                        "rule_id": issue["rule_id"],
+                        "failure_class": issue["failure_class"],
+                        "target_paths": issue["target_paths"],
+                        "evidence_ids": issue["evidence_ids"],
+                        "message": issue["message"],
+                    }
+                )
+            _validate_issue_evidence(mapped_issues, view)
+            return build_hypothesis_review(
                 candidate_sha256=_digest(candidate),
-                allowed_rules=set(PROPOSAL_HYPOTHESIS_REVIEW_RULES),
+                evidence_view_sha256=_digest(view),
+                proposer_identity=self.proposer_identity,
+                reviewer_identity=self.reviewer_identity,
+                reviewer_receipt_sha256=receipt_sha,
+                verdict=payload["verdict"],
+                issues=mapped_issues,
             )
-            mapped_issues.append(
-                {
-                    "rule_id": issue["rule_id"],
-                    "failure_class": issue["failure_class"],
-                    "target_paths": issue["target_paths"],
-                    "evidence_ids": issue["evidence_ids"],
-                    "message": issue["message"],
-                }
-            )
-        _validate_issue_evidence(mapped_issues, view)
-        review = build_hypothesis_review(
-            candidate_sha256=_digest(candidate),
-            evidence_view_sha256=_digest(view),
-            proposer_identity=self.proposer_identity,
-            reviewer_identity=self.reviewer_identity,
-            reviewer_receipt_sha256=receipt_sha,
-            verdict=payload["verdict"],
-            issues=mapped_issues,
-        )
+        review = validate_generated(getattr(self.reviewer, "model", None), validate_review_output)
         reference = self.workspace.write_json(review)
         artifacts = [str(reference["sha256"]), receipt_sha]
         return self._complete(
@@ -1019,31 +1022,35 @@ class ProposalDesignReviewSkill(_ProposalSkill):
             raise ArtifactValidationError("Proposal reviewer identity drifted.")
         drafts, receipt, usage = self.reviewer.review_design(candidate=candidate, method=method, experiment=experiment, evidence_view=view)
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
-        if not isinstance(drafts, Sequence) or isinstance(drafts, (str, bytes)):
-            raise ArtifactValidationError("Proposal reviewer findings are invalid.")
-        issues = [
-            _reviewer_finding(item, candidate_sha256=_digest(candidate))
-            for item in drafts
-        ]
-        _validate_issue_evidence(issues, view)
-        review_binding = _design_review_binding(
-            proposer_identity=self.proposer_identity,
-            reviewer_identity=self.reviewer_identity,
-            reviewer_receipt_sha256=receipt_sha,
-            issues=issues,
-            candidate=candidate,
-            method=method,
-            experiment=experiment,
-            evidence_view=view,
-        )
-        ledger = build_proposal_issue_ledger(
-            candidate_sha256=_digest(candidate),
-            review_sha256=review_binding,
-            proposer_identity=self.proposer_identity,
-            reviewer_identity=self.reviewer_identity,
-            reviewer_receipt_sha256=receipt_sha,
-            issues=issues,
-        )
+        from .output_feedback import validate_generated
+        def validate_review_output():
+            if not isinstance(drafts, Sequence) or isinstance(drafts, (str, bytes)):
+                raise ArtifactValidationError("Proposal reviewer findings are invalid.")
+            issues = [
+                _reviewer_finding(item, candidate_sha256=_digest(candidate))
+                for item in drafts
+            ]
+            _validate_issue_evidence(issues, view)
+            review_binding = _design_review_binding(
+                proposer_identity=self.proposer_identity,
+                reviewer_identity=self.reviewer_identity,
+                reviewer_receipt_sha256=receipt_sha,
+                issues=issues,
+                candidate=candidate,
+                method=method,
+                experiment=experiment,
+                evidence_view=view,
+            )
+            return build_proposal_issue_ledger(
+                candidate_sha256=_digest(candidate),
+                review_sha256=review_binding,
+                proposer_identity=self.proposer_identity,
+                reviewer_identity=self.reviewer_identity,
+                reviewer_receipt_sha256=receipt_sha,
+                issues=issues,
+            )
+        ledger = validate_generated(getattr(self.reviewer, "model", None), validate_review_output)
+        issues = ledger["issues"]
         reference = self.workspace.write_json(ledger)
         artifacts = [str(reference["sha256"]), receipt_sha]
         return self._complete(call, reason="proposal_design_independently_reviewed", outputs={"accepted": not issues, "issue_count": len(issues), "ledger_sha256": reference["sha256"]}, artifacts=artifacts, usage=usage, outcome="positive" if not issues else "inconclusive")

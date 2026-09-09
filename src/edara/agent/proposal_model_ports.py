@@ -32,6 +32,60 @@ _REVIEWER_SYSTEM = (
 )
 
 
+_EXPLORATION_REVIEW_CONTENT_FIELDS = (
+    "atom_role",
+    "category",
+    "condition",
+    "cross_domain_hooks",
+    "design_rationale",
+    "detail_spec",
+    "evidence_need",
+    "expected_effect",
+    "limitation_notes",
+    "mechanism",
+    "principle_tags",
+    "source_clause",
+    "technical_keyword",
+    "topic_relevance",
+    "transfer_value",
+)
+
+
+def proposal_review_evidence_view(evidence_view):
+    """Return the complete scientific view needed by a Proposal reviewer.
+
+    Exploratory materials carry storage identities and source text twice in the
+    canonical artifact.  The model needs the scientific content and stable
+    citation ID, while the Harness binds this projection back to the complete
+    artifact.  Canonical Evidence views keep their existing representation.
+    """
+    if evidence_view.get("schema_version") != "edara.proposal-evidence-view/v3":
+        return evidence_view
+    materials = []
+    for item in evidence_view["materials"]:
+        content = item["content"]
+        materials.append(
+            {
+                "material_id": item["material_id"],
+                "kind": item["kind"],
+                "scientific_status": item["scientific_status"],
+                "title": item["title"],
+                "summary": item["summary"],
+                "source_quote": item["source_quote"],
+                "source_locator": item["source_locator"],
+                "content": {
+                    key: content[key]
+                    for key in _EXPLORATION_REVIEW_CONTENT_FIELDS
+                    if key in content
+                },
+            }
+        )
+    return {
+        "schema_version": evidence_view["schema_version"],
+        "materials": materials,
+    }
+
+
 def _field_contract(fields, *, string_lists=(), integer_lists=(), integers=()):
     return {
         "exact_fields": sorted(fields),
@@ -179,7 +233,8 @@ class ProposalModelReviewer(_ProposalModelPort):
         return self._call(
             system=_REVIEWER_SYSTEM, operation="review_hypothesis",
             contract=self._contract(PROPOSAL_HYPOTHESIS_REVIEW_RULES, hypothesis=True),
-            inputs={"candidate": candidate, "evidence_view": evidence_view},
+            inputs={"candidate": candidate,
+                    "evidence_view": proposal_review_evidence_view(evidence_view)},
             instruction=("Return exactly verdict and issues. Check source scope, rival mechanisms, "
                          "observable predictions and falsification. Explain each issue using the visible sources. "
                          + ("For this exploratory view, reviewed materials may justify a useful test even though they "
@@ -193,7 +248,7 @@ class ProposalModelReviewer(_ProposalModelPort):
             system=_REVIEWER_SYSTEM, operation="review_design",
             contract=self._contract(PROPOSAL_REVIEW_RULES, hypothesis=False),
             inputs={"candidate": candidate, "method": method, "experiment": experiment,
-                    "evidence_view": evidence_view},
+                    "evidence_view": proposal_review_evidence_view(evidence_view)},
             instruction=("Return exactly issues. Check mechanism consistency, baselines, confounding, "
                          "discriminating measurements, resource needs and decision rules. Also check that the ordered "
                          "procedures, parameters, asset identities and outputs are complete enough for coding without "

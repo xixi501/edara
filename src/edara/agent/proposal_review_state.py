@@ -3,7 +3,7 @@ import json
 from . import proposal_contracts as contracts
 from .model_transport import read_provider_delivery, provider_response_content
 from .model_budget_state import read_model_authorization
-from .proposal_model_ports import _REVIEWER_SYSTEM
+from .proposal_model_ports import _REVIEWER_SYSTEM, proposal_review_evidence_view
 from .proposal_skills import HYPOTHESIS_REVIEW_CAPABILITY, DESIGN_REVIEW_CAPABILITY
 from .research_workspace_v2 import ResearchArtifactReadView
 from .store_v2 import ObjectRef, StateStoreError
@@ -34,7 +34,8 @@ def validate_proposal_review_response(view, execution, batch):
     if not hypothesis:
         inputs.update(method=workspace.read_json(call['inputs']['method_sha256']),
                       experiment=workspace.read_json(call['inputs']['experiment_plan_sha256']))
-    if (request['messages'][0]['content']!=_REVIEWER_SYSTEM or prompt['inputs']!=inputs
+    request_inputs = dict(inputs, evidence_view=proposal_review_evidence_view(inputs['evidence_view']))
+    if (request['messages'][0]['content']!=_REVIEWER_SYSTEM or prompt['inputs']!=request_inputs
             or prompt['operation']!=('review_hypothesis' if hypothesis else 'review_design')):
         raise StateStoreError('Proposal review request differs from its bound candidate and sources.')
     roles=read_model_authorization(view)['roles']

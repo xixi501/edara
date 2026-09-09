@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 from copy import deepcopy
 import pytest
-from edara.agent.proposal_model_ports import ProposalModelProposer, ProposalModelReviewer
+from edara.agent.proposal_model_ports import (
+    ProposalModelProposer,
+    ProposalModelReviewer,
+    proposal_review_evidence_view,
+)
 from edara.agent.proposal_skills import HYPOTHESIS_COMPOSE_CAPABILITY, HYPOTHESIS_REVIEW_CAPABILITY
 from edara.errors import ArtifactValidationError
 import proposal_fixture
@@ -103,6 +107,40 @@ def test_model_ports_flow_through_existing_skills_and_reviewer_rejection():
     assert review["reviewer_receipt_sha256"] in reviewed["output_artifact_sha256"]
     assert proposer.model.calls[0][0] != reviewer.model.calls[0][0]
     assert set(reviewer.model.calls[0][1]["inputs"]) == {"candidate", "evidence_view"}
+
+
+def test_exploratory_review_projection_keeps_science_without_storage_duplication():
+    view = {
+        "schema_version": "edara.proposal-evidence-view/v3",
+        "evidence_view_id": "view-id",
+        "source_state_ref": {"run_id": "run", "sequence": 2, "sha256": "a" * 64},
+        "basis_sha256": "b" * 64,
+        "evidence_prefix_verdict_sha256": None,
+        "evidence": [],
+        "materials": [{
+            "material_id": "atom-1", "kind": "technical_atom",
+            "scientific_status": "accepted", "title": "Paper",
+            "summary": "Mechanism summary", "source_quote": "Exact source text",
+            "source_locator": "https://example.test/paper",
+            "artifact_sha256": "c" * 64, "review_sha256": "d" * 64,
+            "content": {
+                "schema_version": "edara.technical-atom/v3",
+                "mechanism": "Mechanism", "condition": "Condition",
+                "limitation_notes": "Limitation", "source_quote": "Exact source text",
+                "source_quote_sha256": "e" * 64, "source_char_start": 10,
+            },
+        }],
+    }
+    projected = proposal_review_evidence_view(view)
+    assert set(projected) == {"schema_version", "materials"}
+    material = projected["materials"][0]
+    assert material["material_id"] == "atom-1"
+    assert material["scientific_status"] == "accepted"
+    assert material["source_quote"] == "Exact source text"
+    assert material["content"] == {
+        "condition": "Condition", "limitation_notes": "Limitation", "mechanism": "Mechanism"
+    }
+    assert "artifact_sha256" not in material and "source_quote_sha256" not in str(projected)
 
 
 @pytest.mark.parametrize("operation", ["revise", "review_design"])

@@ -116,6 +116,11 @@ def test_exploratory_design_gap_keeps_local_revision_without_w11_recovery(
                 "evidence_ids": [],
                 "message": "The current exploratory decision rule is not identifiable.",
             },
+            {
+                "rule_id": "resource_acquisition_required",
+                "evidence_ids": [],
+                "message": "The full-scale asset is unavailable for this exploratory run.",
+            },
         ]
         original_control_config = run_control.control_config
         monkeypatch.setattr(
@@ -140,6 +145,17 @@ def test_exploratory_design_gap_keeps_local_revision_without_w11_recovery(
             item["capability_id"] == DESIGN_REVISE_CAPABILITY
             and item["state"] == "ready"
             for item in plan["nodes"]
+        )
+        prepared = loop.kernel.prepare_turn(plan=plan)
+        assert any(
+            item["action_type"] == "execute_skill"
+            and item["capability_id"] == DESIGN_REVISE_CAPABILITY
+            for item in prepared.legal_actions
+        )
+        assert any(
+            item["action_type"] == "pause"
+            and item["capability_id"] == "literature.fulltext.acquire"
+            for item in prepared.legal_actions
         )
 
 

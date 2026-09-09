@@ -422,6 +422,30 @@ class ProposalDesignCoordinator:
                         execution_mode="policy_choice",
                     )
                 )
+            recovery_ids = {str(item["node_id"]) for item in recovery}
+            for node in sorted(active, key=lambda item: str(item["node_id"])):
+                if (
+                    node["state"] != "ready"
+                    or node["capability_id"] != DESIGN_REVISE_CAPABILITY
+                    or str(node["node_id"]) in recovery_ids
+                ):
+                    continue
+                semantic = self._semantic_action_context(
+                    plan=context.plan, node=node
+                )
+                drafts.append(
+                    CapabilityActionDraft(
+                        action_type="execute_skill",
+                        capability_id=DESIGN_REVISE_CAPABILITY,
+                        plan_node_id=str(node["node_id"]),
+                        description=(
+                            "Revise the reviewed experimental design while preserving "
+                            "the unresolved acquisition option."
+                            + (f" {semantic}" if semantic else "")
+                        ),
+                        execution_mode="policy_choice",
+                    )
+                )
             return drafts
 
         ready = sorted(

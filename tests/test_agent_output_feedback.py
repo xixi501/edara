@@ -78,7 +78,7 @@ def choose_repair(prompt):
 def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path):
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,_,_,_ = setup(store,initialize=True)
-        transport = attach_proposer(store,loop,['{',json.dumps(SCOPE)])
+        transport = attach_proposer(store,loop,[json.dumps({'wrong_field':'preserve me'}),json.dumps(SCOPE)])
         loop.step(created_at=f.NOW,policy_model=policy)
         assert pending_turn(store.view()) is None
         values = feedbacks(store.view())
@@ -92,6 +92,9 @@ def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path):
         loop.step(created_at=f.NOW,policy_model=policy)
         loop.step(created_at=f.NOW,policy_model=policy)
         assert transport.sends==2 and '<output_correction>' in transport.prompts[-1], (loop.status(),feedbacks(store.view()))
+        correction = json.loads(transport.prompts[-1].split('<output_correction>\n',1)[1].split('\n</output_correction>',1)[0])
+        assert correction['previous_output']=={'wrong_field':'preserve me'}
+        assert 'preserve unaffected fields' in correction['instruction']
         assert len(feedbacks(store.view()))==1
         attempts = [store.read_object(ref) for _,ref in store.view().references('action_attempts')]
         assert {a['result']['state'] for a in attempts}=={'rejected','completed'}

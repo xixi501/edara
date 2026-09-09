@@ -306,8 +306,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 feedback = None
         if feedback is not None:
             request = view.get('repair_requests', prepared['invocation']['plan_node_id'])
-            from .output_feedback import corrected_output_prompt
-            prompt = corrected_output_prompt(prompt, feedback, request, self.role)
+            from .output_feedback import corrected_output_prompt, previous_output
+            prompt = corrected_output_prompt(prompt, feedback, request, self.role,
+                                               previous=previous_output(view, feedback))
         existing = journal.find_operation(operation)
         if existing is None:
             context = self.context_factory(journal.store.view(), role=self.role, system=system,

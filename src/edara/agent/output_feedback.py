@@ -130,12 +130,27 @@ def repair_feedback(view, invocation):
     return None if request is None else view.get('output_feedback', request['feedback_id'])
 
 
-def corrected_output_prompt(prompt, feedback, repair, role):
-    prompt += '\n<output_correction>\n' + json.dumps({
+def previous_output(view, feedback):
+    """Return a parseable prior candidate so a whole-object repair can edit it."""
+    if feedback['field'] is not None:
+        return None
+    from .output_composition import effective_payload
+    try:
+        return effective_payload(view, feedback['candidate_source_call_id'])
+    except json.JSONDecodeError:
+        return None
+
+
+def corrected_output_prompt(prompt, feedback, repair, role, *, previous=None):
+    correction = {
         'feedback_id':feedback['feedback_id'], 'errors':feedback['errors'],
         **({'research_intent':repair['research_intent']} if role=='proposer' else {}),
         'instruction':'Correct these output errors for the original fixed inputs. Preserve source truth and review independence.'
-    }, ensure_ascii=True, sort_keys=True) + '\n</output_correction>'
+    }
+    if feedback['field'] is None and previous is not None:
+        correction['previous_output'] = previous
+        correction['instruction'] += ' Return the corrected complete object and preserve unaffected fields.'
+    prompt += '\n<output_correction>\n' + json.dumps(correction, ensure_ascii=True, sort_keys=True) + '\n</output_correction>'
     if feedback['field'] is not None:
         prompt += '\nReturn only {"replacements":{"<zero-based item index>":<corrected item>}} for the problem indices. '
         prompt += 'The system preserves accepted items exactly. Field: '+str(feedback['field'])

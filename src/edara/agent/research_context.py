@@ -36,14 +36,15 @@ def atom_review_input(view, *, role, invocation_id):
         raise StateStoreError('Atom review requires its committed source atom set.')
     from .research_model_ports import atom_review_messages
     messages = atom_review_messages(view.read_object(ref))
-    from .output_feedback import repair_feedback, corrected_output_prompt
+    from .output_feedback import repair_feedback, corrected_output_prompt, previous_output
     feedback = repair_feedback(view, invocation)
     if feedback is not None:
         failed = view.get('model_calls', feedback['call_ids'][-1])
         request = view.read_object(ObjectRef.parse(failed['request_ref']))
         if request['operation_id'].split(':model:', 1)[1] == 'scientific_reviewer:0':
             repair = view.get('repair_requests', invocation['plan_node_id'])
-            messages['prompt'] = corrected_output_prompt(messages['prompt'], feedback, repair, role)
+            messages['prompt'] = corrected_output_prompt(messages['prompt'], feedback, repair, role,
+                                                          previous=previous_output(view, feedback))
     return ref, messages
 
 

@@ -1013,15 +1013,10 @@ def build_method_design(**fields: object) -> dict[str, object]:
 
 
 def _development_split(value: object, context: str) -> str:
-    split = _text(value, context)
-    normalized = split.casefold().strip()
-    reserved_partition = re.compile(
-        r"\b(?:final[\s_-]*test|test[\s_-]*(?:set|data|split|partition)|"
-        r"held[\s_-]*out|hold[\s_-]*out|(?:official|benchmark)[\s_-]*final)\b"
-    )
-    if normalized in {"test", "final", "heldout", "holdout"} or reserved_partition.search(normalized):
-        raise ArtifactValidationError(f"{context} exposes final-test data.")
-    return split
+    # The run's input/resource boundary and the independent design review decide
+    # whether reserved evaluation data is actually used. Keyword matching here
+    # rejected truthful statements such as "the test set is not used".
+    return _text(value, context)
 
 
 def validate_minimum_experiment_plan(value: object) -> dict[str, object]:
@@ -1154,7 +1149,7 @@ def _complete_procedure(value: object) -> dict[str, object]:
         "inputs": _texts(raw["inputs"], "Experiment procedure inputs", allow_empty=True),
         "procedure": procedure,
         "parameters": parameters,
-        "outputs": _texts(raw["outputs"], "Experiment procedure outputs"),
+        "outputs": _texts(raw["outputs"], "Experiment procedure outputs", allow_empty=True),
         "depends_on": _ids(raw["depends_on"], "Experiment procedure dependency", allow_empty=True),
     }
 

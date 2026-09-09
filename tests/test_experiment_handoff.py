@@ -255,6 +255,7 @@ def test_complete_plan_allows_descriptive_operations_and_parameter_names():
         "A development-only pilot precedes the 64 final paired generation streams."
     )
     payload["procedures"] = deepcopy(payload["procedures"])
+    payload["procedures"][0]["outputs"] = []
     payload["procedures"][1]["operation"] = "run paired sampling conditions"
     payload["procedures"][1]["parameters"][0]["name"] = "correction interval (steps)"
     plan = build_complete_experiment_plan(

@@ -63,8 +63,8 @@ def _experiment_contract():
             "ordered nonempty list of {step_id, operation, inputs, procedure, parameters, outputs, "
             "depends_on}; step_id uses lowercase letters, digits, dot, underscore, colon, or hyphen and starts "
             "with a letter; operation is a nonempty descriptive string; parameters is a list of at most 32 "
-            "unique {name, value} pairs and both are nonempty strings; depends_on may reference only earlier "
-            "unique step_id values"
+            "unique {name, value} pairs and both are nonempty strings; outputs is a list of strings and may be "
+            "empty for a pure setup or validation step; depends_on may reference only earlier unique step_id values"
         ),
         "measurements": "one object per metric: {metric, definition, inputs, aggregation, interpretation}",
         "resource_requirements": (

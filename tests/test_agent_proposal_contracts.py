@@ -510,7 +510,7 @@ def test_revision_rejects_namespaced_identity_and_evidence_paths(path: str) -> N
             operations=[{"path": path, "value": "replacement"}],
         )
 
-def test_final_split_guard_is_field_scoped() -> None:
+def test_development_split_text_does_not_infer_resource_access() -> None:
     prefix = _complete_prefix()
     accepted = build_proposal_revision(
         issue_ids=["proposal-issue-a"],
@@ -527,38 +527,10 @@ def test_final_split_guard_is_field_scoped() -> None:
     assert accepted["operations"]
     assert "held-out test set" in prefix["experiment_plan"]["failure_interpretation"]
 
-    for forbidden in (
-        "test",
-        "final",
-        "heldout",
-        "final-test",
-        "official-final-test",
-        "final_test",
-        "benchmark-final",
-    ):
-        with pytest.raises(ArtifactValidationError, match="final-test data"):
-            _plan(
-                prefix["hypothesis_set"]["candidates"][0],
-                prefix["method"],
-                development_split=forbidden,
-            )
-        with pytest.raises(ArtifactValidationError, match="final-test data"):
-            build_proposal_revision(
-                issue_ids=["proposal-issue-a"],
-                base_candidate_sha256="a" * 64,
-                base_method_sha256="b" * 64,
-                base_experiment_sha256="c" * 64,
-                operations=[
-                    {
-                        "path": "/experiment/development_split",
-                        "value": forbidden,
-                    }
-                ],
-            )
-
     for allowed in (
         "development-only split used for a paired statistical test",
         "pilot outputs are excluded from the 64 final paired generation streams",
+        "The standard test set is not used.",
     ):
         assert _plan(
             prefix["hypothesis_set"]["candidates"][0],

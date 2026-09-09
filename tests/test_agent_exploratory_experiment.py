@@ -125,8 +125,8 @@ class CombinedReviewer(p.FakeReviewer):
                 "limitations": ["This is one exploratory synthetic run."]}, None, p.USAGE
 
 
-@pytest.mark.parametrize('joint_review', [False, True])
-def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint_review):
+@pytest.mark.parametrize('joint_review,resources_present', [(False, True), (True, True), (True, False)])
+def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint_review, resources_present):
     topic = tmp_path / "topic.md"
     topic.write_text("# Quantized diffusion correction\nExplore a minimal correction experiment.", encoding="utf-8")
     topic_hash = hashlib.sha256(topic.read_bytes()).hexdigest()
@@ -154,7 +154,7 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
     config["memory"]["mode"] = "lexical_baseline"
     config["experiment"].update(python_executable=str(Path(__file__).parents[1] / ".venv" / "Scripts" / "python.exe"),
                                 resource_root=str(tmp_path / "resources"),
-                                local_catalog={"fixture-dataset": str(dataset)})
+                                local_catalog={"fixture-dataset": str(dataset)} if resources_present else {})
     for role, identity in (("policy", c.POLICY_IDENTITY), ("proposer", p.PROPOSER_IDENTITY),
                            ("scientific_reviewer", e.IDENTITY)):
         config["roles"][role]["identity"] = dict(identity)
@@ -216,7 +216,7 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
         skills = [NativeExplorationBindSkill(workspace),
                   *ProposalDesignCapabilityPack(workspace, proposer, reviewer, joint_review=joint_review).skills(),
                   *ExperimentResourceCapabilityPack(workspace, Path(frozen["experiment"]["resource_root"]),
-                    {"fixture-dataset": dataset}, None).skills(),
+                    {key: Path(value) for key, value in frozen["experiment"]["local_catalog"].items()}, None).skills(),
                   *ExperimentCapabilityPack(workspace, codex_adapter=coding_adapter,
                     work_root=store.run_dir / "experiments",
                     python_executable=Path(frozen["experiment"]["python_executable"]),
@@ -227,6 +227,20 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
     with create_run(tmp_path / "run", topic_path=topic, config=config,
                     target="exploratory-experiment", basis_path=basis_path, ports_builder=ports) as task:
         result = task.loop.run(clock=lambda: c.NOW, policy_model=task.policy)
+        if not resources_present:
+            assert result["status"] == "paused", result
+            view = task.store.view()
+            assert view.get("run_control", "current")["completion_ref"] is None
+            records = [view.read_object(ref) for _, ref in view.references("research_artifacts")
+                       if ref.object_schema == "edara.experiment-resource-preparation/v1"]
+            assert records and records[-1]["status"] == "resources_pending"
+            assert any(item["status"] == "needs_user" for item in records[-1]["items"])
+            from edara.agent.execution_state import read_skill_executions
+            assert not any(item["skill_invocation"]["capability_id"] == "experiment.code.generate"
+                           for item in read_skill_executions(view))
+            assert not any(view.read_object(ref)["selected_action"]["action_type"] == "propose_finish"
+                           for _, ref in view.references("turn_decisions"))
+            return
         assert result["status"] == "completed", result
         control = task.store.view().get("run_control", "current")
         completion = task.store.read_object(task.store.object_ref(control["completion_ref"]["sha256"]))

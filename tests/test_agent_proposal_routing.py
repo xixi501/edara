@@ -28,6 +28,11 @@ def test_revision_preserves_exact_prefix_without_writing(tmp_path, namespace, in
             node("experiment", "proposal.experiment.minimum.design", ["method"]),
             node("revise", "proposal.design.revise", ["experiment"])]
         task = payload(store)
+        from edara.agent.contracts import canonical_json_bytes
+        from edara.agent.runtime_config import template
+        from edara.agent.task_state import CAPSULE_SCHEMA
+        task["config_capsule"] = store.put_blob("run_capsule", CAPSULE_SCHEMA,
+            canonical_json_bytes(template("proposal-prefix"))).as_dict()
         task["hard_budget"]["max_plan_nodes"] = len(nodes)
         task["allowed_capabilities"] = sorted({"agent.plan.extend", *(item["capability_id"] for item in nodes)})
         initialize_task(store, task)

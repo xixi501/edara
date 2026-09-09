@@ -186,7 +186,15 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             actions.append(
                 {"action_id": self._proposal_legal_id(action), **action}
             )
-        if not drafts and active and all(item["state"] == "verified" for item in active):
+        can_finish = not drafts and active and all(item["state"] == "verified" for item in active)
+        if can_finish:
+            from .run_control import control_config
+            from .experiment_skills import FEEDBACK_ACTIONS
+            if control_config(self.context.store.view)["target"] == "exploratory-experiment":
+                # A completed resource check can still report missing resources.
+                # Exploration ends after the result-driven action, not the Proposal.
+                can_finish = any(item["capability_id"] in FEEDBACK_ACTIONS for item in active)
+        if can_finish:
             selected = sorted(proposal, key=lambda item: str(item["node_id"]))[-1]
             finish = {
                 "action_type": "propose_finish",

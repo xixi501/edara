@@ -632,6 +632,62 @@ def test_sparse_revision_preserves_unowned_state_and_keeps_issues_open() -> None
             },
         )
 
+
+def test_design_revision_handles_owned_issue_without_claiming_evidence_gap_closed() -> None:
+    workspace = MemoryWorkspace()
+    artifacts = _base_artifacts(workspace)
+    proposer = FakeProposer()
+    proposer.operations = [
+        {
+            "path": "/experiment/success_rule",
+            "value": "Accept only when the paired development error is lower under identical controls.",
+        }
+    ]
+    reviewer = FakeReviewer()
+    reviewer.design_findings = [
+        {
+            "rule_id": "method_evidence_gap",
+            "evidence_ids": ["evidence-fixture"],
+            "message": "The online estimator still needs direct supporting evidence.",
+        },
+        {
+            "rule_id": "experiment_unidentifiable",
+            "evidence_ids": [],
+            "message": "The experiment decision rule is not yet identifiable.",
+        },
+    ]
+    registry = _registry(workspace, proposer=proposer, reviewer=reviewer)
+    reviewed = _invoke(
+        registry.resolve(DESIGN_REVIEW_CAPABILITY),
+        {
+            "candidate_sha256": artifacts["candidate_sha"],
+            "method_sha256": artifacts["method_sha"],
+            "experiment_plan_sha256": artifacts["experiment_sha"],
+            "evidence_view_sha256": artifacts["view_sha"],
+        },
+    )
+
+    revised = _invoke(
+        registry.resolve(DESIGN_REVISE_CAPABILITY),
+        {
+            "candidate_sha256": artifacts["candidate_sha"],
+            "method_sha256": artifacts["method_sha"],
+            "experiment_plan_sha256": artifacts["experiment_sha"],
+            "evidence_view_sha256": artifacts["view_sha"],
+            "ledger_sha256": reviewed["ledger_sha256"],
+            "strategy_code": 2,
+        },
+    )
+
+    pending = validate_proposal_issue_ledger(workspace.read_json(revised["ledger_sha256"]))
+    assert {item["required_action"] for item in pending["issues"]} == {
+        "request_evidence",
+        "revise",
+    }
+    assert {item["status"] for item in pending["issues"]} == {"open"}
+    revised_experiment = workspace.read_json(revised["revised_experiment_sha256"])
+    assert revised_experiment["success_rule"].startswith("Accept only when")
+
 def test_package_requires_accepted_hypothesis_and_fresh_clean_design_review() -> None:
     workspace = MemoryWorkspace()
     artifacts = _base_artifacts(workspace)

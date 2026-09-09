@@ -1314,18 +1314,33 @@ class ProposalDesignReviseSkill(_ProposalSkill):
             raise ArtifactValidationError(
                 "Proposal revision ledger is stale or cross-bound."
             )
-        open_issues = [item for item in ledger["issues"] if item["status"] == "open"]
-        if not open_issues:
-            raise ArtifactValidationError("Proposal revision requires an open issue.")
-        if any(item["required_action"] != "revise" for item in open_issues):
-            raise ArtifactValidationError(
-                "Proposal revision cannot close evidence, acquisition, or hard blockers."
-            )
         strategy_code = int(call["inputs"]["strategy_code"])
-        strategies = {0: "narrow_hypothesis", 1: "revise_method", 2: "revise_experiment"}
+        strategies = {
+            0: ("narrow_hypothesis", "/hypothesis/"),
+            1: ("revise_method", "/method/"),
+            2: ("revise_experiment", "/experiment/"),
+        }
         if strategy_code not in strategies:
             raise ArtifactValidationError("Proposal revision strategy is invalid.")
-        operations, receipt, usage = self.proposer.revise(candidate=candidate, method=method, experiment=experiment, issues=open_issues, strategy=strategies[strategy_code])
+        strategy, target_prefix = strategies[strategy_code]
+        open_issues = [
+            item
+            for item in ledger["issues"]
+            if item["status"] == "open"
+            and item["required_action"] == "revise"
+            and any(str(path).startswith(target_prefix) for path in item["target_paths"])
+        ]
+        if not open_issues:
+            raise ArtifactValidationError(
+                "Proposal revision requires an open issue owned by its strategy."
+            )
+        operations, receipt, usage = self.proposer.revise(
+            candidate=candidate,
+            method=method,
+            experiment=experiment,
+            issues=open_issues,
+            strategy=strategy,
+        )
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
         allowed = {path for issue in open_issues for path in issue["target_paths"]}
         operations = _exact_revision_operations(operations)

@@ -1432,13 +1432,20 @@ class ProposalDesignCoordinator:
                 for item in ledger["issues"]
                 if item["required_action"] == "request_evidence"
             ]
-            if gaps:
+            from .run_control import control_config
+
+            target = control_config(context.store.view)["target"]
+            if gaps and target != "exploratory-experiment":
                 gap = proposal_gap(gaps)
                 gap_sha = hashlib.sha256(canonical_json_bytes(gap)).hexdigest()
                 observations.append(gap)
                 install_recovery(gap_sha)
-            elif ledger["issues"]:
-                classes = {str(item["failure_class"]) for item in ledger["issues"]}
+            if ledger["issues"]:
+                classes = {
+                    str(item["failure_class"])
+                    for item in ledger["issues"]
+                    if item["required_action"] != "request_evidence"
+                }
                 strategies = []
                 if "overclaim" in classes:
                     strategies.append("narrow")
@@ -1475,7 +1482,7 @@ class ProposalDesignCoordinator:
                     )
                 if not strategies and not classes.intersection(
                     {"acquisition_required", "hard_blocker"}
-                ):
+                ) and not gaps:
                     raise ArtifactValidationError(
                         "Proposal review has no honest continuation."
                     )

@@ -91,6 +91,58 @@ def test_native_proposal_evidence_roundtrip_preserves_sources(tmp_path):
         assert store.verify()['verdict']=='passed'
 
 
+def test_exploratory_design_gap_keeps_local_revision_without_w11_recovery(
+    monkeypatch, tmp_path
+):
+    from edara.agent.proposal_capability_routing import ProposalDesignCoordinator
+    from edara.agent.proposal_skills import (
+        DESIGN_REVIEW_CAPABILITY,
+        DESIGN_REVISE_CAPABILITY,
+    )
+    import edara.agent.run_control as run_control
+
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transports = f.setup(store, initialize=True)
+        advance_to(loop, policy, DESIGN_REVIEW_CAPABILITY)
+        evidence_id = store.view().references("evidence")[0][0]
+        transports[1].delegate.design_findings = [
+            {
+                "rule_id": "method_evidence_gap",
+                "evidence_ids": [evidence_id],
+                "message": "The exploratory method still needs direct source support.",
+            },
+            {
+                "rule_id": "experiment_unidentifiable",
+                "evidence_ids": [],
+                "message": "The current exploratory decision rule is not identifiable.",
+            },
+        ]
+        original_control_config = run_control.control_config
+        monkeypatch.setattr(
+            run_control,
+            "control_config",
+            lambda view: {
+                **original_control_config(view),
+                "target": "exploratory-experiment",
+            },
+        )
+        monkeypatch.setattr(
+            ProposalDesignCoordinator,
+            "latest_execution_output",
+            lambda *args, **kwargs: (_ for _ in ()).throw(
+                AssertionError("exploratory review used W11-only recovery")
+            ),
+        )
+
+        loop.step(created_at=f.NOW, policy_model=policy)
+        plan = read_plan(store.view())
+        assert any(
+            item["capability_id"] == DESIGN_REVISE_CAPABILITY
+            and item["state"] == "ready"
+            for item in plan["nodes"]
+        )
+
+
 @pytest.mark.parametrize('route',['switch','narrow'])
 def test_native_hypothesis_rejection_stays_rejected_and_routes(route,tmp_path):
     from edara.agent.proposal_skills import HYPOTHESIS_REVIEW_CAPABILITY

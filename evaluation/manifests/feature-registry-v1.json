@@ -5475,7 +5475,9 @@
         "commits": [
           "71206e6d4d22bd227f57e060abb31080aadbfbc1",
           "6a01f0926756679561b5618e1d0854ea937c4700",
-          "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d"
+          "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d",
+          "3906ea3f966c191b03901f557283561d54c2d8e3",
+          "5201078ea8887d3e5f79727eef51cbeb3fdf819c"
         ],
         "paths": [
           "README.md",
@@ -5505,11 +5507,11 @@
       ],
       "problem": "\u7814\u7a76\u53cd\u9988\u80fd\u591f\u88ab\u8bb0\u5f55\uff0c\u5374\u4e0d\u80fd\u7a33\u5b9a\u6539\u53d8\u540e\u7eed\u6267\u884c\uff1b\u90e8\u5206\u62d2\u7edd\u8def\u7ebf\u5728\u6240\u9700\u524d\u9a71\u4ea7\u751f\u524d\u8c03\u7528\u4e86\u9519\u8bef\u7684\u4fee\u8ba2\u80fd\u529b\u3002",
       "result": {
-        "bound_commit": "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d",
+        "bound_commit": "5201078ea8887d3e5f79727eef51cbeb3fdf819c",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/research-revision-experiment-acceptance-v1.json",
         "schema_version": "edara.research-revision-experiment-acceptance/v1",
-        "sha256": "f7b5bf497bfefebfe95bacf78f43debade03bca28dc0b2d3bf57b92c8e3069fe",
+        "sha256": "5595fe3564697a9e34cf344a80719d782b313ee3eb2bb262457f7856a761bd98",
         "verdict": "inconclusive",
         "verdict_field": "verdict"
       },
@@ -5517,7 +5519,9 @@
         "commits": [
           "71206e6d4d22bd227f57e060abb31080aadbfbc1",
           "6a01f0926756679561b5618e1d0854ea937c4700",
-          "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d"
+          "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d",
+          "3906ea3f966c191b03901f557283561d54c2d8e3",
+          "5201078ea8887d3e5f79727eef51cbeb3fdf819c"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

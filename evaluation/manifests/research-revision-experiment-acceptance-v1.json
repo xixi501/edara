@@ -1,8 +1,41 @@
 {
-  "bound_commit": "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d",
+  "additional_real_observations": [
+    {
+      "attempt": 22,
+      "model_calls": 8,
+      "reason": "no_legal_action_after_three_non_exact_reviewer_responses",
+      "run_code_identity": "b3a389ee6330636b4b54cc358f36388c20464e0b",
+      "run_id": "8f210002-17d3-4e2f-8fc6-43e98a1418ef",
+      "state_ref": {
+        "run_id": "8f210002-17d3-4e2f-8fc6-43e98a1418ef",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 108,
+        "sha256": "d60da958e76abaed157145d21bf6d48310e5a3a99d14293bb3f1955c8921e934"
+      },
+      "status": "paused",
+      "steps": 9
+    },
+    {
+      "attempt": 23,
+      "model_calls": 23,
+      "reason": "unhandled_generated_design_revision_validation",
+      "run_code_identity": "3906ea3f966c191b03901f557283561d54c2d8e3",
+      "run_id": "0bfed8bc-4946-46f9-ab79-db3f2675cae2",
+      "state_ref": {
+        "run_id": "0bfed8bc-4946-46f9-ab79-db3f2675cae2",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 253,
+        "sha256": "448a5c2039dab4e50253f826a42451f4358c7517f394616b256d2795b4c85779"
+      },
+      "status": "failed_engineering",
+      "steps": 19
+    }
+  ],
+  "bound_commit": "5201078ea8887d3e5f79727eef51cbeb3fdf819c",
   "checks": {
     "feedback_action_materialized_offline": true,
     "hypothesis_revision_executable": true,
+    "invalid_generated_revision_becomes_feedback": true,
     "mixed_design_issues_route_without_false_resolution": true,
     "model_output_feedback_preserves_scientific_verdict": true,
     "real_experiment_completed": false,
@@ -25,6 +58,22 @@
       {
         "name": "attempt21-summary.json",
         "sha256": "dbe38dfa7bb686a9ce97ed05d298fafeec8d62d0f3fd71a9f8f910e297b0be8a"
+      },
+      {
+        "name": "attempt22-summary.html",
+        "sha256": "f677738ad484aa98881a0945ab5c2e7f26a37af28e00c4e4effe6df6ccf9a42a"
+      },
+      {
+        "name": "attempt22-summary.json",
+        "sha256": "8956cd8441ff46cab4280a619a675ec1992ab311fc57aab5e3631bf08c339fc3"
+      },
+      {
+        "name": "attempt23-summary.html",
+        "sha256": "b76284e692c60d0b936b9eec808be2a2bad19546e99f06916957bfcd6f12396f"
+      },
+      {
+        "name": "attempt23-summary.json",
+        "sha256": "896df32b3a5a46ecb22c9eee2ba1ea08097c53a35ab7348c797c51bfa183f357"
       }
     ],
     "location_id": "p24-x3-research-revision-20260909-01"
@@ -46,6 +95,30 @@
     {
       "command": "python tools/test_runner.py run -- tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round -q",
       "commit": "71206e6d4d22bd227f57e060abb31080aadbfbc1",
+      "passed": 1,
+      "result": "passed"
+    },
+    {
+      "command": "python tools/test_runner.py run -- -q tests/test_agent_native_proposal.py::test_common_json_parser_accepts_an_incomplete_lone_trailing_fence tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
+      "commit": "3906ea3f966c191b03901f557283561d54c2d8e3",
+      "passed": 2,
+      "result": "passed"
+    },
+    {
+      "command": "python tools/test_runner.py run -- -q tests/test_agent_native_proposal.py::test_invalid_generated_design_revision_returns_feedback",
+      "commit": "5201078ea8887d3e5f79727eef51cbeb3fdf819c",
+      "passed": 1,
+      "result": "passed"
+    },
+    {
+      "command": "python tools/test_runner.py run -- -q tests/test_agent_proposal_skills.py::test_sparse_revision_preserves_unowned_state_and_keeps_issues_open tests/test_agent_proposal_skills.py::test_design_revision_handles_owned_issue_without_claiming_evidence_gap_closed",
+      "commit": "5201078ea8887d3e5f79727eef51cbeb3fdf819c",
+      "passed": 2,
+      "result": "passed"
+    },
+    {
+      "command": "python tools/test_runner.py run -- -q tests/test_agent_native_proposal.py::test_native_proposal_local_revision_preserves_evidence[experiment]",
+      "commit": "5201078ea8887d3e5f79727eef51cbeb3fdf819c",
       "passed": 1,
       "result": "passed"
     }
@@ -81,10 +154,11 @@
     "steps": 16
   },
   "rerun_policy": {
-    "additional_paid_attempt_started": false,
+    "additional_paid_attempt_started": true,
+    "further_paid_attempt_started": false,
     "paid_engineering_rerun_used": true
   },
   "schema_version": "edara.research-revision-experiment-acceptance/v1",
-  "scientific_boundary": "The real run did not produce an execution card, code, experiment result, or post-result feedback action. Offline closure evidence does not substitute for that missing real observation.",
+  "scientific_boundary": "Attempts 22 and 23 advanced real model-output repair and design review, but no execution card, Codex implementation, experiment result, or executed post-result feedback action exists. Offline closure evidence does not substitute for those missing real observations.",
   "verdict": "inconclusive"
 }

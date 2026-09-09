@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from edara.llm.client import parse_json_response
 from .store_v2 import ObjectCodec, ObjectRef, StateStoreError, digest
 
 SCHEMA = 'edara.model-output-composition/v1'
@@ -87,7 +88,8 @@ def raw_payload(view, call_id):
     request = view.read_object(ObjectRef.parse(call['request_ref']))
     raw,_ = read_provider_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
         model_id=request['model_identity']['model_id'],usage=call['usage'])
-    return json.loads(provider_response_content(raw))
+    payload,_ = parse_json_response(provider_response_content(raw))
+    return payload
 
 
 def combine(base, feedback, patch):

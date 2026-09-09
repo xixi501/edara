@@ -1,5 +1,6 @@
 """Bind scientific Proposal verdicts to the actual independent model response."""
 import json
+from edara.llm.client import parse_json_response
 from . import proposal_contracts as contracts
 from .model_transport import read_provider_delivery, provider_response_content
 from .model_budget_state import read_model_authorization
@@ -29,7 +30,7 @@ def validate_proposal_review_response(view, execution, batch):
     record,request=calls[0]
     response,_=read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
         model_id=request['model_identity']['model_id'],usage=record['usage'])
-    payload=json.loads(provider_response_content(response))
+    payload,_=parse_json_response(provider_response_content(response))
     query=json.loads(request['messages'][1]['content'])['query']
     prompt=json.loads(query.split('\n<output_correction>\n',1)[0])
     inputs={'candidate':workspace.read_json(call['inputs']['candidate_sha256']),

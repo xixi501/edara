@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from edara.llm.client import parse_json_response
 from .contracts import _created_at
 from .model_transport import read_provider_delivery, provider_response_content
 from .native_policy import POLICY_PROMPT_BYTES
@@ -114,7 +115,8 @@ def validate_turn_transition(view, batch):
                 raise StateStoreError("Policy response belongs to another role, prompt or view.")
             response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
                 model_id=root["policy_identity"]["model_id"], usage=call["usage"])
-            decision = validate_policy_decision_v2(json.loads(provider_response_content(response)), view=policy_view)
+            payload,_ = parse_json_response(provider_response_content(response))
+            decision = validate_policy_decision_v2(payload, view=policy_view)
             selected = next(item for item in policy_view["legal_actions"] if item["action_id"] == decision["selected_action_id"])
             consumed = [item for item in batch.updates if item.collection == "model_calls"]
             if (turn["policy_decision"] != decision or turn["selected_action"] != selected or len(consumed) != 1

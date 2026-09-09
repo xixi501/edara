@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from edara.llm.client import parse_json_response
 from .contracts import canonical_json_bytes
 from .policy import _RESEARCH_POLICY_SYSTEM_PROMPT, _RESEARCH_POLICY_USER_TEMPLATE, validate_agent_policy_view_v3, validate_policy_decision_v2
 from .policy import policy_messages, _PARAMETERIZED_SYSTEM, _PARAMETERIZED_TEMPLATE
@@ -79,7 +80,7 @@ class NativePolicyModel:
         if usage is None:
             raise StateStoreError("Policy response usage is unavailable; its raw response remains saved.")
         try:
-            response = json.loads(content)
+            response, _ = parse_json_response(content)
         except ValueError as error:
             from .output_feedback import ModelOutputError
             raise ModelOutputError("Policy response content is not exact JSON.") from error

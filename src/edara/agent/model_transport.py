@@ -4,7 +4,7 @@ import base64
 import json
 import hashlib
 from edara.llm.budget import BudgetReservation
-from edara.llm.client import LLMClient
+from edara.llm.client import LLMClient, parse_json_response
 from .call_journal import ModelCallJournal
 from .model_budget_state import read_model_authorization
 from .task_state import read_task_root
@@ -391,7 +391,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 errors=feedback['errors'],candidate_source_call_id=feedback['candidate_source_call_id'])
                 if feedback is not None and feedback['field'] is not None else {}))
         try:
-            payload = json.loads(content)
+            payload, _ = parse_json_response(content)
         except ValueError as error:
             from .output_feedback import ModelOutputError
             if feedback is not None and feedback['field'] is not None:

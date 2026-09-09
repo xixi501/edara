@@ -89,6 +89,18 @@ def parse_json_response(content: str) -> tuple[object, tuple[str, ...]]:
                 break
         parsed_text = "\n".join(lines)
         transforms.append("markdown_fence_removed")
+    elif parsed_text.endswith("```"):
+        # Some JSON-mode providers append only a closing Markdown fence.  Strip
+        # it only when the remaining text is itself one complete JSON value;
+        # explanatory text outside the value must still fail validation.
+        candidate = parsed_text[:-3].rstrip()
+        try:
+            json.loads(_repair_json_backslashes(candidate))
+        except (TypeError, ValueError):
+            pass
+        else:
+            parsed_text = candidate
+            transforms.append("trailing_markdown_fence_removed")
     repaired = _repair_json_backslashes(parsed_text)
     if repaired != parsed_text:
         parsed_text = repaired

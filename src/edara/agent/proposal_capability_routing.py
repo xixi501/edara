@@ -1394,12 +1394,15 @@ class ProposalDesignCoordinator:
             if review["verdict"] == "accepted":
                 add(METHOD_DESIGN_CAPABILITY, [node_id], outputs)
             else:
+                from .run_control import control_config
+
+                target = control_config(context.store.view)["target"]
                 gaps = [
                     item
                     for item in review["issues"]
                     if item["failure_class"] == "evidence_gap"
                 ]
-                if gaps:
+                if gaps and target != "exploratory-experiment":
                     gap = proposal_gap(gaps)
                     gap_sha = hashlib.sha256(canonical_json_bytes(gap)).hexdigest()
                     observations.append(gap)
@@ -1409,7 +1412,11 @@ class ProposalDesignCoordinator:
                     for item in review["issues"]
                     if item["failure_class"] != "evidence_gap"
                 ]
-                if any(item["failure_class"] == "hard_blocker" for item in other):
+                if target == "exploratory-experiment" and review["issues"]:
+                    install_hypothesis_alternatives(
+                        str(outputs["review_sha256"])
+                    )
+                elif any(item["failure_class"] == "hard_blocker" for item in other):
                     add(
                         DESIGN_REVISE_CAPABILITY,
                         [node_id],

@@ -143,6 +143,63 @@ def test_exploratory_design_gap_keeps_local_revision_without_w11_recovery(
         )
 
 
+def test_exploratory_hypothesis_gap_keeps_local_revision_without_w11_recovery(
+    monkeypatch, tmp_path
+):
+    from edara.agent.proposal_capability_routing import ProposalDesignCoordinator
+    from edara.agent.proposal_skills import (
+        HYPOTHESIS_REVIEW_CAPABILITY,
+        HYPOTHESIS_REVISE_CAPABILITY,
+        HYPOTHESIS_RIVAL_CAPABILITY,
+    )
+    import edara.agent.run_control as run_control
+
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transports = f.setup(store, initialize=True)
+        advance_to(loop, policy, HYPOTHESIS_REVIEW_CAPABILITY)
+        transports[1].delegate.hypothesis_payload = {
+            "verdict": "rejected",
+            "issues": [
+                {
+                    "rule_id": "hypothesis_evidence_gap",
+                    "evidence_ids": [],
+                    "message": "The exploratory mechanism still has an evidence limitation.",
+                },
+                {
+                    "rule_id": "hypothesis_unfalsifiable",
+                    "evidence_ids": [],
+                    "message": "The exploratory falsification rule needs a local revision.",
+                },
+            ],
+        }
+        original_control_config = run_control.control_config
+        monkeypatch.setattr(
+            run_control,
+            "control_config",
+            lambda view: {
+                **original_control_config(view),
+                "target": "exploratory-experiment",
+            },
+        )
+        monkeypatch.setattr(
+            ProposalDesignCoordinator,
+            "latest_execution_output",
+            lambda *args, **kwargs: (_ for _ in ()).throw(
+                AssertionError("exploratory hypothesis review used W11-only recovery")
+            ),
+        )
+
+        loop.step(created_at=f.NOW, policy_model=policy)
+        plan = read_plan(store.view())
+        ready = {
+            item["capability_id"]
+            for item in plan["nodes"]
+            if item["state"] == "ready"
+        }
+        assert HYPOTHESIS_REVISE_CAPABILITY in ready
+        assert HYPOTHESIS_RIVAL_CAPABILITY in ready
+
+
 def test_invalid_generated_design_revision_returns_feedback(tmp_path):
     from edara.agent.output_feedback import feedbacks
     from edara.agent.proposal_skills import (

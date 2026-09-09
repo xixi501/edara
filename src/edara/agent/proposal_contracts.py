@@ -1014,8 +1014,12 @@ def build_method_design(**fields: object) -> dict[str, object]:
 
 def _development_split(value: object, context: str) -> str:
     split = _text(value, context)
-    normalized = re.sub(r"[^a-z0-9]", "", split.casefold())
-    if re.search(r"(?:final|heldout|holdout|test)", normalized):
+    normalized = split.casefold().strip()
+    reserved_partition = re.compile(
+        r"\b(?:final[\s_-]*test|test[\s_-]*(?:set|data|split|partition)|"
+        r"held[\s_-]*out|hold[\s_-]*out|(?:official|benchmark)[\s_-]*final)\b"
+    )
+    if normalized in {"test", "final", "heldout", "holdout"} or reserved_partition.search(normalized):
         raise ArtifactValidationError(f"{context} exposes final-test data.")
     return split
 
@@ -1136,7 +1140,7 @@ def _complete_procedure(value: object) -> dict[str, object]:
     for item in raw["parameters"]:
         row = _exact(item, {"name", "value"}, "Experiment procedure parameter")
         parameters.append({
-            "name": _identifier(row["name"], "Experiment procedure parameter name"),
+            "name": _text(row["name"], "Experiment procedure parameter name", limit=160),
             "value": _text(row["value"], "Experiment procedure parameter value"),
         })
     if len({item["name"] for item in parameters}) != len(parameters):
@@ -1146,7 +1150,7 @@ def _complete_procedure(value: object) -> dict[str, object]:
         raise ArtifactValidationError("Experiment procedure defers a scientific decision.")
     return {
         "step_id": _identifier(raw["step_id"], "Experiment procedure ID"),
-        "operation": _identifier(raw["operation"], "Experiment procedure operation"),
+        "operation": _text(raw["operation"], "Experiment procedure operation", limit=512),
         "inputs": _texts(raw["inputs"], "Experiment procedure inputs", allow_empty=True),
         "procedure": procedure,
         "parameters": parameters,

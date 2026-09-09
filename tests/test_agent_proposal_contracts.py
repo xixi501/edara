@@ -556,6 +556,16 @@ def test_final_split_guard_is_field_scoped() -> None:
                 ],
             )
 
+    for allowed in (
+        "development-only split used for a paired statistical test",
+        "pilot outputs are excluded from the 64 final paired generation streams",
+    ):
+        assert _plan(
+            prefix["hypothesis_set"]["candidates"][0],
+            prefix["method"],
+            development_split=allowed,
+        )["development_split"] == allowed
+
 def test_proposal_prefix_verdict_boolean_checks_are_strict() -> None:
     with pytest.raises(ArtifactValidationError, match="boolean checks"):
         build_proposal_prefix_verdict(

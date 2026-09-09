@@ -247,6 +247,25 @@ def test_complete_plan_rejects_deferred_science_and_forward_dependencies():
             method_sha256=_digest(base["method"]), **payload)
 
 
+def test_complete_plan_allows_descriptive_operations_and_parameter_names():
+    workspace = MemoryWorkspace()
+    base = _complete_base_artifacts(workspace)
+    payload = _complete_experiment_payload()
+    payload["development_split"] = (
+        "A development-only pilot precedes the 64 final paired generation streams."
+    )
+    payload["procedures"] = deepcopy(payload["procedures"])
+    payload["procedures"][1]["operation"] = "run paired sampling conditions"
+    payload["procedures"][1]["parameters"][0]["name"] = "correction interval (steps)"
+    plan = build_complete_experiment_plan(
+        candidate_sha256=_digest(base["candidate"]),
+        method_sha256=_digest(base["method"]),
+        **payload,
+    )
+    assert plan["procedures"][1]["operation"] == "run paired sampling conditions"
+    assert plan["procedures"][1]["parameters"][0]["name"] == "correction interval (steps)"
+
+
 def test_resource_skill_reuses_local_acquires_public_and_defers_generated(tmp_path):
     workspace = MemoryWorkspace()
     local = tmp_path / "fixture.bin"

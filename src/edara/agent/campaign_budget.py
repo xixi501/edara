@@ -15,6 +15,16 @@ SCHEMA = 'edara.acceptance-campaign/v1'
 BUCKETS = {'research': 9000, 'judge': 1000}
 
 
+def _current_experiment_round(completed):
+    """Prior accepted reviews do not pay for checks after a new research action."""
+    from .store_v2 import StateRef
+    feedback = [e for e in completed if e['skill_invocation']['capability_id'].startswith('experiment.feedback.')]
+    if not feedback:
+        return completed
+    boundary = max(StateRef.parse(e['skill_invocation']['source_state_ref']).sequence for e in feedback)
+    return [e for e in completed if StateRef.parse(e['skill_invocation']['source_state_ref']).sequence > boundary]
+
+
 def _directory(path):
     path = Path(path)
     if not path.is_absolute() or (os.name == 'nt' and path.drive.lower() != 'd:'):
@@ -149,6 +159,7 @@ class CampaignLedger(LLMBudgetLedger):
         plan = {n['node_id']:n for n in read_plan(view)['nodes']}
         completed = [e for e in read_skill_executions(view) if e['skill_result']['status']=='completed'
                      and plan[e['skill_invocation']['plan_node_id']]['state']=='verified']
+        completed = _current_experiment_round(completed)
         active = view.get('skill_invocations',request['operation_id'].split(':model:',1)[0])
         capability = None if active is None else active['invocation']['capability_id']
         implementation_reviewed = any(e['skill_invocation']['capability_id']=='experiment.implementation.review'

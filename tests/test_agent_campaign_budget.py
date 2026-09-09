@@ -45,6 +45,20 @@ def test_followup_floor_is_not_a_charge_or_an_extra_reservation(tmp_path):
         assert len(ledger.receipt()['attempts'])==1
 
 
+def test_new_feedback_round_does_not_reuse_previous_review_protection():
+    from edara.agent.campaign_budget import _current_experiment_round
+    from edara.agent.store_v2 import StateRef
+    def event(capability, sequence):
+        return dict(skill_invocation=dict(capability_id=capability,
+            source_state_ref=StateRef('run-test',sequence,'a'*64).as_dict()))
+    old = [event('experiment.implementation.review',10),event('experiment.result.review',20)]
+    assert _current_experiment_round(old)==old
+    revised = old+[event('experiment.feedback.revise_proposal',30)]
+    assert _current_experiment_round(revised)==[]
+    current = event('experiment.implementation.review',40)
+    assert _current_experiment_round(revised+[current])==[current]
+
+
 def test_campaign_preserves_unknown_cost_and_separates_judge(tmp_path):
     binding=campaign(tmp_path/'campaign')
     with CampaignLedger(dict(binding,bucket='research'),scope_id='run-A') as ledger:

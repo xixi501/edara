@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 60,
-    "test_record_count": 387
+    "test_record_count": 388
   },
   "tests": [
     {
@@ -351,7 +351,7 @@
         "P24-X4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "fa0deddc615affa65bf1958786a52562c8392f7d9dcc54971ab9f76592f8ebbc",
+      "file_sha256": "6a57949962492aa7ee24dd5d48f192023cc1bf6941e1fe37cd07a18c18747741",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -368,7 +368,7 @@
         "P24-X4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "fa0deddc615affa65bf1958786a52562c8392f7d9dcc54971ab9f76592f8ebbc",
+      "file_sha256": "6a57949962492aa7ee24dd5d48f192023cc1bf6941e1fe37cd07a18c18747741",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -384,7 +384,7 @@
         "P24-X4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "fa0deddc615affa65bf1958786a52562c8392f7d9dcc54971ab9f76592f8ebbc",
+      "file_sha256": "6a57949962492aa7ee24dd5d48f192023cc1bf6941e1fe37cd07a18c18747741",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -402,13 +402,27 @@
         "P24-X4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "fa0deddc615affa65bf1958786a52562c8392f7d9dcc54971ab9f76592f8ebbc",
+      "file_sha256": "6a57949962492aa7ee24dd5d48f192023cc1bf6941e1fe37cd07a18c18747741",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
       "owner": "component_owner",
       "source_sha256": "52e0d95de87b3a29d1842c254ce1f785170827bf3568a2abad44d91652104247",
       "stable_test_id": "test-7ce145e6cdc0382d7ae9",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_campaign_budget.py",
+      "current_pytest_node_id": "tests/test_agent_campaign_budget.py::test_new_feedback_round_does_not_reuse_previous_review_protection",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "6a57949962492aa7ee24dd5d48f192023cc1bf6941e1fe37cd07a18c18747741",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "8a1f20a6c57897274fb46f9fc8f9bd4e1fd1e5c7bf8d2aa61eb0cc327aa07941",
+      "stable_test_id": "test-d542ef54f78175d38bf7",
       "suite": "unit"
     },
     {

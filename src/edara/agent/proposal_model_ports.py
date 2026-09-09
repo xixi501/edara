@@ -72,8 +72,12 @@ def _experiment_contract():
             "nonempty list of unique {artifact_id, produced_by, contents}; produced_by must reference "
             "a procedure step_id"
         ),
-        "seeds": "nonempty list of unique nonnegative integers",
-        "repetitions": "positive integer",
+        "seeds": (
+            "list of 1 to 16 unique nonnegative integers; choose only the seeds needed for the current experiment"
+        ),
+        "repetitions": (
+            "integer from 1 to 64; choose the smallest count that is scientifically sufficient"
+        ),
         "remaining_fields": "nonempty strings",
     }
 

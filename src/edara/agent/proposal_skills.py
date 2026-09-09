@@ -181,8 +181,15 @@ def _model_identity(value: object, context: str) -> dict[str, str]:
 def _exact_model_payload(
     value: object, *, fields: frozenset[str], context: str
 ) -> dict[str, object]:
-    if not isinstance(value, Mapping) or set(value) != fields:
+    if not isinstance(value, Mapping):
         raise ArtifactValidationError(f"{context} fields are invalid.")
+    actual = set(value)
+    if actual != fields:
+        missing = sorted(fields - actual)
+        extra = sorted(actual - fields)
+        raise ArtifactValidationError(
+            f"{context} fields are invalid; missing={missing}, extra={extra}."
+        )
     return {field: value[field] for field in sorted(fields)}
 
 

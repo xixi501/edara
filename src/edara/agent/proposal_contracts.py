@@ -1197,9 +1197,11 @@ def validate_complete_experiment_plan(value: object) -> dict[str, object]:
     repetitions = raw["repetitions"]
     seeds = raw["seeds"]
     if isinstance(repetitions, bool) or not isinstance(repetitions, int) or not 1 <= repetitions <= 64:
-        raise ArtifactValidationError("CompleteExperimentPlan repetitions are invalid.")
+        raise ArtifactValidationError("CompleteExperimentPlan repetitions must be an integer from 1 to 64.")
     if not isinstance(seeds, list) or not seeds or len(seeds) > 16 or any(isinstance(item, bool) or not isinstance(item, int) or item < 0 for item in seeds) or len(seeds) != len(set(seeds)):
-        raise ArtifactValidationError("CompleteExperimentPlan seeds are invalid.")
+        raise ArtifactValidationError(
+            "CompleteExperimentPlan seeds must contain 1 to 16 unique nonnegative integers."
+        )
     if not isinstance(raw["assets"], list) or not raw["assets"] or len(raw["assets"]) > 64:
         raise ArtifactValidationError("CompleteExperimentPlan assets are invalid.")
     assets = [_complete_asset(item) for item in raw["assets"]]

@@ -76,6 +76,8 @@ def test_model_ports_preserve_inputs_and_metered_results(operation):
         assert "local, public_https, github, huggingface, or generated" in contract["assets"]
         assert "cpu, gpu, memory, vram, disk, or duration" in contract["resource_requirements"]
         assert "produced_by must reference a procedure step_id" in contract["expected_artifacts"]
+        assert "1 to 16" in contract["seeds"]
+        assert "1 to 64" in contract["repetitions"]
 
 
 def test_model_ports_flow_through_existing_skills_and_reviewer_rejection():

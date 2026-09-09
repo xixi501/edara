@@ -5370,11 +5370,13 @@
       "acceptance": {
         "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
-          "tests/test_agent_native_proposal.py::test_native_hypothesis_rejection_stays_rejected_and_routes",
           "tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
+          "tests/test_agent_native_proposal.py::test_exploratory_design_gap_keeps_local_revision_without_w11_recovery",
+          "tests/test_agent_native_proposal.py::test_native_hypothesis_rejection_stays_rejected_and_routes",
           "tests/test_agent_output_feedback.py::test_saved_invalid_response_recovers_without_resend",
-          "tests/test_agent_proposal_skills.py::test_scientific_implementation_review_can_redesign_the_experiment",
-          "tests/test_agent_proposal_contracts.py::test_issue_ledger_identity_uses_canonical_issue_order"
+          "tests/test_agent_proposal_contracts.py::test_issue_ledger_identity_uses_canonical_issue_order",
+          "tests/test_agent_proposal_skills.py::test_design_revision_handles_owned_issue_without_claiming_evidence_gap_closed",
+          "tests/test_agent_proposal_skills.py::test_scientific_implementation_review_can_redesign_the_experiment"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -5470,7 +5472,11 @@
       "feature_id": "P24-X3",
       "implementation": {
         "boundary": "\u6269\u5c55\u65e2\u6709 Proposal \u4e0e\u5b9e\u9a8c Capability Pack\u3001\u8f93\u51fa\u53cd\u9988\u548c\u539f\u751f\u5f52\u7ea6\uff1b\u4e0d\u589e\u52a0\u63a7\u5236\u5668\u3001\u4e0d\u8fc1\u79fb\u65e7 run\u3001\u4e0d\u628a\u5f00\u653e\u8865\u8bc1\u8bf7\u6c42\u5199\u6210\u5df2\u53d6\u5f97 Evidence\u3002",
-        "commits": [],
+        "commits": [
+          "71206e6d4d22bd227f57e060abb31080aadbfbc1",
+          "6a01f0926756679561b5618e1d0854ea937c4700",
+          "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d"
+        ],
         "paths": [
           "README.md",
           "docs/ARCHITECTURE.md",
@@ -5498,9 +5504,21 @@
         "Force repeated experiments after Policy selects stop"
       ],
       "problem": "\u7814\u7a76\u53cd\u9988\u80fd\u591f\u88ab\u8bb0\u5f55\uff0c\u5374\u4e0d\u80fd\u7a33\u5b9a\u6539\u53d8\u540e\u7eed\u6267\u884c\uff1b\u90e8\u5206\u62d2\u7edd\u8def\u7ebf\u5728\u6240\u9700\u524d\u9a71\u4ea7\u751f\u524d\u8c03\u7528\u4e86\u9519\u8bef\u7684\u4fee\u8ba2\u80fd\u529b\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/research-revision-experiment-acceptance-v1.json",
+        "schema_version": "edara.research-revision-experiment-acceptance/v1",
+        "sha256": "f7b5bf497bfefebfe95bacf78f43debade03bca28dc0b2d3bf57b92c8e3069fe",
+        "verdict": "inconclusive",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "71206e6d4d22bd227f57e060abb31080aadbfbc1",
+          "6a01f0926756679561b5618e1d0854ea937c4700",
+          "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },

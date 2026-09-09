@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "f22800a6706c30e4ee191f4420f08f762361bea47c1c3ee51df46a374d358e1f",
+    "feature_registry_fixed_tests_sha256": "8e81da0d3890278c833654ea299bcf7725d12210922e18936524c60a8a9d32be",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -1351,8 +1351,10 @@
     {
       "current_file_path": "tests/test_agent_native_proposal.py",
       "current_pytest_node_id": "tests/test_agent_native_proposal.py::test_exploratory_design_gap_keeps_local_revision_without_w11_recovery",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X3"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "6723bf6b086d7517181d897a4c9ccabd965783793c2c8f01fa4d7ecabc771a6d",
       "historical_node_ids": [],
       "historical_source_sha256": [],
@@ -2312,8 +2314,10 @@
     {
       "current_file_path": "tests/test_agent_proposal_skills.py",
       "current_pytest_node_id": "tests/test_agent_proposal_skills.py::test_design_revision_handles_owned_issue_without_claiming_evidence_gap_closed",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X3"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "2709b4af1cfb52e68e61acab7bc1908837440b58786b15033236ff21030de6db",
       "historical_node_ids": [],
       "historical_source_sha256": [],

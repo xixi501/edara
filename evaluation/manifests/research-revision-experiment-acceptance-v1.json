@@ -1,0 +1,90 @@
+{
+  "bound_commit": "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d",
+  "checks": {
+    "feedback_action_materialized_offline": true,
+    "hypothesis_revision_executable": true,
+    "mixed_design_issues_route_without_false_resolution": true,
+    "model_output_feedback_preserves_scientific_verdict": true,
+    "real_experiment_completed": false,
+    "real_feedback_action_executed": false
+  },
+  "external_evidence": {
+    "files": [
+      {
+        "name": "attempt21-agent-export.html",
+        "sha256": "5100286ad462cd45a05f414bb987325a473600b37ed114951b11e51011f6853f"
+      },
+      {
+        "name": "attempt21-agent-export.json",
+        "sha256": "b760c656295eeb2f7089189d93087ee93d7f38e4550c5a3372e7caa02e4bf5dd"
+      },
+      {
+        "name": "attempt21-summary.html",
+        "sha256": "38338a5839f72d5cc1b91299c76284136525db2102561f69875245490dffc63f"
+      },
+      {
+        "name": "attempt21-summary.json",
+        "sha256": "dbe38dfa7bb686a9ce97ed05d298fafeec8d62d0f3fd71a9f8f910e297b0be8a"
+      }
+    ],
+    "location_id": "p24-x3-research-revision-20260909-01"
+  },
+  "feature_id": "P24-X3",
+  "offline_evidence": [
+    {
+      "command": "python tools/test_runner.py run -- tests/test_agent_proposal_skills.py -q",
+      "commit": "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d",
+      "passed": 13,
+      "result": "passed"
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_agent_native_proposal.py -q -k \"local_revision_preserves_evidence or evidence_roundtrip_preserves_sources or exploratory_design_gap_keeps_local_revision\"",
+      "commit": "a6a4aee8e8bc8eb4768d085d3e4c996716902e8d",
+      "passed": 5,
+      "result": "passed"
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round -q",
+      "commit": "71206e6d4d22bd227f57e060abb31080aadbfbc1",
+      "passed": 1,
+      "result": "passed"
+    }
+  ],
+  "real_observation": {
+    "attempt": 21,
+    "campaign_remaining_cny_upper_bound": "25.0227101417",
+    "completed": [
+      "hypothesis_generated",
+      "hypothesis_independently_accepted",
+      "method_generated",
+      "experiment_plan_generated",
+      "design_review_response_received"
+    ],
+    "judge_bucket_used": false,
+    "model_calls": 20,
+    "not_completed": [
+      "execution_card_generated",
+      "codex_implementation_generated",
+      "experiment_executed",
+      "feedback_action_executed"
+    ],
+    "reason": "exploratory_design_review_used_w11_only_evidence_recovery",
+    "run_code_identity": "6a01f0926756679561b5618e1d0854ea937c4700",
+    "run_id": "7f20e237-7cc0-46ed-b57a-bb4bf4cc5de2",
+    "state_ref": {
+      "run_id": "7f20e237-7cc0-46ed-b57a-bb4bf4cc5de2",
+      "schema_version": "edara.agent-state-ref/v2",
+      "sequence": 219,
+      "sha256": "807a475793b787aa69e0760ab0e585c191b64e1a36c76c830c305751fdf40766"
+    },
+    "status": "incomplete",
+    "steps": 16
+  },
+  "rerun_policy": {
+    "additional_paid_attempt_started": false,
+    "paid_engineering_rerun_used": true
+  },
+  "schema_version": "edara.research-revision-experiment-acceptance/v1",
+  "scientific_boundary": "The real run did not produce an execution card, code, experiment result, or post-result feedback action. Offline closure evidence does not substitute for that missing real observation.",
+  "verdict": "inconclusive"
+}

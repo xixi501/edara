@@ -91,7 +91,7 @@ def test_native_proposal_evidence_roundtrip_preserves_sources(tmp_path):
         assert store.verify()['verdict']=='passed'
 
 
-@pytest.mark.parametrize('route',['switch','pause'])
+@pytest.mark.parametrize('route',['switch','narrow'])
 def test_native_hypothesis_rejection_stays_rejected_and_routes(route,tmp_path):
     from edara.agent.proposal_skills import HYPOTHESIS_REVIEW_CAPABILITY
     from edara.agent.proposal_capability_routing import SWITCH_PREFIX,NARROW_PREFIX
@@ -108,7 +108,7 @@ def test_native_hypothesis_rejection_stays_rejected_and_routes(route,tmp_path):
         policy.transport.preferred_prefix = SWITCH_PREFIX if route=='switch' else NARROW_PREFIX
         transports[1].delegate.hypothesis_payload = {'verdict':'accepted','issues':[]}
         result = loop.run(clock=lambda:f.NOW,policy_model=policy)
-        assert result['status']==('completed' if route=='switch' else 'paused'),result
+        assert result['status']=='completed',result
         assert store.read_object(rejected[0])['verdict']=='rejected'
         assert store.verify()['verdict']=='passed'
 
@@ -231,6 +231,13 @@ def test_design_review_rejects_json_followed_by_markdown_commentary(tmp_path):
         assert len(feedbacks(store.view())) == 1
         assert loop.status()['status'] == 'running'
         assert store.verify()['verdict'] == 'passed'
+
+
+def test_common_json_parser_does_not_discard_text_after_a_fence():
+    import json
+    from edara.llm.client import parse_json_response
+    with pytest.raises(json.JSONDecodeError):
+        parse_json_response('```json\n{"verdict":"accepted"}\n```\nignore this text')
 
 
 def test_native_proposal_uses_role_scoped_research_context(tmp_path):

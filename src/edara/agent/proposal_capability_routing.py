@@ -32,6 +32,7 @@ from .proposal_skills import (
     EXECUTION_CARD_CAPABILITY,
     EXPERIMENT_DESIGN_CAPABILITY,
     HYPOTHESIS_COMPOSE_CAPABILITY,
+    HYPOTHESIS_REVISE_CAPABILITY,
     HYPOTHESIS_REVIEW_CAPABILITY,
     HYPOTHESIS_RIVAL_CAPABILITY,
     HYPOTHESIS_SELECT_CAPABILITY,
@@ -47,10 +48,11 @@ from .experiment_skills import (
     IMPLEMENTATION_REVIEW_CAPABILITY,
     EXPERIMENT_RUN_CAPABILITY,
     RESULT_REVIEW_CAPABILITY,
+    EVIDENCE_REQUEST_CAPABILITY,
     FEEDBACK_ACTIONS,
     EXPERIMENT_CAPABILITIES,
 )
-from .experiment_cycle import validate_implementation_review
+from .experiment_cycle import validate_feedback_decision, validate_implementation_review
 from .exploration_basis import EXPLORATION_BIND_CAPABILITY
 from .research_capability_routing import (
     EVIDENCE_STATEMENT_CAPABILITY,
@@ -98,6 +100,7 @@ PROPOSAL_PRIMARY_OUTPUT = {
     PROBLEM_ANCHOR_CAPABILITY: "anchor_sha256",
     HYPOTHESIS_COMPOSE_CAPABILITY: "candidate_sha256",
     HYPOTHESIS_RIVAL_CAPABILITY: "candidate_sha256",
+    HYPOTHESIS_REVISE_CAPABILITY: "candidate_sha256",
     HYPOTHESIS_REVIEW_CAPABILITY: "review_sha256",
     HYPOTHESIS_SELECT_CAPABILITY: "selected_candidate_sha256",
     METHOD_DESIGN_CAPABILITY: "method_sha256",
@@ -111,6 +114,7 @@ PROPOSAL_PRIMARY_OUTPUT = {
     IMPLEMENTATION_REVIEW_CAPABILITY: "implementation_review_sha256",
     EXPERIMENT_RUN_CAPABILITY: "experiment_result_sha256",
     RESULT_REVIEW_CAPABILITY: "result_review_sha256",
+    EVIDENCE_REQUEST_CAPABILITY: "evidence_request_sha256",
     **{capability: "feedback_decision_sha256" for capability in FEEDBACK_ACTIONS},
 }
 
@@ -123,6 +127,7 @@ _EXECUTION_MODES.update({
     IMPLEMENTATION_REVIEW_CAPABILITY: "reviewer_gate",
     EXPERIMENT_RUN_CAPABILITY: "kernel_auto",
     RESULT_REVIEW_CAPABILITY: "reviewer_gate",
+    EVIDENCE_REQUEST_CAPABILITY: "kernel_auto",
     **{capability: "policy_choice" for capability in FEEDBACK_ACTIONS},
 })
 
@@ -131,6 +136,7 @@ _OBLIGATION_KIND = {
     PROBLEM_ANCHOR_CAPABILITY: "problem_anchor_bound",
     HYPOTHESIS_COMPOSE_CAPABILITY: "hypothesis_available",
     HYPOTHESIS_RIVAL_CAPABILITY: "hypothesis_available",
+    HYPOTHESIS_REVISE_CAPABILITY: "hypothesis_available",
     HYPOTHESIS_REVIEW_CAPABILITY: "hypothesis_reviewed",
     HYPOTHESIS_SELECT_CAPABILITY: "hypothesis_selected",
     METHOD_DESIGN_CAPABILITY: "method_evidence_bound",
@@ -376,7 +382,7 @@ class ProposalDesignCoordinator:
             descriptions = {
                 REQUEST_EVIDENCE_PREFIX: "Request targeted W11 evidence for the bound Proposal evidence gap.",
                 REOPEN_SEARCH_PREFIX: "Reinspect already parsed full text for the bound Proposal evidence gap.",
-                NARROW_PREFIX: "Pause: narrowing requires unavailable design artifacts.",
+                NARROW_PREFIX: "Revise the rejected hypothesis within its reviewed issue surface.",
                 SWITCH_PREFIX: (
                     "Switch by generating a distinct evidence-bound rival hypothesis "
                     "and continue selection."
@@ -400,25 +406,13 @@ class ProposalDesignCoordinator:
                     if len(node["dependencies"]) == 1
                     else None
                 )
-                executable_narrow = (
-                    prefix == NARROW_PREFIX
-                    and source is not None
-                    and source["capability_id"] == DESIGN_REVIEW_CAPABILITY
-                )
+                executable_narrow = prefix == NARROW_PREFIX
                 executable = (
                     prefix
                     in {REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX, SWITCH_PREFIX}
                     or executable_narrow
                 )
-                description = (
-                    "Narrow the evidence-bound hypothesis through its issue-bound Proposal revision."
-                    if executable_narrow
-                    else (
-                        "Pause: narrowing after HypothesisReview requires design artifacts that are not yet available."
-                        if prefix == NARROW_PREFIX
-                        else descriptions[prefix]
-                    )
-                )
+                description = descriptions[prefix]
                 drafts.append(
                     CapabilityActionDraft(
                         action_type="execute_skill" if executable else "pause",
@@ -752,6 +746,17 @@ class ProposalDesignCoordinator:
                 "evidence_view_sha256": view_sha,
                 "hypothesis_set_sha256": set_sha,
             }
+        elif capability_id == HYPOTHESIS_REVISE_CAPABILITY:
+            review = dependency(HYPOTHESIS_REVIEW_CAPABILITY)
+            selection = ancestor(HYPOTHESIS_SELECT_CAPABILITY)
+            inputs = {
+                "candidate_sha256": input_value(review, "candidate_sha256"),
+                "evidence_view_sha256": input_value(review, "evidence_view_sha256"),
+                "hypothesis_review_sha256": output(review, "review_sha256"),
+                "hypothesis_set_sha256": output(
+                    selection, "selected_hypothesis_set_sha256"
+                ),
+            }
         elif capability_id == HYPOTHESIS_SELECT_CAPABILITY:
             if node_id.startswith(REVISION_CONTINUATION_PREFIX):
                 revised = self.bound_revision_artifacts(
@@ -769,7 +774,9 @@ class ProposalDesignCoordinator:
                 view_sha = str(candidate["evidence_view_sha256"])
             else:
                 producer = dependency(
-                    HYPOTHESIS_COMPOSE_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY
+                    HYPOTHESIS_COMPOSE_CAPABILITY,
+                    HYPOTHESIS_RIVAL_CAPABILITY,
+                    HYPOTHESIS_REVISE_CAPABILITY,
                 )
                 candidate_sha = output(producer, "candidate_sha256")
                 set_sha = output(producer, "hypothesis_set_sha256")
@@ -801,11 +808,26 @@ class ProposalDesignCoordinator:
                 ),
             }
         elif capability_id == EXPERIMENT_DESIGN_CAPABILITY:
-            method = dependency(METHOD_DESIGN_CAPABILITY)
+            feedback_sha = ZERO_SHA256
+            implementation_review_sha = ZERO_SHA256
+            try:
+                method = dependency(METHOD_DESIGN_CAPABILITY)
+            except ArtifactValidationError:
+                try:
+                    feedback = dependency(*FEEDBACK_ACTIONS)
+                    feedback_sha = output(feedback, "feedback_decision_sha256")
+                except ArtifactValidationError:
+                    implementation_review = dependency(IMPLEMENTATION_REVIEW_CAPABILITY)
+                    implementation_review_sha = output(
+                        implementation_review, "implementation_review_sha256"
+                    )
+                method = ancestor(METHOD_DESIGN_CAPABILITY)
             inputs = {
                 "candidate_sha256": input_value(method, "candidate_sha256"),
                 "evidence_view_sha256": input_value(method, "evidence_view_sha256"),
                 "method_sha256": output(method, "method_sha256"),
+                "feedback_decision_sha256": feedback_sha,
+                "implementation_review_sha256": implementation_review_sha,
             }
         elif capability_id == DESIGN_REVIEW_CAPABILITY:
             if node_id.startswith(REVISION_CONTINUATION_PREFIX):
@@ -880,12 +902,18 @@ class ProposalDesignCoordinator:
             card = ancestor(EXECUTION_CARD_CAPABILITY)
             inputs = {"execution_card_sha256": output(card, "execution_card_sha256")}
         elif capability_id == CODE_GENERATE_CAPABILITY:
+            feedback_sha = ZERO_SHA256
             try:
                 resources = dependency(RESOURCE_PREPARE_CAPABILITY)
             except ArtifactValidationError:
                 # A code-only revision follows an implementation review, so
                 # the unchanged resource receipt is an ancestor.
                 resources = ancestor(RESOURCE_PREPARE_CAPABILITY)
+                try:
+                    feedback = dependency(*FEEDBACK_ACTIONS)
+                    feedback_sha = output(feedback, "feedback_decision_sha256")
+                except ArtifactValidationError:
+                    pass
             card = ancestor(EXECUTION_CARD_CAPABILITY)
             experiment = ancestor(EXPERIMENT_DESIGN_CAPABILITY)
             method = ancestor(METHOD_DESIGN_CAPABILITY)
@@ -894,6 +922,7 @@ class ProposalDesignCoordinator:
                 "experiment_plan_sha256": output(experiment, "experiment_plan_sha256"),
                 "method_sha256": output(method, "method_sha256"),
                 "resource_preparation_sha256": output(resources, "preparation_sha256"),
+                "feedback_decision_sha256": feedback_sha,
             }
         elif capability_id == IMPLEMENTATION_REVIEW_CAPABILITY:
             implementation = dependency(CODE_GENERATE_CAPABILITY)
@@ -925,6 +954,9 @@ class ProposalDesignCoordinator:
         elif capability_id in FEEDBACK_ACTIONS:
             review = dependency(RESULT_REVIEW_CAPABILITY)
             inputs = {"result_review_sha256": output(review, "result_review_sha256")}
+        elif capability_id == EVIDENCE_REQUEST_CAPABILITY:
+            feedback = dependency(*FEEDBACK_ACTIONS)
+            inputs = {"feedback_decision_sha256": output(feedback, "feedback_decision_sha256")}
         else:  # pragma: no cover
             raise ArtifactValidationError("Proposal capability is unsupported.")
         return inputs
@@ -1293,7 +1325,11 @@ class ProposalDesignCoordinator:
                 prefix=REOPEN_SEARCH_PREFIX,
             )
             add(
-                DESIGN_REVISE_CAPABILITY,
+                (
+                    HYPOTHESIS_REVISE_CAPABILITY
+                    if capability_id == HYPOTHESIS_REVIEW_CAPABILITY
+                    else DESIGN_REVISE_CAPABILITY
+                ),
                 [node_id],
                 {**qualifier, "strategy": "narrow_hypothesis"},
                 state="ready",
@@ -1310,7 +1346,7 @@ class ProposalDesignCoordinator:
         def install_hypothesis_alternatives(issue_sha: str) -> None:
             qualifier = {"issue_sha256": issue_sha, "source_node": node_id}
             add(
-                DESIGN_REVISE_CAPABILITY,
+                HYPOTHESIS_REVISE_CAPABILITY,
                 [node_id],
                 {**qualifier, "strategy": "narrow_hypothesis"},
                 state="ready",
@@ -1331,6 +1367,7 @@ class ProposalDesignCoordinator:
         elif capability_id in {
             HYPOTHESIS_COMPOSE_CAPABILITY,
             HYPOTHESIS_RIVAL_CAPABILITY,
+            HYPOTHESIS_REVISE_CAPABILITY,
         }:
             add(HYPOTHESIS_SELECT_CAPABILITY, [node_id], outputs)
             from .run_control import control_config
@@ -1464,6 +1501,8 @@ class ProposalDesignCoordinator:
                 add(EXPERIMENT_RUN_CAPABILITY, [node_id], outputs, state="ready")
             elif not any(item["scientific_change"] for item in review["issues"]):
                 add(CODE_GENERATE_CAPABILITY, [node_id], outputs, state="ready")
+            else:
+                add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs, state="ready")
         elif capability_id == EXPERIMENT_RUN_CAPABILITY:
             add(RESULT_REVIEW_CAPABILITY, [node_id], outputs, state="ready")
         elif capability_id == RESULT_REVIEW_CAPABILITY:
@@ -1474,6 +1513,16 @@ class ProposalDesignCoordinator:
                 if (sibling["node_id"] != node_id and sibling["state"] == "ready"
                         and sibling["capability_id"] in FEEDBACK_ACTIONS):
                     node_states.append((str(sibling["node_id"]), "superseded"))
+            decision = validate_feedback_decision(
+                self.workspace.read_json(str(outputs["feedback_decision_sha256"]))
+            )
+            action = str(decision["action"])
+            if action == "repair":
+                add(CODE_GENERATE_CAPABILITY, [node_id], outputs, state="ready")
+            elif action in {"revise_proposal", "expand_experiment"}:
+                add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs, state="ready")
+            elif action == "supplement_evidence":
+                add(EVIDENCE_REQUEST_CAPABILITY, [node_id], outputs, state="ready")
         return CapabilityReduction(
             node_states=tuple(node_states),
             continuations=tuple(continuations),

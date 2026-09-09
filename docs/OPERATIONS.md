@@ -149,7 +149,7 @@ Policy、Proposer 和科学 Reviewer 的真实响应最多等待 900 秒。超�
 
 用 `tools/build_exploration_basis.py` 从一个只读 v2 run 和课题文件生成本次材料 basis，再执行 `edara-agent run --target exploratory-experiment --topic <topic> --basis <basis.json> --config <config.json> --run-dir <new-run>`。basis 保存源 run、固定 StateRef、代码身份、对象 hash 和原评审状态；新 run 不继承旧完成结论。正式实验前必须存在已接受的实现评审。调试和正式运行分开，正式运行保存 stdout、stderr、退出状态、输出 manifest 和 `metrics.json` 中的原始测量。结果 Reviewer 的结论与 Policy 的后续动作另行保存。
 
-实现评审只要求工程修改时，可以用同一执行卡和资源记录创建新的 Codex 尝试；涉及算法、数据划分、对照、指标或科学预算的修改必须回到 Proposal。恢复读取同一对象和运行记录，不根据新目录内容重写旧尝试，也不自动重启结果不明的正式进程。
+实现评审只要求工程修改时，可以用同一执行卡和资源记录创建新的 Codex 尝试；涉及算法、数据划分、对照、指标或科学预算的修改会生成新的实验设计并重新评审。实验结果评审后，Policy 选择工程修复、实验修订、补证、扩大实验或停止；前四类会生成对应后续节点，停止则保存实际理由。工程修复输入包含前次结果和日志。补证目前先形成绑定具体问题的开放请求，不能将请求状态解释为已取得来源。恢复读取同一对象和运行记录，不根据新目录内容重写旧尝试，也不自动重启结果不明的正式进程。
 
 `tools/agent_memory_benchmark.py` 使用冻结合成查询集比较检索，不调用生成模型。`tools/state_store_v2_benchmark.py --output-dir <外部新目录>` 仅运行 v2 控制节点增长场景，分别报告热读、提交、审计和控制空间；合成 Store 用后清理，保留 report。该工具不运行 v1，也不证明科研状态或性能目标已经验收。
 

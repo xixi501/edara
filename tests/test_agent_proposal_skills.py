@@ -2,7 +2,7 @@ from typing import Mapping
 
 import pytest
 
-from edara.agent.proposal_contracts import build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_proposal_issue_ledger, validate_agent_proposal_package, validate_hypothesis_review, validate_hypothesis_set, validate_proposal_issue_ledger
+from edara.agent.proposal_contracts import build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_proposal_issue_ledger, compile_complete_execution_card, validate_agent_proposal_package, validate_hypothesis_review, validate_hypothesis_set, validate_proposal_issue_ledger
 
 from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY, DESIGN_REVISE_CAPABILITY, EXECUTION_CARD_CAPABILITY, HYPOTHESIS_COMPOSE_CAPABILITY, HYPOTHESIS_REVIEW_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY, METHOD_DESIGN_CAPABILITY, PACKAGE_PROJECT_CAPABILITY, PROPOSAL_CAPABILITIES, PROPOSAL_EXECUTION_MODES, ProposalDesignCapabilityPack, extend_registry_with_proposal
 
@@ -10,9 +10,15 @@ from edara.agent.research_contracts import build_research_model_call
 
 from edara.agent.skill import FakeSkillAdapter, SkillRegistry
 
+from edara.agent.skill_contracts import canonical_sha256
+
+from edara.agent.store_v2 import StateRef
+
+from edara.agent.experiment_cycle import IMPLEMENTATION_REVIEW_SCHEMA, validate_implementation_review
+
 from edara.errors import ArtifactValidationError
 
-from proposal_fixture import FakeProposer, FakeReviewer, MemoryWorkspace, PROPOSER_IDENTITY, REVIEWER_IDENTITY, SOURCE_SNAPSHOT, _base_artifacts, _digest, _execute, _model_receipt, _registry
+from proposal_fixture import FakeProposer, FakeReviewer, MemoryWorkspace, PROPOSER_IDENTITY, REVIEWER_IDENTITY, SOURCE_SNAPSHOT, _base_artifacts, _complete_base_artifacts, _digest, _execute, _model_receipt, _registry
 
 USAGE = {
     "cost_microusd": 0,
@@ -23,6 +29,63 @@ USAGE = {
 
 def _invoke(skill, inputs: Mapping[str, object], *, source: str = SOURCE_SNAPSHOT):
     return _execute(skill, inputs, source=source)["outputs"]
+
+
+def test_scientific_implementation_review_can_redesign_the_experiment() -> None:
+    workspace = MemoryWorkspace()
+    artifacts = _complete_base_artifacts(workspace)
+    card = compile_complete_execution_card(
+        candidate_sha256=artifacts["candidate_sha"],
+        method_sha256=artifacts["method_sha"],
+        evidence_view_sha256=artifacts["view_sha"],
+        experiment_plan=artifacts["experiment"],
+    )
+    card_sha = workspace.write_json(card)["sha256"]
+    body = {
+        "schema_version": IMPLEMENTATION_REVIEW_SCHEMA,
+        "source_state_ref": StateRef("proposal-fixture", 1, SOURCE_SNAPSHOT).as_dict(),
+        "implementation_sha256": "8" * 64,
+        "execution_card_sha256": card_sha,
+        "reviewer_identity": REVIEWER_IDENTITY,
+        "reviewer_receipt_sha256": "9" * 64,
+        "verdict": "revision_required",
+        "issues": [{
+            "code": "comparator_mismatch",
+            "message": "The implemented comparator changes the scientific contrast.",
+            "scientific_change": True,
+            "paths": ["experiment.py"],
+        }],
+        "created_at": "2026-09-09T00:00:00Z",
+    }
+    review = validate_implementation_review({
+        **body,
+        "review_id": "implementation-review-" + canonical_sha256(body),
+    })
+    review_sha = workspace.write_json(review)["sha256"]
+
+    class CapturingProposer(FakeProposer):
+        feedback = None
+
+        def design_experiment(self, **kwargs):
+            self.feedback = kwargs["feedback"]
+            return super().design_experiment(**kwargs)
+
+    proposer = CapturingProposer()
+    outputs = _invoke(
+        _registry(workspace, proposer=proposer).resolve(
+            "proposal.experiment.minimum.design"
+        ),
+        {
+            "candidate_sha256": artifacts["candidate_sha"],
+            "evidence_view_sha256": artifacts["view_sha"],
+            "method_sha256": artifacts["method_sha"],
+            "feedback_decision_sha256": "0" * 64,
+            "implementation_review_sha256": review_sha,
+        },
+    )
+    assert outputs["experiment_plan_sha256"]
+    assert proposer.feedback["source"] == "implementation_review"
+    assert proposer.feedback["implementation_review_sha256"] == review_sha
 
 def test_registry_extension_is_public_and_rejects_non_independent_roles() -> None:
     workspace = MemoryWorkspace()
@@ -325,6 +388,8 @@ def test_model_payloads_reject_unknown_reserved_and_wrong_typed_fields() -> None
                 "candidate_sha256": artifacts["candidate_sha"],
                 "evidence_view_sha256": artifacts["view_sha"],
                 "method_sha256": artifacts["method_sha"],
+                "feedback_decision_sha256": "0" * 64,
+                "implementation_review_sha256": "0" * 64,
             },
         )
 

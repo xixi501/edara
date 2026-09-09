@@ -80,15 +80,16 @@ def parse_json_response(content: str) -> tuple[object, tuple[str, ...]]:
     parsed_text = content.strip()
     transforms: list[str] = []
     if parsed_text.startswith("```"):
-        lines = parsed_text.split("\n")
-        if len(lines) > 1:
-            lines = lines[1:]
-        for index in range(len(lines) - 1, -1, -1):
-            if lines[index].strip().startswith("```"):
-                lines = lines[:index]
-                break
-        parsed_text = "\n".join(lines)
-        transforms.append("markdown_fence_removed")
+        # Accept only one complete fenced value.  Text after the closing fence
+        # is model-authored commentary and must remain a validation error.
+        fenced = re.fullmatch(
+            r"```(?:json)?[ \t]*\r?\n(?P<body>[\s\S]*?)\r?\n```",
+            parsed_text,
+            flags=re.IGNORECASE,
+        )
+        if fenced is not None:
+            parsed_text = fenced.group("body").strip()
+            transforms.append("markdown_fence_removed")
     elif parsed_text.endswith("```"):
         # Some JSON-mode providers append only a closing Markdown fence.  Strip
         # it only when the remaining text is itself one complete JSON value;

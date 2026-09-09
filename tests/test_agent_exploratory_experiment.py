@@ -81,6 +81,14 @@ class RepairingProposer(p.FakeProposer):
             payload["assets"][0]["role"] = "unsupported-role"
         return payload, receipt, usage
 
+    def revise_hypothesis(self, **kwargs):
+        payload, receipt, usage = super().revise_hypothesis(**kwargs)
+        payload["observable_prediction"] = (
+            "On the declared synthetic development tensors, mean absolute error is lower "
+            "than the unchanged baseline under equal operations."
+        )
+        return payload, receipt, usage
+
 
 class CombinedReviewer(p.FakeReviewer):
     identity = e.IDENTITY
@@ -94,9 +102,9 @@ class CombinedReviewer(p.FakeReviewer):
         self.hypothesis_review_count += 1
         if self.hypothesis_review_count == 1:
             return {"verdict": "rejected", "issues": [{
-                "rule_id": "hypothesis_evidence_gap",
-                "evidence_ids": ["source-1"],
-                "message": "source-1 supports a useful exploratory test but is not canonical Evidence.",
+                "rule_id": "hypothesis_overclaim",
+                "evidence_ids": [],
+                "message": "source-1 supports a local mechanism check, not a class-wide quality claim.",
             }]}, self._receipt("review_hypothesis"), dict(self.usage)
         return super().review_hypothesis(**_kwargs)
 
@@ -151,7 +159,19 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
         config["roles"][role]["base_url"] = "https://offline.invalid/v1"
 
     def ports(store, workspace, frozen, context):
-        policy = NativePolicyModel(c.PolicyTransport(store), context_factory=context,
+        policy_transport = c.PolicyTransport(store)
+        feedback_rounds = []
+        def choose_feedback(view, selected):
+            feedback = [item for item in view["legal_actions"]
+                        if item["capability_id"].startswith("experiment.feedback.")]
+            if not feedback:
+                return selected
+            capability = ("experiment.feedback.revise" if not feedback_rounds
+                          else "experiment.feedback.stop")
+            feedback_rounds.append(capability)
+            return next(item for item in feedback if item["capability_id"] == capability)
+        policy_transport.choose_action = choose_feedback
+        policy = NativePolicyModel(policy_transport, context_factory=context,
                                    parameters=frozen["roles"]["policy"]["parameters"])
         proposer_transport = n.ProposalTransport(store, RepairingProposer())
         reviewer_transport = n.ProposalTransport(store, CombinedReviewer())
@@ -184,3 +204,9 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path):
         exported = export_payload(task.store)
         assert any(item["stage"] == "stage-4" for item in exported["materials"])
         assert "do not establish a general scientific claim" in exported["scientific_boundary"]
+        from edara.agent.execution_state import read_skill_executions
+        decisions = [task.store.read_object(task.store.object_ref(
+                         item["skill_result"]["outputs"]["feedback_decision_sha256"]))
+                     for item in read_skill_executions(task.store.view())
+                     if item["skill_invocation"]["capability_id"].startswith("experiment.feedback.")]
+        assert [item["action"] for item in decisions] == ["revise_proposal", "stop"]

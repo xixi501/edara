@@ -23,7 +23,9 @@ IMPLEMENTATION_REVIEW_SCHEMA = "edara.experiment-implementation-review/v1"
 EXPERIMENT_ATTEMPT_SCHEMA = "edara.experiment-attempt/v1"
 EXPERIMENT_RESULT_SCHEMA = "edara.experiment-result/v1"
 RESULT_REVIEW_SCHEMA = "edara.experiment-result-review/v1"
-FEEDBACK_DECISION_SCHEMA = "edara.experiment-feedback-decision/v1"
+FEEDBACK_DECISION_V1_SCHEMA = "edara.experiment-feedback-decision/v1"
+FEEDBACK_DECISION_SCHEMA = "edara.experiment-feedback-decision/v2"
+EXPERIMENT_EVIDENCE_REQUEST_SCHEMA = "edara.experiment-evidence-request/v1"
 
 CODEX_MODEL = "gpt-5.6-luna"
 CODEX_REASONING_EFFORT = "medium"
@@ -240,10 +242,16 @@ def _validate_review_or_decision(value: object, *, result: bool) -> dict[str, ob
         fields = {"schema_version", id_name, "source_state_ref", "result_sha256", "execution_card_sha256",
                   "reviewer_identity", "reviewer_receipt_sha256", "verdict", "findings", "limitations", "created_at"}
     else:
-        schema, id_name, prefix = FEEDBACK_DECISION_SCHEMA, "decision_id", "experiment-feedback"
-        fields = {"schema_version", id_name, "source_state_ref", "result_review_sha256", "action",
-                  "reason", "next_objective", "created_at"}
-    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] != schema:
+        schema, id_name, prefix = value.get("schema_version") if isinstance(value, Mapping) else None, "decision_id", "experiment-feedback"
+        if schema == FEEDBACK_DECISION_V1_SCHEMA:
+            fields = {"schema_version", id_name, "source_state_ref", "result_review_sha256", "action",
+                      "reason", "next_objective", "created_at"}
+        else:
+            fields = {"schema_version", id_name, "source_state_ref", "result_review_sha256", "action",
+                      "reason", "next_objective", "review_verdict", "target_problem", "parameters", "created_at"}
+    if (not isinstance(value, Mapping) or set(value) != fields
+            or (result and value["schema_version"] != schema)
+            or (not result and schema not in {FEEDBACK_DECISION_V1_SCHEMA, FEEDBACK_DECISION_SCHEMA})):
         raise ArtifactValidationError("Experiment review or decision fields differ.")
     StateRef.parse(value["source_state_ref"])
     if result:
@@ -262,6 +270,15 @@ def _validate_review_or_decision(value: object, *, result: bool) -> dict[str, ob
             raise ArtifactValidationError("Experiment feedback action is invalid.")
         _text(value["reason"], "Feedback decision reason")
         _text(value["next_objective"], "Feedback next objective", optional=True)
+        if schema == FEEDBACK_DECISION_SCHEMA:
+            if value["review_verdict"] not in {"supports", "fails", "inconclusive", "execution_invalid"}:
+                raise ArtifactValidationError("Feedback review verdict is invalid.")
+            _text(value["target_problem"], "Feedback target problem")
+            if not isinstance(value["parameters"], Mapping) or not value["parameters"]:
+                raise ArtifactValidationError("Feedback parameters are missing.")
+            for name, item in value["parameters"].items():
+                _text(name, "Feedback parameter name")
+                _text(item, "Feedback parameter value")
     _utc(value["created_at"], "Experiment review or decision time")
     body = {key: value[key] for key in fields if key != id_name}
     if value[id_name] != _content_id(prefix, body):
@@ -277,13 +294,33 @@ def validate_feedback_decision(value: object) -> dict[str, object]:
     return _validate_review_or_decision(value, result=False)
 
 
+def validate_experiment_evidence_request(value: object) -> dict[str, object]:
+    fields = {"schema_version", "request_id", "source_state_ref",
+              "feedback_decision_sha256", "target_problem", "status", "created_at"}
+    if (not isinstance(value, Mapping) or set(value) != fields
+            or value["schema_version"] != EXPERIMENT_EVIDENCE_REQUEST_SCHEMA):
+        raise ArtifactValidationError("Experiment evidence request fields differ.")
+    StateRef.parse(value["source_state_ref"])
+    _sha(value["feedback_decision_sha256"], "Experiment evidence request feedback")
+    _text(value["target_problem"], "Experiment evidence request target")
+    if value["status"] != "open":
+        raise ArtifactValidationError("Experiment evidence request status is invalid.")
+    _utc(value["created_at"], "Experiment evidence request time")
+    body = {key: value[key] for key in fields if key != "request_id"}
+    if value["request_id"] != _content_id("experiment-evidence-request", body):
+        raise ArtifactValidationError("Experiment evidence request identity is not content-derived.")
+    return dict(value)
+
+
 EXPERIMENT_CODECS = tuple(ObjectCodec("research_artifact", schema, validator, "artifact_json") for schema, validator in (
     (IMPLEMENTATION_SCHEMA, validate_implementation),
     (IMPLEMENTATION_REVIEW_SCHEMA, validate_implementation_review),
     (EXPERIMENT_ATTEMPT_SCHEMA, validate_experiment_attempt),
     (EXPERIMENT_RESULT_SCHEMA, validate_experiment_result),
     (RESULT_REVIEW_SCHEMA, validate_result_review),
+    (FEEDBACK_DECISION_V1_SCHEMA, validate_feedback_decision),
     (FEEDBACK_DECISION_SCHEMA, validate_feedback_decision),
+    (EXPERIMENT_EVIDENCE_REQUEST_SCHEMA, validate_experiment_evidence_request),
 ))
 
 

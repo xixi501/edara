@@ -277,15 +277,24 @@ def derive_experiment_completion(view):
     executions = [item for item in read_skill_executions(view)
                   if nodes[item['skill_invocation']['plan_node_id']]['state'] == 'verified']
     decisions = [item for item in executions if item['skill_invocation']['capability_id'] in FEEDBACK_ACTIONS]
-    if len(decisions) != 1:
-        raise StateStoreError('Exploratory completion requires one Policy-selected feedback action.')
-    decision = decisions[0]
+    if not decisions:
+        raise StateStoreError('Exploratory completion requires a Policy-selected feedback action.')
+    decision = decisions[-1]
+    decision_node = nodes[decision['skill_invocation']['plan_node_id']]
+    if len(decision_node['dependencies']) != 1:
+        raise StateStoreError('Exploratory feedback does not bind one result review.')
+    review_node_id = str(decision_node['dependencies'][0])
     decision_ref = view.reference('research_artifacts',
         decision['skill_result']['outputs']['feedback_decision_sha256'])
     review_execution = next((item for item in executions
-        if item['skill_invocation']['capability_id'] == RESULT_REVIEW_CAPABILITY), None)
+        if item['skill_invocation']['capability_id'] == RESULT_REVIEW_CAPABILITY
+        and item['skill_invocation']['plan_node_id'] == review_node_id), None)
+    review_node = nodes.get(review_node_id)
+    run_node_id = (str(review_node['dependencies'][0])
+                   if review_node is not None and len(review_node['dependencies']) == 1 else None)
     run_execution = next((item for item in executions
-        if item['skill_invocation']['capability_id'] == EXPERIMENT_RUN_CAPABILITY), None)
+        if item['skill_invocation']['capability_id'] == EXPERIMENT_RUN_CAPABILITY
+        and item['skill_invocation']['plan_node_id'] == run_node_id), None)
     if decision_ref is None or review_execution is None or run_execution is None:
         raise StateStoreError('Exploratory completion lacks its result chain.')
     review_ref = view.reference('research_artifacts',

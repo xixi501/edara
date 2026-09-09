@@ -22,6 +22,9 @@ HYPOTHESIS_COMPOSE_CAPABILITY = "proposal.hypothesis.compose"
 HYPOTHESIS_RIVAL_CAPABILITY = "proposal.hypothesis.rival.expand"
 
 
+HYPOTHESIS_REVISE_CAPABILITY = "proposal.hypothesis.revise"
+
+
 HYPOTHESIS_REVIEW_CAPABILITY = "proposal.hypothesis.review"
 
 
@@ -114,6 +117,14 @@ class ProposalProposerPort(Protocol):
         trigger_reason: str,
     ) -> tuple[Mapping[str, object], Mapping[str, object] | None, Mapping[str, int]]: ...
 
+    def revise_hypothesis(
+        self,
+        *,
+        candidate: Mapping[str, object],
+        evidence_view: Mapping[str, object],
+        review: Mapping[str, object],
+    ) -> tuple[Mapping[str, object], Mapping[str, object] | None, Mapping[str, int]]: ...
+
     def design_method(
         self,
         *,
@@ -126,6 +137,7 @@ class ProposalProposerPort(Protocol):
         *,
         candidate: Mapping[str, object],
         method: Mapping[str, object],
+        feedback: Mapping[str, object] | None = None,
     ) -> tuple[Mapping[str, object], Mapping[str, object] | None, Mapping[str, int]]: ...
 
     def revise(
@@ -580,8 +592,7 @@ class HypothesisComposeSkill(_ProposalSkill):
             if prior_set["evidence_view_sha256"] != _digest(view):
                 raise ArtifactValidationError("Hypothesis set evidence view drifted.")
             if self.rival:
-                switching = (view['schema_version']=='edara.proposal-evidence-view/v2'
-                             and prior_set['selected_candidate_id'] is not None)
+                switching = prior_set['selected_candidate_id'] is not None
                 if len(prior_set["candidates"]) >= 3 and not switching:
                     raise ArtifactValidationError("Hypothesis candidate cap is exhausted.")
                 parent = (next(c for c in prior_set['candidates'] if c['candidate_id']==prior_set['selected_candidate_id'])
@@ -655,6 +666,130 @@ class HypothesisComposeSkill(_ProposalSkill):
             reason="hypothesis_candidate_composed",
             outputs={"candidate_sha256": candidate_ref["sha256"], "hypothesis_set_sha256": set_ref["sha256"], "candidate_count": len(candidates)},
             artifacts=artifacts,
+            usage=usage,
+        )
+
+
+class HypothesisReviseSkill(_ProposalSkill):
+    """Revise a rejected hypothesis before method or experiment design exists."""
+
+    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort) -> None:
+        super().__init__(workspace)
+        self.proposer = proposer
+        self.proposer_identity = self._bind_model_port(proposer, role="proposer")
+        self._spec = build_skill_spec(
+            skill_id="skill.proposal.hypothesis-revise",
+            skill_version="v1",
+            capability_id=HYPOTHESIS_REVISE_CAPABILITY,
+            input_schema={
+                "candidate_sha256": "sha256",
+                "evidence_view_sha256": "sha256",
+                "hypothesis_review_sha256": "sha256",
+                "hypothesis_set_sha256": "sha256",
+            },
+            output_schema={
+                "candidate_sha256": "sha256",
+                "hypothesis_set_sha256": "sha256",
+                "candidate_count": "integer",
+            },
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
+            evidence_requirement="independent_evaluator",
+            failure_classes=["budget_exhausted", "harness_failure", "plan_error", "resource_unavailable"],
+            idempotency="content_hash",
+            compensation_action=None,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        inputs = call["inputs"]
+        candidate = validate_hypothesis_candidate(
+            self.workspace.read_json(str(inputs["candidate_sha256"]))
+        )
+        view = validate_proposal_evidence_view(
+            self.workspace.read_json(str(inputs["evidence_view_sha256"]))
+        )
+        review = validate_hypothesis_review(
+            self.workspace.read_json(str(inputs["hypothesis_review_sha256"]))
+        )
+        candidate_set = validate_hypothesis_set(
+            self.workspace.read_json(str(inputs["hypothesis_set_sha256"]))
+        )
+        candidate_sha = _digest(candidate)
+        if (
+            review["verdict"] == "accepted"
+            or review["candidate_sha256"] != candidate_sha
+            or review["evidence_view_sha256"] != _digest(view)
+            or candidate_set["selected_candidate_id"] != candidate["candidate_id"]
+            or candidate_set["evidence_view_sha256"] != _digest(view)
+        ):
+            raise ArtifactValidationError("Hypothesis revision inputs are stale or cross-bound.")
+        revisable = [
+            item for item in review["issues"]
+            if item["failure_class"] not in {"evidence_gap", "hard_blocker"}
+        ]
+        if not revisable:
+            raise ArtifactValidationError("Hypothesis revision requires a revisable review issue.")
+        payload, receipt, usage = self.proposer.revise_hypothesis(
+            candidate=candidate,
+            evidence_view=view,
+            review=review,
+        )
+        receipt_sha, usage = self._write_model_receipt(receipt, usage)
+        from .output_feedback import validate_generated
+        payload = validate_generated(
+            getattr(self.proposer, "model", None),
+            lambda: _exact_model_payload(
+                payload,
+                fields=_HYPOTHESIS_MODEL_FIELDS,
+                context="Hypothesis revision output",
+            ),
+        )
+        allowed = {
+            str(path).removeprefix("/hypothesis/")
+            for issue in revisable
+            for path in issue["target_paths"]
+            if str(path).startswith("/hypothesis/")
+        }
+        changed = {
+            field for field in _HYPOTHESIS_MODEL_FIELDS
+            if payload[field] != candidate[field]
+        }
+        if not changed or not changed <= allowed:
+            raise ArtifactValidationError(
+                "Hypothesis revision must change only review-owned fields."
+            )
+        revised = validate_generated(
+            getattr(self.proposer, "model", None),
+            build_hypothesis_candidate,
+            revision=int(candidate["revision"]) + 1,
+            parent_candidate_id=candidate["candidate_id"],
+            derivation=candidate["derivation"],
+            trigger_reason="hypothesis_review_revision",
+            evidence_view_sha256=_digest(view),
+            evidence_ids=list(candidate["evidence_ids"]),
+            status="revised",
+            **payload,
+        )
+        previous = [
+            item for item in candidate_set["candidates"]
+            if item["candidate_id"] != candidate["candidate_id"]
+        ]
+        revised_set = build_hypothesis_set(
+            evidence_view_sha256=_digest(view),
+            candidates=[*previous, revised],
+            selected_candidate_id=None,
+        )
+        candidate_ref = self.workspace.write_json(revised)
+        set_ref = self.workspace.write_json(revised_set)
+        return self._complete(
+            call,
+            reason="rejected_hypothesis_revised",
+            outputs={
+                "candidate_sha256": candidate_ref["sha256"],
+                "hypothesis_set_sha256": set_ref["sha256"],
+                "candidate_count": len(revised_set["candidates"]),
+            },
+            artifacts=[candidate_ref["sha256"], set_ref["sha256"], receipt_sha],
             usage=usage,
         )
 
@@ -930,7 +1065,9 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
             skill_id="skill.proposal.minimum-experiment",
             skill_version="v2",
             capability_id=EXPERIMENT_DESIGN_CAPABILITY,
-            input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256", "method_sha256": "sha256"},
+            input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
+                          "method_sha256": "sha256", "feedback_decision_sha256": "sha256",
+                          "implementation_review_sha256": "sha256"},
             output_schema={"experiment_plan_sha256": "sha256"},
             required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
             evidence_requirement="independent_evaluator",
@@ -953,7 +1090,54 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
             or not set(method["evidence_ids"]) <= set(candidate["evidence_ids"])
         ):
             raise ArtifactValidationError("Experiment method binding is invalid.")
-        payload, receipt, usage = self.proposer.design_experiment(candidate=candidate, method=method)
+        feedback = None
+        feedback_sha = str(call["inputs"]["feedback_decision_sha256"])
+        implementation_review_sha = str(call["inputs"]["implementation_review_sha256"])
+        if feedback_sha != ZERO_SHA256 and implementation_review_sha != ZERO_SHA256:
+            raise ArtifactValidationError("Experiment redesign accepts one feedback source at a time.")
+        if feedback_sha != ZERO_SHA256:
+            from .experiment_cycle import validate_feedback_decision
+            feedback = validate_feedback_decision(self.workspace.read_json(feedback_sha))
+            if feedback["action"] not in {"revise_proposal", "expand_experiment"}:
+                raise ArtifactValidationError("Experiment redesign feedback action is invalid.")
+        elif implementation_review_sha != ZERO_SHA256:
+            from .experiment_cycle import validate_implementation_review
+            from .proposal_contracts import validate_complete_execution_card
+            review = validate_implementation_review(
+                self.workspace.read_json(implementation_review_sha)
+            )
+            scientific_issues = [
+                dict(item) for item in review["issues"] if item["scientific_change"]
+            ]
+            if review["verdict"] != "revision_required" or not scientific_issues:
+                raise ArtifactValidationError(
+                    "Experiment redesign requires a scientific implementation-review issue."
+                )
+            card = validate_complete_execution_card(
+                self.workspace.read_json(str(review["execution_card_sha256"]))
+            )
+            prior_experiment = validate_experiment_plan(
+                self.workspace.read_json(card["experiment_plan_sha256"])
+            )
+            if (
+                card["experiment_plan_sha256"] != _digest(prior_experiment)
+                or card["method_sha256"] != _digest(method)
+                or card["candidate_sha256"] != _digest(candidate)
+            ):
+                raise ArtifactValidationError(
+                    "Implementation review does not bind the experiment being redesigned."
+                )
+            feedback = {
+                "source": "implementation_review",
+                "implementation_review_sha256": implementation_review_sha,
+                "target_problem": scientific_issues[0]["message"],
+                "issues": scientific_issues,
+                "execution_card": card,
+                "previous_experiment": prior_experiment,
+            }
+        payload, receipt, usage = self.proposer.design_experiment(
+            candidate=candidate, method=method, feedback=feedback
+        )
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
         from .output_feedback import validate_generated
         payload = validate_generated(
@@ -1435,6 +1619,7 @@ class ProposalDesignCapabilityPack:
             ProblemAnchorSkill(self.workspace),
             HypothesisComposeSkill(self.workspace, self.proposer),
             HypothesisComposeSkill(self.workspace, self.proposer, rival=True),
+            HypothesisReviseSkill(self.workspace, self.proposer),
             HypothesisSelectSkill(self.workspace),
             HypothesisReviewSkill(self.workspace, self.reviewer, self.proposer.identity),
             MethodDesignSkill(self.workspace, self.proposer),
@@ -1503,6 +1688,7 @@ PROPOSAL_CAPABILITIES = (
     PROBLEM_ANCHOR_CAPABILITY,
     HYPOTHESIS_COMPOSE_CAPABILITY,
     HYPOTHESIS_RIVAL_CAPABILITY,
+    HYPOTHESIS_REVISE_CAPABILITY,
     HYPOTHESIS_SELECT_CAPABILITY,
     HYPOTHESIS_REVIEW_CAPABILITY,
     METHOD_DESIGN_CAPABILITY,
@@ -1519,6 +1705,7 @@ PROPOSAL_EXECUTION_MODES = {
     PROBLEM_ANCHOR_CAPABILITY: "kernel_auto",
     HYPOTHESIS_COMPOSE_CAPABILITY: "policy_choice",
     HYPOTHESIS_RIVAL_CAPABILITY: "policy_choice",
+    HYPOTHESIS_REVISE_CAPABILITY: "policy_choice",
     HYPOTHESIS_REVIEW_CAPABILITY: "reviewer_gate",
     HYPOTHESIS_SELECT_CAPABILITY: "policy_choice",
     METHOD_DESIGN_CAPABILITY: "policy_choice",

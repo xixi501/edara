@@ -205,6 +205,27 @@ class ProposalModelProposer(_ProposalModelPort):
                          "and a discriminating prediction, rather than paraphrasing the parent."),
         )
 
+    def revise_hypothesis(self, *, candidate, evidence_view, review):
+        return self._call(
+            system=_PROPOSER_SYSTEM,
+            operation="revise_hypothesis",
+            contract=_field_contract(
+                _HYPOTHESIS_MODEL_FIELDS,
+                string_lists=("assumptions", "unknowns"),
+            ),
+            inputs={
+                "candidate": candidate,
+                "evidence_view": evidence_view,
+                "review": review,
+            },
+            instruction=(
+                "Revise the rejected hypothesis only where the independent review permits. "
+                "Narrow scope, clarify conditions, or correct attribution while preserving "
+                "the supplied evidence status. Return the complete revised hypothesis fields; "
+                "do not invent evidence or claim that the experiment has run."
+            ),
+        )
+
     def design_method(self, *, candidate, evidence_view):
         return self._call(
             system=_PROPOSER_SYSTEM, operation="design_method",
@@ -213,11 +234,11 @@ class ProposalModelProposer(_ProposalModelPort):
             instruction="Specify the smallest intervention, its location, formalism and exact difference from baseline.",
         )
 
-    def design_experiment(self, *, candidate, method):
+    def design_experiment(self, *, candidate, method, feedback=None):
         return self._call(
             system=_PROPOSER_SYSTEM, operation="design_experiment",
             contract=_experiment_contract(),
-            inputs={"candidate": candidate, "method": method},
+            inputs={"candidate": candidate, "method": method, "feedback": feedback},
             instruction=("Define the current exploratory, validation, or full experiment completely enough for a coding "
                          "Skill to implement without choosing scientific steps. Specify frozen data split, assets and "
                          "versions, ordered procedures, parameters, outputs, measurement definitions, aggregation, "
@@ -225,7 +246,8 @@ class ProposalModelProposer(_ProposalModelPort):
                          "asset has no download locator. Prefer a minimal local Python experiment when that can answer "
                          "the question; require external compute or assets only when scientifically necessary. Do not "
                          "expose final-test material, invent availability, defer "
-                         "scientific choices to execution, or claim that the experiment has run."),
+                         "scientific choices to execution, or claim that the experiment has run. When feedback is "
+                         "present, change the design only as needed to answer its reviewed target problem."),
         )
 
     def revise(self, *, candidate, method, experiment, issues: Sequence[Mapping[str, object]], strategy):

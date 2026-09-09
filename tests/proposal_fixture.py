@@ -140,6 +140,17 @@ class FakeProposer:
             deepcopy(self.usage),
         )
 
+    def revise_hypothesis(self, *, candidate, **_kwargs):
+        payload = {
+            key: deepcopy(candidate[key])
+            for key in (
+                "assumptions", "falsification_rule", "intervention", "mechanism",
+                "observable_prediction", "rival_explanation", "scope", "unknowns",
+            )
+        }
+        payload["scope"] = "One development-only synthetic mechanism check under fixed compute."
+        return payload, self._receipt("revise_hypothesis"), deepcopy(self.usage)
+
     def design_method(self, **_kwargs):
         payload = {
             "mechanism": "Apply a fixed residual correction.",

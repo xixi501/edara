@@ -137,6 +137,7 @@ def test_codex_adapter_allows_its_empty_non_git_experiment_directory(tmp_path, m
         source_state_ref=StateRef("fixture-run", 1, digest).as_dict(),
     )
     assert "--skip-git-repo-check" in observed["command"]
+    assert "--ignore-user-config" not in observed["command"]
     assert observed["command"][:4] == [str(executable), "--ask-for-approval", "never", "exec"]
     assert result["codex"]["session_id"] == "fixture"
     assert CodexCLIAdapter._schema()["properties"]["status"]["type"] == "string"

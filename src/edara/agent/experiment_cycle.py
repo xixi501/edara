@@ -354,7 +354,7 @@ class CodexCLIAdapter:
             ).decode("utf-8")
         )
         command = [str(self.executable), "--ask-for-approval", "never", "exec", "--ephemeral",
-                   "--ignore-user-config", "--skip-git-repo-check",
+                   "--skip-git-repo-check",
                    "--sandbox", "workspace-write",
                    "--model", CODEX_MODEL, "--config", f'model_reasoning_effort="{CODEX_REASONING_EFFORT}"',
                    "--cd", str(root), "--json", "--output-schema", str(schema_path),

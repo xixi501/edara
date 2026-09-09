@@ -4030,12 +4030,14 @@
       "current_pytest_node_id": "tests/test_experiment_handoff.py::test_codex_adapter_allows_its_empty_non_git_experiment_directory",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "ad75b6574ae0136edc8e4a683b6b043c39a71de4413d51f3585b4bf647c125c1",
+      "file_sha256": "1e6d77fafba61c1b37068cde731796b20f8335f9e5ee60bec05f5ffa24fcd8bb",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "93b92fcde5b8364c95128ce770aeafa5d1ffef0d8e14f0b578bd1c3d849a4cf2"
+      ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "93b92fcde5b8364c95128ce770aeafa5d1ffef0d8e14f0b578bd1c3d849a4cf2",
+      "source_sha256": "607cf39e769c5d3e8d60e4bf150dc4db12d41570f7cf0e4e0426aec5b3eaf44e",
       "stable_test_id": "test-e4317954d4ba351d48f8",
       "suite": "unit"
     },
@@ -4046,7 +4048,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ad75b6574ae0136edc8e4a683b6b043c39a71de4413d51f3585b4bf647c125c1",
+      "file_sha256": "1e6d77fafba61c1b37068cde731796b20f8335f9e5ee60bec05f5ffa24fcd8bb",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4062,7 +4064,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ad75b6574ae0136edc8e4a683b6b043c39a71de4413d51f3585b4bf647c125c1",
+      "file_sha256": "1e6d77fafba61c1b37068cde731796b20f8335f9e5ee60bec05f5ffa24fcd8bb",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4078,7 +4080,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ad75b6574ae0136edc8e4a683b6b043c39a71de4413d51f3585b4bf647c125c1",
+      "file_sha256": "1e6d77fafba61c1b37068cde731796b20f8335f9e5ee60bec05f5ffa24fcd8bb",
       "historical_node_ids": [],
       "historical_source_sha256": [
         "ed95c84bfcdefbb113ab2e8af7ec800c3a354cc0d79099d9ab81ccb968569301"
@@ -4094,7 +4096,7 @@
       "current_pytest_node_id": "tests/test_experiment_handoff.py::test_formal_runner_rejects_source_changes_after_review",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "ad75b6574ae0136edc8e4a683b6b043c39a71de4413d51f3585b4bf647c125c1",
+      "file_sha256": "1e6d77fafba61c1b37068cde731796b20f8335f9e5ee60bec05f5ffa24fcd8bb",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4110,7 +4112,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ad75b6574ae0136edc8e4a683b6b043c39a71de4413d51f3585b4bf647c125c1",
+      "file_sha256": "1e6d77fafba61c1b37068cde731796b20f8335f9e5ee60bec05f5ffa24fcd8bb",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4126,7 +4128,7 @@
         "P24-X2"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ad75b6574ae0136edc8e4a683b6b043c39a71de4413d51f3585b4bf647c125c1",
+      "file_sha256": "1e6d77fafba61c1b37068cde731796b20f8335f9e5ee60bec05f5ffa24fcd8bb",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4142,7 +4144,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ad75b6574ae0136edc8e4a683b6b043c39a71de4413d51f3585b4bf647c125c1",
+      "file_sha256": "1e6d77fafba61c1b37068cde731796b20f8335f9e5ee60bec05f5ffa24fcd8bb",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4158,7 +4160,7 @@
         "P24-X1"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ad75b6574ae0136edc8e4a683b6b043c39a71de4413d51f3585b4bf647c125c1",
+      "file_sha256": "1e6d77fafba61c1b37068cde731796b20f8335f9e5ee60bec05f5ffa24fcd8bb",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4175,7 +4177,7 @@
         "P24-X2"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ad75b6574ae0136edc8e4a683b6b043c39a71de4413d51f3585b4bf647c125c1",
+      "file_sha256": "1e6d77fafba61c1b37068cde731796b20f8335f9e5ee60bec05f5ffa24fcd8bb",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],

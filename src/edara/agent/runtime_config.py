@@ -10,11 +10,15 @@ from .store_v2 import StateStoreError
 
 SCHEMA = 'edara.agent-runtime-config/v5'
 JOINT_SCHEMA = 'edara.agent-runtime-config/v6'
+CONTAINER_CODING_SCHEMA = 'edara.agent-runtime-config/v7'
+JOINT_SCHEMAS = {JOINT_SCHEMA, CONTAINER_CODING_SCHEMA}
 PREVIOUS_SCHEMAS = {'edara.agent-runtime-config/v3', 'edara.agent-runtime-config/v4'}
 ROLES = ('policy', 'proposer', 'scientific_reviewer')
 
 
-def template(target, *, joint_review=False):
+def template(target, *, joint_review=False, coding_container=False):
+    if coding_container and not joint_review:
+        raise StateStoreError('Container coding requires joint exploration.')
     if target not in {'evidence-prefix', 'proposal-prefix', 'exploratory-experiment'}:
         raise StateStoreError('Unknown native task target.')
     # Real W11 observations showed that the original profile could exhaust its
@@ -54,7 +58,7 @@ def template(target, *, joint_review=False):
     if joint_review:
         if target != 'exploratory-experiment':
             raise StateStoreError('Joint experimental design is limited to the exploration entry.')
-        result['schema_version'] = JOINT_SCHEMA
+        result['schema_version'] = CONTAINER_CODING_SCHEMA if coding_container else JOINT_SCHEMA
         result['exploration'] = dict(resource_summary=None, container=None, coding=None)
     return result
 
@@ -74,14 +78,14 @@ def validate_config(value, *, target=None):
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
     fields = set(template('evidence-prefix'))
-    if isinstance(value, dict) and value.get('schema_version') == JOINT_SCHEMA:
+    if isinstance(value, dict) and value.get('schema_version') in JOINT_SCHEMAS:
         fields.add('exploration')
     if isinstance(value,dict) and value.get('schema_version') in PREVIOUS_SCHEMAS:
         fields.remove('literature_sources')
         if value.get('schema_version') == 'edara.agent-runtime-config/v4':
             fields.add('literature_sources')
         fields.remove('experiment')
-    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] not in {SCHEMA,JOINT_SCHEMA,*PREVIOUS_SCHEMAS}:
+    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] not in {SCHEMA,*JOINT_SCHEMAS,*PREVIOUS_SCHEMAS}:
         raise StateStoreError('Native runtime configuration fields or schema differ.')
     config = copy.deepcopy(value)
     sources = config.get('literature_sources',['arxiv','openalex'])
@@ -122,7 +126,7 @@ def validate_config(value, *, target=None):
         raise StateStoreError('Runtime memory configuration is invalid.')
     if set(config['parser']) != {'artifacts_path','resource_manifest_sha256','version'} or config['parser']['version'] != '2.113.0':
         raise StateStoreError('Runtime parser differs from the frozen version.')
-    if config['schema_version'] in {SCHEMA, JOINT_SCHEMA}:
+    if config['schema_version'] in {SCHEMA, *JOINT_SCHEMAS}:
         experiment = config['experiment']
         if (not isinstance(experiment,dict) or set(experiment) != set(defaults['experiment'])
                 or experiment['codex_model'] != 'gpt-5.6-luna'
@@ -136,10 +140,10 @@ def validate_config(value, *, target=None):
                 or type(experiment['run_timeout_seconds']) is not int or not 1 <= experiment['run_timeout_seconds'] <= 172800
                 or type(experiment['max_asset_bytes']) is not int or not 1 <= experiment['max_asset_bytes'] <= 4294967296):
             raise StateStoreError('Experiment runtime configuration is invalid.')
-        if frozen_target == 'exploratory-experiment' and ((experiment['python_executable'] is None and config['schema_version'] != JOINT_SCHEMA)
+        if frozen_target == 'exploratory-experiment' and ((experiment['python_executable'] is None and config['schema_version'] not in JOINT_SCHEMAS)
                 or experiment['resource_root'] is None):
             raise StateStoreError('Exploratory experiment requires explicit D-drive runtime resources.')
-    if config['schema_version'] == JOINT_SCHEMA:
+    if config['schema_version'] in JOINT_SCHEMAS:
         if (frozen_target != 'exploratory-experiment' or not isinstance(config['exploration'], dict)
                 or set(config['exploration']) != {'resource_summary', 'container', 'coding'}):
             raise StateStoreError('Joint exploration configuration is incomplete.')
@@ -153,10 +157,15 @@ def validate_config(value, *, target=None):
             DockerExperimentExecutor(**{**container,'executable':Path(container['executable']),
                                         'timeout_seconds':experiment['run_timeout_seconds']})
         coding = config['exploration']['coding']
-        if coding is not None and (not isinstance(coding,dict) or set(coding) != {'home','tool_attestation','max_rounds'}
-                or not isinstance(coding['home'],str) or not isinstance(coding['tool_attestation'],str)
-                or type(coding['max_rounds']) is not int or coding['max_rounds'] <= 0):
-            raise StateStoreError('Code-only turn configuration is incomplete.')
+        if coding is not None:
+            fields = {'subscription_directory','image','max_rounds'} if config['schema_version']==CONTAINER_CODING_SCHEMA else {'home','tool_attestation','max_rounds'}
+            if (not isinstance(coding,dict) or set(coding)!=fields
+                    or any(not isinstance(coding[k],str) or not coding[k] for k in fields-{'max_rounds'})
+                    or type(coding['max_rounds']) is not int or coding['max_rounds'] <= 0):
+                raise StateStoreError('Isolated coding turn configuration is incomplete.')
+            if config['schema_version']==CONTAINER_CODING_SCHEMA and container is not None:
+                DockerExperimentExecutor(**{**container,'executable':Path(container['executable']),
+                    'image':coding['image'],'timeout_seconds':experiment['coding_timeout_seconds']})
     if set(config['research']) != {'intent','constraints','uncertainties'}:
         raise StateStoreError('Runtime research constraints are incomplete.')
     if config['billing_policy'] is not None:

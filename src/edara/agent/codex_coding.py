@@ -24,6 +24,13 @@ DISABLED_FEATURES = (
 )
 
 
+class InvalidCodingHandoff(StateStoreError):
+    """A received candidate is invalid; transport and stored bytes are intact."""
+    def __init__(self, message, raw_text):
+        super().__init__(message)
+        self.raw_text = raw_text
+
+
 def coding_command(executable: Path, *, directory: Path, schema: Path | None = None,
                    output: Path | None = None) -> list[str]:
     command = [str(executable), '--ask-for-approval', 'never', 'exec', '--ephemeral',
@@ -123,6 +130,8 @@ def validate_coding_result(result):
         raise StateStoreError('Codex metric and output bindings must be lists.')
     for item in result['metric_checks']:
         validate_metric_spec(metric_specification(item))
+        if item['raw_file'] == result['metrics_path'] or not item['raw_file'].endswith('.csv'):
+            raise StateStoreError('Metric checks require original CSV rows, not the aggregate metrics file.')
     for row in result['output_bindings']:
         if (not isinstance(row,dict) or set(row) != {'path','step_ids','artifact_ids','description'}
                 or not isinstance(row['step_ids'],list) or not row['step_ids']

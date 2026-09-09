@@ -25,6 +25,8 @@ def validate_collected_operation(record):
             or not isinstance(record.get('result'),dict) or not record.get('container_id')):
         raise ArtifactValidationError('Formal execution requires a collected original container.')
     digest = hashlib.sha256(canonical_json_bytes(record['binding'])).hexdigest()
+    if record['binding'].get('execution_profile') is not None:
+        raise ArtifactValidationError('A coding container cannot supply trial or formal experiment measurements.')
     if record['binding_sha256'] != digest or record['container_name'] != 'edara-' + digest:
         raise ArtifactValidationError('Container operation identity differs.')
     return record
@@ -125,16 +127,35 @@ class IsolatedCodingAdapter:
         self.workspace = workspace
 
     def implement(self, *, work_directory, bundle, python_executable, source_state_ref):
-        from .codex_coding import validate_coding_result, metric_specification, coding_usage
+        from .codex_coding import InvalidCodingHandoff, validate_coding_result, metric_specification, coding_usage
         root = _d_directory(work_directory,create=True)
         inputs = prepare_input_snapshot(bundle['resource_preparation'],root/'inputs')
         coding_bundle = dict(bundle, environment=self.environment,
             container_inputs=[dict(asset_id=i['asset_id'],path='/inputs/'+i['asset_id'],sha256=i['sha256'])
                               for i in bundle['resource_preparation']['items'] if i['status'] in {'reused','acquired'}])
         files, previous, rounds = {},None,[]
+        output_errors = []
         for number in range(1,self.max_rounds+1):
             turn = root/'coding'/str(number)
-            payload = validate_coding_result(self.coder.turn(directory=turn,bundle=coding_bundle,previous=previous))
+            try:
+                payload = validate_coding_result(self.coder.turn(directory=turn,bundle=coding_bundle,previous=previous))
+            except InvalidCodingHandoff as error:
+                feedback = dict(schema_version='edara.coding-output-feedback/v1',
+                    reason=str(error), response_sha256=hashlib.sha256(error.raw_text.encode()).hexdigest(),
+                    request_sha256=hashlib.sha256((turn/'request.json').read_bytes()).hexdigest())
+                _save(turn/'feedback.json',feedback)
+                rounds.append(dict(round=number,codex=coding_usage(turn),
+                    request_sha256=feedback['request_sha256'],response_sha256=feedback['response_sha256'],
+                    source_files=[],trial=None,feedback=feedback,
+                    records=[dict(path=name,object_ref=self.workspace.write_bytes((turn/name).read_bytes(),suffix='experiment'))
+                        for name in ('request.json','response.json','events.jsonl','stderr.log','feedback.json') if (turn/name).is_file()]))
+                _save(root/'coding-rounds.json',dict(rounds=rounds))
+                output_errors.append(str(error))
+                if output_errors[-3:] == [str(error)]*3:
+                    raise StateStoreError('Coding repeated the same invalid handoff three times; existing feedback is preserved.') from error
+                previous = dict(previous or {}, files=[dict(path=p,content=c) for p,c in files.items()],
+                    invalid_handoff=error.raw_text, validation_feedback=feedback)
+                continue
             if payload['status'] in {'design_revision_required','resource_required'} or payload['dependency_requests']:
                 _save(root/'coding-blocked.json',dict(round=number,handoff=payload))
                 raise StateStoreError('Coding requires an explicit design/resource update: '+payload['summary'])

@@ -141,11 +141,11 @@ def build_live_ports(store, workspace, config, context):
             resource_summary=resource_summary)
         binding = NativeEvidenceBindSkill(workspace) if target == 'proposal-prefix' else NativeExplorationBindSkill(workspace)
         skills.extend([binding,*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer,
-            joint_review=config['schema_version']=='edara.agent-runtime-config/v6').skills()])
+            joint_review=config['schema_version'] in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7'}).skills()])
     if target == 'exploratory-experiment':
         experiment = config['experiment']
         resource_root = local_directory(experiment['resource_root'], must_exist=False)
-        joint = config['schema_version']=='edara.agent-runtime-config/v6'
+        joint = config['schema_version'] in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7'}
         python_executable = _checked_path(Path(experiment['python_executable'] or sys.executable))
         if not joint and (not python_executable.is_file() or (sys.platform == 'win32' and python_executable.drive.casefold() != 'd:')):
             raise StateStoreError('Experiment Python requires an existing D-drive executable.')
@@ -163,9 +163,16 @@ def build_live_ports(store, workspace, config, context):
                 raise StateStoreError('Joint exploration cannot fall back to host coding or execution.')
             executor = DockerExperimentExecutor(**{**frozen_container,'executable':Path(frozen_container['executable']),
                                                    'timeout_seconds':experiment['run_timeout_seconds']})
-            attestation = json.loads(_checked_path(Path(coding['tool_attestation'])).read_bytes())
-            coder = CodeOnlyCodex(executable=Path(experiment['codex_executable']),home=Path(coding['home']),
-                tool_attestation=attestation,timeout_seconds=experiment['coding_timeout_seconds'])
+            if config['schema_version']=='edara.agent-runtime-config/v7':
+                from .codex_container import ContainerCodex, DockerCodingExecutor
+                coder = ContainerCodex(DockerCodingExecutor(**{**frozen_container,
+                    'executable':Path(frozen_container['executable']), 'image':coding['image'],
+                    'subscription_directory':Path(coding['subscription_directory']),
+                    'timeout_seconds':experiment['coding_timeout_seconds']}))
+            else:
+                attestation = json.loads(_checked_path(Path(coding['tool_attestation'])).read_bytes())
+                coder = CodeOnlyCodex(executable=Path(experiment['codex_executable']),home=Path(coding['home']),
+                    tool_attestation=attestation,timeout_seconds=experiment['coding_timeout_seconds'])
             coding_adapter = IsolatedCodingAdapter(coder=coder,executor=executor,
                 environment=isolation['resource_summary'],max_rounds=coding['max_rounds'],workspace=workspace)
             runner = IsolatedExperimentRunner(executor)

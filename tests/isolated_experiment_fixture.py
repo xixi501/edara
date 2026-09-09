@@ -35,12 +35,13 @@ class Coding:
 
 
 class Containers:
-    def __init__(self, *, reported=0.5, metric="error"):
+    def __init__(self, *, reported=0.5, metric="error", network="none"):
         self.container = None
         self.started = 0
         self.outputs = None
         self.reported = reported
         self.metric = metric
+        self.network = network
 
     def __call__(self, command, **kwargs):
         args = command[3:]
@@ -51,7 +52,7 @@ class Containers:
             else:
                 stdout = json.dumps([self.container]).encode()
         elif args[1]=='create':
-            assert args[args.index('--network')+1]=='none'
+            assert args[args.index('--network')+1]==self.network
             mount = next(a for a in args if 'target=/outputs' in a)
             self.outputs = Path(mount.split('source=',1)[1].split(',target=',1)[0])
             self.container = dict(Id='f'*64,Name='/'+args[args.index('--name')+1],

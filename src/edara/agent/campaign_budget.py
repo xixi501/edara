@@ -152,7 +152,7 @@ class CampaignLedger(LLMBudgetLedger):
         from edara.llm.budget import _priced_microusd
         view = store.view()
         config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-        if config.get('schema_version') != 'edara.agent-runtime-config/v6':
+        if config.get('schema_version') not in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7'}:
             return
         if not self.permits_store(store):
             raise StateStoreError('Follow-up protection lacks its campaign binding.')

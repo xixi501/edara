@@ -95,6 +95,35 @@ def test_cli_usage_preserves_missing_and_actual_counters(tmp_path):
     assert coding_usage(tmp_path)==dict(session_id='actual-cli-thread',usage=dict(input_tokens=18,output_tokens=5))
 
 
+@pytest.mark.parametrize('invalid_rounds', [1, 3])
+def test_coding_output_feedback_preserves_response_and_repairs_only_candidate(tmp_path, monkeypatch, invalid_rounds):
+    from edara.agent.codex_coding import InvalidCodingHandoff
+    original = Coding.turn
+    def turn(self, **kwargs):
+        result = original(self, **kwargs)
+        if len(self.previous) <= invalid_rounds:
+            result['metrics_path'] = '/outputs/metrics.json'
+            text = json.dumps(result)
+            (kwargs['directory']/'response.json').write_text(text,encoding='utf-8')
+            raise InvalidCodingHandoff('metrics_path must be relative to outputs',text)
+        assert kwargs['previous']['validation_feedback']['reason']=='metrics_path must be relative to outputs'
+        assert json.loads(kwargs['previous']['invalid_handoff'])['metrics_path'].startswith('/')
+        return result
+    monkeypatch.setattr(Coding, 'turn', turn)
+    with AgentStateStoreV2.create(tmp_path/'run',codecs=(*RESEARCH_CODECS,*EXPERIMENT_CODECS),
+            validators={'fixture':fixture_transition},source_manifest={'fixture':'coding-feedback'}) as store:
+        workspace = ResearchWorkspaceV2(store,input_refs=[])
+        if invalid_rounds == 3:
+            with pytest.raises(StateStoreError,match='same invalid handoff three times'):
+                setup(tmp_path,store.head().as_dict(),workspace)
+        else:
+            _,_,implementation,_,_ = setup(tmp_path,store.head().as_dict(),workspace)
+            assert implementation['coding_rounds'][0]['feedback']['schema_version']=='edara.coding-output-feedback/v1'
+            assert implementation['coding_rounds'][1]['source_files']
+        response=tmp_path/'implementation/coding/1/response.json'
+        assert json.loads(response.read_text())['metrics_path']=='/outputs/metrics.json'
+
+
 def test_v2_program_arguments_can_repeat_values(tmp_path):
     from edara.agent.experiment_cycle import validate_implementation, _content_id
     with AgentStateStoreV2.create(tmp_path/'run',codecs=(*RESEARCH_CODECS,*EXPERIMENT_CODECS),

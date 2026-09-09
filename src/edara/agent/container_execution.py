@@ -78,6 +78,10 @@ class DockerExperimentExecutor:
             raise StateStoreError('Docker operation failed: ' + detail)
         return result
 
+    def _profile(self, directories):
+        """The formal executor has no authentication mount or network access."""
+        return None
+
     def _inspect(self, name):
         result = self._docker('container', 'inspect', name, check=False)
         if result.returncode:
@@ -124,6 +128,9 @@ class DockerExperimentExecutor:
             arguments=arguments, context=self.prefix[-1], cpus=self.cpus,
             memory_bytes=self.memory_bytes, pids_limit=self.pids_limit,
             timeout_seconds=self.timeout_seconds)
+        profile = self._profile((source, inputs, root))
+        if profile is not None:
+            binding['execution_profile'] = profile
         digest = hashlib.sha256(canonical_json_bytes(binding)).hexdigest()
         journal = root / 'operation.json'
         if journal.exists():
@@ -156,6 +163,8 @@ class DockerExperimentExecutor:
                 raise StateStoreError('Previously created container is missing; do not repeat the experiment.')
             mounts = [(source, '/code', True), (inputs, '/inputs', True),
                       (outputs, '/outputs', False), (temporary, '/tmp', False)]
+            if profile is not None:
+                mounts.append((Path(profile['subscription_directory']), '/subscription', False))
             mount_args = []
             for local, target, readonly in mounts:
                 if ',' in str(local):
@@ -163,7 +172,8 @@ class DockerExperimentExecutor:
                 mount_args += ['--mount', f'type=bind,source={local},target={target}' + (',readonly' if readonly else '')]
             self._docker('container', 'create', '--name', record['container_name'],
                 '--label', 'edara.operation=' + digest, '--pull', 'never', '--restart', 'no',
-                '--user', '65532:65532', '--read-only', '--network', 'none', '--cap-drop', 'ALL',
+                '--user', '65532:65532', '--read-only', '--network',
+                profile['network'] if profile is not None else 'none', '--cap-drop', 'ALL',
                 '--security-opt', 'no-new-privileges:true', '--cpus', str(self.cpus),
                 '--memory', str(self.memory_bytes), '--memory-swap', str(self.memory_bytes),
                 '--pids-limit', str(self.pids_limit), '--workdir', '/outputs',

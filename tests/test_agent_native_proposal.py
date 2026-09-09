@@ -205,6 +205,19 @@ def test_native_proposal_response_recovery_new_process(tmp_path):
         assert store.read_object(ObjectRef.parse(call['request_ref']))['context_ref']==original_context
 
 
+def test_failed_design_review_output_returns_feedback_without_reducing_success_outputs(tmp_path):
+    from edara.agent.output_feedback import feedbacks
+    from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,transports = f.setup(store,initialize=True)
+        advance_to(loop,policy,DESIGN_REVIEW_CAPABILITY)
+        transports[1].content_suffix = '\n```'
+        loop.step(created_at=f.NOW,policy_model=policy)
+        assert len(feedbacks(store.view())) == 1
+        assert loop.status()['status'] == 'running'
+        assert store.verify()['verdict'] == 'passed'
+
+
 def test_native_proposal_uses_role_scoped_research_context(tmp_path):
     import json
     from edara.agent.research_context import NativeResearchContext, validate_native_context_transition

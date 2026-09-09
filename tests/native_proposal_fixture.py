@@ -31,7 +31,7 @@ class ProposalTransport:
     def __init__(self, store, delegate):
         self.journal = ModelCallJournal(store)
         self.delegate, self.identity, self.ledger = delegate, delegate.identity, None
-        self.sends, self.interrupt = 0, False
+        self.sends, self.interrupt, self.content_suffix = 0, False, ""
 
     def obtain(self, call_id):
         if self.journal.record(call_id)['phase'] not in {'received','committed'}:
@@ -43,7 +43,7 @@ class ProposalTransport:
             if operation in {'revise','review_design'}:
                 value = {'operations' if operation == 'revise' else 'issues':value}
             raw = canonical_json_bytes({'model':self.identity['model_id'],
-                'choices':[{'message':{'content':json.dumps(value)}}],
+                'choices':[{'message':{'content':json.dumps(value) + self.content_suffix}}],
                 'usage':{'prompt_tokens':5,'completion_tokens':2,'total_tokens':7}})
             self.journal.save_response(call_id,canonical_json_bytes({'schema_version':DELIVERY_SCHEMA,
                 'provider_response_base64':base64.b64encode(raw).decode(),'budget_attempt':None}),

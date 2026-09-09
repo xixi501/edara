@@ -15,6 +15,8 @@ def validate_proposal_review_response(view, execution, batch):
     hypothesis = call['capability_id']==HYPOTHESIS_REVIEW_CAPABILITY
     if call['capability_id'] not in {HYPOTHESIS_REVIEW_CAPABILITY,DESIGN_REVIEW_CAPABILITY}:
         return
+    if result['status'] != 'completed':
+        return
     workspace = ResearchArtifactReadView(view,staged_refs=tuple(r for r in batch.audit_refs if r.kind=='research_artifact'))
     calls=[]
     for _,ref in view.references('model_calls'):

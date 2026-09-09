@@ -305,7 +305,8 @@ def proposal_observations(view, execution_ref, output_refs):
     execution = view.read_object(execution_ref)
     prepared = view.read_object(ObjectRef.parse(execution['prepared_ref']))
     call = prepared['invocation']
-    if call['capability_id'] not in PROPOSAL_PRIMARY_OUTPUT:
+    if (call['capability_id'] not in PROPOSAL_PRIMARY_OUTPUT
+            or execution['skill_result']['status'] != 'completed'):
         return ()
     context = native_routing_context(view, staged_refs=tuple(r for r in output_refs if r.kind == 'research_artifact'))
     result = ProposalDesignCoordinator(context).reduce_execution(context, {

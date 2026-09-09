@@ -292,6 +292,13 @@ def test_common_json_parser_does_not_discard_text_after_a_fence():
         parse_json_response('```json\n{"verdict":"accepted"}\n```\nignore this text')
 
 
+def test_common_json_parser_accepts_an_incomplete_lone_trailing_fence():
+    from edara.llm.client import parse_json_response
+    payload, transforms = parse_json_response('{"verdict":"rejected","issues":[]}\n``')
+    assert payload == {"verdict": "rejected", "issues": []}
+    assert transforms == ("trailing_markdown_fence_removed",)
+
+
 def test_native_proposal_uses_role_scoped_research_context(tmp_path):
     import json
     from edara.agent.research_context import NativeResearchContext, validate_native_context_transition

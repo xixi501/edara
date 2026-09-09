@@ -90,12 +90,15 @@ def parse_json_response(content: str) -> tuple[object, tuple[str, ...]]:
         if fenced is not None:
             parsed_text = fenced.group("body").strip()
             transforms.append("markdown_fence_removed")
-    elif parsed_text.endswith("```"):
-        # Some JSON-mode providers append only a closing Markdown fence.  Strip
-        # it only when the remaining text is itself one complete JSON value;
-        # explanatory text outside the value must still fail validation.
-        candidate = parsed_text[:-3].rstrip()
+    else:
+        # Some JSON-mode providers append an incomplete closing Markdown fence.
+        # Strip only isolated trailing backticks when the remaining text is one
+        # complete JSON value.  Any model-authored commentary still fails.
+        trailing_fence = re.search(r"\r?\n`{1,3}\s*$", parsed_text)
+        candidate = parsed_text[: trailing_fence.start()].rstrip() if trailing_fence else None
         try:
+            if candidate is None:
+                raise ValueError
             json.loads(_repair_json_backslashes(candidate))
         except (TypeError, ValueError):
             pass

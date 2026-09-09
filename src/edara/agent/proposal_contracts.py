@@ -1438,7 +1438,18 @@ def validate_proposal_issue_ledger(value: object) -> dict[str, object]:
 
 
 def build_proposal_issue_ledger(**fields: object) -> dict[str, object]:
-    body = {"schema_version": PROPOSAL_ISSUE_LEDGER_SCHEMA, **fields}
+    raw_issues = fields.get("issues")
+    if not isinstance(raw_issues, list):
+        raise ArtifactValidationError("ProposalIssueLedger issues must be a list.")
+    # The validator canonicalizes issue order.  Derive the ledger identity from
+    # that same representation so a Reviewer may return independent findings
+    # in any order without creating an impossible content ID.
+    issues = sorted((_issue(item) for item in raw_issues), key=lambda item: str(item["issue_id"]))
+    body = {
+        "schema_version": PROPOSAL_ISSUE_LEDGER_SCHEMA,
+        **fields,
+        "issues": issues,
+    }
     return validate_proposal_issue_ledger(
         {"ledger_id": _derived("proposal-ledger", body), **body}
     )

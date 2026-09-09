@@ -5373,7 +5373,8 @@
           "tests/test_agent_native_proposal.py::test_native_hypothesis_rejection_stays_rejected_and_routes",
           "tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
           "tests/test_agent_output_feedback.py::test_saved_invalid_response_recovers_without_resend",
-          "tests/test_agent_proposal_skills.py::test_scientific_implementation_review_can_redesign_the_experiment"
+          "tests/test_agent_proposal_skills.py::test_scientific_implementation_review_can_redesign_the_experiment",
+          "tests/test_agent_proposal_contracts.py::test_issue_ledger_identity_uses_canonical_issue_order"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -5479,12 +5480,14 @@
           "src/edara/agent/experiment_skills.py",
           "src/edara/agent/native_proposal_state.py",
           "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_contracts.py",
           "src/edara/agent/proposal_model_ports.py",
           "src/edara/agent/proposal_skills.py",
           "src/edara/llm/client.py",
           "tests/proposal_fixture.py",
           "tests/test_agent_exploratory_experiment.py",
           "tests/test_agent_native_proposal.py",
+          "tests/test_agent_proposal_contracts.py",
           "tests/test_agent_proposal_skills.py"
         ]
       },

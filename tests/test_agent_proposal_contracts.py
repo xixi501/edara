@@ -683,3 +683,50 @@ def test_evaluate_proposal_prefix_rejects_open_design_issue() -> None:
     )
     assert verdict["status"] == "rejected"
     assert verdict["checks"]["diagnostic_card_valid"] is False
+
+
+def test_issue_ledger_identity_uses_canonical_issue_order() -> None:
+    inputs = _complete_prefix()
+    candidate = inputs["hypothesis_set"]["candidates"][0]
+    issues = [
+        build_proposal_issue(
+            rule_id="method_error",
+            failure_class="method_error",
+            owner_path="/method",
+            target_paths=[
+                "/method/baseline_difference",
+                "/method/formalism",
+                "/method/intervention_location",
+                "/method/mechanism",
+            ],
+            evidence_ids=[],
+            candidate_sha256=_digest(candidate),
+            message="The comparator changes more than the intervention.",
+            required_action="revise",
+        ),
+        build_proposal_issue(
+            rule_id="hypothesis_overclaim",
+            failure_class="overclaim",
+            owner_path="/hypothesis",
+            target_paths=[
+                "/hypothesis/observable_prediction",
+                "/hypothesis/scope",
+            ],
+            evidence_ids=[],
+            candidate_sha256=_digest(candidate),
+            message="The prediction exceeds the exploratory material.",
+            required_action="revise",
+        ),
+    ]
+    issues.reverse()
+    ledger = build_proposal_issue_ledger(
+        candidate_sha256=_digest(candidate),
+        review_sha256="d" * 64,
+        proposer_identity=_identity("proposer"),
+        reviewer_identity=_identity("reviewer"),
+        reviewer_receipt_sha256="8" * 64,
+        issues=issues,
+    )
+    assert [item["issue_id"] for item in ledger["issues"]] == sorted(
+        item["issue_id"] for item in issues
+    )

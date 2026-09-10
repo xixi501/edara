@@ -75,10 +75,23 @@ def choose_repair(prompt):
         reason_code='repair_invalid_fields',material_ids=[material['material_id']],research_intent=intent))
 
 
-def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path):
+@pytest.mark.parametrize('defect', ['fields', 'json', 'empty', 'truncated', 'truncated_parseable'])
+def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypatch, defect):
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,_,_,_ = setup(store,initialize=True)
-        transport = attach_proposer(store,loop,[json.dumps({'wrong_field':'preserve me'}),json.dumps(SCOPE)])
+        bad = {'fields':json.dumps({'wrong_field':'preserve me'}), 'json':'{', 'empty':'',
+               'truncated':'{"objects":[', 'truncated_parseable':json.dumps(SCOPE)}[defect]
+        transport = attach_proposer(store,loop,[bad,json.dumps(SCOPE)])
+        save = transport.journal.save_response
+        def save_output(call_id, raw, *, usage):
+            if defect.startswith('truncated') and transport.sends == 0:
+                envelope = json.loads(raw)
+                response = json.loads(base64.b64decode(envelope['provider_response_base64']))
+                response['choices'][0]['finish_reason'] = 'length'
+                envelope['provider_response_base64'] = base64.b64encode(canonical_json_bytes(response)).decode()
+                raw = canonical_json_bytes(envelope)
+            return save(call_id, raw, usage=usage)
+        monkeypatch.setattr(transport.journal, 'save_response', save_output)
         loop.step(created_at=f.NOW,policy_model=policy)
         assert pending_turn(store.view()) is None
         values = feedbacks(store.view())
@@ -93,8 +106,11 @@ def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path):
         loop.step(created_at=f.NOW,policy_model=policy)
         assert transport.sends==2 and '<output_correction>' in transport.prompts[-1], (loop.status(),feedbacks(store.view()))
         correction = json.loads(transport.prompts[-1].split('<output_correction>\n',1)[1].split('\n</output_correction>',1)[0])
-        assert correction['previous_output']=={'wrong_field':'preserve me'}
-        assert 'preserve unaffected fields' in correction['instruction']
+        if defect == 'fields':
+            assert correction['previous_output']=={'wrong_field':'preserve me'}
+            assert 'preserve unaffected fields' in correction['instruction']
+        else:
+            assert 'previous_output' not in correction
         assert len(feedbacks(store.view()))==1
         attempts = [store.read_object(ref) for _,ref in store.view().references('action_attempts')]
         assert {a['result']['state'] for a in attempts}=={'rejected','completed'}

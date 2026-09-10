@@ -135,9 +135,12 @@ def previous_output(view, feedback):
     if feedback['field'] is not None:
         return None
     from .output_composition import effective_payload
+    from .model_transport import ProviderOutputEmpty, ProviderOutputTruncated
     try:
         return effective_payload(view, feedback['candidate_source_call_id'])
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, ProviderOutputEmpty, ProviderOutputTruncated):
+        # The saved response remains diagnostic material. A whole-output repair
+        # uses its original inputs, not an incomplete candidate as a valid body.
         return None
 
 

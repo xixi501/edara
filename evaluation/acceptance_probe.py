@@ -10,7 +10,7 @@ from edara.agent.model_transport import _provider_usage, provider_response_conte
 from edara.agent.store_v2 import StateStoreError
 from edara.artifacts import atomic_write_json
 from edara.llm.budget import BudgetReservation
-from edara.llm.client import LLMClient
+from edara.llm.client import LLMClient, decode_chat_response
 from edara.network_policy import NetworkPolicy, load_network_policy
 
 SCHEMA = 'edara.model-capability-probe/v3'
@@ -79,8 +79,8 @@ def _probe(*, directory, campaign, model, base_url, api_key_env, parameters,
             if result['response_sha256']!=delivery['response_sha256']:
                 raise StateStoreError('Captured probe response changed.')
             ledger.check_request(delivery['attempt'],request_id='capability',request_sha256=request_sha)
-            response=json.loads(raw)
-            usage=_provider_usage(raw)
+            response=decode_chat_response(raw,streaming=bool(parameters['request_options'].get('stream')))
+            usage=_provider_usage(canonical_json_bytes(response))
             result.update(response_model=response.get('model'),usage=usage)
             if response.get('model')!=model or usage is None:
                 raise StateStoreError('Probe identity or usage differs from the requested capability.')

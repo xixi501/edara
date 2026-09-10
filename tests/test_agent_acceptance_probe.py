@@ -1,17 +1,23 @@
 import json
+import pytest
 from decimal import Decimal
 from evaluation.acceptance_probe import probe
 from test_agent_campaign_budget import campaign
 from edara.llm.client import LLMClient
 
 
-def test_priced_probe_captures_and_reuses_raw_response(tmp_path,monkeypatch):
+@pytest.mark.parametrize('streaming', [False, True])
+def test_priced_probe_captures_and_reuses_raw_response(tmp_path,monkeypatch,streaming):
     binding=dict(campaign(tmp_path/'campaign'),bucket='research')
     calls=[]
     class Response:
         def __enter__(self): return self
         def __exit__(self,*args): pass
         def read(self):
+            if streaming:
+                event = dict(model='deepseek-v4-flash',usage=dict(prompt_tokens=30,completion_tokens=6,total_tokens=36),
+                    choices=[{'delta':{'content':'{"probe":"ok"}'},'finish_reason':'stop'}])
+                return b'data: ' + json.dumps(event).encode() + b'\n\ndata: [DONE]\n\n'
             return json.dumps(dict(model='deepseek-v4-flash',usage=dict(prompt_tokens=30,completion_tokens=6,total_tokens=36),
                 choices=[{'message':{'content':'{"probe":"ok"}'}}])).encode()
     def request(*args):
@@ -21,7 +27,7 @@ def test_priced_probe_captures_and_reuses_raw_response(tmp_path,monkeypatch):
     monkeypatch.setenv('DEEPSEEK_API_KEY','synthetic-not-a-secret')
     kwargs=dict(directory=tmp_path/'probe',campaign=binding,model='deepseek-v4-flash',
         base_url='https://api.deepseek.com',api_key_env='DEEPSEEK_API_KEY',parameters=dict(
-            max_tokens=8192,temperature=1,json_mode=True,request_options={},response_format_json=True))
+            max_tokens=8192,temperature=1,json_mode=True,request_options={'stream':True} if streaming else {},response_format_json=True))
     result=probe(**kwargs)
     assert result['status']=='passed',result
     assert Decimal(result['budget']['cny_upper_bound']['confirmed'])>0

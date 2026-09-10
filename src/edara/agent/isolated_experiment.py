@@ -141,8 +141,13 @@ def validate_coding_handoff(payload, previous_files, card):
     if payload['status'] == 'ready_for_review':
         specifications = [metric_specification(s) for s in payload['metric_checks']]
         required = {r['metric'] for r in card['measurements']}
-        if not required <= {s['metric'] for s in specifications}:
-            raise StateStoreError('Coding handoff omits a key metric recomputation.')
+        supplied = {s['metric'] for s in specifications}
+        missing = required - supplied
+        if missing:
+            raise StateStoreError('Coding handoff omits a key metric recomputation. '
+                'metric_checks[].metric must bind the exact execution_card.measurements[].metric identifier; '
+                f'missing={sorted(missing)!r}; supplied={sorted(supplied)!r}. '
+                'Provide the corresponding raw-data recomputation, not only a descriptive metric label.')
         steps = {r['step_id'] for r in card['procedures']}
         outputs = {r['artifact_id']:r['produced_by'] for r in card['expected_artifacts']}
         covered = set()

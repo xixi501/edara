@@ -16,6 +16,7 @@ from .experiment_cycle import (
     validate_implementation, validate_experiment_attempt, validate_experiment_result,
 )
 from .experiment_measurements import CHECK_SCHEMA, validate_metric_spec, recompute_metric
+from .research_memory import context_query
 from .store_v2 import ObjectRef, StateRef, StateStoreError, _checked_path
 
 
@@ -126,6 +127,37 @@ def prepare_input_snapshot(preparation, root, *, image=None, environment=None):
     return root
 
 
+def validate_coding_handoff(payload, previous_files, card):
+    """Validate candidate data before snapshots or containers acquire effects."""
+    from .codex_coding import validate_coding_result, metric_specification
+    validate_coding_result(payload)
+    files = dict(previous_files)
+    if payload['status'] not in {'request_trial','ready_for_review'}:
+        return files
+    for row in payload['files']:
+        files[relative_file(row['path'])] = row['content']
+    if payload['entrypoint'] not in files:
+        raise StateStoreError('Coding handoff does not include its Python entrypoint; return the actual code in files.')
+    if payload['status'] == 'ready_for_review':
+        specifications = [metric_specification(s) for s in payload['metric_checks']]
+        required = {r['metric'] for r in card['measurements']}
+        if not required <= {s['metric'] for s in specifications}:
+            raise StateStoreError('Coding handoff omits a key metric recomputation.')
+        steps = {r['step_id'] for r in card['procedures']}
+        outputs = {r['artifact_id']:r['produced_by'] for r in card['expected_artifacts']}
+        covered = set()
+        for item in payload['output_bindings']:
+            if not set(item['step_ids']) <= steps:
+                raise StateStoreError('Coding outputs refer to unknown execution steps.')
+            for key in item['artifact_ids']:
+                if key not in outputs or outputs[key] not in item['step_ids']:
+                    raise StateStoreError('Coding output differs from its required artifact producer.')
+                covered.add(key)
+        if covered != set(outputs) or {r['step_id'] for r in payload['correspondence']} != steps:
+            raise StateStoreError('Coding handoff omits a required artifact or execution step.')
+    return files
+
+
 class IsolatedCodingAdapter:
     """Codex proposes a round; only this trusted adapter can execute a trial."""
 
@@ -145,10 +177,26 @@ class IsolatedCodingAdapter:
                               for i in bundle['resource_preparation']['items'] if i['status'] in {'reused','acquired'}])
         files, previous, rounds = {},None,[]
         output_errors = []
+        versions = (bundle['resource_preparation'].get('environment') or {}).get('versions',{})
         for number in range(1,self.max_rounds+1):
             turn = root/'coding'/str(number)
             try:
-                payload = validate_coding_result(self.coder.turn(directory=turn,bundle=coding_bundle,previous=previous))
+                # Transport, source integrity and filesystem errors remain real
+                # errors. Only validation of the received candidate is repairable.
+                payload = self.coder.turn(directory=turn,bundle=coding_bundle,previous=previous)
+                from edara.errors import ArtifactValidationError
+                try:
+                    validate_coding_result(payload)
+                    pending_dependencies = [r for r in payload['dependency_requests']
+                                            if versions.get(r['name']) != r['version']]
+                    if (payload['status']=='resource_required' and payload['dependency_requests']
+                            and not pending_dependencies):
+                        raise StateStoreError('The requested dependencies are already installed in the frozen experiment image; return code or identify the actual missing resource.')
+                    candidate_files = validate_coding_handoff(payload,files,bundle['execution_card'])
+                except (ArtifactValidationError,StateStoreError) as error:
+                    response = turn/'response.json'
+                    raw = response.read_text(encoding='utf-8') if response.is_file() else canonical_json_bytes(payload).decode()
+                    raise InvalidCodingHandoff(str(error),raw) from error
             except InvalidCodingHandoff as error:
                 feedback = dict(schema_version='edara.coding-output-feedback/v1',
                     reason=str(error), response_sha256=hashlib.sha256(error.raw_text.encode()).hexdigest(),
@@ -166,13 +214,10 @@ class IsolatedCodingAdapter:
                 previous = dict(previous or {}, files=[dict(path=p,content=c) for p,c in files.items()],
                     invalid_handoff=error.raw_text, validation_feedback=feedback)
                 continue
-            if payload['status'] in {'design_revision_required','resource_required'} or payload['dependency_requests']:
+            if payload['status'] in {'design_revision_required','resource_required'} or pending_dependencies:
                 _save(root/'coding-blocked.json',dict(round=number,handoff=payload))
                 raise StateStoreError('Coding requires an explicit design/resource update: '+payload['summary'])
-            for row in payload['files']:
-                files[relative_file(row['path'])] = row['content']
-            if payload['entrypoint'] not in files:
-                raise StateStoreError('Coding handoff does not include its Python entrypoint.')
+            files = candidate_files
             snapshot = _d_directory(root/'snapshots'/str(number),create=True)
             for path,content in files.items():
                 target = _checked_path(snapshot/path)
@@ -204,22 +249,6 @@ class IsolatedCodingAdapter:
             _save(root/'coding-rounds.json',dict(rounds=rounds))
             if payload['status']=='ready_for_review':
                 specifications = [metric_specification(s) for s in payload['metric_checks']]
-                required = {r['metric'] for r in bundle['execution_card']['measurements']}
-                if not required <= {s['metric'] for s in specifications}:
-                    raise StateStoreError('Coding handoff omits a key metric recomputation.')
-                card = bundle['execution_card']
-                steps = {r['step_id'] for r in card['procedures']}
-                outputs = {r['artifact_id']:r['produced_by'] for r in card['expected_artifacts']}
-                covered = set()
-                for item in payload['output_bindings']:
-                    if not set(item['step_ids']) <= steps:
-                        raise StateStoreError('Coding outputs refer to unknown execution steps.')
-                    for key in item['artifact_ids']:
-                        if key not in outputs or outputs[key] not in item['step_ids']:
-                            raise StateStoreError('Coding output differs from its required artifact producer.')
-                        covered.add(key)
-                if covered != set(outputs) or {r['step_id'] for r in payload['correspondence']} != steps:
-                    raise StateStoreError('Coding handoff omits a required artifact or execution step.')
                 usage = None
                 if all(r['codex']['usage'] is not None for r in rounds):
                     usage = {}
@@ -431,7 +460,7 @@ def validate_experiment_review_response(view, call, result, read):
     response,_ = read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
         model_id=request['model_identity']['model_id'],usage=record['usage'], view=view)
     payload,_ = parse_json_response(provider_response_content(response))
-    prompt = json.loads(json.loads(request['messages'][1]['content'])['query'].split('\n<output_correction>\n',1)[0])
+    prompt = json.loads(context_query(request).split('\n<output_correction>\n',1)[0])
     inputs = dict(execution_card=read(call['inputs']['execution_card_sha256']))
     if implementation_review:
         by_path = {r['path']:ObjectRef.parse(r['object_ref']) for r in source['source_artifacts']}

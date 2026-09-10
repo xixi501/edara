@@ -6,6 +6,7 @@ from .model_budget_state import read_model_authorization
 from .research_memory import (ContextBudgetExceeded, MemoryQuery, MemoryResult, ResearchMemoryIndex,
                              build_context_capsule)
 from .research_memory_sources import material_catalog, synchronize_memory
+from .research_memory import context_query
 from .store_v2 import ObjectRef, StateStoreError, canonical_bytes
 from .task_state import read_task_root
 
@@ -196,7 +197,7 @@ class NativeResearchContext:
         limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
         return build_context_capsule(scoped, instructions=system, model_identity=identity,
             count_tokens=request_token_upper_bound, tokenizer_identity={'algorithm':'utf8-bytes-plus-framing/v1'},
-            request_token_limit=limit, request_prompt=prompt)
+            request_token_limit=limit, request_prompt=prompt, compact_request=True)
 
 
 def validate_native_context_transition(view, batch):
@@ -213,7 +214,7 @@ def validate_native_context_transition(view, batch):
             if request['operation_id'] != invocation + ':model:' + role + ':0':
                 raise StateStoreError('Source-bound model input belongs to its single captured model operation.')
         validate_bound_model_input(direct, system=capsule['messages'][0]['content'],
-                                   prompt=json.loads(capsule['messages'][1]['content'])['query'])
+                                   prompt=context_query(capsule))
         allowed, required_sources = context_sources(view, role=role, invocation_id=invocation)
         items = [view.read_object(ObjectRef.parse(ref)) for ref in capsule['source_refs']]
         if any(item['source_ref']['sha256'] not in allowed for item in items):
@@ -230,7 +231,7 @@ def validate_native_context_transition(view, batch):
         retrieval_count = request_token_upper_bound([{'role':'user','content':canonical_bytes(
             {'source_columns':SOURCE_COLUMNS,'sources':retrieval}).decode()}])
         limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
-        if (capsule.get('schema_version') != 'edara.agent-context-capsule/v2'
+        if (capsule.get('schema_version') not in {'edara.agent-context-capsule/v2','edara.agent-context-capsule/v3'}
                 or capsule.get('retrieval_token_count') != retrieval_count
                 or capsule.get('retrieval_token_limit') != 6000 or capsule['token_limit'] != limit):
             raise StateStoreError('Native context budgets differ from their frozen accounting.')

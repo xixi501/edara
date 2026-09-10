@@ -19,7 +19,34 @@ def advance_to(loop, policy, capability):
     raise AssertionError('Offline native scenario did not reach its requested capability.')
 
 
-def test_native_proposal_normal_and_complete_sources(tmp_path):
+def structured_contexts(monkeypatch):
+    import json
+    from edara.agent.research_memory import CAPSULE_V3_SCHEMA, validate_context_capsule
+    from edara.agent.store_v2 import digest
+    from edara.agent.contracts import canonical_json_bytes
+    original = f.context_factory
+    def capture(view, **kwargs):
+        capsule = original(view, **kwargs)
+        try:
+            document = json.loads(kwargs['prompt'])
+        except ValueError:
+            return capsule
+        if not isinstance(document,dict) or canonical_json_bytes(document).decode().strip()!=kwargs['prompt']:
+            return capsule
+        body = json.loads(capsule['messages'][1]['content'])
+        body['query'] = document
+        capsule['messages'][1]['content'] = canonical_json_bytes(body).decode().strip()
+        capsule['schema_version'] = CAPSULE_V3_SCHEMA
+        capsule['token_count'] = sum((len(m['content'].encode())+3)//4 for m in capsule['messages'])
+        capsule['capsule_sha256'] = digest({k:v for k,v in capsule.items() if k!='capsule_sha256'})
+        return validate_context_capsule(capsule)
+    monkeypatch.setattr(f,'context_factory',capture)
+
+
+@pytest.mark.parametrize('structured',[False,True])
+def test_native_proposal_normal_and_complete_sources(tmp_path, monkeypatch, structured):
+    if structured:
+        structured_contexts(monkeypatch)
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,transports = f.setup(store,initialize=True)
         result = loop.run(clock=lambda:f.NOW,policy_model=policy)
@@ -34,6 +61,9 @@ def test_native_proposal_normal_and_complete_sources(tmp_path):
         assert all('evidence_ref' in row for row in evidence_view['evidence'])
         assert 'source_snapshot_sha256' not in evidence_view
         assert all(t.sends > 0 for t in transports)
+        if structured:
+            assert any(ref.object_schema == 'edara.agent-context-capsule/v3'
+                       for _,ref in store.view().references('contexts'))
         assert store.verify()['verdict'] == 'passed'
         head = store.head()
     with f.open_store(tmp_path) as store:
@@ -266,8 +296,13 @@ def test_native_hypothesis_rejection_stays_rejected_and_routes(route,tmp_path):
         assert len(rejected)==1 and store.read_object(rejected[0])['verdict']=='rejected'
         policy.transport.preferred_prefix = SWITCH_PREFIX if route=='switch' else NARROW_PREFIX
         wanted = 'proposal.hypothesis.rival.expand' if route == 'switch' else 'proposal.hypothesis.revise'
-        policy.transport.choose_action = lambda view, selected: next(
-            (action for action in view['legal_actions'] if action['capability_id'] == wanted), selected)
+        def choose_recovery_once(view, selected):
+            action = next((a for a in view['legal_actions'] if a['capability_id'] == wanted), None)
+            if action is not None:
+                policy.transport.choose_action = None
+                return action
+            return selected
+        policy.transport.choose_action = choose_recovery_once
         transports[1].delegate.hypothesis_payload = {'verdict':'accepted','issues':[]}
         result = loop.run(clock=lambda:f.NOW,policy_model=policy)
         assert result['status']=='completed',result
@@ -335,7 +370,10 @@ def resume_proposal(path):
                     usage=model_budget_usage(store.view()),audit=store.verify()['verdict'])
 
 
-def test_native_proposal_response_recovery_new_process(tmp_path):
+@pytest.mark.parametrize('structured',[False,True])
+def test_native_proposal_response_recovery_new_process(tmp_path, monkeypatch, structured):
+    if structured:
+        structured_contexts(monkeypatch)
     import json,subprocess,sys
     from pathlib import Path
     from edara.agent.model_budget_state import model_budget_usage
@@ -353,6 +391,8 @@ def test_native_proposal_response_recovery_new_process(tmp_path):
                  if store.read_object(ref)['phase']=='received']
         assert len(calls)==1
         original_context = store.read_object(ObjectRef.parse(store.read_object(calls[0][1])['request_ref']))['context_ref']
+        if structured:
+            assert original_context['object_schema'] == 'edara.agent-context-capsule/v3'
     script = 'import sys,json;sys.path.insert(0,sys.argv[1]);from test_agent_native_proposal import resume_proposal;print(json.dumps(resume_proposal(sys.argv[2])))'
     process = subprocess.run([sys.executable,'-c',script,str(Path(__file__).parent),str(root)],
                              capture_output=True,text=True,check=True)

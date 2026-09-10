@@ -28,7 +28,7 @@ def fixture_transition(view, batch):
             view.read_object(update.value)
 
 
-def setup(tmp_path, state, workspace, *, reported=0.5):
+def setup(tmp_path, state, workspace, *, reported=0.5, installed=False):
     containers,coder = Containers(reported=reported),Coding()
     executor = DockerExperimentExecutor(executable=Path('docker'),context='desktop-linux',image='sha256:'+'a'*64,
         cpus=1,memory_bytes=1024**3,pids_limit=64,timeout_seconds=20,run_command=containers)
@@ -36,7 +36,17 @@ def setup(tmp_path, state, workspace, *, reported=0.5):
                 expected_artifacts=[dict(artifact_id='raw',produced_by='measure'),dict(artifact_id='aggregate',produced_by='measure')])
     bundle = dict(execution_card=card,resource_preparation=dict(items=[]),execution_card_sha256='b'*64,
                   experiment_plan_sha256='c'*64,method_sha256='d'*64,resource_preparation_sha256='e'*64)
-    adapter = IsolatedCodingAdapter(coder=coder,executor=executor,environment={'fixture':True},max_rounds=3,workspace=workspace)
+    environment = {'fixture':True}
+    if installed:
+        from edara.agent.experiment_resources import environment_binding, ENVIRONMENT_RESOURCE_SCHEMA
+        environment = dict(schema_version='edara.execution-resource-summary/v1',probe_sha256='f'*64,
+                           experiment_container={'numpy':'2.1.3'})
+        body = dict(schema_version=ENVIRONMENT_RESOURCE_SCHEMA,execution_card_sha256='b'*64,
+                    source_state_ref=state,resource_root=str(tmp_path/'resources'),status='ready_for_coding',
+                    items=[],environment=environment_binding(environment,executor.image))
+        identifier = 'resource-preparation-'+hashlib.sha256(json.dumps(body,ensure_ascii=True,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        bundle['resource_preparation'] = dict(body,preparation_id=identifier)
+    adapter = IsolatedCodingAdapter(coder=coder,executor=executor,environment=environment,max_rounds=3,workspace=workspace)
     implementation = adapter.implement(work_directory=tmp_path/'implementation',bundle=bundle,
                                        python_executable=None,source_state_ref=state)
     return containers,coder,implementation,IsolatedExperimentRunner(executor),card
@@ -122,6 +132,61 @@ def test_coding_output_feedback_preserves_response_and_repairs_only_candidate(tm
             assert implementation['coding_rounds'][1]['source_files']
         response=tmp_path/'implementation/coding/1/response.json'
         assert json.loads(response.read_text())['metrics_path']=='/outputs/metrics.json'
+
+
+@pytest.mark.parametrize('missing',['files','metric_checks','correspondence','output_bindings','installed_resource'])
+def test_incomplete_coding_handoff_is_repaired_before_execution(tmp_path,monkeypatch,missing):
+    original = Coding.turn
+    def turn(self, **kwargs):
+        result = original(self,**kwargs)
+        result['status'] = 'ready_for_review'
+        result['dependency_requests'] = [dict(name='numpy',version='2.1.3',reason='Required by the code.')]
+        if len(self.previous)==1:
+            if missing=='installed_resource':
+                result['status']='resource_required'
+            else:
+                result[missing]=[]
+        else:
+            assert kwargs['previous']['validation_feedback']['reason']
+            prior=json.loads(kwargs['previous']['invalid_handoff'])
+            assert prior['dependency_requests']==result['dependency_requests']
+        (kwargs['directory']/'response.json').write_text(json.dumps(result),encoding='utf-8')
+        return result
+    monkeypatch.setattr(Coding,'turn',turn)
+    with AgentStateStoreV2.create(tmp_path/'run',codecs=(*RESEARCH_CODECS,*EXPERIMENT_CODECS),
+            validators={'fixture':fixture_transition},source_manifest={'fixture':'incomplete-handoff'}) as store:
+        workspace=ResearchWorkspaceV2(store,input_refs=[])
+        containers,coder,implementation,_,_=setup(tmp_path,store.head().as_dict(),workspace,installed=True)
+        assert implementation['status']=='ready_for_review' and len(coder.previous)==2
+        assert containers.started==0 and not (tmp_path/'implementation/snapshots/1').exists()
+        assert (tmp_path/'implementation/coding/1/feedback.json').is_file()
+        assert implementation['coding_rounds'][0]['feedback']
+
+
+def test_unavailable_dependency_remains_a_real_resource_block(tmp_path,monkeypatch):
+    original=Coding.turn
+    def turn(self,**kwargs):
+        result=original(self,**kwargs)
+        result['dependency_requests']=[dict(name='numpy',version='9.0',reason='Unavailable version requested.')]
+        result['status']='resource_required'
+        return result
+    monkeypatch.setattr(Coding,'turn',turn)
+    with AgentStateStoreV2.create(tmp_path/'run',codecs=(*RESEARCH_CODECS,*EXPERIMENT_CODECS),
+            validators={'fixture':fixture_transition},source_manifest={'fixture':'missing-dependency'}) as store:
+        with pytest.raises(StateStoreError,match='design/resource update'):
+            setup(tmp_path,store.head().as_dict(),ResearchWorkspaceV2(store,input_refs=[]),installed=True)
+        assert not list((tmp_path/'implementation').rglob('feedback.json'))
+
+
+def test_coding_transport_integrity_error_is_not_output_feedback(tmp_path,monkeypatch):
+    def turn(self,**kwargs):
+        raise StateStoreError('Frozen coding input changed.')
+    monkeypatch.setattr(Coding,'turn',turn)
+    with AgentStateStoreV2.create(tmp_path/'run',codecs=(*RESEARCH_CODECS,*EXPERIMENT_CODECS),
+            validators={'fixture':fixture_transition},source_manifest={'fixture':'coding-integrity'}) as store:
+        with pytest.raises(StateStoreError,match='Frozen coding input changed'):
+            setup(tmp_path,store.head().as_dict(),ResearchWorkspaceV2(store,input_refs=[]))
+        assert not list((tmp_path/'implementation').rglob('feedback.json'))
 
 
 def test_v2_program_arguments_can_repeat_values(tmp_path):

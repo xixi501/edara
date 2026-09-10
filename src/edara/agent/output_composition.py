@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from edara.llm.client import parse_json_response
+from .research_memory import context_query
 from .store_v2 import ObjectCodec, ObjectRef, StateStoreError, digest
 
 SCHEMA = 'edara.model-output-composition/v1'
@@ -64,7 +65,7 @@ def reuse_output(view,feedback,*,role,ordinal,invocation_id,system,prompt,identi
     call = view.get('model_calls',key)
     request = view.read_object(ObjectRef.parse(call['request_ref']))
     context = view.read_object(ObjectRef.parse(request['context_ref']))
-    old_prompt = json.loads(context['messages'][1]['content'])['query'].split('\n<output_correction>\n',1)[0]
+    old_prompt = context_query(context).split('\n<output_correction>\n',1)[0]
     if old_prompt!=prompt or context['messages'][0]['content']!=system or request['model_identity']!=identity:
         raise StateStoreError('Reused subcall does not have the original model inputs.')
     from .model_transport import research_request_sha256
@@ -156,7 +157,7 @@ def validate_transition(view,batch):
                     or view.reference('output_reuses',update.key) is not None):
                 raise StateStoreError('Subcall reuse is outside the verified preceding calls.')
             context = view.read_object(ObjectRef.parse(request['context_ref']))
-            prompt = json.loads(context['messages'][1]['content'])['query'].split('\n<output_correction>\n',1)[0]
+            prompt = context_query(context).split('\n<output_correction>\n',1)[0]
             if digest(prompt)!=value['prompt_sha256']:
                 raise StateStoreError('Reused subcall inputs changed.')
             receipt = view.read_object(ObjectRef.parse(value['receipt_ref']))

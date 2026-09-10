@@ -9,6 +9,7 @@ from .plan_state import read_plan
 from .policy import POLICY_VIEW_V3_SCHEMA, POLICY_VIEW_V4_SCHEMA, _RESEARCH_POLICY_SYSTEM_PROMPT, _RESEARCH_POLICY_USER_TEMPLATE, validate_agent_policy_view_v3, validate_policy_decision_v2
 from .research_kernel import ResearchEvidenceAgentKernel
 from .skill_contracts import canonical_sha256
+from .research_memory import context_query
 from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateRef, StateStoreError, StateUpdate
 from .policy import policy_messages
 from .task_state import read_task_root
@@ -112,7 +113,7 @@ def validate_turn_transition(view, batch):
             if (request["model_identity"] != root["policy_identity"] or context["role"] != "policy"
                     or view.read_blob(ObjectRef.parse(root["prompt_capsule"])) != POLICY_PROMPT_BYTES
                     or context["messages"][0]["content"] != system
-                    or json.loads(context["messages"][1]["content"])["query"] != prompt):
+                    or context_query(context) != prompt):
                 raise StateStoreError("Policy response belongs to another role, prompt or view.")
             response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
                 model_id=root["policy_identity"]["model_id"], usage=call["usage"], view=view)

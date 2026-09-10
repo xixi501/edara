@@ -9,6 +9,7 @@ from .plan_state import read_plan
 from .proposal_skills import EVIDENCE_BIND_CAPABILITY, _ProposalSkill
 from .research_capability_routing import research_node
 from .skill_contracts import build_skill_spec
+from .research_memory import context_query
 from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError
 from .exploration_design import REVISION_SCHEMA, PACKAGE_SCHEMA, validate_linked_revision, validate_joint_package
 
@@ -155,7 +156,7 @@ def validate_native_proposal_transition(view, batch):
         prepared = view.get('skill_invocations',invocation_id)
         if prepared is None or prepared['invocation']['capability_id'] not in {HYPOTHESIS_REVIEW_CAPABILITY,DESIGN_REVIEW_CAPABILITY}:
             continue
-        query = json.loads(request['messages'][1]['content'])['query']
+        query = context_query(request)
         prompt = json.loads(query.split('\n<output_correction>\n',1)[0])
         from .exploration_design import frozen_resources
         if prompt.get('resource_summary') != frozen_resources(view):

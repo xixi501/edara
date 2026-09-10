@@ -5,6 +5,7 @@ from edara.llm.client import parse_json_response
 from .contracts import canonical_json_bytes
 from .policy import _RESEARCH_POLICY_SYSTEM_PROMPT, _RESEARCH_POLICY_USER_TEMPLATE, validate_agent_policy_view_v3, validate_policy_decision_v2
 from .policy import policy_messages, _PARAMETERIZED_SYSTEM, _PARAMETERIZED_TEMPLATE
+from .research_memory import context_query
 from .store_v2 import ObjectRef, StateRef, StateStoreError, digest
 from .task_state import read_task_root
 from .exploration_design import native_policy_messages
@@ -32,7 +33,7 @@ class NativePolicyModel:
             context = journal.store.read_object(ObjectRef.parse(request["context_ref"]))
             if context["role"] != "policy":
                 continue
-            query = json.loads(context["messages"][1]["content"])["query"]
+            query = context_query(context)
             try:
                 encoded = query.split("<policy_view>\n", 1)[1].rsplit("\n</policy_view>", 1)[0]
                 view = validate_agent_policy_view_v3(json.loads(encoded))
@@ -67,7 +68,7 @@ class NativePolicyModel:
             context = journal.store.read_object(ObjectRef.parse(request["context_ref"]))
         if (context["role"] != "policy" or context["state_ref"] != view["source_state_ref"]
                 or context["messages"][0]["content"] != system
-                or json.loads(context["messages"][1]["content"])["query"] != prompt):
+                or context_query(context) != prompt):
             raise StateStoreError("Policy context differs from its fixed decision view.")
         self.last_call_id = journal.prepare(operation, context, parameters=self.parameters)
         from .model_transport import ProviderOutputEmpty,ProviderOutputTruncated

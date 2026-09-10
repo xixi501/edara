@@ -6,6 +6,7 @@ from typing import Mapping
 
 from edara.errors import ArtifactValidationError
 from .skill_contracts import canonical_sha256
+from .research_memory import context_query
 from .store_v2 import ObjectRef
 from .task_state import read_task_root
 
@@ -248,7 +249,7 @@ def validate_linked_execution(view, execution, batch):
     record, request = calls[0]
     if request['model_identity'] != read_model_authorization(view)['roles']['proposer']['identity']:
         raise StateStoreError('Linked revision belongs to another model role.')
-    prompt = json.loads(json.loads(request['messages'][1]['content'])['query'].split('\n<output_correction>\n',1)[0])
+    prompt = json.loads(context_query(request).split('\n<output_correction>\n',1)[0])
     strategy = {0:'narrow_hypothesis',1:'revise_method',2:'revise_experiment'}[inputs['strategy_code']]
     expected_inputs = dict(**originals, issues=issues, strategy=strategy)
     from .output_feedback import repair_feedback, previous_output

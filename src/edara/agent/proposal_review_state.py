@@ -7,6 +7,7 @@ from .model_budget_state import read_model_authorization
 from .proposal_model_ports import _REVIEWER_SYSTEM, proposal_review_evidence_view
 from .proposal_skills import HYPOTHESIS_REVIEW_CAPABILITY, DESIGN_REVIEW_CAPABILITY
 from .research_workspace_v2 import ResearchArtifactReadView
+from .research_memory import context_query
 from .store_v2 import ObjectRef, StateStoreError
 
 
@@ -31,7 +32,7 @@ def validate_proposal_review_response(view, execution, batch):
     response,_=read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
         model_id=request['model_identity']['model_id'],usage=record['usage'], view=view)
     payload,_=parse_json_response(provider_response_content(response))
-    query=json.loads(request['messages'][1]['content'])['query']
+    query=context_query(request)
     prompt=json.loads(query.split('\n<output_correction>\n',1)[0])
     inputs={'candidate':workspace.read_json(call['inputs']['candidate_sha256']),
             'evidence_view':workspace.read_json(call['inputs']['evidence_view_sha256'])}

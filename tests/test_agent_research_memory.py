@@ -5,7 +5,7 @@ import json
 import sqlite3
 import numpy as np
 import pytest
-from edara.agent.research_memory import CAPSULE_CODEC, MEMORY_CODEC, MemoryQuery, ResearchMemoryIndex, build_context_capsule, build_memory_item, lexical_terms, validate_context_transition, validate_memory_transition
+from edara.agent.research_memory import CAPSULE_CODEC, CAPSULE_V3_CODEC, MEMORY_CODEC, MemoryQuery, ResearchMemoryIndex, build_context_capsule, build_memory_item, lexical_terms, validate_context_transition, validate_memory_transition
 from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, ObjectCodec, StateStoreError, StateUpdate, canonical_bytes, digest
 
 class FixtureEncoder:
@@ -23,7 +23,7 @@ class FixtureEncoder:
 @pytest.fixture
 def store(tmp_path):
     source_codec = ObjectCodec("source", "fixture.source/v1", lambda value: value)
-    with AgentStateStoreV2.create(tmp_path, codecs=[source_codec, MEMORY_CODEC, CAPSULE_CODEC],
+    with AgentStateStoreV2.create(tmp_path, codecs=[source_codec, MEMORY_CODEC, CAPSULE_CODEC, CAPSULE_V3_CODEC],
                                  validators={"memory_v1": validate_memory_transition,
                                              "context_v1": validate_context_transition},
                                  source_manifest={"fixture": "memory"}) as value:
@@ -151,6 +151,47 @@ def test_context_rejects_relabelled_quote_even_with_recomputed_capsule_hash(stor
     with pytest.raises(StateStoreError, match="original source"):
         store.commit(store.head(), CommitBatch((StateUpdate("contexts", capsule["capsule_sha256"], ref),)))
     index.close()
+
+
+def test_oversized_json_request_compacts_without_losing_scientific_content(store):
+    from edara.agent.contracts import canonical_json_bytes
+    from edara.agent.research_memory import context_query, ContextBudgetExceeded
+    from edara.agent.research_context import request_token_upper_bound
+    item = add(store, 'Counterevidence: the measured result was negative.')
+    index = ResearchMemoryIndex(store.view(), role='proposer', research_scope='scope-a', encoder=FixtureEncoder())
+    try:
+        result = index.query(query(store, required_ids=(item['memory_id'],)))
+        document = {'review_issues':['retain the negative result'], 'seed':31,
+                    'steps':[{'equation':'c[t+1] = a*(n[t]-lambda*c[t]) + r[t]',
+                              'data_split':'calibration != evaluation', 'index':i} for i in range(50)]}
+        prompt = canonical_json_bytes(document).decode().strip()
+        options = dict(instructions='Review all steps and counterevidence.', model_identity={'model':'fixture'},
+                       count_tokens=request_token_upper_bound, tokenizer_identity={'fixture':'byte-bound'},
+                       request_prompt=prompt)
+        original = build_context_capsule(result, request_token_limit=100000, **options)
+        limit = original['token_count'] - 1
+        with pytest.raises(ContextBudgetExceeded):
+            build_context_capsule(result, request_token_limit=limit, **options)
+        compact = build_context_capsule(result, request_token_limit=limit, compact_request=True, **options)
+        assert compact['schema_version'] == CAPSULE_V3_CODEC.schema
+        assert context_query(compact) == prompt
+        assert json.loads(compact['messages'][1]['content'])['query'] == document
+        assert compact['required_ids'] == original['required_ids']
+        assert compact['source_refs'] == original['source_refs']
+        assert compact['token_count'] < original['token_count']
+        ref = store.put_object('context_capsule',compact)
+        store.commit(store.head(),CommitBatch((StateUpdate('contexts',compact['capsule_sha256'],ref),)))
+        assert context_query(store.read_object(ref)) == prompt
+        assert store.verify()['verdict'] == 'passed'
+        # Unique necessary material cannot be silently truncated or summarized.
+        with pytest.raises(ContextBudgetExceeded):
+            build_context_capsule(result, request_token_limit=200, compact_request=True, **options)
+        # A plain-text instruction containing JSON is not reinterpreted as a document.
+        with pytest.raises(ContextBudgetExceeded):
+            build_context_capsule(result, request_token_limit=limit, compact_request=True,
+                                  **dict(options, request_prompt=prompt+'\nKeep every limitation.'))
+    finally:
+        index.close()
 
 
 def test_persisted_index_reloads_without_encoding_and_reuses_only_new_fragments(store):

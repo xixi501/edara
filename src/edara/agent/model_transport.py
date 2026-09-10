@@ -10,6 +10,7 @@ from .model_budget_state import read_model_authorization
 from .task_state import read_task_root
 from .contracts import canonical_json_bytes
 from .research_contracts import build_research_model_call
+from .research_memory import context_query
 from .store_v2 import ObjectRef, StateStoreError, canonical_bytes
 
 DELIVERY_SCHEMA = "edara.agent-provider-delivery/v1"
@@ -371,7 +372,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         # Reusing a result must preserve the original task prompt and all
         # selected sources; do not rebuild context against a later commit.
         if (context["role"] != self.role or context["messages"][0]["content"] != system
-                or json.loads(context["messages"][1]["content"])["query"] != prompt):
+                or context_query(context) != prompt):
             raise StateStoreError("Research prompt differs from its captured operation context.")
         call_id = journal.prepare(operation, context, parameters=self.parameters)
         self.last_receipt = None

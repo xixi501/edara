@@ -15,9 +15,10 @@ from edara.agent.proposal_skills import ProposalDesignCapabilityPack, PROPOSAL_C
 from edara.agent.research_workspace_v2 import ResearchWorkspaceV2
 from edara.agent.store_v2 import AgentStateStoreV2, ObjectRef
 from edara.agent.task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
+from edara.agent.research_memory import CAPSULE_V3_CODEC, context_query
 
 NOW = c.NOW
-CODECS = (*c.CODECS, *PROPOSAL_CODECS)
+CODECS = (*c.CODECS, *PROPOSAL_CODECS, CAPSULE_V3_CODEC)
 VALIDATORS = c.VALIDATORS | {'native_proposal':validate_native_proposal_transition}
 
 
@@ -44,7 +45,7 @@ class ProposalTransport:
     def obtain(self, call_id):
         if self.journal.record(call_id)['phase'] not in {'received','committed'}:
             request = self.journal.dispatch(call_id)
-            prompt_text = json.loads(request['messages'][1]['content'])['query']
+            prompt_text = context_query(request)
             value = self.response(prompt_text)
             raw = canonical_json_bytes({'model':self.identity['model_id'],
                 'choices':[{'message':{'content':json.dumps(value) + self.content_suffix}}],

@@ -14,6 +14,7 @@ from .store_v2 import StateStoreError, ObjectRef, _checked_path
 SCHEMA = 'edara.acceptance-campaign/v1'
 BUCKETS = {'research': 9000, 'judge': 1000}
 LIMIT_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v1'
+FUNDING_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v2'
 OPERATIONAL_LIMITS = ('max_calls', 'max_total_tokens')
 
 
@@ -95,18 +96,18 @@ def create_campaign(path, *, prices, conversion):
         handle.close()
 
 
-def _effective_policy(root, manifest, binding, receipt):
+def _effective_campaign(root, manifest, binding, receipt):
     """Read an explicit limits amendment; original fees and attempts remain fixed."""
     validate_budget_receipt(receipt)
     base = campaign_policy(manifest, binding['bucket'])
     policy = receipt['policy']
     if policy == base:
-        return policy
-    if binding['bucket'] != 'research' or any(policy[k] != base[k] for k in base if k not in OPERATIONAL_LIMITS):
-        raise StateStoreError('Campaign monetary policy or pricing changed.')
+        return policy, BUCKETS[binding['bucket']]
+    if binding['bucket'] != 'research':
+        raise StateStoreError('Judge allocation cannot be changed by a research amendment.')
     archive = _checked_path(root/'limit-amendments')
     amendment = json.loads(_checked_path(archive/(receipt['policy_sha256']+'.json')).read_bytes())
-    if (amendment.get('schema_version') != LIMIT_AMENDMENT_SCHEMA
+    if (amendment.get('schema_version') not in {LIMIT_AMENDMENT_SCHEMA,FUNDING_AMENDMENT_SCHEMA}
             or amendment.get('binding') != binding or amendment.get('target_policy') != policy):
         raise StateStoreError('Campaign limits lack their bound amendment.')
     sha = amendment['previous_receipt_sha256']
@@ -116,19 +117,36 @@ def _effective_policy(root, manifest, binding, receipt):
     if hashlib.sha256(raw).hexdigest() != sha:
         raise StateStoreError('Prior campaign receipt snapshot changed.')
     previous = json.loads(raw)
-    validate_budget_receipt(previous)
-    if (any(previous['policy'][k] != base[k] for k in base if k not in OPERATIONAL_LIMITS)
-            or any(type(policy[k]) is not int or policy[k] < previous['policy'][k] for k in OPERATIONAL_LIMITS)
+    previous_policy, previous_fen = _effective_campaign(root,manifest,binding,previous)
+    target_fen = previous_fen
+    mutable = set(OPERATIONAL_LIMITS)
+    if amendment['schema_version'] == FUNDING_AMENDMENT_SCHEMA:
+        additional = amendment.get('additional_budget_fen')
+        target_fen = amendment.get('target_budget_fen')
+        if (type(additional) is not int or additional < 0 or type(target_fen) is not int
+                or amendment.get('previous_budget_fen') != previous_fen
+                or target_fen != previous_fen + additional):
+            raise StateStoreError('Research funding amendment differs from its explicit addition.')
+        maximum = int((Decimal(target_fen)*10000/Decimal(manifest['conversion']['cny_per_usd']))
+                      .to_integral_value(rounding=ROUND_FLOOR))
+        if policy['max_cost_microusd'] != maximum:
+            raise StateStoreError('Research monetary ceiling differs from the authorized CNY total.')
+        mutable.add('max_cost_microusd')
+    if (any(policy[k] != previous_policy[k] for k in base if k not in mutable)
+            or any(type(policy[k]) is not int or policy[k] < previous_policy[k] for k in mutable)
             or policy == previous['policy']
             or receipt['attempts'][:len(previous['attempts'])] != previous['attempts']):
         raise StateStoreError('Campaign amendment changed prior attempts or fees.')
-    return policy
+    return policy, target_fen
 
 
-def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_receipt_sha256, reason):
+def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_receipt_sha256, reason,
+                           additional_budget_fen=0):
     """Operator maintenance after authorization, never an Agent research action."""
     if binding.get('bucket') != 'research' or not isinstance(reason, str) or not reason.strip():
         raise StateStoreError('A research limits amendment requires its reason.')
+    if type(additional_budget_fen) is not int or additional_budget_fen < 0:
+        raise StateStoreError('Additional research funding requires a nonnegative integer number of fen.')
     root = _directory(binding['directory'])
     handle = _lock(root)
     try:
@@ -140,8 +158,13 @@ def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_rec
         if hashlib.sha256(raw).hexdigest() != expected_receipt_sha256:
             raise StateStoreError('Campaign receipt changed before limits amendment.')
         previous = json.loads(raw)
-        policy = _effective_policy(root, json.loads(manifest_raw), binding, previous)
+        manifest = json.loads(manifest_raw)
+        policy, previous_fen = _effective_campaign(root, manifest, binding, previous)
         target = {**policy, 'max_calls':max_calls, 'max_total_tokens':max_total_tokens}
+        target_fen = previous_fen + additional_budget_fen
+        if additional_budget_fen:
+            target['max_cost_microusd'] = int((Decimal(target_fen)*10000/Decimal(manifest['conversion']['cny_per_usd']))
+                                             .to_integral_value(rounding=ROUND_FLOOR))
         target_sha = policy_sha256(target)
         if target == policy or any(target[k] < policy[k] for k in OPERATIONAL_LIMITS):
             raise StateStoreError('Operational limits must increase without reducing another limit.')
@@ -161,9 +184,12 @@ def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_rec
             raise StateStoreError('Limits amendment already staged; inspect its retained records.')
         amendment = dict(schema_version=LIMIT_AMENDMENT_SCHEMA, binding=dict(binding), reason=reason,
                          previous_receipt_sha256=expected_receipt_sha256, target_policy=target)
+        if additional_budget_fen or previous_fen != BUCKETS['research']:
+            amendment.update(schema_version=FUNDING_AMENDMENT_SCHEMA,additional_budget_fen=additional_budget_fen,
+                             previous_budget_fen=previous_fen,target_budget_fen=target_fen)
         atomic_write_bytes(snapshot, raw)
         atomic_write_json(amendment_path, amendment)
-        _effective_policy(root, json.loads(manifest_raw), binding, updated)
+        _effective_campaign(root, manifest, binding, updated)
         atomic_write_json(path, updated)
         return amendment
     finally:
@@ -196,7 +222,8 @@ class CampaignLedger(LLMBudgetLedger):
                 raise StateStoreError('Campaign ledger missing; cannot reset its budget.')
             receipt_path = self.root/(binding['bucket']+'.json')
             receipt = json.loads(_checked_path(receipt_path).read_bytes())
-            super().__init__(_effective_policy(self.root, self.manifest, binding, receipt), receipt_path)
+            policy, self.budget_fen = _effective_campaign(self.root, self.manifest, binding, receipt)
+            super().__init__(policy, receipt_path)
             self._binding_root = _checked_path(self.root / 'bindings' / binding['bucket'])
             self._binding_root.mkdir(parents=True, exist_ok=True)
         except BaseException:
@@ -316,10 +343,10 @@ class CampaignLedger(LLMBudgetLedger):
             raise StateStoreError('Saved response belongs to another campaign request.')
 
     def report(self):
-        return _report(self.manifest,self.binding,self.receipt())
+        return _report(self.manifest,self.binding,self.receipt(),self.budget_fen)
 
 
-def _report(manifest,binding,receipt):
+def _report(manifest,binding,receipt,budget_fen):
     fx = Decimal(manifest['conversion']['cny_per_usd'])
     amounts = {'confirmed':0, 'reserved_or_uncertain':0}
     estimated = 0
@@ -328,10 +355,10 @@ def _report(manifest,binding,receipt):
         amounts[key] += attempt['charged_cost_microusd']
         if attempt['status']=='estimated':
             estimated += attempt['charged_cost_microusd']
-    result = dict(bucket=binding['bucket'], budget_fen=BUCKETS[binding['bucket']],
+    result = dict(bucket=binding['bucket'], budget_fen=budget_fen,
         accounting='Conservative cache-miss price upper bound; not a provider invoice.',
         cny_upper_bound={k:str(Decimal(v)*fx/1000000) for k,v in amounts.items()},
-        remaining_cny=str(Decimal(BUCKETS[binding['bucket']])/100-sum(Decimal(v)*fx/1000000 for v in amounts.values())),
+        remaining_cny=str(Decimal(budget_fen)/100-sum(Decimal(v)*fx/1000000 for v in amounts.values())),
         attempted_calls=receipt['totals']['attempted_calls'], manifest_sha256=binding['manifest_sha256'])
     result['operational_limits'] = {k:receipt['policy'][k] for k in OPERATIONAL_LIMITS}
     result['charged_tokens'] = receipt['totals']['charged_tokens']
@@ -349,5 +376,5 @@ def read_campaign_report(binding):
         raise StateStoreError('Frozen campaign manifest changed.')
     manifest=json.loads(raw)
     receipt=json.loads(_checked_path(root/(binding['bucket']+'.json')).read_bytes())
-    _effective_policy(root,manifest,binding,receipt)
-    return _report(manifest,binding,receipt)
+    _,budget_fen = _effective_campaign(root,manifest,binding,receipt)
+    return _report(manifest,binding,receipt,budget_fen)

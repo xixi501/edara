@@ -293,7 +293,8 @@ def test_campaign_limit_extension_preserves_money_and_history(tmp_path):
         read_campaign_report(binding)
 
 
-def test_campaign_limit_extension_rejects_drift_and_active_reservations(tmp_path):
+@pytest.mark.parametrize('additional',[0,10000])
+def test_campaign_limit_extension_rejects_drift_and_active_reservations(tmp_path,additional):
     import hashlib
     from edara.agent.campaign_budget import extend_campaign_limits
     binding = dict(campaign(tmp_path/'campaign'),bucket='research')
@@ -302,13 +303,77 @@ def test_campaign_limit_extension_rejects_drift_and_active_reservations(tmp_path
         reserve(ledger)
     raw = path.read_bytes()
     kwargs = dict(max_calls=10000,max_total_tokens=100000000,
-                  expected_receipt_sha256=hashlib.sha256(raw).hexdigest(),reason='Authorized test change.')
+                  expected_receipt_sha256=hashlib.sha256(raw).hexdigest(),reason='Authorized test change.',
+                  additional_budget_fen=additional)
     with pytest.raises(StateStoreError,match='active reservation'):
         extend_campaign_limits(binding,**kwargs)
     with pytest.raises(StateStoreError,match='changed before'):
         extend_campaign_limits(binding,**{**kwargs,'expected_receipt_sha256':'0'*64})
     assert path.read_bytes() == raw
     assert not (tmp_path/'campaign/limit-amendments').exists()
+
+
+def test_research_funding_addition_preserves_prior_allocation_and_attempts(tmp_path):
+    import hashlib
+    from edara.agent.campaign_budget import extend_campaign_limits,read_campaign_report
+    binding = dict(campaign(tmp_path/'campaign'),bucket='research')
+    root = tmp_path/'campaign'
+    with CampaignLedger(binding,scope_id='old') as ledger:
+        paid=reserve(ledger,'paid')
+        ledger.reconcile(paid,response_model='deepseek-v4-flash',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+        unknown=reserve(ledger,'unknown')
+        with pytest.raises(LLMBudgetError):
+            ledger.reconcile(unknown,response_model='unapproved',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+    def amend(additional=0,calls=9000):
+        raw=(root/'research.json').read_bytes()
+        return extend_campaign_limits(binding,max_calls=calls,max_total_tokens=100000000,
+            expected_receipt_sha256=hashlib.sha256(raw).hexdigest(),reason='Explicit offline operator authorization.',
+            additional_budget_fen=additional)
+    amend()  # A pre-existing v1 operational amendment remains verifiable.
+    original=(root/'research.json').read_bytes();before=read_campaign_report(binding)
+    manifest=(root/'campaign.json').read_bytes();judge=(root/'judge.json').read_bytes()
+    addition=amend(10000)
+    assert addition['schema_version']=='edara.campaign-limit-amendment/v2'
+    assert (addition['previous_budget_fen'],addition['target_budget_fen'])==(9000,19000)
+    assert (root/'limit-amendments'/(addition['previous_receipt_sha256']+'.receipt.json')).read_bytes()==original
+    with CampaignLedger(binding,scope_id='new') as ledger:
+        receipt=ledger.receipt();after=ledger.report()
+        assert after['budget_fen']==19000
+        assert Decimal(after['remaining_cny'])-Decimal(before['remaining_cny'])==100
+        assert after['cny_upper_bound']==before['cny_upper_bound']
+        assert receipt['attempts']==json.loads(original)['attempts']
+        assert receipt['totals']==json.loads(original)['totals']
+        assert receipt['policy']['pricing']==json.loads(original)['policy']['pricing']
+        with pytest.raises(StateStoreError,match='Another process'):
+            amend(10000)
+    with pytest.raises(StateStoreError,match='changed before'):
+        extend_campaign_limits(binding,max_calls=10000,max_total_tokens=100000000,
+            expected_receipt_sha256=hashlib.sha256(original).hexdigest(),reason='Same stale approval',additional_budget_fen=10000)
+    # A later operational change does not lose the appended CNY authority.
+    amend(calls=10000)
+    code='from edara.agent.campaign_budget import CampaignLedger;import json,sys\nwith CampaignLedger(json.loads(sys.argv[1]),scope_id="restart") as ledger: print(json.dumps(ledger.report()))'
+    child=subprocess.run([sys.executable,'-c',code,json.dumps(binding)],capture_output=True,text=True)
+    assert child.returncode==0,child.stderr
+    assert json.loads(child.stdout)['budget_fen']==19000
+    assert (root/'campaign.json').read_bytes()==manifest and (root/'judge.json').read_bytes()==judge
+    from edara.llm.budget import policy_sha256
+    path=root/'limit-amendments'/(policy_sha256(addition['target_policy'])+'.json')
+    addition['target_budget_fen']+=1
+    path.write_text(json.dumps(addition),encoding='utf-8')
+    with pytest.raises(StateStoreError,match='explicit addition'):
+        read_campaign_report(binding)
+
+
+@pytest.mark.parametrize('additional',[-1,True,1.5])
+def test_research_funding_rejects_invalid_amount(tmp_path,additional):
+    import hashlib
+    from edara.agent.campaign_budget import extend_campaign_limits
+    binding=dict(campaign(tmp_path/'campaign'),bucket='research')
+    path=tmp_path/'campaign/research.json';original=path.read_bytes()
+    with pytest.raises(StateStoreError,match='integer number of fen'):
+        extend_campaign_limits(binding,max_calls=10000,max_total_tokens=100000000,
+            expected_receipt_sha256=hashlib.sha256(original).hexdigest(),reason='Invalid amount',additional_budget_fen=additional)
+    assert path.read_bytes()==original
 
 
 @pytest.mark.parametrize('limit',['calls','tokens','cost'])

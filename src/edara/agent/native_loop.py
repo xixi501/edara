@@ -60,11 +60,12 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         if target == 'exploratory-experiment':
             from .exploration_basis import EXPLORATION_BIND_CAPABILITY
             from .research_capability_routing import research_node
-            reference = view.reference('exploration_basis', 'current')
+            adopted = view.reference('experiment_inputs', 'current')
+            reference = adopted or view.reference('exploration_basis', 'current')
             if reference is None:
                 raise StateStoreError('Exploratory experiment initialization lacks its source basis.')
-            frame = research_node(EXPLORATION_BIND_CAPABILITY, [],
-                                  {'basis_sha256': reference.sha256}, state='ready')
+            frame = research_node('experiment.design.adopt' if adopted is not None else EXPLORATION_BIND_CAPABILITY, [],
+                                  {('input_bundle_sha256' if adopted is not None else 'basis_sha256'): reference.sha256}, state='ready')
         else:
             frame = minimum_research_evidence_nodes()[0]
             frame["state"] = "ready"
@@ -332,7 +333,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                     and self.store.view().reference('turn_invocations', turn['turn_id']) is None):
                 return self.pause(created_at=created_at, reason_code='executor_budget_exhausted')
             self.execute_pending(created_at=created_at)
-            if turn['selected_action']['capability_id']=='experiment.run.local':
+            if turn['selected_action']['capability_id'] in {'experiment.run.local','experiment.result.verify'}:
                 from .experiment_export import export_new_formal_result
                 outcome = self.store.view().reference('turn_outcomes',turn['turn_id'])
                 export_new_formal_result(self.store,self.store.read_object(outcome))

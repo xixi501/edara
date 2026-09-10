@@ -1,5 +1,13 @@
 # 安装、运行接口与恢复
 
+## 分组实验与已有设计采用
+
+使用 `runtime_config.template('exploratory-experiment', joint_review=True, coding_container=True, grouped_measurements=True)` 生成 v8 模板，显式填入已核验环境及现有 campaign。`--experiment-input` 与 `--basis` 互斥；前者使用完整的已审设计来源包，后者仍从材料形成新设计。旧 run 必须由原冻结运行库执行只读导出：`python tools/export_reviewed_experiment_input.py --run <source-run> --card <card-sha256> --output <outside-repo-input.json>`。包包含实际科学内容、原请求、响应、上下文及来源身份，不能用局部 `agent-export.json` 代替。
+
+新运行取得采用记录、资源准备、计量计划和独立补充确认，再进入编码及复核。计量补充不允许改变原公式或判断条件；科学歧义仍需设计修订。复核脚本执行错误会保留正式数据，修复并复审后产生新的 verification 操作；数值不一致不能直接归咎于脚本，也不能记为科学负结果。数据、源码及历史审计均保留原版本。
+
+`tools/run_grouped_experiment_observation.py` 使用同一运行入口，观察到首次独立结果解释即按用户授权暂停，导出固定状态报告，不执行 X4-B。该工具接受显式 config、topic、experiment-input、run-dir 和 output。正式输出与复核后结果分别导出，`verification_pending` 表示已保存输出但关键数值尚未核实。
+
 ## P24-X4 新探索配置
 
 探索材料视图下的可选假设评审可以返回整份候选修订。评审定位字段用于说明问题，不作为修改白名单；为回应问题而同步调整主张、机制、范围或未知项后，系统生成新候选并重新进行必要评审。无实际修改或结构无效的输出进入模型反馈，不直接终止研究。正式旧材料视图仍沿用原修订约束，旧 run 不换代码恢复。

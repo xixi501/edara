@@ -370,7 +370,10 @@ _EXPERIMENT_RESULT_REVIEW_SYSTEM = (
 class ExperimentModelReviewer(_ProposalModelPort):
     """GLM-backed review port for code fidelity and formal experiment results."""
 
-    def review_implementation(self, *, execution_card, experiment_plan, method, implementation, source_files):
+    def review_implementation(self, *, execution_card, experiment_plan, method, implementation, source_files,
+                              measurement_plan=None, measurement_review=None, checker=None, checker_source_files=None):
+        additions = {} if measurement_plan is None else dict(measurement_plan=measurement_plan,
+            measurement_review=measurement_review, checker=checker, checker_source_files=checker_source_files)
         return self._call(
             system=_EXPERIMENT_IMPLEMENTATION_REVIEW_SYSTEM,
             operation="review_experiment_implementation",
@@ -380,16 +383,20 @@ class ExperimentModelReviewer(_ProposalModelPort):
                 "issues": "list of {code, message, scientific_change, paths}; paths name relevant source files",
             },
             inputs={"execution_card": execution_card, "experiment_plan": experiment_plan,
-                    "method": method, "implementation": implementation, "source_files": source_files},
+                    "method": method, "implementation": implementation, "source_files": source_files, **additions},
             instruction=("Accept only when the critical scientific implementation matches the reviewed design. "
                 "For an isolated implementation, also check each independent metric specification against the "
                 "card: raw columns, filters, expected counts, units, aggregation and tolerances. Check that output "
                 "bindings cover the actual required raw measurements and conditions. Trial outputs are retained "
                 "engineering evidence, never formal results; do not demand their deletion. A reported trial "
-                "success does not replace checking the supplied code or data-generation rules."),
+                "success does not replace checking the supplied code or data-generation rules. "
+                "For a grouped implementation review both supplied code bases: independently computed formulas, critical "
+                "dependency coverage, raw sample generation and identities, known-answer cases and group completeness. "
+                "Descriptive metrics need preservation but not independent recomputation unless a key calculation depends on them."),
         )
 
-    def review_result(self, *, execution_card, result, stdout, stderr):
+    def review_result(self, *, execution_card, result, stdout, stderr, measurement_plan=None, verification=None):
+        additions={} if measurement_plan is None else dict(measurement_plan=measurement_plan,verification=verification)
         return self._call(
             system=_EXPERIMENT_RESULT_REVIEW_SYSTEM,
             operation="review_experiment_result",
@@ -400,7 +407,7 @@ class ExperimentModelReviewer(_ProposalModelPort):
                 "limitations": "list of limitations on interpretation",
             },
             inputs={"execution_card": execution_card, "result": result,
-                    "stdout_status": stdout, "stderr_status": stderr},
+                    "stdout_status": stdout, "stderr_status": stderr, **additions},
             instruction=("Apply the card's support, failure, inconclusive, and stop rules without changing them. "
                 "If execution_validity is invalid, missing outputs or failed independent recalculations prevent "
                 "a scientific negative result: report execution_invalid. Arithmetic agreement alone does not "

@@ -1074,18 +1074,19 @@ class MethodDesignSkill(_ProposalSkill):
 
 
 class MinimumExperimentDesignSkill(_ProposalSkill):
-    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *, joint_review=False) -> None:
+    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *, joint_review=False, grouped=False) -> None:
         super().__init__(workspace)
         self.proposer = proposer
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
         self._spec = build_skill_spec(
             skill_id="skill.proposal.minimum-experiment",
-            skill_version="v3" if joint_review else "v2",
+            skill_version="v4" if grouped else "v3" if joint_review else "v2",
             capability_id=EXPERIMENT_DESIGN_CAPABILITY,
             input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
                           "method_sha256": "sha256", "feedback_decision_sha256": "sha256",
                           "implementation_review_sha256": "sha256",
-                          **({"resource_preparation_sha256": "sha256"} if joint_review else {})},
+                          **({"resource_preparation_sha256": "sha256"} if joint_review else {}),
+                          **({'measurement_review_sha256':'sha256'} if grouped else {})},
             output_schema={"experiment_plan_sha256": "sha256"},
             required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
             evidence_requirement="independent_evaluator",
@@ -1112,7 +1113,8 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
         feedback_sha = str(call["inputs"]["feedback_decision_sha256"])
         implementation_review_sha = str(call["inputs"]["implementation_review_sha256"])
         resource_sha = str(call["inputs"].get("resource_preparation_sha256", ZERO_SHA256))
-        if sum(x != ZERO_SHA256 for x in (feedback_sha, implementation_review_sha, resource_sha)) > 1:
+        measurement_sha=str(call['inputs'].get('measurement_review_sha256',ZERO_SHA256))
+        if sum(x != ZERO_SHA256 for x in (feedback_sha, implementation_review_sha, resource_sha, measurement_sha)) > 1:
             raise ArtifactValidationError("Experiment redesign accepts one feedback source at a time.")
         if feedback_sha != ZERO_SHA256:
             from .experiment_cycle import validate_feedback_decision
@@ -1154,6 +1156,17 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
                 "execution_card": card,
                 "previous_experiment": prior_experiment,
             }
+        elif measurement_sha != ZERO_SHA256:
+            from .grouped_measurements import validate_measurement_review
+            review=validate_measurement_review(self.workspace.read_json(measurement_sha))
+            card=validate_execution_card(self.workspace.read_json(review['execution_card_sha256']))
+            if (review['verdict']!='design_revision_required' or card['method_sha256']!=_digest(method)
+                    or card['candidate_sha256']!=_digest(candidate)):
+                raise ArtifactValidationError('Measurement feedback does not bind the scientific design being revised.')
+            feedback=dict(source='measurement_review',measurement_review=review,
+                previous_experiment=self.workspace.read_json(card['experiment_plan_sha256']),
+                measurement_plan=self.workspace.read_json(review['measurement_plan_sha256']),
+                target_problem='Resolve the stated scientific ambiguity without silently changing the method. If the method itself needs change, explicitly report it for joint design revision.')
         elif resource_sha != ZERO_SHA256:
             from .experiment_resources import validate_resource_preparation
             preparation = validate_resource_preparation(self.workspace.read_json(resource_sha))
@@ -1706,6 +1719,7 @@ class ProposalDesignCapabilityPack:
     proposer: ProposalProposerPort
     reviewer: ProposalReviewerPort
     joint_review: bool = False
+    grouped: bool = False
 
     def skills(self) -> tuple[SkillPort, ...]:
         _independent_identities(self.proposer.identity, self.reviewer.identity)
@@ -1717,7 +1731,7 @@ class ProposalDesignCapabilityPack:
             HypothesisSelectSkill(self.workspace),
             HypothesisReviewSkill(self.workspace, self.reviewer, self.proposer.identity),
             MethodDesignSkill(self.workspace, self.proposer, joint_review=self.joint_review),
-            MinimumExperimentDesignSkill(self.workspace, self.proposer, joint_review=self.joint_review),
+            MinimumExperimentDesignSkill(self.workspace, self.proposer, joint_review=self.joint_review,grouped=self.grouped),
             ProposalDesignReviewSkill(
                 self.workspace, self.reviewer, self.proposer.identity
             ),

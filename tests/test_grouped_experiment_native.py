@@ -1,0 +1,137 @@
+import json
+from copy import deepcopy
+import pytest
+import os
+import grouped_experiment_fixture as f
+from edara.agent.runtime import create_run
+from edara.agent.runtime_export import export_payload
+from edara.agent.experiment_input import derive_adoption,validate_bundle
+from edara.agent.store_v2 import StateRef,StateStoreError
+
+
+@pytest.mark.parametrize('wrong_formal',[False,True])
+def test_grouped_native_execution_and_audit(tmp_path,wrong_formal,monkeypatch):
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    with create_run(tmp_path/'run',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(wrong_formal=wrong_formal)) as task:
+        from dataclasses import replace
+        commit=task.store.commit
+        rejected=[]
+        def checked_commit(head,batch):
+            verification=[u.value for u in batch.updates if u.value.object_schema=='edara.experiment-verification/v1']
+            if verification:
+                removed={r.sha256 for r in verification}
+                broken=replace(batch,updates=tuple(u for u in batch.updates if u.value.sha256 not in removed),
+                    audit_refs=tuple(r for r in batch.audit_refs if r.sha256 not in removed))
+                with pytest.raises((StateStoreError,ValueError)):
+                    commit(head,broken)
+                assert task.store.head()==head
+                rejected.append(True)
+            return commit(head,batch)
+        monkeypatch.setattr(task.store,'commit',checked_commit)
+        f.advance_until(task,'experiment.result.review')
+        assert rejected
+        values=[r['value'] for r in export_payload(task.store)['materials']]
+        results=[v for v in values if v['schema_version']=='edara.experiment-result/v3']
+        assert len(results)==2
+        raw=next(v for v in results if v['verification_sha256'] is None)
+        checked=next(v for v in results if v['verification_sha256'] is not None)
+        assert raw['execution_validity']=='unverified'
+        assert checked['execution_validity']==('invalid' if wrong_formal else 'valid')
+        assert raw['raw_artifacts']==checked['raw_artifacts']
+        assert len(checked['measurements'])==2
+        assert not any(v['schema_version'].startswith('edara.experiment-feedback-decision/') for v in values)
+        from edara.agent.container_execution import DockerExperimentExecutor
+        def no_execution(*args,**kwargs):raise AssertionError('Historical audit executed generated code.')
+        monkeypatch.setattr(DockerExperimentExecutor,'execute',no_execution)
+        assert task.store.verify()['verdict']=='passed'
+        reports=list((task.store.run_dir/'reports').glob('x4-a-*/experiments/*/experiment.json'))
+        assert len(reports)==2
+        assert any(json.loads(p.read_text())['x4_a']=='verification_pending' for p in reports)
+
+
+@pytest.mark.parametrize('needs_revision',[False,True])
+def test_design_adoption_uses_original_review_without_control(tmp_path,needs_revision):
+    import importlib.util
+    from pathlib import Path
+    module_spec=importlib.util.spec_from_file_location('input_export',Path(__file__).parents[1]/'tools/export_reviewed_experiment_input.py')
+    module=importlib.util.module_from_spec(module_spec);module_spec.loader.exec_module(module)
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    with create_run(tmp_path/'source',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports()) as source:
+        card=f.advance_until(source,'proposal.execution_card.compile')['skill_result']['outputs']['execution_card_sha256']
+        bundle=module.export_input(source.store,card)
+        validate_bundle(bundle)
+        reference=source.store.head()
+    path=tmp_path/'reviewed-input.json';path.write_bytes(f.canonical_json_bytes(bundle))
+    with create_run(tmp_path/'adopted',topic_path=topic,config=config,target='exploratory-experiment',experiment_input_path=path,
+                    ports_builder=f.ports(measurement_design_problem_once=needs_revision)) as adopted:
+        execution=f.advance_until(adopted,'experiment.measurement.review')
+        assert execution['skill_result']['outputs']['accepted'] is not needs_revision
+        values=[r['value'] for r in export_payload(adopted.store)['materials']]
+        assert len([v for v in values if v['schema_version']=='edara.experiment-design-adoption/v1'])==1
+        assert not any(v['schema_version']=='edara.proposal-issue-ledger/v1' for v in values)
+        assert adopted.store.head().run_id!=reference.run_id
+        if needs_revision:
+            f.advance_until(adopted,'experiment.result.review')
+        assert adopted.store.verify()['verdict']=='passed'
+
+
+@pytest.mark.parametrize('problem',['measurement_design_problem_once','implementation_problem_once'])
+def test_review_feedback_reaches_real_repair_inputs(tmp_path,problem):
+    from edara.agent.execution_state import read_skill_executions
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    with create_run(tmp_path/'run',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(**{problem:True})) as task:
+        f.advance_until(task,'experiment.result.review')
+        executions=read_skill_executions(task.store.view())
+        capability='proposal.experiment.minimum.design' if problem=='measurement_design_problem_once' else 'experiment.code.generate'
+        matches=[e for e in executions if e['skill_invocation']['capability_id']==capability]
+        assert len(matches)==2
+        assert task.store.verify()['verdict']=='passed'
+
+
+def test_checker_failure_repairs_and_reverifies_without_repeating_experiment(tmp_path):
+    from edara.agent.execution_state import read_skill_executions
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    with create_run(tmp_path/'run',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(checker_failure_once=True)) as task:
+        f.advance_until(task,'experiment.result.review')
+        executions=read_skill_executions(task.store.view())
+        assert len([e for e in executions if e['skill_invocation']['capability_id']=='experiment.run.local'])==1
+        values=[r['value'] for r in export_payload(task.store)['materials']]
+        results=[v for v in values if v['schema_version']=='edara.experiment-result/v3']
+        assert len(results)==3
+        assert {r['execution_validity'] for r in results}=={'unverified','invalid','valid'}
+        assert all(r['raw_artifacts']==results[0]['raw_artifacts'] for r in results)
+        assert len([v for v in values if v['schema_version']=='edara.experiment-checker/v1'])==2
+        assert task.store.verify()['verdict']=='passed'
+
+
+@pytest.mark.skipif(not os.environ.get('EDARA_GROUPED_DOCKER_CONFIG'),reason='Explicit existing Docker image configuration required.')
+@pytest.mark.parametrize('complex_case',[False,True],ids=['paired-basic','parameter-grid'])
+def test_actual_container_grouped_native_chain(tmp_path,complex_case):
+    from pathlib import Path
+    from edara.agent.contracts import canonical_json_bytes
+    frozen=json.loads(Path(os.environ['EDARA_GROUPED_DOCKER_CONFIG']).read_bytes())
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    config['exploration']['container']=frozen['exploration']['container']
+    for role in config['roles']:
+        config['roles'][role]['limits']['request_input_token_bound']=frozen['roles'][role]['limits']['request_input_token_bound']
+    import grouped_calculation_fixture as calculations
+    with create_run(tmp_path/'run',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(actual_container=True,measurement_case=calculations if complex_case else None)) as task:
+        f.advance_until(task,'experiment.result.review')
+        payload=export_payload(task.store)
+        results=[r['value'] for r in payload['materials'] if r['ref']['object_schema']=='edara.experiment-result/v3']
+        assert len(results)==2
+        checked=next(r for r in results if r['verification_sha256'])
+        assert checked['execution_validity']=='valid'
+        if complex_case:
+            assert len(checked['measurements'])==162
+            assert len([c for c in checked['metric_checks'] if c['status']=='not_checked'])==20
+        assert task.store.verify()['verdict']=='passed'
+        destination=os.environ.get('EDARA_GROUPED_DOCKER_REPORT')
+        if destination:
+            from edara.agent.runtime_export import export_run
+            export_run(task.store,Path(destination)/('parameter-grid' if complex_case else 'paired-basic'),reference=task.store.head())

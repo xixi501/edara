@@ -11,12 +11,16 @@ from .store_v2 import StateStoreError
 SCHEMA = 'edara.agent-runtime-config/v5'
 JOINT_SCHEMA = 'edara.agent-runtime-config/v6'
 CONTAINER_CODING_SCHEMA = 'edara.agent-runtime-config/v7'
-JOINT_SCHEMAS = {JOINT_SCHEMA, CONTAINER_CODING_SCHEMA}
+GROUPED_SCHEMA = 'edara.agent-runtime-config/v8'
+CODING_SCHEMAS = {CONTAINER_CODING_SCHEMA, GROUPED_SCHEMA}
+JOINT_SCHEMAS = {JOINT_SCHEMA, *CODING_SCHEMAS}
 PREVIOUS_SCHEMAS = {'edara.agent-runtime-config/v3', 'edara.agent-runtime-config/v4'}
 ROLES = ('policy', 'proposer', 'scientific_reviewer')
 
 
-def template(target, *, joint_review=False, coding_container=False):
+def template(target, *, joint_review=False, coding_container=False, grouped_measurements=False):
+    if grouped_measurements and not coding_container:
+        raise StateStoreError('Grouped measurements require container coding.')
     if coding_container and not joint_review:
         raise StateStoreError('Container coding requires joint exploration.')
     if target not in {'evidence-prefix', 'proposal-prefix', 'exploratory-experiment'}:
@@ -58,7 +62,7 @@ def template(target, *, joint_review=False, coding_container=False):
     if joint_review:
         if target != 'exploratory-experiment':
             raise StateStoreError('Joint experimental design is limited to the exploration entry.')
-        result['schema_version'] = CONTAINER_CODING_SCHEMA if coding_container else JOINT_SCHEMA
+        result['schema_version'] = GROUPED_SCHEMA if grouped_measurements else CONTAINER_CODING_SCHEMA if coding_container else JOINT_SCHEMA
         result['exploration'] = dict(resource_summary=None, container=None, coding=None)
     return result
 
@@ -84,7 +88,7 @@ def validate_config(value, *, target=None):
         fields.add('model_call_recovery')
     if isinstance(value,dict) and 'response_model_exception' in value:
         from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
-        if (value['schema_version'] != CONTAINER_CODING_SCHEMA
+        if (value['schema_version'] not in CODING_SCHEMAS
                 or value['response_model_exception'] != RESPONSE_MODEL_EXCEPTION
                 or value.get('campaign') is None):
             raise StateStoreError('Temporary model response exception requires its exact authorized campaign configuration.')
@@ -169,8 +173,8 @@ def validate_config(value, *, target=None):
                                         'timeout_seconds':experiment['run_timeout_seconds']})
         coding = config['exploration']['coding']
         if coding is not None:
-            fields = {'subscription_directory','image','max_rounds'} if config['schema_version']==CONTAINER_CODING_SCHEMA else {'home','tool_attestation','max_rounds'}
-            optional = {'https_proxy'} if config['schema_version']==CONTAINER_CODING_SCHEMA else set()
+            fields = {'subscription_directory','image','max_rounds'} if config['schema_version'] in CODING_SCHEMAS else {'home','tool_attestation','max_rounds'}
+            optional = {'https_proxy'} if config['schema_version'] in CODING_SCHEMAS else set()
             if (not isinstance(coding,dict) or not fields <= set(coding) or set(coding)-fields-optional
                     or any(not isinstance(coding[k],str) or not coding[k] for k in fields-{'max_rounds'})
                     or type(coding['max_rounds']) is not int or coding['max_rounds'] <= 0):
@@ -181,7 +185,7 @@ def validate_config(value, *, target=None):
                     validate_proxy_url(coding['https_proxy'])
                 except ValueError as error:
                     raise StateStoreError(str(error)) from error
-            if config['schema_version']==CONTAINER_CODING_SCHEMA and container is not None:
+            if config['schema_version'] in CODING_SCHEMAS and container is not None:
                 DockerExperimentExecutor(**{**container,'executable':Path(container['executable']),
                     'image':coding['image'],'timeout_seconds':experiment['coding_timeout_seconds']})
     if set(config['research']) != {'intent','constraints','uncertainties'}:

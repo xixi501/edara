@@ -14,7 +14,9 @@ def parser():
     run.add_argument('--target',required=True,choices=['evidence-prefix','proposal-prefix','exploratory-experiment'])
     run.add_argument('--topic',required=True,type=Path)
     run.add_argument('--config',required=True,type=Path)
-    run.add_argument('--basis',type=Path,help='探索实验的来源绑定材料 JSON')
+    inputs = run.add_mutually_exclusive_group()
+    inputs.add_argument('--basis',type=Path,help='探索实验的来源绑定材料 JSON')
+    inputs.add_argument('--experiment-input',type=Path,help='来源完整的已评审实验设计输入包')
     for command in [run,*(commands.add_parser(name) for name in ['resume','status','audit','rebuild-index','export'])]:
         command.add_argument('--run-dir',required=True,type=Path)
         if command.prog.endswith(('audit','export')):
@@ -32,7 +34,8 @@ def execute(args):
     from .runtime_export import export_payload, export_run
     if args.command in {'run','resume'}:
         task = (runtime.create_run(args.run_dir,topic_path=args.topic,
-            config=load_config(args.config,target=args.target),target=args.target,basis_path=args.basis)
+            config=load_config(args.config,target=args.target),target=args.target,basis_path=args.basis,
+            experiment_input_path=args.experiment_input)
             if args.command=='run' else runtime.resume_run(args.run_dir))
         with task:
             try:

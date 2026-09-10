@@ -90,6 +90,11 @@ def validate_bound_model_input(binding, *, system, prompt):
 
 def context_sources(view, *, role, invocation_id=None):
     """Reviewer retrieval follows this invocation, never the whole run history."""
+    prepared = view.get('skill_invocations', invocation_id) if invocation_id else None
+    if role == 'proposer' and prepared is not None and prepared['invocation']['capability_id'] == 'experiment.checker.generate':
+        # The checker receives only the domain-validated design prompt. Research
+        # memory, candidate code, golden answers and formal results are excluded.
+        return set(), set()
     catalog = material_catalog(view)
     active = {sha for sha, (_, status, roles) in catalog.items() if status == 'active' and role in roles}
     inputs = {ref.sha256 for _, ref in view.references('inputs')}

@@ -17,13 +17,18 @@ PACKAGE_SCHEMA = 'edara.agent-proposal-package/v2'
 
 def joint_exploration(view):
     config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-    return (config.get('schema_version') in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7'}
+    return (config.get('schema_version') in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8'}
             and config.get('control', {}).get('target') == 'exploratory-experiment')
 
 
 def frozen_resources(view):
     config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
     return config.get('exploration', {}).get('resource_summary')
+
+
+def grouped_experiment(view):
+    config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+    return config.get('schema_version') == 'edara.agent-runtime-config/v8'
 
 
 def linked_repair_inputs(inputs, previous):

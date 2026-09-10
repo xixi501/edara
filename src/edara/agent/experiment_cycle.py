@@ -20,11 +20,13 @@ from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError, _checke
 
 IMPLEMENTATION_SCHEMA = "edara.experiment-implementation/v1"
 ISOLATED_IMPLEMENTATION_SCHEMA = "edara.experiment-implementation/v2"
+GROUPED_IMPLEMENTATION_SCHEMA = "edara.experiment-implementation/v3"
 IMPLEMENTATION_REVIEW_SCHEMA = "edara.experiment-implementation-review/v1"
 EXPERIMENT_ATTEMPT_SCHEMA = "edara.experiment-attempt/v1"
 ISOLATED_ATTEMPT_SCHEMA = "edara.experiment-attempt/v2"
 EXPERIMENT_RESULT_SCHEMA = "edara.experiment-result/v1"
 ISOLATED_RESULT_SCHEMA = "edara.experiment-result/v2"
+GROUPED_RESULT_SCHEMA = "edara.experiment-result/v3"
 RESULT_REVIEW_SCHEMA = "edara.experiment-result-review/v1"
 FEEDBACK_DECISION_V1_SCHEMA = "edara.experiment-feedback-decision/v1"
 FEEDBACK_DECISION_SCHEMA = "edara.experiment-feedback-decision/v2"
@@ -96,14 +98,21 @@ def validate_implementation(value: object) -> dict[str, object]:
               "experiment_plan_sha256", "method_sha256", "resource_preparation_sha256",
               "codex", "work_directory", "command", "metrics_path", "files", "correspondence", "checks",
               "status", "summary", "created_at"}
-    isolated = isinstance(value, Mapping) and value.get('schema_version') == ISOLATED_IMPLEMENTATION_SCHEMA
+    grouped = isinstance(value, Mapping) and value.get('schema_version') == GROUPED_IMPLEMENTATION_SCHEMA
+    isolated = isinstance(value, Mapping) and value.get('schema_version') in {ISOLATED_IMPLEMENTATION_SCHEMA, GROUPED_IMPLEMENTATION_SCHEMA}
     if isolated:
         fields |= {'isolation', 'metric_checks', 'output_bindings', 'coding_rounds', 'source_artifacts'}
-    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] not in {IMPLEMENTATION_SCHEMA, ISOLATED_IMPLEMENTATION_SCHEMA}:
+    if grouped:
+        fields -= {'metric_checks'}
+        fields |= {'measurement_plan_sha256', 'measurement_review_sha256', 'checker_sha256'}
+    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] not in {IMPLEMENTATION_SCHEMA, ISOLATED_IMPLEMENTATION_SCHEMA, GROUPED_IMPLEMENTATION_SCHEMA}:
         raise ArtifactValidationError("Experiment implementation fields differ.")
     StateRef.parse(value["source_state_ref"])
     for name in ("execution_card_sha256", "experiment_plan_sha256", "method_sha256", "resource_preparation_sha256"):
         _sha(value[name], f"Implementation {name}")
+    if grouped:
+        for name in ('measurement_plan_sha256', 'measurement_review_sha256', 'checker_sha256'):
+            _sha(value[name], 'Grouped implementation ' + name)
     codex = value["codex"]
     if (not isinstance(codex, Mapping) or set(codex) != {"model", "reasoning_effort", "session_id", "usage"}
             or codex["model"] != CODEX_MODEL or codex["reasoning_effort"] != CODEX_REASONING_EFFORT):
@@ -157,8 +166,14 @@ def validate_implementation_review(value: object) -> dict[str, object]:
     fields = {"schema_version", "review_id", "source_state_ref", "implementation_sha256",
               "execution_card_sha256", "reviewer_identity", "reviewer_receipt_sha256",
               "verdict", "issues", "created_at"}
-    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] != IMPLEMENTATION_REVIEW_SCHEMA:
+    grouped=isinstance(value,Mapping) and value.get('schema_version')=='edara.experiment-implementation-review/v2'
+    if grouped:
+        fields |= {'checker_sha256','original_result_sha256'}
+    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] not in {IMPLEMENTATION_REVIEW_SCHEMA,'edara.experiment-implementation-review/v2'}:
         raise ArtifactValidationError("Implementation review fields differ.")
+    if grouped:
+        _sha(value['checker_sha256'],'Reviewed checker')
+        _sha(value['original_result_sha256'],'Review original result (zero before formal execution)')
     StateRef.parse(value["source_state_ref"])
     for field in ("implementation_sha256", "execution_card_sha256", "reviewer_receipt_sha256"):
         _sha(value[field], f"Implementation review {field}")
@@ -226,6 +241,9 @@ def validate_experiment_attempt(value: object) -> dict[str, object]:
 
 
 def validate_experiment_result(value: object) -> dict[str, object]:
+    if isinstance(value, Mapping) and value.get('schema_version') == GROUPED_RESULT_SCHEMA:
+        from .grouped_measurements import validate_grouped_result
+        return validate_grouped_result(value)
     fields = {"schema_version", "result_id", "source_state_ref", "attempt_sha256",
               "execution_card_sha256", "status", "measurements", "missing_artifacts", "created_at"}
     isolated = isinstance(value, Mapping) and value.get('schema_version') == ISOLATED_RESULT_SCHEMA
@@ -345,11 +363,14 @@ def validate_experiment_evidence_request(value: object) -> dict[str, object]:
 EXPERIMENT_CODECS = tuple(ObjectCodec("research_artifact", schema, validator, "artifact_json") for schema, validator in (
     (IMPLEMENTATION_SCHEMA, validate_implementation),
     (ISOLATED_IMPLEMENTATION_SCHEMA, validate_implementation),
+    (GROUPED_IMPLEMENTATION_SCHEMA, validate_implementation),
     (IMPLEMENTATION_REVIEW_SCHEMA, validate_implementation_review),
+    ('edara.experiment-implementation-review/v2', validate_implementation_review),
     (EXPERIMENT_ATTEMPT_SCHEMA, validate_experiment_attempt),
     (ISOLATED_ATTEMPT_SCHEMA, validate_experiment_attempt),
     (EXPERIMENT_RESULT_SCHEMA, validate_experiment_result),
     (ISOLATED_RESULT_SCHEMA, validate_experiment_result),
+    (GROUPED_RESULT_SCHEMA, validate_experiment_result),
     (RESULT_REVIEW_SCHEMA, validate_result_review),
     (FEEDBACK_DECISION_V1_SCHEMA, validate_feedback_decision),
     (FEEDBACK_DECISION_SCHEMA, validate_feedback_decision),

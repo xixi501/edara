@@ -70,14 +70,16 @@ def _source_files(implementation: Mapping[str, object]) -> list[dict[str, str]]:
 
 
 class ExperimentCodeGenerateSkill(_ProposalSkill):
-    def __init__(self, workspace, adapter: CodexCLIAdapter, *, work_root: Path, python_executable: Path, isolated=False):
+    def __init__(self, workspace, adapter: CodexCLIAdapter, *, work_root: Path, python_executable: Path, isolated=False, grouped=False):
         super().__init__(workspace)
         self.adapter, self.work_root, self.python_executable = adapter, Path(work_root), Path(python_executable)
-        self._spec = build_skill_spec(skill_id="skill.experiment.code-generate", skill_version="v2" if isolated else "v1",
+        self.grouped = grouped
+        self._spec = build_skill_spec(skill_id="skill.experiment.code-generate", skill_version="v3" if grouped else "v2" if isolated else "v1",
             capability_id=CODE_GENERATE_CAPABILITY,
             input_schema={"execution_card_sha256":"sha256", "experiment_plan_sha256":"sha256",
                           "method_sha256":"sha256", "resource_preparation_sha256":"sha256",
-                          "feedback_decision_sha256":"sha256"},
+                          "feedback_decision_sha256":"sha256",
+                          **({k:'sha256' for k in ('measurement_plan_sha256','measurement_review_sha256','checker_sha256','implementation_issue_sha256')} if grouped else {})},
             output_schema={"implementation_sha256":"sha256", "ready_for_review":"boolean"},
             required_permissions=["external_execution","filesystem_read","filesystem_write"],
             evidence_requirement="independent_evaluator",
@@ -101,6 +103,24 @@ class ExperimentCodeGenerateSkill(_ProposalSkill):
                   "experiment_plan_sha256": _digest(plan), "experiment_plan": plan,
                   "method_sha256": _digest(method), "method": method,
                   "resource_preparation_sha256": _digest(preparation), "resource_preparation": preparation}
+        if self.grouped:
+            from .grouped_measurements import validate_measurement_plan, validate_measurement_review, validate_plan_card
+            from .experiment_checker import validate_checker
+            measured = validate_measurement_plan(self.workspace.read_json(inputs['measurement_plan_sha256']))
+            checked = validate_measurement_review(self.workspace.read_json(inputs['measurement_review_sha256']))
+            checker = validate_checker(self.workspace.read_json(inputs['checker_sha256']))
+            validate_plan_card(measured, card)
+            if (checked['verdict'] != 'accepted' or checked['measurement_plan_sha256'] != _digest(measured)
+                    or checker['measurement_review_sha256'] != _digest(checked)
+                    or not all(r['comparison']['valid'] for r in checker['validation_runs'])):
+                raise ArtifactValidationError('Grouped coding needs accepted measurements and a tested independent checker.')
+            bundle.update(measurement_plan=measured, **{k:inputs[k] for k in (
+                'measurement_plan_sha256','measurement_review_sha256','checker_sha256')})
+            if inputs['implementation_issue_sha256']!='0'*64:
+                from .isolated_experiment import coding_revision_input
+                bundle['implementation_correction']=coding_revision_input(
+                    inputs,self.workspace.read_json,
+                    lambda ref:self.workspace.read_bytes(ref['sha256'],suffix='experiment'))
         feedback_sha = str(inputs["feedback_decision_sha256"])
         if feedback_sha != "0" * 64:
             feedback = validate_feedback_decision(self.workspace.read_json(feedback_sha))
@@ -145,14 +165,16 @@ class ExperimentCodeGenerateSkill(_ProposalSkill):
 
 
 class ExperimentImplementationReviewSkill(_ProposalSkill):
-    def __init__(self, workspace, reviewer: ExperimentReviewerPort):
+    def __init__(self, workspace, reviewer: ExperimentReviewerPort, *, grouped=False):
         super().__init__(workspace)
         self.reviewer = reviewer
         self.reviewer_identity = self._bind_model_port(reviewer, role="reviewer")
-        self._spec = build_skill_spec(skill_id="skill.experiment.implementation-review", skill_version="v1",
+        self.grouped=grouped
+        self._spec = build_skill_spec(skill_id="skill.experiment.implementation-review", skill_version="v2" if grouped else "v1",
             capability_id=IMPLEMENTATION_REVIEW_CAPABILITY,
             input_schema={"execution_card_sha256":"sha256", "experiment_plan_sha256":"sha256",
-                          "implementation_sha256":"sha256", "method_sha256":"sha256"},
+                          "implementation_sha256":"sha256", "method_sha256":"sha256",
+                          **({k:'sha256' for k in ('checker_sha256','original_result_sha256')} if grouped else {})},
             output_schema={"implementation_review_sha256":"sha256", "accepted":"boolean"},
             required_permissions=["filesystem_read","filesystem_write","model_calls"],
             evidence_requirement="independent_evaluator",
@@ -166,9 +188,19 @@ class ExperimentImplementationReviewSkill(_ProposalSkill):
         plan = validate_complete_experiment_plan(self.workspace.read_json(inputs["experiment_plan_sha256"]))
         method = validate_method_design(self.workspace.read_json(inputs["method_sha256"]))
         implementation = validate_implementation(self.workspace.read_json(inputs["implementation_sha256"]))
+        additions = {}
+        if implementation['schema_version'] == 'edara.experiment-implementation/v3':
+            from .experiment_checker import checker_sources
+            checker = self.workspace.read_json(inputs['checker_sha256'])
+            if (checker['measurement_plan_sha256']!=implementation['measurement_plan_sha256']
+                    or not all(r['comparison']['valid'] for r in checker['validation_runs'])):
+                raise ArtifactValidationError('Implementation review requires the bound and tested checker.')
+            additions = dict(measurement_plan=self.workspace.read_json(implementation['measurement_plan_sha256']),
+                measurement_review=self.workspace.read_json(implementation['measurement_review_sha256']),
+                checker=checker, checker_source_files=checker_sources(checker, self.workspace))
         payload, receipt, usage = self.reviewer.review_implementation(execution_card=card,
             experiment_plan=plan, method=method, implementation=implementation,
-            source_files=_source_files(implementation))
+            source_files=_source_files(implementation), **additions)
         receipt_sha, normalized_usage = self._write_model_receipt(receipt, usage)
         from .output_feedback import validate_generated
         def validate_payload():
@@ -181,6 +213,9 @@ class ExperimentImplementationReviewSkill(_ProposalSkill):
                 "implementation_sha256":_digest(implementation), "execution_card_sha256":_digest(card),
                 "reviewer_identity":self.reviewer_identity, "reviewer_receipt_sha256":receipt_sha,
                 "verdict":payload["verdict"], "issues":payload["issues"], "created_at":call["created_at"]}
+        if self.grouped:
+            body.update(schema_version='edara.experiment-implementation-review/v2',
+                checker_sha256=inputs['checker_sha256'],original_result_sha256=inputs['original_result_sha256'])
         from .skill_contracts import canonical_sha256
         review = validate_generated(getattr(self.reviewer, "model", None),
             lambda: validate_implementation_review(
@@ -193,10 +228,10 @@ class ExperimentImplementationReviewSkill(_ProposalSkill):
 
 
 class ExperimentRunSkill(_ProposalSkill):
-    def __init__(self, workspace, runner: LocalExperimentRunner, *, isolated=False):
+    def __init__(self, workspace, runner: LocalExperimentRunner, *, isolated=False, grouped=False):
         super().__init__(workspace)
         self.runner = runner
-        self._spec = build_skill_spec(skill_id="skill.experiment.run-local", skill_version="v2" if isolated else "v1",
+        self._spec = build_skill_spec(skill_id="skill.experiment.run-local", skill_version="v3" if grouped else "v2" if isolated else "v1",
             capability_id=EXPERIMENT_RUN_CAPABILITY,
             input_schema={"execution_card_sha256":"sha256", "implementation_sha256":"sha256",
                           "implementation_review_sha256":"sha256"},
@@ -287,7 +322,11 @@ class ExperimentResultReviewSkill(_ProposalSkill):
         suffix = 'experiment' if attempt['schema_version']==ISOLATED_ATTEMPT_SCHEMA else 'txt'
         stdout = self.workspace.read_bytes(attempt["stdout_sha256"], suffix=suffix).decode("utf-8", errors="replace")
         stderr = self.workspace.read_bytes(attempt["stderr_sha256"], suffix=suffix).decode("utf-8", errors="replace")
-        payload,receipt,usage=self.reviewer.review_result(execution_card=card,result=result,stdout=stdout,stderr=stderr)
+        additions={}
+        if result['schema_version']=='edara.experiment-result/v3':
+            additions=dict(measurement_plan=self.workspace.read_json(result['measurement_plan_sha256']),
+                verification=None if result['verification_sha256'] is None else self.workspace.read_json(result['verification_sha256']))
+        payload,receipt,usage=self.reviewer.review_result(execution_card=card,result=result,stdout=stdout,stderr=stderr,**additions)
         receipt_sha,normalized_usage=self._write_model_receipt(receipt,usage)
         from .output_feedback import validate_generated
         def validate_payload():
@@ -384,16 +423,17 @@ class ExperimentEvidenceRequestSkill(_ProposalSkill):
 
 
 class ExperimentCapabilityPack:
-    def __init__(self,workspace,*,codex_adapter,work_root,python_executable,runner,reviewer,isolated=False):
+    def __init__(self,workspace,*,codex_adapter,work_root,python_executable,runner,reviewer,isolated=False,grouped=False):
         self.workspace,self.codex_adapter,self.work_root,self.python_executable=workspace,codex_adapter,work_root,python_executable
         self.runner,self.reviewer=runner,reviewer
         self.isolated=isolated
+        self.grouped=grouped
 
     def skills(self):
         return [ExperimentCodeGenerateSkill(self.workspace,self.codex_adapter,work_root=self.work_root,
-                    python_executable=self.python_executable,isolated=self.isolated),
-                ExperimentImplementationReviewSkill(self.workspace,self.reviewer),
-                ExperimentRunSkill(self.workspace,self.runner,isolated=self.isolated),ExperimentResultReviewSkill(self.workspace,self.reviewer),
+                    python_executable=self.python_executable,isolated=self.isolated,grouped=self.grouped),
+                ExperimentImplementationReviewSkill(self.workspace,self.reviewer,grouped=self.grouped),
+                ExperimentRunSkill(self.workspace,self.runner,isolated=self.isolated,grouped=self.grouped),ExperimentResultReviewSkill(self.workspace,self.reviewer),
                 ExperimentEvidenceRequestSkill(self.workspace),
                 *(ExperimentFeedbackDecisionSkill(self.workspace,capability,isolated=self.isolated) for capability in FEEDBACK_ACTIONS)]
 

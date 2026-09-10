@@ -63,7 +63,7 @@ def coding_environment(home: Path, temporary: Path):
     return environment
 
 
-def coding_schema():
+def coding_schema(*, grouped=False):
     string = {'type': 'string'}
     strings = {'type': 'array', 'items': string}
     def obj(properties):
@@ -102,11 +102,26 @@ def coding_schema():
         'this contract, explain the specific incompatibility instead of silently averaging conditions '
         'or changing the reviewed metric. Request a trial to check actual execution; do not claim '
         'unexecuted checks have passed.')
+    if grouped:
+        del schema['properties']['metric_checks']
+        schema['required'].remove('metric_checks')
+        schema['description'] = (
+            'Implement the reviewed design and measurement_plan.payload exactly. The metrics file contains '
+            '{"schema_version":"edara.grouped-measurements/v1","measurements":['
+            '{"metric":"declared metric","component":"declared component","dimensions":{"condition":"declared value"},'
+            '"value":0.5,"unit":"declared unit","sample_count":2,"undefined_reason":null}]}. '
+            'Identity is metric + component + dimensions. Emit every declared result group, including descriptive metrics. '
+            'Preserve raw CSV tables in the exact reviewed column order and sample identities. Independent recomputation '
+            'is performed separately by the Harness: do not provide scalar metric_checks, choose key metrics, fabricate '
+            'reference columns, or average away parameter groups. For ready_for_review cover all card procedures and '
+            'expected_artifacts in correspondence/output_bindings, and all measurement-plan raw paths. A request_trial '
+            'may have unfinished final bindings; return runnable code and use actual feedback before declaring readiness. '
+            'Science changes require design_revision_required. Do not claim unexecuted checks passed.')
     return schema
 
 
-def validate_coding_result(result):
-    fields = set(coding_schema()['properties'])
+def validate_coding_result(result, *, grouped=False):
+    fields = set(coding_schema(grouped=grouped)['properties'])
     if not isinstance(result, dict) or set(result) != fields:
         raise StateStoreError('Codex handoff fields differ.')
     if result['status'] not in coding_schema()['properties']['status']['enum']:
@@ -145,10 +160,10 @@ def validate_coding_result(result):
             raise StateStoreError('Codex dependency request must name a version and reason.')
     from .experiment_measurements import validate_metric_spec
     from edara.errors import ArtifactValidationError
-    if not isinstance(result['metric_checks'],list) or not isinstance(result['output_bindings'],list):
+    if (not grouped and not isinstance(result['metric_checks'],list)) or not isinstance(result['output_bindings'],list):
         raise StateStoreError('Codex metric and output bindings must be lists.')
     metric_errors = []
-    for index, item in enumerate(result['metric_checks']):
+    for index, item in enumerate([] if grouped else result['metric_checks']):
         try:
             validate_metric_spec(metric_specification(item))
             if item['raw_file'] == result['metrics_path'] or not item['raw_file'].endswith('.csv'):
@@ -219,17 +234,18 @@ class CodeOnlyCodex:
         self.timeout_seconds = timeout_seconds
 
     def turn(self, *, directory: Path, bundle: dict, previous: dict | None = None):
+        grouped = 'measurement_plan' in bundle
         root = _d_directory(directory, create=True)
         response, schema = root / 'response.json', root / 'schema.json'
         if (root / 'request.json').exists():
             if json.loads((root / 'request.json').read_bytes()) != dict(bundle=bundle, previous=previous):
                 raise StateStoreError('Cannot reinterpret a saved coding turn with different inputs.')
             if response.exists():
-                return validate_coding_result(json.loads(response.read_bytes()))
+                return validate_coding_result(json.loads(response.read_bytes()), grouped=grouped)
             raise StateStoreError('An unresolved coding turn must not be blindly repeated.')
         request = dict(bundle=bundle, previous=previous)
         (root / 'request.json').write_bytes(canonical_json_bytes(request))
-        schema.write_bytes(canonical_json_bytes(coding_schema()))
+        schema.write_bytes(canonical_json_bytes(coding_schema(grouped=grouped)))
         prompt = ('Return code as structured file contents. You have no execution tools. '
                   'The Harness writes snapshots and runs trials in the frozen environment. '
                   'Use /inputs for supplied resources, /outputs for outputs, /tmp for temporary files. '
@@ -249,7 +265,7 @@ class CodeOnlyCodex:
         self._logs(root, result.stdout, result.stderr)
         if result.returncode or not response.is_file():
             raise StateStoreError('Codex did not finish its structured code-only turn.')
-        return validate_coding_result(json.loads(response.read_bytes()))
+        return validate_coding_result(json.loads(response.read_bytes()), grouped=grouped)
 
     @staticmethod
     def _logs(root, stdout, stderr):

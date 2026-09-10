@@ -106,8 +106,8 @@ class DockerExperimentExecutor:
                 source_directory: Path, source_files: list[dict], input_directory: Path,
                 entrypoint: str, arguments: list[str], kind: str,
                 card_sha256: str, stop_running: bool = False) -> dict:
-        if kind not in {'trial', 'formal'} or not operation_id:
-            raise StateStoreError('Container requires an explicit operation and trial/formal identity.')
+        if kind not in {'trial', 'formal', 'verification'} or not operation_id:
+            raise StateStoreError('Container requires an explicit trial/formal/verification operation identity.')
         entrypoint = relative_file(entrypoint)
         if not entrypoint.endswith('.py') or not isinstance(arguments, list) or any(
                 not isinstance(arg, str) or '\x00' in arg for arg in arguments):

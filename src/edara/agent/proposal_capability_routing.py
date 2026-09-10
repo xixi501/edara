@@ -54,6 +54,9 @@ from .experiment_skills import (
 )
 from .experiment_cycle import validate_feedback_decision, validate_implementation_review
 from .exploration_basis import EXPLORATION_BIND_CAPABILITY
+from .experiment_input import ADOPT_CAPABILITY
+from .measurement_skills import (PLAN_CAPABILITY as MEASUREMENT_PLAN, REVIEW_CAPABILITY as MEASUREMENT_REVIEW,
+    CHECKER_CAPABILITY, VERIFY_CAPABILITY, CAPABILITIES as MEASUREMENT_CAPABILITIES)
 from .research_capability_routing import (
     EVIDENCE_STATEMENT_CAPABILITY,
     execution_history,
@@ -95,6 +98,11 @@ HARD_BLOCK_PREFIX = "node-proposal-hard-block-"
 REVISION_CONTINUATION_PREFIX = "node-proposal-review-revision-"
 
 PROPOSAL_PRIMARY_OUTPUT = {
+    ADOPT_CAPABILITY: 'adoption_sha256',
+    MEASUREMENT_PLAN: 'measurement_plan_sha256',
+    MEASUREMENT_REVIEW: 'measurement_review_sha256',
+    CHECKER_CAPABILITY: 'checker_sha256',
+    VERIFY_CAPABILITY: 'experiment_result_sha256',
     EVIDENCE_BIND_CAPABILITY: "evidence_view_sha256",
     EXPLORATION_BIND_CAPABILITY: "evidence_view_sha256",
     PROBLEM_ANCHOR_CAPABILITY: "anchor_sha256",
@@ -120,6 +128,11 @@ PROPOSAL_PRIMARY_OUTPUT = {
 
 _EXECUTION_MODES = dict(PROPOSAL_EXECUTION_MODES)
 _EXECUTION_MODES.update({
+    ADOPT_CAPABILITY: 'kernel_auto',
+    MEASUREMENT_PLAN: 'policy_choice',
+    MEASUREMENT_REVIEW: 'reviewer_gate',
+    CHECKER_CAPABILITY: 'kernel_auto',
+    VERIFY_CAPABILITY: 'kernel_auto',
     EVIDENCE_BIND_CAPABILITY: "kernel_auto",
     EXPLORATION_BIND_CAPABILITY: "kernel_auto",
     RESOURCE_PREPARE_CAPABILITY: "policy_choice",
@@ -232,13 +245,31 @@ def _proposal_gap_binding(
     return next(iter(atom_ids)), next(iter(required))
 
 
+def measurement_retry_allowed(history, current, read):
+    """Three unchanged failures on the same scientific input do not create a fourth retry."""
+    capability=current['skill_invocation']['capability_id']
+    attempts={e['skill_invocation']['invocation_id']:e for e in [*history,current]
+        if e['skill_invocation']['capability_id']==capability and e['skill_result']['status']=='completed'}
+    recent=list(attempts.values())[-3:]
+    if len(recent)<3:return True
+    signatures=[]
+    for item in recent:
+        outputs=item['skill_result']['outputs']
+        if outputs.get('accepted',outputs.get('checks_passed',False)):return True
+        record=read(outputs['measurement_review_sha256' if capability==MEASUREMENT_REVIEW else 'checker_sha256'])
+        plan=read(record['measurement_plan_sha256'])
+        issue=record['issues'] if capability==MEASUREMENT_REVIEW else [r['comparison'] for r in record['validation_runs']]
+        signatures.append(canonical_json_bytes([plan['execution_card_sha256'],plan['payload'],issue]))
+    return len(set(signatures))!=1
+
+
 class ProposalDesignCoordinator:
     """Own Proposal obligations, legal drafts, and hash-only Skill inputs."""
 
     coordinator_id = "proposal-design-coordinator-v1"
     capability_ids = frozenset((*PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY,
                                 EXPLORATION_BIND_CAPABILITY, RESOURCE_PREPARE_CAPABILITY,
-                                *EXPERIMENT_CAPABILITIES))
+                                *EXPERIMENT_CAPABILITIES, ADOPT_CAPABILITY, *MEASUREMENT_CAPABILITIES))
 
     def __init__(self, context: CapabilityRoutingContext) -> None:
         if not isinstance(context.store, NativeRoutingState) or not isinstance(
@@ -251,6 +282,8 @@ class ProposalDesignCoordinator:
         self.workspace = context.workspace
         from .exploration_design import joint_exploration
         self.joint_review = joint_exploration(context.store.view)
+        from .exploration_design import grouped_experiment
+        self.grouped = grouped_experiment(context.store.view)
 
     def _validate_context(self, context: CapabilityRoutingContext) -> None:
         if context.store is not self.state or context.workspace is not self.workspace:
@@ -727,8 +760,60 @@ class ProposalDesignCoordinator:
         def input_value(execution: Mapping[str, object], name: str) -> str:
             return str(execution["skill_invocation"]["inputs"][name])
 
+        def design_bundle():
+            source = ancestor(EXECUTION_CARD_CAPABILITY, ADOPT_CAPABILITY)
+            if source['skill_invocation']['capability_id'] == ADOPT_CAPABILITY:
+                return {k: output(source,k) for k in ('execution_card_sha256','experiment_plan_sha256','method_sha256','candidate_sha256','evidence_view_sha256')}, output(source,'adoption_sha256')
+            return dict(execution_card_sha256=output(source,'execution_card_sha256'),
+                **{k:input_value(source,k) for k in ('experiment_plan_sha256','method_sha256','candidate_sha256','evidence_view_sha256')}), output(ancestor(DESIGN_REVIEW_CAPABILITY),'ledger_sha256')
+
         node_id = str(node["node_id"])
-        if capability_id == EVIDENCE_BIND_CAPABILITY:
+        if capability_id == ADOPT_CAPABILITY:
+            reference = context.store.view.reference('experiment_inputs','current')
+            if reference is None:
+                raise ArtifactValidationError('Design adoption lacks its captured input.')
+            inputs = {'input_bundle_sha256':reference.sha256}
+        elif capability_id == MEASUREMENT_PLAN:
+            design, origin = design_bundle()
+            inputs = {k:design[k] for k in ('execution_card_sha256','experiment_plan_sha256','method_sha256')}
+            inputs.update(design_origin_sha256=origin,resource_preparation_sha256=output(ancestor(RESOURCE_PREPARE_CAPABILITY),'preparation_sha256'))
+            try:
+                previous = dependency(MEASUREMENT_REVIEW)
+                inputs['previous_review_sha256'] = output(previous, 'measurement_review_sha256')
+            except ArtifactValidationError:
+                inputs['previous_review_sha256'] = ZERO_SHA256
+        elif capability_id == MEASUREMENT_REVIEW:
+            inputs = dict(measurement_plan_sha256=output(dependency(MEASUREMENT_PLAN),'measurement_plan_sha256'),
+                resource_preparation_sha256=output(ancestor(RESOURCE_PREPARE_CAPABILITY),'preparation_sha256'))
+        elif capability_id == CHECKER_CAPABILITY:
+            review = ancestor(MEASUREMENT_REVIEW)
+            inputs = dict(measurement_plan_sha256=input_value(review,'measurement_plan_sha256'),
+                          measurement_review_sha256=output(review,'measurement_review_sha256'))
+            try:
+                previous = dependency(CHECKER_CAPABILITY)
+                inputs['previous_checker_sha256'] = output(previous, 'checker_sha256')
+            except ArtifactValidationError:
+                inputs['previous_checker_sha256'] = ZERO_SHA256
+            inputs['previous_verification_sha256']=ZERO_SHA256
+            try:
+                previous=ancestor(VERIFY_CAPABILITY)
+                verification=self.workspace.read_json(output(previous,'verification_sha256'))
+                inputs.update(previous_verification_sha256=output(previous,'verification_sha256'),
+                    previous_checker_sha256=inputs['previous_checker_sha256'] if inputs['previous_checker_sha256']!=ZERO_SHA256 else verification['checker_sha256'])
+            except ArtifactValidationError:
+                pass
+        elif capability_id == VERIFY_CAPABILITY:
+            try:
+                run=dependency(EXPERIMENT_RUN_CAPABILITY)
+                review=ancestor(IMPLEMENTATION_REVIEW_CAPABILITY)
+                original=output(run,'experiment_result_sha256')
+            except ArtifactValidationError:
+                review=dependency(IMPLEMENTATION_REVIEW_CAPABILITY)
+                original=input_value(review,'original_result_sha256')
+            inputs = dict(experiment_result_sha256=original,
+                implementation_review_sha256=output(review,'implementation_review_sha256'),
+                checker_sha256=input_value(review,'checker_sha256'))
+        elif capability_id == EVIDENCE_BIND_CAPABILITY:
             from .native_proposal_state import binding_inputs
             inputs = binding_inputs(context.store.view)
         elif capability_id == EXPLORATION_BIND_CAPABILITY:
@@ -843,6 +928,7 @@ class ProposalDesignCoordinator:
             }
         elif capability_id == EXPERIMENT_DESIGN_CAPABILITY:
             feedback_sha = ZERO_SHA256
+            measurement_review_sha = ZERO_SHA256
             implementation_review_sha = ZERO_SHA256
             resource_sha = ZERO_SHA256
             try:
@@ -857,21 +943,24 @@ class ProposalDesignCoordinator:
                     feedback = dependency(*FEEDBACK_ACTIONS)
                     feedback_sha = output(feedback, "feedback_decision_sha256")
                 except ArtifactValidationError:
-                    if self.joint_review and any(n['node_id'] in node['dependencies'] and n['capability_id'] == RESOURCE_PREPARE_CAPABILITY for n in plan['nodes']):
+                    if self.grouped and any(n['node_id'] in node['dependencies'] and n['capability_id']==MEASUREMENT_REVIEW for n in plan['nodes']):
+                        measurement_review_sha=output(dependency(MEASUREMENT_REVIEW),'measurement_review_sha256')
+                    elif self.joint_review and any(n['node_id'] in node['dependencies'] and n['capability_id'] == RESOURCE_PREPARE_CAPABILITY for n in plan['nodes']):
                         resource_sha = output(dependency(RESOURCE_PREPARE_CAPABILITY), 'preparation_sha256')
                     else:
                         implementation_review = dependency(IMPLEMENTATION_REVIEW_CAPABILITY)
                         implementation_review_sha = output(
                             implementation_review, "implementation_review_sha256"
                         )
-                card = ancestor(EXECUTION_CARD_CAPABILITY)
-                scientific_inputs = {key: input_value(card, key) for key in (
+                design,_=design_bundle()
+                scientific_inputs = {key: design[key] for key in (
                     "candidate_sha256", "evidence_view_sha256", "method_sha256")}
             inputs = {
                 **scientific_inputs,
                 "feedback_decision_sha256": feedback_sha,
                 "implementation_review_sha256": implementation_review_sha,
                 **({'resource_preparation_sha256': resource_sha} if self.joint_review else {}),
+                **({'measurement_review_sha256':measurement_review_sha} if self.grouped else {}),
             }
         elif capability_id == DESIGN_REVIEW_CAPABILITY:
             if node_id.startswith(REVISION_CONTINUATION_PREFIX):
@@ -939,8 +1028,8 @@ class ProposalDesignCoordinator:
                 inputs.update(hypothesis_review_sha256=output(hypothesis_review, 'review_sha256'),
                               hypothesis_set_sha256=output(selection, 'selected_hypothesis_set_sha256'))
         elif capability_id == RESOURCE_PREPARE_CAPABILITY:
-            card = ancestor(EXECUTION_CARD_CAPABILITY)
-            inputs = {"execution_card_sha256": output(card, "execution_card_sha256")}
+            design, _ = design_bundle()
+            inputs = {"execution_card_sha256": design['execution_card_sha256']}
         elif capability_id == CODE_GENERATE_CAPABILITY:
             feedback_sha = ZERO_SHA256
             try:
@@ -954,39 +1043,59 @@ class ProposalDesignCoordinator:
                     feedback_sha = output(feedback, "feedback_decision_sha256")
                 except ArtifactValidationError:
                     pass
-            card = ancestor(EXECUTION_CARD_CAPABILITY)
+            design, _ = design_bundle()
             inputs = {
-                "execution_card_sha256": output(card, "execution_card_sha256"),
+                "execution_card_sha256": design['execution_card_sha256'],
                 # Linked revisions replace these artifacts atomically without
                 # re-executing the original method/experiment design nodes.
-                "experiment_plan_sha256": input_value(card, "experiment_plan_sha256"),
-                "method_sha256": input_value(card, "method_sha256"),
+                "experiment_plan_sha256": design['experiment_plan_sha256'],
+                "method_sha256": design['method_sha256'],
                 "resource_preparation_sha256": output(resources, "preparation_sha256"),
                 "feedback_decision_sha256": feedback_sha,
             }
+            if self.grouped:
+                checker = ancestor(CHECKER_CAPABILITY)
+                implementation_issue=ZERO_SHA256
+                try:
+                    implementation_issue=output(dependency(IMPLEMENTATION_REVIEW_CAPABILITY),'implementation_review_sha256')
+                except ArtifactValidationError:
+                    pass
+                inputs.update(checker_sha256=output(checker,'checker_sha256'),
+                    measurement_plan_sha256=input_value(checker,'measurement_plan_sha256'),
+                    measurement_review_sha256=input_value(checker,'measurement_review_sha256'),
+                    implementation_issue_sha256=implementation_issue)
         elif capability_id == IMPLEMENTATION_REVIEW_CAPABILITY:
-            implementation = dependency(CODE_GENERATE_CAPABILITY)
-            card = ancestor(EXECUTION_CARD_CAPABILITY)
+            implementation = ancestor(CODE_GENERATE_CAPABILITY)
+            design, _ = design_bundle()
             inputs = {
-                "execution_card_sha256": output(card, "execution_card_sha256"),
-                "experiment_plan_sha256": input_value(card, "experiment_plan_sha256"),
+                "execution_card_sha256": design['execution_card_sha256'],
+                "experiment_plan_sha256": design['experiment_plan_sha256'],
                 "implementation_sha256": output(implementation, "implementation_sha256"),
-                "method_sha256": input_value(card, "method_sha256"),
+                "method_sha256": design['method_sha256'],
             }
+            if self.grouped:
+                checker=ancestor(CHECKER_CAPABILITY)
+                original=ZERO_SHA256
+                try:
+                    verification=ancestor(VERIFY_CAPABILITY)
+                    original=input_value(verification,'experiment_result_sha256')
+                except ArtifactValidationError:
+                    pass
+                inputs.update(checker_sha256=output(checker,'checker_sha256'),original_result_sha256=original)
         elif capability_id == EXPERIMENT_RUN_CAPABILITY:
             review = dependency(IMPLEMENTATION_REVIEW_CAPABILITY)
             implementation = ancestor(CODE_GENERATE_CAPABILITY)
-            card = ancestor(EXECUTION_CARD_CAPABILITY)
+            design, _ = design_bundle()
             inputs = {
-                "execution_card_sha256": output(card, "execution_card_sha256"),
+                "execution_card_sha256": design['execution_card_sha256'],
                 "implementation_sha256": output(implementation, "implementation_sha256"),
                 "implementation_review_sha256": output(review, "implementation_review_sha256"),
             }
         elif capability_id == RESULT_REVIEW_CAPABILITY:
-            run = dependency(EXPERIMENT_RUN_CAPABILITY)
-            card = ancestor(EXECUTION_CARD_CAPABILITY)
+            run = dependency(VERIFY_CAPABILITY if self.grouped else EXPERIMENT_RUN_CAPABILITY)
+            design, _ = design_bundle()
             inputs = {
-                "execution_card_sha256": output(card, "execution_card_sha256"),
+                "execution_card_sha256": design['execution_card_sha256'],
                 "experiment_result_sha256": output(run, "experiment_result_sha256"),
             }
         elif capability_id in FEEDBACK_ACTIONS:
@@ -1013,7 +1122,7 @@ class ProposalDesignCoordinator:
         if self.joint_review:
             suffix = {METHOD_DESIGN_CAPABILITY, EXPERIMENT_DESIGN_CAPABILITY, DESIGN_REVIEW_CAPABILITY,
                       DESIGN_REVISE_CAPABILITY, EXECUTION_CARD_CAPABILITY, PACKAGE_PROJECT_CAPABILITY,
-                      RESOURCE_PREPARE_CAPABILITY, *EXPERIMENT_CAPABILITIES}
+                      RESOURCE_PREPARE_CAPABILITY, *EXPERIMENT_CAPABILITIES, *MEASUREMENT_CAPABILITIES}
             next_capability = DESIGN_REVIEW_CAPABILITY
             preserved_capability = PROBLEM_ANCHOR_CAPABILITY
         elif "hypothesis" in namespaces:
@@ -1549,18 +1658,37 @@ class ProposalDesignCoordinator:
             else:
                 add(EXECUTION_CARD_CAPABILITY, [node_id], outputs)
         elif capability_id == EXECUTION_CARD_CAPABILITY:
-            add(PACKAGE_PROJECT_CAPABILITY, [node_id], outputs)
+            adopted=self.grouped and context.store.view.reference('experiment_inputs','current') is not None
+            add(RESOURCE_PREPARE_CAPABILITY if adopted else PACKAGE_PROJECT_CAPABILITY, [node_id], outputs,
+                state='ready' if adopted else 'pending')
         elif capability_id == PACKAGE_PROJECT_CAPABILITY:
             from .run_control import control_config
             if control_config(context.store.view)['target'] == 'exploratory-experiment':
                 add(RESOURCE_PREPARE_CAPABILITY, [node_id], outputs, state="ready")
+        elif capability_id == ADOPT_CAPABILITY:
+            add(RESOURCE_PREPARE_CAPABILITY, [node_id], outputs, state="ready")
         elif capability_id == RESOURCE_PREPARE_CAPABILITY:
             if outputs["ready_for_coding"] is True:
-                add(CODE_GENERATE_CAPABILITY, [node_id], outputs, state="ready")
+                add(MEASUREMENT_PLAN if self.grouped else CODE_GENERATE_CAPABILITY, [node_id], outputs, state="ready")
             elif self.joint_review:
                 # A resource problem is an input to a Policy-selected redesign,
                 # not a scientific rejection or a forced resource replacement.
                 add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs, state="ready")
+        elif capability_id == MEASUREMENT_PLAN:
+            add(MEASUREMENT_REVIEW, [node_id], outputs, state="ready")
+        elif capability_id == MEASUREMENT_REVIEW:
+            if outputs['accepted']:
+                add(CHECKER_CAPABILITY, [node_id], outputs, state='ready')
+            elif measurement_retry_allowed(execution_history(context.store),execution,self.workspace.read_json):
+                review=self.workspace.read_json(str(outputs['measurement_review_sha256']))
+                add(EXPERIMENT_DESIGN_CAPABILITY if review['verdict']=='design_revision_required' else MEASUREMENT_PLAN,
+                    [node_id], outputs, state='ready')
+        elif capability_id == CHECKER_CAPABILITY:
+            if outputs['checks_passed']:
+                recheck=execution['skill_invocation']['inputs']['previous_verification_sha256']!=ZERO_SHA256
+                add(IMPLEMENTATION_REVIEW_CAPABILITY if recheck else CODE_GENERATE_CAPABILITY, [node_id], outputs, state='ready')
+            elif measurement_retry_allowed(execution_history(context.store),execution,self.workspace.read_json):
+                add(CHECKER_CAPABILITY, [node_id], outputs, state='ready')
         elif capability_id == CODE_GENERATE_CAPABILITY:
             if outputs["ready_for_review"] is True:
                 add(IMPLEMENTATION_REVIEW_CAPABILITY, [node_id], outputs, state="ready")
@@ -1569,13 +1697,20 @@ class ProposalDesignCoordinator:
                 self.workspace.read_json(str(outputs["implementation_review_sha256"]))
             )
             if review["verdict"] == "accepted":
-                add(EXPERIMENT_RUN_CAPABILITY, [node_id], outputs, state="ready")
+                recheck=self.grouped and review.get('original_result_sha256',ZERO_SHA256)!=ZERO_SHA256
+                add(VERIFY_CAPABILITY if recheck else EXPERIMENT_RUN_CAPABILITY, [node_id], outputs, state="ready")
             elif not any(item["scientific_change"] for item in review["issues"]):
                 add(CODE_GENERATE_CAPABILITY, [node_id], outputs, state="ready")
             else:
                 add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs, state="ready")
         elif capability_id == EXPERIMENT_RUN_CAPABILITY:
-            add(RESULT_REVIEW_CAPABILITY, [node_id], outputs, state="ready")
+            add(VERIFY_CAPABILITY if self.grouped else RESULT_REVIEW_CAPABILITY, [node_id], outputs, state="ready")
+        elif capability_id == VERIFY_CAPABILITY:
+            verification=self.workspace.read_json(str(outputs['verification_sha256']))
+            if 'verification_process_failed' in verification['comparison']['errors']:
+                add(CHECKER_CAPABILITY,[node_id],outputs,state='ready')
+            else:
+                add(RESULT_REVIEW_CAPABILITY, [node_id], outputs, state="ready")
         elif capability_id == RESULT_REVIEW_CAPABILITY:
             for feedback_capability in FEEDBACK_ACTIONS:
                 add(feedback_capability, [node_id], outputs, state="ready")

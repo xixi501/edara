@@ -142,11 +142,12 @@ def build_live_ports(store, workspace, config, context):
             resource_summary=resource_summary)
         binding = NativeEvidenceBindSkill(workspace) if target == 'proposal-prefix' else NativeExplorationBindSkill(workspace)
         skills.extend([binding,*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer,
-            joint_review=config['schema_version'] in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7'}).skills()])
+            joint_review=config['schema_version'] in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8'},
+            grouped=config['schema_version']=='edara.agent-runtime-config/v8').skills()])
     if target == 'exploratory-experiment':
         experiment = config['experiment']
         resource_root = local_directory(experiment['resource_root'], must_exist=False)
-        joint = config['schema_version'] in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7'}
+        joint = config['schema_version'] in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8'}
         python_executable = _checked_path(Path(experiment['python_executable'] or sys.executable))
         if not joint and (not python_executable.is_file() or (sys.platform == 'win32' and python_executable.drive.casefold() != 'd:')):
             raise StateStoreError('Experiment Python requires an existing D-drive executable.')
@@ -167,7 +168,7 @@ def build_live_ports(store, workspace, config, context):
                 raise StateStoreError('Joint exploration cannot fall back to host coding or execution.')
             executor = DockerExperimentExecutor(**{**frozen_container,'executable':Path(frozen_container['executable']),
                                                    'timeout_seconds':experiment['run_timeout_seconds']})
-            if config['schema_version']=='edara.agent-runtime-config/v7':
+            if config['schema_version'] in {'edara.agent-runtime-config/v7','edara.agent-runtime-config/v8'}:
                 from .codex_container import ContainerCodex, DockerCodingExecutor
                 coder = ContainerCodex(DockerCodingExecutor(**{**frozen_container,
                     'executable':Path(frozen_container['executable']), 'image':coding['image'],
@@ -187,7 +188,19 @@ def build_live_ports(store, workspace, config, context):
         skills.extend(ExperimentCapabilityPack(workspace,
             codex_adapter=coding_adapter,
             work_root=store.run_dir/'experiments', python_executable=python_executable,
-            runner=runner,reviewer=experiment_reviewer,isolated=joint).skills())
+            runner=runner,reviewer=experiment_reviewer,isolated=joint,
+            grouped=config['schema_version']=='edara.agent-runtime-config/v8').skills())
+        if config['schema_version'] == 'edara.agent-runtime-config/v8':
+            from .measurement_skills import (MeasurementModelPort, MeasurementModelSkill, ExperimentVerifySkill,
+                PLAN_CAPABILITY, REVIEW_CAPABILITY, CHECKER_CAPABILITY)
+            from .experiment_input import AdoptExperimentDesignSkill
+            measuring_proposer = MeasurementModelPort(models['proposer'],config['roles']['proposer']['identity'])
+            measuring_reviewer = MeasurementModelPort(models['scientific_reviewer'],reviewer.identity)
+            skills.extend([AdoptExperimentDesignSkill(workspace),
+                MeasurementModelSkill(workspace,measuring_proposer,PLAN_CAPABILITY),
+                MeasurementModelSkill(workspace,measuring_reviewer,REVIEW_CAPABILITY),
+                MeasurementModelSkill(workspace,measuring_proposer,CHECKER_CAPABILITY,executor=executor,work_root=store.run_dir/'experiments'),
+                ExperimentVerifySkill(workspace,executor,store.run_dir/'experiments')])
     return SkillRegistry(skills),policy,tuple(models.values()),network_transport
 
 
@@ -253,9 +266,12 @@ def _assemble(store, config, input_refs, context, ports_builder):
         raise
 
 
-def create_run(path, *, topic_path, config, target, basis_path=None, ports_builder=None):
+def create_run(path, *, topic_path, config, target, basis_path=None, experiment_input_path=None, ports_builder=None):
     from .research_evidence_skills import build_research_topic_input
     config = validate_config(config,target=target)
+    if experiment_input_path is not None and (basis_path is not None or target != 'exploratory-experiment'
+            or config['schema_version'] != 'edara.agent-runtime-config/v8'):
+        raise StateStoreError('Reviewed-design input requires the explicit grouped exploration format and no basis argument.')
     path = local_directory(path,must_exist=False)
     if path.exists() and any(path.iterdir()):
         raise StateStoreError('A new run requires an empty directory; use resume for existing work.')
@@ -280,11 +296,20 @@ def create_run(path, *, topic_path, config, target, basis_path=None, ports_build
             os.fsync(handle.fileno())
         input_ref = store.put_object('research_artifact',topic)
         basis_ref = None
+        experiment_input_ref = None
         if target == 'exploratory-experiment':
             from .exploration_basis import validate_exploration_basis
-            if basis_path is None:
+            if experiment_input_path is not None:
+                from .experiment_input import validate_bundle, bundle_read
+                captured = validate_bundle(json.loads(_checked_path(Path(experiment_input_path)).read_bytes()))
+                if captured['topic_sha256'] != topic['source_sha256']:
+                    raise StateStoreError('Reviewed design belongs to another captured topic.')
+                experiment_input_ref = store.put_object('experiment_input', captured)
+                basis = bundle_read(captured,captured['roots']['basis'])
+            elif basis_path is None:
                 raise StateStoreError('Exploratory experiment requires an explicit source-basis file.')
-            basis = validate_exploration_basis(json.loads(_checked_path(Path(basis_path)).read_text(encoding='utf-8')))
+            else:
+                basis = validate_exploration_basis(json.loads(_checked_path(Path(basis_path)).read_text(encoding='utf-8')))
             if basis['topic_sha256'] != topic['source_sha256']:
                 raise StateStoreError('Exploration basis belongs to another captured topic.')
             basis_ref = store.put_object('research_artifact', basis)
@@ -308,6 +333,9 @@ def create_run(path, *, topic_path, config, target, basis_path=None, ports_build
         if basis_ref is not None:
             store.commit(store.head(), CommitBatch((StateUpdate('research_artifacts',basis_ref.sha256,basis_ref),
                 StateUpdate('exploration_basis','current',basis_ref)), (basis_ref,), reason='exploration_basis_imported'))
+        if experiment_input_ref is not None:
+            store.commit(store.head(), CommitBatch((StateUpdate('experiment_inputs','current',experiment_input_ref),),
+                (experiment_input_ref,), reason='reviewed_experiment_input_captured'))
         runtime.loop.initialize_control(created_at=now())
         runtime.loop.initialize_plan(created_at=now())
         return runtime

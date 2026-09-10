@@ -41,10 +41,11 @@ def validate_isolated_implementation(value):
     _d_directory(Path(isolation['input_directory']))
     if value['command'] != ['python','-I','/code/'+isolation['entrypoint'],*isolation['arguments']]:
         raise ArtifactValidationError('Implementation command differs from its fixed Python entrypoint.')
-    if not isinstance(value['metric_checks'],list) or not isinstance(value['output_bindings'],list):
+    grouped = value['schema_version'] == 'edara.experiment-implementation/v3'
+    if (not grouped and not isinstance(value['metric_checks'],list)) or not isinstance(value['output_bindings'],list):
         raise ArtifactValidationError('Implementation must declare raw outputs and independent metrics.')
-    metrics = [validate_metric_spec(s)['metric'] for s in value['metric_checks']]
-    if not metrics or len(metrics) != len(set(metrics)):
+    metrics = [] if grouped else [validate_metric_spec(s)['metric'] for s in value['metric_checks']]
+    if not grouped and (not metrics or len(metrics) != len(set(metrics))):
         raise ArtifactValidationError('Independent metrics must be explicit and unique.')
     for row in value['output_bindings']:
         if not isinstance(row,dict) or set(row) != {'path','step_ids','artifact_ids','description'}:
@@ -53,7 +54,8 @@ def validate_isolated_implementation(value):
         if not isinstance(row['step_ids'],list) or not row['step_ids']:
             raise ArtifactValidationError('Output must name its execution steps.')
     paths = {r['path'] for r in value['output_bindings']}
-    if len(paths) != len(value['output_bindings']) or not {value['metrics_path'],*(s['raw_file'] for s in value['metric_checks'])} <= paths:
+    required_paths = {value['metrics_path']} | (set() if grouped else {s['raw_file'] for s in value['metric_checks']})
+    if len(paths) != len(value['output_bindings']) or not required_paths <= paths:
         raise ArtifactValidationError('Raw measurements or aggregate output lack step bindings.')
     if not isinstance(value['coding_rounds'],list) or not value['coding_rounds']:
         raise ArtifactValidationError('Implementation must preserve its coding and trial rounds.')
@@ -127,10 +129,10 @@ def prepare_input_snapshot(preparation, root, *, image=None, environment=None):
     return root
 
 
-def validate_coding_handoff(payload, previous_files, card):
+def validate_coding_handoff(payload, previous_files, card, *, measurement_plan=None):
     """Validate candidate data before snapshots or containers acquire effects."""
     from .codex_coding import validate_coding_result, metric_specification
-    validate_coding_result(payload)
+    validate_coding_result(payload, grouped=measurement_plan is not None)
     files = dict(previous_files)
     if payload['status'] not in {'request_trial','ready_for_review'}:
         return files
@@ -139,28 +141,58 @@ def validate_coding_handoff(payload, previous_files, card):
     if payload['entrypoint'] not in files:
         raise StateStoreError('Coding handoff does not include its Python entrypoint; return the actual code in files.')
     if payload['status'] == 'ready_for_review':
-        specifications = [metric_specification(s) for s in payload['metric_checks']]
-        required = {r['metric'] for r in card['measurements']}
+        errors = []
+        specifications = [] if measurement_plan is not None else [metric_specification(s) for s in payload['metric_checks']]
+        required = set() if measurement_plan is not None else {r['metric'] for r in card['measurements']}
         supplied = {s['metric'] for s in specifications}
         missing = required - supplied
         if missing:
-            raise StateStoreError('Coding handoff omits a key metric recomputation. '
+            errors.append('Coding handoff omits a key metric recomputation. '
                 'metric_checks[].metric must bind the exact execution_card.measurements[].metric identifier; '
                 f'missing={sorted(missing)!r}; supplied={sorted(supplied)!r}. '
                 'Provide the corresponding raw-data recomputation, not only a descriptive metric label.')
+        if measurement_plan is not None:
+            from .grouped_measurements import validate_plan_card
+            validate_plan_card(measurement_plan, card)
+            raw_paths = {t['path'] for t in measurement_plan['payload']['raw_tables']}
+            missing_paths = (raw_paths | {payload['metrics_path']}) - {r['path'] for r in payload['output_bindings']}
+            if missing_paths:
+                errors.append(f'Output bindings omit reviewed raw/aggregate paths: {sorted(missing_paths)!r}.')
+            if payload['metrics_path'] in raw_paths:
+                errors.append('Raw tables and aggregate output require separate paths.')
         steps = {r['step_id'] for r in card['procedures']}
         outputs = {r['artifact_id']:r['produced_by'] for r in card['expected_artifacts']}
         covered = set()
         for item in payload['output_bindings']:
             if not set(item['step_ids']) <= steps:
-                raise StateStoreError('Coding outputs refer to unknown execution steps.')
+                errors.append('Coding outputs refer to unknown execution steps.')
             for key in item['artifact_ids']:
                 if key not in outputs or outputs[key] not in item['step_ids']:
-                    raise StateStoreError('Coding output differs from its required artifact producer.')
+                    errors.append(f'Coding output differs from required artifact producer: {key}.')
                 covered.add(key)
         if covered != set(outputs) or {r['step_id'] for r in payload['correspondence']} != steps:
-            raise StateStoreError('Coding handoff omits a required artifact or execution step.')
+            errors.append('Coding handoff omits a required artifact or execution step. '
+                          f'missing_artifacts={sorted(set(outputs)-covered)!r}; '
+                          f'missing_steps={sorted(steps-{r["step_id"] for r in payload["correspondence"]})!r}.')
+        if errors:
+            raise StateStoreError('\n'.join(errors))
     return files
+
+
+def coding_revision_input(inputs, read, read_bytes):
+    """Return the actual independent issues and reviewed code for an engineering repair."""
+    from .experiment_cycle import validate_implementation_review
+    review=validate_implementation_review(read(inputs['implementation_issue_sha256']))
+    if (review['verdict']=='accepted' or any(i['scientific_change'] for i in review['issues'])
+            or review['execution_card_sha256']!=inputs['execution_card_sha256']):
+        raise StateStoreError('Coding correction must preserve this design and its independent issues.')
+    implementation=read(review['implementation_sha256'])
+    if (implementation['measurement_plan_sha256']!=inputs['measurement_plan_sha256']
+            or implementation['resource_preparation_sha256']!=inputs['resource_preparation_sha256']):
+        raise StateStoreError('Coding correction belongs to different measurements or resources.')
+    return dict(review=review,implementation=implementation,
+        files=[dict(path=r['path'],content=read_bytes(r['object_ref']).decode('utf-8'))
+               for r in implementation['source_artifacts']])
 
 
 class IsolatedCodingAdapter:
@@ -175,6 +207,7 @@ class IsolatedCodingAdapter:
     def implement(self, *, work_directory, bundle, python_executable, source_state_ref):
         from .codex_coding import InvalidCodingHandoff, validate_coding_result, metric_specification, coding_usage
         root = _d_directory(work_directory,create=True)
+        measurement_plan = bundle.get('measurement_plan')
         inputs = prepare_input_snapshot(bundle['resource_preparation'],root/'inputs',
                                         image=self.executor.image, environment=self.environment)
         coding_bundle = dict(bundle, environment=self.environment, experiment_image=self.executor.image,
@@ -191,13 +224,13 @@ class IsolatedCodingAdapter:
                 payload = self.coder.turn(directory=turn,bundle=coding_bundle,previous=previous)
                 from edara.errors import ArtifactValidationError
                 try:
-                    validate_coding_result(payload)
+                    validate_coding_result(payload, grouped=measurement_plan is not None)
                     pending_dependencies = [r for r in payload['dependency_requests']
                                             if versions.get(r['name']) != r['version']]
                     if (payload['status']=='resource_required' and payload['dependency_requests']
                             and not pending_dependencies):
                         raise StateStoreError('The requested dependencies are already installed in the frozen experiment image; return code or identify the actual missing resource.')
-                    candidate_files = validate_coding_handoff(payload,files,bundle['execution_card'])
+                    candidate_files = validate_coding_handoff(payload,files,bundle['execution_card'],measurement_plan=measurement_plan)
                 except (ArtifactValidationError,StateStoreError) as error:
                     response = turn/'response.json'
                     raw = response.read_text(encoding='utf-8') if response.is_file() else canonical_json_bytes(payload).decode()
@@ -253,7 +286,7 @@ class IsolatedCodingAdapter:
             rounds.append(row)
             _save(root/'coding-rounds.json',dict(rounds=rounds))
             if payload['status']=='ready_for_review':
-                specifications = [metric_specification(s) for s in payload['metric_checks']]
+                specifications = [] if measurement_plan is not None else [metric_specification(s) for s in payload['metric_checks']]
                 usage = None
                 if all(r['codex']['usage'] is not None for r in rounds):
                     usage = {}
@@ -271,6 +304,11 @@ class IsolatedCodingAdapter:
                                       for path,content in files.items()],
                     isolation=dict(image=self.executor.image,input_directory=str(inputs),input_files=file_manifest(inputs),
                         entrypoint=payload['entrypoint'],arguments=payload['arguments'],environment=self.environment))
+                if measurement_plan is not None:
+                    body['schema_version'] = 'edara.experiment-implementation/v3'
+                    del body['metric_checks']
+                    body.update({name: bundle[name] for name in (
+                        'measurement_plan_sha256', 'measurement_review_sha256', 'checker_sha256')})
                 return validate_implementation(dict(body,implementation_id=_content_id('experiment-implementation',body)))
         raise StateStoreError('Coding round budget exhausted; existing trials and code remain available.')
 
@@ -281,7 +319,7 @@ class IsolatedExperimentRunner:
 
     def run(self, *, implementation, review_sha256, source_state_ref):
         value = validate_implementation(implementation)
-        if value['schema_version'] != ISOLATED_IMPLEMENTATION_SCHEMA:
+        if value['schema_version'] not in {ISOLATED_IMPLEMENTATION_SCHEMA, 'edara.experiment-implementation/v3'}:
             raise StateStoreError('Isolated execution cannot reinterpret an old host implementation.')
         binding = value['isolation']
         if binding['image'] != self.executor.image or file_manifest(Path(binding['input_directory'])) != binding['input_files']:
@@ -327,6 +365,10 @@ def collect_formal_result(workspace, *, implementation, attempt, source_state_re
 
 
 def derive_formal_result(*, implementation, attempt, source_state_ref, card, raw, artifacts):
+    if implementation['schema_version'] == 'edara.experiment-implementation/v3':
+        from .grouped_measurements import derive_unverified_result
+        return derive_unverified_result(implementation=implementation, attempt=attempt,
+            source_state_ref=source_state_ref, raw=raw, artifacts=artifacts)
     binding = attempt['container_operation']['binding']
     correspondences = {r['path']:r['step_ids'] for r in implementation['output_bindings']}
     missing = sorted(set(correspondences)-set(raw))
@@ -379,32 +421,57 @@ def validate_native_isolated_execution(view, execution, batch):
         expected = build_feedback(view,call,read(call['inputs']['result_review_sha256']))
         if read(result['outputs']['feedback_decision_sha256']) != expected:
             raise StateStoreError('Feedback differs from the actual Policy problem, reason or parameters.')
-    if capability == 'experiment.code.generate' and prepared['skill_spec']['skill_version']=='v2':
+    if capability == 'experiment.code.generate' and prepared['skill_spec']['skill_version'] in {'v2','v3'}:
         implementation = read(result['outputs']['implementation_sha256'])
         validate_implementation(implementation)
-        if implementation['schema_version'] != ISOLATED_IMPLEMENTATION_SCHEMA or implementation['source_state_ref'] != call['source_state_ref']:
+        expected_schema = 'edara.experiment-implementation/'+prepared['skill_spec']['skill_version']
+        if implementation['schema_version'] != expected_schema or implementation['source_state_ref'] != call['source_state_ref']:
             raise StateStoreError('Code-only execution lacks its native implementation version.')
         for key in ('execution_card_sha256','experiment_plan_sha256','method_sha256','resource_preparation_sha256'):
             if implementation[key] != call['inputs'][key]:
                 raise StateStoreError('Implementation differs from its reviewed coding inputs.')
+        if prepared['skill_spec']['skill_version'] == 'v3':
+            from .grouped_measurements import validate_plan_card, validate_measurement_review
+            from .experiment_checker import validate_checker
+            for key in ('measurement_plan_sha256','measurement_review_sha256','checker_sha256'):
+                if implementation[key] != call['inputs'][key]:
+                    raise StateStoreError('Grouped implementation differs from its measurement or checker inputs.')
+            if call['inputs']['implementation_issue_sha256']!='0'*64:
+                coding_revision_input(call['inputs'],read,lambda ref:view.read_blob(ObjectRef.parse(ref)))
+            plan = read(implementation['measurement_plan_sha256'])
+            review = validate_measurement_review(read(implementation['measurement_review_sha256']))
+            checker = validate_checker(read(implementation['checker_sha256']))
+            validate_plan_card(plan, read(implementation['execution_card_sha256']))
+            if (review['verdict'] != 'accepted' or review['measurement_plan_sha256'] != implementation['measurement_plan_sha256']
+                    or checker['measurement_plan_sha256'] != implementation['measurement_plan_sha256']
+                    or checker['measurement_review_sha256'] != implementation['measurement_review_sha256']
+                    or not all(r['comparison']['valid'] for r in checker['validation_runs'])):
+                raise StateStoreError('Grouped implementation lacks its accepted plan and tested checker.')
+            bound_paths = {r['path'] for r in implementation['output_bindings']}
+            if not {t['path'] for t in plan['payload']['raw_tables']} <= bound_paths:
+                raise StateStoreError('Grouped implementation omits original raw tables.')
         saved = [*implementation['source_artifacts'],*[r for turn in implementation['coding_rounds'] for r in turn['records']]]
         for row in saved:
             ref = ObjectRef.parse(row['object_ref'])
             if ref.sha256 not in result['output_artifact_sha256'] or refs.get(ref.sha256) != ref:
                 raise StateStoreError('Implementation omitted its original source or coding record.')
             view.read_blob(ref)
-    if capability != 'experiment.run.local' or prepared['skill_spec']['skill_version'] != 'v2':
+    if capability != 'experiment.run.local' or prepared['skill_spec']['skill_version'] not in {'v2','v3'}:
         return
     implementation = validate_implementation(read(call['inputs']['implementation_sha256']))
     actual = validate_experiment_result(read(result['outputs']['experiment_result_sha256']))
     attempt = validate_experiment_attempt(read(result['outputs']['experiment_attempt_sha256']))
-    if (implementation['schema_version'] != ISOLATED_IMPLEMENTATION_SCHEMA or actual['schema_version'] != ISOLATED_RESULT_SCHEMA
+    version = prepared['skill_spec']['skill_version']
+    if (implementation['schema_version'] != 'edara.experiment-implementation/'+version or actual['schema_version'] != 'edara.experiment-result/'+version
             or attempt['schema_version'] != ISOLATED_ATTEMPT_SCHEMA or attempt['source_state_ref'] != call['source_state_ref']
             or any(attempt[key] != call['inputs'][key] for key in ('implementation_sha256','implementation_review_sha256','execution_card_sha256'))):
         raise StateStoreError('Formal container execution has mismatched source identities.')
     review = read(call['inputs']['implementation_review_sha256'])
     if review['verdict']!='accepted' or review['implementation_sha256']!=call['inputs']['implementation_sha256']:
         raise StateStoreError('Formal execution does not have its own accepted implementation review.')
+    if version=='v3' and (review.get('checker_sha256')!=implementation['checker_sha256']
+                          or review.get('original_result_sha256')!='0'*64):
+        raise StateStoreError('Formal execution cannot reuse a review intended only for recomputation.')
     operation = attempt['container_operation']
     binding = operation['binding']
     expected_binding = dict(source_directory=implementation['work_directory'],source_files=implementation['files'],
@@ -447,7 +514,8 @@ def validate_experiment_review_response(view, call, result, read):
     implementation_review = call['capability_id'] == IMPLEMENTATION_REVIEW_CAPABILITY
     source_key = 'implementation_sha256' if implementation_review else 'experiment_result_sha256'
     source = read(call['inputs'][source_key])
-    if source['schema_version'] not in {ISOLATED_IMPLEMENTATION_SCHEMA, ISOLATED_RESULT_SCHEMA}:
+    if source['schema_version'] not in {ISOLATED_IMPLEMENTATION_SCHEMA, ISOLATED_RESULT_SCHEMA,
+            'edara.experiment-implementation/v3', 'edara.experiment-result/v3'}:
         return
     from edara.llm.client import parse_json_response
     from .model_transport import read_provider_delivery, provider_response_content
@@ -478,17 +546,35 @@ def validate_experiment_review_response(view, call, result, read):
             files.append(dict(path=row['path'],sha256=row['sha256'],content=content))
         inputs.update(implementation=source,method=read(call['inputs']['method_sha256']),
             experiment_plan=read(call['inputs']['experiment_plan_sha256']),source_files=files)
+        if source['schema_version'] == 'edara.experiment-implementation/v3':
+            checker = read(call['inputs']['checker_sha256'])
+            inputs.update(measurement_plan=read(source['measurement_plan_sha256']),
+                measurement_review=read(source['measurement_review_sha256']), checker=checker,
+                checker_source_files=[dict(path=row['path'],sha256=row['object_ref']['sha256'],
+                    content=view.read_blob(ObjectRef.parse(row['object_ref'])).decode('utf-8')) for row in checker['source_artifacts']])
         output_key, fields = 'implementation_review_sha256', ('verdict','issues')
         system, operation = _EXPERIMENT_IMPLEMENTATION_REVIEW_SYSTEM, 'review_experiment_implementation'
     else:
         attempt = read(source['attempt_sha256'])
         inputs.update(result=source,**{name:view.read_blob(view.reference('research_artifacts',attempt[key])).decode('utf-8',errors='replace')
             for name,key in (('stdout_status','stdout_sha256'),('stderr_status','stderr_sha256'))})
+        if source['schema_version']=='edara.experiment-result/v3':
+            inputs.update(measurement_plan=read(source['measurement_plan_sha256']),
+                verification=None if source['verification_sha256'] is None else read(source['verification_sha256']))
         output_key, fields = 'result_review_sha256', ('verdict','findings','limitations')
         system, operation = _EXPERIMENT_RESULT_REVIEW_SYSTEM, 'review_experiment_result'
         if source['execution_validity']=='invalid' and payload.get('verdict')!='execution_invalid':
             raise StateStoreError('Invalid measurements cannot become a scientific result.')
     actual = read(result['outputs'][output_key])
+    if implementation_review and source['schema_version']=='edara.experiment-implementation/v3':
+        if (actual.get('checker_sha256')!=call['inputs']['checker_sha256']
+                or actual.get('original_result_sha256')!=call['inputs']['original_result_sha256']
+                or checker['measurement_plan_sha256']!=source['measurement_plan_sha256']
+                or not all(r['comparison']['valid'] for r in checker['validation_runs'])):
+            raise StateStoreError('Grouped implementation review uses an unbound or untested checker.')
+        original_sha=call['inputs']['original_result_sha256']
+        if original_sha!='0'*64 and read(read(original_sha)['attempt_sha256'])['implementation_sha256']!=call['inputs']['implementation_sha256']:
+            raise StateStoreError('Recomputation review belongs to another formal implementation.')
     reviewer = read_model_authorization(view)['roles']['scientific_reviewer']['identity']
     if (request['messages'][0]['content']!=system or prompt['operation']!=operation or prompt['inputs']!=inputs
             or request['model_identity']!=reviewer or actual['reviewer_identity']!=reviewer

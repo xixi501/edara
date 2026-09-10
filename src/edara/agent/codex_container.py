@@ -47,6 +47,7 @@ class ContainerCodex:
         self.executor = executor
 
     def turn(self, *, directory: Path, bundle: dict, previous: dict | None = None):
+        grouped = 'measurement_plan' in bundle
         root = _d_directory(directory, create=True)
         request = dict(bundle=bundle, previous=previous)
         if self.executor.https_proxy is not None:
@@ -57,7 +58,7 @@ class ContainerCodex:
             raise StateStoreError('Cannot reinterpret a coding turn with different inputs.')
         saved.write_bytes(encoded)
         source = _d_directory(root / 'entry', create=True)
-        content = {'request.json': encoded, 'schema.json': canonical_json_bytes(coding_schema()),
+        content = {'request.json': encoded, 'schema.json': canonical_json_bytes(coding_schema(grouped=grouped)),
                    'worker.py': Path(__file__).with_name('codex_container_worker.py').read_bytes()}
         for name, data in content.items():
             path = source / name
@@ -83,6 +84,6 @@ class ContainerCodex:
             raise StateStoreError('Coding container did not complete; preserve its logs and partial output.')
         raw_text = response.read_text(encoding='utf-8')
         try:
-            return validate_coding_result(json.loads(raw_text))
+            return validate_coding_result(json.loads(raw_text), grouped=grouped)
         except (json.JSONDecodeError, ArtifactValidationError, StateStoreError) as error:
             raise InvalidCodingHandoff(str(error), raw_text) from error

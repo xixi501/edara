@@ -1,0 +1,256 @@
+"""Reconstruct native measurement commits from bound model/container records.
+
+Audit reads stored bytes and compares deterministic records. It never imports or
+executes checker source, and never treats a returned 'valid' flag as authority.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+
+from edara.errors import ArtifactValidationError
+from .contracts import canonical_json_bytes
+from .grouped_measurements import (
+    PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
+    validate_measurement_plan, validate_measurement_review, validate_plan_card,
+    check_raw_tables, compare_grouped_results, derive_verified_result, parse_grouped_output, validate_review_coverage,
+)
+from .experiment_checker import (
+    validate_checker, validate_verification, verification_input, calculation_queries,
+    compare_known_answers,
+)
+from .measurement_skills import (
+    PLAN_CAPABILITY, REVIEW_CAPABILITY, CHECKER_CAPABILITY, VERIFY_CAPABILITY,
+    SYSTEM, model_inputs, request_definition, resource_and_adoption_context,
+)
+from .research_memory import context_query
+from .skill_contracts import canonical_sha256
+from .store_v2 import ObjectRef, StateStoreError
+
+
+def bound_read(view, batch):
+    refs = {r.sha256: r for r in batch.audit_refs}
+    def read(sha):
+        ref = refs.get(sha) or view.reference('research_artifacts', sha)
+        if ref is None:
+            raise StateStoreError('Measurement object is outside the fixed input and current outputs.')
+        return view.read_object(ref)
+    return refs, read
+
+
+def validate_request(view, request):
+    operation = request['operation_id'].split(':model:', 1)[0]
+    prepared = view.get('skill_invocations', operation)
+    if prepared is None or prepared['invocation']['capability_id'] not in SYSTEM:
+        return
+    call = prepared['invocation']
+    cap = call['capability_id']
+    def read(sha):
+        ref = view.reference('research_artifacts', sha)
+        if ref is None:
+            raise StateStoreError('Measurement request uses an uncommitted source.')
+        return view.read_object(ref)
+    inputs=model_inputs(cap, call, read,lambda sha:view.read_blob(view.reference('research_artifacts',sha)))
+    if cap!=CHECKER_CAPABILITY:
+        inputs.update(resource_and_adoption_context(view,call,read))
+    expected = request_definition(cap,inputs)
+    actual = json.loads(context_query(request).split('\n<output_correction>\n', 1)[0])
+    from .model_budget_state import read_model_authorization
+    role = 'scientific_reviewer' if cap == REVIEW_CAPABILITY else 'proposer'
+    if (request['messages'][0]['content'] != SYSTEM[cap] or actual != expected
+            or request['model_identity'] != read_model_authorization(view)['roles'][role]['identity']):
+        raise StateStoreError('Measurement request differs from its exact source-bound role and inputs.')
+    if cap == CHECKER_CAPABILITY:
+        context = view.read_object(ObjectRef.parse(request['context_ref']))
+        if context['source_refs'] or context['required_ids']:
+            raise StateStoreError('Independent checker request cannot retrieve research memory.')
+
+
+def original_payload(view, call):
+    from .model_recovery import active_calls
+    from .model_transport import read_provider_delivery, provider_response_content
+    from edara.llm.client import parse_json_response
+    matches = []
+    for _, record in active_calls(view):
+        request = view.read_object(ObjectRef.parse(record['request_ref']))
+        if request['operation_id'].startswith(call['invocation_id']+':model:'):
+            matches.append((record, request))
+    if len(matches) != 1 or matches[0][0]['phase'] != 'received':
+        raise StateStoreError('Measurement execution requires its one saved original response.')
+    record, request = matches[0]
+    validate_request(view, request)
+    response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
+        model_id=request['model_identity']['model_id'], usage=record['usage'], view=view)
+    payload, _ = parse_json_response(provider_response_content(response))
+    return payload, request, hashlib.sha256(provider_response_content(response).encode()).hexdigest()
+
+
+def saved_operation(view, refs, execution, record, records, *, checker, plan, raw, queries, calculation_test=False):
+    from .isolated_experiment import validate_collected_operation
+    validate_collected_operation(record)
+    manifest = verification_input(plan, raw, queries, calculation_test=calculation_test)
+    expected_inputs = sorted([dict(path=p, sha256=hashlib.sha256(b).hexdigest(), size_bytes=len(b))
+        for p, b in {**raw, 'verification-input.json': canonical_json_bytes(manifest)}.items()], key=lambda r: r['path'])
+    binding = record['binding']
+    if (binding['kind'] != 'verification' or binding['card_sha256'] != plan['execution_card_sha256']
+            or binding['source_files'] != checker['files'] or binding['input_files'] != expected_inputs
+            or binding['entrypoint'] != checker['entrypoint']
+            or binding['arguments'] != ['--input', '/inputs/verification-input.json', '--output', '/outputs/recomputed.json']):
+        raise StateStoreError('Verification execution differs from the frozen checker and allowed raw inputs.')
+    from .exploration_design import frozen_resources
+    from .task_state import read_task_root
+    config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+    if binding['image'] != config['exploration']['container']['image']:
+        raise StateStoreError('Verification uses a different frozen container image.')
+    declared = {r['path']: r for r in records}
+    expected = {'stdout.log': dict(sha256=record['result']['stdout_sha256']),
+                'stderr.log': dict(sha256=record['result']['stderr_sha256'])}
+    expected.update({'outputs/'+r['path']: r for r in record['result']['output_files']})
+    if set(declared) != set(expected) or len(records) != len(declared):
+        raise StateStoreError('Verification omits or adds collected output files.')
+    outputs = {}
+    for path, item in expected.items():
+        ref = ObjectRef.parse(declared[path]['object_ref'])
+        if (ref.sha256 != item['sha256'] or ref.kind != 'experiment_file'
+                or ref.sha256 not in execution['skill_result']['output_artifact_sha256'] or refs.get(ref.sha256) != ref
+                or ('size_bytes' in item and ref.size_bytes != item['size_bytes'])):
+            raise StateStoreError('Verification lacks its original collected bytes.')
+        outputs[path] = view.read_blob(ref)
+    errors = []
+    process = record['result']
+    if record.get('stop_reason') or process['exit_code'] or process['oom_killed'] or not process['source_unchanged']:
+        errors.append('verification_process_failed')
+    try:
+        rows = parse_grouped_output(outputs['outputs/recomputed.json'])
+    except (KeyError, ValueError, UnicodeError, ArtifactValidationError) as error:
+        rows = []
+        errors.append('verification_output_invalid: '+str(error))
+    return rows, errors
+
+
+def validate_transition(view, batch):
+    for update in batch.updates:
+        if update.collection == 'model_requests':
+            validate_request(view, view.read_object(update.value))
+    protected = {PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
+                 'edara.experiment-implementation/v3', 'edara.experiment-result/v3','edara.experiment-implementation-review/v2'}
+    executions = [u for u in batch.updates if u.collection == 'executions']
+    owners = {PLAN_CAPABILITY:{PLAN_SCHEMA:'measurement_plan_sha256'},
+        REVIEW_CAPABILITY:{PLAN_REVIEW_SCHEMA:'measurement_review_sha256'},
+        CHECKER_CAPABILITY:{CHECKER_SCHEMA:'checker_sha256'},
+        VERIFY_CAPABILITY:{VERIFICATION_SCHEMA:'verification_sha256','edara.experiment-result/v3':'experiment_result_sha256'},
+        'experiment.code.generate':{'edara.experiment-implementation/v3':'implementation_sha256'},
+        'experiment.implementation.review':{'edara.experiment-implementation-review/v2':'implementation_review_sha256'},
+        'experiment.run.local':{'edara.experiment-result/v3':'experiment_result_sha256'}}
+    claimed=set()
+    for update in executions:
+        execution=view.read_object(update.value)
+        call=view.read_object(ObjectRef.parse(execution['prepared_ref']))['invocation']
+        if execution['skill_result']['status']=='completed':
+            claimed.update((schema,execution['skill_result']['outputs'].get(key))
+                           for schema,key in owners.get(call['capability_id'],{}).items())
+    if any(u.collection=='research_artifacts' and u.value.object_schema in protected
+           and (u.value.object_schema,u.value.sha256) not in claimed for u in batch.updates):
+        raise StateStoreError('Measurement artifacts cannot bypass their native Skill output.')
+    for update in executions:
+        execution = view.read_object(update.value)
+        if execution['skill_result']['status'] != 'completed':
+            continue
+        prepared = view.read_object(ObjectRef.parse(execution['prepared_ref']))
+        call, result = prepared['invocation'], execution['skill_result']
+        cap = call['capability_id']
+        if cap not in {*SYSTEM, VERIFY_CAPABILITY}:
+            continue
+        refs, read = bound_read(view, batch)
+        if cap in SYSTEM:
+            payload, request, response_sha = original_payload(view, call)
+            output_key = {PLAN_CAPABILITY: 'measurement_plan_sha256', REVIEW_CAPABILITY: 'measurement_review_sha256', CHECKER_CAPABILITY: 'checker_sha256'}[cap]
+            actual = read(result['outputs'][output_key])
+            receipt_key = 'reviewer_receipt_sha256' if cap == REVIEW_CAPABILITY else 'proposer_receipt_sha256'
+            if (actual['source_state_ref'] != call['source_state_ref'] or actual['created_at'] != call['created_at']
+                    or actual[receipt_key] not in result['output_artifact_sha256']):
+                raise StateStoreError('Measurement execution omits its state or actual model receipt.')
+            receipt = read(actual[receipt_key])
+            from .model_transport import research_request_sha256
+            if (receipt['request_sha256'] != research_request_sha256(request['model_identity'], request['messages'])
+                    or receipt['response_sha256'] != response_sha):
+                raise StateStoreError('Measurement receipt belongs to another request.')
+        if cap == PLAN_CAPABILITY:
+            validate_measurement_plan(actual)
+            validate_plan_card(actual, read(call['inputs']['execution_card_sha256']))
+            from .exploration_design import frozen_resources
+            if (actual['payload'] != payload or actual['resource_summary_sha256'] != canonical_sha256(frozen_resources(view))
+                    or any(actual[k] != call['inputs'][k] for k in ('execution_card_sha256','experiment_plan_sha256','method_sha256','design_origin_sha256'))):
+                raise StateStoreError('Measurement plan differs from its actual proposer output and design.')
+        elif cap == REVIEW_CAPABILITY:
+            validate_measurement_review(actual)
+            plan = read(call['inputs']['measurement_plan_sha256'])
+            validate_review_coverage(actual,plan)
+            if (set(payload) != {'verdict','issues','validation_cases'} or any(actual[k] != v for k, v in payload.items())
+                    or actual['reviewer_identity'] != request['model_identity']
+                    or actual['measurement_plan_sha256'] != canonical_sha256(plan)
+                    or actual['execution_card_sha256'] != plan['execution_card_sha256']
+                    or actual['design_origin_sha256'] != plan['design_origin_sha256']
+                    or result['outputs']['accepted'] != (actual['verdict'] == 'accepted')):
+                raise StateStoreError('Measurement acceptance differs from the saved independent review.')
+        elif cap == CHECKER_CAPABILITY:
+            validate_checker(actual)
+            plan = read(call['inputs']['measurement_plan_sha256'])
+            review = read(call['inputs']['measurement_review_sha256'])
+            if (actual['measurement_plan_sha256'] != canonical_sha256(plan) or actual['measurement_review_sha256'] != canonical_sha256(review)
+                    or review['verdict'] != 'accepted' or review['measurement_plan_sha256'] != canonical_sha256(plan)
+                    or actual['entrypoint'] != payload['entrypoint'] or actual['summary'] != payload['summary']):
+                raise StateStoreError('Independent checker differs from the actual generation or accepted plan.')
+            source = {r['path']: r['content'].encode('utf-8') for r in payload['files']}
+            if len(source) != len(actual['source_artifacts']):
+                raise StateStoreError('Checker source output count differs.')
+            for row in actual['source_artifacts']:
+                ref = ObjectRef.parse(row['object_ref'])
+                if refs.get(ref.sha256) != ref or view.read_blob(ref) != source.get(row['path']) or ref.sha256 not in result['output_artifact_sha256']:
+                    raise StateStoreError('Checker source bytes differ from the saved model response.')
+            cases = review['validation_cases']
+            if len(cases) != len(actual['validation_runs']):
+                raise StateStoreError('Checker omits a required known-answer case.')
+            for index, (case, run) in enumerate(zip(cases, actual['validation_runs'])):
+                if run['case_id'] != case['case_id']:
+                    raise StateStoreError('Checker known-answer case identity differs.')
+                if run['operation']['binding']['operation_id'] != call['invocation_id']+':known-answer:'+str(index):
+                    raise StateStoreError('Checker operation belongs to another generation.')
+                rows, errors = saved_operation(view, refs, execution, run['operation'], run['records'],
+                    checker=actual, plan=plan, raw={r['path']: r['content'].encode() for r in case['raw_files']},
+                    queries=calculation_queries(plan, answers=case['expected_measurements']), calculation_test=True)
+                if run['comparison'] != compare_known_answers(plan, case['expected_measurements'], rows, errors):
+                    raise StateStoreError('Checker claims a different known-answer test result.')
+            if result['outputs']['checks_passed'] != all(r['comparison']['valid'] for r in actual['validation_runs']):
+                raise StateStoreError('Checker readiness differs from its actual tests.')
+        elif cap == VERIFY_CAPABILITY:
+            actual = validate_verification(read(result['outputs']['verification_sha256']))
+            original = read(call['inputs']['experiment_result_sha256'])
+            attempt = read(original['attempt_sha256'])
+            implementation = read(attempt['implementation_sha256'])
+            checker = read(call['inputs']['checker_sha256'])
+            review = read(call['inputs']['implementation_review_sha256'])
+            plan = read(implementation['measurement_plan_sha256'])
+            if (review['verdict']!='accepted' or review['implementation_sha256']!=canonical_sha256(implementation)
+                    or review.get('checker_sha256')!=canonical_sha256(checker)
+                    or review.get('original_result_sha256') not in {'0'*64,canonical_sha256(original)}
+                    or checker['measurement_plan_sha256']!=canonical_sha256(plan)):
+                raise StateStoreError('Verification lacks its accepted and source-bound checker review.')
+            if (actual['source_state_ref'] != call['source_state_ref'] or actual['original_result_sha256'] != canonical_sha256(original)
+                    or actual['operation']['binding']['operation_id'] != call['invocation_id']
+                    or actual['created_at'] != actual['operation']['finished_at']
+                    or actual['implementation_sha256'] != canonical_sha256(implementation)
+                    or actual['implementation_review_sha256'] != call['inputs']['implementation_review_sha256']
+                    or actual['checker_sha256'] != canonical_sha256(checker) or actual['measurement_plan_sha256'] != canonical_sha256(plan)):
+                raise StateStoreError('Verification binds a different experiment, checker or plan.')
+            declared = {t['path'] for t in plan['payload']['raw_tables']}
+            raw = {r['path']: view.read_blob(ObjectRef.parse(r['object_ref'])) for r in original['raw_artifacts'] if r['path'] in declared}
+            rows, errors = saved_operation(view, refs, execution, actual['operation'], actual['records'],
+                checker=checker, plan=plan, raw=raw, queries=calculation_queries(plan))
+            expected = compare_grouped_results(plan['payload'], original['measurements'], rows,
+                raw_errors=[*check_raw_tables(plan['payload'], raw), *errors])
+            if actual['comparison'] != expected or actual['recomputed'] != rows:
+                raise StateStoreError('Verification comparison differs from its original isolated output.')
+            expected_result = derive_verified_result(original, actual, source_state_ref=call['source_state_ref'])
+            if read(result['outputs']['experiment_result_sha256']) != expected_result or result['outputs']['verified'] != (expected_result['execution_validity']=='valid'):
+                raise StateStoreError('Verified result differs from its original data and comparison.')

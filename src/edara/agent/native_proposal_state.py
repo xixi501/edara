@@ -194,6 +194,12 @@ def validate_native_proposal_transition(view, batch):
         if set(actual_artifacts) != expected_artifacts or len(actual_artifacts) != len(expected_artifacts):
             raise StateStoreError('Research artifacts differ from Skill outputs and coordinator observations.')
         from .exploration_basis import EXPLORATION_BIND_CAPABILITY, build_exploration_view
+        if call['capability_id'] == 'experiment.design.adopt':
+            # The dedicated validator rebuilds the complete adopted view and
+            # design from captured input; no old control/completion is imported.
+            from .experiment_input import validate_adoption_transition
+            validate_adoption_transition(view, batch)
+            continue
         if call['capability_id'] not in {EVIDENCE_BIND_CAPABILITY, EXPLORATION_BIND_CAPABILITY}:
             if native_views:
                 raise StateStoreError('Only native Evidence binding may produce a Proposal view.')

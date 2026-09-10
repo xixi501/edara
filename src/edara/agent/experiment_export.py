@@ -2,7 +2,7 @@
 import html
 import json
 
-from .experiment_cycle import ISOLATED_RESULT_SCHEMA
+from .experiment_cycle import ISOLATED_RESULT_SCHEMA, GROUPED_RESULT_SCHEMA
 from .store_v2 import ObjectRef, StateStoreError
 
 
@@ -14,7 +14,7 @@ def experiment_pages(store, payload, output, *, result_sha256=None):
     refs = {item['ref']['sha256']:ObjectRef.parse(item['ref']) for item in payload['materials']}
     sections = []
     for result_sha,result in values.items():
-        if result['schema_version'] != ISOLATED_RESULT_SCHEMA:
+        if result['schema_version'] not in {ISOLATED_RESULT_SCHEMA,GROUPED_RESULT_SCHEMA}:
             continue
         if result_sha256 is not None and result_sha!=result_sha256:
             continue
@@ -28,7 +28,7 @@ def experiment_pages(store, payload, output, *, result_sha256=None):
         passed = (result['status']=='complete' and result['execution_validity']=='valid'
                   and implementation_review['verdict']=='accepted')
         package = dict(schema_version='edara.experiment-delivery/v1',state_ref=payload['state_ref'],
-            result_ref=refs[result_sha].as_dict(),x4_a='passed' if passed else 'invalid_execution',
+            result_ref=refs[result_sha].as_dict(),x4_a='passed' if passed else 'verification_pending' if result['execution_validity']=='unverified' else 'invalid_execution',
             scientific_interpretation='pending' if not reviews else reviews,
             feedback_observation='pending' if not decisions else decisions,
             question=card['research_question'],non_goals=card['non_goals'],execution_card=card,
@@ -37,7 +37,20 @@ def experiment_pages(store, payload, output, *, result_sha256=None):
         directory = output/'experiments'/result_sha
         directory.mkdir(parents=True,exist_ok=True)
         files = []
-        for kind,items in (('source',implementation['source_artifacts']),('outputs',result['raw_artifacts'])):
+        artifact_groups = [('source',implementation['source_artifacts']),('outputs',result['raw_artifacts'])]
+        if result['schema_version']==GROUPED_RESULT_SCHEMA:
+            verification = values.get(result['verification_sha256'])
+            checker = values[verification['checker_sha256'] if verification else implementation['checker_sha256']]
+            package.update(measurement_plan=values[implementation['measurement_plan_sha256']],
+                measurement_review=values[implementation['measurement_review_sha256']],checker=checker,verification=verification,
+                verification_review=None if verification is None else values[verification['implementation_review_sha256']],
+                acceptance_scope='Grouped experiment and independent interpretation; X4-B follow-up is reported separately.')
+            artifact_groups.append(('checker-source',checker['source_artifacts']))
+            for index, run in enumerate(checker['validation_runs']):
+                artifact_groups.append(('checker-tests/'+str(index),run['records']))
+            if verification:
+                artifact_groups.append(('verification',verification['records']))
+        for kind,items in artifact_groups:
             for row in items:
                 ref = ObjectRef.parse(row['object_ref'])
                 if view.reference('research_artifacts',ref.sha256)!=ref:
@@ -72,7 +85,7 @@ def export_new_formal_result(store, execution):
     if result_sha is None:
         return
     ref = store.view().reference('research_artifacts',result_sha)
-    if ref is None or ref.object_schema != ISOLATED_RESULT_SCHEMA:
+    if ref is None or ref.object_schema not in {ISOLATED_RESULT_SCHEMA,GROUPED_RESULT_SCHEMA}:
         return
     from .runtime_export import export_run
     # Each first-round delivery binds this exact state and is never overwritten

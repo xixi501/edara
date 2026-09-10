@@ -26,8 +26,10 @@ def validate_metric_spec(value):
     if not isinstance(value['reduction'], str) or value['reduction'] not in REDUCTIONS:
         raise ArtifactValidationError('Independent metric reduction is unsupported; it needs an explicit checker.')
     paired = value['reduction'] in {'mean_difference','mae','rmse'}
-    if paired != (isinstance(value['reference_column'], str) and bool(value['reference_column'])):
-        raise ArtifactValidationError('Paired metrics require an explicit raw reference column.')
+    if paired and not (isinstance(value['reference_column'], str) and bool(value['reference_column'])):
+        raise ArtifactValidationError(
+            f"{value['reduction']} requires a nonempty reference_column naming the paired raw CSV values; "
+            'a zero reference must be an explicit CSV column, not null.')
     if not paired and value['reference_column'] is not None:
         raise ArtifactValidationError('Unpaired metrics cannot silently ignore a reference column.')
     if type(value['expected_count']) is not int or value['expected_count'] <= 0:

@@ -134,7 +134,7 @@ def test_coding_output_feedback_preserves_response_and_repairs_only_candidate(tm
         assert json.loads(response.read_text())['metrics_path']=='/outputs/metrics.json'
 
 
-@pytest.mark.parametrize('missing',['files','metric_checks','correspondence','output_bindings','installed_resource'])
+@pytest.mark.parametrize('missing',['files','metric_checks','correspondence','output_bindings','installed_resource','paired_reference'])
 def test_incomplete_coding_handoff_is_repaired_before_execution(tmp_path,monkeypatch,missing):
     original = Coding.turn
     def turn(self, **kwargs):
@@ -144,12 +144,21 @@ def test_incomplete_coding_handoff_is_repaired_before_execution(tmp_path,monkeyp
         if len(self.previous)==1:
             if missing=='installed_resource':
                 result['status']='resource_required'
+            elif missing=='paired_reference':
+                result['metric_checks'][0].update(reduction='rmse',reference_column=None)
+                result['metric_checks'].append(dict(result['metric_checks'][0],metric='other',
+                    reduction='mean',reference_column='target'))
             else:
                 result[missing]=[]
         else:
             assert kwargs['previous']['validation_feedback']['reason']
             prior=json.loads(kwargs['previous']['invalid_handoff'])
             assert prior['dependency_requests']==result['dependency_requests']
+            if missing=='paired_reference':
+                reason=kwargs['previous']['validation_feedback']['reason']
+                assert 'metric_checks[0]' in reason and 'rmse requires' in reason
+                assert 'metric_checks[1]' in reason and 'Unpaired metrics cannot' in reason
+                assert prior['metric_checks'][0]['reference_column'] is None
         (kwargs['directory']/'response.json').write_text(json.dumps(result),encoding='utf-8')
         return result
     monkeypatch.setattr(Coding,'turn',turn)

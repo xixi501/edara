@@ -21,6 +21,15 @@ def test_independent_recompute_uses_original_samples_and_condition():
     assert checked['recomputed'] == (12.5)**.5
 
 
+def test_zero_reference_is_explicit_and_missing_reference_is_not_guessed():
+    import pytest
+    from edara.errors import ArtifactValidationError
+    raw = b'condition,prediction,reference\ncandidate,3,0\ncandidate,4,0\n'
+    assert recompute_metric(spec(), raw, reported((12.5)**.5))['status'] == 'verified'
+    with pytest.raises(ArtifactValidationError, match='rmse requires.*reference_column'):
+        recompute_metric(spec(reference_column=None), raw, reported((12.5)**.5))
+
+
 def test_wrong_reported_aggregate_is_not_a_scientific_negative_result():
     result = recompute_metric(spec(), RAW, reported(0))
     assert result['status'] == 'mismatch'

@@ -69,7 +69,7 @@ def coding_schema():
     def obj(properties):
         return dict(type='object', additionalProperties=False,
                     required=list(properties), properties=properties)
-    return obj(dict(
+    schema = obj(dict(
         status={'type':'string', 'enum':['request_trial', 'ready_for_review', 'design_revision_required', 'resource_required']},
         summary=string,
         files={'type':'array', 'items':obj(dict(path=string, content=string))},
@@ -79,12 +79,30 @@ def coding_schema():
         checks=strings,
         metric_checks={'type':'array', 'items':obj(dict(
             metric=string, raw_file=string, column=string,
-            reference_column={'type':['string','null']},
+            reference_column={'type':['string','null'], 'description':
+                'Required nonempty CSV column name for mean_difference, mae and rmse. '
+                'The checker subtracts this column from column before reduction. '
+                'For RMSE against a known zero, write an explicit zero reference column in the raw CSV. '
+                'For mean, sum, min, max and count this must be null.'},
             reduction={'type':'string','enum':['mean','sum','min','max','count','mean_difference','mae','rmse']},
             unit=string, expected_count={'type':'integer'},
             where={'type':'array','items':obj(dict(column=string,value=string))},
             absolute_tolerance={'type':'number'}, relative_tolerance={'type':'number'}))},
         output_bindings={'type':'array','items':obj(dict(path=string, step_ids=strings, artifact_ids=strings, description=string))}))
+    schema['description'] = (
+        'The handoff must preserve the reviewed experiment. For ready_for_review, correspondence '
+        'must cover every execution_card.procedures[].step_id and output_bindings must cover every '
+        'execution_card.expected_artifacts[].artifact_id with its declared produced_by step. '
+        'metric_checks[].metric uses the exact execution_card.measurements[].metric identifiers, '
+        'not renamed condition labels. The current scalar result file has the form '
+        '{"measurements":[{"metric":"exact identifier","value":0.5,"unit":"declared unit"}]}; '
+        'each metric occurs once. CSV filters select exact string column values and expected_count '
+        'counts the filtered original samples. Do not manufacture an aggregate row to imitate '
+        'independent raw-data verification. If the required measurement cannot be represented by '
+        'this contract, explain the specific incompatibility instead of silently averaging conditions '
+        'or changing the reviewed metric. Request a trial to check actual execution; do not claim '
+        'unexecuted checks have passed.')
+    return schema
 
 
 def validate_coding_result(result):
@@ -126,12 +144,21 @@ def validate_coding_result(result):
                 or any(not isinstance(v, str) or not v for v in row.values())):
             raise StateStoreError('Codex dependency request must name a version and reason.')
     from .experiment_measurements import validate_metric_spec
+    from edara.errors import ArtifactValidationError
     if not isinstance(result['metric_checks'],list) or not isinstance(result['output_bindings'],list):
         raise StateStoreError('Codex metric and output bindings must be lists.')
-    for item in result['metric_checks']:
-        validate_metric_spec(metric_specification(item))
-        if item['raw_file'] == result['metrics_path'] or not item['raw_file'].endswith('.csv'):
-            raise StateStoreError('Metric checks require original CSV rows, not the aggregate metrics file.')
+    metric_errors = []
+    for index, item in enumerate(result['metric_checks']):
+        try:
+            validate_metric_spec(metric_specification(item))
+            if item['raw_file'] == result['metrics_path'] or not item['raw_file'].endswith('.csv'):
+                raise StateStoreError('Metric checks require original CSV rows, not the aggregate metrics file.')
+        except (ArtifactValidationError, StateStoreError) as error:
+            identity = ({k:item.get(k) for k in ('metric','reduction','reference_column')}
+                        if isinstance(item,dict) else item)
+            metric_errors.append(f'metric_checks[{index}] {identity!r}: {error}')
+    if metric_errors:
+        raise StateStoreError('Invalid metric checks:\n' + '\n'.join(metric_errors))
     for row in result['output_bindings']:
         if (not isinstance(row,dict) or set(row) != {'path','step_ids','artifact_ids','description'}
                 or not isinstance(row['step_ids'],list) or not row['step_ids']

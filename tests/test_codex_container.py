@@ -43,6 +43,10 @@ def test_container_handoff_reuses_response_without_exporting_login(tmp_path, mon
     assert record['binding']['execution_profile']['network']=='bridge'
     assert record['binding']['execution_profile'].get('https_proxy') == proxy
     request = json.loads((tmp_path/'turn/request.json').read_bytes())
+    schema = json.loads((tmp_path/'turn/entry/schema.json').read_bytes())
+    assert 'execution_card.measurements[].metric' in schema['description']
+    reference = schema['properties']['metric_checks']['items']['properties']['reference_column']
+    assert 'rmse' in reference['description'] and 'zero reference column' in reference['description']
     from edara.agent.codex_container_worker import coding_environment
     monkeypatch.setenv('HTTPS_PROXY', 'http://unconfigured.example:9999')
     monkeypatch.setenv('DEEPSEEK_API_KEY', 'must-not-inherit')

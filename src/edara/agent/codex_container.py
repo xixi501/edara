@@ -14,9 +14,11 @@ from .store_v2 import StateStoreError, _checked_path
 
 
 class DockerCodingExecutor(DockerExperimentExecutor):
-    def __init__(self, *, subscription_directory: Path, **kwargs):
+    def __init__(self, *, subscription_directory: Path, https_proxy=None, **kwargs):
         super().__init__(**kwargs)
         self.subscription_directory = _d_directory(subscription_directory)
+        from .codex_container_worker import validate_proxy_url
+        self.https_proxy = validate_proxy_url(https_proxy)
 
     def _profile(self, directories):
         auth = self.subscription_directory
@@ -28,8 +30,11 @@ class DockerCodingExecutor(DockerExperimentExecutor):
         _checked_path(auth / 'auth.json')
         if not (auth / 'auth.json').is_file():
             raise StateStoreError('Coding subscription login is missing.')
-        return dict(schema_version='edara.coding-container-profile/v1', network='bridge',
-                    subscription_directory=str(auth))
+        profile = dict(schema_version='edara.coding-container-profile/v1', network='bridge',
+                       subscription_directory=str(auth))
+        if self.https_proxy is not None:
+            profile['https_proxy'] = self.https_proxy
+        return profile
 
     def execute(self, **kwargs):
         if kwargs.get('kind') != 'trial':
@@ -44,6 +49,8 @@ class ContainerCodex:
     def turn(self, *, directory: Path, bundle: dict, previous: dict | None = None):
         root = _d_directory(directory, create=True)
         request = dict(bundle=bundle, previous=previous)
+        if self.executor.https_proxy is not None:
+            request['https_proxy'] = self.executor.https_proxy
         encoded = canonical_json_bytes(request)
         saved = root / 'request.json'
         if saved.exists() and saved.read_bytes() != encoded:

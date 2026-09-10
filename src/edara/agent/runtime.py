@@ -172,6 +172,7 @@ def build_live_ports(store, workspace, config, context):
                 coder = ContainerCodex(DockerCodingExecutor(**{**frozen_container,
                     'executable':Path(frozen_container['executable']), 'image':coding['image'],
                     'subscription_directory':Path(coding['subscription_directory']),
+                    'https_proxy':coding.get('https_proxy'),
                     'timeout_seconds':experiment['coding_timeout_seconds']}))
             else:
                 attestation = json.loads(_checked_path(Path(coding['tool_attestation'])).read_bytes())

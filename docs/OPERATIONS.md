@@ -16,7 +16,7 @@
 
 新路径仍处于实施验收阶段：真实工具隔离、容器运行环境以及剩余反馈接线没有通过时，应保留明确阻塞；不能采用旧宿主机执行器完成新契约验收。旧冻结 run 继续使用原代码和注册身份。
 
-独立编码容器使用 `runtime_config.template('exploratory-experiment', joint_review=True, coding_container=True)` 生成 v7 配置。`exploration.coding` 明确指定编码镜像 digest、`subscription_directory` 和 `max_rounds`；其余容器资源沿用显式配置。登录目录位于 D 盘仓库外，只含通过现有订阅登录准备的 `auth.json`，不复制用户配置、插件或整个 home。固定入口在容器内使用临时 Codex home，并将刷新后的登录写回专用认证目录，认证文件不进入镜像、源码或导出。编码容器使用 bridge 网络，正式执行容器仍使用 none；两者没有主项目、用户目录、研究 API 凭据或 Docker socket 挂载。编码操作恢复先检查原容器及已收集响应，不创建替代实例。收到但不符合交接契约的输出会保留原文和诊断，交给下一编码回合修订；同一错误连续三次停止原样重试。路径和指标来源错误不通过修改原响应修复。v6 的宿主工具探测保持原结果，不能被解释为这一新后端。
+独立编码容器使用 `runtime_config.template('exploratory-experiment', joint_review=True, coding_container=True)` 生成 v7 配置。`exploration.coding` 明确指定编码镜像 digest、`subscription_directory` 和 `max_rounds`；其余容器资源沿用显式配置。登录目录位于 D 盘仓库外，只含通过现有订阅登录准备的 `auth.json`，不复制用户配置、插件或整个 home。固定入口在容器内使用临时 Codex home，并将刷新后的登录写回专用认证目录，认证文件不进入镜像、源码或导出。编码容器可在 `exploration.coding.https_proxy` 显式配置不含凭据的 HTTP(S) 代理 URL（含端口）；该值随配置、编码请求及操作身份冻结，仅传入 Codex 客户端，不继承宿主代理。省略时直接连接。编码容器使用 bridge 网络，正式执行容器仍使用 none；两者没有主项目、用户目录、研究 API 凭据或 Docker socket 挂载。编码操作恢复先检查原容器及已收集响应，不创建替代实例。收到但不符合交接契约的输出会保留原文和诊断，交给下一编码回合修订；同一错误连续三次停止原样重试。路径和指标来源错误不通过修改原响应修复。v6 的宿主工具探测保持原结果，不能被解释为这一新后端。
 
 基础环境仅安装 NumPy、PyYAML 与开发工具；BGE 和 Docling 为可选依赖，缺失时明确报错。模型、缓存、wheelhouse、构建和测试临时目录放在 D 盘，运行不隐式下载资源。
 

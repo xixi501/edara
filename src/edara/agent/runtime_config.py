@@ -166,10 +166,17 @@ def validate_config(value, *, target=None):
         coding = config['exploration']['coding']
         if coding is not None:
             fields = {'subscription_directory','image','max_rounds'} if config['schema_version']==CONTAINER_CODING_SCHEMA else {'home','tool_attestation','max_rounds'}
-            if (not isinstance(coding,dict) or set(coding)!=fields
+            optional = {'https_proxy'} if config['schema_version']==CONTAINER_CODING_SCHEMA else set()
+            if (not isinstance(coding,dict) or not fields <= set(coding) or set(coding)-fields-optional
                     or any(not isinstance(coding[k],str) or not coding[k] for k in fields-{'max_rounds'})
                     or type(coding['max_rounds']) is not int or coding['max_rounds'] <= 0):
                 raise StateStoreError('Isolated coding turn configuration is incomplete.')
+            if 'https_proxy' in coding:
+                from .codex_container_worker import validate_proxy_url
+                try:
+                    validate_proxy_url(coding['https_proxy'])
+                except ValueError as error:
+                    raise StateStoreError(str(error)) from error
             if config['schema_version']==CONTAINER_CODING_SCHEMA and container is not None:
                 DockerExperimentExecutor(**{**container,'executable':Path(container['executable']),
                     'image':coding['image'],'timeout_seconds':experiment['coding_timeout_seconds']})

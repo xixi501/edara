@@ -19,7 +19,8 @@ def executor(tmp_path, transport):
         memory_bytes=1024**3, pids_limit=128, timeout_seconds=30, run_command=transport)
 
 
-def test_container_handoff_reuses_response_without_exporting_login(tmp_path):
+@pytest.mark.parametrize('proxy', [None, 'http://host.docker.internal:7897'])
+def test_container_handoff_reuses_response_without_exporting_login(tmp_path, monkeypatch, proxy):
     bundle = dict(execution_card_sha256='b'*64, resource_preparation=dict(items=[]),
         execution_card=dict(measurements=[dict(metric='error')], procedures=[dict(step_id='measure')],
             expected_artifacts=[dict(artifact_id='raw',produced_by='measure')]))
@@ -34,11 +35,21 @@ def test_container_handoff_reuses_response_without_exporting_login(tmp_path):
             return result
     transport = Transport(network='bridge')
     coder = ContainerCodex(executor(tmp_path, transport))
+    coder.executor.https_proxy = proxy
     args = dict(directory=tmp_path/'turn',bundle=bundle)
     assert coder.turn(**args)==payload
     assert coder.turn(**args)==payload and transport.started==1
     record = json.loads((tmp_path/'turn/operation/operation.json').read_bytes())
     assert record['binding']['execution_profile']['network']=='bridge'
+    assert record['binding']['execution_profile'].get('https_proxy') == proxy
+    request = json.loads((tmp_path/'turn/request.json').read_bytes())
+    from edara.agent.codex_container_worker import coding_environment
+    monkeypatch.setenv('HTTPS_PROXY', 'http://unconfigured.example:9999')
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'must-not-inherit')
+    environment = coding_environment(request.get('https_proxy'))
+    assert environment.get('HTTPS_PROXY') == proxy
+    assert environment.get('HTTP_PROXY') == proxy
+    assert 'DEEPSEEK_API_KEY' not in environment
     assert 'synthetic-secret' not in json.dumps(record)
     assert not any('auth' in item['path'] for item in record['result']['output_files'])
     from edara.agent.isolated_experiment import validate_collected_operation
@@ -47,6 +58,9 @@ def test_container_handoff_reuses_response_without_exporting_login(tmp_path):
         validate_collected_operation(record)
     with pytest.raises(StateStoreError, match='different inputs'):
         coder.turn(**{**args,'previous':{'changed':True}})
+    coder.executor.https_proxy = 'http://changed.example:8080'
+    with pytest.raises(StateStoreError, match='different inputs'):
+        coder.turn(**args)
 
 
 def test_coding_profile_rejects_shared_auth_mount_and_formal_execution(tmp_path):
@@ -69,6 +83,13 @@ def test_v7_does_not_reinterpret_v6_or_change_model():
     new['experiment']['resource_root']='resources'
     new['exploration']['coding']=dict(subscription_directory='subscription',image='sha256:'+'a'*64,max_rounds=5)
     assert validate_config(new)==new
+    new['exploration']['coding']['https_proxy'] = 'http://host.docker.internal:7897'
+    assert validate_config(new)==new
+    for invalid in ('https://user:secret@example.org:443', 'file:///tmp/x', 'http://host:bad', ''):
+        new['exploration']['coding']['https_proxy'] = invalid
+        with pytest.raises(StateStoreError, match='proxy requires'):
+            validate_config(new)
+    new['exploration']['coding'].pop('https_proxy')
     new['schema_version']=old['schema_version']
     with pytest.raises(StateStoreError,match='coding turn configuration'):
         validate_config(new)

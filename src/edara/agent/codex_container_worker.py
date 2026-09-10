@@ -10,6 +10,31 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from urllib.parse import urlsplit
+
+
+def validate_proxy_url(value):
+    if value is None:
+        return None
+    try:
+        parsed = urlsplit(value)
+        valid = (parsed.scheme in {'http', 'https'} and parsed.hostname and parsed.port
+                 and parsed.username is None and parsed.password is None
+                 and parsed.path in {'', '/'} and not parsed.query and not parsed.fragment
+                 and not any(c.isspace() for c in value))
+    except (TypeError, ValueError, AttributeError):
+        valid = False
+    if not valid:
+        raise ValueError('Coding proxy requires an explicit HTTP(S) host and port without credentials.')
+    return value
+
+
+def coding_environment(proxy=None):
+    environment = dict(PATH='/usr/local/bin:/usr/bin:/bin', HOME='/tmp/codex-home',
+        CODEX_HOME='/tmp/codex-home', TMPDIR='/tmp', PYTHONDONTWRITEBYTECODE='1')
+    if validate_proxy_url(proxy) is not None:
+        environment.update(HTTP_PROXY=proxy, HTTPS_PROXY=proxy)
+    return environment
 
 
 def command():
@@ -52,8 +77,7 @@ def main():
         'from original CSV sample rows, never from metrics.json. Use matching CSV columns, '
         'reduction, units and actual sample count.\n'
         + json.dumps(request, ensure_ascii=False))
-    environment = dict(PATH='/usr/local/bin:/usr/bin:/bin', HOME=str(home), CODEX_HOME=str(home),
-                       TMPDIR='/tmp', PYTHONDONTWRITEBYTECODE='1')
+    environment = coding_environment(request.get('https_proxy'))
     with Path('/outputs/events.jsonl').open('wb') as stdout, Path('/outputs/stderr.log').open('wb') as stderr:
         try:
             result = subprocess.run(command(), input=prompt.encode(), env=environment,

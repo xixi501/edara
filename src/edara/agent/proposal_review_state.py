@@ -21,8 +21,8 @@ def validate_proposal_review_response(view, execution, batch):
         return
     workspace = ResearchArtifactReadView(view,staged_refs=tuple(r for r in batch.audit_refs if r.kind=='research_artifact'))
     calls=[]
-    for _,ref in view.references('model_calls'):
-        record=view.read_object(ref)
+    from .model_recovery import active_calls
+    for _,record in active_calls(view):
         request=view.read_object(ObjectRef.parse(record['request_ref']))
         if request['operation_id'].startswith(call['invocation_id']+':model:'):
             calls.append((record,request))

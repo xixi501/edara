@@ -1,6 +1,7 @@
 """The explicit codec and validator set for new command-line runs."""
 from .call_journal import CALL_CODECS, validate_call_transition
 from .connection_recovery import CODEC as CONNECTION_CODEC, validate_recovery_transition
+from .model_recovery import CODECS as MODEL_RECOVERY_CODECS, validate_transition as validate_model_recovery_transition
 from .evidence_state import EVIDENCE_CODEC, validate_evidence_transition
 from .experiment_cycle import EXPERIMENT_CODECS
 from .execution_state import EXECUTION_CODECS, validate_execution_transition
@@ -20,11 +21,12 @@ from .turn_state import TURN_CODECS, validate_turn_transition
 CODECS = (*TASK_CODECS, *PLAN_CODECS, *EXECUTION_CODECS, *CALL_CODECS, *RESEARCH_CODECS,
           *RESEARCH_EXECUTION_CODECS, EVIDENCE_CODEC, *TURN_CODECS, *CONTROL_CODECS,
           NETWORK_CODEC, MEMORY_CODEC, CAPSULE_V2_CODEC, CAPSULE_V3_CODEC, CONNECTION_CODEC, *PROPOSAL_CODECS,
-          *EXPERIMENT_CODECS)
+          *EXPERIMENT_CODECS, *MODEL_RECOVERY_CODECS)
 VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     execution=validate_execution_transition, calls=validate_call_transition,
     model_budget=validate_model_budget_transition, research_execution=validate_research_execution_transition,
     evidence=validate_evidence_transition, turn=validate_turn_transition, control=validate_control_transition,
     network=validate_network_transition, memory=validate_memory_transition, context=validate_context_transition,
     native_memory=validate_native_memory_transition, native_context=validate_native_context_transition,
-    native_proposal=validate_native_proposal_transition, connection_recovery=validate_recovery_transition)
+    native_proposal=validate_native_proposal_transition, connection_recovery=validate_recovery_transition,
+    model_recovery=validate_model_recovery_transition)

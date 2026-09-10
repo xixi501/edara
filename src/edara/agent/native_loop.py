@@ -222,8 +222,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             reuse_updates.append(StateUpdate('output_reuses',key,ref))
         batch = CommitBatch((*batch.updates, *feedback_updates, *composition_updates, *reuse_updates), batch.audit_refs, batch.reason, batch.terminal)
         calls = []
-        for key, ref in self.store.view().references("model_calls"):
-            record = self.store.read_object(ref)
+        from .model_recovery import active_calls
+        for key, record in active_calls(self.store.view()):
             request = self.store.read_object(ObjectRef.parse(record["request_ref"]))
             if request["operation_id"].startswith(invocation["invocation_id"] + ":model:"):
                 calls.append(key)
@@ -297,7 +297,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
 
     def _uncertain_delivery(self):
         view = self.store.view()
-        if any(view.read_object(ref)['phase'] == 'dispatched' for _,ref in view.references('model_calls')):
+        from .model_recovery import active_calls
+        if any(call['phase'] == 'dispatched' for _,call in active_calls(view)):
             return 'model_response_uncertain'
         if any((row:=view.read_object(ref))['phase'] == 'prepared'
                and not (view.get('connection_recovery',row['invocation_id']) is not None

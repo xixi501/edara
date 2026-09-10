@@ -166,6 +166,38 @@ class JournalModelTransport:
                 raise StateStoreError("Billing ledger differs from the frozen task budget.")
 
     def obtain(self, call_id: str) -> tuple[str, dict[str, int] | None]:
+        from .model_recovery import latest_call, replacement, wait_for_call, policy, validate_transition
+        from .call_journal import CallOutcomeUnknown
+        from edara.errors import LLMError
+        enabled = validate_transition in self.journal.store._validators.values()
+        while True:
+            call = latest_call(self.journal.store.view(), call_id)
+            self.last_call_id = call['call_id']
+            if call['phase'] == 'dispatched':
+                if not enabled or policy(self.journal.store.view()) is None:
+                    raise CallOutcomeUnknown('Provider outcome is unknown; automatic replacement is not enabled.')
+                self.last_call_id = replacement(self.journal, self.last_call_id)
+                call = self.journal.record(self.last_call_id)
+            if call['phase'] == 'prepared' and call.get('retry') is not None:
+                from .model_recovery import transfer
+                view = self.journal.store.view()
+                transfer(view, view.read_object(ObjectRef.parse(call['retry']['interruption_ref'])))
+            wait_for_call(call)
+            try:
+                return self._obtain_once(self.last_call_id)
+            except LLMError:
+                view = self.journal.store.view()
+                if (not enabled or self.journal.record(self.last_call_id)['phase'] != 'dispatched' or policy(view) is None
+                        or view.reference('model_interruptions', self.last_call_id) is None):
+                    raise
+                # Replacement is a separately reserved call; a failed/unknown
+                # predecessor is never marked received or consumed.
+                try:
+                    self.last_call_id = replacement(self.journal, self.last_call_id)
+                except CallOutcomeUnknown:
+                    raise
+
+    def _obtain_once(self, call_id: str) -> tuple[str, dict[str, int] | None]:
         record = self.journal.record(call_id)
         request = self.journal.store.read_object(ObjectRef.parse(record["request_ref"]))
         self._validate_client(request)
@@ -220,6 +252,9 @@ class JournalModelTransport:
                 if path.exists():
                     raise StateStoreError('A model transfer diagnostic already exists for this call.')
                 atomic_write_json(path, value)
+                if native and diagnostic['status'] == 'interrupted':
+                    from .model_recovery import record_interruption
+                    record_interruption(self.journal.store, value)
 
             parameters = request["parameters"]
             from .network_state import NetworkJournal, validate_network_transition
@@ -381,10 +416,12 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         try:
             content, usage = self.transport.obtain(call_id)
         except (ProviderOutputEmpty,ProviderOutputTruncated) as error:
+            call_id = journal.latest(call_id)['call_id']
             saved,usage = journal.saved_response(call_id)
             raw,_ = read_provider_delivery(saved,model_id=self.transport.identity['model_id'],usage=usage,view=journal.store.view())
             content = provider_response_content(raw,allow_incomplete=True)
             output_error = str(error)
+        call_id = journal.latest(call_id)['call_id']
         if usage is None:
             raise StateStoreError("Research response usage is unavailable; its raw response remains saved.")
         cost, price_source = None, None

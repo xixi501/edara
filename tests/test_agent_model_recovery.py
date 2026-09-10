@@ -1,0 +1,246 @@
+"""Actual HTTP/journal boundaries; communication failure is not a verdict."""
+import json
+import subprocess
+import sys
+import pytest
+import test_agent_connection_recovery as c
+from edara.agent import connection_recovery as unsent, model_recovery as recovery
+from edara.agent.call_journal import CallOutcomeUnknown, ModelCallJournal
+from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateUpdate, StateStoreError
+from edara.agent.run_control import CONFIG_SCHEMA
+from edara.agent.model_budget_state import model_budget_usage, ModelBudgetExceeded
+from edara.llm.budget import LLMBudgetLedger
+from edara.llm.client import LLMClient
+
+
+@pytest.fixture(autouse=True)
+def budget_scope():
+    LLMClient.clear_budget()
+    yield
+    LLMClient.clear_budget()
+
+
+def setup(path, monkeypatch, *, extra_config=None):
+    codecs = (*c.CODECS, unsent.CODEC, *recovery.CODECS)
+    validators = c.VALIDATORS | {'connection_recovery': unsent.validate_recovery_transition,
+                                'model_recovery': recovery.validate_transition}
+    monkeypatch.setattr(c, 'CODECS', codecs)
+    monkeypatch.setattr(c, 'VALIDATORS', validators)
+    config = dict(control=dict(schema_version=CONFIG_SCHEMA, target='evidence-prefix',
+        limits=dict(max_steps=96, max_executor_calls=88, max_network_requests=120, max_download_bytes=10000)),
+        model_call_recovery=recovery.DEFAULT_POLICY)
+    config.update(extra_config or {})
+    original = c.model.create
+    monkeypatch.setattr(c.model, 'create', lambda path: original(path, config=config))
+    original_payload = c.model.payload
+    def payload(store, **kwargs):
+        root = original_payload(store, **kwargs)
+        root['hard_budget'].update(max_model_calls=8, max_input_tokens=20000, max_output_tokens=1000)
+        from edara.agent.store_v2 import ObjectRef
+        from edara.agent.task_state import CAPSULE_SCHEMA
+        authorization = json.loads(store.read_blob(ObjectRef.parse(root['budget_capsule'])))
+        for role in authorization['roles'].values():
+            role.update(max_calls=8, max_input_tokens=20000, max_output_tokens=1000)
+        root['budget_capsule'] = store.put_blob('run_capsule', CAPSULE_SCHEMA, json.dumps(authorization).encode()).as_dict()
+        return root
+    monkeypatch.setattr(c.model, 'payload', payload)
+    store = c.create(path, monkeypatch, limit=120)
+    ledger = LLMBudgetLedger(c.model._policy(), path/'billing.json')
+    call, context = c.model.prepare(store)
+    now = [1000.0]
+    original_record, original_wait = recovery.record_interruption, recovery.wait_for_call
+    monkeypatch.setattr(recovery, 'record_interruption', lambda s,v: original_record(s,v,clock=lambda:now[0]))
+    monkeypatch.setattr(recovery, 'wait_for_call', lambda call: original_wait(call,clock=lambda:now[0],
+        sleep=lambda n:now.__setitem__(0,now[0]+n)))
+    return store, ledger, call, now
+
+
+def test_campaign_replacement_reservation_survives_interruption_before_send(tmp_path, monkeypatch):
+    from test_agent_campaign_budget import campaign
+    from edara.agent.campaign_budget import CampaignLedger, campaign_policy
+    binding = dict(campaign(tmp_path/'campaign'), bucket='research')
+    pricing = campaign_policy(json.loads((tmp_path/'campaign/campaign.json').read_bytes()), 'research')
+    monkeypatch.setattr(c.model, '_policy', lambda:pricing)
+    monkeypatch.setattr(c.model, 'MODEL', 'deepseek-v4-flash')
+    monkeypatch.setattr(c.model, 'BASE_URL', 'https://api.deepseek.com')
+    monkeypatch.setattr(c.model, 'IDENTITY', dict(adapter_id='offline-official',model_id='deepseek-v4-flash',provider_endpoint_id='deepseek-official'))
+    original_response = c.model.response_bytes
+    monkeypatch.setattr(c.model, 'response_bytes', lambda:original_response(model='deepseek-v4-flash'))
+    store, _, call, now = setup(tmp_path/'run', monkeypatch, extra_config={'campaign':binding})
+    state = c.sockets(monkeypatch, 'body_once')
+    original = ModelCallJournal.dispatch
+    def interrupt(self, key):
+        if key != call: raise KeyboardInterrupt()
+        return original(self,key)
+    monkeypatch.setattr(ModelCallJournal, 'dispatch', interrupt)
+    run_id = store.run_id
+    with store, CampaignLedger(binding, scope_id=run_id) as ledger:
+        with pytest.raises(KeyboardInterrupt): c.transport(store,ledger).obtain(call)
+        before = ledger.receipt()
+        assert len(before['attempts']) == 2
+        assert recovery.latest_call(store.view(),call)['phase'] == 'prepared'
+    monkeypatch.setattr(ModelCallJournal, 'dispatch', original)
+    with AgentStateStoreV2.open(tmp_path/'run',codecs=c.CODECS,validators=c.VALIDATORS,writable=True) as store:
+        with CampaignLedger(binding,scope_id=run_id) as ledger:
+            assert json.loads(c.transport(store,ledger).obtain(call)[0]) == {'answer':'fixture'}
+            after = ledger.receipt()
+            assert len(after['attempts']) == 2 and after['attempts'][0] == before['attempts'][0]
+            assert after['attempts'][1]['status'] == 'completed'
+            assert store.verify()['verdict'] == 'passed'
+
+
+@pytest.mark.parametrize('failure', ['body_once', 'headers_once'])
+def test_ended_transfer_replaced_with_same_input_separate_charge_and_reused_result(tmp_path, monkeypatch, failure):
+    store, ledger, call, now = setup(tmp_path, monkeypatch)
+    state = c.sockets(monkeypatch, failure)
+    with store:
+        transport = c.transport(store, ledger)
+        value = transport.obtain(call)
+        replacement = transport.last_call_id
+        assert replacement != call and state['connects'] == 2 and now[0] == 1005
+        old, new = ModelCallJournal(store).record(call), ModelCallJournal(store).record(replacement)
+        assert old['phase'] == 'dispatched' and old['usage'] is None
+        assert new['phase'] == 'received' and new['request_ref'] == old['request_ref']
+        receipt = ledger.receipt()
+        assert len(receipt['attempts']) == 2
+        assert receipt['attempts'][0]['status'] == 'billing_uncertain'
+        assert receipt['attempts'][1]['status'] == 'completed'
+        assert model_budget_usage(store.view())['proposer']['calls'] == 2
+        assert model_budget_usage(store.view())['proposer']['unknown_usage_calls'] == 1
+        assert c.transport(store, ledger).obtain(call) == value and state['connects'] == 2
+        assert store.verify()['verdict'] == 'passed'
+    with AgentStateStoreV2.open(tmp_path, codecs=c.CODECS, validators=c.VALIDATORS, writable=True) as store:
+        ledger = LLMBudgetLedger(c.model._policy(), tmp_path/'billing.json')
+        assert c.transport(store, ledger).obtain(call) == value and state['connects'] == 2
+        assert len(ledger.receipt()['attempts']) == 2
+    if failure == 'body_once':
+        code = '''
+import json,sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[3])
+import test_agent_connection_recovery as c
+from edara.agent import connection_recovery as u, model_recovery as r
+from edara.agent.store_v2 import AgentStateStoreV2
+from edara.llm.budget import LLMBudgetLedger
+from edara.llm.client import LLMClient
+def forbidden(*a,**k): raise AssertionError('Saved replacement must not send HTTP.')
+LLMClient._open_live=forbidden
+with AgentStateStoreV2.open(Path(sys.argv[1]),codecs=(*c.CODECS,u.CODEC,*r.CODECS),
+    validators=c.VALIDATORS|{'connection_recovery':u.validate_recovery_transition,'model_recovery':r.validate_transition},writable=True) as store:
+ ledger=LLMBudgetLedger(c.model._policy(),Path(sys.argv[1])/'billing.json')
+ assert json.loads(c.transport(store,ledger).obtain(sys.argv[2])[0])=={'answer':'fixture'}
+ assert len(ledger.receipt()['attempts'])==2
+ assert store.verify()['verdict']=='passed'
+print('replacement reused in new process')
+'''
+        from pathlib import Path
+        checked = subprocess.run([sys.executable,'-c',code,str(tmp_path),call,str(Path(__file__).parent)],
+                                 text=True,capture_output=True,timeout=60)
+        assert checked.returncode == 0, checked.stderr
+
+
+def test_exhaustion_survives_reopen_and_does_not_create_fourth_request(tmp_path, monkeypatch):
+    store, ledger, call, now = setup(tmp_path, monkeypatch)
+    state = c.sockets(monkeypatch, 'body')
+    with store:
+        with pytest.raises(CallOutcomeUnknown): c.transport(store, ledger).obtain(call)
+        assert state['connects'] == 3 and now[0] == 1035
+        assert len(ledger.receipt()['attempts']) == 3
+        assert len(store.view().references('model_interruptions')) == 3
+        assert store.verify()['verdict'] == 'passed'
+    with AgentStateStoreV2.open(tmp_path, codecs=c.CODECS, validators=c.VALIDATORS, writable=True) as store:
+        with pytest.raises(CallOutcomeUnknown): c.transport(store, ledger).obtain(call)
+        assert state['connects'] == 3 and len(ledger.receipt()['attempts']) == 3
+
+
+def test_reopen_in_backoff_keeps_request_and_deadline(tmp_path, monkeypatch):
+    store, ledger, call, now = setup(tmp_path, monkeypatch)
+    state = c.sockets(monkeypatch, 'body_once')
+    wait = recovery.wait_for_call
+    def interrupt(row):
+        if row.get('retry'): raise KeyboardInterrupt()
+    monkeypatch.setattr(recovery, 'wait_for_call', interrupt)
+    with store:
+        with pytest.raises(KeyboardInterrupt): c.transport(store, ledger).obtain(call)
+        last = recovery.latest_call(store.view(), call)
+        assert last['phase'] == 'prepared' and last['retry']['not_before'] == 1005
+        assert len(ledger.receipt()['attempts']) == 1
+    now[0] = 1003
+    monkeypatch.setattr(recovery, 'wait_for_call', wait)
+    with AgentStateStoreV2.open(tmp_path, codecs=c.CODECS, validators=c.VALIDATORS, writable=True) as store:
+        ledger = LLMBudgetLedger(c.model._policy(), tmp_path/'billing.json')
+        assert json.loads(c.transport(store, ledger).obtain(call)[0]) == {'answer':'fixture'}
+        assert now[0] == 1005 and state['connects'] == 2 and len(ledger.receipt()['attempts']) == 2
+
+
+def test_unknown_process_exit_without_interruption_is_not_replaced(tmp_path, monkeypatch):
+    store, ledger, call, now = setup(tmp_path, monkeypatch)
+    with store:
+        ModelCallJournal(store).dispatch(call)
+        with pytest.raises(CallOutcomeUnknown): c.transport(store, ledger).obtain(call)
+        assert len(store.view().references('model_calls')) == 1 and not ledger.receipt()['attempts']
+
+
+@pytest.mark.parametrize('error,status', [('SSLCertVerificationError',None), ('HTTPError',429), ('HTTPError',401), ('ValueError',200)])
+def test_permanent_errors_and_provider_rejections_are_ineligible(error, status):
+    assert not recovery.retryable(dict(errors=[dict(type=error)], http_status=status, phase='body'))
+
+
+def test_tampered_interruption_bytes_rejected_before_replacement(tmp_path, monkeypatch):
+    store, ledger, call, now = setup(tmp_path, monkeypatch)
+    c.sockets(monkeypatch, 'body_once')
+    wait = recovery.wait_for_call
+    def interrupt(row):
+        if row.get('retry'): raise KeyboardInterrupt()
+    monkeypatch.setattr(recovery, 'wait_for_call', interrupt)
+    with store:
+        with pytest.raises(KeyboardInterrupt): c.transport(store, ledger).obtain(call)
+        row = store.view().get('model_interruptions', call)
+        from edara.agent.store_v2 import ObjectRef
+        ref = ObjectRef.parse(row['transfer_ref'])
+        # Read verification rejects corruption without converting it to a retry.
+        record = store._connection.execute('select blob_digest from objects where digest=?',(ref.sha256,)).fetchone()
+        assert record is not None
+        path = store._blob_path(record[0])
+        path.write_bytes(b'corrupted transfer')
+        monkeypatch.setattr(recovery, 'wait_for_call', wait)
+        with pytest.raises(StateStoreError): c.transport(store, ledger).obtain(call)
+        assert len(ledger.receipt()['attempts']) == 1
+
+
+def test_joint_research_recovery_consumes_only_replacements_and_finishes_feedback(tmp_path, monkeypatch):
+    import base64
+    import hashlib
+    import test_agent_exploratory_experiment as flow
+    import native_proposal_fixture as n
+    import control_fixture
+    from edara.agent.store_v2 import ObjectRef
+    original_template = flow.template
+    def configured(*args, **kwargs):
+        return original_template(*args, **kwargs) | {'model_call_recovery': recovery.DEFAULT_POLICY}
+    monkeypatch.setattr(flow, 'template', configured)
+    interrupted = set()
+    def wrapper(original):
+        def obtain(self, key):
+            current = self.journal.latest(key)
+            key = current['call_id']
+            request = self.journal.store.read_object(ObjectRef.parse(current['request_ref']))
+            operation = request['operation_id']
+            label = 'policy' if operation.startswith('policy:') else json.loads(
+                self.journal.store.read_object(ObjectRef.parse(request['context_ref']))['messages'][1]['content'])['query']
+            if label != 'policy': label = json.loads(label.split('\n<output_correction>',1)[0])['operation']
+            targets = {'policy','review_design','revise_linked_design','review_experiment_implementation','review_experiment_result'}
+            if current['phase'] == 'prepared' and label in targets and label not in interrupted:
+                interrupted.add(label)
+                self.journal.dispatch(key)
+                recovery.record_interruption(self.journal.store,dict(call_id=key,request_ref=current['request_ref'],
+                    status='interrupted',model_request_write_started=True,phase='body',http_status=200,
+                    errors=[{'type':'ConnectionResetError','errno':10054}],partial_response_base64=base64.b64encode(b'partial').decode(),
+                    received_bytes=7,received_sha256=hashlib.sha256(b'partial').hexdigest()),clock=lambda:0)
+                key = recovery.replacement(self.journal,key)
+            return original(self,key)
+        return obtain
+    monkeypatch.setattr(n.ProposalTransport,'obtain',wrapper(n.ProposalTransport.obtain))
+    monkeypatch.setattr(control_fixture.PolicyTransport,'obtain',wrapper(control_fixture.PolicyTransport.obtain))
+    flow.test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path,True,True,False)
+    assert interrupted == {'policy','review_design','revise_linked_design','review_experiment_implementation','review_experiment_result'}

@@ -78,6 +78,10 @@ def validate_config(value, *, target=None):
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
     fields = set(template('evidence-prefix'))
+    if isinstance(value, dict) and 'model_call_recovery' in value:
+        from .model_recovery import validate_policy
+        validate_policy(value['model_call_recovery'])
+        fields.add('model_call_recovery')
     if isinstance(value,dict) and 'response_model_exception' in value:
         from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
         if (value['schema_version'] != CONTAINER_CODING_SCHEMA

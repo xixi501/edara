@@ -225,8 +225,8 @@ def _audit_model_consumption(view, batch, execution_ref):
     consumed = {update.key: view.read_object(update.value) for update in batch.updates
                 if update.collection == "model_calls"}
     calls = {}
-    for key, ref in view.references("model_calls"):
-        call = view.read_object(ref)
+    from .model_recovery import active_calls
+    for key, call in active_calls(view):
         request = view.read_object(ObjectRef.parse(call["request_ref"]))
         if request["operation_id"].startswith(invocation + ":model:"):
             calls[key] = (call, request)

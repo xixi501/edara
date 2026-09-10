@@ -239,8 +239,8 @@ def validate_linked_execution(view, execution, batch):
     ledger = workspace.read_json(inputs['ledger_sha256'])
     issues = [i for i in ledger['issues'] if i['status'] == 'open']
     calls = []
-    for _, ref in view.references('model_calls'):
-        record = view.read_object(ref)
+    from .model_recovery import active_calls
+    for _, record in active_calls(view):
         request = view.read_object(ObjectRef.parse(record['request_ref']))
         if request['operation_id'].startswith(call['invocation_id'] + ':model:'):
             calls.append((record, request))

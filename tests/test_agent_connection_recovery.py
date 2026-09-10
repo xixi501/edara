@@ -76,7 +76,7 @@ def sockets(monkeypatch, failure, *, proxy=False):
             if proxy and not getattr(self, 'tunneled', False):
                 self.tunneled = True
                 return io.BytesIO(b'HTTP/1.1 200 Connection established\r\n\r\n')
-            if failure == 'headers':
+            if failure == 'headers' or failure == 'headers_once' and state['connects'] == 1:
                 class TimeoutReader(io.BytesIO):
                     def readline(self, *args): raise TimeoutError('synthetic header timeout')
                 return TimeoutReader()
@@ -84,7 +84,7 @@ def sockets(monkeypatch, failure, *, proxy=False):
             if failure == 'redirect':
                 return io.BytesIO(b'HTTP/1.1 307 Temporary Redirect\r\nLocation: https://provider.test/other\r\nContent-Length: 0\r\n\r\n')
             length = len(raw)
-            if failure == 'body': raw = raw[:10]
+            if failure == 'body' or failure == 'body_once' and state['connects'] == 1: raw = raw[:10]
             return io.BytesIO(b'HTTP/1.1 200 OK\r\nContent-Length: '+str(length).encode()+b'\r\n\r\n'+raw)
     def wrap(context, sock, **kwargs):
         state['tls'] += 1

@@ -104,10 +104,12 @@ def validate_turn_transition(view, batch):
                     or any(policy_view[key] != root[key] for key in ("objective", "constraints", "stop_conditions", "uncertainties"))):
                 raise StateStoreError("Policy view differs from the current task or legal actions.")
             call = view.get("model_calls", turn["model_call_id"])
-            if call is None or call["phase"] != "received" or call["prepared_state_ref"] != turn["source_state_ref"]:
+            if call is None or call["phase"] != "received":
                 raise StateStoreError("Policy decision lacks its unconsumed source-bound response.")
             request = view.read_object(ObjectRef.parse(call["request_ref"]))
             context = view.read_object(ObjectRef.parse(request["context_ref"]))
+            if context['state_ref'] != turn['source_state_ref']:
+                raise StateStoreError('Policy response differs from its original fixed decision state.')
             from .exploration_design import native_policy_messages
             system, prompt = native_policy_messages(view, policy_view)
             if (request["model_identity"] != root["policy_identity"] or context["role"] != "policy"

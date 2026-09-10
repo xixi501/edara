@@ -25,8 +25,8 @@ class NativePolicyModel:
     def pending_view(self):
         journal = self.transport.journal
         pending = []
-        for _, ref in journal.store.view().references("model_calls"):
-            call = journal.store.read_object(ref)
+        from .model_recovery import active_calls
+        for _, call in active_calls(journal.store.view()):
             if call["phase"] == "committed":
                 continue
             request = journal.store.read_object(ObjectRef.parse(call["request_ref"]))
@@ -76,9 +76,11 @@ class NativePolicyModel:
         try:
             content, usage = self.transport.obtain(self.last_call_id)
         except (ProviderOutputEmpty,ProviderOutputTruncated) as error:
+            self.last_call_id = journal.latest(self.last_call_id)['call_id']
             if journal.record(self.last_call_id)['phase']!='received':
                 raise
             raise ModelOutputError(str(error)) from error
+        self.last_call_id = journal.latest(self.last_call_id)['call_id']
         if usage is None:
             raise StateStoreError("Policy response usage is unavailable; its raw response remains saved.")
         try:

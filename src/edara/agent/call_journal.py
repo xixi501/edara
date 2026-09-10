@@ -62,8 +62,20 @@ def validate_request(value: object) -> dict[str, object]:
 def validate_call(value: object) -> dict[str, object]:
     fields = {"schema_version", "call_id", "prepared_state_ref", "request_ref", "phase",
               "response_ref", "usage", "science_updates"}
-    if not isinstance(value, dict) or set(value) != fields or value["schema_version"] != CALL_SCHEMA:
+    from .model_recovery import CALL_SCHEMA as RETRY_SCHEMA, _time
+    retry = isinstance(value, dict) and value.get('schema_version') == RETRY_SCHEMA
+    if retry:
+        fields.add('retry')
+    if not isinstance(value, dict) or set(value) != fields or value["schema_version"] not in {CALL_SCHEMA, RETRY_SCHEMA}:
         raise StateStoreError("Model call fields differ.")
+    if retry:
+        row = value['retry']
+        if not isinstance(row, dict) or set(row) != {'previous_ref', 'interruption_ref', 'index', 'not_before'}:
+            raise StateStoreError('Model replacement binding differs.')
+        previous, interruption = ObjectRef.parse(row['previous_ref']), ObjectRef.parse(row['interruption_ref'])
+        if previous.kind != 'model_call' or interruption.kind != 'model_interruption' or type(row['index']) is not int or row['index'] <= 0:
+            raise StateStoreError('Model replacement predecessor or count is invalid.')
+        _time(row['not_before'])
     _key(value["call_id"])
     StateRef.parse(value["prepared_state_ref"])
     request = ObjectRef.parse(value["request_ref"])
@@ -99,7 +111,9 @@ CALL_CODEC = ObjectCodec("model_call", CALL_SCHEMA, validate_call)
 RESPONSE_CODEC = ObjectCodec("model_response", RESPONSE_SCHEMA, lambda value: value, "bytes")
 
 
-CALL_CODECS = (REQUEST_CODEC, CALL_CODEC, RESPONSE_CODEC)
+from .model_recovery import CALL_SCHEMA as RETRY_CALL_SCHEMA
+RETRY_CALL_CODEC = ObjectCodec('model_call', RETRY_CALL_SCHEMA, validate_call)
+CALL_CODECS = (REQUEST_CODEC, CALL_CODEC, RESPONSE_CODEC, RETRY_CALL_CODEC)
 
 
 def _call_id(run_id: str, operation_id: str) -> str:
@@ -129,31 +143,40 @@ def validate_call_transition(view: StateReadView, batch: CommitBatch) -> None:
     old = view.get("model_calls", item.key)
     request_ref = ObjectRef.parse(new["request_ref"])
     request = validate_request(view.read_object(request_ref))
-    if item.key != new["call_id"] or item.key != _call_id(view.state_ref.run_id, request["operation_id"]):
+    retry = new['schema_version'] == RETRY_CALL_SCHEMA
+    operation = request['operation_id'] + (':transfer-retry:' + str(new['retry']['index']) if retry else '')
+    if item.key != new["call_id"] or item.key != _call_id(view.state_ref.run_id, operation):
         raise StateStoreError("Call key differs from its run-bound operation identity.")
     expected_phase = "prepared" if old is None else PHASES[min(PHASES.index(old["phase"]) + 1, 3)]
     if new["phase"] != expected_phase or old is not None and old["phase"] == "committed":
         raise StateStoreError("Call cannot skip, repeat or reverse a lifecycle boundary.")
     if old is not None:
-        for field in ("call_id", "prepared_state_ref", "request_ref"):
+        for field in ("schema_version", "call_id", "prepared_state_ref", "request_ref", *(['retry'] if retry else [])):
             if new[field] != old[field]:
                 raise StateStoreError("Prepared request identity cannot change.")
     phase = new["phase"]
     expected = {("model_calls", item.key): item.value}
     if phase == "prepared":
+        if retry:
+            from .model_recovery import validate_retry
+            validate_retry(view, new)
         capsule_ref = ObjectRef.parse(request["context_ref"])
         capsule = validate_context_capsule(view.read_object(capsule_ref))
         if (new["prepared_state_ref"] != view.state_ref.as_dict()
-                or capsule["state_ref"] != view.state_ref.as_dict()
+                or not retry and capsule["state_ref"] != view.state_ref.as_dict()
                 or request["model_identity"] != capsule["model_identity"]
                 or request["messages"] != capsule["messages"]):
             raise StateStoreError("Request differs from its captured context or preparation state.")
         expected[("model_requests", item.key)] = request_ref
-        expected[("contexts", capsule["capsule_sha256"])] = capsule_ref
-        validate_context_transition(view, batch)
+        if not retry:
+            expected[("contexts", capsule["capsule_sha256"])] = capsule_ref
+            validate_context_transition(view, batch)
     elif view.reference("model_requests", item.key) != request_ref:
         raise StateStoreError("Prepared request was replaced or is unavailable.")
     if phase == "received":
+        from .model_recovery import latest_call
+        if latest_call(view, item.key)['call_id'] != item.key:
+            raise StateStoreError('A replaced uncertain call cannot supply the selected response.')
         response_ref = ObjectRef.parse(new["response_ref"])
         view.read_blob(response_ref)
         expected[("model_responses", item.key)] = response_ref
@@ -213,6 +236,10 @@ class ModelCallJournal:
         if value is None:
             raise StateStoreError("Model call is not prepared.")
         return validate_call(value)
+
+    def latest(self, identifier: str) -> dict[str, object]:
+        from .model_recovery import latest_call
+        return latest_call(self.store.view(), identifier)
 
     def dispatch(self, identifier: str) -> dict[str, object]:
         """Persist dispatch before returning the exact payload to the authorized Loop."""

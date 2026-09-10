@@ -449,8 +449,8 @@ def validate_experiment_review_response(view, call, result, read):
     from .model_budget_state import read_model_authorization
     from .proposal_model_ports import _EXPERIMENT_IMPLEMENTATION_REVIEW_SYSTEM, _EXPERIMENT_RESULT_REVIEW_SYSTEM
     records = []
-    for _, ref in view.references('model_calls'):
-        record = view.read_object(ref)
+    from .model_recovery import active_calls
+    for _, record in active_calls(view):
         request = view.read_object(ObjectRef.parse(record['request_ref']))
         if request['operation_id'].startswith(call['invocation_id']+':model:'):
             records.append((record,request))

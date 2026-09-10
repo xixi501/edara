@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "f745ebfd549859f81ea59dd4748f408597d5df02fe74e389cffaf2b7379e872f",
+    "feature_registry_fixed_tests_sha256": "7a99caef77f396a8fb2e1d5e45cf5b82e829a1b06fae60a74e7f508123b2d2f3",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -31,8 +31,8 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 61,
-    "test_record_count": 408
+    "test_file_count": 62,
+    "test_record_count": 416
   },
   "tests": [
     {
@@ -665,7 +665,7 @@
         "P24-P5-W10"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "b65f01d649927e55053556db7f2be090a75b01f89bde5f4b902967c30dc1a71c",
+      "file_sha256": "f2157b70e67953bda7552b61a5ed55201dd343e90c15bccd3632099936ddc6b7",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -681,7 +681,7 @@
         "P24-P5-W10"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "b65f01d649927e55053556db7f2be090a75b01f89bde5f4b902967c30dc1a71c",
+      "file_sha256": "f2157b70e67953bda7552b61a5ed55201dd343e90c15bccd3632099936ddc6b7",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -697,7 +697,7 @@
         "P24-P5-W10"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "b65f01d649927e55053556db7f2be090a75b01f89bde5f4b902967c30dc1a71c",
+      "file_sha256": "f2157b70e67953bda7552b61a5ed55201dd343e90c15bccd3632099936ddc6b7",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1265,6 +1265,134 @@
       "source_sha256": "0b0309557a4995c01bc1cde2be7ee5698760cd96a700f1c01e47f65168ee9e49",
       "stable_test_id": "test-cdb6db0d5f067c5a7395",
       "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_model_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_model_recovery.py::test_campaign_replacement_reservation_survives_interruption_before_send",
+      "feature_registry_feature_ids": [
+        "P24-X4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "c28be7deb4dcbdfd2b690b9ae92b1044c97486b7a4fab2d75868e49762ad5842",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "e1b1dd8f38cbbdcbc8e65ccf43ac46a94ef86b5076111208f23d014385f81810",
+      "stable_test_id": "test-0e667f6385bb75a14e97",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_model_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_model_recovery.py::test_ended_transfer_replaced_with_same_input_separate_charge_and_reused_result",
+      "feature_registry_feature_ids": [
+        "P24-X4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "c28be7deb4dcbdfd2b690b9ae92b1044c97486b7a4fab2d75868e49762ad5842",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "f89d70058668ff87f6d300a3abd6c20d007c8283d7b12ebde9a6f10fb225154e",
+      "stable_test_id": "test-765346fe39eafea8ac3c",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_model_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_model_recovery.py::test_exhaustion_survives_reopen_and_does_not_create_fourth_request",
+      "feature_registry_feature_ids": [
+        "P24-X4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "c28be7deb4dcbdfd2b690b9ae92b1044c97486b7a4fab2d75868e49762ad5842",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "26ed58af1d51f36d2a3ca0a1de2b41a197f4f2e2bc1399caddc3a07cd4bf64c8",
+      "stable_test_id": "test-8b2a60a86d269e5ca059",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_model_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_model_recovery.py::test_joint_research_recovery_consumes_only_replacements_and_finishes_feedback",
+      "feature_registry_feature_ids": [
+        "P24-X4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "c28be7deb4dcbdfd2b690b9ae92b1044c97486b7a4fab2d75868e49762ad5842",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "b4a446e0ca06433413cbd7f02f5798cc1cac6205fd62e564fe175a25b3bdf0a8",
+      "stable_test_id": "test-d42609021afee1e9b0dc",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_model_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_model_recovery.py::test_permanent_errors_and_provider_rejections_are_ineligible",
+      "feature_registry_feature_ids": [
+        "P24-X4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "c28be7deb4dcbdfd2b690b9ae92b1044c97486b7a4fab2d75868e49762ad5842",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "03393b3317c26808e0cdef50e0d55806c57f954e1ae32e7686c7397b2d455b9e",
+      "stable_test_id": "test-b3c7bfe1da99e4c5e25b",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_model_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_model_recovery.py::test_reopen_in_backoff_keeps_request_and_deadline",
+      "feature_registry_feature_ids": [
+        "P24-X4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "c28be7deb4dcbdfd2b690b9ae92b1044c97486b7a4fab2d75868e49762ad5842",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "2c7d9170bfe3c9d4acf193707d82e0ed17960edf1f39e74c9459307212826fd9",
+      "stable_test_id": "test-580806636f4e09c67ebb",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_model_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_model_recovery.py::test_tampered_interruption_bytes_rejected_before_replacement",
+      "feature_registry_feature_ids": [
+        "P24-X4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "c28be7deb4dcbdfd2b690b9ae92b1044c97486b7a4fab2d75868e49762ad5842",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "d277525606d9ad6be0ce75ac13d954853c5425125e9c050d46c6f923041010a5",
+      "stable_test_id": "test-f65a2c0b5e119075067e",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_model_recovery.py",
+      "current_pytest_node_id": "tests/test_agent_model_recovery.py::test_unknown_process_exit_without_interruption_is_not_replaced",
+      "feature_registry_feature_ids": [
+        "P24-X4"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "c28be7deb4dcbdfd2b690b9ae92b1044c97486b7a4fab2d75868e49762ad5842",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "e4587cdf3ce1c9f6f06a323ba6e7fdc26813269d110b505f549d2d245dc799e5",
+      "stable_test_id": "test-d557fad4c378ad01ba12",
+      "suite": "recovery"
     },
     {
       "current_file_path": "tests/test_agent_model_transport.py",

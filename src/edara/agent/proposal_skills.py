@@ -1074,17 +1074,18 @@ class MethodDesignSkill(_ProposalSkill):
 
 
 class MinimumExperimentDesignSkill(_ProposalSkill):
-    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort) -> None:
+    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *, joint_review=False) -> None:
         super().__init__(workspace)
         self.proposer = proposer
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
         self._spec = build_skill_spec(
             skill_id="skill.proposal.minimum-experiment",
-            skill_version="v2",
+            skill_version="v3" if joint_review else "v2",
             capability_id=EXPERIMENT_DESIGN_CAPABILITY,
             input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
                           "method_sha256": "sha256", "feedback_decision_sha256": "sha256",
-                          "implementation_review_sha256": "sha256"},
+                          "implementation_review_sha256": "sha256",
+                          **({"resource_preparation_sha256": "sha256"} if joint_review else {})},
             output_schema={"experiment_plan_sha256": "sha256"},
             required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
             evidence_requirement="independent_evaluator",
@@ -1110,7 +1111,8 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
         feedback = None
         feedback_sha = str(call["inputs"]["feedback_decision_sha256"])
         implementation_review_sha = str(call["inputs"]["implementation_review_sha256"])
-        if feedback_sha != ZERO_SHA256 and implementation_review_sha != ZERO_SHA256:
+        resource_sha = str(call["inputs"].get("resource_preparation_sha256", ZERO_SHA256))
+        if sum(x != ZERO_SHA256 for x in (feedback_sha, implementation_review_sha, resource_sha)) > 1:
             raise ArtifactValidationError("Experiment redesign accepts one feedback source at a time.")
         if feedback_sha != ZERO_SHA256:
             from .experiment_cycle import validate_feedback_decision
@@ -1152,6 +1154,18 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
                 "execution_card": card,
                 "previous_experiment": prior_experiment,
             }
+        elif resource_sha != ZERO_SHA256:
+            from .experiment_resources import validate_resource_preparation
+            preparation = validate_resource_preparation(self.workspace.read_json(resource_sha))
+            card = validate_execution_card(self.workspace.read_json(preparation['execution_card_sha256']))
+            if (preparation['status'] != 'resources_pending'
+                    or card['method_sha256'] != _digest(method)
+                    or card['candidate_sha256'] != _digest(candidate)):
+                raise ArtifactValidationError('Resource feedback does not bind the current design.')
+            feedback = dict(source='resource_preparation', resource_preparation=preparation,
+                execution_card=card, previous_experiment=self.workspace.read_json(card['experiment_plan_sha256']),
+                target_problem='Required resources are unavailable. Revise the experiment within the stated method, '
+                               'preserve interpretation limits, and submit the new design for independent review.')
         payload, receipt, usage = self.proposer.design_experiment(
             candidate=candidate, method=method, feedback=feedback
         )
@@ -1534,14 +1548,15 @@ class ExperimentResourcePrepareSkill(_ProposalSkill):
 
     def __init__(self, workspace: ResearchWorkspace, *, resource_root: Path,
                  local_catalog: Mapping[str, Path] | None = None, fetcher=None,
-                 max_asset_bytes: int = 4 * 1024 * 1024 * 1024) -> None:
+                 max_asset_bytes: int = 4 * 1024 * 1024 * 1024, environment=None) -> None:
         super().__init__(workspace)
         self.resource_root = Path(resource_root)
         self.local_catalog = dict(local_catalog or {})
         self.fetcher = fetcher
         self.max_asset_bytes = max_asset_bytes
+        self.environment = environment
         self._spec = build_skill_spec(
-            skill_id="skill.experiment.resource-prepare", skill_version="v1",
+            skill_id="skill.experiment.resource-prepare", skill_version="v2" if environment is not None else "v1",
             capability_id=RESOURCE_PREPARE_CAPABILITY,
             input_schema={"execution_card_sha256": "sha256"},
             output_schema={"preparation_sha256": "sha256", "ready_for_coding": "boolean", "pending_count": "integer"},
@@ -1563,7 +1578,7 @@ class ExperimentResourcePrepareSkill(_ProposalSkill):
             card=card, execution_card_sha256=card_sha,
             source_state_ref=call["source_state_ref"], resource_root=self.resource_root,
             local_catalog=self.local_catalog, fetcher=self.fetcher,
-            max_asset_bytes=self.max_asset_bytes,
+            max_asset_bytes=self.max_asset_bytes, environment=self.environment,
         )
         reference = self.workspace.write_json(preparation)
         pending = sum(item["status"] in {"needs_user", "unavailable"}
@@ -1702,7 +1717,7 @@ class ProposalDesignCapabilityPack:
             HypothesisSelectSkill(self.workspace),
             HypothesisReviewSkill(self.workspace, self.reviewer, self.proposer.identity),
             MethodDesignSkill(self.workspace, self.proposer, joint_review=self.joint_review),
-            MinimumExperimentDesignSkill(self.workspace, self.proposer),
+            MinimumExperimentDesignSkill(self.workspace, self.proposer, joint_review=self.joint_review),
             ProposalDesignReviewSkill(
                 self.workspace, self.reviewer, self.proposer.identity
             ),
@@ -1719,12 +1734,13 @@ class ExperimentResourceCapabilityPack:
     local_catalog: Mapping[str, Path] | None = None
     fetcher: object | None = None
     max_asset_bytes: int = 4 * 1024 * 1024 * 1024
+    environment: Mapping[str, object] | None = None
 
     def skills(self) -> tuple[SkillPort, ...]:
         return (ExperimentResourcePrepareSkill(
             self.workspace, resource_root=self.resource_root,
             local_catalog=self.local_catalog, fetcher=self.fetcher,
-            max_asset_bytes=self.max_asset_bytes,
+            max_asset_bytes=self.max_asset_bytes, environment=self.environment,
         ),)
 
 

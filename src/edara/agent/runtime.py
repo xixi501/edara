@@ -151,8 +151,11 @@ def build_live_ports(store, workspace, config, context):
         if not joint and (not python_executable.is_file() or (sys.platform == 'win32' and python_executable.drive.casefold() != 'd:')):
             raise StateStoreError('Experiment Python requires an existing D-drive executable.')
         catalog = {key:_checked_path(Path(value)) for key,value in experiment['local_catalog'].items()}
+        from .experiment_resources import environment_binding
+        resources = config.get('exploration', {})
+        environment = environment_binding(resources.get('resource_summary'), (resources.get('container') or {}).get('image'))
         skills.extend(ExperimentResourceCapabilityPack(workspace,resource_root,
-            catalog,HTTPSResourceFetcher(network_transport),experiment['max_asset_bytes']).skills())
+            catalog,HTTPSResourceFetcher(network_transport),experiment['max_asset_bytes'], environment).skills())
         experiment_reviewer = ExperimentModelReviewer(models['scientific_reviewer'], reviewer.identity)
         if joint:
             from .codex_coding import CodeOnlyCodex

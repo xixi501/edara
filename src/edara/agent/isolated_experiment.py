@@ -94,11 +94,20 @@ def validate_isolated_result(value):
         raise ArtifactValidationError('Incomplete or invalid execution cannot be marked complete.')
 
 
-def prepare_input_snapshot(preparation, root):
+def prepare_input_snapshot(preparation, root, *, image=None, environment=None):
+    binding = preparation.get('environment')
+    if binding is not None:
+        from .experiment_resources import validate_resource_preparation
+        validate_resource_preparation(preparation)
+        if (binding['image'] != image
+                or binding['summary_sha256'] != hashlib.sha256(canonical_json_bytes(environment)).hexdigest()):
+            raise StateStoreError('Prepared dependencies belong to another experiment environment.')
     root = _d_directory(root, create=True)
     expected = []
     for item in preparation['items']:
-        if item['status']=='generated_during_experiment':
+        if item['status'] == 'environment_available' and binding is None:
+            raise StateStoreError('Installed dependency lacks its environment binding.')
+        if item['status'] in {'generated_during_experiment', 'environment_available'}:
             continue
         if item['status'] not in {'reused','acquired'}:
             raise StateStoreError('An unresolved input cannot enter the experiment container.')
@@ -129,8 +138,9 @@ class IsolatedCodingAdapter:
     def implement(self, *, work_directory, bundle, python_executable, source_state_ref):
         from .codex_coding import InvalidCodingHandoff, validate_coding_result, metric_specification, coding_usage
         root = _d_directory(work_directory,create=True)
-        inputs = prepare_input_snapshot(bundle['resource_preparation'],root/'inputs')
-        coding_bundle = dict(bundle, environment=self.environment,
+        inputs = prepare_input_snapshot(bundle['resource_preparation'],root/'inputs',
+                                        image=self.executor.image, environment=self.environment)
+        coding_bundle = dict(bundle, environment=self.environment, experiment_image=self.executor.image,
             container_inputs=[dict(asset_id=i['asset_id'],path='/inputs/'+i['asset_id'],sha256=i['sha256'])
                               for i in bundle['resource_preparation']['items'] if i['status'] in {'reused','acquired'}])
         files, previous, rounds = {},None,[]

@@ -163,7 +163,7 @@ Policy、Proposer 和科学 Reviewer 的真实响应最多等待 900 秒。超�
 
 模型、缓存、wheelhouse 和维护记录保留在仓库外 D 盘；模板使用相对路径或调用方显式参数，不提交本机配置。BGE 资源准备工具见 `tools/prepare_agent_embedding.py`，冻结检索配置见 [可靠性配置](../evaluation/manifests/p24-agent-reliability-profile-v1.json)。基础导入不加载 BGE/Docling，正式运行只使用校验后的本地资源。
 
-实验资源准备使用 `ExperimentResourceCapabilityPack` 显式注入 `resource_root`、本地材料目录及现有网络 transport。资源根必须是 D 盘绝对路径。Skill 只处理 v2 执行卡列出的本地文件和公开单文件：GitHub 与 Hugging Face 地址必须绑定卡片声明的 revision；下载完成后核对实际字节、hash 与版本，并保存内容寻址副本。已存在且身份一致的文件直接复用。缺少本地私有材料时返回 `needs_user`，传输不可用时返回 `unavailable`，实验过程生成的文件记录为 `generated_during_experiment`。只有必需外部材料均就绪时状态才是 `ready_for_coding`。
+实验资源准备使用 `ExperimentResourceCapabilityPack` 显式注入 `resource_root`、本地材料目录及现有网络 transport。资源根必须是 D 盘绝对路径。Skill 只处理 v2 执行卡列出的本地文件和公开单文件：GitHub 与 Hugging Face 地址必须绑定卡片声明的 revision；下载完成后核对实际字节、hash 与版本，并保存内容寻址副本。已存在且身份一致的文件直接复用。缺少本地私有材料时返回 `needs_user`，传输不可用时返回 `unavailable`，实验过程生成的文件记录为 `generated_during_experiment`。只有必需外部材料均就绪时状态才是 `ready_for_coding`。 新隔离运行还注入冻结环境绑定；精确匹配已探测 CPython 或 NumPy 版本的本地依赖可记录为 `environment_available`，无需下载或挂载文件。声明了文件 hash 的材料仍按文件核验。版本不同、未知依赖或数据文件不会因宿主机装有 Python 而被放行。资源未就绪时，Policy 可使用具体缺项修订本次实验设计，或保存需要哪些材料才能继续的暂停说明。
 
 资源准备不会安装 Python 包、克隆整个仓库或获取付费或私有内容。探索实验配置还须显式提供 D 盘 `experiment.resource_root` 和 `experiment.python_executable`；`codex_executable` 必须解析为已登录的本机 Codex CLI。编码固定使用 `gpt-5.6-luna`、`medium`、`workspace-write`，不读取研究 API 密钥，也没有付费 API 回退。Codex 只能修改为该次 run 创建的空实验目录。
 

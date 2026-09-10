@@ -41,6 +41,16 @@ def native_policy_messages(state, policy_view):
             '"finding_indices":[0]}}. Select the relevant zero-based findings, not automatically the first. '
             'Do not change the selection schema for other actions.\n<experiment_feedback_materials>\n'
             +canonical_json_bytes(feedback_materials(state,policy_view)).decode()+'\n</experiment_feedback_materials>\n')
+    from .experiment_resources import RESOURCE_PREPARATION_SCHEMA, ENVIRONMENT_RESOURCE_SCHEMA
+    pending = [state.read_object(ref) for _, ref in state.references('research_artifacts')
+               if ref.object_schema in {RESOURCE_PREPARATION_SCHEMA, ENVIRONMENT_RESOURCE_SCHEMA}]
+    if pending:
+        latest = max(pending, key=lambda r: r['source_state_ref']['sequence'])
+        if latest['status'] == 'resources_pending':
+            prompt += ('\n<resource_preparation_feedback>\n' + canonical_json_bytes(latest).decode()
+                       + '\n</resource_preparation_feedback>\nChoose an available redesign action if a meaningful '
+                         'experiment can use obtainable materials. Otherwise pause with the actual missing resource '
+                         'and continuation condition. Do not claim unavailable resources are ready.\n')
     return system, prompt
 
 

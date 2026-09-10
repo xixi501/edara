@@ -330,6 +330,39 @@ def test_resource_skill_reports_user_input_and_transfer_unavailable(tmp_path):
     ]
 
 
+@pytest.mark.parametrize('identity,role,version,expected_sha,ready', [
+    ('CPython', 'dependency', '3.13.5', None, True),
+    ('Python', 'dependency', '3.13.5', None, True),
+    ('numpy', 'dependency', '2.1.3', None, True),
+    ('CPython', 'dependency', '3.12.0', None, False),
+    ('CPython', 'dataset', '3.13.5', None, False),
+    ('CPython', 'dependency', '3.13.5', 'a'*64, False),
+])
+def test_environment_resources_are_versioned_dependencies_not_fake_files(tmp_path, identity, role, version, expected_sha, ready):
+    from edara.agent.experiment_resources import environment_binding, ENVIRONMENT_RESOURCE_SCHEMA
+    from edara.agent.isolated_experiment import prepare_input_snapshot
+    from edara.agent.store_v2 import StateStoreError
+    summary = dict(schema_version='edara.execution-resource-summary/v1', probe_sha256='f'*64,
+                   experiment_container={'python':'3.13.5','numpy':'2.1.3'})
+    image = 'sha256:'+'b'*64
+    binding = environment_binding(summary, image)
+    workspace = MemoryWorkspace()
+    _, card_sha = _card(workspace, assets=[dict(asset_id='runtime', identity=identity, role=role,
+        version=version, expected_sha256=expected_sha, origin='local', locator=None, required=True)])
+    skill = ExperimentResourceCapabilityPack(workspace,tmp_path/'resources', environment=binding).skills()[0]
+    result = _execute(skill, {'execution_card_sha256':card_sha})
+    preparation = validate_resource_preparation(workspace.read_json(result['outputs']['preparation_sha256']))
+    assert preparation['schema_version']==ENVIRONMENT_RESOURCE_SCHEMA
+    assert result['outputs']['ready_for_coding'] is ready
+    if ready:
+        assert preparation['items'][0]['status']=='environment_available'
+        assert preparation['items'][0]['local_path'] is None
+        assert preparation['items'][0]['sha256'] is None
+        assert list(prepare_input_snapshot(preparation, tmp_path/'inputs', image=image, environment=summary).iterdir())==[]
+        with pytest.raises(StateStoreError, match='another experiment environment'):
+            prepare_input_snapshot(preparation, tmp_path/'wrong', image='sha256:'+'c'*64, environment=summary)
+
+
 def test_resource_skill_result_commits_through_native_execution(tmp_path):
     store_path = tmp_path / "store"
     codecs = (*PLAN_CODECS, *EXECUTION_CODECS, *PROPOSAL_CODECS)

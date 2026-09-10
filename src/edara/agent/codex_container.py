@@ -58,7 +58,8 @@ class ContainerCodex:
                 raise StateStoreError('Frozen coding entry or request changed.')
             path.write_bytes(data)
         from .isolated_experiment import prepare_input_snapshot
-        inputs = prepare_input_snapshot(bundle['resource_preparation'], root / 'inputs')
+        inputs = prepare_input_snapshot(bundle['resource_preparation'], root / 'inputs',
+            image=bundle.get('experiment_image'), environment=bundle.get('environment'))
         operation = root / 'operation'
         record = self.executor.execute(operation_directory=operation,
             operation_id='codex-turn-' + hashlib.sha256(encoded).hexdigest()[:24],

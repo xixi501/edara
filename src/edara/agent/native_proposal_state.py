@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from . import proposal_contracts as contracts
-from .experiment_resources import RESOURCE_PREPARATION_SCHEMA, validate_resource_preparation
+from .experiment_resources import RESOURCE_PREPARATION_SCHEMA, ENVIRONMENT_RESOURCE_SCHEMA, validate_resource_preparation
 from .exploration_basis import EXPLORATION_BASIS_SCHEMA, validate_exploration_basis
 from .evidence_state import read_evidence
 from .plan_state import read_plan
@@ -31,6 +31,7 @@ PROPOSAL_VALIDATORS = {
     contracts.COMPLETE_EXECUTION_CARD_SCHEMA: contracts.validate_complete_execution_card,
     contracts.AGENT_PROPOSAL_PACKAGE_SCHEMA: contracts.validate_agent_proposal_package,
     RESOURCE_PREPARATION_SCHEMA: validate_resource_preparation,
+    ENVIRONMENT_RESOURCE_SCHEMA: validate_resource_preparation,
 }
 PROPOSAL_CODECS = tuple(ObjectCodec('research_artifact', schema, validator, 'artifact_json')
                         for schema, validator in sorted(PROPOSAL_VALIDATORS.items()))
@@ -181,6 +182,8 @@ def validate_native_proposal_transition(view, batch):
         validate_proposal_review_response(view, execution, batch)
         from .exploration_design import validate_linked_execution
         validate_linked_execution(view, execution, batch)
+        from .experiment_resources import validate_environment_execution
+        validate_environment_execution(view, execution, batch)
         from .isolated_experiment import validate_native_isolated_execution
         validate_native_isolated_execution(view, execution, batch)
         from .skill_contracts import canonical_sha256

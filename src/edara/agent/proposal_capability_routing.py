@@ -844,6 +844,7 @@ class ProposalDesignCoordinator:
         elif capability_id == EXPERIMENT_DESIGN_CAPABILITY:
             feedback_sha = ZERO_SHA256
             implementation_review_sha = ZERO_SHA256
+            resource_sha = ZERO_SHA256
             try:
                 method = dependency(METHOD_DESIGN_CAPABILITY)
                 scientific_inputs = {
@@ -856,10 +857,13 @@ class ProposalDesignCoordinator:
                     feedback = dependency(*FEEDBACK_ACTIONS)
                     feedback_sha = output(feedback, "feedback_decision_sha256")
                 except ArtifactValidationError:
-                    implementation_review = dependency(IMPLEMENTATION_REVIEW_CAPABILITY)
-                    implementation_review_sha = output(
-                        implementation_review, "implementation_review_sha256"
-                    )
+                    if self.joint_review and any(n['node_id'] in node['dependencies'] and n['capability_id'] == RESOURCE_PREPARE_CAPABILITY for n in plan['nodes']):
+                        resource_sha = output(dependency(RESOURCE_PREPARE_CAPABILITY), 'preparation_sha256')
+                    else:
+                        implementation_review = dependency(IMPLEMENTATION_REVIEW_CAPABILITY)
+                        implementation_review_sha = output(
+                            implementation_review, "implementation_review_sha256"
+                        )
                 card = ancestor(EXECUTION_CARD_CAPABILITY)
                 scientific_inputs = {key: input_value(card, key) for key in (
                     "candidate_sha256", "evidence_view_sha256", "method_sha256")}
@@ -867,6 +871,7 @@ class ProposalDesignCoordinator:
                 **scientific_inputs,
                 "feedback_decision_sha256": feedback_sha,
                 "implementation_review_sha256": implementation_review_sha,
+                **({'resource_preparation_sha256': resource_sha} if self.joint_review else {}),
             }
         elif capability_id == DESIGN_REVIEW_CAPABILITY:
             if node_id.startswith(REVISION_CONTINUATION_PREFIX):
@@ -1552,6 +1557,10 @@ class ProposalDesignCoordinator:
         elif capability_id == RESOURCE_PREPARE_CAPABILITY:
             if outputs["ready_for_coding"] is True:
                 add(CODE_GENERATE_CAPABILITY, [node_id], outputs, state="ready")
+            elif self.joint_review:
+                # A resource problem is an input to a Policy-selected redesign,
+                # not a scientific rejection or a forced resource replacement.
+                add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs, state="ready")
         elif capability_id == CODE_GENERATE_CAPABILITY:
             if outputs["ready_for_review"] is True:
                 add(IMPLEMENTATION_REVIEW_CAPABILITY, [node_id], outputs, state="ready")

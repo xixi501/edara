@@ -93,6 +93,12 @@ class RepairingProposer(p.FakeProposer):
 
 
 class LinkedRevisionProposer(p.FakeProposer):
+    def design_experiment(self, **kwargs):
+        payload, receipt, usage = super().design_experiment(**kwargs)
+        payload['assets'].append(dict(asset_id='cpython', role='dependency', origin='local',
+            identity='CPython', version='3.13.5', locator=None, expected_sha256=None, required=True))
+        return payload, receipt, usage
+
     def revise_hypothesis(self, **kwargs):
         payload, receipt, usage = super().revise_hypothesis(**kwargs)
         payload['mechanism'] = 'A local synthetic residual correction, with no deployed-quality inference.'
@@ -192,10 +198,19 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
         config["roles"][role]["identity"] = dict(identity)
         config["roles"][role]["base_url"] = "https://offline.invalid/v1"
 
+    resource_feedback = []
+    if joint_review:
+        config['exploration']['resource_summary'] = dict(schema_version='edara.execution-resource-summary/v1',
+            probe_sha256='f'*64, experiment_container={'python':'3.13.5', 'numpy':'2.1.3'})
+        config['exploration']['container'] = dict(executable='docker', context='offline-docker',
+            image='sha256:'+'a'*64, cpus=1, memory_bytes=1024**3, pids_limit=64)
+
     def ports(store, workspace, frozen, context):
         policy_transport = c.PolicyTransport(store)
         feedback_rounds = []
         def choose_feedback(view, selected):
+            if resource_feedback and not resources_present:
+                return next(a for a in view['legal_actions'] if a['action_type']=='pause')
             if optional_hypothesis_review:
                 for capability in ('proposal.hypothesis.revise', 'proposal.hypothesis.review'):
                     action = next((item for item in view['legal_actions']
@@ -229,15 +244,22 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
             policy_transport.decision_transform = explicit_feedback
         policy = NativePolicyModel(policy_transport, context_factory=context,
                                    parameters=frozen["roles"]["policy"]["parameters"])
-        proposer_transport = n.ProposalTransport(store, LinkedRevisionProposer() if joint_review else RepairingProposer())
+        class ObservingProposer(LinkedRevisionProposer):
+            def design_experiment(self, **kwargs):
+                feedback = kwargs.get('feedback')
+                if feedback and feedback.get('source') == 'resource_preparation':
+                    resource_feedback.append(deepcopy(feedback))
+                return super().design_experiment(**kwargs)
+        proposer_transport = n.ProposalTransport(store, ObservingProposer() if joint_review else RepairingProposer())
         reviewer_transport = n.ProposalTransport(store, CombinedReviewer(require_linked_revision=joint_review and resources_present))
         proposer_model = NativeResearchJSONModel(proposer_transport, role="proposer", context_factory=context,
                                                   parameters=frozen["roles"]["proposer"]["parameters"])
         reviewer_model = NativeResearchJSONModel(reviewer_transport, role="scientific_reviewer", context_factory=context,
                                                   parameters=frozen["roles"]["scientific_reviewer"]["parameters"])
-        proposer = ProposalModelProposer(proposer_model, p.PROPOSER_IDENTITY)
+        summary = frozen.get('exploration', {}).get('resource_summary')
+        proposer = ProposalModelProposer(proposer_model, p.PROPOSER_IDENTITY, resource_summary=summary)
         reviewer = ProposalModelReviewer(reviewer_model, e.IDENTITY,
-            review_history=lambda: proposal_review_history(store.view(), reviewer_model._operation_prefix))
+            review_history=lambda: proposal_review_history(store.view(), reviewer_model._operation_prefix), resource_summary=summary)
         experiment_reviewer = ExperimentModelReviewer(reviewer_model, e.IDENTITY)
         coding_adapter = FakeCodex()
         experiment_runner = LocalExperimentRunner(python_executable=Path(frozen['experiment']['python_executable']))
@@ -249,12 +271,14 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
                 cpus=1,memory_bytes=1024**3,pids_limit=64,timeout_seconds=20,
                 run_command=Containers(metric='mean absolute error'))
             coding_adapter = IsolatedCodingAdapter(coder=Coding(),executor=executor,
-                environment={'synthetic_container_fixture':True},max_rounds=3,workspace=workspace)
+                environment=summary,max_rounds=3,workspace=workspace)
             experiment_runner = IsolatedExperimentRunner(executor)
+        from edara.agent.experiment_resources import environment_binding
+        binding = environment_binding(summary, (frozen.get('exploration', {}).get('container') or {}).get('image'))
         skills = [NativeExplorationBindSkill(workspace),
                   *ProposalDesignCapabilityPack(workspace, proposer, reviewer, joint_review=joint_review).skills(),
                   *ExperimentResourceCapabilityPack(workspace, Path(frozen["experiment"]["resource_root"]),
-                    {key: Path(value) for key, value in frozen["experiment"]["local_catalog"].items()}, None).skills(),
+                    {key: Path(value) for key, value in frozen["experiment"]["local_catalog"].items()}, None, environment=binding).skills(),
                   *ExperimentCapabilityPack(workspace, codex_adapter=coding_adapter,
                     work_root=store.run_dir / "experiments",
                     python_executable=Path(frozen["experiment"]["python_executable"]),
@@ -270,8 +294,12 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
             view = task.store.view()
             assert view.get("run_control", "current")["completion_ref"] is None
             records = [view.read_object(ref) for _, ref in view.references("research_artifacts")
-                       if ref.object_schema == "edara.experiment-resource-preparation/v1"]
+                       if ref.object_schema.startswith("edara.experiment-resource-preparation/")]
             assert records and records[-1]["status"] == "resources_pending"
+            assert len(resource_feedback) == 1
+            assert resource_feedback[0]['resource_preparation'] in records
+            assert result['reason_code'] != 'no_legal_action'
+            assert task.store.verify()['verdict']=='passed'
             assert any(item["status"] == "needs_user" for item in records[-1]["items"])
             from edara.agent.execution_state import read_skill_executions
             assert not any(item["skill_invocation"]["capability_id"] == "experiment.code.generate"

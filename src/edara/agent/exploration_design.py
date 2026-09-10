@@ -25,6 +25,30 @@ def frozen_resources(view):
     return config.get('exploration', {}).get('resource_summary')
 
 
+def linked_repair_inputs(inputs, previous):
+    """Keep one complete body per artifact when correcting a failed revision.
+
+    Only a complete replacement can stand in for the old scientific body.
+    Null/incomplete replacements still need the original; original identities
+    and source metadata always remain bound. This is a prompt projection only.
+    """
+    from .proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
+    projected = dict(inputs)
+    if not isinstance(previous, dict):
+        return projected
+    for name, output, fields in (
+            ('candidate', 'hypothesis', _HYPOTHESIS_MODEL_FIELDS),
+            ('method', 'method', _METHOD_MODEL_FIELDS),
+            ('experiment', 'experiment', _EXPERIMENT_MODEL_FIELDS)):
+        replacement = previous.get(output)
+        if isinstance(replacement, dict) and set(replacement) == fields:
+            original = inputs[name]
+            projected[name] = dict(original_sha256=canonical_sha256(original),
+                binding={k:v for k,v in original.items() if k not in fields},
+                scientific_body_from='output_correction.previous_output.' + output)
+    return projected
+
+
 def native_policy_messages(state, policy_view):
     from .policy import policy_messages
     from .contracts import canonical_json_bytes
@@ -226,8 +250,13 @@ def validate_linked_execution(view, execution, batch):
         raise StateStoreError('Linked revision belongs to another model role.')
     prompt = json.loads(json.loads(request['messages'][1]['content'])['query'].split('\n<output_correction>\n',1)[0])
     strategy = {0:'narrow_hypothesis',1:'revise_method',2:'revise_experiment'}[inputs['strategy_code']]
+    expected_inputs = dict(**originals, issues=issues, strategy=strategy)
+    from .output_feedback import repair_feedback, previous_output
+    feedback = repair_feedback(view, call)
+    if feedback is not None and feedback['field'] is None:
+        expected_inputs = linked_repair_inputs(expected_inputs, previous_output(view, feedback))
     if (prompt['operation'] != 'revise_linked_design'
-            or prompt['inputs'] != dict(**originals, issues=issues, strategy=strategy)
+            or prompt['inputs'] != expected_inputs
             or prompt.get('resource_summary') != frozen_resources(view)):
         raise StateStoreError('Linked revision request differs from its original materials and issues.')
     response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),

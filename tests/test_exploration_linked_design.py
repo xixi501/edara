@@ -1,4 +1,5 @@
 from copy import deepcopy
+import json
 
 import pytest
 
@@ -56,6 +57,58 @@ def test_linked_revision_can_change_algorithm_inputs_and_procedures_together():
     assert set(record['changes']) == {'hypothesis','method','experiment'}
     assert revised['method']['inputs'] == payload['method']['inputs']
     assert revised['experiment']['claim'] == payload['experiment']['claim']
+
+
+def test_complete_method_formula_survives_linked_revision_and_binding():
+    _, base, payload = materials()
+    payload['method'] = {k:deepcopy(base['method'][k]) for k in _METHOD_MODEL_FIELDS}
+    formula = 'Update x from the declared quantized state; never read the evaluation answer.\n' * 100
+    payload['method']['formalism'] = formula.strip()
+    record, revised = revise_linked_design(candidate=base['candidate'], method=base['method'],
+        experiment=base['experiment'], payload=payload, issues=[{'issue_id':'original-issue'}])
+    assert len(formula) > 4096
+    assert revised['method']['formalism'] == formula.strip()
+    assert revised['experiment']['method_sha256'] == record['revised']['method']
+    payload['method']['formalism'] = {'invented': 'not a scientific string'}
+    with pytest.raises(ArtifactValidationError, match='MethodDesign formalism'):
+        revise_linked_design(candidate=base['candidate'], method=base['method'],
+            experiment=base['experiment'], payload=payload, issues=[{'issue_id':'original-issue'}])
+
+
+@pytest.mark.parametrize('replacement', ['complete', 'null', 'incomplete'])
+def test_linked_output_repair_preserves_candidate_sources_and_required_originals(replacement):
+    from edara.agent.output_feedback import corrected_output_prompt
+    _, base, payload = materials()
+    payload['method'] = {k:deepcopy(base['method'][k]) for k in _METHOD_MODEL_FIELDS}
+    payload['method']['formalism'] = 'Unvalidated complete algorithm ' + 'step ' * 1100
+    if replacement == 'null':
+        payload['method'] = None
+    elif replacement == 'incomplete':
+        del payload['method']['inputs']
+    inputs = dict(candidate=base['candidate'], method=base['method'], experiment=base['experiment'],
+                  issues=[{'issue_id':'original-issue', 'message':'Preserve the stated experimental limits.'}],
+                  strategy='revise_method')
+    prompt = dict(operation='revise_linked_design', inputs=inputs, resource_summary={'cpu':'verified'})
+    before = deepcopy((prompt, payload))
+    feedback = dict(field=None, feedback_id='feedback-a', errors={'response':'Fix a field type.'})
+    result = corrected_output_prompt(json.dumps(prompt), feedback,
+        {'research_intent':{'strategy':'revise_method'}}, 'proposer', previous=payload)
+    head, tail = result.split('\n<output_correction>\n')
+    shown = json.loads(head)
+    correction = json.loads(tail.split('\n</output_correction>')[0])
+    assert correction['previous_output'] == payload
+    assert correction['errors'] == feedback['errors']
+    assert shown['inputs']['issues'] == inputs['issues']
+    assert shown['resource_summary'] == prompt['resource_summary']
+    assert shown['inputs']['candidate']['original_sha256'] == canonical_sha256(base['candidate'])
+    assert shown['inputs']['candidate']['binding']['evidence_view_sha256'] == base['candidate']['evidence_view_sha256']
+    assert shown['inputs']['experiment'] == base['experiment']  # Null means unchanged, not absent.
+    if replacement == 'complete':
+        assert shown['inputs']['method']['scientific_body_from'] == 'output_correction.previous_output.method'
+        assert result.count(payload['method']['formalism']) == 1
+    else:
+        assert shown['inputs']['method'] == base['method']
+    assert (prompt, payload) == before
 
 
 @pytest.mark.parametrize('fault', ['identity', 'wrong_issue', 'invalid_experiment', 'no_change'])

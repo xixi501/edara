@@ -33,15 +33,19 @@ class ProposalTransport:
         self.delegate, self.identity, self.ledger = delegate, delegate.identity, None
         self.sends, self.interrupt, self.content_suffix = 0, False, ""
 
+    def response(self, prompt_text):
+        prompt = json.loads(prompt_text.split('\n<output_correction>', 1)[0])
+        operation = prompt['operation']
+        value,_,_ = getattr(self.delegate, operation)(**prompt['inputs'])
+        if operation in {'revise','review_design'}:
+            value = {'operations' if operation == 'revise' else 'issues':value}
+        return value
+
     def obtain(self, call_id):
         if self.journal.record(call_id)['phase'] not in {'received','committed'}:
             request = self.journal.dispatch(call_id)
             prompt_text = json.loads(request['messages'][1]['content'])['query']
-            prompt = json.loads(prompt_text.split('\n<output_correction>', 1)[0])
-            operation = prompt['operation']
-            value,_,_ = getattr(self.delegate, operation)(**prompt['inputs'])
-            if operation in {'revise','review_design'}:
-                value = {'operations' if operation == 'revise' else 'issues':value}
+            value = self.response(prompt_text)
             raw = canonical_json_bytes({'model':self.identity['model_id'],
                 'choices':[{'message':{'content':json.dumps(value) + self.content_suffix}}],
                 'usage':{'prompt_tokens':5,'completion_tokens':2,'total_tokens':7}})

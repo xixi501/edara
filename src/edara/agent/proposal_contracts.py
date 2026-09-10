@@ -1001,7 +1001,8 @@ def validate_method_design(value: object) -> dict[str, object]:
         "outputs": _texts(raw["outputs"], "MethodDesign outputs"),
         "intervention_location": _text(raw["intervention_location"], "MethodDesign intervention"),
         "baseline_difference": _text(raw["baseline_difference"], "MethodDesign baseline difference"),
-        "formalism": _text(raw["formalism"], "MethodDesign formalism"),
+        # A complete algorithm/formula is a document, not a short description.
+        "formalism": _text(raw["formalism"], "MethodDesign formalism", limit=65536),
         "excluded_complexity": _texts(raw["excluded_complexity"], "MethodDesign excluded complexity", allow_empty=True),
     }
     return _content_bound(normalized, id_field="method_id", prefix="method-design")

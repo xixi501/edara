@@ -150,7 +150,23 @@ def corrected_output_prompt(prompt, feedback, repair, role, *, previous=None):
     if feedback['field'] is None and previous is not None:
         correction['previous_output'] = previous
         correction['instruction'] += ' Return the corrected complete object and preserve unaffected fields.'
-    prompt += '\n<output_correction>\n' + json.dumps(correction, ensure_ascii=True, sort_keys=True) + '\n</output_correction>'
+        if role == 'proposer':
+            try:
+                structured = json.loads(prompt)
+            except json.JSONDecodeError:
+                structured = None
+            if isinstance(structured, dict) and structured.get('operation') == 'revise_linked_design':
+                from .exploration_design import linked_repair_inputs
+                structured['inputs'] = linked_repair_inputs(structured['inputs'], previous)
+                prompt = json.dumps(structured, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+                correction['instruction'] += (
+                    ' previous_output contains the complete UNVALIDATED revision candidate to correct. '
+                    'Where an input has scientific_body_from, read that body from previous_output exactly once; '
+                    'binding and original_sha256 identify its original committed artifact, not acceptance of '
+                    'the candidate. Null or incomplete replacements retain their original input body. '
+                    'Preserve the supplied issues, source status and scientific limits; do not redesign '
+                    'unaffected content to repair a structural error.')
+    prompt += '\n<output_correction>\n' + json.dumps(correction, ensure_ascii=False, sort_keys=True, separators=(',', ':')) + '\n</output_correction>'
     if feedback['field'] is not None:
         prompt += '\nReturn only {"replacements":{"<zero-based item index>":<corrected item>}} for the problem indices. '
         prompt += 'The system preserves accepted items exactly. Field: '+str(feedback['field'])

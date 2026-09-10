@@ -199,6 +199,7 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
         config["roles"][role]["base_url"] = "https://offline.invalid/v1"
 
     resource_feedback = []
+    linked_repairs = []
     if joint_review:
         config['exploration']['resource_summary'] = dict(schema_version='edara.execution-resource-summary/v1',
             probe_sha256='f'*64, experiment_container={'python':'3.13.5', 'numpy':'2.1.3'})
@@ -250,7 +251,25 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
                 if feedback and feedback.get('source') == 'resource_preparation':
                     resource_feedback.append(deepcopy(feedback))
                 return super().design_experiment(**kwargs)
-        proposer_transport = n.ProposalTransport(store, ObservingProposer() if joint_review else RepairingProposer())
+        class RepairingLinkedTransport(n.ProposalTransport):
+            def response(self, prompt_text):
+                head = json.loads(prompt_text.split('\n<output_correction>', 1)[0])
+                if head['operation'] != 'revise_linked_design':
+                    return super().response(prompt_text)
+                if '\n<output_correction>\n' in prompt_text:
+                    correction = json.loads(prompt_text.split('\n<output_correction>\n')[1].split('\n</output_correction>')[0])
+                    candidate = correction['previous_output']
+                    assert candidate['method']['formalism'] == ['invalid field type']
+                    assert head['inputs']['method']['scientific_body_from'] == 'output_correction.previous_output.method'
+                    candidate['method']['formalism'] = 'Explicit algorithm step. ' * 200 + 'End.'
+                    linked_repairs.append(prompt_text)
+                    return candidate
+                value = super().response(prompt_text)
+                if not linked_repairs:
+                    value['method']['formalism'] = ['invalid field type']
+                return value
+        transport_type = RepairingLinkedTransport if joint_review and resources_present and not optional_hypothesis_review else n.ProposalTransport
+        proposer_transport = transport_type(store, ObservingProposer() if joint_review else RepairingProposer())
         reviewer_transport = n.ProposalTransport(store, CombinedReviewer(require_linked_revision=joint_review and resources_present))
         proposer_model = NativeResearchJSONModel(proposer_transport, role="proposer", context_factory=context,
                                                   parameters=frozen["roles"]["proposer"]["parameters"])
@@ -308,6 +327,9 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
                            for _, ref in view.references("turn_decisions"))
             return
         assert result["status"] == "completed", result
+        if joint_review and resources_present and not optional_hypothesis_review:
+            assert len(linked_repairs) == 1
+            task.store.verify()
         control = task.store.view().get("run_control", "current")
         completion = task.store.read_object(task.store.object_ref(control["completion_ref"]["sha256"]))
         assert completion["verdict"] == "feedback_round_completed"

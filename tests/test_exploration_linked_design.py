@@ -19,6 +19,17 @@ def materials():
     return workspace, base, payload
 
 
+def test_joint_projection_preserves_five_full_sized_scientific_fields():
+    from edara.agent.exploration_design import PACKAGE_SCHEMA, validate_joint_package
+    refs={'anchor_sha256','candidate_sha256','design_ledger_sha256','diagnostic_card_sha256',
+          'evidence_view_sha256','experiment_plan_sha256','method_sha256'}
+    projection='\n'.join(label+': '+'x'*4096 for label in
+        ['Question','Local hypothesis','Method','Diagnostic','Decision'])
+    body=dict(schema_version=PACKAGE_SCHEMA,projection=projection,**{key:'a'*64 for key in refs})
+    value=dict(body,package_id='agent-proposal-'+canonical_sha256(body))
+    assert validate_joint_package(value)['projection']==projection
+
+
 def test_whole_revision_rebinds_unchanged_content_without_fabricated_review():
     workspace, base, payload = materials()
     original = deepcopy(workspace.values)

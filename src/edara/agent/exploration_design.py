@@ -135,7 +135,8 @@ def validate_joint_package(value):
         raise ArtifactValidationError('Joint Proposal package fields differ.')
     for name in refs:
         _sha(value[name], name)
-    _text(value['projection'], 'Joint Proposal projection')
+    # Five independently valid 4096-character fields plus display labels.
+    _text(value['projection'], 'Joint Proposal projection', limit=32768)
     body = {k:v for k,v in value.items() if k != 'package_id'}
     if value['package_id'] != 'agent-proposal-' + canonical_sha256(body):
         raise ArtifactValidationError('Joint Proposal package identity differs.')

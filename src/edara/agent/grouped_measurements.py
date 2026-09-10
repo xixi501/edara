@@ -10,6 +10,7 @@ import io
 import json
 import math
 from collections import Counter
+from itertools import product
 from typing import Mapping
 
 from edara.errors import ArtifactValidationError
@@ -18,7 +19,8 @@ from .experiment_cycle import _sha, _text, _string_list, _utc, _content_id
 from .store_v2 import ObjectCodec, StateRef
 
 
-PLAN_SCHEMA = 'edara.experiment-measurement-plan/v1'
+PLAN_SCHEMA = 'edara.experiment-measurement-plan/v2'
+LEGACY_PLAN_SCHEMA = 'edara.experiment-measurement-plan/v1'
 PLAN_REVIEW_SCHEMA = 'edara.experiment-measurement-review/v1'
 GROUPED_IMPLEMENTATION_SCHEMA = 'edara.experiment-implementation/v3'
 GROUPED_RESULT_SCHEMA = 'edara.experiment-result/v3'
@@ -56,6 +58,26 @@ def specification_key(row):
     return row['metric'] + '::' + row['component']
 
 
+def expanded_groups(groups, field='dimensions'):
+    """Expand explicit axis values; counts describe each cell, never grid size."""
+    for group in groups:
+        _fields(group, field+' expected_count', 'Measurement group')
+        _positive(group['expected_count'], 'Per-group sample count')
+        axes = group[field]
+        if not isinstance(axes, Mapping):
+            raise ArtifactValidationError('Group axes must name explicit values.')
+        names, values = [], []
+        for name, domain in axes.items():
+            _text(name, 'Dimension name')
+            domain = domain if isinstance(domain, list) else [domain]
+            if (not domain or any(not isinstance(v, str) or not v for v in domain)
+                    or len(set(domain)) != len(domain)):
+                raise ArtifactValidationError('An axis needs distinct nonempty string values.')
+            names.append(name); values.append(domain)
+        for combination in product(*values):
+            yield {field:dict(zip(names,combination)), 'expected_count':group['expected_count']}
+
+
 def validate_plan_payload(value):
     _fields(value, 'raw_tables metrics decision_rules', 'Measurement plan payload')
     if not isinstance(value['raw_tables'], list) or not value['raw_tables']:
@@ -85,11 +107,16 @@ def validate_plan_payload(value):
             raise ArtifactValidationError('Sample key names unknown columns.')
         if not isinstance(table['groups'], list) or not table['groups']:
             raise ArtifactValidationError('Raw tables require expected sample coverage.')
-        for group in table['groups']:
+        raw_identities = set()
+        for group in expanded_groups(table['groups'], 'where'):
             _fields(group, 'where expected_count', 'Raw group')
             if not set(_dimensions(group['where'])) <= set(names):
                 raise ArtifactValidationError('Raw group filter names unknown columns.')
             _positive(group['expected_count'], 'Raw expected count')
+            identity = tuple(sorted(group['where'].items()))
+            if identity in raw_identities:
+                raise ArtifactValidationError('Expected raw group repeats after axis expansion.')
+            raw_identities.add(identity)
         if not isinstance(table['pairing'], list):
             raise ArtifactValidationError('Pairing rules must be explicit.')
         for pair in table['pairing']:
@@ -123,7 +150,7 @@ def validate_plan_payload(value):
         _string_list(spec['depends_on'], 'Metric dependencies')
         if not isinstance(spec['groups'], list) or not spec['groups']:
             raise ArtifactValidationError('Each metric requires its expected result groups.')
-        for group in spec['groups']:
+        for group in expanded_groups(spec['groups']):
             _fields(group, 'dimensions expected_count', 'Metric group')
             _positive(group['expected_count'], 'Metric expected count')
             key = result_key(dict(spec, **group))
@@ -169,12 +196,17 @@ def critical_specifications(payload):
 
 def validate_measurement_plan(value):
     _fields(value, 'schema_version plan_id source_state_ref execution_card_sha256 experiment_plan_sha256 method_sha256 design_origin_sha256 resource_summary_sha256 proposer_receipt_sha256 payload created_at', 'Measurement plan')
-    if value['schema_version'] != PLAN_SCHEMA:
+    if value['schema_version'] not in {PLAN_SCHEMA, LEGACY_PLAN_SCHEMA}:
         raise ArtifactValidationError('Unsupported measurement plan version.')
     StateRef.parse(value['source_state_ref'])
     for name in ('execution_card_sha256', 'experiment_plan_sha256', 'method_sha256',
                  'design_origin_sha256', 'resource_summary_sha256', 'proposer_receipt_sha256'):
         _sha(value[name], name)
+    if value['schema_version'] == LEGACY_PLAN_SCHEMA:
+        for table in value['payload']['raw_tables']:
+            for group in table['groups']:_dimensions(group['where'])
+        for spec in value['payload']['metrics']:
+            for group in spec['groups']:_dimensions(group['dimensions'])
     validate_plan_payload(value['payload'])
     _utc(value['created_at'], 'Measurement creation time')
     body = {k: v for k, v in value.items() if k != 'plan_id'}
@@ -247,6 +279,8 @@ def validate_review_coverage(review, plan):
     """Known answers must cover critical definitions and use declared raw inputs."""
     validate_measurement_review(review)
     specs = {specification_key(s): s for s in plan['payload']['metrics']}
+    expected = {result_key(dict(spec, **group)) for spec in specs.values()
+                for group in expanded_groups(spec['groups'])}
     covered = set()
     raw_paths = {t['path'] for t in plan['payload']['raw_tables']}
     for case in review['validation_cases']:
@@ -256,6 +290,9 @@ def validate_review_coverage(review, plan):
             key = specification_key(row)
             if key not in specs or row['unit'] != specs[key]['unit']:
                 raise ArtifactValidationError('Known-answer metric or unit differs from the plan.')
+            if plan['schema_version'] == PLAN_SCHEMA and result_key(row) not in expected:
+                raise ArtifactValidationError('Known-answer dimensions are absent from the frozen result groups. '
+                    'If the plan omits required axes, return revision_required instead of accepting it.')
             covered.add(key)
     if review['verdict']=='accepted' and not critical_specifications(plan['payload']) <= covered:
         raise ArtifactValidationError('Known-answer cases omit a critical calculation or its dependency.')
@@ -273,9 +310,10 @@ def check_raw_tables(payload, raw):
             if reader.fieldnames != names:
                 raise ValueError('raw columns differ from their reviewed order and names')
             identities=set();duplicate=False;outside=False
-            counts=[0]*len(table['groups']);selectors={}
+            expanded=list(expanded_groups(table['groups'], 'where'))
+            counts=[0]*len(expanded);selectors={}
             pairs=[{} for _ in table['pairing']]
-            for i,group in enumerate(table['groups']):
+            for i,group in enumerate(expanded):
                 keys=tuple(sorted(group['where']))
                 selectors.setdefault(keys,{}).setdefault(tuple(group['where'][k] for k in keys),[]).append(i)
             for row in reader:
@@ -297,7 +335,7 @@ def check_raw_tables(payload, raw):
                         groups.setdefault(key,{}).setdefault(condition,Counter())[sample]+=1
             if duplicate:
                 errors.append(f'{path}: duplicate sample identity')
-            for group,count in zip(table['groups'],counts):
+            for group,count in zip(expanded,counts):
                 if count != group['expected_count']:
                     errors.append(f"{path}: sample count differs for {group['where']!r}: {count} != {group['expected_count']}")
             if outside:
@@ -345,7 +383,7 @@ def compare_grouped_results(payload, reported, recomputed, *, raw_errors=()):
     critical = critical_specifications(payload)
     expected = {}
     for spec in payload['metrics']:
-        for group in spec['groups']:
+        for group in expanded_groups(spec['groups']):
             expected[result_key(dict(spec, **group))] = (spec, group)
     actual = {result_key(r): r for r in reported}
     checked = {result_key(r): r for r in recomputed}
@@ -465,6 +503,7 @@ def validate_grouped_result(value):
 
 
 CODECS = (
+    ObjectCodec('research_artifact', LEGACY_PLAN_SCHEMA, validate_measurement_plan, 'artifact_json'),
     ObjectCodec('research_artifact', PLAN_SCHEMA, validate_measurement_plan, 'artifact_json'),
     ObjectCodec('research_artifact', PLAN_REVIEW_SCHEMA, validate_measurement_review, 'artifact_json'),
 )

@@ -12,7 +12,7 @@ from .experiment_cycle import _content_id, _d_directory, _sha, _text, _utc
 from .grouped_measurements import (
     CHECKER_SCHEMA, VERIFICATION_SCHEMA, GROUPED_OUTPUT_SCHEMA, _fields,
     check_raw_tables, compare_grouped_results, critical_specifications,
-    parse_grouped_output, result_key, specification_key, validate_measurement_plan,
+    parse_grouped_output, result_key, specification_key, validate_measurement_plan, expanded_groups,
 )
 from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError, _checked_path
 
@@ -96,7 +96,7 @@ def calculation_queries(plan, *, answers=None):
     critical = critical_specifications(plan['payload'])
     return [dict(metric=spec['metric'], component=spec['component'], unit=spec['unit'],
                  dimensions=group['dimensions'], sample_count=group['expected_count'])
-            for spec in plan['payload']['metrics'] if specification_key(spec) in critical for group in spec['groups']]
+            for spec in plan['payload']['metrics'] if specification_key(spec) in critical for group in expanded_groups(spec['groups'])]
 
 
 def verification_input(plan, raw, queries, *, calculation_test=False):

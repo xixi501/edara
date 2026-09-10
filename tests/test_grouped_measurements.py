@@ -122,3 +122,46 @@ def test_repeated_checker_error_keeps_history_and_stops_identical_retry():
     assert not measurement_retry_allowed(attempts[:2],attempts[2],values.__getitem__)
     values['2']['validation_runs'][0]['comparison']['errors']=['different remaining issue']
     assert measurement_retry_allowed(attempts[:2],attempts[2],values.__getitem__)
+
+
+def test_compact_axes_expand_to_the_same_cells_and_sample_checks():
+    from edara.agent.grouped_measurements import expanded_groups
+    from edara.agent.experiment_checker import calculation_queries
+    explicit=measurement_payload();compact=deepcopy(explicit)
+    grid={'condition':['baseline','candidate'],'r':['0.9','1.0']}
+    for spec in compact['metrics']:spec['groups']=[dict(dimensions=grid,expected_count=2)]
+    compact['raw_tables'][0]['groups']=[dict(where=grid,expected_count=2)]
+    validate_plan_payload(compact)
+    assert len(list(expanded_groups(compact['metrics'][0]['groups'])))==4
+    assert calculation_queries({'payload':compact})==calculation_queries({'payload':explicit})
+    reported=measurements(explicit)+measurements(explicit,'maximum')
+    assert compare_grouped_results(compact,reported,measurements(explicit))==compare_grouped_results(explicit,reported,measurements(explicit))
+    assert check_raw_tables(compact,raw_data())==[]
+    missing=raw_data();missing['raw.csv']=missing['raw.csv'].replace(b'candidate,1.0,1,2\n',b'')
+    assert any('sample count' in error for error in check_raw_tables(compact,missing))
+    compact['metrics'][0]['groups'].append(deepcopy(explicit['metrics'][0]['groups'][0]))
+    with pytest.raises(ArtifactValidationError,match='repeats'):
+        validate_plan_payload(compact)
+
+
+def test_review_cannot_invent_dimensions_missing_from_its_plan():
+    from edara.agent.grouped_measurements import PLAN_SCHEMA,PLAN_REVIEW_SCHEMA,validate_review_coverage
+    from edara.agent.experiment_cycle import _content_id
+    plan={'schema_version':PLAN_SCHEMA,'payload':measurement_payload()}
+    rows=deepcopy(measurements(plan['payload']))
+    body=dict(schema_version=PLAN_REVIEW_SCHEMA,source_state_ref={'schema_version':'edara.agent-state-ref/v2',
+        'run_id':'11111111-1111-1111-1111-111111111111','sequence':0,'sha256':'a'*64},measurement_plan_sha256='a'*64,
+        execution_card_sha256='b'*64,design_origin_sha256='c'*64,reviewer_identity={
+        'adapter_id':'review','model_id':'review-model','provider_endpoint_id':'review-endpoint'},
+        reviewer_receipt_sha256='d'*64,verdict='accepted',issues=[],created_at='2026-09-11T00:00:00Z',
+        validation_cases=[dict(case_id='known',explanation='Independent hand calculation.',
+            raw_files=[dict(path='raw.csv',content=raw_data()['raw.csv'].decode())],expected_measurements=rows)])
+    review=dict(body,review_id=_content_id('measurement-review',body))
+    validate_review_coverage(review,plan)
+    # The sample count of a calculation example can shrink, its scientific cell cannot move.
+    rows[0]['sample_count']=1
+    review=dict(body,review_id=_content_id('measurement-review',body));validate_review_coverage(review,plan)
+    rows[0]['dimensions']['r']='invented-value'
+    review=dict(body,review_id=_content_id('measurement-review',body))
+    with pytest.raises(ArtifactValidationError,match='dimensions are absent'):
+        validate_review_coverage(review,plan)

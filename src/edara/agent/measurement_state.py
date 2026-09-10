@@ -11,7 +11,7 @@ import json
 from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
 from .grouped_measurements import (
-    PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
+    PLAN_SCHEMA, LEGACY_PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
     validate_measurement_plan, validate_measurement_review, validate_plan_card,
     check_raw_tables, compare_grouped_results, derive_verified_result, parse_grouped_output, validate_review_coverage,
 )
@@ -132,7 +132,7 @@ def validate_transition(view, batch):
     for update in batch.updates:
         if update.collection == 'model_requests':
             validate_request(view, view.read_object(update.value))
-    protected = {PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
+    protected = {PLAN_SCHEMA, LEGACY_PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
                  'edara.experiment-implementation/v3', 'edara.experiment-result/v3','edara.experiment-implementation-review/v2'}
     executions = [u for u in batch.updates if u.collection == 'executions']
     owners = {PLAN_CAPABILITY:{PLAN_SCHEMA:'measurement_plan_sha256'},

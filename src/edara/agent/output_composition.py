@@ -81,7 +81,7 @@ def reuse_output(view,feedback,*,role,ordinal,invocation_id,system,prompt,identi
     return effective_payload(view,key),view.read_object(matches[0]),record
 
 
-def raw_payload(view, call_id):
+def raw_content(view, call_id):
     from .model_transport import read_provider_delivery, provider_response_content
     call = view.get('model_calls',call_id)
     if call is None or call['phase'] not in {'received','committed'}:
@@ -89,7 +89,11 @@ def raw_payload(view, call_id):
     request = view.read_object(ObjectRef.parse(call['request_ref']))
     raw,_ = read_provider_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
         model_id=request['model_identity']['model_id'],usage=call['usage'], view=view)
-    payload,_ = parse_json_response(provider_response_content(raw))
+    return provider_response_content(raw)
+
+
+def raw_payload(view, call_id):
+    payload,_ = parse_json_response(raw_content(view,call_id))
     return payload
 
 

@@ -43,12 +43,12 @@ SYSTEM = {
 PLAN_CONTRACT = dict(
     raw_tables=[dict(path='relative CSV path', columns=[dict(name='column', meaning='scientific definition',
         unit='unit or 1', kind='measurement | parameter | reference')], sample_key=['unique row identity columns'],
-        groups=[dict(where={'column': 'exact string value'}, expected_count='positive integer')],
+        groups=[dict(where={'column': 'exact string value or explicit list of string values'}, expected_count='raw row count IN EACH expanded group')],
         pairing=[dict(group_columns=['comparison scope'], sample_columns=['paired sample identity'],
             condition_column='column', conditions=['exact condition strings'])])],
     metrics=[dict(metric='exact card metric identifier', component='value or named component', unit='unit',
         purpose='decision | execution_validity | descriptive', definition='complete computable definition',
-        groups=[dict(dimensions={'axis': 'frozen string value'}, expected_count='positive integer')],
+        groups=[dict(dimensions={'axis': 'frozen string value or explicit list of string values'}, expected_count='number of samples underlying EACH scalar result')],
         depends_on=['metric::component'], absolute_tolerance='nonnegative number', relative_tolerance='nonnegative number',
         undefined_reason='null, or exact declared reason for an undefined value')],
     decision_rules=[dict(rule_id='stable rule identifier', kind='claim | execution_validity | inconclusive',
@@ -67,20 +67,34 @@ def request_definition(capability, inputs):
             'baseline selection, paired comparisons, theoretical calculations and validity checks. Do not use output rows as '
             'the expected coverage. Include explicit raw measurements needed to recompute key calculations. Every non-descriptive '
             'metric must occur in a decision rule; dependencies use metric::component. Group values are canonical strings. '
+            'One expanded dimensions tuple identifies ONE scalar result. expected_count is its underlying SAMPLE count, '
+            'not the number of r/alpha/beta/step combinations or output rows. Represent parameter sweeps compactly as explicit '
+            'string-value lists; the Harness expands their Cartesian product, e.g. dimensions={"condition":"baseline",'
+            '"r":["0.9","1.0"]}, expected_count=1024 means two scalar results with 1024 samples EACH. '
+            'Declare every relevant axis; never hide a vector or parameter sweep in one scalar group. Different counts require '
+            'separate group entries. Raw where values support the same expansion with raw rows per expanded cell. '
             'Declare raw-table groups that cover all intended rows and unique sample keys. Only genuinely descriptive metrics '
             'may omit independent recomputation. Do not redesign the experiment or assign system hashes.')
         contract = PLAN_CONTRACT
     elif capability == REVIEW_CAPABILITY:
         instruction = ('Verify science-preserving adoption, current resources, full condition/sample coverage, metric formulas, '
             'critical dependency closure, units, tolerances and interpretation. Do not silently resolve a scientific ambiguity: '
-            'return a concrete issue requiring design revision. If accepted, independently write small known-answer cases '
+            'return a concrete issue requiring design revision. A metric group is one scalar cell; expected_count is its '
+            'sample count, not the number of result cells. Expand explicit axis lists as a Cartesian product. '
+            'Check that r/alpha/beta/step dimensions required by the design are explicitly represented; otherwise return '
+            'revision_required, not accepted with imagined dimensions. If accepted, independently write small known-answer cases '
             'covering every critical metric/component, including dependencies. Cases may use a few samples and a subset of '
             'groups, but retain the defined algorithms and fixed scientific parameters. Use raw table columns from the plan; '
-            'give exact finite expected results and explain their derivation. No candidate code or formal outputs exist yet.')
+            'give exact finite expected results and explain their derivation. Choose simple analytically tractable raw values '
+            'and a few result cells; do not simulate the full experiment or enumerate every parameter for these unit examples. '
+            'Expected dimensions must be cells declared by the plan; their test sample counts may be smaller. '
+            'Keep all explanations inside explanation/issue fields: output only the JSON object, with no trailing notes. '
+            'No candidate code or formal outputs exist yet.')
         contract = REVIEW_CONTRACT
     elif capability == CHECKER_CAPABILITY:
         instruction = ('Implement a script accepting --input and --output. Read the edara.checker-input/v1 JSON at --input: '
-            'measurement_plan, mode (formal or calculation_test), queries and raw_files. Raw files are relative to the input '
+            'measurement_plan, mode (formal or calculation_test), queries and raw_files. Axis lists in the plan specify '
+            'Cartesian products; queries already contain concrete scalar cells. Raw files are relative to the input '
             'manifest directory. Each query names metric/component/dimensions/unit/sample_count; derive the requested value '
             'from original rows and reviewed formulas, never from candidate aggregate values. For calculation_test use the '
             'provided smaller sample groups; do not change scientific formulas. Return only requested groups in '
@@ -190,7 +204,7 @@ class MeasurementModelSkill(_ProposalSkill):
         outputs = ({'measurement_plan_sha256': 'sha256'} if capability == PLAN_CAPABILITY else
                    {'measurement_review_sha256': 'sha256', 'accepted': 'boolean'} if capability == REVIEW_CAPABILITY else
                    {'checker_sha256': 'sha256', 'checks_passed': 'boolean'})
-        self._spec = build_skill_spec(skill_id='skill.'+capability, skill_version='v1', capability_id=capability,
+        self._spec = build_skill_spec(skill_id='skill.'+capability, skill_version='v2', capability_id=capability,
             input_schema=fields, output_schema=outputs,
             required_permissions=['filesystem_read', 'filesystem_write', 'model_calls'] + (['external_execution'] if capability == CHECKER_CAPABILITY else []),
             evidence_requirement='independent_evaluator', failure_classes=['plan_error', 'harness_failure', 'code_failure'],

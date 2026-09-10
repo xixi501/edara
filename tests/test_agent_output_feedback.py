@@ -75,11 +75,12 @@ def choose_repair(prompt):
         reason_code='repair_invalid_fields',material_ids=[material['material_id']],research_intent=intent))
 
 
-@pytest.mark.parametrize('defect', ['fields', 'json', 'empty', 'truncated', 'truncated_parseable'])
+@pytest.mark.parametrize('defect', ['fields', 'json', 'trailing_notes', 'empty', 'truncated', 'truncated_parseable'])
 def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypatch, defect):
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,_,_,_ = setup(store,initialize=True)
-        bad = {'fields':json.dumps({'wrong_field':'preserve me'}), 'json':'{', 'empty':'',
+        bad = {'fields':json.dumps({'wrong_field':'preserve me'}), 'json':'{',
+               'trailing_notes':json.dumps(SCOPE)+'\nExtra unvalidated review notes.', 'empty':'',
                'truncated':'{"objects":[', 'truncated_parseable':json.dumps(SCOPE)}[defect]
         transport = attach_proposer(store,loop,[bad,json.dumps(SCOPE)])
         save = transport.journal.save_response
@@ -111,6 +112,10 @@ def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypat
             assert 'preserve unaffected fields' in correction['instruction']
         else:
             assert 'previous_output' not in correction
+        if defect in {'json','trailing_notes'}:
+            assert correction['previous_invalid_text']==bad
+        else:
+            assert 'previous_invalid_text' not in correction
         assert len(feedbacks(store.view()))==1
         attempts = [store.read_object(ref) for _,ref in store.view().references('action_attempts')]
         assert {a['result']['state'] for a in attempts}=={'rejected','completed'}

@@ -73,9 +73,15 @@ def plan_payload():
             definition=definition,groups=[dict(dimensions=r['dimensions'],expected_count=4) for r in rows if r['metric']==name],
             depends_on=[] if name in {FINAL,NAMES[6],NAMES[9]} else [FINAL+'::value'],
             absolute_tolerance=1e-10,relative_tolerance=1e-10,undefined_reason=None))
+    condition_grids=[dict(condition=c,r=RS,parameter=params) for c,params in
+        [('base','none'),('perstep',ALPHAS),('stateful',BETAS)]]
+    metrics[0]['groups']=[dict(dimensions=d,expected_count=4) for d in condition_grids]
+    for metric in metrics[1:]:
+        dimensions=metric['groups'][0]['dimensions']
+        metric['groups']=[dict(dimensions={k:sorted({r['dimensions'][k] for r in metric['groups']}) for k in dimensions},expected_count=4)]
     return dict(raw_tables=[dict(path='raw.csv',columns=[dict(name=k,meaning=k,unit='1',kind='measurement' if k in {'error','identity_reference'} else 'parameter')
         for k in ('condition','r','parameter','sample','error','identity_reference')],sample_key=['condition','r','parameter','sample'],
-        groups=[dict(where=d,expected_count=4) for d in cells()],pairing=[])],metrics=metrics,
+        groups=[dict(where=d,expected_count=4) for d in condition_grids],pairing=[])],metrics=metrics,
         decision_rules=[dict(rule_id='fixture-calculations',kind='claim',statement='Hand-check every key result without asserting empirical success.',
             required_metrics=[n+'::value' for n in NAMES[:-1]])])
 

@@ -265,6 +265,9 @@ def test_native_hypothesis_rejection_stays_rejected_and_routes(route,tmp_path):
                     if ref.object_schema=='edara.hypothesis-review/v1']
         assert len(rejected)==1 and store.read_object(rejected[0])['verdict']=='rejected'
         policy.transport.preferred_prefix = SWITCH_PREFIX if route=='switch' else NARROW_PREFIX
+        wanted = 'proposal.hypothesis.rival.expand' if route == 'switch' else 'proposal.hypothesis.revise'
+        policy.transport.choose_action = lambda view, selected: next(
+            (action for action in view['legal_actions'] if action['capability_id'] == wanted), selected)
         transports[1].delegate.hypothesis_payload = {'verdict':'accepted','issues':[]}
         result = loop.run(clock=lambda:f.NOW,policy_model=policy)
         assert result['status']=='completed',result

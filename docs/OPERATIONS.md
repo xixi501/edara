@@ -2,6 +2,8 @@
 
 ## P24-X4 新探索配置
 
+探索材料视图下的可选假设评审可以返回整份候选修订。评审定位字段用于说明问题，不作为修改白名单；为回应问题而同步调整主张、机制、范围或未知项后，系统生成新候选并重新进行必要评审。无实际修改或结构无效的输出进入模型反馈，不直接终止研究。正式旧材料视图仍沿用原修订约束，旧 run 不换代码恢复。
+
 `runtime_config.template('exploratory-experiment', joint_review=True)` 生成显式 v6 配置；已提交的 v5 模板及其 `workspace-write` 编码说明保留旧行为。v6 的 `exploration.resource_summary`、`exploration.container` 和 `exploration.coding` 必须填写已核验信息；不将宿主 GPU 自动当作容器能力。容器配置绑定 Docker 可执行文件、context、镜像 digest、CPU、内存及进程数，编码配置绑定任务专用 home、工具探测记录和回合上限。资源和 Docker 数据必须位于仓库外 D 盘。
 
 新编码入口只接受通过实际工具检查的 CLI，模型固定为 `gpt-5.6-luna`、`medium`、普通速度。`tools/check_codex_coding_tools.py` 使用本地模拟服务检查真实工具声明和执行请求拒绝行为，不调用付费模型。关闭 shell 开关不等于工具隔离；若仍暴露其他执行或文件工具，入口拒绝启动。现有登录不代表已通过隔离检查，也不能用提示词代替工具限制。

@@ -723,9 +723,10 @@ class HypothesisReviseSkill(_ProposalSkill):
             or candidate_set["evidence_view_sha256"] != _digest(view)
         ):
             raise ArtifactValidationError("Hypothesis revision inputs are stale or cross-bound.")
+        exploratory = view['schema_version'] == 'edara.proposal-evidence-view/v3'
         revisable = [
             item for item in review["issues"]
-            if item["failure_class"] not in {"evidence_gap", "hard_blocker"}
+            if exploratory or item["failure_class"] not in {"evidence_gap", "hard_blocker"}
         ]
         if not revisable:
             raise ArtifactValidationError("Hypothesis revision requires a revisable review issue.")
@@ -754,10 +755,12 @@ class HypothesisReviseSkill(_ProposalSkill):
             field for field in _HYPOTHESIS_MODEL_FIELDS
             if payload[field] != candidate[field]
         }
-        if not changed or not changed <= allowed:
-            raise ArtifactValidationError(
-                "Hypothesis revision must change only review-owned fields."
-            )
+        def check_revision():
+            if not changed:
+                raise ArtifactValidationError("Hypothesis revision must change the rejected candidate.")
+            if not exploratory and not changed <= allowed:
+                raise ArtifactValidationError("Hypothesis revision must change only review-owned fields.")
+        validate_generated(getattr(self.proposer, "model", None), check_revision)
         revised = validate_generated(
             getattr(self.proposer, "model", None),
             build_hypothesis_candidate,

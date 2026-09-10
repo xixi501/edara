@@ -148,7 +148,11 @@ def _experiment_contract():
             "unique {name, value} pairs and both are nonempty strings; outputs is a list of strings and may be "
             "empty for a pure setup or validation step; depends_on may reference only earlier unique step_id values"
         ),
-        "measurements": "one object per metric: {metric, definition, inputs, aggregation, interpretation}",
+        "measurements": (
+            "nonempty list, one object per metric: {metric, definition, inputs, aggregation, interpretation}; "
+            "inputs is a nonempty list of strings; all other fields are nonempty strings"
+        ),
+        "stop_conditions": "nonempty list of strings, not an object mapping condition names to explanations",
         "resource_requirements": (
             "nonempty list of unique resource types using exactly {resource_type, amount, basis, status}; "
             "resource_type is cpu, gpu, memory, vram, disk, or duration; status is estimated or verified"
@@ -222,7 +226,11 @@ class ProposalModelProposer(_ProposalModelPort):
                 "review": review,
             },
             instruction=(
-                "Revise the rejected hypothesis only where the independent review permits. "
+                ("Revise the complete rejected hypothesis to address the independent review, including related "
+                 "fields needed to keep the scientific claim consistent. A review target path identifies a "
+                 "problem, not a field-edit whitelist. The revised candidate needs independent review. "
+                 if evidence_view['schema_version'] == 'edara.proposal-evidence-view/v3' else
+                 "Revise the rejected hypothesis only where the independent review permits. ") +
                 "Narrow scope, clarify conditions, or correct attribution while preserving "
                 "the supplied evidence status. Return the complete revised hypothesis fields; "
                 "do not invent evidence or claim that the experiment has run."

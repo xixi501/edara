@@ -93,6 +93,12 @@ class RepairingProposer(p.FakeProposer):
 
 
 class LinkedRevisionProposer(p.FakeProposer):
+    def revise_hypothesis(self, **kwargs):
+        payload, receipt, usage = super().revise_hypothesis(**kwargs)
+        payload['mechanism'] = 'A local synthetic residual correction, with no deployed-quality inference.'
+        payload['unknowns'] = ['Whether the synthetic mechanism transfers to actual diffusion models.']
+        return payload, receipt, usage
+
     def revise_linked_design(self, *, candidate, method, experiment, issues, strategy):
         from edara.agent.proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
         bodies = {name: {key: deepcopy(value[key]) for key in fields}
@@ -150,8 +156,9 @@ class CombinedReviewer(p.FakeReviewer):
                 "limitations": ["This is one exploratory synthetic run."]}, None, p.USAGE
 
 
-@pytest.mark.parametrize('joint_review,resources_present', [(False, True), (True, True), (True, False)])
-def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint_review, resources_present):
+@pytest.mark.parametrize('joint_review,resources_present,optional_hypothesis_review', [
+    (False, True, False), (True, True, False), (True, False, False), (True, True, True)])
+def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint_review, resources_present, optional_hypothesis_review):
     topic = tmp_path / "topic.md"
     topic.write_text("# Quantized diffusion correction\nExplore a minimal correction experiment.", encoding="utf-8")
     topic_hash = hashlib.sha256(topic.read_bytes()).hexdigest()
@@ -189,7 +196,13 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
         policy_transport = c.PolicyTransport(store)
         feedback_rounds = []
         def choose_feedback(view, selected):
-            if joint_review:
+            if optional_hypothesis_review:
+                for capability in ('proposal.hypothesis.revise', 'proposal.hypothesis.review'):
+                    action = next((item for item in view['legal_actions']
+                                   if item['capability_id'] == capability), None)
+                    if action is not None:
+                        return action
+            if joint_review and not optional_hypothesis_review:
                 method = next((item for item in view['legal_actions']
                                if item['capability_id'] == 'proposal.method.design'), None)
                 if method is not None:
@@ -285,8 +298,11 @@ def test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path, joint
                     card = task.store.view().read_object(task.store.view().reference('research_artifacts', inputs['execution_card_sha256']))
                     assert inputs['method_sha256'] == card['method_sha256']
                     assert inputs['experiment_plan_sha256'] == card['experiment_plan_sha256']
-            assert not any(item['skill_invocation']['capability_id'] == 'proposal.hypothesis.review'
-                           for item in executions)
+            assert any(item['skill_invocation']['capability_id'] == 'proposal.hypothesis.review'
+                       for item in executions) == optional_hypothesis_review
+            if optional_hypothesis_review:
+                assert any(item['skill_invocation']['capability_id'] == 'proposal.hypothesis.revise'
+                           and item['skill_result']['status'] == 'completed' for item in executions)
             package_refs = [ref for _, ref in task.store.view().references('research_artifacts')
                             if ref.object_schema == 'edara.agent-proposal-package/v2']
             assert package_refs

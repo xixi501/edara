@@ -51,7 +51,7 @@ def test_model_ports_preserve_inputs_and_metered_results(operation):
         "compose_hypothesis": {"anchor": a["anchor"], "evidence_view": a["view"], "parent": a["candidate"],
                                "trigger_reason": "rival_explanation_required"},
         "design_method": {"candidate": a["candidate"], "evidence_view": a["view"]},
-        "design_experiment": {"candidate": a["candidate"], "method": a["method"]},
+        "design_experiment": {"candidate": a["candidate"], "method": a["method"], "feedback": None},
         "revise": {"candidate": a["candidate"], "method": a["method"], "experiment": a["experiment"],
                    "issues": [{"target_paths": ["/method/formalism"]}], "strategy": "repair_method"},
         "review_hypothesis": {"candidate": a["candidate"], "evidence_view": a["view"]},

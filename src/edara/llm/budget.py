@@ -129,9 +129,10 @@ _PRICING_EPOCH_FIELDS = {
 class LLMBudgetError(LLMError):
     """A live request cannot proceed within its exact aggregate budget."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, *, limit: str | None = None):
         super().__init__(message)
         self.code = code
+        self.limit = limit
 
 
 def _canonical_bytes(value: object) -> bytes:
@@ -619,17 +620,17 @@ class LLMBudgetLedger:
             totals = self._totals_locked()
             if self._policy["schema_version"] != OBSERVE_ONLY_POLICY_SCHEMA_VERSION:
                 if totals["attempted_calls"] + 1 > self._policy["max_calls"]:
-                    raise LLMBudgetError("budget_exhausted", "LLM call budget is exhausted.")
+                    raise LLMBudgetError("budget_exhausted", "LLM call budget is exhausted.", limit="calls")
                 if (
                     totals["charged_tokens"] + reserved_tokens
                     > self._policy["max_total_tokens"]
                 ):
-                    raise LLMBudgetError("budget_exhausted", "LLM token budget is exhausted.")
+                    raise LLMBudgetError("budget_exhausted", "LLM token budget is exhausted.", limit="tokens")
                 if (
                     totals["charged_cost_microusd"] + reserved_cost
                     > self._policy["max_cost_microusd"]
                 ):
-                    raise LLMBudgetError("budget_exhausted", "LLM cost budget is exhausted.")
+                    raise LLMBudgetError("budget_exhausted", "LLM cost budget is exhausted.", limit="cost")
             reservation_id = f"call-{len(self._attempts) + 1:04d}"
             attempt = {
                 "base_url": base_url,

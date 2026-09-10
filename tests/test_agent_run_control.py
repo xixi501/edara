@@ -65,6 +65,24 @@ def test_model_reservation_failure_pauses_without_dispatch(tmp_path):
         assert transport.sends==0 and not store.view().references('model_calls')
 
 
+@pytest.mark.parametrize('limit,reason',[
+    ('calls','campaign_call_limit_reached'),
+    ('tokens','campaign_token_limit_reached'),
+    ('cost','monetary_budget_exhausted'),
+])
+def test_campaign_limit_pause_preserves_its_reason(tmp_path,monkeypatch,limit,reason):
+    from edara.llm.budget import LLMBudgetError
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,transport,*_=f.setup(store,initialize=True)
+        def exhausted(**kwargs):
+            raise LLMBudgetError('budget_exhausted','Synthetic aggregate limit.',limit=limit)
+        monkeypatch.setattr(loop,'_step',exhausted)
+        state=loop.step(created_at=f.NOW,policy_model=policy)
+        assert state['status']=='paused' and state['reason_code']==reason
+        assert transport.sends==0
+        assert store.verify()['verdict']=='passed'
+
+
 def test_truncated_policy_output_records_feedback_without_scientific_completion(tmp_path, monkeypatch):
     import base64,json
     from edara.agent.contracts import canonical_json_bytes

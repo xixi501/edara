@@ -246,3 +246,84 @@ def test_authorized_response_estimate_preserves_old_calls_and_uncertain_reserves
     assert (tmp_path/'campaign/campaign.json').read_bytes()==manifest
     with pytest.raises(StateStoreError):
         CampaignLedger(dict(binding,bucket='judge'),scope_id='judge',response_model_exception=RESPONSE_MODEL_EXCEPTION)
+
+
+def test_campaign_limit_extension_preserves_money_and_history(tmp_path):
+    import hashlib
+    from edara.agent.campaign_budget import extend_campaign_limits, read_campaign_report
+    from edara.llm.budget import RESPONSE_MODEL_EXCEPTION, validate_budget_receipt
+    binding = dict(campaign(tmp_path/'campaign'), bucket='research')
+    root = tmp_path/'campaign'
+    with CampaignLedger(binding,scope_id='first',response_model_exception=RESPONSE_MODEL_EXCEPTION) as ledger:
+        paid = reserve(ledger,'paid')
+        ledger.reconcile(paid,response_model='deepseek-v4-flash',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+        estimated = reserve(ledger,'estimated')
+        ledger.reconcile(estimated,response_model='deepseek-flash',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+        unknown = reserve(ledger,'unknown')
+        with pytest.raises(LLMBudgetError):
+            ledger.reconcile(unknown,response_model='unapproved',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+    original = (root/'research.json').read_bytes()
+    previous = json.loads(original)
+    manifest,judge = (root/'campaign.json').read_bytes(),(root/'judge.json').read_bytes()
+    amendment = extend_campaign_limits(binding,max_calls=10000,max_total_tokens=100000000,
+        expected_receipt_sha256=hashlib.sha256(original).hexdigest(),reason='Authorized larger operational limits.')
+    snapshot = root/'limit-amendments'/(amendment['previous_receipt_sha256']+'.receipt.json')
+    assert snapshot.read_bytes() == original
+    with CampaignLedger(binding,scope_id='next',response_model_exception=RESPONSE_MODEL_EXCEPTION) as ledger:
+        current = ledger.receipt()
+        assert current['attempts'] == previous['attempts']
+        assert current['totals'] == previous['totals']
+        assert current['policy']['pricing'] == previous['policy']['pricing']
+        assert current['policy']['max_cost_microusd'] == previous['policy']['max_cost_microusd']
+        validate_budget_receipt(current)
+        before = ledger.report()
+        with pytest.raises(LLMBudgetError) as error:
+            reserve(ledger,'cannot-spend-more-money',tokens=10000000)
+        assert error.value.limit == 'cost' and ledger.report() == before
+        next_call = reserve(ledger,'next')
+        assert next_call.reservation_id == 'call-0004'
+        ledger.reconcile(next_call,response_model='deepseek-flash',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+    assert (root/'campaign.json').read_bytes() == manifest
+    assert (root/'judge.json').read_bytes() == judge
+    assert read_campaign_report(binding)['attempted_calls'] == 4
+    assert read_campaign_report(binding)['operational_limits']['max_calls'] == 10000
+    # Historical snapshots are required to authorize the changed current limits.
+    snapshot.write_bytes(original+b' ')
+    with pytest.raises(StateStoreError,match='snapshot changed'):
+        read_campaign_report(binding)
+
+
+def test_campaign_limit_extension_rejects_drift_and_active_reservations(tmp_path):
+    import hashlib
+    from edara.agent.campaign_budget import extend_campaign_limits
+    binding = dict(campaign(tmp_path/'campaign'),bucket='research')
+    path = tmp_path/'campaign/research.json'
+    with CampaignLedger(binding,scope_id='active') as ledger:
+        reserve(ledger)
+    raw = path.read_bytes()
+    kwargs = dict(max_calls=10000,max_total_tokens=100000000,
+                  expected_receipt_sha256=hashlib.sha256(raw).hexdigest(),reason='Authorized test change.')
+    with pytest.raises(StateStoreError,match='active reservation'):
+        extend_campaign_limits(binding,**kwargs)
+    with pytest.raises(StateStoreError,match='changed before'):
+        extend_campaign_limits(binding,**{**kwargs,'expected_receipt_sha256':'0'*64})
+    assert path.read_bytes() == raw
+    assert not (tmp_path/'campaign/limit-amendments').exists()
+
+
+@pytest.mark.parametrize('limit',['calls','tokens','cost'])
+def test_aggregate_budget_errors_identify_exhausted_dimension(tmp_path,limit):
+    from edara.llm.budget import LLMBudgetLedger
+    binding = campaign(tmp_path/'campaign')
+    source = json.loads((tmp_path/'campaign/research.json').read_bytes())['policy']
+    fields = dict(calls='max_calls',tokens='max_total_tokens',cost='max_cost_microusd')
+    source[fields[limit]] = 1
+    ledger = LLMBudgetLedger(source,tmp_path/'synthetic-receipt.json')
+    kwargs = dict(base_url='https://api.deepseek.com',model='deepseek-v4-flash',
+                  input_token_upper_bound=100,output_token_limit=100)
+    if limit == 'calls':
+        first=ledger.reserve(**kwargs)
+        ledger.reconcile(first,response_model='deepseek-v4-flash',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+    with pytest.raises(LLMBudgetError) as error:
+        ledger.reserve(**kwargs)
+    assert error.value.code == 'budget_exhausted' and error.value.limit == limit

@@ -153,6 +153,8 @@ Policy、Proposer 和科学 Reviewer 的真实响应最多等待 900 秒。超�
 
 有统一费用上限的验收使用 `campaign_budget.py`，复用现有收费账本。仓库外 campaign 冻结官方费率、日期、换算来源与研究/独立评价额度；运行配置绑定其路径、manifest hash 和研究额度。调用绑定 run、请求及原预留，跨 run 和重启都不重新分配预算。一个进程持有 campaign 写锁；装配失败或正常关闭释放锁。账本缺失或身份改变时报错，不能按新运行重建额度。
 
+调用数、token 和金额是不同限制：原生暂停分别使用 `campaign_call_limit_reached`、`campaign_token_limit_reached` 和 `monetary_budget_exhausted`。已获授权的非金额上限调整由维护接口 `extend_campaign_limits` 执行，要求原 receipt hash 和调整理由。它在 `limit-amendments/` 保存原始字节快照及 `edara.campaign-limit-amendment/v1` 记录，只提高研究调用数/token 上限，原费率、人民币总额、Judge 账本及所有历史尝试不变；结果不明的预留继续占用额度。新运行的 `billing_policy` 必须绑定调整后的策略；旧 run 的冻结代码与配置不修改，不能用新策略恢复旧运行。`current_campaign_budget` 同时报告生效的非金额上限和累计 token。
+
 `status` 中 `remaining` 的费用是该 run 固定状态下的余额；`current_campaign_budget` 是整个验收批次当前的共享余额，可能包含其他 run 和探测。二者分别呈现，不将当前共享账本写进历史状态。共享费用仍由每次发送前的预留强制约束。费用报告采用冻结的未命中缓存费率上界，区分已确认用量与不确定预留，不声称等于供应商账单。
 
 无研究材料的按价探测由仓库工具 `tools/acceptance_probe.py --config <仓库外配置>` 执行。配置须显式提供精确模型、官方入口、已授权的环境变量名称、请求参数和 campaign 绑定。原请求、响应及费用保存在指定目录；再次执行同一配置只复用已保存结果，不重发结果不明的请求。旧 unpriced probe 保持原版本语义。

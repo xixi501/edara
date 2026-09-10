@@ -285,7 +285,9 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         except LLMBudgetError as error:
             if error.code != 'budget_exhausted':
                 raise
-            return self.pause(created_at=created_at, reason_code='monetary_budget_exhausted')
+            reason = {'calls':'campaign_call_limit_reached', 'tokens':'campaign_token_limit_reached'}.get(
+                error.limit, 'monetary_budget_exhausted')
+            return self.pause(created_at=created_at, reason_code=reason)
         except Exception:
             # An uncertain delivery is a persisted external-call fact. Other
             # exceptions, especially integrity failures, remain failures.

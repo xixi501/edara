@@ -7,12 +7,14 @@ import os
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from pathlib import Path
 
-from edara.artifacts import atomic_write_json
+from edara.artifacts import atomic_write_bytes, atomic_write_json
 from edara.llm.budget import LLMBudgetLedger, LLMBudgetError, POLICY_SCHEMA_VERSION, policy_sha256, validate_budget_receipt
 from .store_v2 import StateStoreError, ObjectRef, _checked_path
 
 SCHEMA = 'edara.acceptance-campaign/v1'
 BUCKETS = {'research': 9000, 'judge': 1000}
+LIMIT_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v1'
+OPERATIONAL_LIMITS = ('max_calls', 'max_total_tokens')
 
 
 def _current_experiment_round(completed):
@@ -93,6 +95,81 @@ def create_campaign(path, *, prices, conversion):
         handle.close()
 
 
+def _effective_policy(root, manifest, binding, receipt):
+    """Read an explicit limits amendment; original fees and attempts remain fixed."""
+    validate_budget_receipt(receipt)
+    base = campaign_policy(manifest, binding['bucket'])
+    policy = receipt['policy']
+    if policy == base:
+        return policy
+    if binding['bucket'] != 'research' or any(policy[k] != base[k] for k in base if k not in OPERATIONAL_LIMITS):
+        raise StateStoreError('Campaign monetary policy or pricing changed.')
+    archive = _checked_path(root/'limit-amendments')
+    amendment = json.loads(_checked_path(archive/(receipt['policy_sha256']+'.json')).read_bytes())
+    if (amendment.get('schema_version') != LIMIT_AMENDMENT_SCHEMA
+            or amendment.get('binding') != binding or amendment.get('target_policy') != policy):
+        raise StateStoreError('Campaign limits lack their bound amendment.')
+    sha = amendment['previous_receipt_sha256']
+    if not isinstance(sha, str) or len(sha) != 64 or any(c not in '0123456789abcdef' for c in sha):
+        raise StateStoreError('Invalid prior campaign receipt identity.')
+    raw = _checked_path(archive/(sha+'.receipt.json')).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != sha:
+        raise StateStoreError('Prior campaign receipt snapshot changed.')
+    previous = json.loads(raw)
+    validate_budget_receipt(previous)
+    if (any(previous['policy'][k] != base[k] for k in base if k not in OPERATIONAL_LIMITS)
+            or any(type(policy[k]) is not int or policy[k] < previous['policy'][k] for k in OPERATIONAL_LIMITS)
+            or policy == previous['policy']
+            or receipt['attempts'][:len(previous['attempts'])] != previous['attempts']):
+        raise StateStoreError('Campaign amendment changed prior attempts or fees.')
+    return policy
+
+
+def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_receipt_sha256, reason):
+    """Operator maintenance after authorization, never an Agent research action."""
+    if binding.get('bucket') != 'research' or not isinstance(reason, str) or not reason.strip():
+        raise StateStoreError('A research limits amendment requires its reason.')
+    root = _directory(binding['directory'])
+    handle = _lock(root)
+    try:
+        manifest_raw = _checked_path(root/'campaign.json').read_bytes()
+        if hashlib.sha256(manifest_raw).hexdigest() != binding['manifest_sha256']:
+            raise StateStoreError('Frozen campaign manifest changed.')
+        path = _checked_path(root/'research.json')
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected_receipt_sha256:
+            raise StateStoreError('Campaign receipt changed before limits amendment.')
+        previous = json.loads(raw)
+        policy = _effective_policy(root, json.loads(manifest_raw), binding, previous)
+        target = {**policy, 'max_calls':max_calls, 'max_total_tokens':max_total_tokens}
+        target_sha = policy_sha256(target)
+        if target == policy or any(target[k] < policy[k] for k in OPERATIONAL_LIMITS):
+            raise StateStoreError('Operational limits must increase without reducing another limit.')
+        if any(a['status'] == 'reserved' for a in previous['attempts']):
+            raise StateStoreError('An active reservation prevents a limits amendment.')
+        updated = {**previous, 'policy':target, 'policy_sha256':target_sha}
+        totals = previous['totals']
+        updated['status'] = 'exhausted' if (
+            totals['attempted_calls'] >= max_calls or totals['charged_tokens'] >= max_total_tokens
+            or totals['charged_cost_microusd'] >= target['max_cost_microusd']) else 'active'
+        validate_budget_receipt(updated)
+        archive = _checked_path(root/'limit-amendments')
+        archive.mkdir(exist_ok=True)
+        snapshot = _checked_path(archive/(expected_receipt_sha256+'.receipt.json'))
+        amendment_path = _checked_path(archive/(target_sha+'.json'))
+        if snapshot.exists() or amendment_path.exists():
+            raise StateStoreError('Limits amendment already staged; inspect its retained records.')
+        amendment = dict(schema_version=LIMIT_AMENDMENT_SCHEMA, binding=dict(binding), reason=reason,
+                         previous_receipt_sha256=expected_receipt_sha256, target_policy=target)
+        atomic_write_bytes(snapshot, raw)
+        atomic_write_json(amendment_path, amendment)
+        _effective_policy(root, json.loads(manifest_raw), binding, updated)
+        atomic_write_json(path, updated)
+        return amendment
+    finally:
+        handle.close()
+
+
 class CampaignLedger(LLMBudgetLedger):
     """A campaign writer lock lasts for the caller's run or isolated probe."""
 
@@ -117,7 +194,9 @@ class CampaignLedger(LLMBudgetLedger):
             # Losing either ledger is corruption, not a fresh allocation.
             if not all(_checked_path(self.root/(b+'.json')).is_file() for b in BUCKETS):
                 raise StateStoreError('Campaign ledger missing; cannot reset its budget.')
-            super().__init__(campaign_policy(self.manifest, binding['bucket']), self.root/(binding['bucket']+'.json'))
+            receipt_path = self.root/(binding['bucket']+'.json')
+            receipt = json.loads(_checked_path(receipt_path).read_bytes())
+            super().__init__(_effective_policy(self.root, self.manifest, binding, receipt), receipt_path)
             self._binding_root = _checked_path(self.root / 'bindings' / binding['bucket'])
             self._binding_root.mkdir(parents=True, exist_ok=True)
         except BaseException:
@@ -254,6 +333,8 @@ def _report(manifest,binding,receipt):
         cny_upper_bound={k:str(Decimal(v)*fx/1000000) for k,v in amounts.items()},
         remaining_cny=str(Decimal(BUCKETS[binding['bucket']])/100-sum(Decimal(v)*fx/1000000 for v in amounts.values())),
         attempted_calls=receipt['totals']['attempted_calls'], manifest_sha256=binding['manifest_sha256'])
+    result['operational_limits'] = {k:receipt['policy'][k] for k in OPERATIONAL_LIMITS}
+    result['charged_tokens'] = receipt['totals']['charged_tokens']
     if estimated:
         result['authorized_model_estimate_cny'] = str(Decimal(estimated)*fx/1000000)
         result['accounting'] = 'Includes user-authorized estimates at frozen request rates; not a verified upper bound for the unconfirmed response model or a provider invoice. Estimates are included in reserved_or_uncertain, not added twice.'
@@ -267,9 +348,6 @@ def read_campaign_report(binding):
     if hashlib.sha256(raw).hexdigest()!=binding['manifest_sha256']:
         raise StateStoreError('Frozen campaign manifest changed.')
     manifest=json.loads(raw)
-    policy=campaign_policy(manifest,binding['bucket'])
     receipt=json.loads(_checked_path(root/(binding['bucket']+'.json')).read_bytes())
-    validate_budget_receipt(receipt)
-    if receipt['policy']!=policy:
-        raise StateStoreError('Campaign receipt differs from its frozen policy.')
+    _effective_policy(root,manifest,binding,receipt)
     return _report(manifest,binding,receipt)

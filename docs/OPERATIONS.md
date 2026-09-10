@@ -52,6 +52,10 @@ received 调用可复用原始响应；dispatched 且无持久化响应表示结
 
 正文为空或只有空白时，响应与实际用量先保存和结算，再形成具体输出反馈；不将推理字段当成最终答案。新尝试需要新的调用身份与费用预留，相同语义输入的连续同类错误不能通过重启清零。DeepSeek 的 [JSON Output 文档](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)说明了偶发空正文的情况；提示词包含输出样例不能保证服务始终返回有效决策。
 
+对于用户明确接受但官方尚未确认的 DeepSeek 返回名差异，新 v7 run 可显式冻结 `response_model_exception`（`edara.response-model-exception/v1`）。它只允许官方端点的请求 `deepseek-v4-flash` 返回 `deepseek-flash`；不改请求模型，不放行其他名称。请求、实际响应、研究 receipt 与审计使用相同绑定。旧 run 的配置及调用不补加授权。
+
+该例外沿用原跨 run 账本和费率，新记录使用预算 receipt v5，并把别名调用记为 `estimated`、`authorized_model_identity_unconfirmed`。实际 usage 按冻结请求费率估算，计入累计消耗；报告单列估算金额，不能称为已核实的价格上界或供应商账单。旧已结算项、旧不确定预留、campaign manifest 和 Judge 额度不变。只有响应完整且用量有效时才能按用量估算；结果不明仍保留整份预留。未来取消例外只影响新请求，不能抹除旧记录。
+
 NativeResearchLoop 提供单步与持续研究执行、暂停、状态读取和恢复，按冻结目标使用 W11 或 Proposal 规则，由 `edara-agent run/resume` 装配。恢复先读取 pending decision、Skill 准备与 journal，保留原请求身份。准备记录不能单独证明外部动作尚未发生。
 
 ## Stage 0 决策与检索诊断

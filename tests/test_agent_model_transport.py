@@ -23,7 +23,7 @@ IDENTITY = {"adapter_id": "fake-model", "model_id": MODEL, "provider_endpoint_id
 PARAMETERS = {"max_tokens": 20, "temperature": 0, "json_mode": True, "request_options": {}, "response_format_json": True}
 
 
-def create(path, *, topic_skill=False):
+def create(path, *, topic_skill=False, config=None):
     if topic_skill:
         from edara.agent.research_execution_state import RESEARCH_EXECUTION_CODECS, validate_research_execution_transition
 
@@ -33,6 +33,8 @@ def create(path, *, topic_skill=False):
     else:
         store = create_empty(path)
     root = payload(store, allow_models=True)
+    if config is not None:
+        root['config_capsule'] = store.put_blob('run_capsule',CAPSULE_SCHEMA,canonical_json_bytes(config)).as_dict()
     authorization = json.loads(store.read_blob(ObjectRef.parse(root["budget_capsule"])))
     authorization["billing_policy_sha256"] = policy_sha256(_policy())
     authorization["roles"]["proposer"].update(identity=IDENTITY, base_url=BASE_URL, billing_mode="priced")
@@ -353,7 +355,8 @@ def test_unknown_dispatch_and_client_drift_do_not_send(tmp_path, monkeypatch):
         assert requests == [] and ledger.receipt()["attempts"] == []
 
 
-def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, monkeypatch):
+@pytest.mark.parametrize('temporary_alias',[False,True])
+def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, monkeypatch,temporary_alias):
     from edara.agent.execution_state import prepare_skill, read_skill_executions
     from edara.agent.research_execution_state import prepare_research_execution_batch
     from edara.agent.plan_state import prepare_plan_updates, read_plan
@@ -369,14 +372,33 @@ def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, m
     from edara.agent.task_state import read_task_root
     from test_agent_task_state import plan_updates, NOW
 
+    config = None
+    ledger_type = LLMBudgetLedger
+    if temporary_alias:
+        import sys
+        from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
+        price=_policy()
+        price['pricing'][0].update(base_url='https://api.deepseek.com',model='deepseek-v4-flash',
+            response_model_aliases=['deepseek-v4-flash'])
+        module=sys.modules[__name__]
+        monkeypatch.setattr(module,'BASE_URL','https://api.deepseek.com')
+        monkeypatch.setattr(module,'MODEL','deepseek-v4-flash')
+        monkeypatch.setattr(module,'IDENTITY',dict(IDENTITY,model_id='deepseek-v4-flash',provider_endpoint_id='deepseek-official'))
+        monkeypatch.setattr(module,'_policy',lambda:price)
+        config=dict(response_model_exception=RESPONSE_MODEL_EXCEPTION)
+        class AuthorizedLedger(LLMBudgetLedger):
+            def reserve(self,**kwargs):
+                return super().reserve(**kwargs,response_model_exception=RESPONSE_MODEL_EXCEPTION)
+        ledger_type=AuthorizedLedger
+
     fields = {"objects": ["iterative model"], "tasks": ["error correction"], "methods": ["bounded correction"],
               "mechanisms": ["contraction"], "constraints": ["fixed weights"], "unknowns": ["failure boundary"],
               "include": ["source evidence"], "exclude": ["training changes"]}
-    response = json.loads(response_bytes())
+    response = json.loads(response_bytes(model='deepseek-flash' if temporary_alias else MODEL))
     response["choices"][0]["message"]["content"] = json.dumps(fields)
     requests = []
     fake_http(monkeypatch, json.dumps(response).encode(), requests)
-    ledger = LLMBudgetLedger(_policy(), tmp_path / "billing.json")
+    ledger = ledger_type(_policy(), tmp_path / "billing.json")
 
     def context_factory(view, *, role, system, prompt, identity):
         index = ResearchMemoryIndex(view, role=role, research_scope="fixture", encoder=None, mode="lexical_baseline")
@@ -388,7 +410,7 @@ def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, m
             count_tokens=lambda messages: sum(len(item["content"]) for item in messages),
             tokenizer_identity={"fixture": "character-count"})
 
-    with create(tmp_path, topic_skill=True) as store:
+    with create(tmp_path, topic_skill=True,config=config) as store:
         root = read_task_root(store.view())
         inputs = [ObjectRef.parse(item) for item in root["initial_input_capsules"]]
         workspace = ResearchWorkspaceV2(store, input_refs=inputs)
@@ -404,6 +426,17 @@ def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, m
         prepared_ref = prepare_skill(store, skill_spec=skill.skill_spec, invocation=invocation)
         model.bind_execution(invocation["invocation_id"])
         result = skill.execute(invocation)
+        if temporary_alias:
+            assert model.last_receipt['response_model']=='deepseek-flash'
+            assert model.last_receipt['configured_model']=='deepseek-v4-flash'
+            assert model.last_receipt['pricing_source'].startswith('user-authorized-estimate:')
+            from types import SimpleNamespace
+            from edara.agent.proposal_skills import _ProposalSkill
+            proposal=object.__new__(_ProposalSkill)
+            proposal._bound_model_port=SimpleNamespace(identity=IDENTITY,model=model)
+            proposal._bound_model_role='proposer'
+            proposal._bound_model_identity=IDENTITY
+            assert proposal._validated_model_receipt(model.last_receipt)==model.last_receipt
         assert result["status"] == "completed" and result["evidence_status"] == "not_assessed"
         assert result["usage"]["model_calls"] == 1
         assert workspace.read_json(result["outputs"]["scope_sha256"])["objects"] == fields["objects"]
@@ -459,3 +492,46 @@ def test_empty_response_is_retained_charged_and_not_retried(tmp_path, monkeypatc
         with pytest.raises(ProviderOutputEmpty):transport(store,ledger).obtain(call)
         assert len(requests)==1 and len(ledger.receipt()['attempts'])==1
         assert store.verify()['verdict']=='passed'
+
+
+def test_explicit_response_alias_survives_journal_reopen_without_resend(tmp_path,monkeypatch):
+    import sys
+    from edara.llm.budget import RESPONSE_MODEL_EXCEPTION,validate_budget_receipt
+    from edara.agent.campaign_budget import CampaignLedger,campaign_policy
+    from test_agent_campaign_budget import campaign
+    from edara.agent.model_transport import read_provider_delivery
+    from edara.agent.task_state import read_task_root
+    binding=dict(campaign(tmp_path/'campaign'),bucket='research')
+    price=campaign_policy(json.loads((tmp_path/'campaign/campaign.json').read_bytes()),'research')
+    module=sys.modules[__name__]
+    identity=dict(adapter_id='official-test',model_id='deepseek-v4-flash',provider_endpoint_id='deepseek-official')
+    monkeypatch.setattr(module,'IDENTITY',identity)
+    monkeypatch.setattr(module,'MODEL',identity['model_id'])
+    monkeypatch.setattr(module,'BASE_URL','https://api.deepseek.com')
+    monkeypatch.setattr(module,'_policy',lambda:price)
+    raw,requests=response_bytes(model='deepseek-flash'),[]
+    fake_http(monkeypatch,raw,requests)
+    config=dict(campaign=binding,response_model_exception=RESPONSE_MODEL_EXCEPTION)
+    with create(tmp_path/'run',config=config) as store:
+        run_id=store.head().run_id
+        with CampaignLedger(binding,scope_id=run_id,response_model_exception=RESPONSE_MODEL_EXCEPTION) as ledger:
+            call,_=prepare(store)
+            runner=transport(store,ledger)
+            text,usage=runner.obtain(call)
+            assert json.loads(text)=={'answer':'fixture'}
+            saved,_=runner.journal.saved_response(call)
+            delivered,_=read_provider_delivery(saved,model_id=identity['model_id'],usage=usage,view=store.view())
+            assert delivered['model']=='deepseek-flash'
+            with pytest.raises(StateStoreError,match='model identity'):
+                read_provider_delivery(saved,model_id=identity['model_id'],usage=usage)
+            before=ledger.receipt()
+            validate_budget_receipt(before)
+            assert before['attempts'][0]['status']=='estimated'
+            store.verify()
+    with reopen(tmp_path/'run') as store:
+        with CampaignLedger(binding,scope_id=run_id,response_model_exception=RESPONSE_MODEL_EXCEPTION) as ledger:
+            assert transport(store,ledger).obtain(call)==(text,usage)
+            assert ledger.receipt()==before
+            store.verify()
+    assert len(requests)==1
+    assert requests[0]['model']=='deepseek-v4-flash'

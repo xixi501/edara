@@ -31,6 +31,17 @@ OBSERVE_ONLY_RECEIPT_SCHEMA_VERSION = "edara.llm-budget-receipt/v3"
 
 REPRICED_RECEIPT_SCHEMA_VERSION = "edara.llm-budget-receipt/v4"
 
+# A prospective, explicitly authorized estimate; historical attempts are unchanged.
+EXCEPTION_RECEIPT_SCHEMA_VERSION = "edara.llm-budget-receipt/v5"
+RESPONSE_MODEL_EXCEPTION = {
+    "schema_version": "edara.response-model-exception/v1",
+    "base_url": "https://api.deepseek.com",
+    "requested_model": "deepseek-v4-flash",
+    "response_model": "deepseek-flash",
+    "authorization": "user-approved-temporary",
+    "pricing": "frozen-request-rate-estimate",
+}
+
 
 RECEIPT_PATH = Path("control/development/llm-budget-receipt.json")
 
@@ -504,7 +515,7 @@ class LLMBudgetLedger:
         charged_tokens = sum(
             (
                 int(item["total_tokens"])
-                if item["status"] == "completed"
+                if item["status"] in {"completed", "estimated"}
                 else 0
                 if item["status"] == "cancelled_before_transport"
                 else int(item["reserved_tokens"])
@@ -580,7 +591,15 @@ class LLMBudgetLedger:
         model: str,
         input_token_upper_bound: int,
         output_token_limit: int,
+        response_model_exception=None,
     ) -> BudgetReservation:
+        if response_model_exception is not None and (
+            response_model_exception != RESPONSE_MODEL_EXCEPTION
+            or base_url != RESPONSE_MODEL_EXCEPTION['base_url']
+            or model != RESPONSE_MODEL_EXCEPTION['requested_model']
+            or self._receipt_schema_version not in {RECEIPT_SCHEMA_VERSION, EXCEPTION_RECEIPT_SCHEMA_VERSION}
+        ):
+            raise LLMBudgetError('budget_reservation_invalid', 'Response model exception differs from the explicit authorization.')
         if not _positive_int(input_token_upper_bound) or not _positive_int(
             output_token_limit
         ):
@@ -627,6 +646,9 @@ class LLMBudgetLedger:
                 "status": "reserved",
                 "total_tokens": None,
             }
+            if response_model_exception is not None:
+                self._receipt_schema_version = EXCEPTION_RECEIPT_SCHEMA_VERSION
+                attempt['response_model_exception'] = dict(response_model_exception)
             if self._receipt_schema_version != LEGACY_RECEIPT_SCHEMA_VERSION:
                 attempt["response_model"] = None
             self._attempts.append(attempt)
@@ -701,7 +723,9 @@ class LLMBudgetLedger:
                     "usage_unavailable", "Provider usage cannot be audited."
                 )
             price = self._pricing(str(attempt["base_url"]), str(attempt["model"]))
-            if response_model not in _accepted_response_models(price):
+            estimated = (attempt.get('response_model_exception') == RESPONSE_MODEL_EXCEPTION
+                         and response_model == RESPONSE_MODEL_EXCEPTION['response_model'])
+            if response_model not in _accepted_response_models(price) and not estimated:
                 attempt["error_category"] = "response_model_drift"
                 attempt["status"] = "billing_uncertain"
                 self._persist_locked()
@@ -730,8 +754,8 @@ class LLMBudgetLedger:
             attempt["charged_cost_microusd"] = actual_cost
             attempt["completion_tokens"] = completion_tokens
             attempt["prompt_tokens"] = prompt_tokens
-            attempt["status"] = "completed"
-            attempt["error_category"] = None
+            attempt["status"] = "estimated" if estimated else "completed"
+            attempt["error_category"] = "authorized_model_identity_unconfirmed" if estimated else None
             attempt["total_tokens"] = total_tokens
             self._persist_locked()
 
@@ -758,6 +782,7 @@ def validate_budget_receipt(receipt: Mapping[str, object]) -> None:
             RECEIPT_SCHEMA_VERSION,
             OBSERVE_ONLY_RECEIPT_SCHEMA_VERSION,
             REPRICED_RECEIPT_SCHEMA_VERSION,
+            EXCEPTION_RECEIPT_SCHEMA_VERSION,
         }
         or receipt.get("currency") != "USD"
         or receipt.get("scientific_validity") != "not_established"
@@ -795,7 +820,14 @@ def validate_budget_receipt(receipt: Mapping[str, object]) -> None:
     computed_charged_tokens = 0
     computed_reported_tokens = 0
     for index, item in enumerate(attempts, start=1):
-        if not isinstance(item, dict) or set(item) != attempt_fields:
+        exception = item.get('response_model_exception') if isinstance(item, dict) else None
+        expected_fields = attempt_fields | ({'response_model_exception'} if exception is not None else set())
+        if exception is not None and (
+            receipt_schema != EXCEPTION_RECEIPT_SCHEMA_VERSION or exception != RESPONSE_MODEL_EXCEPTION
+            or item.get('base_url') != exception['base_url'] or item.get('model') != exception['requested_model']
+        ):
+            raise LLMBudgetError('budget_receipt_invalid', 'Response model exception binding is invalid.')
+        if not isinstance(item, dict) or set(item) != expected_fields:
             raise LLMBudgetError(
                 "budget_receipt_invalid", "LLM budget attempt is invalid."
             )
@@ -813,6 +845,7 @@ def validate_budget_receipt(receipt: Mapping[str, object]) -> None:
             not in {
                 "reserved",
                 "completed",
+                "estimated",
                 "billing_uncertain",
                 "cancelled_before_transport",
             }
@@ -846,7 +879,10 @@ def validate_budget_receipt(receipt: Mapping[str, object]) -> None:
             raise LLMBudgetError(
                 "budget_receipt_invalid", "LLM budget pricing binding is invalid."
             )
-        if item["status"] == "completed":
+        if item["status"] in {"completed", "estimated"}:
+            estimated = item['status'] == 'estimated'
+            if estimated and (exception is None or response_model != exception['response_model']):
+                raise LLMBudgetError('budget_receipt_invalid', 'Estimated usage lacks its authorized response identity.')
             values = (
                 item.get("prompt_tokens"),
                 item.get("completion_tokens"),
@@ -857,9 +893,10 @@ def validate_budget_receipt(receipt: Mapping[str, object]) -> None:
                 for value in values
             ) or item["total_tokens"] <= 0 or item["total_tokens"] < (
                 item["prompt_tokens"] + item["completion_tokens"]
-            ) or item.get("error_category") is not None or (
+            ) or item.get("error_category") != ('authorized_model_identity_unconfirmed' if estimated else None) or (
                 receipt_schema != LEGACY_RECEIPT_SCHEMA_VERSION
                 and response_model not in _accepted_response_models(matches[0])
+                and not estimated
             ):
                 raise LLMBudgetError(
                     "budget_receipt_invalid", "Completed LLM budget usage is invalid."

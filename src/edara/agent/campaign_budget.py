@@ -96,7 +96,11 @@ def create_campaign(path, *, prices, conversion):
 class CampaignLedger(LLMBudgetLedger):
     """A campaign writer lock lasts for the caller's run or isolated probe."""
 
-    def __init__(self, binding, *, scope_id):
+    def __init__(self, binding, *, scope_id, response_model_exception=None):
+        from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
+        if response_model_exception is not None and (response_model_exception != RESPONSE_MODEL_EXCEPTION or binding.get('bucket') != 'research'):
+            raise StateStoreError('Campaign response exception differs from its authorized research scope.')
+        self.response_model_exception = None if response_model_exception is None else dict(response_model_exception)
         if set(binding) != {'directory', 'manifest_sha256', 'bucket'} or binding['bucket'] not in BUCKETS or not scope_id:
             raise StateStoreError('Invalid campaign binding.')
         self.binding = dict(binding)
@@ -136,7 +140,8 @@ class CampaignLedger(LLMBudgetLedger):
         root = read_task_root(store.view())
         config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
         return (self._campaign_handle is not None and self.binding['bucket']=='research'
-            and self.scope_id==store.head().run_id and config.get('campaign')==self.binding)
+            and self.scope_id==store.head().run_id and config.get('campaign')==self.binding
+            and config.get('response_model_exception')==self.response_model_exception)
 
     def bind_request(self, request_id, request_sha256):
         if not request_id or not isinstance(request_sha256,str) or len(request_sha256)!=64:
@@ -195,6 +200,11 @@ class CampaignLedger(LLMBudgetLedger):
             previous = json.loads(_checked_path(path).read_bytes())
             if previous['scope_id']==self.scope_id and previous['request_id']==self._request['request_id']:
                 raise LLMBudgetError('request_already_reserved','An existing campaign request cannot be resent.')
+        if self.response_model_exception is not None and (
+            kwargs['base_url']==self.response_model_exception['base_url']
+            and kwargs['model']==self.response_model_exception['requested_model']
+        ):
+            kwargs['response_model_exception'] = self.response_model_exception
         reservation = super().reserve(**kwargs)
         # A crash here leaves a charged uncertain reservation. It cannot free
         # money or allow an external request without the persisted binding.
@@ -233,14 +243,21 @@ class CampaignLedger(LLMBudgetLedger):
 def _report(manifest,binding,receipt):
     fx = Decimal(manifest['conversion']['cny_per_usd'])
     amounts = {'confirmed':0, 'reserved_or_uncertain':0}
+    estimated = 0
     for attempt in receipt['attempts']:
         key = 'confirmed' if attempt['status']=='completed' else 'reserved_or_uncertain'
         amounts[key] += attempt['charged_cost_microusd']
-    return dict(bucket=binding['bucket'], budget_fen=BUCKETS[binding['bucket']],
+        if attempt['status']=='estimated':
+            estimated += attempt['charged_cost_microusd']
+    result = dict(bucket=binding['bucket'], budget_fen=BUCKETS[binding['bucket']],
         accounting='Conservative cache-miss price upper bound; not a provider invoice.',
         cny_upper_bound={k:str(Decimal(v)*fx/1000000) for k,v in amounts.items()},
         remaining_cny=str(Decimal(BUCKETS[binding['bucket']])/100-sum(Decimal(v)*fx/1000000 for v in amounts.values())),
         attempted_calls=receipt['totals']['attempted_calls'], manifest_sha256=binding['manifest_sha256'])
+    if estimated:
+        result['authorized_model_estimate_cny'] = str(Decimal(estimated)*fx/1000000)
+        result['accounting'] = 'Includes user-authorized estimates at frozen request rates; not a verified upper bound for the unconfirmed response model or a provider invoice. Estimates are included in reserved_or_uncertain, not added twice.'
+    return result
 
 
 def read_campaign_report(binding):

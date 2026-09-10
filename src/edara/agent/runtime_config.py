@@ -78,6 +78,13 @@ def validate_config(value, *, target=None):
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
     fields = set(template('evidence-prefix'))
+    if isinstance(value,dict) and 'response_model_exception' in value:
+        from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
+        if (value['schema_version'] != CONTAINER_CODING_SCHEMA
+                or value['response_model_exception'] != RESPONSE_MODEL_EXCEPTION
+                or value.get('campaign') is None):
+            raise StateStoreError('Temporary model response exception requires its exact authorized campaign configuration.')
+        fields.add('response_model_exception')
     if isinstance(value, dict) and value.get('schema_version') in JOINT_SCHEMAS:
         fields.add('exploration')
     if isinstance(value,dict) and value.get('schema_version') in PREVIOUS_SCHEMAS:

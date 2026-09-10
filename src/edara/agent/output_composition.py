@@ -87,7 +87,7 @@ def raw_payload(view, call_id):
         raise StateStoreError('Output composition lacks its saved response.')
     request = view.read_object(ObjectRef.parse(call['request_ref']))
     raw,_ = read_provider_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
-        model_id=request['model_identity']['model_id'],usage=call['usage'])
+        model_id=request['model_identity']['model_id'],usage=call['usage'], view=view)
     payload,_ = parse_json_response(provider_response_content(raw))
     return payload
 

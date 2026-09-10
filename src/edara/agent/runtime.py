@@ -100,7 +100,8 @@ def build_live_ports(store, workspace, config, context):
         ledger = LLMBudgetLedger(config['billing_policy'],store.run_dir/'model-budget.json')
     else:
         from .campaign_budget import CampaignLedger
-        ledger = CampaignLedger(config['campaign'],scope_id=store.head().run_id)
+        ledger = CampaignLedger(config['campaign'],scope_id=store.head().run_id,
+            response_model_exception=config.get('response_model_exception'))
         if ledger.receipt()['policy'] != config['billing_policy']:
             ledger.close()
             raise StateStoreError('Run billing policy differs from its frozen campaign.')

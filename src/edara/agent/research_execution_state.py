@@ -247,9 +247,9 @@ def _audit_model_consumption(view, batch, execution_ref):
         context = view.read_object(ObjectRef.parse(request["context_ref"]))
         role = {"proposer": "research_proposer", "scientific_reviewer": "research_reviewer"}.get(context["role"])
         response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
-                                            model_id=identity["model_id"], usage=call["usage"])
+                                            model_id=identity["model_id"], usage=call["usage"], view=view)
         content = provider_response_content(response,allow_incomplete=result['status']!='completed')
-        binding = {"role": role, "configured_model": identity["model_id"], "response_model": identity["model_id"],
+        binding = {"role": role, "configured_model": identity["model_id"], "response_model": response["model"],
             "endpoint_id": identity["provider_endpoint_id"],
             "request_sha256": research_request_sha256(identity, request["messages"]),
             "response_sha256": hashlib.sha256(content.encode()).hexdigest(),

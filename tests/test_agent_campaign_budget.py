@@ -206,3 +206,43 @@ def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tm
     assert LLMClient._budget_ledger is None
     with CampaignLedger(binding,scope_id='inspection') as ledger:
         assert ledger.report()['attempted_calls']==2
+
+
+def test_authorized_response_estimate_preserves_old_calls_and_uncertain_reserves(tmp_path):
+    from edara.llm.budget import RESPONSE_MODEL_EXCEPTION, validate_budget_receipt
+    import copy
+    binding = dict(campaign(tmp_path/'campaign'),bucket='research')
+    with CampaignLedger(binding,scope_id='old') as ledger:
+        old = reserve(ledger)
+        with pytest.raises(LLMBudgetError,match='differs from policy'):
+            ledger.reconcile(old,response_model='deepseek-flash',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+        previous = ledger.receipt()
+    manifest = (tmp_path/'campaign/campaign.json').read_bytes()
+    with CampaignLedger(binding,scope_id='new',response_model_exception=RESPONSE_MODEL_EXCEPTION) as ledger:
+        new = reserve(ledger)
+        ledger.reconcile(new,response_model='deepseek-flash',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+        receipt = ledger.receipt()
+        assert receipt['attempts'][0] == previous['attempts'][0]
+        assert receipt['policy'] == previous['policy']
+        assert receipt['attempts'][1]['status']=='estimated'
+        assert receipt['attempts'][1]['response_model']=='deepseek-flash'
+        assert receipt['totals']['charged_tokens']==previous['totals']['charged_tokens']+7
+        validate_budget_receipt(receipt)
+        assert Decimal(ledger.report()['authorized_model_estimate_cny']) > 0
+        bad = copy.deepcopy(receipt)
+        bad['attempts'][1]['response_model']='another-model'
+        with pytest.raises(LLMBudgetError): validate_budget_receipt(bad)
+        bad = copy.deepcopy(receipt)
+        del bad['attempts'][1]['response_model_exception']
+        with pytest.raises(LLMBudgetError): validate_budget_receipt(bad)
+        bad = copy.deepcopy(receipt)
+        bad['schema_version']='edara.llm-budget-receipt/v2'
+        with pytest.raises(LLMBudgetError): validate_budget_receipt(bad)
+    with CampaignLedger(binding,scope_id='reopened') as ledger:
+        assert ledger.receipt()==receipt
+        denied=reserve(ledger,request='without-new-authorization')
+        with pytest.raises(LLMBudgetError,match='differs from policy'):
+            ledger.reconcile(denied,response_model='deepseek-flash',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+    assert (tmp_path/'campaign/campaign.json').read_bytes()==manifest
+    with pytest.raises(StateStoreError):
+        CampaignLedger(dict(binding,bucket='judge'),scope_id='judge',response_model_exception=RESPONSE_MODEL_EXCEPTION)

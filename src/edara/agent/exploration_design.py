@@ -220,7 +220,7 @@ def validate_linked_execution(view, execution, batch):
             or prompt.get('resource_summary') != frozen_resources(view)):
         raise StateStoreError('Linked revision request differs from its original materials and issues.')
     response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
-        model_id=request['model_identity']['model_id'], usage=record['usage'])
+        model_id=request['model_identity']['model_id'], usage=record['usage'], view=view)
     payload, _ = parse_json_response(provider_response_content(response))
     revision, revised = revise_linked_design(**originals, payload=payload, issues=issues)
     expected = dict(revision_sha256=canonical_sha256(revision), ledger_sha256=inputs['ledger_sha256'],

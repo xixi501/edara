@@ -130,7 +130,7 @@ def _review_response(view, execution, relation, receipt, batch, *, require_consu
                 and call["phase"] == ("committed" if require_consumption else "received")
                 and receipt["request_sha256"] == research_request_sha256(identity, request["messages"])):
             response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
-                                                  model_id=identity["model_id"], usage=call["usage"])
+                                                  model_id=identity["model_id"], usage=call["usage"], view=view)
             from .output_composition import effective_payload
             matches.append(effective_payload(view,call['call_id'],batch.audit_refs))
     if len(matches) != 1:

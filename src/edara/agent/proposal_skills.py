@@ -403,7 +403,9 @@ class _ProposalSkill:
             validated["role"] != expected_role
             or validated["endpoint_id"] != current["provider_endpoint_id"]
             or validated["configured_model"] != current["model_id"]
-            or validated["response_model"] != current["model_id"]
+            or (validated["response_model"] != current["model_id"]
+                and not (callable(getattr(self._model(), 'accepts_response_model', None))
+                         and self._model().accepts_response_model(validated['response_model'])))
         ):
             raise ArtifactValidationError(
                 "Proposal model receipt identity differs from its bound port."

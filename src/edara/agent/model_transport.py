@@ -43,7 +43,7 @@ def _provider_usage(raw: bytes):
         return None
 
 
-def read_provider_delivery(saved: bytes, *, model_id: str, usage):
+def read_provider_delivery(saved: bytes, *, model_id: str, usage, view=None):
     """Validate saved bytes identically during response reuse and state audit."""
     try:
         envelope = json.loads(saved)
@@ -62,7 +62,22 @@ def read_provider_delivery(saved: bytes, *, model_id: str, usage):
         response = json.loads(raw)
     except (ValueError, TypeError, UnicodeError) as error:
         raise StateStoreError("Saved provider response is not a valid delivery JSON object.") from error
-    if not isinstance(response, dict) or response.get("model") != model_id:
+    exception = None
+    if (isinstance(response, dict) and response.get('model') != model_id and view is not None
+            and isinstance(envelope['budget_attempt'],dict)
+            and envelope['budget_attempt'].get('response_model_exception') is not None):
+        from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
+        root = read_task_root(view)
+        config = json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
+        attempt = envelope['budget_attempt']
+        if (config.get('response_model_exception') == RESPONSE_MODEL_EXCEPTION
+                and isinstance(attempt,dict)
+                and attempt.get('response_model_exception') == RESPONSE_MODEL_EXCEPTION
+                and attempt.get('base_url') == RESPONSE_MODEL_EXCEPTION['base_url']
+                and attempt.get('model') == model_id == RESPONSE_MODEL_EXCEPTION['requested_model']
+                and response.get('model') == RESPONSE_MODEL_EXCEPTION['response_model']):
+            exception = RESPONSE_MODEL_EXCEPTION
+    if not isinstance(response, dict) or response.get("model") != model_id and exception is None:
         raise StateStoreError("Saved provider response model identity is missing or differs.")
     if _provider_usage(raw) != usage:
         raise StateStoreError("Saved provider usage differs from its journal record.")
@@ -235,11 +250,12 @@ class JournalModelTransport:
                     raise error.__cause__
                 raise
         saved, usage = self.journal.saved_response(call_id)
-        response, attempt = read_provider_delivery(saved, model_id=self.identity["model_id"], usage=usage)
+        response, attempt = read_provider_delivery(saved, model_id=self.identity["model_id"], usage=usage,
+            view=self.journal.store.view())
         from .campaign_budget import CampaignLedger
         if isinstance(self.ledger,CampaignLedger):
             self.ledger.check_request(attempt,request_id=call_id,request_sha256=record['request_ref']['sha256'])
-        self._settle(attempt, self.identity["model_id"], usage)
+        self._settle(attempt, response['model'], usage)
         return provider_response_content(response), usage
 
     def _settle(self, attempt, model, usage):
@@ -254,10 +270,10 @@ class JournalModelTransport:
         mutable = {"status", "error_category", "charged_cost_microusd", "completion_tokens", "prompt_tokens", "total_tokens", "response_model"}
         if {k: v for k, v in current.items() if k not in mutable} != {k: v for k, v in attempt.items() if k not in mutable}:
             raise StateStoreError("Saved response belongs to another billing reservation.")
-        if current["status"] != "completed":
+        if current["status"] not in {"completed", "estimated"}:
             self.ledger.reconcile(reservation, response_model=model, prompt_tokens=usage["input_tokens"],
                                   completion_tokens=usage["output_tokens"], total_tokens=usage["total_tokens"])
-        elif any(current[key] != usage[field] for key, field in (
+        elif current['response_model'] != model or any(current[key] != usage[field] for key, field in (
                 ("prompt_tokens", "input_tokens"), ("completion_tokens", "output_tokens"), ("total_tokens", "total_tokens"))):
             raise StateStoreError("Settled billing differs from the persisted response.")
 
@@ -287,6 +303,16 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.last_payload = None
         self.reuses = []
 
+    def accepts_response_model(self, model):
+        if model == self.transport.identity['model_id']:
+            return True
+        from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
+        view = self.transport.journal.store.view()
+        config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+        return (config.get('response_model_exception') == RESPONSE_MODEL_EXCEPTION
+                and self.transport.client.base_url == RESPONSE_MODEL_EXCEPTION['base_url']
+                and self.transport.identity['model_id'] == RESPONSE_MODEL_EXCEPTION['requested_model']
+                and model == RESPONSE_MODEL_EXCEPTION['response_model'])
     def bind_execution(self, invocation_id: str):
         from .store_v2 import _key
 
@@ -355,7 +381,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             content, usage = self.transport.obtain(call_id)
         except (ProviderOutputEmpty,ProviderOutputTruncated) as error:
             saved,usage = journal.saved_response(call_id)
-            raw,_ = read_provider_delivery(saved,model_id=self.transport.identity['model_id'],usage=usage)
+            raw,_ = read_provider_delivery(saved,model_id=self.transport.identity['model_id'],usage=usage,view=journal.store.view())
             content = provider_response_content(raw,allow_incomplete=True)
             output_error = str(error)
         if usage is None:
@@ -367,10 +393,15 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             attempt = self.transport.ledger.attempt_record(BudgetReservation(attempt_id))
             cost = attempt["charged_cost_microusd"]
             price_source = "budget-policy-" + self.transport.ledger.receipt()["policy_sha256"]
+            if attempt['status']=='estimated':
+                price_source = 'user-authorized-estimate:' + price_source
+        saved, _ = journal.saved_response(call_id)
+        delivered,_ = read_provider_delivery(saved,model_id=self.transport.identity['model_id'],usage=usage,
+            view=journal.store.view())
         request_hash = research_request_sha256(self.transport.identity, context["messages"])
         receipt = build_research_model_call(role="research_proposer" if self.role == "proposer" else "research_reviewer",
             endpoint_id=self.transport.identity["provider_endpoint_id"], configured_model=self.transport.identity["model_id"],
-            response_model=self.transport.identity["model_id"], request_sha256=request_hash,
+            response_model=delivered['model'], request_sha256=request_hash,
             response_sha256=hashlib.sha256(content.encode()).hexdigest(),
             input_tokens=usage["input_tokens"], output_tokens=usage["output_tokens"],
             cost_status="priced" if cost is not None else "unpriced_authorized",

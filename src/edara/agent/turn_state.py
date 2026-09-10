@@ -115,7 +115,7 @@ def validate_turn_transition(view, batch):
                     or json.loads(context["messages"][1]["content"])["query"] != prompt):
                 raise StateStoreError("Policy response belongs to another role, prompt or view.")
             response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
-                model_id=root["policy_identity"]["model_id"], usage=call["usage"])
+                model_id=root["policy_identity"]["model_id"], usage=call["usage"], view=view)
             payload,_ = parse_json_response(provider_response_content(response))
             from .experiment_feedback import validate_native_selection
             decision = validate_native_selection(view,payload,view=policy_view)

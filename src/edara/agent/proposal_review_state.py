@@ -29,7 +29,7 @@ def validate_proposal_review_response(view, execution, batch):
         raise StateStoreError('Proposal review lacks one saved independent response.')
     record,request=calls[0]
     response,_=read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
-        model_id=request['model_identity']['model_id'],usage=record['usage'])
+        model_id=request['model_identity']['model_id'],usage=record['usage'], view=view)
     payload,_=parse_json_response(provider_response_content(response))
     query=json.loads(request['messages'][1]['content'])['query']
     prompt=json.loads(query.split('\n<output_correction>\n',1)[0])

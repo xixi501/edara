@@ -419,7 +419,7 @@ def validate_experiment_review_response(view, call, result, read):
         raise StateStoreError('Experiment review requires one saved independent response.')
     record, request = records[0]
     response,_ = read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
-        model_id=request['model_identity']['model_id'],usage=record['usage'])
+        model_id=request['model_identity']['model_id'],usage=record['usage'], view=view)
     payload,_ = parse_json_response(provider_response_content(response))
     prompt = json.loads(json.loads(request['messages'][1]['content'])['query'].split('\n<output_correction>\n',1)[0])
     inputs = dict(execution_card=read(call['inputs']['execution_card_sha256']))

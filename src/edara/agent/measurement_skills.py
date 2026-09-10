@@ -52,7 +52,7 @@ PLAN_CONTRACT = dict(
         depends_on=['metric::component'], absolute_tolerance='nonnegative number', relative_tolerance='nonnegative number',
         undefined_reason='null, or exact declared reason for an undefined value')],
     decision_rules=[dict(rule_id='stable rule identifier', kind='claim | execution_validity | inconclusive',
-        statement='original decision condition without relaxed thresholds', required_metrics=['metric::component'])])
+        statement='original decision condition without relaxed thresholds', required_metrics=['metric::component; empty only for nonnumerical execution conditions'])])
 
 ROW_CONTRACT = dict(metric='metric', component='component', dimensions={'axis': 'value'},
                     value='finite number or null', unit='unit', sample_count='positive integer', undefined_reason='null or declared reason')
@@ -74,7 +74,11 @@ def request_definition(capability, inputs):
             'Declare every relevant axis; never hide a vector or parameter sweep in one scalar group. Different counts require '
             'separate group entries. Raw where values support the same expansion with raw rows per expanded cell. '
             'Declare raw-table groups that cover all intended rows and unique sample keys. Only genuinely descriptive metrics '
-            'may omit independent recomputation. Do not redesign the experiment or assign system hashes.')
+            'may omit independent recomputation. Named auxiliary calculations such as a theoretical reference are allowed; '
+            'preserve every original card metric and never substitute an auxiliary calculation for it. '
+            'Resource/time/exit constraints are nonnumerical execution conditions and may have required_metrics=[]. '
+            'Empty lists do not establish success: actual resource and execution records remain necessary. '
+            'Do not redesign the experiment or assign system hashes.')
         contract = PLAN_CONTRACT
     elif capability == REVIEW_CAPABILITY:
         instruction = ('Verify science-preserving adoption, current resources, full condition/sample coverage, metric formulas, '

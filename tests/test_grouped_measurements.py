@@ -165,3 +165,45 @@ def test_review_cannot_invent_dimensions_missing_from_its_plan():
     review=dict(body,review_id=_content_id('measurement-review',body))
     with pytest.raises(ArtifactValidationError,match='dimensions are absent'):
         validate_review_coverage(review,plan)
+
+
+def test_nonnumerical_execution_rules_do_not_invent_numeric_dependencies():
+    plan=measurement_payload()
+    plan['decision_rules'].append(dict(rule_id='resource_ready',kind='execution_validity',
+        statement='Actual execution must stay within the reviewed memory and time budget.',required_metrics=[]))
+    validate_plan_payload(plan)
+    assert critical_specifications(plan)=={'rmse::value'}
+    plan['decision_rules'][-1]['kind']='claim'
+    with pytest.raises(ArtifactValidationError,match='resource_ready.*at least one'):
+        validate_plan_payload(plan)
+    plan['decision_rules'][-1].update(kind='execution_validity',required_metrics=[])
+    plan['metrics'][0]['depends_on']=['missing::value']
+    plan['decision_rules'][0]['required_metrics'].append('maximum::value')
+    with pytest.raises(ArtifactValidationError) as failure:
+        validate_plan_payload(plan)
+    assert 'rmse::value.depends_on' in str(failure.value)
+    assert 'missing::value' in str(failure.value)
+    assert 'decision_rules[claim]' in str(failure.value)
+    assert 'maximum::value' in str(failure.value)
+
+
+def test_auxiliary_calculation_preserves_every_original_card_metric():
+    from edara.agent.grouped_measurements import PLAN_SCHEMA,validate_plan_card
+    from edara.agent.experiment_cycle import _content_id
+    from edara.agent.skill_contracts import canonical_sha256
+    payload=measurement_payload()
+    helper=dict(deepcopy(payload['metrics'][1]),metric='theory')
+    payload['metrics'].append(helper);payload['metrics'][0]['depends_on']=['theory::value']
+    card=dict(method_sha256='b'*64,experiment_plan_sha256='c'*64,
+        measurements=[{'metric':'rmse'},{'metric':'maximum'}])
+    body=dict(schema_version=PLAN_SCHEMA,source_state_ref={'schema_version':'edara.agent-state-ref/v2',
+        'run_id':'11111111-1111-1111-1111-111111111111','sequence':0,'sha256':'a'*64},
+        execution_card_sha256=canonical_sha256(card),method_sha256='b'*64,experiment_plan_sha256='c'*64,
+        design_origin_sha256='d'*64,resource_summary_sha256='e'*64,proposer_receipt_sha256='f'*64,
+        payload=payload,created_at='2026-09-11T00:00:00Z')
+    plan=dict(body,plan_id=_content_id('measurement-plan',body));validate_plan_card(plan,card)
+    assert 'theory::value' in critical_specifications(payload)
+    payload['metrics']=[s for s in payload['metrics'] if s['metric']!='maximum']
+    plan=dict(body,plan_id=_content_id('measurement-plan',body))
+    with pytest.raises(ArtifactValidationError,match='omits.*maximum'):
+        validate_plan_card(plan,card)

@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 64,
-    "test_record_count": 430
+    "test_record_count": 432
   },
   "tests": [
     {
@@ -5050,10 +5050,24 @@
     },
     {
       "current_file_path": "tests/test_grouped_measurements.py",
+      "current_pytest_node_id": "tests/test_grouped_measurements.py::test_auxiliary_calculation_preserves_every_original_card_metric",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "c2fa4d8574c535aaf957a28ff13c718b428d94ded5644b4dbbc6e1d42aec1fce",
+      "stable_test_id": "test-d50e31d1bd06eea2ccf6",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_grouped_measurements.py",
       "current_pytest_node_id": "tests/test_grouped_measurements.py::test_compact_axes_expand_to_the_same_cells_and_sample_checks",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "a2799bfab4d7f9069a8bc2a1ed9a4a2aa9fe0997f6e6eca33d817015d3acc213",
+      "file_sha256": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -5069,7 +5083,7 @@
         "P24-X5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a2799bfab4d7f9069a8bc2a1ed9a4a2aa9fe0997f6e6eca33d817015d3acc213",
+      "file_sha256": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -5085,7 +5099,7 @@
         "P24-X5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a2799bfab4d7f9069a8bc2a1ed9a4a2aa9fe0997f6e6eca33d817015d3acc213",
+      "file_sha256": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -5101,7 +5115,7 @@
         "P24-X5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a2799bfab4d7f9069a8bc2a1ed9a4a2aa9fe0997f6e6eca33d817015d3acc213",
+      "file_sha256": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -5112,12 +5126,26 @@
     },
     {
       "current_file_path": "tests/test_grouped_measurements.py",
+      "current_pytest_node_id": "tests/test_grouped_measurements.py::test_nonnumerical_execution_rules_do_not_invent_numeric_dependencies",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "6ebc83919920367fc0cebc8d9ab49bf59724f6ee55d90bf7db5c0ab551a81f54",
+      "stable_test_id": "test-c8de62dabad014aa6761",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_grouped_measurements.py",
       "current_pytest_node_id": "tests/test_grouped_measurements.py::test_raw_counts_duplicate_keys_and_pairing_are_independent_of_aggregates",
       "feature_registry_feature_ids": [
         "P24-X5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a2799bfab4d7f9069a8bc2a1ed9a4a2aa9fe0997f6e6eca33d817015d3acc213",
+      "file_sha256": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -5131,7 +5159,7 @@
       "current_pytest_node_id": "tests/test_grouped_measurements.py::test_repeated_checker_error_keeps_history_and_stops_identical_retry",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "a2799bfab4d7f9069a8bc2a1ed9a4a2aa9fe0997f6e6eca33d817015d3acc213",
+      "file_sha256": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -5145,7 +5173,7 @@
       "current_pytest_node_id": "tests/test_grouped_measurements.py::test_review_cannot_invent_dimensions_missing_from_its_plan",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "a2799bfab4d7f9069a8bc2a1ed9a4a2aa9fe0997f6e6eca33d817015d3acc213",
+      "file_sha256": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -5161,7 +5189,7 @@
         "P24-X5"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a2799bfab4d7f9069a8bc2a1ed9a4a2aa9fe0997f6e6eca33d817015d3acc213",
+      "file_sha256": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],

@@ -30,8 +30,12 @@ VERIFICATION_SCHEMA = 'edara.experiment-verification/v1'
 
 
 def _fields(value, fields, label):
-    if not isinstance(value, Mapping) or set(value) != set(fields.split()):
-        raise ArtifactValidationError(f'{label} fields differ.')
+    if not isinstance(value, Mapping):
+        raise ArtifactValidationError(f'{label} must be an object.')
+    expected=set(fields.split())
+    if set(value) != expected:
+        raise ArtifactValidationError(f'{label} fields differ: missing={sorted(expected-set(value))!r}; '
+            f'unexpected={sorted(set(value)-expected)!r}.')
     return value
 
 
@@ -125,7 +129,7 @@ def validate_plan_payload(value):
                        *_string_list(pair['sample_columns'], 'Pairing samples', nonempty=True),
                        _text(pair['condition_column'], 'Pairing condition')]
             if not set(columns) <= set(names):
-                raise ArtifactValidationError('Pairing uses unknown columns.')
+                raise ArtifactValidationError(f'Pairing in {path} uses unknown columns: {sorted(set(columns)-set(names))!r}.')
             _string_list(pair['conditions'], 'Paired conditions', nonempty=True)
     if not isinstance(value['metrics'], list) or not value['metrics']:
         raise ArtifactValidationError('Measurement plan requires metrics.')
@@ -157,8 +161,11 @@ def validate_plan_payload(value):
             if key in identities:
                 raise ArtifactValidationError('Expected grouped result repeats.')
             identities.add(key)
-    if any(not set(s['depends_on']) <= set(specifications) for s in specifications.values()):
-        raise ArtifactValidationError('Metric depends on an undeclared calculation.')
+    errors=[]
+    for key,spec in specifications.items():
+        unknown=sorted(set(spec['depends_on'])-set(specifications))
+        if unknown:
+            errors.append(f'{key}.depends_on has undeclared calculations: {unknown!r}')
     rules = value['decision_rules']
     if not isinstance(rules, list) or not rules:
         raise ArtifactValidationError('Measurement plan requires the scientific decision rules.')
@@ -171,14 +178,20 @@ def validate_plan_payload(value):
         if rule['rule_id'] in ids or rule['kind'] not in {'claim', 'execution_validity', 'inconclusive'}:
             raise ArtifactValidationError('Decision rule identity or kind is invalid.')
         ids.add(rule['rule_id'])
-        refs = _string_list(rule['required_metrics'], 'Decision calculations', nonempty=True)
+        refs = _string_list(rule['required_metrics'], f"decision_rules[{rule['rule_id']}].required_metrics")
+        if not refs and rule['kind'] != 'execution_validity':
+            errors.append(f"decision_rules[{rule['rule_id']}].required_metrics needs at least one calculation")
         if not set(refs) <= set(specifications):
-            raise ArtifactValidationError('Decision rule refers to undeclared metrics.')
-        if any(specifications[k]['purpose'] == 'descriptive' for k in refs):
-            raise ArtifactValidationError('Decision calculations cannot be downgraded to descriptive.')
+            errors.append(f"decision_rules[{rule['rule_id']}].required_metrics has undeclared calculations: {sorted(set(refs)-set(specifications))!r}")
+        descriptive=[k for k in refs if k in specifications and specifications[k]['purpose']=='descriptive']
+        if descriptive:
+            errors.append(f"decision_rules[{rule['rule_id']}]: decision calculations cannot be downgraded to descriptive: {descriptive!r}")
         roots.update(refs)
-    if any(s['purpose'] != 'descriptive' and k not in roots for k, s in specifications.items()):
-        raise ArtifactValidationError('Every key calculation must name its decision or validity rule.')
+    unused=[k for k,s in specifications.items() if s['purpose']!='descriptive' and k not in roots]
+    if unused:
+        errors.append(f'Key calculations need a decision or validity rule: {unused!r}')
+    if errors:
+        raise ArtifactValidationError('Measurement references require correction:\n'+'\n'.join(errors))
     return dict(value)
 
 
@@ -222,8 +235,10 @@ def validate_plan_card(plan, card):
     if (plan['execution_card_sha256'] != canonical_sha256(card)
             or any(plan[k] != card[k] for k in ('method_sha256', 'experiment_plan_sha256'))):
         raise ArtifactValidationError('Measurement plan belongs to another design.')
-    if {m['metric'] for m in plan['payload']['metrics']} != {m['metric'] for m in card['measurements']}:
-        raise ArtifactValidationError('Measurement plan must preserve all execution-card metric names.')
+    required={m['metric'] for m in card['measurements']}
+    actual={m['metric'] for m in plan['payload']['metrics']}
+    if not required <= actual:
+        raise ArtifactValidationError(f'Measurement plan omits execution-card metrics: {sorted(required-actual)!r}.')
 
 
 def validate_measurement_review(value):

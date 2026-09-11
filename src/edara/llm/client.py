@@ -766,13 +766,14 @@ class LLMClient:
                         "Authorization": f"Bearer {api_key}",
                     },
                 )
-                from .transfer_diagnostics import read_response
+                from .transfer_diagnostics import read_response, check_stream_error
                 from .https_connection import ConnectionTrace
                 trace = (ConnectionTrace(connection_observer, recovery=connection_recovery, before_write=before_request_write) if transfer_observer is not None
                          and self._policy_enforced and endpoint_url.startswith('https://') else None)
                 raw_response_bytes = read_response(
                     lambda: self._open_live(req, endpoint_url, trace) if trace is not None else self._open_live(req, endpoint_url), req,
-                    timeout=self.timeout, observer=transfer_observer, connection_trace=trace)
+                    timeout=self.timeout, observer=transfer_observer, connection_trace=trace,
+                    check_body=check_stream_error if payload.get('stream') is True else None)
                 if response_observer is not None:
                     response_observer(raw_response_bytes, None if ledger is None or reservation is None
                                       else ledger.attempt_record(reservation))

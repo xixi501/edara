@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import json
 import time
 import urllib.error
 
@@ -11,7 +12,35 @@ SAFE_HEADERS = ('content-type', 'content-length', 'transfer-encoding', 'date',
                 'server', 'x-request-id', 'request-id', 'cf-ray')
 
 
-def read_response(open_response, request, *, timeout, observer=None, connection_trace=None):
+class ProviderStreamError(OSError):
+    """The provider explicitly ended a generation with a transient error."""
+
+
+def transient_stream_error(raw):
+    """Recognize a terminal provider error, never generated answer text."""
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if not lines or any(line.startswith(b'data:') and line[5:].strip() == b'[DONE]' for line in lines):
+        return None
+    last = lines[-1]
+    if last.startswith(b'data:'):
+        last = last[5:].strip()
+    try:
+        value = json.loads(last)
+    except (ValueError, UnicodeError):
+        return None
+    if not isinstance(value, dict) or set(value) != {'error'} or not isinstance(value['error'], dict):
+        return None
+    code = value['error'].get('code')
+    return str(code) if str(code) in {'500', '502', '503', '504'} else None
+
+
+def check_stream_error(raw):
+    code = transient_stream_error(raw)
+    if code is not None:
+        raise ProviderStreamError('Provider ended the generation with error '+code)
+
+
+def read_response(open_response, request, *, timeout, observer=None, connection_trace=None, check_body=None):
     started = time.monotonic()
     diagnostic = dict(schema_version='edara.model-transfer/v1', phase='open',
         timeout_seconds=timeout, request_sha256=hashlib.sha256(request.data).hexdigest(),
@@ -41,6 +70,8 @@ def read_response(open_response, request, *, timeout, observer=None, connection_
                     raise http.client.IncompleteRead(b'', remaining)
             else:
                 chunks.append(response.read())
+            if check_body is not None:
+                check_body(b''.join(chunks))
     except (OSError, urllib.error.URLError, http.client.HTTPException) as error:
         partial = getattr(error, 'partial', b'')
         if isinstance(partial, bytes):

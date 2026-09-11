@@ -186,6 +186,58 @@ def test_permanent_errors_and_provider_rejections_are_ineligible(error, status):
     assert not recovery.retryable(dict(errors=[dict(type=error)], http_status=status, phase='body'))
 
 
+@pytest.mark.parametrize('sse_error', [False, True])
+def test_terminal_stream_error_preserves_bytes_and_reuses_bounded_replacement(tmp_path, monkeypatch, sse_error):
+    import base64
+    monkeypatch.setattr(c.model, 'PARAMETERS', {**c.model.PARAMETERS, 'request_options': {'stream': True}})
+    store, ledger, call, now = setup(tmp_path, monkeypatch)
+    prefix = b'data: '+json.dumps({'model': c.model.MODEL, 'choices': [
+        {'delta': {'content': '{"answer":'}}]}).encode()+b'\n\n'
+    failed = prefix+(b'data: ' if sse_error else b'')+b'{"error":{"code":"500","message":"operation failed"}}\n'
+    event = dict(model=c.model.MODEL, choices=[dict(index=0, finish_reason='stop',
+        delta=dict(content='{"answer":"fixture"}'))], usage=dict(prompt_tokens=5, completion_tokens=2, total_tokens=7))
+    complete = b'data: '+json.dumps(event).encode()+b'\n\ndata: [DONE]\n\n'
+    responses = iter([failed, complete])
+    monkeypatch.setattr(c.model, 'response_bytes', lambda:next(responses))
+    state = c.sockets(monkeypatch, 'none')
+    def streaming_transport(store):
+        runner = c.transport(store, ledger)
+        runner.client.request_options = {'stream': True}
+        return runner
+    with store:
+        transport = streaming_transport(store)
+        value = transport.obtain(call)
+        assert json.loads(value[0]) == {'answer':'fixture'}
+        assert state['connects'] == 2 and now[0] == 1005
+        old = ModelCallJournal(store).record(call)
+        new = ModelCallJournal(store).record(transport.last_call_id)
+        assert old['phase'] == 'dispatched' and old['response_ref'] is None and old['usage'] is None
+        assert new['phase'] == 'received' and new['request_ref'] == old['request_ref']
+        diagnostic = recovery.transfer(store.view(), store.view().get('model_interruptions', call))
+        assert base64.b64decode(diagnostic['partial_response_base64']) == failed
+        assert diagnostic['errors'] == [dict(type='ProviderStreamError', errno=None)]
+        assert ledger.receipt()['attempts'][0]['status'] == 'billing_uncertain'
+        assert ledger.receipt()['attempts'][1]['status'] == 'completed'
+        assert store.verify()['verdict'] == 'passed'
+    with AgentStateStoreV2.open(tmp_path, codecs=c.CODECS, validators=c.VALIDATORS, writable=True) as store:
+        assert streaming_transport(store).obtain(call) == value
+        assert state['connects'] == 2 and len(ledger.receipt()['attempts']) == 2
+
+
+@pytest.mark.parametrize('raw', [
+    b'{"error":{"code":"401"}}', b'{"error":{"code":"429"}}', b'not JSON',
+    b'data: {"choices":[{"delta":{"content":"scientific rejection"}}]}',
+    b'data: [DONE]\n{"error":{"code":"500"}}',
+    b'data:[DONE]\n{"error":{"code":"500"}}',
+])
+def test_stream_error_detection_does_not_retry_other_provider_or_model_output(raw):
+    import base64
+    from edara.llm.transfer_diagnostics import check_stream_error
+    check_stream_error(raw)
+    assert not recovery.retryable(dict(errors=[dict(type='ProviderStreamError')],
+        http_status=200, phase='body', partial_response_base64=base64.b64encode(raw).decode()))
+
+
 def test_tampered_interruption_bytes_rejected_before_replacement(tmp_path, monkeypatch):
     store, ledger, call, now = setup(tmp_path, monkeypatch)
     c.sockets(monkeypatch, 'body_once')

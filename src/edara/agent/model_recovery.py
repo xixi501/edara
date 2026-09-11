@@ -66,9 +66,13 @@ def transfer(view, row):
 
 
 def retryable(value):
-    # No HTTP rejection, certificate/config error, provider output or scientific
-    # verdict is treated as a transient transport interruption.
+    # A terminal 5xx generation error can use the same bounded replacement;
+    # HTTP rejections, certificate/config errors and scientific output cannot.
     errors = value.get('errors', [])
+    if errors and all(e.get('type') == 'ProviderStreamError' for e in errors):
+        from edara.llm.transfer_diagnostics import transient_stream_error
+        return (value.get('http_status') == 200 and value.get('phase') == 'body'
+                and transient_stream_error(base64.b64decode(value['partial_response_base64'], validate=True)) is not None)
     return (value.get('http_status') in (None, 200) and value.get('phase') in {'request_write', 'response_headers', 'body'}
             and bool(errors) and all(e.get('type') in {
                 'ConnectionResetError', 'ConnectionAbortedError', 'BrokenPipeError',

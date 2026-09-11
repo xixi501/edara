@@ -5861,7 +5861,8 @@
         "commits": [
           "fcd1ba284f4bcbfeac925efba61c6bcbf17afd0c",
           "7b94185be414a940f9bdbae08cade2a0df123ed8",
-          "a2f363ca5424b03a9467f328e385a0e93050d15f"
+          "a2f363ca5424b03a9467f328e385a0e93050d15f",
+          "495c06da6d903a00bcde7f07113c6a29fc5c7ded"
         ],
         "paths": [
           "docs/plan.md",
@@ -5893,11 +5894,11 @@
       ],
       "problem": "\u5355\u6807\u91cf\u8ba1\u91cf\u63a5\u53e3\u65e0\u6cd5\u8868\u8fbe\u5df2\u8bc4\u5ba1\u7684\u591a\u6761\u4ef6\u8bbe\u8ba1\uff0c\u7f16\u7801\u3001\u91c7\u96c6\u4e0e\u9a8c\u8bc1\u8fb9\u754c\u5171\u540c\u963b\u585e\u9996\u4efd\u5b9e\u9a8c\u6570\u636e\u3002",
       "result": {
-        "bound_commit": "a2f363ca5424b03a9467f328e385a0e93050d15f",
+        "bound_commit": "495c06da6d903a00bcde7f07113c6a29fc5c7ded",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/p24-x5-validation-v1.json",
-        "schema_version": "edara.p24-x5-validation/v1",
-        "sha256": "6ca09059789a7974de4cd316c61fe4a8f89815c2f232d1bfe30a10844d87c5de",
+        "location": "evaluation/manifests/p24-x5-attempt44-validation-v1.json",
+        "schema_version": "edara.p24-x5-followup-validation/v1",
+        "sha256": "8b27c7ad0444724a0022323a5ba77b801f320c59e7c173d39f69d4510df2e90d",
         "verdict": "not_passed",
         "verdict_field": "verdict"
       },
@@ -5905,7 +5906,8 @@
         "commits": [
           "fcd1ba284f4bcbfeac925efba61c6bcbf17afd0c",
           "7b94185be414a940f9bdbae08cade2a0df123ed8",
-          "a2f363ca5424b03a9467f328e385a0e93050d15f"
+          "a2f363ca5424b03a9467f328e385a0e93050d15f",
+          "495c06da6d903a00bcde7f07113c6a29fc5c7ded"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

@@ -1,0 +1,107 @@
+{
+  "schema_version": "edara.p24-x5-followup-validation/v1",
+  "feature_id": "P24-X5",
+  "verdict": "not_passed",
+  "source_commit": "495c06da6d903a00bcde7f07113c6a29fc5c7ded",
+  "real_source_commit": "0cbfb7d5881deb1bfe1ce44a1adc98943fc1252b",
+  "attempt": 44,
+  "state_ref": {
+    "schema_version": "edara.agent-state-ref/v2",
+    "run_id": "efdcaf00-9bad-461b-9d4b-6cabac7ff251",
+    "sequence": 195,
+    "sha256": "676cc0d799129a37e42cccac878537c9df704fd47830a4fb916a77d3ae37ecc0"
+  },
+  "audit": {
+    "schema_version": "edara.agent-state-audit/v2",
+    "head": {
+      "schema_version": "edara.agent-state-ref/v2",
+      "run_id": "efdcaf00-9bad-461b-9d4b-6cabac7ff251",
+      "sequence": 195,
+      "sha256": "676cc0d799129a37e42cccac878537c9df704fd47830a4fb916a77d3ae37ecc0"
+    },
+    "event_count": 196,
+    "projection_valid": true,
+    "verdict": "passed"
+  },
+  "source_scope": "Adopted attempt41 design; no X4-B.",
+  "completed": [
+    "design adoption",
+    "resource preparation",
+    "measurement plan after three autonomous corrections"
+  ],
+  "not_completed": [
+    "accepted independent measurement review",
+    "coding",
+    "trial or formal experiment",
+    "numerical verification",
+    "scientific interpretation"
+  ],
+  "reviewer_calls": [
+    {
+      "call_id": "call-1087dbea51e96a0cf2519db42afc010f0877d8a9f3a7a28656e904164f333ae5",
+      "phase": "committed",
+      "usage": {
+        "input_tokens": 28796,
+        "output_tokens": 65536,
+        "total_tokens": 94332
+      },
+      "finish_reason": "length",
+      "reasoning_tokens": 65527,
+      "answer_characters": 0
+    },
+    {
+      "call_id": "call-2537ad84f6e3c027646f07d01ae58dd86fa5db730b3716602a0d79ad8be7e12b",
+      "phase": "dispatched",
+      "usage": null
+    },
+    {
+      "call_id": "call-8f82a1ccfed610456ffd23ffab87ccde989cc1dcf080d6ea96570c3231f792f7",
+      "phase": "committed",
+      "usage": {
+        "input_tokens": 28699,
+        "output_tokens": 65536,
+        "total_tokens": 94235
+      },
+      "finish_reason": "length",
+      "reasoning_tokens": 64705,
+      "answer_characters": 3217
+    }
+  ],
+  "interruption": "Stopped after two complete length-limited reviewer outputs. The already dispatched subsequent call remains uncertain; its reservation is preserved.",
+  "local_verdict_sha256": "4e10043ccc5f53ea3f111fdb682f91a566d224a9d996e1d63e18085d341cfdb2",
+  "free_replay": {
+    "source_attempt": 43,
+    "responses": 10,
+    "payload_valid": 3,
+    "correction_inputs_verified": 7,
+    "scientific_acceptance": false
+  },
+  "offline_checks": [
+    {
+      "source_commit": "495c06da6d903a00bcde7f07113c6a29fc5c7ded",
+      "command": "python tools/test_runner.py run -- tests/test_agent_output_feedback.py -k failed_skill_commits_and_policy_selects_new_attempt -q",
+      "passed": 6,
+      "seconds": 16.95,
+      "providers": "fake"
+    },
+    {
+      "source_commit": "495c06da6d903a00bcde7f07113c6a29fc5c7ded",
+      "command": "python tools/test_runner.py run -- tests/test_grouped_measurements.py tests/test_grouped_experiment_native.py -k 'not grouped_native_execution_and_audit and not actual_container and not script_repair and not review_feedback and not adopted_design_repair' -q",
+      "passed": 18,
+      "seconds": 190.25,
+      "providers": "fake"
+    }
+  ],
+  "correction": "Compact whole-output repair; blocked measurement reviews return issues before acceptance-only calculation examples. Acceptance coverage unchanged.",
+  "correction_real_validation": "not_run",
+  "next_config": {
+    "reviewer_reasoning_effort": "high",
+    "model_unchanged": true,
+    "thinking_enabled": true,
+    "output_limit_unchanged": true,
+    "official_reference": "https://docs.bigmodel.cn/cn/guide/capabilities/thinking",
+    "local_config_validation": "passed",
+    "api_probe": "not_run",
+    "new_attempt": "not_started"
+  }
+}

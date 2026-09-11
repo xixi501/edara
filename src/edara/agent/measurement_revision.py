@@ -1,0 +1,128 @@
+"""Bound case-review inputs and provenance, shared by execution and audit."""
+from __future__ import annotations
+
+from edara.errors import ArtifactValidationError
+from .grouped_measurements import critical_specifications
+
+
+def all_parts(inputs):
+    return ['design', *sorted(critical_specifications(inputs['measurement_plan']['payload']))]
+
+
+def failure_context(checker, review, read_bytes):
+    cases = {case['case_id']: case for case in review['validation_cases']}
+    failures = []
+    for run in checker['validation_runs']:
+        if run['comparison']['valid']:
+            continue
+        case = cases[run['case_id']]
+        failures.append(dict(case=case, comparison=run['comparison'],
+            exit_code=run['operation']['result']['exit_code'],
+            records=[dict(path=r['path'], content=read_bytes(r['object_ref']['sha256']).decode('utf-8', errors='replace'))
+                     for r in run['records'] if r['path'] in {'stderr.log','outputs/recomputed.json'}]))
+    return failures
+
+
+def retained_parts(inputs):
+    previous = inputs.get('previous_case_review')
+    if previous is None:
+        return {}
+    parts = all_parts(inputs)
+    affected = {int(row['case']['case_id'].split(':',1)[0].removeprefix('part-'))
+                for row in inputs['case_failures']}
+    retained = {}
+    for index, part in enumerate(parts):
+        # Design is checked again so a bad definition can return to the Proposer.
+        if index == 0 or index in affected:
+            continue
+        prefix = f'part-{index}:'
+        cases = [dict(c, case_id=c['case_id'][len(prefix):])
+                 for c in previous['validation_cases'] if c['case_id'].startswith(prefix)]
+        retained[part] = dict(verdict='accepted', issues=[], validation_cases=cases, dispositions=[])
+    return retained
+
+
+def active_parts(inputs):
+    retained = retained_parts(inputs)
+    return [part for part in all_parts(inputs) if part not in retained]
+
+
+def part_failures(inputs, part):
+    failures = inputs.get('case_failures', [])
+    if part == 'design':
+        return failures
+    index = all_parts(inputs).index(part)
+    return [r for r in failures if r['case']['case_id'].startswith(f'part-{index}:')]
+
+
+def validate_dispositions(payload, inputs, part):
+    rows = payload.get('dispositions')
+    if not isinstance(rows, list):
+        raise ArtifactValidationError('Case review requires explicit dispositions.')
+    if part=='design' and payload['verdict']=='accepted' and rows:
+        raise ArtifactValidationError('Accepted design review leaves case dispositions to their calculation parts.')
+    allowed = {d['problem_id'] for f in part_failures(inputs,part)
+               for d in f['comparison'].get('diagnostics',[])}
+    seen = set()
+    for row in rows:
+        if (not isinstance(row,dict) or set(row) != {'problem_id','action','reason'}
+                or row['problem_id'] not in allowed or row['problem_id'] in seen
+                or row['action'] not in {'case_corrected','checker_defect','measurement_revision','design_revision'}
+                or not isinstance(row['reason'],str) or not row['reason'].strip()):
+            raise ArtifactValidationError('Case disposition lacks its actual problem and independent reason.')
+        seen.add(row['problem_id'])
+        required = {'measurement_revision':'revision_required', 'design_revision':'design_revision_required'}.get(row['action'])
+        if required is not None and payload['verdict'] != required:
+            raise ArtifactValidationError('A definition/design revision cannot preserve acceptance.')
+    if part != 'design' and seen != allowed:
+        raise ArtifactValidationError('Case review omitted a bound failure disposition.')
+
+
+def part_sources(inputs, receipts):
+    """Retained parts reference the prior review, never invent fresh model calls."""
+    active = active_parts(inputs)
+    if len(receipts) > len(active):
+        raise ArtifactValidationError('Extra case-review receipt.')
+    fresh = dict(zip(active,receipts))
+    previous = inputs.get('previous_case_review')
+    result = []
+    old = {s['part']:s for s in previous['part_sources']} if previous else {}
+    for part in all_parts(inputs):
+        if part in fresh:
+            result.append(dict(part=part, source_review_sha256=None, receipt_sha256=fresh[part]))
+        elif part in retained_parts(inputs):
+            result.append(dict(part=part, source_review_sha256=inputs['previous_case_review_sha256'],
+                               receipt_sha256=old[part]['receipt_sha256']))
+    return result
+
+
+def checker_repair_allowed(executions, current, read):
+    """Three attempts without resolving a concrete error restrict only this route."""
+    from .contracts import canonical_json_bytes
+    def evidence(execution):
+        checker=read(execution['skill_result']['outputs']['checker_sha256'])
+        plan=read(checker['measurement_plan_sha256'])
+        review=read(checker['measurement_review_sha256'])
+        cases=[{k:v for k,v in case.items() if k not in {'case_id','explanation'}} for case in review['validation_cases']]
+        signature=canonical_json_bytes(dict(plan=plan['payload'],cases=sorted(cases,key=canonical_json_bytes)))
+        problems={d['problem_id'] for run in checker['validation_runs'] for d in run['comparison'].get('diagnostics',[])}
+        return signature,problems
+    signature,_=evidence(current)
+    seen=set();streak=0;previous=None
+    for execution in [*executions,current]:
+        call=execution['skill_invocation']
+        if (call['capability_id']!='experiment.checker.generate' or call['invocation_id'] in seen
+                or execution['skill_result']['status']!='completed'):
+            continue
+        seen.add(call['invocation_id'])
+        candidate,problems=evidence(execution)
+        if candidate!=signature:
+            continue
+        if not problems:
+            streak=0
+        elif previous is not None and problems < previous:
+            streak=0
+        else:
+            streak+=1
+        previous=problems
+    return streak<3

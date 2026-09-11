@@ -40,9 +40,9 @@ def experiment_pages(store, payload, output, *, result_sha256=None):
         artifact_groups = [('source',implementation['source_artifacts']),('outputs',result['raw_artifacts'])]
         if result['schema_version']==GROUPED_RESULT_SCHEMA:
             verification = values.get(result['verification_sha256'])
-            checker = values[verification['checker_sha256'] if verification else implementation['checker_sha256']]
+            checker = values[verification['checker_sha256'] if verification else implementation_review['checker_sha256']]
             package.update(measurement_plan=values[implementation['measurement_plan_sha256']],
-                measurement_review=values[implementation['measurement_review_sha256']],checker=checker,verification=verification,
+                measurement_review=values[checker['measurement_review_sha256']],checker=checker,verification=verification,
                 verification_review=None if verification is None else values[verification['implementation_review_sha256']],
                 acceptance_scope='Grouped experiment and independent interpretation; X4-B follow-up is reported separately.')
             artifact_groups.append(('checker-source',checker['source_artifacts']))

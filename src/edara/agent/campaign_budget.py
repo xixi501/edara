@@ -263,7 +263,7 @@ class CampaignLedger(LLMBudgetLedger):
         from edara.llm.budget import _priced_microusd
         view = store.view()
         config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-        if config.get('schema_version') not in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8'}:
+        if config.get('schema_version') not in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9'}:
             return
         if not self.permits_store(store):
             raise StateStoreError('Follow-up protection lacks its campaign binding.')
@@ -281,7 +281,7 @@ class CampaignLedger(LLMBudgetLedger):
             pending.append('scientific_reviewer')
         if not result_reviewed and capability != 'experiment.result.review':
             pending.append('scientific_reviewer')
-        if config['schema_version']=='edara.agent-runtime-config/v8':
+        if config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9'}:
             for needed,role,success_key in (
                 ('experiment.measurement.plan','proposer',None),
                 ('experiment.measurement.review','scientific_reviewer','accepted'),

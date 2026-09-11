@@ -12,12 +12,13 @@ from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
 from .grouped_measurements import (
     PLAN_SCHEMA, LEGACY_PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
+    REVISED_REVIEW_SCHEMA, DIAGNOSTIC_CHECKER_SCHEMA,
     validate_measurement_plan, validate_measurement_review, validate_plan_card,
     check_raw_tables, compare_grouped_results, derive_verified_result, validate_review_coverage,
 )
 from .experiment_checker import (
     validate_checker, validate_verification, verification_input, calculation_queries,
-    compare_known_answers, checker_output,
+    compare_known_answers, checker_output, checker_comparison,
 )
 from .measurement_skills import (
     PLAN_CAPABILITY, REVIEW_CAPABILITY, CHECKER_CAPABILITY, VERIFY_CAPABILITY,
@@ -54,7 +55,7 @@ def validate_request(view, request):
     if cap!=CHECKER_CAPABILITY:
         inputs.update(resource_and_adoption_context(view,call,read))
     part = None
-    if cap == REVIEW_CAPABILITY and prepared['skill_spec']['skill_version'] == 'v3':
+    if cap == REVIEW_CAPABILITY and prepared['skill_spec']['skill_version'] in {'v3','v4'}:
         ordinal = int(request['operation_id'].rsplit(':',1)[1])
         parts = review_parts(inputs)
         if ordinal >= len(parts):
@@ -88,7 +89,7 @@ def original_payload(view, call, batch=None):
         matches.append((record,view.read_object(ObjectRef.parse(record['request_ref']))))
     matches.sort(key=lambda pair:int(pair[1]['operation_id'].rsplit(':',1)[1]))
     prepared = view.get('skill_invocations',call['invocation_id'])
-    split = call['capability_id']==REVIEW_CAPABILITY and prepared['skill_spec']['skill_version']=='v3'
+    split = call['capability_id']==REVIEW_CAPABILITY and prepared['skill_spec']['skill_version'] in {'v3','v4'}
     if not matches or (not split and len(matches)!=1):
         raise StateStoreError('Measurement execution requires its saved original responses.')
     payloads, bindings = [], []
@@ -151,13 +152,14 @@ def validate_transition(view, batch):
         if update.collection == 'model_requests':
             validate_request(view, view.read_object(update.value))
     protected = {PLAN_SCHEMA, LEGACY_PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
-                 'edara.experiment-implementation/v3', 'edara.experiment-result/v3','edara.experiment-implementation-review/v2'}
+                 REVISED_REVIEW_SCHEMA, DIAGNOSTIC_CHECKER_SCHEMA,
+                 'edara.experiment-implementation/v3', 'edara.experiment-implementation/v4', 'edara.experiment-result/v3','edara.experiment-implementation-review/v2'}
     executions = [u for u in batch.updates if u.collection == 'executions']
     owners = {PLAN_CAPABILITY:{PLAN_SCHEMA:'measurement_plan_sha256'},
-        REVIEW_CAPABILITY:{PLAN_REVIEW_SCHEMA:'measurement_review_sha256',PARTITIONED_REVIEW_SCHEMA:'measurement_review_sha256'},
-        CHECKER_CAPABILITY:{CHECKER_SCHEMA:'checker_sha256'},
+        REVIEW_CAPABILITY:{PLAN_REVIEW_SCHEMA:'measurement_review_sha256',PARTITIONED_REVIEW_SCHEMA:'measurement_review_sha256',REVISED_REVIEW_SCHEMA:'measurement_review_sha256'},
+        CHECKER_CAPABILITY:{CHECKER_SCHEMA:'checker_sha256',DIAGNOSTIC_CHECKER_SCHEMA:'checker_sha256'},
         VERIFY_CAPABILITY:{VERIFICATION_SCHEMA:'verification_sha256','edara.experiment-result/v3':'experiment_result_sha256'},
-        'experiment.code.generate':{'edara.experiment-implementation/v3':'implementation_sha256'},
+        'experiment.code.generate':{'edara.experiment-implementation/v3':'implementation_sha256','edara.experiment-implementation/v4':'implementation_sha256'},
         'experiment.implementation.review':{'edara.experiment-implementation-review/v2':'implementation_review_sha256'},
         'experiment.run.local':{'edara.experiment-result/v3':'experiment_result_sha256'}}
     claimed=set()
@@ -194,9 +196,10 @@ def validate_transition(view, batch):
             if (receipt['request_sha256'] != research_request_sha256(request['model_identity'], request['messages'])
                     or receipt['response_sha256'] != response_sha):
                 raise StateStoreError('Measurement receipt belongs to another request.')
-            if cap==REVIEW_CAPABILITY and prepared['skill_spec']['skill_version']=='v3':
+            if cap==REVIEW_CAPABILITY and prepared['skill_spec']['skill_version'] in {'v3','v4'}:
                 parts=actual.get('part_receipt_sha256s',[])
-                if actual['schema_version']!=PARTITIONED_REVIEW_SCHEMA or len(parts)!=len(bindings):
+                schema=REVISED_REVIEW_SCHEMA if prepared['skill_spec']['skill_version']=='v4' else PARTITIONED_REVIEW_SCHEMA
+                if actual['schema_version']!=schema or len(parts)!=len(bindings):
                     raise StateStoreError('Partitioned measurement review omits its actual receipts.')
                 for sha,(part_request,part_response_sha) in zip(parts,bindings):
                     part_receipt=read(sha)
@@ -215,7 +218,17 @@ def validate_transition(view, batch):
             validate_measurement_review(actual)
             plan = read(call['inputs']['measurement_plan_sha256'])
             validate_review_coverage(actual,plan)
-            if (set(payload) != {'verdict','issues','validation_cases'} or any(actual[k] != v for k, v in payload.items())
+            revised=prepared['skill_spec']['skill_version']=='v4'
+            if revised:
+                from .measurement_revision import part_sources
+                inputs=model_inputs(cap,call,read,lambda sha:view.read_blob(refs.get(sha) or view.reference('research_artifacts',sha)))
+                if (actual['part_sources']!=part_sources(inputs,actual['part_receipt_sha256s'])
+                        or actual['resource_preparation_sha256']!=call['inputs']['resource_preparation_sha256']
+                        or any(actual[k]!=(call['inputs'][source] if call['inputs'][source]!='0'*64 else None)
+                               for k,source in [('previous_review_sha256','previous_review_sha256'),('failure_checker_sha256','failure_checker_sha256')])):
+                    raise StateStoreError('Case review claims unrelated or fabricated inherited parts.')
+            fields={'verdict','issues','validation_cases'} | ({'dispositions'} if revised else set())
+            if (set(payload) != fields or any(actual[k] != v for k, v in payload.items())
                     or actual['reviewer_identity'] != request['model_identity']
                     or actual['measurement_plan_sha256'] != canonical_sha256(plan)
                     or actual['execution_card_sha256'] != plan['execution_card_sha256']
@@ -224,6 +237,9 @@ def validate_transition(view, batch):
                 raise StateStoreError('Measurement acceptance differs from the saved independent review.')
         elif cap == CHECKER_CAPABILITY:
             validate_checker(actual)
+            expected_schema=DIAGNOSTIC_CHECKER_SCHEMA if prepared['skill_spec']['skill_version']=='v3' else CHECKER_SCHEMA
+            if actual['schema_version']!=expected_schema:
+                raise StateStoreError('Checker version differs from its frozen Skill.')
             plan = read(call['inputs']['measurement_plan_sha256'])
             review = read(call['inputs']['measurement_review_sha256'])
             if (actual['measurement_plan_sha256'] != canonical_sha256(plan) or actual['measurement_review_sha256'] != canonical_sha256(review)
@@ -248,7 +264,7 @@ def validate_transition(view, batch):
                 rows, errors = saved_operation(view, refs, execution, run['operation'], run['records'],
                     checker=actual, plan=plan, raw={r['path']: r['content'].encode() for r in case['raw_files']},
                     queries=calculation_queries(plan, answers=case['expected_measurements']), calculation_test=True)
-                if run['comparison'] != compare_known_answers(plan, case['expected_measurements'], rows, errors):
+                if run['comparison'] != checker_comparison(actual,plan,case,rows,errors):
                     raise StateStoreError('Checker claims a different known-answer test result.')
             if result['outputs']['checks_passed'] != all(r['comparison']['valid'] for r in actual['validation_runs']):
                 raise StateStoreError('Checker readiness differs from its actual tests.')

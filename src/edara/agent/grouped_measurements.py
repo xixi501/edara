@@ -27,6 +27,9 @@ GROUPED_IMPLEMENTATION_SCHEMA = 'edara.experiment-implementation/v3'
 GROUPED_RESULT_SCHEMA = 'edara.experiment-result/v3'
 GROUPED_OUTPUT_SCHEMA = 'edara.grouped-measurements/v1'
 CHECKER_SCHEMA = 'edara.experiment-checker/v1'
+DIAGNOSTIC_CHECKER_SCHEMA = 'edara.experiment-checker/v2'
+REVISED_REVIEW_SCHEMA = 'edara.experiment-measurement-review/v3'
+EARLY_IMPLEMENTATION_SCHEMA = 'edara.experiment-implementation/v4'
 VERIFICATION_SCHEMA = 'edara.experiment-verification/v1'
 
 
@@ -243,9 +246,12 @@ def validate_plan_card(plan, card):
 
 
 def validate_measurement_review(value):
-    extra = ' part_receipt_sha256s' if value.get('schema_version') == PARTITIONED_REVIEW_SCHEMA else ''
+    revised = value.get('schema_version') == REVISED_REVIEW_SCHEMA
+    extra = ' part_receipt_sha256s' if value.get('schema_version') in {PARTITIONED_REVIEW_SCHEMA, REVISED_REVIEW_SCHEMA} else ''
+    if revised:
+        extra += ' previous_review_sha256 failure_checker_sha256 resource_preparation_sha256 part_sources dispositions'
     _fields(value, 'schema_version review_id source_state_ref measurement_plan_sha256 execution_card_sha256 design_origin_sha256 reviewer_identity reviewer_receipt_sha256 verdict issues validation_cases created_at'+extra, 'Measurement review')
-    if value['schema_version'] not in {PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA}:
+    if value['schema_version'] not in {PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA, REVISED_REVIEW_SCHEMA}:
         raise ArtifactValidationError('Unsupported measurement review version.')
     if extra:
         parts = value['part_receipt_sha256s']
@@ -253,6 +259,27 @@ def validate_measurement_review(value):
             raise ArtifactValidationError('Partitioned review needs its ordered distinct original receipts.')
         for part in parts:
             _sha(part, 'Review part receipt')
+    if revised:
+        _sha(value['resource_preparation_sha256'],'Case review resources')
+        for key in ('previous_review_sha256','failure_checker_sha256'):
+            if value[key] is not None:
+                _sha(value[key],key)
+        if (value['previous_review_sha256'] is None) != (value['failure_checker_sha256'] is None):
+            raise ArtifactValidationError('Case revision requires both original review and failed checker.')
+        sources = value['part_sources']
+        if not isinstance(sources,list) or not sources or len({r['part'] for r in sources}) != len(sources):
+            raise ArtifactValidationError('Case review requires distinct part sources.')
+        fresh = []
+        for source in sources:
+            _fields(source,'part source_review_sha256 receipt_sha256','Review part source')
+            _text(source['part'],'Calculation part')
+            _sha(source['receipt_sha256'],'Calculation receipt')
+            if source['source_review_sha256'] is None:
+                fresh.append(source['receipt_sha256'])
+            elif source['source_review_sha256'] != value['previous_review_sha256']:
+                raise ArtifactValidationError('Retained calculation has an unrelated review source.')
+        if fresh != value['part_receipt_sha256s'] or not isinstance(value['dispositions'],list):
+            raise ArtifactValidationError('Case review fresh receipts or dispositions differ.')
     StateRef.parse(value['source_state_ref'])
     for name in ('measurement_plan_sha256', 'execution_card_sha256', 'design_origin_sha256', 'reviewer_receipt_sha256'):
         _sha(value[name], name)
@@ -530,4 +557,5 @@ CODECS = (
     ObjectCodec('research_artifact', PLAN_SCHEMA, validate_measurement_plan, 'artifact_json'),
     ObjectCodec('research_artifact', PLAN_REVIEW_SCHEMA, validate_measurement_review, 'artifact_json'),
     ObjectCodec('research_artifact', PARTITIONED_REVIEW_SCHEMA, validate_measurement_review, 'artifact_json'),
+    ObjectCodec('research_artifact', REVISED_REVIEW_SCHEMA, validate_measurement_review, 'artifact_json'),
 )

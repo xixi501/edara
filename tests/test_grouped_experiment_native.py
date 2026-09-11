@@ -9,7 +9,124 @@ from edara.agent.experiment_input import derive_adoption,validate_bundle
 from edara.agent.store_v2 import StateRef,StateStoreError
 
 
-def test_partitioned_review_reuses_design_after_truncation_and_restart(tmp_path,monkeypatch):
+def test_repairable_measurement_revision_reuses_code_as_draft(tmp_path,monkeypatch):
+    from edara.agent.execution_state import read_skill_executions
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    config['schema_version']='edara.agent-runtime-config/v9'
+    original=f.Transport.response
+    def response(transport,text):
+        payload=original(transport,text)
+        prompt=json.loads(text.split('\n<output_correction>',1)[0])
+        if prompt['operation']=='experiment.measurement.plan' and 'previous_measurement_plan' in prompt['inputs']:
+            # Explicit synthetic definition change, accepted independently by the fake Reviewer.
+            payload['metrics'][0]['definition']+=' Count unique sample identities, not intermediate steps.'
+        return payload
+    monkeypatch.setattr(f.Transport,'response',response)
+    original_turn=f.GroupedCoding.turn
+    drafts=[]
+    def turn(coder,**kwargs):
+        draft=kwargs['bundle'].get('previous_draft')
+        if draft:
+            assert draft['files'] and draft['qualification'].startswith('draft_only')
+            drafts.append(draft['implementation_sha256'])
+        return original_turn(coder,**kwargs)
+    monkeypatch.setattr(f.GroupedCoding,'turn',turn)
+    def choose(view,default):
+        for cap in ['proposal.method.design','experiment.measurement.plan','experiment.code.generate','experiment.checker.generate']:
+            found=next((a for a in view['legal_actions'] if a['capability_id']==cap),None)
+            if found:return found
+        return default
+    with create_run(tmp_path/'run',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(choose_action=choose,missing_checker_output_once=True)) as task:
+        f.advance_until(task,'experiment.result.review')
+        executions=read_skill_executions(task.store.view())
+        codes=[e for e in executions if e['skill_invocation']['capability_id']=='experiment.code.generate']
+        assert len(codes)==2 and drafts
+        old_sha=codes[0]['skill_result']['outputs']['implementation_sha256']
+        assert set(drafts)=={old_sha}
+        assert codes[1]['skill_invocation']['inputs']['previous_implementation_sha256']==old_sha
+        assert codes[0]['skill_invocation']['inputs']['measurement_plan_sha256']!=codes[1]['skill_invocation']['inputs']['measurement_plan_sha256']
+        reviews=[e for e in executions if e['skill_invocation']['capability_id']=='experiment.implementation.review']
+        assert len(reviews)==1 and reviews[0]['skill_invocation']['inputs']['implementation_sha256']==codes[1]['skill_result']['outputs']['implementation_sha256']
+        assert task.store.verify()['verdict']=='passed'
+
+
+@pytest.mark.parametrize('code_first',[True,False])
+def test_repairable_checker_re_review_and_early_code_join(tmp_path,code_first):
+    from edara.agent.execution_state import read_skill_executions
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    config['schema_version']='edara.agent-runtime-config/v9'
+    def choose(view,default):
+        order=['proposal.method.design','experiment.measurement.review']
+        order+=['experiment.code.generate','experiment.checker.generate'] if code_first else ['experiment.checker.generate','experiment.code.generate']
+        for cap in order:
+            found=next((a for a in view['legal_actions'] if a['capability_id']==cap),None)
+            if found:return found
+        return default
+    with create_run(tmp_path/'run',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(choose_action=choose,missing_checker_output_once=True)) as task:
+        f.advance_until(task,'experiment.result.review')
+        executions=[e for e in read_skill_executions(task.store.view()) if e['skill_result']['status']=='completed']
+        caps=[e['skill_invocation']['capability_id'] for e in executions]
+        assert caps.count('experiment.code.generate')==1
+        assert caps.count('experiment.measurement.review')==2
+        assert caps.count('experiment.checker.generate')==2
+        assert caps.count('experiment.run.local')==1
+        assert (caps.index('experiment.code.generate')<caps.index('experiment.checker.generate'))==code_first
+        impl=next(e for e in executions if e['skill_invocation']['capability_id']=='experiment.code.generate')
+        implementation=task.store.view().get('research_artifacts',impl['skill_result']['outputs']['implementation_sha256'])
+        assert implementation['schema_version']=='edara.experiment-implementation/v4'
+        assert 'checker_sha256' not in implementation
+        assert task.store.verify()['verdict']=='passed'
+
+
+@pytest.mark.skipif(not os.environ.get('EDARA_GROUPED_DOCKER_CONFIG'),reason='Requires explicit local Docker test configuration')
+def test_repairable_actual_container_case_correction_and_formal_data(tmp_path,monkeypatch):
+    from pathlib import Path
+    from edara.agent.execution_state import read_skill_executions
+    import grouped_calculation_fixture as calculations
+    frozen=json.loads(Path(os.environ['EDARA_GROUPED_DOCKER_CONFIG']).read_bytes())
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    config['schema_version']='edara.agent-runtime-config/v9'
+    config['exploration']['container']=frozen['exploration']['container']
+    for role in config['roles']:
+        config['roles'][role]['limits']['request_input_token_bound']=frozen['roles'][role]['limits']['request_input_token_bound']
+    original=f.Transport.response
+    injected=[]
+    def response(transport,text):
+        prompt=json.loads(text.split('\n<output_correction>',1)[0])
+        payload=original(transport,text)
+        if prompt['operation']=='experiment.measurement.review' and prompt.get('review_part')!='design':
+            if not injected:
+                payload['validation_cases'][0]['expected_measurements'][0]['value']+=1
+                injected.append(True)
+            for disposition in payload.get('dispositions',[]):
+                disposition.update(action='case_corrected',reason='The injected reference error is corrected to the fixed independently derived fixture value.')
+        return payload
+    monkeypatch.setattr(f.Transport,'response',response)
+    def choose(view,default):
+        for cap in ['proposal.method.design','experiment.code.generate','experiment.measurement.review','experiment.checker.generate']:
+            found=next((a for a in view['legal_actions'] if a['capability_id']==cap),None)
+            if found:return found
+        return default
+    with create_run(tmp_path/'run',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(actual_container=True,measurement_case=calculations,choose_action=choose)) as task:
+        f.advance_until(task,'experiment.result.review')
+        completed=[e for e in read_skill_executions(task.store.view()) if e['skill_result']['status']=='completed']
+        caps=[e['skill_invocation']['capability_id'] for e in completed]
+        assert caps.count('experiment.code.generate')==caps.count('experiment.run.local')==1
+        assert caps.count('experiment.checker.generate')==caps.count('experiment.measurement.review')==2
+        values=[r['value'] for r in export_payload(task.store)['materials']]
+        reviews=[v for v in values if v['schema_version']=='edara.experiment-measurement-review/v3']
+        revised=next(v for v in reviews if v['previous_review_sha256'])
+        assert any(p['source_review_sha256'] is not None for p in revised['part_sources'])
+        checked=next(v for v in values if v['schema_version']=='edara.experiment-result/v3' and v['verification_sha256'])
+        assert checked['execution_validity']=='valid' and len(checked['measurements'])==162
+        assert task.store.verify()['verdict']=='passed'
+
+
+@pytest.mark.parametrize('repairable',[False,True])
+def test_partitioned_review_reuses_design_after_truncation_and_restart(tmp_path,monkeypatch,repairable):
     import base64
     from edara.agent.call_journal import ModelCallJournal
     from edara.agent.research_memory import context_query
@@ -18,6 +135,7 @@ def test_partitioned_review_reuses_design_after_truncation_and_restart(tmp_path,
     from edara.agent.store_v2 import ObjectRef
     from edara.agent.grouped_measurements import PARTITIONED_REVIEW_SCHEMA
     config,topic,basis=f.config_and_inputs(tmp_path)
+    if repairable:config['schema_version']='edara.agent-runtime-config/v9'
     config['roles']['scientific_reviewer']['parameters']['max_tokens']=64
     config['roles']['scientific_reviewer']['limits']['request_output_token_bound']=128
     original=ModelCallJournal.save_response
@@ -48,7 +166,7 @@ def test_partitioned_review_reuses_design_after_truncation_and_restart(tmp_path,
     with resume_run(path,ports_builder=f.ports()) as task:
         review=f.advance_until(task,'experiment.measurement.review')
         artifact=task.store.view().get('research_artifacts',review['skill_result']['outputs']['measurement_review_sha256'])
-        assert artifact['schema_version']==PARTITIONED_REVIEW_SCHEMA and artifact['verdict']=='accepted'
+        assert artifact['schema_version']==('edara.experiment-measurement-review/v3' if repairable else PARTITIONED_REVIEW_SCHEMA) and artifact['verdict']=='accepted'
         assert len(artifact['part_receipt_sha256s'])==2
         assert review['skill_result']['usage']['model_calls']==1
         assert len(task.store.view().references('output_reuses'))==1
@@ -71,9 +189,11 @@ def test_partitioned_review_rejects_missing_and_wrong_part():
         validate_review_part(dict(design,validation_cases=[{}]),inputs,'design')
 
 
+@pytest.mark.parametrize('repairable',[False,True])
 @pytest.mark.parametrize('wrong_formal',[False,True])
-def test_grouped_native_execution_and_audit(tmp_path,wrong_formal,monkeypatch):
+def test_grouped_native_execution_and_audit(tmp_path,wrong_formal,monkeypatch,repairable):
     config,topic,basis=f.config_and_inputs(tmp_path)
+    if repairable:config['schema_version']='edara.agent-runtime-config/v9'
     with create_run(tmp_path/'run',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
                     ports_builder=f.ports(wrong_formal=wrong_formal)) as task:
         from dataclasses import replace

@@ -11,13 +11,14 @@ from .contracts import canonical_json_bytes
 from .experiment_cycle import _content_id
 from .grouped_measurements import (
     PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
+    REVISED_REVIEW_SCHEMA, DIAGNOSTIC_CHECKER_SCHEMA,
     validate_measurement_plan, validate_measurement_review, validate_plan_payload,
     validate_plan_card, critical_specifications, specification_key, check_raw_tables,
     compare_grouped_results, derive_verified_result, validate_review_coverage,
 )
 from .experiment_checker import (
     validate_checker_payload, validate_checker, validate_verification, execute_checker,
-    checker_sources, calculation_queries, compare_known_answers,
+    checker_sources, calculation_queries, compare_known_answers, compare_calculation_case, repair_comparison,
 )
 from .proposal_model_ports import _ProposalModelPort
 from .proposal_skills import _ProposalSkill, _digest
@@ -152,12 +153,26 @@ def request_definition(capability, inputs, *, review_part=None):
                 'sample identities and consistency of derived columns with primitive values. Keep enough significant '
                 'digits for the declared tolerance; do not round a reference and demand exact equality. If precision '
                 'cannot satisfy the plan, return revision_required. Prefer exactly hand-computable examples where possible.')
+        if inputs.get('revision_protocol'):
+            inputs={k:v for k,v in inputs.items() if k not in {'previous_case_review','previous_case_review_sha256'}}
+            contract = dict(contract, dispositions=[dict(problem_id='bound failure ID',
+                action='case_corrected|checker_defect|measurement_revision|design_revision', reason='independent derivation and response')])
+            instruction += (' Include dispositions=[] on an initial review. On re-review resolve each supplied problem '
+                'using the literal input and independently derived mathematics. A checker value is evidence of a discrepancy, '
+                'not the answer. Correct a case only with an independent derivation. A bad definition requires '
+                'revision_required; a scientific change requires design_revision_required. Do not drop critical coverage.')
+            if review_part=='design':
+                instruction += (' This design-only call returns dispositions=[] when accepted; the calculation parts '
+                    'will resolve case and script differences. Only report dispositions here for blocking definition or design changes.')
         return dict(operation=capability, review_part=review_part, instruction=instruction,
                     output_contract=contract, inputs=inputs)
     return dict(operation=capability, instruction=instruction, output_contract=contract, inputs=inputs)
 
 
 def review_parts(inputs):
+    if inputs.get('revision_protocol'):
+        from .measurement_revision import active_parts
+        return active_parts(inputs)
     return ['design', *sorted(critical_specifications(inputs['measurement_plan']['payload']))]
 
 
@@ -171,14 +186,26 @@ def calculation_part_inputs(inputs, target):
             if dependency not in needed:
                 needed.add(dependency)
                 pending.append(dependency)
-    return dict(target_calculation=target, measurement_plan_sha256=_digest(plan),
+    result = dict(target_calculation=target, measurement_plan_sha256=_digest(plan),
         method=inputs['method'], experiment_plan=inputs['experiment_plan'],
         raw_tables=plan['payload']['raw_tables'],
         metrics=[specs[key] for key in sorted(needed)],
         decision_rules=[r for r in plan['payload']['decision_rules'] if set(r['required_metrics']) & needed])
+    if inputs.get('revision_protocol'):
+        from .measurement_revision import part_failures
+        result.update(revision_protocol=True, case_failures=part_failures(inputs,target))
+    return result
 
 
 def validate_review_part(payload, inputs, part):
+    if inputs.get('revision_protocol'):
+        from .measurement_revision import validate_dispositions
+        if not isinstance(payload,dict) or set(payload) != {'verdict','issues','validation_cases','dispositions'}:
+            raise ArtifactValidationError('Case review part requires dispositions and complete review fields.')
+        validate_dispositions(payload,inputs,part)
+        validate_review_part({k:v for k,v in payload.items() if k!='dispositions'},
+                             {k:v for k,v in inputs.items() if k!='revision_protocol'},part)
+        return payload
     if not isinstance(payload, dict) or set(payload) != {'verdict', 'issues', 'validation_cases'}:
         raise ArtifactValidationError('Review part needs verdict, issues and validation_cases.')
     accepted = payload['verdict'] == 'accepted'
@@ -228,6 +255,32 @@ def validate_case_csv(case, tables):
 
 
 def merge_review_parts(inputs, payloads):
+    if inputs.get('revision_protocol'):
+        from .measurement_revision import all_parts, retained_parts
+        active = review_parts(inputs)
+        if not payloads or len(payloads)>len(active):
+            raise ArtifactValidationError('Case review has missing or extra calls.')
+        dispositions=[]
+        fresh={}
+        for part,payload in zip(active,payloads):
+            validate_review_part(payload,inputs,part)
+            dispositions.extend(payload['dispositions'])
+            if payload['verdict']!='accepted':
+                if part!=active[len(payloads)-1]:
+                    raise ArtifactValidationError('Case review continued after rejection.')
+                return dict(payload,dispositions=dispositions)
+            fresh[part]=payload
+        if len(fresh)!=len(active):
+            raise ArtifactValidationError('Case review omits a required part.')
+        cases=[]
+        retained=retained_parts(inputs)
+        for index,part in enumerate(all_parts(inputs)):
+            payload=fresh[part] if part in fresh else retained[part]
+            if part in retained:
+                validate_review_part({k:v for k,v in payload.items() if k!='dispositions'},
+                                     {k:v for k,v in inputs.items() if k!='revision_protocol'},part)
+            cases.extend(dict(c,case_id=f'part-{index}:'+c['case_id']) for c in payload['validation_cases'])
+        return dict(verdict='accepted',issues=[],validation_cases=cases,dispositions=dispositions)
     parts = review_parts(inputs)
     if not payloads or len(payloads) > len(parts):
         raise ArtifactValidationError('Partitioned review has missing or extra calls.')
@@ -293,6 +346,13 @@ def model_inputs(capability, call, read, read_bytes=None):
         if previous != '0'*64:
             review = validate_measurement_review(read(previous))
             inputs.update(previous_measurement_plan=read(review['measurement_plan_sha256']), previous_review=review)
+        failed=call['inputs'].get('failure_checker_sha256','0'*64)
+        if failed!='0'*64:
+            from .measurement_revision import failure_context
+            checker=validate_checker(read(failed))
+            review=validate_measurement_review(read(checker['measurement_review_sha256']))
+            inputs.update(previous_measurement_plan=read(checker['measurement_plan_sha256']),
+                          case_failures=failure_context(checker,review,read_bytes))
         return inputs
     plan = validate_measurement_plan(read(call['inputs']['measurement_plan_sha256']))
     inputs = dict(measurement_plan=plan,
@@ -301,6 +361,24 @@ def model_inputs(capability, call, read, read_bytes=None):
     if capability == REVIEW_CAPABILITY:
         inputs.update(design_origin=read(plan['design_origin_sha256']),
                       resource_preparation=read(call['inputs']['resource_preparation_sha256']))
+        if 'failure_checker_sha256' in call['inputs']:
+            inputs['revision_protocol']=True
+            failed=call['inputs']['failure_checker_sha256']
+            previous=call['inputs']['previous_review_sha256']
+            if (failed=='0'*64)!=(previous=='0'*64):
+                raise ArtifactValidationError('Case re-review needs both prior review and failed checker.')
+            if failed!='0'*64:
+                from .measurement_revision import failure_context
+                checker=validate_checker(read(failed))
+                review=validate_measurement_review(read(previous))
+                if (review['schema_version']!=REVISED_REVIEW_SCHEMA or review['verdict']!='accepted'
+                        or review['measurement_plan_sha256']!=_digest(plan)
+                        or review['resource_preparation_sha256']!=call['inputs']['resource_preparation_sha256']
+                        or checker['measurement_plan_sha256']!=_digest(plan)
+                        or checker['measurement_review_sha256']!=previous):
+                    raise ArtifactValidationError('Case re-review differs from its original fixed inputs.')
+                inputs.update(previous_case_review=review, previous_case_review_sha256=previous,
+                    case_failures=failure_context(checker,review,read_bytes))
     if capability == CHECKER_CAPABILITY:
         previous = call['inputs'].get('previous_checker_sha256', '0'*64)
         if previous != '0'*64:
@@ -311,7 +389,7 @@ def model_inputs(capability, call, read, read_bytes=None):
             cases = {c['case_id']: c for c in review['validation_cases']}
             diagnostics = []
             for run in checker['validation_runs']:
-                diagnostic = dict(case_id=run['case_id'], comparison=run['comparison'],
+                diagnostic = dict(case_id=run['case_id'], comparison=repair_comparison(run['comparison']),
                     exit_code=run['operation']['result']['exit_code'],
                     stderr=''.join(read_bytes(s['object_ref']['sha256']).decode('utf-8', errors='replace')
                         for s in run['records'] if s['path']=='stderr.log'))
@@ -341,11 +419,12 @@ def model_inputs(capability, call, read, read_bytes=None):
 
 
 class MeasurementModelSkill(_ProposalSkill):
-    def __init__(self, workspace, port, capability, *, executor=None, work_root=None):
+    def __init__(self, workspace, port, capability, *, executor=None, work_root=None, repairable=False):
         super().__init__(workspace)
         if capability not in SYSTEM:
             raise StateStoreError('Unsupported measurement model Skill.')
         self.port, self.capability, self.executor, self.work_root = port, capability, executor, work_root
+        self.repairable=repairable
         self.identity = self._bind_model_port(port, role='reviewer' if capability == REVIEW_CAPABILITY else 'proposer')
         fields = ({k+'_sha256': 'sha256' for k in ('execution_card', 'experiment_plan', 'method', 'design_origin', 'resource_preparation')}
                   if capability == PLAN_CAPABILITY else {'measurement_plan_sha256': 'sha256',
@@ -355,10 +434,14 @@ class MeasurementModelSkill(_ProposalSkill):
         elif capability == CHECKER_CAPABILITY:
             fields['previous_checker_sha256'] = 'sha256'
             fields['previous_verification_sha256'] = 'sha256'
+        if repairable and capability in {PLAN_CAPABILITY,REVIEW_CAPABILITY}:
+            fields['failure_checker_sha256']='sha256'
+            fields['previous_review_sha256']='sha256'
         outputs = ({'measurement_plan_sha256': 'sha256'} if capability == PLAN_CAPABILITY else
                    {'measurement_review_sha256': 'sha256', 'accepted': 'boolean'} if capability == REVIEW_CAPABILITY else
                    {'checker_sha256': 'sha256', 'checks_passed': 'boolean'})
-        self._spec = build_skill_spec(skill_id='skill.'+capability, skill_version='v3' if capability == REVIEW_CAPABILITY else 'v2', capability_id=capability,
+        version=('v4' if capability==REVIEW_CAPABILITY else 'v3') if repairable else ('v3' if capability==REVIEW_CAPABILITY else 'v2')
+        self._spec = build_skill_spec(skill_id='skill.'+capability, skill_version=version, capability_id=capability,
             input_schema=fields, output_schema=outputs,
             required_permissions=['filesystem_read', 'filesystem_write', 'model_calls'] + (['external_execution'] if capability == CHECKER_CAPABILITY else []),
             evidence_requirement='independent_evaluator', failure_classes=['plan_error', 'harness_failure', 'code_failure'],
@@ -415,12 +498,18 @@ class MeasurementModelSkill(_ProposalSkill):
         elif self.capability == REVIEW_CAPABILITY:
             plan = inputs['measurement_plan']
             def build_review():
-                if not isinstance(payload, dict) or set(payload) != {'verdict', 'issues', 'validation_cases'}:
+                if not isinstance(payload, dict) or set(payload) != ({'verdict', 'issues', 'validation_cases','dispositions'} if self.repairable else {'verdict', 'issues', 'validation_cases'}):
                     raise ArtifactValidationError('Measurement review needs verdict, issues and validation_cases.')
-                body = dict(schema_version=PARTITIONED_REVIEW_SCHEMA, part_receipt_sha256s=part_receipts, **common,
+                body = dict(schema_version=REVISED_REVIEW_SCHEMA if self.repairable else PARTITIONED_REVIEW_SCHEMA, part_receipt_sha256s=part_receipts, **common,
                     measurement_plan_sha256=_digest(plan), execution_card_sha256=plan['execution_card_sha256'],
                     design_origin_sha256=plan['design_origin_sha256'], reviewer_identity=self.identity,
                     reviewer_receipt_sha256=receipt_sha, **payload)
+                if self.repairable:
+                    from .measurement_revision import part_sources
+                    body.update(previous_review_sha256=call['inputs']['previous_review_sha256'] if call['inputs']['previous_review_sha256']!='0'*64 else None,
+                        failure_checker_sha256=call['inputs']['failure_checker_sha256'] if call['inputs']['failure_checker_sha256']!='0'*64 else None,
+                        resource_preparation_sha256=call['inputs']['resource_preparation_sha256'],
+                        part_sources=part_sources(inputs,part_receipts))
                 value = validate_measurement_review(dict(body, review_id=_content_id('measurement-review', body)))
                 return validate_review_coverage(value, plan)
             value = validate_generated(model, build_review)
@@ -447,9 +536,9 @@ class MeasurementModelSkill(_ProposalSkill):
                     queries=calculation_queries(plan, answers=case['expected_measurements']),
                     operation_id=call['invocation_id']+':known-answer:'+str(index), calculation_test=True)
                 runs.append(dict(case_id=case['case_id'], operation=record, records=saved,
-                    comparison=compare_known_answers(plan, case['expected_measurements'], rows, errors)))
+                    comparison=compare_calculation_case(plan,case,rows,errors) if self.repairable else compare_known_answers(plan, case['expected_measurements'], rows, errors)))
                 artifacts.extend(r['object_ref']['sha256'] for r in saved)
-            body = dict(schema_version=CHECKER_SCHEMA, **common, measurement_plan_sha256=_digest(plan),
+            body = dict(schema_version=DIAGNOSTIC_CHECKER_SCHEMA if self.repairable else CHECKER_SCHEMA, **common, measurement_plan_sha256=_digest(plan),
                 measurement_review_sha256=_digest(review), proposer_receipt_sha256=receipt_sha,
                 entrypoint=payload['entrypoint'], summary=payload['summary'], source_artifacts=sources,
                 files=sorted(files, key=lambda r: r['path']), validation_runs=runs)

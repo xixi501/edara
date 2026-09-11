@@ -5940,6 +5940,153 @@
       ],
       "status": "in_progress",
       "title": "\u5206\u7ec4\u5b9e\u9a8c\u7ed3\u679c\u4e0e\u5173\u952e\u8ba1\u7b97\u72ec\u7acb\u590d\u6838"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_grouped_measurements.py::test_calculation_diagnostics_separate_count_unit_and_numerical_precision",
+          "tests/test_grouped_measurements.py::test_calculation_diagnostics_report_invalid_case_and_missing_group",
+          "tests/test_grouped_experiment_native.py::test_repairable_checker_re_review_and_early_code_join"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u65e7 run \u4fdd\u6301\u51bb\u7ed3\u4ee3\u7801\u548c\u539f\u7ed3\u8bba\uff1b\u672c\u8f6e\u4f7f\u7528\u4fdd\u7559\u54cd\u5e94\u56de\u653e\u3001\u5408\u6210\u95ed\u73af\u548c\u65b0\u7684\u771f\u5b9e\u89c2\u5bdf\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.repair_routing",
+            "metric_id": "repair_routing",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.early_trial",
+            "metric_id": "early_trial",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_experiment",
+            "metric_id": "real_experiment",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.independent_interpretation",
+            "metric_id": "independent_interpretation",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "094fca57fc1fd74cac571ddc9addbc4f8cab1290",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "77ee74101f48305b26784e0aee5509415138e3f67f0cc2974b4d42d51a902eeb",
+        "inputs": [
+          {
+            "path": "src/edara/agent/measurement_skills.py",
+            "sha256": "da9a470a0ebfdd7285158ab8936c56730c37cfec78ac47c9b750cb398a34467a"
+          },
+          {
+            "path": "src/edara/agent/measurement_state.py",
+            "sha256": "93b08af8cc677eee436658b535e9b802ac105410af1751c732764109a972ae20"
+          },
+          {
+            "path": "src/edara/agent/experiment_checker.py",
+            "sha256": "5894990cac68b4f7f58190f0f8ad398cbf326252231a29bd401b30199717d443"
+          },
+          {
+            "path": "src/edara/agent/proposal_capability_routing.py",
+            "sha256": "01db4ff1c7c1b1569fb4e5b34677663ac391b8aa6ce1b848801c8469d9a449cf"
+          },
+          {
+            "path": "src/edara/agent/experiment_skills.py",
+            "sha256": "7bbdd22a67ed9e920f2c593577ba6db699a38647f42a38e890ae93e3af9c4a82"
+          },
+          {
+            "path": "src/edara/agent/isolated_experiment.py",
+            "sha256": "9178204359cd5f984bf5c3010aa7b2de8f22a35c8b0d0f86ee1c9bd488a3cba9"
+          },
+          {
+            "path": "src/edara/agent/grouped_measurements.py",
+            "sha256": "f779de119f4c627ebd6e0625a083eb27ed2aafddc4a6d32b27104502d49d359e"
+          },
+          {
+            "path": "docs/plan.md",
+            "sha256": "2e79138c23265e38aea978e89d490bbad8290c363beaa0f5048354717bab6ac4"
+          }
+        ],
+        "observation": "\u91c7\u7528 attempt48 \u4fdd\u7559\u54cd\u5e94\u514d\u8d39\u56de\u653e\uff1b\u4e0d\u6539\u5199\u5386\u53f2\u7ed3\u8bba\uff0c\u4fdd\u7559\u56db\u4efd\u7528\u6237\u6587\u6863\u3002"
+      },
+      "consumers": [
+        "Exploratory experiment coding, collection, verification and export"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent",
+          "src/edara/llm"
+        ],
+        "feature_ids": [
+          "P24-X5"
+        ]
+      },
+      "expected_behavior": "Policy \u9009\u62e9\u811a\u672c\u4fee\u590d\u3001\u6848\u4f8b\u91cd\u5ba1\u6216\u8ba1\u91cf\u4fee\u8ba2\uff1b\u5148\u7f16\u7801\u8bd5\u8dd1\uff0c\u8054\u5408\u5b9e\u73b0\u8bc4\u5ba1\u540e\u6b63\u5f0f\u6267\u884c\u3001\u590d\u6838\u5e76\u72ec\u7acb\u89e3\u91ca\u3002",
+      "feature_id": "P24-X5-W1",
+      "implementation": {
+        "boundary": "\u590d\u7528\u539f\u751f\u63a7\u5236\u3001\u4e8b\u52a1\u548c\u5bb9\u5668\uff1b\u8ba1\u91cf\u4e0e\u590d\u6838\u65b0\u7248\u672c\uff0c\u6b63\u5f0f\u8d44\u683c\u7ee7\u7eed\u72ec\u7acb\u68c0\u67e5\u3002",
+        "commits": [],
+        "paths": [
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/plan.md",
+          "src/edara/agent/campaign_budget.py",
+          "src/edara/agent/experiment_checker.py",
+          "src/edara/agent/experiment_cycle.py",
+          "src/edara/agent/experiment_export.py",
+          "src/edara/agent/experiment_skills.py",
+          "src/edara/agent/exploration_design.py",
+          "src/edara/agent/grouped_measurements.py",
+          "src/edara/agent/isolated_experiment.py",
+          "src/edara/agent/measurement_revision.py",
+          "src/edara/agent/measurement_skills.py",
+          "src/edara/agent/measurement_state.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py"
+        ]
+      },
+      "non_goals": [
+        "\u4e0d\u6267\u884c X4-B \u6216\u7b2c\u4e8c\u6b21\u5b9e\u9a8c",
+        "\u4e0d\u91cd\u65b0\u8bbe\u8ba1\u5b58\u50a8\u6216\u53e6\u5efa\u63a7\u5236\u5668",
+        "\u4e0d\u5efa\u8bbe\u901a\u7528\u516c\u5f0f\u8bed\u8a00",
+        "\u4e0d\u5ba3\u79f0\u5168\u65b0\u81ea\u4e3b\u7814\u7a76\u901a\u8fc7"
+      ],
+      "problem": "\u590d\u6838\u5931\u8d25\u53ea\u80fd\u53cd\u590d\u4fee\u6539\u811a\u672c\uff0c\u9519\u8bef\u6848\u4f8b\u65e0\u6cd5\u8fd4\u5ba1\uff1b\u7f16\u7801\u4e0e\u8bd5\u8dd1\u88ab checker \u524d\u7f6e\u8d44\u683c\u963b\u65ad\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-3",
+        "stage-4",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "\u590d\u6838\u7ea0\u9519\u4e0e\u63d0\u524d\u7f16\u7801\u8bd5\u8dd1"
     }
   ],
   "registry_id": "edara-public-features",

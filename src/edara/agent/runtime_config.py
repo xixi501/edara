@@ -12,13 +12,16 @@ SCHEMA = 'edara.agent-runtime-config/v5'
 JOINT_SCHEMA = 'edara.agent-runtime-config/v6'
 CONTAINER_CODING_SCHEMA = 'edara.agent-runtime-config/v7'
 GROUPED_SCHEMA = 'edara.agent-runtime-config/v8'
-CODING_SCHEMAS = {CONTAINER_CODING_SCHEMA, GROUPED_SCHEMA}
+REPAIRABLE_SCHEMA = 'edara.agent-runtime-config/v9'
+CODING_SCHEMAS = {CONTAINER_CODING_SCHEMA, GROUPED_SCHEMA, REPAIRABLE_SCHEMA}
 JOINT_SCHEMAS = {JOINT_SCHEMA, *CODING_SCHEMAS}
 PREVIOUS_SCHEMAS = {'edara.agent-runtime-config/v3', 'edara.agent-runtime-config/v4'}
 ROLES = ('policy', 'proposer', 'scientific_reviewer')
 
 
-def template(target, *, joint_review=False, coding_container=False, grouped_measurements=False):
+def template(target, *, joint_review=False, coding_container=False, grouped_measurements=False, repairable_measurements=False):
+    if repairable_measurements and not grouped_measurements:
+        raise StateStoreError('Repairable measurements require grouped measurements.')
     if grouped_measurements and not coding_container:
         raise StateStoreError('Grouped measurements require container coding.')
     if coding_container and not joint_review:
@@ -62,7 +65,7 @@ def template(target, *, joint_review=False, coding_container=False, grouped_meas
     if joint_review:
         if target != 'exploratory-experiment':
             raise StateStoreError('Joint experimental design is limited to the exploration entry.')
-        result['schema_version'] = GROUPED_SCHEMA if grouped_measurements else CONTAINER_CODING_SCHEMA if coding_container else JOINT_SCHEMA
+        result['schema_version'] = REPAIRABLE_SCHEMA if repairable_measurements else GROUPED_SCHEMA if grouped_measurements else CONTAINER_CODING_SCHEMA if coding_container else JOINT_SCHEMA
         result['exploration'] = dict(resource_summary=None, container=None, coding=None)
     return result
 

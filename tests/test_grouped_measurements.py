@@ -41,6 +41,79 @@ def raw_data():
         for r in ('0.9', '1.0') for n in range(2))).encode()}
 
 
+def test_calculation_diagnostics_separate_count_unit_and_numerical_precision():
+    from edara.agent.experiment_checker import compare_calculation_case,repair_comparison
+    payload=measurement_payload()
+    plan=dict(payload=payload,execution_card_sha256='a'*64)
+    expected=measurements(payload)
+    case=dict(case_id='original',raw_files=[dict(path='raw.csv',content=raw_data()['raw.csv'].decode())],expected_measurements=expected)
+    actual=deepcopy(expected)
+    actual[0].update(value=7.0,sample_count=6,unit='wrong')
+    result=compare_calculation_case(plan,case,actual,[])
+    assert {d['kind'] for d in result['diagnostics']}=={'numeric','sample_count','unit'}
+    assert result==compare_calculation_case(plan,dict(case,case_id='renamed'),actual,[])
+    repaired=repair_comparison(result)
+    assert all(not {'expected','absolute_error','expected_reason'} & set(d) for d in repaired['diagnostics'])
+    precise=deepcopy(expected)
+    precise[0]['value']+=1e-15
+    assert compare_calculation_case(plan,case,precise,[])['valid']
+    payload['metrics'][0].update(absolute_tolerance=0,relative_tolerance=0)
+    assert not compare_calculation_case(plan,case,precise,[])['valid']
+
+
+def test_calculation_diagnostics_report_invalid_case_and_missing_group():
+    from edara.agent.experiment_checker import compare_calculation_case
+    payload=measurement_payload()
+    case=dict(case_id='bad',raw_files=[dict(path='raw.csv',content='condition,r,sample,error\na,1,0\n')],
+              expected_measurements=measurements(payload))
+    result=compare_calculation_case(dict(payload=payload,execution_card_sha256='a'*64),case,[],[])
+    assert {d['kind'] for d in result['diagnostics']}=={'input_format','missing_group'}
+
+
+def test_case_re_review_keeps_unaffected_part_provenance():
+    from edara.agent.measurement_skills import merge_review_parts,review_parts
+    from edara.agent.measurement_revision import part_sources
+    from edara.agent.grouped_measurements import PLAN_SCHEMA
+    payload=measurement_payload()
+    payload['metrics'][1]['purpose']='decision'
+    raw=[dict(path='raw.csv',content=raw_data()['raw.csv'].decode())]
+    maximum=dict(case_id='part-1:max',explanation='Hand-computable maxima.',raw_files=raw,expected_measurements=measurements(payload,'maximum'))
+    rmse=dict(case_id='part-2:rmse',explanation='Hand-computable RMSE.',raw_files=raw,expected_measurements=measurements(payload))
+    previous=dict(validation_cases=[maximum,rmse],part_sources=[dict(part=p,receipt_sha256=str(i+1)*64)
+        for i,p in enumerate(['design','maximum::value','rmse::value'])])
+    inputs=dict(revision_protocol=True,measurement_plan=dict(schema_version=PLAN_SCHEMA,payload=payload),method={},experiment_plan={},
+        previous_case_review=previous,previous_case_review_sha256='a'*64,
+        case_failures=[dict(case=rmse,comparison=dict(diagnostics=[dict(problem_id='b'*64,kind='numeric')]))])
+    assert review_parts(inputs)==['design','rmse::value']
+    accepted=dict(verdict='accepted',issues=[],validation_cases=[],dispositions=[])
+    corrected=dict(accepted,validation_cases=[dict(rmse,case_id='corrected')],dispositions=[
+        dict(problem_id='b'*64,action='case_corrected',reason='Derive from the raw values; the previous printed reference was rounded.')])
+    result=merge_review_parts(inputs,[accepted,corrected])
+    assert result['validation_cases'][0]==maximum
+    sources=part_sources(inputs,['c'*64,'d'*64])
+    assert sources[1]==dict(part='maximum::value',source_review_sha256='a'*64,receipt_sha256='2'*64)
+    with pytest.raises(ArtifactValidationError,match='omitted'):
+        merge_review_parts(inputs,[accepted,dict(corrected,dispositions=[])])
+
+
+def test_checker_stagnation_ignores_case_labels_and_preserves_real_progress():
+    from edara.agent.measurement_revision import checker_repair_allowed
+    payload=measurement_payload()
+    values={'plan':dict(payload=payload)}
+    executions=[]
+    for index in range(3):
+        review='review-'+str(index);checker='checker-'+str(index)
+        values[review]=dict(validation_cases=[dict(case_id='renamed-'+str(index),explanation='Different wording',
+            raw_files=[dict(path='raw.csv',content=raw_data()['raw.csv'].decode())],expected_measurements=measurements(payload))])
+        values[checker]=dict(measurement_plan_sha256='plan',measurement_review_sha256=review,
+            validation_runs=[dict(comparison=dict(diagnostics=[dict(problem_id='count'),dict(problem_id='numeric')]))])
+        executions.append(dict(skill_invocation=dict(capability_id='experiment.checker.generate',invocation_id=str(index)),
+            skill_result=dict(status='completed',outputs=dict(checker_sha256=checker))))
+    assert not checker_repair_allowed(executions,executions[-1],values.__getitem__)
+    values['checker-2']['validation_runs'][0]['comparison']['diagnostics'].pop()
+    assert checker_repair_allowed(executions,executions[-1],values.__getitem__)
+
+
 @pytest.mark.parametrize('bad_row', ['candidate,0.9,0', 'candidate,0.9,0,1,extra'])
 def test_generated_case_csv_reports_wrong_width_without_repair(bad_row):
     from edara.agent.measurement_skills import validate_case_csv

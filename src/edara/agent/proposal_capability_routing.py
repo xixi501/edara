@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from typing import Mapping, Sequence
 
@@ -284,6 +285,8 @@ class ProposalDesignCoordinator:
         self.joint_review = joint_exploration(context.store.view)
         from .exploration_design import grouped_experiment
         self.grouped = grouped_experiment(context.store.view)
+        from .exploration_design import repairable_measurements
+        self.repairable = repairable_measurements(context.store.view)
 
     def _validate_context(self, context: CapabilityRoutingContext) -> None:
         if context.store is not self.state or context.workspace is not self.workspace:
@@ -370,6 +373,18 @@ class ProposalDesignCoordinator:
             except (ArtifactValidationError, OSError):
                 pass
         view_sha = inputs.get("evidence_view_sha256")
+        if self.repairable:
+            failed=inputs.get('failure_checker_sha256') or inputs.get('previous_checker_sha256')
+            if failed and failed!=ZERO_SHA256:
+                checker=self.workspace.read_json(failed)
+                from collections import Counter
+                diagnostics=[d for r in checker['validation_runs'] for d in r['comparison'].get('diagnostics',[])]
+                parts.append('Checker failure classes: '+str(dict(Counter(d['kind'] for d in diagnostics)))+'.')
+                examples={}
+                for diagnostic in diagnostics:
+                    examples.setdefault(diagnostic['kind'],diagnostic)
+                parts.append('Representative observed differences: '+json.dumps(list(examples.values()),ensure_ascii=False)+'.')
+                parts.append('Choose code repair, independent case re-review, or measurement revision; case references may be wrong.')
         if isinstance(view_sha, str):
             try:
                 view = validate_proposal_evidence_view(
@@ -504,7 +519,10 @@ class ProposalDesignCoordinator:
                         "Choose this dependency-ready Proposal obligation."
                         + (f" {semantic}" if semantic else "")
                     ),
-                    execution_mode=('policy_choice' if self.joint_review and node['capability_id'] == HYPOTHESIS_REVIEW_CAPABILITY
+                    execution_mode=('policy_choice' if (self.joint_review and node['capability_id'] == HYPOTHESIS_REVIEW_CAPABILITY)
+                                    or (self.repairable and node['capability_id'] in {CHECKER_CAPABILITY,MEASUREMENT_REVIEW}
+                                        and (node['capability_id']==CHECKER_CAPABILITY or any(
+                                            n['node_id'] in node['dependencies'] and n['capability_id']==CHECKER_CAPABILITY for n in context.plan['nodes'])))
                                     else _EXECUTION_MODES[str(node['capability_id'])]),
                 )
             )
@@ -782,9 +800,26 @@ class ProposalDesignCoordinator:
                 inputs['previous_review_sha256'] = output(previous, 'measurement_review_sha256')
             except ArtifactValidationError:
                 inputs['previous_review_sha256'] = ZERO_SHA256
+            if self.repairable:
+                inputs['failure_checker_sha256']=ZERO_SHA256
+                try:
+                    failed=dependency(CHECKER_CAPABILITY)
+                    inputs['failure_checker_sha256']=output(failed,'checker_sha256')
+                    inputs['previous_review_sha256']=input_value(failed,'measurement_review_sha256')
+                except ArtifactValidationError:
+                    pass
         elif capability_id == MEASUREMENT_REVIEW:
-            inputs = dict(measurement_plan_sha256=output(dependency(MEASUREMENT_PLAN),'measurement_plan_sha256'),
-                resource_preparation_sha256=output(ancestor(RESOURCE_PREPARE_CAPABILITY),'preparation_sha256'))
+            failed=None
+            if self.repairable:
+                try:
+                    failed=dependency(CHECKER_CAPABILITY)
+                except ArtifactValidationError:
+                    pass
+            inputs = dict(measurement_plan_sha256=input_value(failed,'measurement_plan_sha256') if failed else output(dependency(MEASUREMENT_PLAN),'measurement_plan_sha256'),
+                          resource_preparation_sha256=output(ancestor(RESOURCE_PREPARE_CAPABILITY),'preparation_sha256'))
+            if self.repairable:
+                inputs.update(previous_review_sha256=input_value(failed,'measurement_review_sha256') if failed else ZERO_SHA256,
+                              failure_checker_sha256=output(failed,'checker_sha256') if failed else ZERO_SHA256)
         elif capability_id == CHECKER_CAPABILITY:
             review = ancestor(MEASUREMENT_REVIEW)
             inputs = dict(measurement_plan_sha256=input_value(review,'measurement_plan_sha256'),
@@ -794,6 +829,9 @@ class ProposalDesignCoordinator:
                 inputs['previous_checker_sha256'] = output(previous, 'checker_sha256')
             except ArtifactValidationError:
                 inputs['previous_checker_sha256'] = ZERO_SHA256
+                if self.repairable:
+                    checked=self.workspace.read_json(inputs['measurement_review_sha256'])
+                    inputs['previous_checker_sha256']=checked.get('failure_checker_sha256') or ZERO_SHA256
             inputs['previous_verification_sha256']=ZERO_SHA256
             try:
                 previous=ancestor(VERIFY_CAPABILITY)
@@ -1054,16 +1092,34 @@ class ProposalDesignCoordinator:
                 "feedback_decision_sha256": feedback_sha,
             }
             if self.grouped:
-                checker = ancestor(CHECKER_CAPABILITY)
+                checked = ancestor(MEASUREMENT_REVIEW) if self.repairable else ancestor(CHECKER_CAPABILITY)
                 implementation_issue=ZERO_SHA256
                 try:
                     implementation_issue=output(dependency(IMPLEMENTATION_REVIEW_CAPABILITY),'implementation_review_sha256')
                 except ArtifactValidationError:
                     pass
-                inputs.update(checker_sha256=output(checker,'checker_sha256'),
-                    measurement_plan_sha256=input_value(checker,'measurement_plan_sha256'),
-                    measurement_review_sha256=input_value(checker,'measurement_review_sha256'),
+                inputs.update(measurement_plan_sha256=input_value(checked,'measurement_plan_sha256'),
+                    measurement_review_sha256=output(checked,'measurement_review_sha256') if self.repairable else input_value(checked,'measurement_review_sha256'),
                     implementation_issue_sha256=implementation_issue)
+                if not self.repairable:
+                    inputs['checker_sha256']=output(checked,'checker_sha256')
+                else:
+                    inputs['previous_implementation_sha256']=ZERO_SHA256
+                    # The current plan's producing invocation binds its actual predecessor.
+                    producer=ancestor(MEASUREMENT_PLAN)
+                    previous_review=input_value(producer,'previous_review_sha256')
+                    if previous_review!=ZERO_SHA256:
+                        previous_plan=self.workspace.read_json(previous_review)['measurement_plan_sha256']
+                        if previous_plan!=inputs['measurement_plan_sha256']:
+                            for prior in reversed(execution_history(store)):
+                                invocation=prior['skill_invocation']
+                                if (invocation['capability_id']==CODE_GENERATE_CAPABILITY
+                                        and prior['skill_result']['status']=='completed'
+                                        and invocation['inputs'].get('measurement_plan_sha256')==previous_plan
+                                        and all(invocation['inputs'].get(k)==inputs[k] for k in (
+                                            'execution_card_sha256','experiment_plan_sha256','method_sha256','resource_preparation_sha256'))):
+                                    inputs['previous_implementation_sha256']=output(prior,'implementation_sha256')
+                                    break
         elif capability_id == IMPLEMENTATION_REVIEW_CAPABILITY:
             implementation = ancestor(CODE_GENERATE_CAPABILITY)
             design, _ = design_bundle()
@@ -1385,6 +1441,87 @@ class ProposalDesignCoordinator:
             continuations.append(item)
             return str(item["node_id"])
 
+        def reduce_measurement_choice():
+            """Policy choices share the existing graph; formal review joins two explicit branches."""
+            from .measurement_revision import checker_repair_allowed
+            history=list(self.execution_by_node(context.store,context.plan).values())
+            history=[e for e in history if e['skill_invocation']['plan_node_id']!=node_id]+[execution]
+            done=[e for e in history if e['skill_result']['status']=='completed']
+            def cap(e):return e['skill_invocation']['capability_id']
+            def out(e,key):return str(e['skill_result']['outputs'][key])
+            def nid(e):return str(e['skill_invocation']['plan_node_id'])
+            def read(sha):return self.workspace.read_json(sha)
+            def plan_of(e):
+                if cap(e)==MEASUREMENT_PLAN:return out(e,'measurement_plan_sha256')
+                return e['skill_invocation']['inputs'].get('measurement_plan_sha256')
+            plan_sha=plan_of(execution)
+            parents=set(nodes[node_id]['dependencies'])
+            for sibling in nodes.values():
+                if (capability_id!=CODE_GENERATE_CAPABILITY and sibling['node_id']!=node_id and sibling['state'] in {'ready','pending'}
+                        and sibling['capability_id'] in {CHECKER_CAPABILITY,MEASUREMENT_REVIEW,MEASUREMENT_PLAN}
+                        and set(sibling['dependencies'])==parents):
+                    node_states.append((sibling['node_id'],'superseded'))
+            def ensure_code(review_execution):
+                if any(cap(e)==CODE_GENERATE_CAPABILITY and plan_of(e)==plan_sha for e in done):
+                    return
+                reviews={nid(e) for e in done if cap(e)==MEASUREMENT_REVIEW and plan_of(e)==plan_sha}
+                if any(n['capability_id']==CODE_GENERATE_CAPABILITY and n['state'] in {'ready','pending'}
+                       and reviews.intersection(n['dependencies']) for n in nodes.values()):
+                    return
+                add(CODE_GENERATE_CAPABILITY,[nid(review_execution)],{'measurement_plan_sha256':plan_sha},state='ready')
+            def join():
+                reviews=[e for e in done if cap(e)==MEASUREMENT_REVIEW and plan_of(e)==plan_sha]
+                if not reviews or not reviews[-1]['skill_result']['outputs']['accepted']:
+                    return
+                review_sha=out(reviews[-1],'measurement_review_sha256')
+                codes=[e for e in done if cap(e)==CODE_GENERATE_CAPABILITY and plan_of(e)==plan_sha
+                       and e['skill_result']['outputs']['ready_for_review']]
+                checkers=[e for e in done if cap(e)==CHECKER_CAPABILITY and plan_of(e)==plan_sha
+                          and e['skill_result']['outputs']['checks_passed']
+                          and e['skill_invocation']['inputs']['measurement_review_sha256']==review_sha]
+                if not codes or not checkers:return
+                code,checker=codes[-1],checkers[-1]
+                dependencies=[nid(code),nid(checker)]
+                if not any(n['capability_id']==IMPLEMENTATION_REVIEW_CAPABILITY
+                           and n['state'] not in {'invalidated','superseded'}
+                           and set(n['dependencies'])==set(dependencies) for n in nodes.values()):
+                    add(IMPLEMENTATION_REVIEW_CAPABILITY,dependencies,
+                        {'implementation_sha256':out(code,'implementation_sha256'),'checker_sha256':out(checker,'checker_sha256')},state='ready')
+            if capability_id==MEASUREMENT_PLAN:
+                # A changed definition retires pending work, retaining completed history as draft provenance.
+                for sibling in nodes.values():
+                    if sibling['node_id']!=node_id and sibling['state'] in {'ready','pending'} and sibling['capability_id'] in {
+                            CODE_GENERATE_CAPABILITY,CHECKER_CAPABILITY,IMPLEMENTATION_REVIEW_CAPABILITY,MEASUREMENT_REVIEW}:
+                        node_states.append((sibling['node_id'],'superseded'))
+                add(MEASUREMENT_REVIEW,[node_id],outputs,state='ready')
+            elif capability_id==MEASUREMENT_REVIEW:
+                if outputs['accepted']:
+                    ensure_code(execution)
+                    add(CHECKER_CAPABILITY,[node_id],outputs,state='ready')
+                else:
+                    for sibling in nodes.values():
+                        if sibling['state'] in {'ready','pending'} and sibling['capability_id'] in {
+                                CODE_GENERATE_CAPABILITY,CHECKER_CAPABILITY,IMPLEMENTATION_REVIEW_CAPABILITY}:
+                            node_states.append((sibling['node_id'],'superseded'))
+                    review=read(outputs['measurement_review_sha256'])
+                    if measurement_retry_allowed(history,execution,read):
+                        add(EXPERIMENT_DESIGN_CAPABILITY if review['verdict']=='design_revision_required' else MEASUREMENT_PLAN,
+                            [node_id],outputs,state='ready')
+            elif capability_id==CHECKER_CAPABILITY:
+                if outputs['checks_passed']:
+                    if execution['skill_invocation']['inputs']['previous_verification_sha256']!=ZERO_SHA256:
+                        add(IMPLEMENTATION_REVIEW_CAPABILITY,[node_id],outputs,state='ready')
+                    else:
+                        join()
+                else:
+                    if checker_repair_allowed(history,execution,read):
+                        add(CHECKER_CAPABILITY,[node_id],outputs,state='ready')
+                    add(MEASUREMENT_REVIEW,[node_id],outputs,state='ready')
+                    add(MEASUREMENT_PLAN,[node_id],outputs,state='ready')
+            elif capability_id==CODE_GENERATE_CAPABILITY:
+                if outputs['ready_for_review']:
+                    join()
+
         def proposal_gap(
             issues: Sequence[Mapping[str, object]],
         ) -> Mapping[str, object]:
@@ -1674,6 +1811,8 @@ class ProposalDesignCoordinator:
                 # A resource problem is an input to a Policy-selected redesign,
                 # not a scientific rejection or a forced resource replacement.
                 add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs, state="ready")
+        elif self.repairable and capability_id in {MEASUREMENT_PLAN,MEASUREMENT_REVIEW,CHECKER_CAPABILITY,CODE_GENERATE_CAPABILITY}:
+            reduce_measurement_choice()
         elif capability_id == MEASUREMENT_PLAN:
             add(MEASUREMENT_REVIEW, [node_id], outputs, state="ready")
         elif capability_id == MEASUREMENT_REVIEW:

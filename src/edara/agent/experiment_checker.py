@@ -10,7 +10,7 @@ from .container_execution import file_manifest, relative_file
 from .contracts import canonical_json_bytes
 from .experiment_cycle import _content_id, _d_directory, _sha, _text, _utc
 from .grouped_measurements import (
-    CHECKER_SCHEMA, VERIFICATION_SCHEMA, GROUPED_OUTPUT_SCHEMA, _fields,
+    CHECKER_SCHEMA, DIAGNOSTIC_CHECKER_SCHEMA, VERIFICATION_SCHEMA, GROUPED_OUTPUT_SCHEMA, _fields,
     check_raw_tables, compare_grouped_results, critical_specifications,
     parse_grouped_output, result_key, specification_key, validate_measurement_plan, expanded_groups,
 )
@@ -40,7 +40,7 @@ def validate_checker_payload(payload):
 
 def validate_checker(value):
     _fields(value, 'schema_version checker_id source_state_ref measurement_plan_sha256 measurement_review_sha256 proposer_receipt_sha256 entrypoint summary source_artifacts files validation_runs created_at', 'Independent checker')
-    if value['schema_version'] != CHECKER_SCHEMA:
+    if value['schema_version'] not in {CHECKER_SCHEMA, DIAGNOSTIC_CHECKER_SCHEMA}:
         raise ArtifactValidationError('Unsupported checker version.')
     StateRef.parse(value['source_state_ref'])
     for key in ('measurement_plan_sha256', 'measurement_review_sha256', 'proposer_receipt_sha256'):
@@ -182,6 +182,73 @@ def compare_known_answers(plan, expected, actual, errors):
     return dict(valid=not reasons, errors=reasons)
 
 
+def compare_calculation_case(plan, case, actual, errors):
+    """Explain observed differences; reference answers remain Reviewer-owned.
+
+    The legacy comparator is deliberately unchanged for frozen v1 checkers.
+    Problem IDs exclude mutable case labels and script identities.
+    """
+    import math
+    from collections import Counter
+    specs = {specification_key(s): s for s in plan['payload']['metrics']}
+    expected = {result_key(row): row for row in case['expected_measurements']}
+    observed = {result_key(row): row for row in actual}
+    diagnostics = []
+    source = dict(execution_card_sha256=plan['execution_card_sha256'],
+                  definitions=plan['payload'], raw_files=sorted(case['raw_files'], key=lambda r:r['path']))
+    def add(kind, key=None, **details):
+        identity = dict(source=source, result_key=key, kind=kind)
+        diagnostics.append(dict(problem_id=hashlib.sha256(canonical_json_bytes(identity)).hexdigest(),
+                                kind=kind, result_key=key, **details))
+    for error in errors:
+        add('execution' if error == 'verification_process_failed' else 'output_format', message=error)
+    from .measurement_skills import validate_case_csv
+    try:
+        validate_case_csv(case, plan['payload']['raw_tables'])
+    except ArtifactValidationError as error:
+        add('input_format', message=str(error))
+    for key, count in Counter(result_key(row) for row in actual).items():
+        if count > 1:
+            add('duplicate_group', key, actual_count=count)
+    for key in sorted(expected.keys()-observed.keys()):
+        add('missing_group', key)
+    for key in sorted(observed.keys()-expected.keys()):
+        add('extra_group', key)
+    for key in sorted(expected.keys() & observed.keys()):
+        wanted, found = expected[key], observed[key]
+        spec = specs[specification_key(wanted)]
+        for field in ('unit', 'sample_count'):
+            if wanted[field] != found[field]:
+                add(field, key, expected=wanted[field], actual=found[field])
+        if wanted['value'] is None or found['value'] is None:
+            if wanted['value'] is not found['value'] or wanted['undefined_reason'] != found['undefined_reason']:
+                add('undefined', key, expected=wanted['value'], actual=found['value'],
+                    expected_reason=wanted['undefined_reason'], actual_reason=found['undefined_reason'])
+        elif not math.isclose(wanted['value'], found['value'],
+                              rel_tol=spec['relative_tolerance'], abs_tol=spec['absolute_tolerance']):
+            add('numeric', key, expected=wanted['value'], actual=found['value'],
+                absolute_error=abs(wanted['value']-found['value']),
+                absolute_tolerance=spec['absolute_tolerance'], relative_tolerance=spec['relative_tolerance'])
+    # Canonical JSON data also remains stable after a Store round trip (no tuples).
+    return json.loads(canonical_json_bytes(dict(valid=not diagnostics,
+        errors=[d['kind']+': '+d['problem_id'] for d in diagnostics], diagnostics=diagnostics)))
+
+
+def checker_comparison(checker, plan, case, rows, errors):
+    if checker['schema_version'] == DIAGNOSTIC_CHECKER_SCHEMA:
+        return compare_calculation_case(plan, case, rows, errors)
+    return compare_known_answers(plan, case['expected_measurements'], rows, errors)
+
+
+def repair_comparison(comparison):
+    """Provide error locations to the generator without disclosing golden values."""
+    if 'diagnostics' not in comparison:
+        return comparison
+    return dict(valid=comparison['valid'], errors=comparison['errors'], diagnostics=[
+        {k:v for k,v in row.items() if k not in {'expected','expected_reason','absolute_error'}}
+        for row in comparison['diagnostics']])
+
+
 def validate_verification(value):
     _fields(value, 'schema_version verification_id source_state_ref original_result_sha256 implementation_sha256 implementation_review_sha256 checker_sha256 measurement_plan_sha256 operation records comparison recomputed created_at', 'Experiment verification')
     if value['schema_version'] != VERIFICATION_SCHEMA:
@@ -205,5 +272,6 @@ def validate_verification(value):
 
 CODECS = (
     ObjectCodec('research_artifact', CHECKER_SCHEMA, validate_checker, 'artifact_json'),
+    ObjectCodec('research_artifact', DIAGNOSTIC_CHECKER_SCHEMA, validate_checker, 'artifact_json'),
     ObjectCodec('research_artifact', VERIFICATION_SCHEMA, validate_verification, 'artifact_json'),
 )

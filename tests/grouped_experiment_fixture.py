@@ -58,7 +58,7 @@ class Reviewer(p.FakeReviewer):
         if self.implementation_problem_once:
             self.implementation_problem_once=False
             return dict(verdict='revision_required',issues=[dict(code='engineering_fixture',message='Add the missing implementation note without changing the science.',scientific_change=False,paths=['experiment.py'])]),None,p.USAGE
-        if kwargs['implementation']['schema_version'].endswith('/v3'):
+        if kwargs['implementation']['schema_version'].endswith(('/v3','/v4')):
             source=self.measurement_case.CHECKER_SOURCE if self.measurement_case else CHECKER_SOURCE
             assert kwargs['checker_source_files'][0]['content'].startswith(source)
             assert kwargs['measurement_review']['verdict']=='accepted'
@@ -91,6 +91,11 @@ class Transport(n.ProposalTransport):
                 for row in value['validation_cases']:
                     row['expected_measurements']=[r for r in row['expected_measurements'] if specification_key(r) in allowed]
                 value['validation_cases']=[r for r in value['validation_cases'] if r['expected_measurements']]
+            if 'dispositions' in prompt.get('output_contract',{}):
+                problems={d['problem_id'] for failure in (prompt['inputs'].get('case_failures',[]) if prompt.get('review_part')!='design' else [])
+                          for d in failure['comparison'].get('diagnostics',[])}
+                value['dispositions']=[dict(problem_id=key,action='checker_defect',reason='Direct hand calculation from original paired rows confirms the case.')
+                                       for key in sorted(problems)]
             return value
         if operation==CHECKER_CAPABILITY:
             assert not set(prompt['inputs'])-{'measurement_plan','execution_card','method','experiment_plan','previous_checker','formal_checker_diagnostic'}
@@ -191,7 +196,7 @@ def config_and_inputs(tmp_path):
 
 
 def ports(*, wrong_formal=False, actual_container=False, checker_failure_once=False, missing_checker_output_once=False, measurement_case=None,
-          implementation_problem_once=False,measurement_design_problem_once=False):
+            implementation_problem_once=False,measurement_design_problem_once=False,choose_action=None):
     def assemble(store,workspace,frozen,context):
         from edara.agent.model_transport import NativeResearchJSONModel
         from edara.agent.native_policy import NativePolicyModel
@@ -206,7 +211,7 @@ def ports(*, wrong_formal=False, actual_container=False, checker_failure_once=Fa
         from edara.agent.experiment_resources import environment_binding
         from edara.agent.skill import SkillRegistry
         pt=c.PolicyTransport(store)
-        pt.choose_action=lambda view,chosen:next((a for a in view['legal_actions'] if a['capability_id']=='proposal.method.design'),chosen)
+        pt.choose_action=choose_action or (lambda view,chosen:next((a for a in view['legal_actions'] if a['capability_id']=='proposal.method.design'),chosen))
         policy=NativePolicyModel(pt,context_factory=context,parameters=frozen['roles']['policy']['parameters'])
         delegates=(p.FakeProposer(),Reviewer())
         delegates[1].implementation_problem_once=implementation_problem_once
@@ -225,6 +230,7 @@ def ports(*, wrong_formal=False, actual_container=False, checker_failure_once=Fa
                 checker_failure_once=checker_failure_once,missing_checker_output_once=missing_checker_output_once))
         exp_root=store.run_dir/'experiments'
         measurement_ports=[MeasurementModelPort(m,d.identity) for m,d in zip(models,delegates)]
+        repairable=frozen['schema_version']=='edara.agent-runtime-config/v9'
         coder=GroupedCoding();coder.measurement_case=measurement_case
         skills=[NativeExplorationBindSkill(workspace),AdoptExperimentDesignSkill(workspace),
             *ProposalDesignCapabilityPack(workspace,proposer,reviewer,joint_review=True,grouped=True).skills(),
@@ -234,10 +240,10 @@ def ports(*, wrong_formal=False, actual_container=False, checker_failure_once=Fa
             *ExperimentCapabilityPack(workspace,codex_adapter=IsolatedCodingAdapter(coder=coder,executor=executor,
                 environment=summary,max_rounds=3,workspace=workspace),work_root=exp_root,
                 python_executable=Path(frozen['experiment']['python_executable']),runner=IsolatedExperimentRunner(executor),
-                reviewer=ExperimentModelReviewer(models[1],e.IDENTITY),isolated=True,grouped=True).skills(),
-            MeasurementModelSkill(workspace,measurement_ports[0],PLAN_CAPABILITY),
-            MeasurementModelSkill(workspace,measurement_ports[1],REVIEW_CAPABILITY),
-            MeasurementModelSkill(workspace,measurement_ports[0],CHECKER_CAPABILITY,executor=executor,work_root=exp_root),
+                reviewer=ExperimentModelReviewer(models[1],e.IDENTITY),isolated=True,grouped=True,repairable=repairable).skills(),
+            MeasurementModelSkill(workspace,measurement_ports[0],PLAN_CAPABILITY,repairable=repairable),
+            MeasurementModelSkill(workspace,measurement_ports[1],REVIEW_CAPABILITY,repairable=repairable),
+            MeasurementModelSkill(workspace,measurement_ports[0],CHECKER_CAPABILITY,executor=executor,work_root=exp_root,repairable=repairable),
             ExperimentVerifySkill(workspace,executor,exp_root)]
         return SkillRegistry(skills),policy,models,None
     return assemble

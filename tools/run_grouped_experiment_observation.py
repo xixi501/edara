@@ -8,7 +8,7 @@ from pathlib import Path
 from edara.agent import runtime
 from edara.agent.contracts import canonical_json_bytes
 from edara.agent.execution_state import read_skill_executions
-from edara.agent.runtime_config import load_config,GROUPED_SCHEMA
+from edara.agent.runtime_config import load_config,GROUPED_SCHEMA,REPAIRABLE_SCHEMA
 from edara.agent.runtime_export import export_payload,export_run
 from edara.agent.store_v2 import StateStoreError
 
@@ -23,7 +23,7 @@ def main():
         parser.add_argument('--'+name,required=True,type=Path)
     args=parser.parse_args()
     config=load_config(args.config,target='exploratory-experiment')
-    if config['schema_version']!=GROUPED_SCHEMA:
+    if config['schema_version'] not in {GROUPED_SCHEMA,REPAIRABLE_SCHEMA}:
         raise StateStoreError('This observation requires explicit grouped measurements.')
     output=runtime.local_directory(args.output,must_exist=False)
     output.mkdir(parents=True,exist_ok=False)

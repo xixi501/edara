@@ -275,7 +275,10 @@ def model_inputs(capability, call, read, read_bytes=None):
             inputs['previous_checker'] = dict(entrypoint=checker['entrypoint'], summary=checker['summary'],
                 files=[dict(path=r['path'],content=read_bytes(r['object_ref']['sha256']).decode('utf-8'))
                        for r in checker['source_artifacts']],
-                diagnostics=[dict(case_id=r['case_id'],comparison=r['comparison']) for r in checker['validation_runs']])
+                diagnostics=[dict(case_id=r['case_id'],comparison=r['comparison'],
+                    exit_code=r['operation']['result']['exit_code'],
+                    stderr=''.join(read_bytes(s['object_ref']['sha256']).decode('utf-8',errors='replace')
+                        for s in r['records'] if s['path']=='stderr.log')) for r in checker['validation_runs']])
         previous=call['inputs'].get('previous_verification_sha256','0'*64)
         if previous!='0'*64:
             failed=read(previous)

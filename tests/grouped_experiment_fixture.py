@@ -128,11 +128,12 @@ class GroupedCoding(Coding):
 
 
 class GroupedContainers(Containers):
-    def __init__(self, *, wrong_formal=False, checker_failure_once=False):
+    def __init__(self, *, wrong_formal=False, checker_failure_once=False, missing_checker_output_once=False):
         super().__init__(metric='mean absolute error')
         self.inputs=None
         self.wrong_formal=wrong_formal
         self.checker_failure_once=checker_failure_once
+        self.missing_checker_output_once=missing_checker_output_once
     def __call__(self, command, **kwargs):
         args=command[3:]
         if args[1]=='create':
@@ -152,6 +153,10 @@ class GroupedContainers(Containers):
                 if self.checker_failure_once and json.loads(manifest.read_text())['mode']=='formal':
                     self.container['State']['ExitCode']=1
                     self.checker_failure_once=False
+                if self.missing_checker_output_once and json.loads(manifest.read_text())['mode']=='calculation_test':
+                    (self.outputs/'recomputed.json').unlink()
+                    self.container['State']['ExitCode']=1
+                    self.missing_checker_output_once=False
             else:
                 (self.outputs/'raw.csv').write_bytes(RAW)
                 rows=deepcopy(ROWS)
@@ -185,7 +190,7 @@ def config_and_inputs(tmp_path):
     return config,topic,basis_path
 
 
-def ports(*, wrong_formal=False, actual_container=False, checker_failure_once=False, measurement_case=None,
+def ports(*, wrong_formal=False, actual_container=False, checker_failure_once=False, missing_checker_output_once=False, measurement_case=None,
           implementation_problem_once=False,measurement_design_problem_once=False):
     def assemble(store,workspace,frozen,context):
         from edara.agent.model_transport import NativeResearchJSONModel
@@ -216,7 +221,8 @@ def ports(*, wrong_formal=False, actual_container=False, checker_failure_once=Fa
         import subprocess
         executor=DockerExperimentExecutor(**{**frozen['exploration']['container'],
             'executable':Path(frozen['exploration']['container']['executable'])},timeout_seconds=60,
-            run_command=subprocess.run if actual_container else GroupedContainers(wrong_formal=wrong_formal,checker_failure_once=checker_failure_once))
+            run_command=subprocess.run if actual_container else GroupedContainers(wrong_formal=wrong_formal,
+                checker_failure_once=checker_failure_once,missing_checker_output_once=missing_checker_output_once))
         exp_root=store.run_dir/'experiments'
         measurement_ports=[MeasurementModelPort(m,d.identity) for m,d in zip(models,delegates)]
         coder=GroupedCoding();coder.measurement_case=measurement_case

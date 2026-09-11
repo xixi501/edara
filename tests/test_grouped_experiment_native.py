@@ -153,6 +153,31 @@ def test_review_feedback_reaches_real_repair_inputs(tmp_path,problem):
         assert task.store.verify()['verdict']=='passed'
 
 
+def test_missing_checker_output_commits_failure_and_returns_to_repair(tmp_path):
+    from edara.agent.execution_state import read_skill_executions
+    from edara.agent.research_memory import context_query
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    with create_run(tmp_path/'run',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(missing_checker_output_once=True)) as task:
+        first=f.advance_until(task,'experiment.checker.generate')
+        assert first['skill_result']['outputs']['checks_passed'] is False
+        failed=task.store.view().get('research_artifacts',first['skill_result']['outputs']['checker_sha256'])
+        assert 'verification_process_failed' in failed['validation_runs'][0]['comparison']['errors']
+        assert "verification_output_invalid: 'recomputed.json'" in failed['validation_runs'][0]['comparison']['errors']
+        before=task.store.head()
+        assert task.store.verify()['verdict']=='passed'
+        f.advance_until(task,'experiment.code.generate')
+        checks=[e for e in read_skill_executions(task.store.view()) if e['skill_invocation']['capability_id']=='experiment.checker.generate']
+        assert len(checks)==2 and checks[1]['skill_result']['outputs']['checks_passed'] is True
+        assert task.store.view(before).get('research_artifacts',first['skill_result']['outputs']['checker_sha256'])==failed
+        requests=[task.store.read_object(r) for _,r in task.store.view().references('model_requests')]
+        repair=[json.loads(context_query(r)) for r in requests if '"previous_checker"' in context_query(r)]
+        assert len(repair)==1
+        diagnostic=repair[0]['inputs']['previous_checker']['diagnostics'][0]
+        assert diagnostic['exit_code']==1 and 'stderr' in diagnostic
+        assert task.store.verify()['verdict']=='passed'
+
+
 def test_checker_failure_repairs_and_reverifies_without_repeating_experiment(tmp_path):
     from edara.agent.execution_state import read_skill_executions
     config,topic,basis=f.config_and_inputs(tmp_path)

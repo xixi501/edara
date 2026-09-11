@@ -13,11 +13,11 @@ from .contracts import canonical_json_bytes
 from .grouped_measurements import (
     PLAN_SCHEMA, LEGACY_PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
     validate_measurement_plan, validate_measurement_review, validate_plan_card,
-    check_raw_tables, compare_grouped_results, derive_verified_result, parse_grouped_output, validate_review_coverage,
+    check_raw_tables, compare_grouped_results, derive_verified_result, validate_review_coverage,
 )
 from .experiment_checker import (
     validate_checker, validate_verification, verification_input, calculation_queries,
-    compare_known_answers,
+    compare_known_answers, checker_output,
 )
 from .measurement_skills import (
     PLAN_CAPABILITY, REVIEW_CAPABILITY, CHECKER_CAPABILITY, VERIFY_CAPABILITY,
@@ -142,16 +142,8 @@ def saved_operation(view, refs, execution, record, records, *, checker, plan, ra
                 or ('size_bytes' in item and ref.size_bytes != item['size_bytes'])):
             raise StateStoreError('Verification lacks its original collected bytes.')
         outputs[path] = view.read_blob(ref)
-    errors = []
-    process = record['result']
-    if record.get('stop_reason') or process['exit_code'] or process['oom_killed'] or not process['source_unchanged']:
-        errors.append('verification_process_failed')
-    try:
-        rows = parse_grouped_output(outputs['outputs/recomputed.json'])
-    except (KeyError, ValueError, UnicodeError, ArtifactValidationError) as error:
-        rows = []
-        errors.append('verification_output_invalid: '+str(error))
-    return rows, errors
+    return checker_output(record, {path.removeprefix('outputs/'): raw
+        for path, raw in outputs.items() if path.startswith('outputs/')})
 
 
 def validate_transition(view, batch):

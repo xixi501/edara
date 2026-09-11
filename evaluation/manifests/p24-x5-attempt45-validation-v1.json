@@ -1,0 +1,114 @@
+{
+  "schema_version": "edara.p24-x5-followup-validation/v1",
+  "feature_id": "P24-X5",
+  "verdict": "not_passed",
+  "source_commit": "33a7d5ea81c5a06fce1fca4733645df707698df6",
+  "attempt": 45,
+  "state_ref": {
+    "run_id": "f1de0bb6-60ed-42f8-acd2-f64a0f816cea",
+    "schema_version": "edara.agent-state-ref/v2",
+    "sequence": 210,
+    "sha256": "2d4cbb86ac9ef7e73bdf4e72e3a54be24e30d9288178fa3dc87ed309aae0610e"
+  },
+  "audit": {
+    "event_count": 211,
+    "head": {
+      "run_id": "f1de0bb6-60ed-42f8-acd2-f64a0f816cea",
+      "schema_version": "edara.agent-state-ref/v2",
+      "sequence": 210,
+      "sha256": "2d4cbb86ac9ef7e73bdf4e72e3a54be24e30d9288178fa3dc87ed309aae0610e"
+    },
+    "projection_valid": true,
+    "schema_version": "edara.agent-state-audit/v2",
+    "verdict": "passed"
+  },
+  "source_scope": "Adopted attempt41 design; no X4-B.",
+  "completed": [
+    "design adoption",
+    "resource preparation",
+    "measurement plan",
+    "accepted partitioned measurement review",
+    "autonomous malformed-response repair",
+    "confirmed length feedback, automatic output increase and prior response reuse"
+  ],
+  "measurement_review": {
+    "sha256": "2cfe9edeb4d139140f625c2bd8882ceb2003745221701679e17693784c29099a",
+    "verdict": "accepted",
+    "calculation_parts": 10,
+    "receipts": 11,
+    "known_answer_cases": 46
+  },
+  "truncation_recovery": {
+    "truncated_call": "call-26d87f15da9840b3fd5586e8ef7c6f2b9b6614a102dfea7fdcce0cdc552f98ad",
+    "finish_reason": "length",
+    "original_max_tokens": 65536,
+    "repaired_call": "call-ad4b02761cae499b842a3e8d0e1fd471f198375afec0a37d09a510078ae1c11b",
+    "repaired_max_tokens": 131072,
+    "actual_repaired_output_tokens": 14905,
+    "repaired_finish_reason": "stop",
+    "reused_subcalls": 8,
+    "subsequent_default_max_tokens": 65536,
+    "manual_response_changes": false
+  },
+  "not_completed": [
+    "checker scientific commit",
+    "coding",
+    "trial or formal experiment",
+    "numerical verification",
+    "scientific interpretation"
+  ],
+  "interruption": {
+    "type": "StateStoreError",
+    "message": "Checker claims a different known-answer test result.",
+    "cause": "Missing recomputed.json used different KeyError text in execution and commit reconstruction. Failed checks must commit as failures and permit repair.",
+    "known_answer_outputs": {
+      "cases": 46,
+      "failed": 43,
+      "passed": 3,
+      "scientifically_committed": false
+    }
+  },
+  "local_verdict_sha256": "ef6d7336ea27750d632ada61f416c7f6e89edc2edcd106191736582c88adb36e",
+  "free_replay": {
+    "cases": 46,
+    "comparisons_match": true,
+    "generated_code_executed": false,
+    "original_failures_preserved": true,
+    "record_sha256": "5e213cbfc588e78cb4df38469fd2d4ba29671abea5695ff8dd5fbc8232cd4692"
+  },
+  "correction": "Use one collected-output parser for execution and audit; provide original stderr and exit codes to checker repairs.",
+  "correction_source_hashes": {
+    "src/edara/agent/experiment_checker.py": "5894990cac68b4f7f58190f0f8ad398cbf326252231a29bd401b30199717d443",
+    "src/edara/agent/measurement_state.py": "93b08af8cc677eee436658b535e9b802ac105410af1751c732764109a972ae20",
+    "src/edara/agent/measurement_skills.py": "b6677acda12e3a483f4a01f8a40b59f9cbda6af29b8c9d14648e8b0378d3a84e"
+  },
+  "offline_checks": [
+    {
+      "command": "python tools/test_runner.py run -- tests/test_grouped_experiment_native.py -k 'missing_checker_output or checker_failure_repairs' -q",
+      "passed": 2,
+      "deselected": 10,
+      "seconds": 122.39,
+      "providers": "fake"
+    }
+  ],
+  "campaign": {
+    "accounting": "Includes user-authorized estimates at frozen request rates; not a verified upper bound for the unconfirmed response model or a provider invoice. Estimates are included in reserved_or_uncertain, not added twice.",
+    "attempted_calls": 1476,
+    "authorized_model_estimate_cny": "22.8809934475",
+    "bucket": "research",
+    "budget_fen": 19000,
+    "charged_tokens": 24156342,
+    "cny_upper_bound": {
+      "confirmed": "71.1706355559",
+      "reserved_or_uncertain": "33.1865968279"
+    },
+    "manifest_sha256": "926d772d2654c76737557ff185c63b9621f78e46d78e7230bcaf01f08a5043fb",
+    "operational_limits": {
+      "max_calls": 10000,
+      "max_total_tokens": 100000000
+    },
+    "remaining_cny": "85.6427676162"
+  },
+  "x4_b": "not_executed",
+  "correction_real_validation": "not_run"
+}

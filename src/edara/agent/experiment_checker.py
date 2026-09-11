@@ -143,6 +143,12 @@ def execute_checker(executor, workspace, *, root, sources, entrypoint, plan, raw
             raise StateStoreError('Collected verification output changed.')
         records.append(dict(path='outputs/'+row['path'], object_ref=workspace.write_bytes(data, suffix='experiment')))
         output[row['path']] = data
+    rows, errors = checker_output(record, output)
+    return record, records, rows, errors
+
+
+def checker_output(record, output):
+    """Interpret collected bytes identically during execution and commit/audit."""
     process = record['result']
     errors = []
     rows = []
@@ -152,7 +158,7 @@ def execute_checker(executor, workspace, *, root, sources, entrypoint, plan, raw
         rows = parse_grouped_output(output['recomputed.json'])
     except (KeyError, ValueError, UnicodeError, ArtifactValidationError) as error:
         errors.append('verification_output_invalid: '+str(error))
-    return record, records, rows, errors
+    return rows, errors
 
 
 def compare_known_answers(plan, expected, actual, errors):

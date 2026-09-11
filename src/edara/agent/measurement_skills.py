@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
+import re
 from pathlib import Path
 
 from edara.errors import ArtifactValidationError
@@ -65,8 +67,45 @@ REVIEW_CONTRACT = dict(verdict='accepted | revision_required (measurement expres
         raw_files=[dict(path='declared raw CSV path', content='small complete CSV')], expected_measurements=[ROW_CONTRACT])])
 
 
+def case_failure_overview(failures):
+    return [dict(case_id=f['case']['case_id'], comparison=f['comparison'], exit_code=f['exit_code'])
+            for f in failures]
+
+
+def checker_repair_input(inputs):
+    # The compiled card duplicates the complete method and experiment plan.
+    # Its identity remains in measurement_plan; scientific definitions stay whole.
+    result = {k:v for k,v in inputs.items() if k != 'execution_card'}
+    if 'previous_checker' not in result:
+        return result
+    diagnostics = []
+    for row in result['previous_checker']['diagnostics']:
+        outputs = []
+        for item in row.get('observed_outputs', []):
+            text = item['content']
+            try:
+                json.loads(text)
+            except ValueError:
+                outputs.append(item)  # A malformed response remains literal diagnostic evidence.
+                continue
+            # Preserve numeric spelling, duplicate keys, escapes and string contents;
+            # remove only JSON whitespace outside strings, without reserializing values.
+            compact = re.sub(r'("(?:\\.|[^"\\])*")|\s+', lambda m:m[1] or '', text)
+            outputs.append(dict(item, content=compact, original_content_sha256=hashlib.sha256(text.encode()).hexdigest()))
+        diagnostics.append(dict(row, observed_outputs=outputs) if 'observed_outputs' in row else row)
+    result['previous_checker'] = dict(result['previous_checker'], diagnostics=diagnostics)
+    return result
+
+
 def request_definition(capability, inputs, *, review_part=None):
     if capability == PLAN_CAPABILITY:
+        inputs = dict(inputs)
+        if 'previous_review' in inputs:
+            review = inputs['previous_review']
+            inputs['previous_review_sha256'] = _digest(review)
+            inputs['previous_review'] = {k:v for k,v in review.items() if k != 'validation_cases'}
+        if inputs.get('case_failures'):
+            inputs['case_failures'] = case_failure_overview(inputs['case_failures'])
         instruction = ('Make the entire declared experiment representable. Keep every card metric and group, sample identities, '
             'baseline selection, paired comparisons, theoretical calculations and validity checks. Do not use output rows as '
             'the expected coverage. Include explicit raw measurements needed to recompute key calculations. Every non-descriptive '
@@ -87,6 +126,10 @@ def request_definition(capability, inputs, *, review_part=None):
             'zero tolerance is appropriate only for exact comparisons. Define sample_count from independent sample '
             'identities, not trajectory rows, and state the aggregation order explicitly. '
             'Do not redesign the experiment or assign system hashes.')
+        if 'previous_review' in inputs or inputs.get('case_failures'):
+            instruction += (' Previous review judgments and all observed discrepancies are provided for definition repair. '
+                'Raw known-answer examples remain assigned to independent calculation review; do not invent or adjust '
+                'reference values to match a checker. Any revised definition still requires independent review.')
         contract = PLAN_CONTRACT
     elif capability == REVIEW_CAPABILITY:
         instruction = ('Verify science-preserving adoption, current resources, full condition/sample coverage, metric formulas, '
@@ -108,6 +151,7 @@ def request_definition(capability, inputs, *, review_part=None):
             'No candidate code or formal outputs exist yet.')
         contract = REVIEW_CONTRACT
     elif capability == CHECKER_CAPABILITY:
+        inputs = checker_repair_input(inputs)
         instruction = ('Implement a script accepting --input and --output. Read the edara.checker-input/v1 JSON at --input: '
             'measurement_plan, mode (formal or calculation_test), queries and raw_files. Axis lists in the plan specify '
             'Cartesian products; queries already contain concrete scalar cells. Raw files are relative to the input '
@@ -123,6 +167,9 @@ def request_definition(capability, inputs, *, review_part=None):
             'Use them to locate mistakes; never hard-code case IDs or copy expected answers. Count distinct sample identities '
             'within each cell, not steps. Recompute derived diagnostic columns from their primitive inputs; report '
             'inconsistent or malformed raw rows rather than dropping them or trusting a precomputed column.')
+        instruction += (' The complete method and experiment plan are supplied; measurement_plan binds their compiled '
+            'execution card. Valid observed output JSON omits only whitespace outside strings; its original byte hash '
+            'is recorded separately. No scientific values, raw inputs or source code are summarized.')
         contract = dict(files=[dict(path='relative .py file', content='complete Python code')],
                         entrypoint='relative .py entrypoint', summary='what this code independently computes')
     else:
@@ -159,9 +206,7 @@ def request_definition(capability, inputs, *, review_part=None):
                 # The whole-design check needs every discrepancy, not another
                 # copy of all raw examples and checker outputs. Each calculation
                 # part below still receives its complete, unchanged case bytes.
-                inputs['case_failures'] = [dict(case_id=f['case']['case_id'],
-                    comparison=f['comparison'], exit_code=f['exit_code'])
-                    for f in inputs.get('case_failures', [])]
+                inputs['case_failures'] = case_failure_overview(inputs['case_failures'])
                 instruction += (' case_failures contains all observed discrepancies for design-level diagnosis. '
                     'Complete raw examples, original derivations and checker outputs are assigned to the corresponding '
                     'calculation re-review calls; do not infer replacement reference values in this design-only call.')

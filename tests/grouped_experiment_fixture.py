@@ -127,7 +127,7 @@ class GroupedCoding(Coding):
             if 'implementation_correction' in kwargs['bundle']:
                 correction=kwargs['bundle']['implementation_correction']
                 assert correction['review']['issues'][0]['code']=='engineering_fixture'
-                assert correction['files'][0]['path']=='experiment.py'
+                assert any(row['path']=='experiment.py' for row in correction['files'])
                 result['files'][0]['content']+='\n# Implementation note requested by the independent fixture review.\n'
         return result
 

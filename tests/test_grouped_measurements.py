@@ -130,6 +130,43 @@ def test_case_re_review_scopes_raw_examples_to_calculation_requests():
     first_review = request_definition(REVIEW_CAPABILITY, initial, review_part='design')
     assert first_review['inputs'] == dict(initial, disposition_problem_ids=[])
     assert 'Complete raw examples' not in first_review['instruction']
+    from edara.agent.measurement_skills import PLAN_CAPABILITY, _digest
+    planning = dict(previous_measurement_plan=inputs['measurement_plan'], method=inputs['method'],
+        experiment_plan=inputs['experiment_plan'], previous_review=dict(inputs['previous_case_review'],
+            verdict='accepted', issues=[], reviewer_receipt_sha256='c'*64), case_failures=inputs['case_failures'])
+    revision = request_definition(PLAN_CAPABILITY, planning)['inputs']
+    assert revision['case_failures'] == design['inputs']['case_failures']
+    assert revision['previous_review_sha256'] == _digest(planning['previous_review'])
+    assert revision['previous_review'] == {k:v for k,v in planning['previous_review'].items() if k != 'validation_cases'}
+    for name in ('previous_measurement_plan', 'method', 'experiment_plan'):
+        assert revision[name] == planning[name]
+    assert planning['previous_review']['validation_cases'] == [case]
+
+
+def test_checker_request_preserves_literals_and_complete_scientific_inputs():
+    from edara.agent.measurement_skills import checker_repair_input
+    import hashlib
+    text = '{\n "value": 0.90000000000000002, "tiny": 1e-324, "value": 1.0, "label": "a b \\" c"\n}'
+    malformed = '{"unfinished": "a b '
+    inputs = dict(execution_card={'compiled': 'duplicate design'}, method={'formula': 'unchanged'},
+        experiment_plan={'steps': ['unchanged']}, measurement_plan={'execution_card_sha256': 'a'*64},
+        previous_checker=dict(files=[dict(path='checker.py', content='original source')], diagnostics=[
+            dict(raw_files=[dict(path='raw.csv', content='exact,raw\n1,2\n')], queries=[{'sample_count': 2}],
+                comparison={'diagnostics': ['unchanged error']}, observed_outputs=[dict(path='result.json', content=text)]),
+            dict(observed_outputs=[dict(path='broken.json', content=malformed)])]))
+    original = deepcopy(inputs)
+    actual = checker_repair_input(inputs)
+    for field in ('method', 'experiment_plan', 'measurement_plan'):
+        assert actual[field] == original[field]
+    assert actual['previous_checker']['files'] == original['previous_checker']['files']
+    row = actual['previous_checker']['diagnostics'][0]
+    for field in ('raw_files', 'queries', 'comparison'):
+        assert row[field] == original['previous_checker']['diagnostics'][0][field]
+    output = row['observed_outputs'][0]
+    assert output['content'] == '{"value":0.90000000000000002,"tiny":1e-324,"value":1.0,"label":"a b \\" c"}'
+    assert output['original_content_sha256'] == hashlib.sha256(text.encode()).hexdigest()
+    assert actual['previous_checker']['diagnostics'][1] == original['previous_checker']['diagnostics'][1]
+    assert inputs == original
 
 
 @pytest.mark.parametrize('problem',['unit','dimensions','metric'])

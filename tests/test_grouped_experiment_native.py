@@ -9,6 +9,68 @@ from edara.agent.experiment_input import derive_adoption,validate_bundle
 from edara.agent.store_v2 import StateRef,StateStoreError
 
 
+def test_partitioned_review_reuses_design_after_truncation_and_restart(tmp_path,monkeypatch):
+    import base64
+    from edara.agent.call_journal import ModelCallJournal
+    from edara.agent.research_memory import context_query
+    from edara.agent.output_feedback import feedbacks
+    from edara.agent.runtime import resume_run
+    from edara.agent.store_v2 import ObjectRef
+    from edara.agent.grouped_measurements import PARTITIONED_REVIEW_SCHEMA
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    config['roles']['scientific_reviewer']['parameters']['max_tokens']=64
+    config['roles']['scientific_reviewer']['limits']['request_output_token_bound']=128
+    original=ModelCallJournal.save_response
+    injected=[]
+    def truncated_once(journal,call_id,raw,*,usage):
+        request=journal.store.read_object(ObjectRef.parse(journal.record(call_id)['request_ref']))
+        query=context_query(request)
+        if '"review_part"' in query:
+            prompt=json.loads(query.split('\n<output_correction>',1)[0])
+            if prompt['review_part']!='design' and not injected:
+                envelope=json.loads(raw)
+                response=json.loads(base64.b64decode(envelope['provider_response_base64']))
+                response['choices'][0]['finish_reason']='length'
+                response['choices'][0]['message']['content']='{"verdict":'
+                envelope['provider_response_base64']=base64.b64encode(f.canonical_json_bytes(response)).decode()
+                raw=f.canonical_json_bytes(envelope);injected.append(call_id)
+        return original(journal,call_id,raw,usage=usage)
+    monkeypatch.setattr(ModelCallJournal,'save_response',truncated_once)
+    path=tmp_path/'run'
+    with create_run(path,topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports()) as task:
+        for _ in range(60):
+            task.loop.step(created_at=f.c.NOW,policy_model=task.policy)
+            if feedbacks(task.store.view()):break
+        assert len(injected)==1 and len(feedbacks(task.store.view()))==1
+        source=task.store.head()
+        assert task.store.verify()['verdict']=='passed'
+    with resume_run(path,ports_builder=f.ports()) as task:
+        review=f.advance_until(task,'experiment.measurement.review')
+        artifact=task.store.view().get('research_artifacts',review['skill_result']['outputs']['measurement_review_sha256'])
+        assert artifact['schema_version']==PARTITIONED_REVIEW_SCHEMA and artifact['verdict']=='accepted'
+        assert len(artifact['part_receipt_sha256s'])==2
+        assert review['skill_result']['usage']['model_calls']==1
+        assert len(task.store.view().references('output_reuses'))==1
+        requests=[task.store.read_object(r) for _,r in task.store.view().references('model_requests')]
+        parts=[r for r in requests if '"review_part"' in context_query(r)]
+        assert len(parts)==3
+        assert sorted(r['parameters']['max_tokens'] for r in parts)==[64,64,128]
+        assert len(task.store.view(source).references('output_reuses'))==0
+        assert task.store.verify()['verdict']=='passed'
+
+
+def test_partitioned_review_rejects_missing_and_wrong_part():
+    from edara.agent.measurement_skills import merge_review_parts,validate_review_part
+    from edara.errors import ArtifactValidationError
+    inputs=dict(measurement_plan={'payload':f.plan_payload()},method={},experiment_plan={})
+    design=dict(verdict='accepted',issues=[],validation_cases=[])
+    with pytest.raises(ArtifactValidationError,match='omits critical'):
+        merge_review_parts(inputs,[design])
+    with pytest.raises(ArtifactValidationError,match='must not include'):
+        validate_review_part(dict(design,validation_cases=[{}]),inputs,'design')
+
+
 @pytest.mark.parametrize('wrong_formal',[False,True])
 def test_grouped_native_execution_and_audit(tmp_path,wrong_formal,monkeypatch):
     config,topic,basis=f.config_and_inputs(tmp_path)

@@ -22,6 +22,7 @@ from .store_v2 import ObjectCodec, StateRef
 PLAN_SCHEMA = 'edara.experiment-measurement-plan/v2'
 LEGACY_PLAN_SCHEMA = 'edara.experiment-measurement-plan/v1'
 PLAN_REVIEW_SCHEMA = 'edara.experiment-measurement-review/v1'
+PARTITIONED_REVIEW_SCHEMA = 'edara.experiment-measurement-review/v2'
 GROUPED_IMPLEMENTATION_SCHEMA = 'edara.experiment-implementation/v3'
 GROUPED_RESULT_SCHEMA = 'edara.experiment-result/v3'
 GROUPED_OUTPUT_SCHEMA = 'edara.grouped-measurements/v1'
@@ -242,9 +243,16 @@ def validate_plan_card(plan, card):
 
 
 def validate_measurement_review(value):
-    _fields(value, 'schema_version review_id source_state_ref measurement_plan_sha256 execution_card_sha256 design_origin_sha256 reviewer_identity reviewer_receipt_sha256 verdict issues validation_cases created_at', 'Measurement review')
-    if value['schema_version'] != PLAN_REVIEW_SCHEMA:
+    extra = ' part_receipt_sha256s' if value.get('schema_version') == PARTITIONED_REVIEW_SCHEMA else ''
+    _fields(value, 'schema_version review_id source_state_ref measurement_plan_sha256 execution_card_sha256 design_origin_sha256 reviewer_identity reviewer_receipt_sha256 verdict issues validation_cases created_at'+extra, 'Measurement review')
+    if value['schema_version'] not in {PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA}:
         raise ArtifactValidationError('Unsupported measurement review version.')
+    if extra:
+        parts = value['part_receipt_sha256s']
+        if not isinstance(parts, list) or not parts or len(set(parts)) != len(parts) or parts[-1] != value['reviewer_receipt_sha256']:
+            raise ArtifactValidationError('Partitioned review needs its ordered distinct original receipts.')
+        for part in parts:
+            _sha(part, 'Review part receipt')
     StateRef.parse(value['source_state_ref'])
     for name in ('measurement_plan_sha256', 'execution_card_sha256', 'design_origin_sha256', 'reviewer_receipt_sha256'):
         _sha(value[name], name)
@@ -521,4 +529,5 @@ CODECS = (
     ObjectCodec('research_artifact', LEGACY_PLAN_SCHEMA, validate_measurement_plan, 'artifact_json'),
     ObjectCodec('research_artifact', PLAN_SCHEMA, validate_measurement_plan, 'artifact_json'),
     ObjectCodec('research_artifact', PLAN_REVIEW_SCHEMA, validate_measurement_review, 'artifact_json'),
+    ObjectCodec('research_artifact', PARTITIONED_REVIEW_SCHEMA, validate_measurement_review, 'artifact_json'),
 )

@@ -109,12 +109,15 @@ def build_live_ports(store, workspace, config, context):
     models,transports = {},{}
     for role, setting in config['roles'].items():
         parameters = setting['parameters']
+        # A larger authorized response also needs time to arrive. Keep the
+        # existing 15-minute allowance for each 64K block of output capacity.
+        response_timeout = 900 * max(1,(setting['limits']['request_output_token_bound']+65535)//65536)
         client = LLMClient(setting['base_url'],'',model=setting['identity']['model_id'],
-            api_key_env=setting['api_key_env'],max_retries=0,timeout=900,
+            api_key_env=setting['api_key_env'],max_retries=0,timeout=response_timeout,
             network_policy=model_network,billing_mode='priced',
             request_options=parameters['request_options'], response_format_json=parameters['response_format_json'],
             billing_prompt_token_upper_bound=setting['limits']['request_input_token_bound'],
-            billing_completion_token_upper_bound=setting['limits']['request_output_token_bound'])
+            billing_completion_token_upper_bound=parameters['max_tokens'])
         transport = JournalModelTransport(ModelCallJournal(store),client=client,identity=setting['identity'],ledger=ledger)
         transports[role] = transport
         if role != 'policy':

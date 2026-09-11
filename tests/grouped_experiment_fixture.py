@@ -11,7 +11,7 @@ import native_proposal_fixture as n
 import proposal_fixture as p
 from isolated_experiment_fixture import Coding, Containers
 from edara.agent.contracts import canonical_json_bytes
-from edara.agent.grouped_measurements import GROUPED_OUTPUT_SCHEMA
+from edara.agent.grouped_measurements import GROUPED_OUTPUT_SCHEMA, specification_key
 from edara.agent.measurement_skills import PLAN_CAPABILITY, REVIEW_CAPABILITY, CHECKER_CAPABILITY
 
 
@@ -81,10 +81,17 @@ class Transport(n.ProposalTransport):
                 self.delegate.measurement_design_problem_once=False
                 return dict(verdict='design_revision_required',issues=['Clarify the synthetic interpretation limit in the experimental claim.'],validation_cases=[])
             case=getattr(self.delegate,'measurement_case',None)
-            if case:return case.review_payload()
-            return dict(verdict='accepted',issues=[],validation_cases=[dict(case_id='paired-two',
+            value = case.review_payload() if case else dict(verdict='accepted',issues=[],validation_cases=[dict(case_id='paired-two',
                 explanation='Errors (1,0) average to 0.5; errors (0,0) average to zero.',
                 raw_files=[dict(path='raw.csv',content=RAW.decode())],expected_measurements=deepcopy(ROWS))])
+            if prompt.get('review_part')=='design':
+                value['validation_cases']=[]
+            elif prompt.get('review_part'):
+                allowed={specification_key(m) for m in prompt['inputs']['metrics']}
+                for row in value['validation_cases']:
+                    row['expected_measurements']=[r for r in row['expected_measurements'] if specification_key(r) in allowed]
+                value['validation_cases']=[r for r in value['validation_cases'] if r['expected_measurements']]
+            return value
         if operation==CHECKER_CAPABILITY:
             assert not set(prompt['inputs'])-{'measurement_plan','execution_card','method','experiment_plan','previous_checker','formal_checker_diagnostic'}
             repaired='formal_checker_diagnostic' in prompt['inputs']

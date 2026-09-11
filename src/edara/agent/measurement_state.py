@@ -11,7 +11,7 @@ import json
 from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
 from .grouped_measurements import (
-    PLAN_SCHEMA, LEGACY_PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
+    PLAN_SCHEMA, LEGACY_PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
     validate_measurement_plan, validate_measurement_review, validate_plan_card,
     check_raw_tables, compare_grouped_results, derive_verified_result, parse_grouped_output, validate_review_coverage,
 )
@@ -21,7 +21,7 @@ from .experiment_checker import (
 )
 from .measurement_skills import (
     PLAN_CAPABILITY, REVIEW_CAPABILITY, CHECKER_CAPABILITY, VERIFY_CAPABILITY,
-    SYSTEM, model_inputs, request_definition, resource_and_adoption_context,
+    SYSTEM, model_inputs, request_definition, resource_and_adoption_context, review_parts, merge_review_parts,
 )
 from .research_memory import context_query
 from .skill_contracts import canonical_sha256
@@ -53,7 +53,14 @@ def validate_request(view, request):
     inputs=model_inputs(cap, call, read,lambda sha:view.read_blob(view.reference('research_artifacts',sha)))
     if cap!=CHECKER_CAPABILITY:
         inputs.update(resource_and_adoption_context(view,call,read))
-    expected = request_definition(cap,inputs)
+    part = None
+    if cap == REVIEW_CAPABILITY and prepared['skill_spec']['skill_version'] == 'v3':
+        ordinal = int(request['operation_id'].rsplit(':',1)[1])
+        parts = review_parts(inputs)
+        if ordinal >= len(parts):
+            raise StateStoreError('Measurement review request has an extra part.')
+        part = parts[ordinal]
+    expected = request_definition(cap,inputs,review_part=part)
     actual = json.loads(context_query(request).split('\n<output_correction>\n', 1)[0])
     from .model_budget_state import read_model_authorization
     role = 'scientific_reviewer' if cap == REVIEW_CAPABILITY else 'proposer'
@@ -66,23 +73,42 @@ def validate_request(view, request):
             raise StateStoreError('Independent checker request cannot retrieve research memory.')
 
 
-def original_payload(view, call):
+def original_payload(view, call, batch=None):
     from .model_recovery import active_calls
     from .model_transport import read_provider_delivery, provider_response_content
-    from edara.llm.client import parse_json_response
     matches = []
     for _, record in active_calls(view):
         request = view.read_object(ObjectRef.parse(record['request_ref']))
         if request['operation_id'].startswith(call['invocation_id']+':model:'):
             matches.append((record, request))
-    if len(matches) != 1 or matches[0][0]['phase'] != 'received':
-        raise StateStoreError('Measurement execution requires its one saved original response.')
-    record, request = matches[0]
-    validate_request(view, request)
-    response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
-        model_id=request['model_identity']['model_id'], usage=record['usage'], view=view)
-    payload, _ = parse_json_response(provider_response_content(response))
-    return payload, request, hashlib.sha256(provider_response_content(response).encode()).hexdigest()
+    reused = [] if batch is None else [view.read_object(u.value) for u in batch.updates
+        if u.collection=='output_reuses' and view.read_object(u.value)['invocation_id']==call['invocation_id']]
+    for reuse in reused:
+        record = view.get('model_calls',reuse['call_id'])
+        matches.append((record,view.read_object(ObjectRef.parse(record['request_ref']))))
+    matches.sort(key=lambda pair:int(pair[1]['operation_id'].rsplit(':',1)[1]))
+    prepared = view.get('skill_invocations',call['invocation_id'])
+    split = call['capability_id']==REVIEW_CAPABILITY and prepared['skill_spec']['skill_version']=='v3'
+    if not matches or (not split and len(matches)!=1):
+        raise StateStoreError('Measurement execution requires its saved original responses.')
+    payloads, bindings = [], []
+    from .output_composition import effective_payload
+    for index,(record,request) in enumerate(matches):
+        if (record['phase'] not in {'received','committed'}
+                or (split and int(request['operation_id'].rsplit(':',1)[1])!=index)):
+            raise StateStoreError('Measurement response sequence is incomplete or duplicated.')
+        validate_request(view,request)
+        response,_ = read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
+            model_id=request['model_identity']['model_id'],usage=record['usage'],view=view)
+        payloads.append(effective_payload(view,record['call_id'],() if batch is None else batch.audit_refs))
+        bindings.append((request,hashlib.sha256(provider_response_content(response).encode()).hexdigest()))
+    if split:
+        def read(sha):return view.read_object(view.reference('research_artifacts',sha))
+        inputs=model_inputs(REVIEW_CAPABILITY,call,read,lambda sha:view.read_blob(view.reference('research_artifacts',sha)))
+        payload=merge_review_parts(inputs,payloads)
+    else:
+        payload=payloads[0]
+    return payload,bindings
 
 
 def saved_operation(view, refs, execution, record, records, *, checker, plan, raw, queries, calculation_test=False):
@@ -132,11 +158,11 @@ def validate_transition(view, batch):
     for update in batch.updates:
         if update.collection == 'model_requests':
             validate_request(view, view.read_object(update.value))
-    protected = {PLAN_SCHEMA, LEGACY_PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
+    protected = {PLAN_SCHEMA, LEGACY_PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
                  'edara.experiment-implementation/v3', 'edara.experiment-result/v3','edara.experiment-implementation-review/v2'}
     executions = [u for u in batch.updates if u.collection == 'executions']
     owners = {PLAN_CAPABILITY:{PLAN_SCHEMA:'measurement_plan_sha256'},
-        REVIEW_CAPABILITY:{PLAN_REVIEW_SCHEMA:'measurement_review_sha256'},
+        REVIEW_CAPABILITY:{PLAN_REVIEW_SCHEMA:'measurement_review_sha256',PARTITIONED_REVIEW_SCHEMA:'measurement_review_sha256'},
         CHECKER_CAPABILITY:{CHECKER_SCHEMA:'checker_sha256'},
         VERIFY_CAPABILITY:{VERIFICATION_SCHEMA:'verification_sha256','edara.experiment-result/v3':'experiment_result_sha256'},
         'experiment.code.generate':{'edara.experiment-implementation/v3':'implementation_sha256'},
@@ -163,7 +189,8 @@ def validate_transition(view, batch):
             continue
         refs, read = bound_read(view, batch)
         if cap in SYSTEM:
-            payload, request, response_sha = original_payload(view, call)
+            payload, bindings = original_payload(view, call, batch)
+            request,response_sha = bindings[-1]
             output_key = {PLAN_CAPABILITY: 'measurement_plan_sha256', REVIEW_CAPABILITY: 'measurement_review_sha256', CHECKER_CAPABILITY: 'checker_sha256'}[cap]
             actual = read(result['outputs'][output_key])
             receipt_key = 'reviewer_receipt_sha256' if cap == REVIEW_CAPABILITY else 'proposer_receipt_sha256'
@@ -175,6 +202,16 @@ def validate_transition(view, batch):
             if (receipt['request_sha256'] != research_request_sha256(request['model_identity'], request['messages'])
                     or receipt['response_sha256'] != response_sha):
                 raise StateStoreError('Measurement receipt belongs to another request.')
+            if cap==REVIEW_CAPABILITY and prepared['skill_spec']['skill_version']=='v3':
+                parts=actual.get('part_receipt_sha256s',[])
+                if actual['schema_version']!=PARTITIONED_REVIEW_SCHEMA or len(parts)!=len(bindings):
+                    raise StateStoreError('Partitioned measurement review omits its actual receipts.')
+                for sha,(part_request,part_response_sha) in zip(parts,bindings):
+                    part_receipt=read(sha)
+                    if (sha not in result['output_artifact_sha256']
+                            or part_receipt['request_sha256']!=research_request_sha256(part_request['model_identity'],part_request['messages'])
+                            or part_receipt['response_sha256']!=part_response_sha):
+                        raise StateStoreError('Measurement part receipt differs from its actual response.')
         if cap == PLAN_CAPABILITY:
             validate_measurement_plan(actual)
             validate_plan_card(actual, read(call['inputs']['execution_card_sha256']))

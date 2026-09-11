@@ -5756,7 +5756,10 @@
           "tests/test_grouped_experiment_native.py::test_design_adoption_uses_original_review_without_control",
           "tests/test_grouped_experiment_native.py::test_checker_failure_repairs_and_reverifies_without_repeating_experiment",
           "tests/test_grouped_experiment_native.py::test_actual_container_grouped_native_chain",
-          "tests/test_grouped_experiment_native.py::test_review_feedback_reaches_real_repair_inputs"
+          "tests/test_grouped_experiment_native.py::test_review_feedback_reaches_real_repair_inputs",
+          "tests/test_grouped_experiment_native.py::test_partitioned_review_reuses_design_after_truncation_and_restart",
+          "tests/test_grouped_experiment_native.py::test_partitioned_review_rejects_missing_and_wrong_part",
+          "tests/test_agent_campaign_budget.py::test_output_growth_fits_money_without_creating_reservations"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -5857,7 +5860,7 @@
       "expected_behavior": "\u91c7\u7528\u6765\u6e90\u5b8c\u6574\u7684\u5df2\u8bc4\u5ba1\u8bbe\u8ba1\uff0c\u8865\u5145\u8ba1\u91cf\u8ba1\u5212\uff1b\u5b8c\u6574\u4fdd\u5b58\u5206\u7ec4\u7ed3\u679c\uff0c\u5728\u9694\u79bb\u73af\u5883\u72ec\u7acb\u590d\u6838\u5173\u952e\u8ba1\u7b97\uff0c\u4ea4\u4ed8\u9996\u6b21\u5b9e\u9a8c\u4e0e\u72ec\u7acb\u89e3\u91ca\u3002",
       "feature_id": "P24-X5",
       "implementation": {
-        "boundary": "\u590d\u7528\u539f\u751f Skills\u3001\u56fa\u5b9a\u89c6\u56fe\u3001\u4e8b\u52a1\u548c\u5bb9\u5668\u6267\u884c\uff1b\u5206\u7ec4\u7ed3\u679c\u4f7f\u7528\u72ec\u7acb\u7248\u672c\uff1b\u5ba1\u8ba1\u4e0d\u6267\u884c\u751f\u6210\u811a\u672c\u3002",
+        "boundary": "\u590d\u7528\u539f\u751f Skills\u3001\u56fa\u5b9a\u89c6\u56fe\u3001\u4e8b\u52a1\u548c\u5bb9\u5668\u6267\u884c\uff1b\u5206\u7ec4\u7ed3\u679c\u4f7f\u7528\u72ec\u7acb\u7248\u672c\uff1b\u5ba1\u8ba1\u4e0d\u6267\u884c\u751f\u6210\u811a\u672c\u3002 \u672c\u8f6e\u8865\u9f50\u5206\u6bb5\u72ec\u7acb\u8ba1\u91cf\u8bc4\u5ba1\u53ca\u5173\u952e\u6837\u4f8b\u8986\u76d6\uff1b\u622a\u65ad\u4fee\u8ba2\u5728\u51bb\u7ed3\u4e0a\u9650\u5185\u81ea\u52a8\u8c03\u6574\u8f93\u51fa\u989d\u5ea6\uff0c\u5386\u53f2\u8bf7\u6c42\u4fdd\u6301\u4e0d\u53d8\u3002",
         "commits": [
           "fcd1ba284f4bcbfeac925efba61c6bcbf17afd0c",
           "7b94185be414a940f9bdbae08cade2a0df123ed8",
@@ -5878,6 +5881,9 @@
           "src/edara/agent/isolated_experiment.py",
           "src/edara/agent/measurement_skills.py",
           "src/edara/agent/measurement_state.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_policy.py",
           "src/edara/agent/output_composition.py",
           "src/edara/agent/output_feedback.py",
           "src/edara/agent/runtime.py",

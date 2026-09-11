@@ -70,7 +70,19 @@ class NativePolicyModel:
                 or context["messages"][0]["content"] != system
                 or context_query(context) != prompt):
             raise StateStoreError("Policy context differs from its fixed decision view.")
-        self.last_call_id = journal.prepare(operation, context, parameters=self.parameters)
+        from .model_budget_state import repair_parameters, affordable_parameters
+        from .output_feedback import feedbacks
+        failures = [f for f in feedbacks(journal.store.view()) if f['role']=='policy']
+        feedback = max(failures,key=lambda f:f['source_state_ref']['sequence']) if failures else None
+        # Only the current failed decision is eligible, not an unrelated old call.
+        if feedback is not None and feedback['feedback_id'] not in prompt:
+            feedback = None
+        parameters = (request['parameters'] if existing is not None else
+            repair_parameters(journal.store.view(),self.parameters,role='policy',feedback=feedback))
+        if existing is None:
+            parameters = affordable_parameters(self.transport,context,operation,parameters,
+                default_limit=self.parameters['max_tokens'])
+        self.last_call_id = journal.prepare(operation, context, parameters=parameters)
         from .model_transport import ProviderOutputEmpty,ProviderOutputTruncated
         from .output_feedback import ModelOutputError
         try:

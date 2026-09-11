@@ -25,7 +25,7 @@ def setup(store, *, initialize=False):
         from edara.agent.task_state import CAPSULE_SCHEMA
         authorization = json.loads(store.read_blob(ObjectRef.parse(root['budget_capsule'])))
         authorization['roles']['proposer'].update(max_calls=20, max_input_tokens=200000,
-            max_output_tokens=10000, request_input_token_bound=40000)
+            max_output_tokens=10000, request_input_token_bound=40000, request_output_token_bound=80)
         root['budget_capsule'] = store.put_blob('run_capsule',CAPSULE_SCHEMA,canonical_json_bytes(authorization)).as_dict()
         initialize_task(store,root)
     with patch.object(f,'initialize_task',task_with_repair_budget):
@@ -106,6 +106,10 @@ def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypat
         loop.step(created_at=f.NOW,policy_model=policy)
         loop.step(created_at=f.NOW,policy_model=policy)
         assert transport.sends==2 and '<output_correction>' in transport.prompts[-1], (loop.status(),feedbacks(store.view()))
+        requests = [store.read_object(ref) for _,ref in store.view().references('model_requests')]
+        proposer_requests = [r for r in requests if r['model_identity']==transport.identity]
+        assert sorted(r['parameters']['max_tokens'] for r in proposer_requests) == (
+            [20,40] if defect.startswith('truncated') else [20,20])
         correction = json.loads(transport.prompts[-1].split('<output_correction>\n',1)[1].split('\n</output_correction>',1)[0])
         if defect == 'fields':
             assert correction['previous_output']=={'wrong_field':'preserve me'}

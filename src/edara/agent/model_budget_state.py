@@ -101,6 +101,71 @@ def model_budget_usage(view: StateReadView, authorization=None):
     return totals
 
 
+def repair_parameters(view, parameters, *, role, feedback=None):
+    """Increase only a new, selected repair of a confirmed truncated response.
+
+    The saved feedback and original request explain the adjustment; each new
+    request persists its actual limit. Existing operations never call this.
+    The frozen per-request bound is the operator-verified provider ceiling.
+    """
+    result = dict(parameters)
+    if feedback is None:
+        return result
+    call = view.get('model_calls',feedback['call_ids'][-1])
+    if call is None or call['phase'] not in {'received','committed'}:
+        return result
+    request, context = _request_context(view,call)
+    if context['role'] != role:
+        return result
+    from .model_transport import read_provider_delivery
+    raw,_ = read_provider_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
+        model_id=request['model_identity']['model_id'],usage=call['usage'],view=view)
+    if raw['choices'][0].get('finish_reason') != 'length':
+        return result
+    authorization = read_model_authorization(view)
+    limits = authorization['roles'][role]
+    usage = model_budget_usage(view,authorization)
+    root = read_task_root(view)
+    ceiling = min(limits['request_output_token_bound'],
+        limits['max_output_tokens']-usage[role]['output_tokens'],
+        root['hard_budget']['max_output_tokens']-sum(u['output_tokens'] for u in usage.values()))
+    desired = max(parameters['max_tokens'],request['parameters']['max_tokens']*2)
+    if ceiling > parameters['max_tokens']:
+        result['max_tokens'] = min(desired,ceiling)
+    return result
+
+
+def affordable_parameters(transport, context, operation, parameters, *, default_limit):
+    """Cap an optional increase before preparing its immutable request.
+
+    The normal ledger still reserves and settles the actual call. This read only
+    computes whether extra output can fit without consuming protected followups.
+    """
+    if parameters['max_tokens'] <= default_limit:
+        return parameters
+    ledger = getattr(transport,'ledger',None)
+    if ledger is None:
+        return parameters
+    client = transport.client
+    if hasattr(ledger,'protect_native_followup'):
+        ledger.protect_native_followup(transport.journal.store,dict(operation_id=operation))
+    receipt = ledger.receipt()
+    price = ledger._pricing(client.base_url,client.model)
+    from edara.llm.budget import _priced_microusd
+    payload = client._build_payload(context['messages'],max_tokens=parameters['max_tokens'],
+        temperature=parameters['temperature'],json_mode=True,request_options_override=parameters['request_options'])
+    input_bound = max(len(json.dumps(payload,ensure_ascii=True).encode())+1024,
+                      client.billing_prompt_token_upper_bound or 0)
+    available = (receipt['policy']['max_cost_microusd']-receipt['totals']['charged_cost_microusd']
+        -getattr(ledger,'_future_call_minimum',0)
+        -_priced_microusd(input_bound,price['input_microusd_per_million_tokens']))
+    rate = price['output_microusd_per_million_tokens']
+    ceiling = parameters['max_tokens'] if rate==0 else max(0,available*1000000//rate)
+    remaining_tokens = receipt['policy']['max_total_tokens']-receipt['totals']['charged_tokens']-input_bound
+    ceiling = min(ceiling,remaining_tokens)
+    return dict(parameters,max_tokens=max(default_limit,min(parameters['max_tokens'],ceiling)))
+
+
 def validate_model_budget_transition(view: StateReadView, batch: CommitBatch) -> None:
     for update in batch.updates:
         if update.collection != "model_calls":

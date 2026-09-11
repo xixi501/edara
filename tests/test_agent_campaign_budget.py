@@ -10,6 +10,27 @@ from edara.agent.store_v2 import StateStoreError
 from edara.llm.budget import LLMBudgetError
 
 
+def test_output_growth_fits_money_without_creating_reservations(tmp_path):
+    from types import SimpleNamespace
+    from edara.agent.model_budget_state import affordable_parameters
+    from edara.llm.budget import LLMBudgetLedger
+    from budget_fixture import _policy, BASE_URL, MODEL
+    ledger=LLMBudgetLedger(_policy(max_cost=4000),tmp_path/'budget.json')
+    ledger._future_call_minimum=500
+    client=SimpleNamespace(base_url=BASE_URL,model=MODEL,billing_prompt_token_upper_bound=1000,
+        _build_payload=lambda *args,**kwargs:{'messages':args[0],'max_tokens':kwargs['max_tokens']})
+    transport=SimpleNamespace(ledger=ledger,client=client)
+    before=ledger.receipt()
+    parameters=dict(max_tokens=4096,temperature=0,request_options={})
+    actual=affordable_parameters(transport,{'messages':[]},'new-request',parameters,default_limit=100)
+    assert 100 < actual['max_tokens'] < 4096
+    assert ledger.receipt()==before
+    reservation=ledger.reserve(base_url=BASE_URL,model=MODEL,input_token_upper_bound=1200,
+        output_token_limit=actual['max_tokens'])
+    assert ledger.attempt_record(reservation)['output_token_limit']==actual['max_tokens']
+    assert ledger.receipt()['totals']['attempted_calls']==1
+
+
 def campaign(path):
     prices = [dict(model=model,base_url=url,response_model_aliases=[model],
         input_cny_per_million_tokens=3,output_cny_per_million_tokens=9,

@@ -409,7 +409,13 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         if (context["role"] != self.role or context["messages"][0]["content"] != system
                 or context_query(context) != prompt):
             raise StateStoreError("Research prompt differs from its captured operation context.")
-        call_id = journal.prepare(operation, context, parameters=self.parameters)
+        from .model_budget_state import repair_parameters, affordable_parameters
+        parameters = (request['parameters'] if existing is not None else
+            repair_parameters(journal.store.view(),self.parameters,role=self.role,feedback=feedback))
+        if existing is None:
+            parameters = affordable_parameters(self.transport,context,operation,parameters,
+                default_limit=self.parameters['max_tokens'])
+        call_id = journal.prepare(operation, context, parameters=parameters)
         self.last_receipt = None
         self.last_usage = None
         output_error = None

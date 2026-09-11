@@ -115,14 +115,26 @@ def feedbacks(view):
 def same_failure_count(view, value):
     # Diagnostic wording and the new turn identity cannot reset stagnation.
     signature = sorted(value['errors'].items())
+    part = failure_part(view, value)
     count = 0
     for item in sorted(feedbacks(view), key=lambda f:f['source_state_ref']['sequence'], reverse=True):
-        if item['semantic_key'] != value['semantic_key']:
+        if item['semantic_key'] != value['semantic_key'] or failure_part(view, item) != part:
             continue
         if sorted(item['errors'].items()) != signature:
             break
         count += 1
     return count
+
+
+def failure_part(view, feedback):
+    """A frozen calculation part is a distinct input, not new repair wording."""
+    if feedback['capability_id'] != 'experiment.measurement.review':
+        return None
+    from .research_memory import context_query
+    call = view.get('model_calls', feedback['candidate_source_call_id'])
+    request = view.read_object(ObjectRef.parse(call['request_ref']))
+    query = json.loads(context_query(request).split('\n<output_correction>\n', 1)[0])
+    return query.get('review_part')
 
 
 def repair_feedback(view, invocation):

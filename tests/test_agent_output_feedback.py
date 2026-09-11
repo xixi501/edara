@@ -325,6 +325,27 @@ def test_known_bad_response_is_consumed_but_never_a_scientific_result(tmp_path,c
         store.verify()
 
 
+@pytest.mark.parametrize('parts,expected', [(['a','b','c'],1), (['a','a','a'],3), ([None,None,None],3)])
+def test_split_calculation_failures_count_only_the_same_frozen_part(parts,expected,monkeypatch):
+    import hashlib
+    from types import SimpleNamespace
+    from edara.agent import output_feedback as module
+    values=[];objects={};calls={}
+    for index,part in enumerate(parts):
+        query={} if part is None else {'review_part':part}
+        # New request identity, budget and correction wording are not new inputs.
+        prompt=json.dumps(query)+'\n<output_correction>\n'+json.dumps({'attempt':index})
+        request={'messages':[{}, {'content':json.dumps({'query':prompt})}], 'parameters':{'max_tokens':20*(index+1)}}
+        raw=canonical_json_bytes(request);sha=hashlib.sha256(raw).hexdigest()
+        ref=ObjectRef('run','model_request','edara.model-request/v1',sha,len(raw))
+        objects[sha]=request;calls[str(index)]={'request_ref':ref.as_dict()}
+        values.append({'semantic_key':'same-materials','capability_id':'experiment.measurement.review',
+            'candidate_source_call_id':str(index),'source_state_ref':{'sequence':index},'errors':{'response':'same dimension error'}})
+    view=SimpleNamespace(get=lambda collection,key:calls[key],read_object=lambda ref:objects[ref.sha256])
+    monkeypatch.setattr(module,'feedbacks',lambda view:values)
+    assert module.same_failure_count(view,values[-1])==expected
+
+
 def test_three_unchanged_skill_errors_remove_identical_repair_option(tmp_path):
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,_,_,_ = setup(store,initialize=True)

@@ -126,6 +126,10 @@ def test_case_re_review_scopes_raw_examples_to_calculation_requests():
     assert detail['inputs']['case_failures'] == [failure]
     assert design['inputs']['disposition_problem_ids'] == detail['inputs']['disposition_problem_ids'] == ['b'*64]
     assert inputs == original
+    initial = {k:v for k,v in inputs.items() if k not in {'previous_case_review', 'previous_case_review_sha256', 'case_failures'}}
+    first_review = request_definition(REVIEW_CAPABILITY, initial, review_part='design')
+    assert first_review['inputs'] == dict(initial, disposition_problem_ids=[])
+    assert 'Complete raw examples' not in first_review['instruction']
 
 
 @pytest.mark.parametrize('problem',['unit','dimensions','metric'])

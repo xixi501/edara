@@ -155,7 +155,7 @@ def request_definition(capability, inputs, *, review_part=None):
                 'cannot satisfy the plan, return revision_required. Prefer exactly hand-computable examples where possible.')
         if inputs.get('revision_protocol'):
             inputs={k:v for k,v in inputs.items() if k not in {'previous_case_review','previous_case_review_sha256'}}
-            if review_part == 'design':
+            if review_part == 'design' and inputs.get('case_failures'):
                 # The whole-design check needs every discrepancy, not another
                 # copy of all raw examples and checker outputs. Each calculation
                 # part below still receives its complete, unchanged case bytes.

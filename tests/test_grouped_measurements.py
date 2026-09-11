@@ -41,6 +41,24 @@ def raw_data():
         for r in ('0.9', '1.0') for n in range(2))).encode()}
 
 
+@pytest.mark.parametrize('bad_row', ['candidate,0.9,0', 'candidate,0.9,0,1,extra'])
+def test_generated_case_csv_reports_wrong_width_without_repair(bad_row):
+    from edara.agent.measurement_skills import validate_case_csv
+    case = dict(case_id='missing-separator', raw_files=[dict(path='raw.csv',
+        content='condition,r,sample,error\n'+bad_row+'\n')])
+    original = deepcopy(case)
+    with pytest.raises(ArtifactValidationError, match='row 2: expected 4 fields, got'):
+        validate_case_csv(case, measurement_payload()['raw_tables'])
+    assert case == original
+
+
+def test_generated_case_csv_preserves_empty_parameter_and_quoted_cell():
+    from edara.agent.measurement_skills import validate_case_csv
+    case = dict(case_id='quoted', raw_files=[dict(path='raw.csv',
+        content='condition,r,sample,error\n"candidate, extra",,0,1\n')])
+    validate_case_csv(case, measurement_payload()['raw_tables'])
+
+
 def test_multiple_conditions_survive_with_descriptive_results_unchecked():
     plan = validate_plan_payload(measurement_payload())
     rows = measurements(plan) + measurements(plan, 'maximum')

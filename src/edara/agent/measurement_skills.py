@@ -1,6 +1,8 @@
 """Native measurement planning, supplementary review, checker generation and execution."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 from pathlib import Path
 
@@ -79,6 +81,10 @@ def request_definition(capability, inputs, *, review_part=None):
             'preserve every original card metric and never substitute an auxiliary calculation for it. '
             'Resource/time/exit constraints are nonnumerical execution conditions and may have required_metrics=[]. '
             'Empty lists do not establish success: actual resource and execution records remain necessary. '
+            'Specify numerical comparison tolerances separately from scientific decision thresholds. Floating-point '
+            'roots, ratios and reductions need justified nonzero tolerances accounting for roundoff and reference precision; '
+            'zero tolerance is appropriate only for exact comparisons. Define sample_count from independent sample '
+            'identities, not trajectory rows, and state the aggregation order explicitly. '
             'Do not redesign the experiment or assign system hashes.')
         contract = PLAN_CONTRACT
     elif capability == REVIEW_CAPABILITY:
@@ -111,6 +117,11 @@ def request_definition(capability, inputs, *, review_part=None):
             'sample_count,undefined_reason. Reject malformed data; never invent a zero for missing inputs. Nonfinite values '
             'need the plan-defined explicit null reason. Compute theoretical references and ratios independently. '
             'All code files are complete replacements in this response. Do not install dependencies or download files.')
+        instruction += (' Return exactly files, entrypoint and summary; do not add a response-format type field. '
+            'Repair diagnostics contain synthetic raw inputs and your observed output, not golden values or formal results. '
+            'Use them to locate mistakes; never hard-code case IDs or copy expected answers. Count distinct sample identities '
+            'within each cell, not steps. Recompute derived diagnostic columns from their primitive inputs; report '
+            'inconsistent or malformed raw rows rather than dropping them or trusting a precomputed column.')
         contract = dict(files=[dict(path='relative .py file', content='complete Python code')],
                         entrypoint='relative .py entrypoint', summary='what this code independently computes')
     else:
@@ -124,6 +135,9 @@ def request_definition(capability, inputs, *, review_part=None):
                 'This call ONLY reviews the design. Return validation_cases=[] even when accepted. '
                 'Do not calculate known answers: separate calls will cover each critical calculation before execution. '
                 'Keep issues concise and actionable; do not relax the science or require unrelated literature coverage.')
+            instruction += (' Check that numerical tolerances cover floating-point roundoff and the precision of '
+                'reference values without changing scientific thresholds. Zero tolerance for approximate roots or '
+                'ratios requires measurement revision, not acceptance. Confirm sample identities and aggregation order.')
         else:
             inputs = calculation_part_inputs(inputs, review_part)
             instruction = ('Independently construct small hand-computable known-answer cases for target_calculation. '
@@ -134,6 +148,10 @@ def request_definition(capability, inputs, *, review_part=None):
                 'If a genuine ambiguity prevents this calculation, return revision_required or design_revision_required '
                 'with concrete issues and validation_cases=[]; never guess a scientific choice. '
                 'Return accepted only when these cases are complete. No candidate code or measured answers are available.')
+            instruction += (' Derive answers from the literal CSV bytes, not only the explanation. Check column counts, '
+                'sample identities and consistency of derived columns with primitive values. Keep enough significant '
+                'digits for the declared tolerance; do not round a reference and demand exact equality. If precision '
+                'cannot satisfy the plan, return revision_required. Prefer exactly hand-computable examples where possible.')
         return dict(operation=capability, review_part=review_part, instruction=instruction,
                     output_contract=contract, inputs=inputs)
     return dict(operation=capability, instruction=instruction, output_contract=contract, inputs=inputs)
@@ -182,6 +200,7 @@ def validate_review_part(payload, inputs, part):
     for case in payload['validation_cases']:
         if not {r['path'] for r in case['raw_files']} <= raw_paths:
             raise ArtifactValidationError('Calculation case uses an undeclared raw file.')
+        validate_case_csv(case, selected['raw_tables'])
         for row in case['expected_measurements']:
             key = specification_key(row)
             if key not in specs or row['unit'] != specs[key]['unit'] or result_key(row) not in allowed:
@@ -190,6 +209,22 @@ def validate_review_part(payload, inputs, part):
     if part not in covered:
         raise ArtifactValidationError('Calculation part omits its assigned target.')
     return payload
+
+
+def validate_case_csv(case, tables):
+    """Check generated example shape without inferring or repairing scientific values."""
+    columns = {t['path']: [c['name'] for c in t['columns']] for t in tables}
+    for raw in case['raw_files']:
+        try:
+            rows = list(csv.reader(io.StringIO(raw['content']), strict=True))
+        except csv.Error as error:
+            raise ArtifactValidationError(f"Case {case['case_id']} {raw['path']}: malformed CSV: {error}") from error
+        if not rows or len(rows[0]) != len(set(rows[0])) or set(rows[0]) != set(columns[raw['path']]):
+            raise ArtifactValidationError(f"Case {case['case_id']} {raw['path']}: header differs from declared columns.")
+        for line, row in enumerate(rows[1:], 2):
+            if len(row) != len(rows[0]):
+                raise ArtifactValidationError(
+                    f"Case {case['case_id']} {raw['path']} row {line}: expected {len(rows[0])} fields, got {len(row)}.")
 
 
 def merge_review_parts(inputs, payloads):
@@ -272,13 +307,25 @@ def model_inputs(capability, call, read, read_bytes=None):
             checker = validate_checker(read(previous))
             if checker['measurement_plan_sha256'] != call['inputs']['measurement_plan_sha256']:
                 raise ArtifactValidationError('Checker repair belongs to another measurement plan.')
+            review = validate_measurement_review(read(checker['measurement_review_sha256']))
+            cases = {c['case_id']: c for c in review['validation_cases']}
+            diagnostics = []
+            for run in checker['validation_runs']:
+                diagnostic = dict(case_id=run['case_id'], comparison=run['comparison'],
+                    exit_code=run['operation']['result']['exit_code'],
+                    stderr=''.join(read_bytes(s['object_ref']['sha256']).decode('utf-8', errors='replace')
+                        for s in run['records'] if s['path']=='stderr.log'))
+                if not run['comparison']['valid']:
+                    case = cases[run['case_id']]
+                    diagnostic.update(raw_files=case['raw_files'],
+                        queries=calculation_queries(plan, answers=case['expected_measurements']),
+                        observed_outputs=[dict(path=s['path'], content=read_bytes(s['object_ref']['sha256']).decode('utf-8', errors='replace'))
+                            for s in run['records'] if s['path']=='outputs/recomputed.json'])
+                diagnostics.append(diagnostic)
             inputs['previous_checker'] = dict(entrypoint=checker['entrypoint'], summary=checker['summary'],
                 files=[dict(path=r['path'],content=read_bytes(r['object_ref']['sha256']).decode('utf-8'))
                        for r in checker['source_artifacts']],
-                diagnostics=[dict(case_id=r['case_id'],comparison=r['comparison'],
-                    exit_code=r['operation']['result']['exit_code'],
-                    stderr=''.join(read_bytes(s['object_ref']['sha256']).decode('utf-8',errors='replace')
-                        for s in r['records'] if s['path']=='stderr.log')) for r in checker['validation_runs']])
+                diagnostics=diagnostics)
         previous=call['inputs'].get('previous_verification_sha256','0'*64)
         if previous!='0'*64:
             failed=read(previous)

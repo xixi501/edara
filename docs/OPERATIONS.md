@@ -2,6 +2,8 @@
 
 ## 分组实验与已有设计采用
 
+数值不一致应先区分浮点尾差、参考值精度、样本计数、原始案例错误及实现错误。计量计划和独立评审分别核对比较容差与科学判断阈值，不能用零容差比较近似计算，也不能在失败后直接修改旧计划的容差。脚本修订会收到失败合成案例的原始文件、查询和实际输出，期望答案保持隔离；案例错误应形成新的评审与来源记录，不能让脚本迎合错误答案。若无进展而暂停，先核对这些证据，不原样重跑。
+
 使用 `runtime_config.template('exploratory-experiment', joint_review=True, coding_container=True, grouped_measurements=True)` 生成 v8 模板，显式填入已核验环境及现有 campaign。`--experiment-input` 与 `--basis` 互斥；前者使用完整的已审设计来源包，后者仍从材料形成新设计。旧 run 必须由原冻结运行库执行只读导出：`python tools/export_reviewed_experiment_input.py --run <source-run> --card <card-sha256> --output <outside-repo-input.json>`。包包含实际科学内容、原请求、响应、上下文及来源身份，不能用局部 `agent-export.json` 代替。
 
 新运行取得采用记录、资源准备、计量计划和独立补充确认，再进入编码及复核。计量补充不允许改变原公式或判断条件；科学歧义仍需设计修订。复核脚本执行错误会保留正式数据，修复并复审后产生新的 verification 操作；数值不一致不能直接归咎于脚本，也不能记为科学负结果。数据、源码及历史审计均保留原版本。

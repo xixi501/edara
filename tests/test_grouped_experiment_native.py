@@ -175,6 +175,10 @@ def test_missing_checker_output_commits_failure_and_returns_to_repair(tmp_path):
         assert len(repair)==1
         diagnostic=repair[0]['inputs']['previous_checker']['diagnostics'][0]
         assert diagnostic['exit_code']==1 and 'stderr' in diagnostic
+        assert diagnostic['raw_files'] and diagnostic['queries']
+        assert diagnostic['observed_outputs']==[]
+        assert all('value' not in row and 'undefined_reason' not in row for row in diagnostic['queries'])
+        assert 'expected_measurements' not in diagnostic and 'explanation' not in diagnostic
         assert task.store.verify()['verdict']=='passed'
 
 

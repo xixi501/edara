@@ -6181,7 +6181,9 @@
       "feature_id": "P24-X5-W2",
       "implementation": {
         "boundary": "\u73b0\u6709\u6750\u6599\u91c7\u7528\u3001\u7f16\u7801\u56de\u5408\u548c\u539f\u751f\u6267\u884c\u8def\u5f84\uff1b\u4e0d\u8fc1\u79fb\u65e7\u63a7\u5236\u72b6\u6001\uff0c\u4e0d\u964d\u4f4e\u6b63\u5f0f\u8d44\u683c\u3002",
-        "commits": [],
+        "commits": [
+          "358018eeea4d30a5ecddcbef90d05fa37a4b7feb"
+        ],
         "paths": [
           "README.md",
           "docs/ARCHITECTURE.md",
@@ -6211,9 +6213,19 @@
         "\u4e0d\u6539\u5199\u5386\u53f2\u8bc4\u5ba1\u6216\u6269\u5927\u79d1\u5b66\u7ed3\u8bba"
       ],
       "problem": "\u7f16\u7801\u4e0e\u4ea4\u63a5\u9519\u8bef\u5bfc\u81f4\u91cd\u590d\u4e0a\u6e38\u8c03\u7528\uff1b\u767b\u5f55\u5931\u8d25\u4e0d\u80fd\u53ea\u6062\u590d\u5f53\u524d\u64cd\u4f5c\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "358018eeea4d30a5ecddcbef90d05fa37a4b7feb",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/coding-continuation-acceptance-v1.json",
+        "schema_version": "edara.coding-continuation-acceptance/v1",
+        "sha256": "c321297c6e01a6db4cc92abc9acc620151309e7ee1912e32ae2e3a5b72996b03",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "358018eeea4d30a5ecddcbef90d05fa37a4b7feb"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -6222,7 +6234,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u7f16\u7801\u5c40\u90e8\u7eed\u63a5\u4e0e\u51bb\u7ed3\u4ea4\u63a5\u6a21\u677f"
     }
   ],

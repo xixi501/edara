@@ -5759,7 +5759,9 @@
           "tests/test_grouped_experiment_native.py::test_review_feedback_reaches_real_repair_inputs",
           "tests/test_grouped_experiment_native.py::test_partitioned_review_reuses_design_after_truncation_and_restart",
           "tests/test_grouped_experiment_native.py::test_partitioned_review_rejects_missing_and_wrong_part",
-          "tests/test_agent_campaign_budget.py::test_output_growth_fits_money_without_creating_reservations"
+          "tests/test_agent_campaign_budget.py::test_output_growth_fits_money_without_creating_reservations",
+          "tests/test_agent_model_recovery.py::test_terminal_stream_error_preserves_bytes_and_reuses_bounded_replacement",
+          "tests/test_agent_model_recovery.py::test_stream_error_detection_does_not_retry_other_provider_or_model_output"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -5869,7 +5871,8 @@
           "33a7d5ea81c5a06fce1fca4733645df707698df6",
           "db905e7b546ba4656bfffd217ac3b6125109e3d0",
           "d51793b7760b1da1dd140d12ee63e309a388e81f",
-          "06ef59ae4401ed6fff074813e21417401b84b61a"
+          "06ef59ae4401ed6fff074813e21417401b84b61a",
+          "5a5ea78e1dbb43d07a1828969c09afe44c9a1b54"
         ],
         "paths": [
           "docs/plan.md",
@@ -5886,12 +5889,15 @@
           "src/edara/agent/measurement_skills.py",
           "src/edara/agent/measurement_state.py",
           "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_recovery.py",
           "src/edara/agent/model_transport.py",
           "src/edara/agent/native_policy.py",
           "src/edara/agent/output_composition.py",
           "src/edara/agent/output_feedback.py",
           "src/edara/agent/runtime.py",
           "src/edara/agent/runtime_config.py",
+          "src/edara/llm/client.py",
+          "src/edara/llm/transfer_diagnostics.py",
           "tools/export_reviewed_experiment_input.py",
           "tools/run_grouped_experiment_observation.py"
         ]
@@ -5904,11 +5910,11 @@
       ],
       "problem": "\u5355\u6807\u91cf\u8ba1\u91cf\u63a5\u53e3\u65e0\u6cd5\u8868\u8fbe\u5df2\u8bc4\u5ba1\u7684\u591a\u6761\u4ef6\u8bbe\u8ba1\uff0c\u7f16\u7801\u3001\u91c7\u96c6\u4e0e\u9a8c\u8bc1\u8fb9\u754c\u5171\u540c\u963b\u585e\u9996\u4efd\u5b9e\u9a8c\u6570\u636e\u3002",
       "result": {
-        "bound_commit": "d51793b7760b1da1dd140d12ee63e309a388e81f",
+        "bound_commit": "b8f1a9054bc355f323f05837ed6e97ebb23a5b53",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/p24-x5-attempt46-validation-v1.json",
+        "location": "evaluation/manifests/p24-x5-attempt47-validation-v1.json",
         "schema_version": "edara.p24-x5-followup-validation/v1",
-        "sha256": "013d0901b4f951cb0d6ec8459031018476cedb37a73b0a5e1a4e78e55b41a979",
+        "sha256": "16170ad1e6db29d50a0297b37667ed86ee4174a31774a1f268c6d1ab9bbfa54d",
         "verdict": "not_passed",
         "verdict_field": "verdict"
       },
@@ -5921,7 +5927,8 @@
           "33a7d5ea81c5a06fce1fca4733645df707698df6",
           "db905e7b546ba4656bfffd217ac3b6125109e3d0",
           "d51793b7760b1da1dd140d12ee63e309a388e81f",
-          "06ef59ae4401ed6fff074813e21417401b84b61a"
+          "06ef59ae4401ed6fff074813e21417401b84b61a",
+          "5a5ea78e1dbb43d07a1828969c09afe44c9a1b54"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

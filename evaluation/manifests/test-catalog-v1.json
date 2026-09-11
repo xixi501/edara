@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "73fa6c04f7c7c151344ac7dc49fe84db17eb770b23317e9747f8ff8294a51ac0",
+    "feature_registry_fixed_tests_sha256": "7d16000cde90ae5469a8e496772812ba6de5259fcdd8753a3d25e6c74b8a43fa",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -1351,8 +1351,10 @@
     {
       "current_file_path": "tests/test_agent_model_recovery.py",
       "current_pytest_node_id": "tests/test_agent_model_recovery.py::test_stream_error_detection_does_not_retry_other_provider_or_model_output",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X5"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "0b4b3fbe430369a258801e8c627ce465db70dbdf042ba84135ea1c5ad9e43a0d",
       "historical_node_ids": [],
       "historical_source_sha256": [
@@ -1383,8 +1385,10 @@
     {
       "current_file_path": "tests/test_agent_model_recovery.py",
       "current_pytest_node_id": "tests/test_agent_model_recovery.py::test_terminal_stream_error_preserves_bytes_and_reuses_bounded_replacement",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X5"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "0b4b3fbe430369a258801e8c627ce465db70dbdf042ba84135ea1c5ad9e43a0d",
       "historical_node_ids": [],
       "historical_source_sha256": [],

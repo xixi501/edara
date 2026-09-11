@@ -83,7 +83,11 @@ def request_definition(capability, inputs):
     elif capability == REVIEW_CAPABILITY:
         instruction = ('Verify science-preserving adoption, current resources, full condition/sample coverage, metric formulas, '
             'critical dependency closure, units, tolerances and interpretation. Do not silently resolve a scientific ambiguity: '
-            'return a concrete issue requiring design revision. A metric group is one scalar cell; expected_count is its '
+            'return a concrete issue requiring design revision. First decide whether the declarations have a blocking issue. '
+            'If they do, return revision_required or design_revision_required with concise actionable issues and '
+            'validation_cases=[]; do not derive known-answer cases or finish acceptance-only calculations for a blocked plan. '
+            'Identify the affected table, metric and missing choice; combine repeated instances of the same issue. '
+            'Begin the response with verdict and issues, then validation_cases. A metric group is one scalar cell; expected_count is its '
             'sample count, not the number of result cells. Expand explicit axis lists as a Cartesian product. '
             'Check that r/alpha/beta/step dimensions required by the design are explicitly represented; otherwise return '
             'revision_required, not accepted with imagined dimensions. If accepted, independently write small known-answer cases '

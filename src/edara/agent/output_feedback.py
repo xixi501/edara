@@ -155,6 +155,13 @@ def corrected_output_prompt(prompt, feedback, repair, role, *, previous=None):
         **({'research_intent':repair['research_intent']} if role=='proposer' else {}),
         'instruction':'Correct these output errors for the original fixed inputs. Preserve source truth and review independence.'
     }
+    if feedback['field'] is None and previous is None:
+        correction['instruction'] += (
+            ' No complete candidate is available. Produce a compact, complete JSON object from the original inputs. '
+            'Plan the response size before writing: shorten repeated explanations, keep the required fields and '
+            'scientific conditions, and do not reconstruct missing content from a truncated answer. '
+            'For a review with blocking issues, report actionable issues without doing work required only for acceptance. '
+            'Concision must not change the verdict, omit required evidence or weaken any acceptance condition.')
     if feedback['field'] is None and previous is not None:
         correction['previous_invalid_text' if isinstance(previous,str) else 'previous_output'] = previous
         correction['instruction'] += ' Return the corrected complete object and preserve unaffected fields.'

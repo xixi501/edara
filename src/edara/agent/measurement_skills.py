@@ -155,6 +155,16 @@ def request_definition(capability, inputs, *, review_part=None):
                 'cannot satisfy the plan, return revision_required. Prefer exactly hand-computable examples where possible.')
         if inputs.get('revision_protocol'):
             inputs={k:v for k,v in inputs.items() if k not in {'previous_case_review','previous_case_review_sha256'}}
+            if review_part == 'design':
+                # The whole-design check needs every discrepancy, not another
+                # copy of all raw examples and checker outputs. Each calculation
+                # part below still receives its complete, unchanged case bytes.
+                inputs['case_failures'] = [dict(case_id=f['case']['case_id'],
+                    comparison=f['comparison'], exit_code=f['exit_code'])
+                    for f in inputs.get('case_failures', [])]
+                instruction += (' case_failures contains all observed discrepancies for design-level diagnosis. '
+                    'Complete raw examples, original derivations and checker outputs are assigned to the corresponding '
+                    'calculation re-review calls; do not infer replacement reference values in this design-only call.')
             inputs['disposition_problem_ids'] = sorted({d['problem_id'] for f in inputs.get('case_failures',[])
                 for d in f['comparison'].get('diagnostics',[])})
             contract = dict(contract, dispositions=[dict(problem_id='bound failure ID',

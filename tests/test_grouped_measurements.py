@@ -101,6 +101,33 @@ def test_case_re_review_keeps_unaffected_part_provenance():
     assert 'b'*64 in str(error.value)
 
 
+def test_case_re_review_scopes_raw_examples_to_calculation_requests():
+    from edara.agent.measurement_skills import request_definition, REVIEW_CAPABILITY
+    from edara.agent.contracts import canonical_json_bytes
+    payload = measurement_payload()
+    case = dict(case_id='part-1:rmse', explanation='Independent derivation retained.',
+        raw_files=[dict(path='raw.csv', content=raw_data()['raw.csv'].decode() * 3000)],
+        expected_measurements=measurements(payload))
+    failure = dict(case=case, comparison=dict(valid=False, errors=['sample count'],
+        diagnostics=[dict(problem_id='b'*64, kind='sample_count', expected=2, actual=6)]),
+        exit_code=0, records=[dict(path='outputs/recomputed.json', content='original checker output')])
+    inputs = dict(revision_protocol=True, measurement_plan=dict(payload=payload),
+        method=dict(formula='unchanged method'), experiment_plan=dict(steps=['unchanged design']),
+        previous_case_review=dict(validation_cases=[case]), previous_case_review_sha256='a'*64,
+        case_failures=[failure])
+    original = deepcopy(inputs)
+    design = request_definition(REVIEW_CAPABILITY, inputs, review_part='design')
+    detail = request_definition(REVIEW_CAPABILITY, inputs, review_part='rmse::value')
+    assert len(canonical_json_bytes(design)) < 10000
+    assert design['inputs']['case_failures'] == [dict(case_id=case['case_id'],
+        comparison=failure['comparison'], exit_code=0)]
+    for name in ('method', 'experiment_plan', 'measurement_plan'):
+        assert design['inputs'][name] == inputs[name]
+    assert detail['inputs']['case_failures'] == [failure]
+    assert design['inputs']['disposition_problem_ids'] == detail['inputs']['disposition_problem_ids'] == ['b'*64]
+    assert inputs == original
+
+
 @pytest.mark.parametrize('problem',['unit','dimensions','metric'])
 def test_case_binding_feedback_identifies_the_bad_field(problem):
     from edara.agent.measurement_skills import validate_review_part

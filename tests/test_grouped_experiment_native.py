@@ -125,8 +125,8 @@ def test_repairable_actual_container_case_correction_and_formal_data(tmp_path,mo
         assert task.store.verify()['verdict']=='passed'
 
 
-@pytest.mark.parametrize('repairable',[False,True])
-def test_partitioned_review_reuses_design_after_truncation_and_restart(tmp_path,monkeypatch,repairable):
+@pytest.mark.parametrize('repairable,problem',[(False,'truncation'),(True,'truncation'),(True,'disposition')])
+def test_partitioned_review_reuses_design_after_truncation_and_restart(tmp_path,monkeypatch,repairable,problem):
     import base64
     from edara.agent.call_journal import ModelCallJournal
     from edara.agent.research_memory import context_query
@@ -148,8 +148,14 @@ def test_partitioned_review_reuses_design_after_truncation_and_restart(tmp_path,
             if prompt['review_part']!='design' and not injected:
                 envelope=json.loads(raw)
                 response=json.loads(base64.b64decode(envelope['provider_response_base64']))
-                response['choices'][0]['finish_reason']='length'
-                response['choices'][0]['message']['content']='{"verdict":'
+                if problem=='truncation':
+                    response['choices'][0]['finish_reason']='length'
+                    response['choices'][0]['message']['content']='{"verdict":'
+                else:
+                    payload=json.loads(response['choices'][0]['message']['content'])
+                    payload['dispositions']=[dict(problem_id='feedback-format-error',action='case_corrected',
+                        reason='Incorrectly treating an output feedback ID as a case problem.')]
+                    response['choices'][0]['message']['content']=json.dumps(payload)
                 envelope['provider_response_base64']=base64.b64encode(f.canonical_json_bytes(response)).decode()
                 raw=f.canonical_json_bytes(envelope);injected.append(call_id)
         return original(journal,call_id,raw,usage=usage)
@@ -161,6 +167,8 @@ def test_partitioned_review_reuses_design_after_truncation_and_restart(tmp_path,
             task.loop.step(created_at=f.c.NOW,policy_model=task.policy)
             if feedbacks(task.store.view()):break
         assert len(injected)==1 and len(feedbacks(task.store.view()))==1
+        if problem=='disposition':
+            assert 'return dispositions=[]' in json.dumps(feedbacks(task.store.view()))
         source=task.store.head()
         assert task.store.verify()['verdict']=='passed'
     with resume_run(path,ports_builder=f.ports()) as task:
@@ -173,7 +181,10 @@ def test_partitioned_review_reuses_design_after_truncation_and_restart(tmp_path,
         requests=[task.store.read_object(r) for _,r in task.store.view().references('model_requests')]
         parts=[r for r in requests if '"review_part"' in context_query(r)]
         assert len(parts)==3
-        assert sorted(r['parameters']['max_tokens'] for r in parts)==[64,64,128]
+        assert sorted(r['parameters']['max_tokens'] for r in parts)==([64,64,128] if problem=='truncation' else [64,64,64])
+        if problem=='disposition':
+            assert 'disposition_problem_ids' in context_query(parts[-1])
+            assert 'return dispositions=[]' in context_query(parts[-1])
         assert len(task.store.view(source).references('output_reuses'))==0
         assert task.store.verify()['verdict']=='passed'
 

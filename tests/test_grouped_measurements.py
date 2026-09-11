@@ -94,6 +94,25 @@ def test_case_re_review_keeps_unaffected_part_provenance():
     assert sources[1]==dict(part='maximum::value',source_review_sha256='a'*64,receipt_sha256='2'*64)
     with pytest.raises(ArtifactValidationError,match='omitted'):
         merge_review_parts(inputs,[accepted,dict(corrected,dispositions=[])])
+    wrong=deepcopy(corrected)
+    wrong['dispositions'][0]['problem_id']='feedback-format-error'
+    with pytest.raises(ArtifactValidationError,match='Allowed case problem IDs') as error:
+        merge_review_parts(inputs,[accepted,wrong])
+    assert 'b'*64 in str(error.value)
+
+
+@pytest.mark.parametrize('problem',['unit','dimensions','metric'])
+def test_case_binding_feedback_identifies_the_bad_field(problem):
+    from edara.agent.measurement_skills import validate_review_part
+    payload=measurement_payload()
+    inputs=dict(measurement_plan=dict(payload=payload),method={},experiment_plan={})
+    rows=measurements(payload)
+    rows[0][problem]={'r':'9.9','condition':'baseline'} if problem=='dimensions' else 'wrong'
+    case=dict(case_id='binding-case',explanation='Synthetic inputs with one incorrect binding.',
+        raw_files=[dict(path='raw.csv',content=raw_data()['raw.csv'].decode())],expected_measurements=rows)
+    with pytest.raises(ArtifactValidationError,match=problem) as error:
+        validate_review_part(dict(verdict='accepted',issues=[],validation_cases=[case]),inputs,'rmse::value')
+    assert 'binding-case' in str(error.value) and 'rmse::value' in str(error.value)
 
 
 def test_checker_stagnation_ignores_case_labels_and_preserves_real_progress():

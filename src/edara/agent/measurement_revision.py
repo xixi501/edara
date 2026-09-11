@@ -63,13 +63,23 @@ def validate_dispositions(payload, inputs, part):
         raise ArtifactValidationError('Accepted design review leaves case dispositions to their calculation parts.')
     allowed = {d['problem_id'] for f in part_failures(inputs,part)
                for d in f['comparison'].get('diagnostics',[])}
+    if rows and not allowed:
+        raise ArtifactValidationError(
+            f'Review part {part} has no bound case failures: return dispositions=[]. '
+            'Output-correction feedback IDs are not case problem IDs; correct the output fields without adding dispositions.')
     seen = set()
-    for row in rows:
+    for index, row in enumerate(rows):
+        if isinstance(row,dict) and isinstance(row.get('problem_id'),str) and row['problem_id'] not in allowed:
+            raise ArtifactValidationError(
+                f'Review part {part} dispositions[{index}].problem_id={row["problem_id"]!r} is not a bound case problem. '
+                f'Allowed case problem IDs: {sorted(allowed)!r}. Output-correction feedback IDs are not case problem IDs.')
         if (not isinstance(row,dict) or set(row) != {'problem_id','action','reason'}
                 or row['problem_id'] not in allowed or row['problem_id'] in seen
                 or row['action'] not in {'case_corrected','checker_defect','measurement_revision','design_revision'}
                 or not isinstance(row['reason'],str) or not row['reason'].strip()):
-            raise ArtifactValidationError('Case disposition lacks its actual problem and independent reason.')
+            raise ArtifactValidationError(
+                f'Review part {part} dispositions[{index}] must contain exactly problem_id, action and a nonempty reason; '
+                'use each bound case problem once and a declared action.')
         seen.add(row['problem_id'])
         required = {'measurement_revision':'revision_required', 'design_revision':'design_revision_required'}.get(row['action'])
         if required is not None and payload['verdict'] != required:

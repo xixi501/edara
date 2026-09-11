@@ -155,9 +155,13 @@ def request_definition(capability, inputs, *, review_part=None):
                 'cannot satisfy the plan, return revision_required. Prefer exactly hand-computable examples where possible.')
         if inputs.get('revision_protocol'):
             inputs={k:v for k,v in inputs.items() if k not in {'previous_case_review','previous_case_review_sha256'}}
+            inputs['disposition_problem_ids'] = sorted({d['problem_id'] for f in inputs.get('case_failures',[])
+                for d in f['comparison'].get('diagnostics',[])})
             contract = dict(contract, dispositions=[dict(problem_id='bound failure ID',
                 action='case_corrected|checker_defect|measurement_revision|design_revision', reason='independent derivation and response')])
-            instruction += (' Include dispositions=[] on an initial review. On re-review resolve each supplied problem '
+            instruction += (' disposition_problem_ids is the complete allowed set of case problem IDs for this part. '
+                'If empty, return dispositions=[] even when correcting an earlier malformed response. '
+                'An output_correction feedback_id never belongs in dispositions. Otherwise resolve each supplied case problem '
                 'using the literal input and independently derived mathematics. A checker value is evidence of a discrepancy, '
                 'not the answer. Correct a case only with an independent derivation. A bad definition requires '
                 'revision_required; a scientific change requires design_revision_required. Do not drop critical coverage.')
@@ -230,8 +234,16 @@ def validate_review_part(payload, inputs, part):
         validate_case_csv(case, selected['raw_tables'])
         for row in case['expected_measurements']:
             key = specification_key(row)
-            if key not in specs or row['unit'] != specs[key]['unit'] or result_key(row) not in allowed:
-                raise ArtifactValidationError('Calculation case differs from its declared metric, dimensions or unit.')
+            location = f"Review part {part}, case {case['case_id']}, metric {key}"
+            if key not in specs:
+                raise ArtifactValidationError(f'{location}: metric is not assigned to this part; allowed metrics: {sorted(specs)!r}.')
+            if row['unit'] != specs[key]['unit']:
+                raise ArtifactValidationError(f"{location}: unit {row['unit']!r} differs from declared {specs[key]['unit']!r}.")
+            if result_key(row) not in allowed:
+                dimensions = [g['dimensions'] for g in specs[key]['groups']]
+                raise ArtifactValidationError(
+                    f"{location}: dimensions {row['dimensions']!r} are not declared. "
+                    f'Use an exact scalar cell from these compact dimension groups: {dimensions!r}.')
             covered.add(key)
     if part not in covered:
         raise ArtifactValidationError('Calculation part omits its assigned target.')

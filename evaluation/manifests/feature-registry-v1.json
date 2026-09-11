@@ -5867,7 +5867,9 @@
           "a2f363ca5424b03a9467f328e385a0e93050d15f",
           "495c06da6d903a00bcde7f07113c6a29fc5c7ded",
           "33a7d5ea81c5a06fce1fca4733645df707698df6",
-          "db905e7b546ba4656bfffd217ac3b6125109e3d0"
+          "db905e7b546ba4656bfffd217ac3b6125109e3d0",
+          "d51793b7760b1da1dd140d12ee63e309a388e81f",
+          "06ef59ae4401ed6fff074813e21417401b84b61a"
         ],
         "paths": [
           "docs/plan.md",
@@ -5902,11 +5904,11 @@
       ],
       "problem": "\u5355\u6807\u91cf\u8ba1\u91cf\u63a5\u53e3\u65e0\u6cd5\u8868\u8fbe\u5df2\u8bc4\u5ba1\u7684\u591a\u6761\u4ef6\u8bbe\u8ba1\uff0c\u7f16\u7801\u3001\u91c7\u96c6\u4e0e\u9a8c\u8bc1\u8fb9\u754c\u5171\u540c\u963b\u585e\u9996\u4efd\u5b9e\u9a8c\u6570\u636e\u3002",
       "result": {
-        "bound_commit": "33a7d5ea81c5a06fce1fca4733645df707698df6",
+        "bound_commit": "d51793b7760b1da1dd140d12ee63e309a388e81f",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/p24-x5-attempt45-validation-v1.json",
+        "location": "evaluation/manifests/p24-x5-attempt46-validation-v1.json",
         "schema_version": "edara.p24-x5-followup-validation/v1",
-        "sha256": "b15b0dceb5e769bbd0bb627ee32f8612a02dc570393c0f6cda6be2a5760632ec",
+        "sha256": "013d0901b4f951cb0d6ec8459031018476cedb37a73b0a5e1a4e78e55b41a979",
         "verdict": "not_passed",
         "verdict_field": "verdict"
       },
@@ -5917,7 +5919,9 @@
           "a2f363ca5424b03a9467f328e385a0e93050d15f",
           "495c06da6d903a00bcde7f07113c6a29fc5c7ded",
           "33a7d5ea81c5a06fce1fca4733645df707698df6",
-          "db905e7b546ba4656bfffd217ac3b6125109e3d0"
+          "db905e7b546ba4656bfffd217ac3b6125109e3d0",
+          "d51793b7760b1da1dd140d12ee63e309a388e81f",
+          "06ef59ae4401ed6fff074813e21417401b84b61a"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

@@ -5866,7 +5866,8 @@
           "7b94185be414a940f9bdbae08cade2a0df123ed8",
           "a2f363ca5424b03a9467f328e385a0e93050d15f",
           "495c06da6d903a00bcde7f07113c6a29fc5c7ded",
-          "33a7d5ea81c5a06fce1fca4733645df707698df6"
+          "33a7d5ea81c5a06fce1fca4733645df707698df6",
+          "db905e7b546ba4656bfffd217ac3b6125109e3d0"
         ],
         "paths": [
           "docs/plan.md",
@@ -5905,7 +5906,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p24-x5-attempt45-validation-v1.json",
         "schema_version": "edara.p24-x5-followup-validation/v1",
-        "sha256": "c2dc00e3ea908f4d70b4afb84681854d811772f442ce6d4acf4294233a59c73d",
+        "sha256": "b15b0dceb5e769bbd0bb627ee32f8612a02dc570393c0f6cda6be2a5760632ec",
         "verdict": "not_passed",
         "verdict_field": "verdict"
       },
@@ -5915,7 +5916,8 @@
           "7b94185be414a940f9bdbae08cade2a0df123ed8",
           "a2f363ca5424b03a9467f328e385a0e93050d15f",
           "495c06da6d903a00bcde7f07113c6a29fc5c7ded",
-          "33a7d5ea81c5a06fce1fca4733645df707698df6"
+          "33a7d5ea81c5a06fce1fca4733645df707698df6",
+          "db905e7b546ba4656bfffd217ac3b6125109e3d0"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

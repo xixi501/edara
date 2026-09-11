@@ -110,5 +110,6 @@
     "remaining_cny": "85.6427676162"
   },
   "x4_b": "not_executed",
-  "correction_real_validation": "not_run"
+  "correction_real_validation": "not_run",
+  "correction_source_commit": "db905e7b546ba4656bfffd217ac3b6125109e3d0"
 }

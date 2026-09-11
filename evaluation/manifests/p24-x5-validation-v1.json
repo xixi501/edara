@@ -1,0 +1,102 @@
+{
+  "schema_version": "edara.p24-x5-validation/v1",
+  "feature_id": "P24-X5",
+  "verdict": "not_passed",
+  "baseline_commit": "39973d48a58d926261c58504017b1b276e9b9b4a",
+  "implementation_commits": [
+    "fcd1ba284f4bcbfeac925efba61c6bcbf17afd0c",
+    "7b94185be414a940f9bdbae08cade2a0df123ed8",
+    "a2f363ca5424b03a9467f328e385a0e93050d15f"
+  ],
+  "scope": "已审设计的下游计量、编码、实验、独立复核与解释；不包含 X4-B。",
+  "offline_checks": [
+    {
+      "source_commit": "fcd1ba284f4bcbfeac925efba61c6bcbf17afd0c",
+      "command": "python tools/test_runner.py run -- tests/test_grouped_measurements.py tests/test_isolated_experiment.py tests/test_container_execution.py tests/test_codex_container.py tests/test_agent_campaign_budget.py tests/test_migration_boundary.py tests/test_migration_completeness.py -q",
+      "passed": 71
+    },
+    {
+      "source_commit": "7b94185be414a940f9bdbae08cade2a0df123ed8",
+      "command": "python tools/test_runner.py run -- tests/test_grouped_measurements.py tests/test_agent_output_feedback.py tests/test_exploration_linked_design.py -q",
+      "passed": 41
+    },
+    {
+      "source_commit": "7b94185be414a940f9bdbae08cade2a0df123ed8",
+      "command": "python tools/test_runner.py run -- tests/test_grouped_experiment_native.py -k parameter-grid -q",
+      "passed": 1,
+      "actual_docker": true,
+      "model_roles": "fake",
+      "output_count": 162,
+      "descriptive_not_recomputed": 20
+    },
+    {
+      "source_commit": "7b94185be414a940f9bdbae08cade2a0df123ed8",
+      "command": "python tools/test_runner.py run -- tests/test_migration_boundary.py tests/test_migration_completeness.py -q",
+      "passed": 14
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_grouped_measurements.py -q",
+      "passed": 15,
+      "source_commit": "a2f363ca5424b03a9467f328e385a0e93050d15f"
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_grouped_experiment_native.py -k grouped_native_execution_and_audit -q",
+      "passed": 2,
+      "source_commit": "a2f363ca5424b03a9467f328e385a0e93050d15f"
+    }
+  ],
+  "installation": {
+    "source_commit": "fcd1ba284f4bcbfeac925efba61c6bcbf17afd0c",
+    "wheel_sha256": "ecde79e4c6d3ef8f61ad8966e7ad0caa42e52d98ab79ea1d5dd6908faa85dd31",
+    "sdist_sha256": "8a8560b8f6edd53d6bf3744cfa22237d29fadfea421c27b981986438f8a31c7a",
+    "source_external_import": "passed",
+    "installed_native_fixture": "passed on preceding wheel e82933217576af3697de64e96140ca6622025a061e22d7ba238baa4a649ccd64; subsequent source changes separately checked",
+    "last_module_update_commit": "7b94185be414a940f9bdbae08cade2a0df123ed8"
+  },
+  "real_observations": [
+    {
+      "attempt": 42,
+      "source_commit": "fcd1ba284f4bcbfeac925efba61c6bcbf17afd0c",
+      "state_ref": {
+        "schema_version": "edara.agent-state-ref/v2",
+        "run_id": "7dd6cb63-a1eb-4093-a57b-9dd728c1a3ea",
+        "sequence": 208,
+        "sha256": "117732ac2c65bec10c216a60ddde92123babbf198c78a74c3117c9b04387033b"
+      },
+      "audit": "passed",
+      "engineering_execution": "not_started",
+      "numerical_verification": "not_started",
+      "scientific_interpretation": "not_started",
+      "verdict": "not_passed",
+      "local_report_sha256": "7e00f999a244423223455564b9a49664abf6c7f5707872fe99ab7c2f7e938fb9"
+    },
+    {
+      "attempt": 43,
+      "source_commit": "7b94185be414a940f9bdbae08cade2a0df123ed8",
+      "state_ref": {
+        "schema_version": "edara.agent-state-ref/v2",
+        "run_id": "32cd3d37-0316-4ccb-8867-2bbc0710413e",
+        "sequence": 340,
+        "sha256": "2eb24b4818133f025c43c2a0ab32e786a205e33db12500726000185aa80aeead"
+      },
+      "audit": "passed",
+      "engineering_execution": "not_started",
+      "numerical_verification": "not_started",
+      "scientific_interpretation": "not_started",
+      "verdict": "not_passed",
+      "local_report_sha256": "42a63736f98190b441537836cdace3cacc7c6d5709f4c4c9869363b83bbd3dbf"
+    }
+  ],
+  "remaining": [
+    "尚无真实编码、试跑或正式实验数据。",
+    "尚无针对真实数据的关键计算复核和独立科学解释。",
+    "最后的诊断与计量边界修复只有离线证据，尚未进行新的付费观察。",
+    "本轮一次工程重跑已使用，没有启动 attempt44；X4-B 未执行。"
+  ],
+  "history": "所有原始响应、评审状态与运行身份保留；免费回放不重新认定历史通过。",
+  "correction_source_files": {
+    "src/edara/agent/grouped_measurements.py": "87c4a15d8a0f2bf88ab2f26be483d8a1a5ce5b44320f7aa64248456bf1c74919",
+    "src/edara/agent/measurement_skills.py": "871a8412fa01ab11971f50f1bdbd8a5d5b4f7ef4925df299ecbb0a181441d87b",
+    "tests/test_grouped_measurements.py": "a47e76c113966fee3613c0b14ab1d626a19d95a96c807096be66fabbc18aa7b9"
+  }
+}

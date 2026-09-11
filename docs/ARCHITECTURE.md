@@ -1,5 +1,11 @@
 # 架构与实现边界
 
+续接输入的完整来源证明压缩保存为现有 `experiment_file`；`reviewed-experiment-continuation/v1` 只保存必要科学对象及来源引用。捕获事务和完整审计重新验证原评审证明与读取记录的一致性，日常固定视图不重复解析原始响应流。不改变 SQLite 结构，也不将派生记录单独当作科学接受证明。
+
+`experiment_continuation.py` 为已有设计采用入口提供有限的已审计量复用：续接包核对固定原设计、计量、分段请求、响应、receipt 和资源，原对象保持身份与历史时间；原生计量节点记录来源复用，调用消费验证器只豁免这些精确绑定的历史 receipt，不生成新模型调用。代码草稿独立标为未评审，当前实现及正式资格仍由现有实验 Skills 建立。
+
+`coding_contract.py` 从执行卡和计量计划生成机械交接模板及固定标签读取代码；模型不重新定义产物 ID、分组字符串或步骤来源。实际实现对应关系继续由模型说明及 Reviewer 检查。`ContainerCodex` 保留每个外部操作，已确认登录失败允许相同请求在登录更新后建立关联操作；NativeResearchLoop 以原 pending turn 暂停、恢复。历史审计不执行生成代码或自动登录。
+
 ## 分组实验与独立计算复核
 
 `edara.agent-runtime-config/v9` 在 v8 基础上解除 checker 对编码与试跑的前置阻断。计量计划及其独立评审仍需接受，资源需可用；Policy 选择先编码或先生成 checker。implementation v4 绑定设计、计量和资源，不保存占位 checker。现有 Coordinator 在代码与 checker 均就绪时建立显式依赖双方的联合实现评审，正式执行仍核对该评审和全部版本；结果继续使用 v3。

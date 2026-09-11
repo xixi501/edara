@@ -263,6 +263,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         return self.status()
 
     def step(self, *, created_at, policy_model=None):
+        from .codex_coding import CodingUnavailable
         from .connection_recovery import ConnectionUnavailable
         from .model_budget_state import ModelBudgetExceeded
         from .network_state import NetworkBudgetExceeded
@@ -271,6 +272,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .model_transport import ProviderOutputTruncated, ProviderOutputEmpty
         try:
             return self._step(created_at=created_at, policy_model=policy_model)
+        except CodingUnavailable as error:
+            return self.pause(created_at=created_at, reason_code=error.reason_code)
         except ConnectionUnavailable:
             return self.pause(created_at=created_at, reason_code='connection_unavailable')
         except ModelBudgetExceeded:

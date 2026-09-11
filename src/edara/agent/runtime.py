@@ -301,13 +301,21 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
         input_ref = store.put_object('research_artifact',topic)
         basis_ref = None
         experiment_input_ref = None
+        experiment_proof_ref = None
         if target == 'exploratory-experiment':
             from .exploration_basis import validate_exploration_basis
             if experiment_input_path is not None:
                 from .experiment_input import validate_bundle, bundle_read
-                captured = validate_bundle(json.loads(_checked_path(Path(experiment_input_path)).read_bytes()))
+                import gzip
+                packed = _checked_path(Path(experiment_input_path)).read_bytes()
+                captured = validate_bundle(json.loads(gzip.decompress(packed) if packed.startswith(b'\x1f\x8b') else packed))
+                if captured['schema_version']=='edara.reviewed-experiment-continuation/v1':
+                    raise StateStoreError('Import the complete source package, not a stored continuation projection.')
                 if captured['topic_sha256'] != topic['source_sha256']:
                     raise StateStoreError('Reviewed design belongs to another captured topic.')
+                if captured['schema_version']=='edara.reviewed-experiment-input/v2':
+                    from .experiment_continuation import capture_continuation
+                    captured, experiment_proof_ref = capture_continuation(store,captured)
                 experiment_input_ref = store.put_object('experiment_input', captured)
                 basis = bundle_read(captured,captured['roots']['basis'])
             elif basis_path is None:
@@ -339,7 +347,7 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
                 StateUpdate('exploration_basis','current',basis_ref)), (basis_ref,), reason='exploration_basis_imported'))
         if experiment_input_ref is not None:
             store.commit(store.head(), CommitBatch((StateUpdate('experiment_inputs','current',experiment_input_ref),),
-                (experiment_input_ref,), reason='reviewed_experiment_input_captured'))
+                tuple(r for r in (experiment_input_ref,experiment_proof_ref) if r is not None), reason='reviewed_experiment_input_captured'))
         runtime.loop.initialize_control(created_at=now())
         runtime.loop.initialize_plan(created_at=now())
         return runtime

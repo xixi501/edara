@@ -1,0 +1,152 @@
+from copy import deepcopy
+import gzip
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+import grouped_experiment_fixture as f
+from edara.agent.codex_coding import CodingUnavailable
+from edara.agent.coding_contract import coding_contract, contract_files, bind_handoff, validate_trial_groups
+from edara.agent.experiment_continuation import export_continuation, validate_continuation
+from edara.agent.experiment_input import validate_bundle
+from edara.agent.runtime import create_run, resume_run
+
+
+def test_frozen_labels_and_artifact_binding_do_not_change_computed_values():
+    plan=dict(payload=f.plan_payload())
+    plan['payload']['metrics'][0]['groups']=[dict(dimensions={'r':['0.9','1.0']},expected_count=2)]
+    contract=coding_contract(dict(measurement_plan=plan,measurement_plan_sha256='a'*64,
+        execution_card_sha256='b'*64,execution_card=dict(expected_artifacts=[dict(artifact_id='raw',produced_by='measure')])) )
+    assert set(contract_files(contract))=={'edara_contract.py','edara_contract.json'}
+    raw=dict(output_bindings=[dict(path='raw.csv',artifact_ids=['raw'],step_ids=['mistyped'])])
+    assert bind_handoff(raw,contract)['output_bindings'][0]['step_ids']==['measure']
+    assert raw['output_bindings'][0]['step_ids']==['mistyped']
+    rows=[dict(f.row('a',0.2),dimensions={'r':r}) for r in ['0.90000000000000002','1.0']]
+    result=validate_trial_groups(f.canonical_json_bytes(dict(schema_version=f.GROUPED_OUTPUT_SCHEMA,measurements=rows)),plan)
+    assert not result['valid'] and result['missing_count']==result['extra_count']==1
+    assert rows[0]['value']==0.2 and rows[0]['dimensions']['r']=='0.90000000000000002'
+
+
+def test_adopted_measurements_and_coding_resume_do_not_recall_upstream(tmp_path,monkeypatch):
+    from edara.agent.execution_state import read_skill_executions
+    spec=importlib.util.spec_from_file_location('input_export',Path(__file__).parents[1]/'tools/export_reviewed_experiment_input.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    config['schema_version']='edara.agent-runtime-config/v9'
+    def choose(view,default):
+        return next((a for a in view['legal_actions'] if a['capability_id']=='experiment.code.generate'),default)
+    with create_run(tmp_path/'design',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(choose_action=choose)) as source:
+        card=f.advance_until(source,'proposal.execution_card.compile')['skill_result']['outputs']['execution_card_sha256']
+        original=module.export_input(source.store,card)
+    path=tmp_path/'design.json';path.write_bytes(f.canonical_json_bytes(original))
+    with create_run(tmp_path/'source',topic_path=topic,config=config,target='exploratory-experiment',experiment_input_path=path,
+                    ports_builder=f.ports(choose_action=choose)) as source:
+        f.advance_until(source,'experiment.code.generate')
+        work=next((source.store.run_dir/'experiments').glob('implementation-*'))
+        continued=export_continuation(source.store,work)
+        validate_bundle(continued)
+        old_head=source.store.head()
+        assert source.store.verify()['verdict']=='passed'
+    for field in ('review_calls','coding_draft'):
+        bad=deepcopy(continued)
+        if field=='review_calls':bad['continuation'][field].pop()
+        else:bad['continuation'][field]['files'][0]['content']+='changed'
+        with pytest.raises(Exception,match='omits|differ'):
+            validate_continuation(bad)
+    path=tmp_path/'continuation.json.gz';path.write_bytes(gzip.compress(f.canonical_json_bytes(continued),mtime=0))
+    calls=[];failed=[];upstream=[]
+    original_turn=f.GroupedCoding.turn
+    original_response=f.Transport.response
+    def response(transport,text):
+        operation=json.loads(text.split('\n<output_correction>',1)[0])['operation']
+        upstream.append(operation)
+        return original_response(transport,text)
+    def turn(coder,**kwargs):
+        directory=kwargs['directory'];directory.mkdir(parents=True,exist_ok=True)
+        saved=directory/'response.json'
+        if saved.exists():return json.loads(saved.read_bytes())
+        (directory/'request.json').write_bytes(f.canonical_json_bytes(dict(bundle=kwargs['bundle'],previous=kwargs['previous'])))
+        if directory.name=='2' and not failed:
+            failed.append(True)
+            raise CodingUnavailable('coding_authentication_required','Synthetic expired login; preserve current turn.')
+        calls.append(directory.name)
+        payload=original_turn(coder,**kwargs)
+        payload['status']='request_trial' if directory.name=='1' else 'ready_for_review'
+        if directory.name=='2':payload['files']=[] # Metadata-only repair retains the validated source snapshot.
+        saved.write_bytes(f.canonical_json_bytes(payload))
+        return payload
+    monkeypatch.setattr(f.GroupedCoding,'turn',turn)
+    monkeypatch.setattr(f.Transport,'response',response)
+    target=tmp_path/'continued'
+    with create_run(target,topic_path=topic,config=config,target='exploratory-experiment',experiment_input_path=path,
+                    ports_builder=f.ports(choose_action=choose)) as task:
+        from edara.agent import experiment_continuation as continuation
+        from edara.agent.experiment_cycle import _content_id
+        from edara.errors import ArtifactValidationError
+        captured=task.store.view().get('experiment_inputs','current')
+        assert captured['schema_version']==continuation.CAPTURE_SCHEMA
+        assert all(r['encoding']=='json' for r in captured['objects'])
+        with monkeypatch.context() as hot:
+            hot.setattr(continuation,'validate_continuation',lambda _:pytest.fail('Hot read reparses original streams'))
+            assert task.store.view().get('experiment_inputs','current')==captured
+        bad=deepcopy(captured)
+        bad['continuation']['coding_draft']['prior_feedback'].append({'error':'invented'})
+        bad['bundle_id']=_content_id('experiment-continuation',{k:v for k,v in bad.items() if k!='bundle_id'})
+        with pytest.raises(ArtifactValidationError,match='projection differs'):
+            continuation.validate_capture_proof(bad,task.store.read_blob)
+        with pytest.raises(ArtifactValidationError,match='proof bytes differ'):
+            continuation.validate_capture_proof(captured,lambda _:gzip.compress(f.canonical_json_bytes(continued)+b' '))
+        for _ in range(30):
+            task.loop.step(created_at=f.c.NOW,policy_model=task.policy)
+            if task.loop.status()['status']=='paused':break
+        assert task.loop.status()['reason_code']=='coding_authentication_required'
+        used=task.loop.status()['usage']
+        operations=list(target.glob('experiments/*/trials/*/operation.json'))
+        assert len(operations)==1
+        trial=operations[0].read_bytes()
+        assert upstream==[] and calls==['1']
+    with resume_run(target,ports_builder=f.ports(choose_action=choose)) as task:
+        result=f.advance_until(task,'experiment.code.generate')
+        assert calls==['1','2'] and upstream==[]
+        assert task.loop.status()['usage']==used
+        assert operations[0].read_bytes()==trial
+        implementation=task.store.view().get('research_artifacts',result['skill_result']['outputs']['implementation_sha256'])
+        assert implementation['measurement_review_sha256']==continued['continuation']['measurement_review_sha256']
+        assert task.store.head().run_id!=old_head.run_id
+        assert task.store.verify()['verdict']=='passed'
+        executions=read_skill_executions(task.store.view())
+        for e in executions:
+            if e['skill_invocation']['capability_id'] in {'experiment.measurement.plan','experiment.measurement.review'}:
+                assert 'reused_without_model_call' in e['skill_result']['reason_code']
+        f.advance_until(task,'experiment.result.review')
+        assert not set(upstream)&{'experiment.measurement.plan','experiment.measurement.review',
+                                   'design_method','design_experiment','review_design'}
+        assert task.store.verify()['verdict']=='passed'
+
+
+@pytest.mark.skipif(not __import__('os').environ.get('EDARA_GROUPED_DOCKER_CONFIG'),reason='Explicit local Docker fixture only')
+def test_frozen_label_helper_runs_under_container_isolated_python(tmp_path):
+    import os
+    from edara.agent.container_execution import DockerExperimentExecutor,file_manifest
+    frozen=json.loads(Path(os.environ['EDARA_GROUPED_DOCKER_CONFIG']).read_bytes())
+    executor=DockerExperimentExecutor(**frozen['exploration']['container'],timeout_seconds=60)
+    plan=dict(payload=f.plan_payload())
+    plan['payload']['metrics'][0]['groups']=[dict(dimensions={'r':['0.9','1.0']},expected_count=2)]
+    contract=coding_contract(dict(measurement_plan=plan,measurement_plan_sha256='a'*64,execution_card_sha256='b'*64,
+        execution_card=dict(expected_artifacts=[dict(artifact_id='raw',produced_by='measure')])))
+    source=tmp_path/'source';source.mkdir()
+    inputs=tmp_path/'inputs';inputs.mkdir()
+    for name,content in contract_files(contract).items():(source/name).write_text(content,encoding='utf-8')
+    (source/'probe.py').write_text('import json,runpy\nfrom pathlib import Path\n'
+        'm=runpy.run_path(str(Path(__file__).with_name("edara_contract.py")))\n'
+        'Path("/outputs/labels.json").write_text(json.dumps(list(m["measurements"]())))\n',encoding='utf-8')
+    operation=tmp_path/'operation'
+    record=executor.execute(operation_directory=operation,operation_id='frozen-label-test',source_directory=source,
+        source_files=file_manifest(source),input_directory=inputs,entrypoint='probe.py',arguments=[],kind='trial',card_sha256='b'*64)
+    assert record['state']=='removed' and record['result']['exit_code']==0
+    rows=json.loads((operation/'outputs/labels.json').read_bytes())
+    assert [r['dimensions']['r'] for r in rows]==['0.9','1.0']
+    assert all('value' not in r for r in rows)

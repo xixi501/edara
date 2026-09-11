@@ -182,6 +182,21 @@ def validate_transition(view, batch):
         if cap not in {*SYSTEM, VERIFY_CAPABILITY}:
             continue
         refs, read = bound_read(view, batch)
+        from .experiment_continuation import reusable_measurement
+        reused=reusable_measurement(view,call,read)
+        if reused is not None:
+            name,value,receipts=reused
+            expected={name+'_sha256':canonical_sha256(value)}
+            if name=='measurement_review':expected['accepted']=True
+            if result['outputs']!=expected:
+                raise StateStoreError('Reused measurement output differs from its accepted source.')
+            for material in (value,*receipts):
+                sha=canonical_sha256(material)
+                if sha not in result['output_artifact_sha256'] or read(sha)!=material:
+                    raise StateStoreError('Reused measurement omits original bytes or receipts.')
+            if any(view.read_object(u.value)['phase']=='committed' for u in batch.updates if u.collection=='model_calls'):
+                raise StateStoreError('Source measurement reuse cannot consume new model calls.')
+            continue
         if cap in SYSTEM:
             payload, bindings = original_payload(view, call, batch)
             request,response_sha = bindings[-1]

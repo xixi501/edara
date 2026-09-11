@@ -59,6 +59,7 @@ def main():
     home.mkdir(exist_ok=True)
     work.mkdir(exist_ok=True)
     auth = Path('/subscription/auth.json')
+    original_login = auth.read_bytes()
     shutil.copyfile(auth, home / 'auth.json')
     request = json.loads(Path('/code/request.json').read_bytes())
     prompt = (
@@ -85,7 +86,8 @@ def main():
         finally:
             # Preserve subscription refresh without exporting it as research material.
             refreshed = home / 'auth.json'
-            if refreshed.is_file() and not refreshed.is_symlink():
+            if (refreshed.is_file() and not refreshed.is_symlink()
+                    and refreshed.read_bytes() != original_login and auth.read_bytes() == original_login):
                 temporary = auth.with_suffix('.pending')
                 shutil.copyfile(refreshed, temporary)
                 os.replace(temporary, auth)

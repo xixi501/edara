@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .codex_coding import InvalidCodingHandoff, coding_schema, validate_coding_result
+from .codex_coding import CodingUnavailable, InvalidCodingHandoff, coding_schema, validate_coding_result
 from edara.errors import ArtifactValidationError
 from .container_execution import DockerExperimentExecutor, file_manifest
 from .contracts import canonical_json_bytes
@@ -58,7 +58,7 @@ class ContainerCodex:
             raise StateStoreError('Cannot reinterpret a coding turn with different inputs.')
         saved.write_bytes(encoded)
         source = _d_directory(root / 'entry', create=True)
-        content = {'request.json': encoded, 'schema.json': canonical_json_bytes(coding_schema(grouped=grouped)),
+        content = {'request.json': encoded, 'schema.json': canonical_json_bytes(coding_schema(grouped=grouped,contract=bundle.get('coding_contract'))),
                    'worker.py': Path(__file__).with_name('codex_container_worker.py').read_bytes()}
         for name, data in content.items():
             path = source / name
@@ -68,20 +68,51 @@ class ContainerCodex:
         from .isolated_experiment import prepare_input_snapshot
         inputs = prepare_input_snapshot(bundle['resource_preparation'], root / 'inputs',
             image=bundle.get('experiment_image'), environment=bundle.get('environment'))
-        operation = root / 'operation'
+        from .container_execution import _save
+        attempts_path = root / 'connection-attempts.json'
+        attempts = json.loads(attempts_path.read_bytes()) if attempts_path.exists() else []
+        login_sha = hashlib.sha256((self.executor.subscription_directory / 'auth.json').read_bytes()).hexdigest()
+        if attempts and attempts[-1].get('failure') == 'coding_authentication_required':
+            if attempts[-1]['login_sha256'] == login_sha:
+                raise CodingUnavailable('coding_authentication_required',
+                    'Update the explicitly configured subscription login, then resume this pending coding turn.')
+            attempts.append(dict(directory='retry-'+str(len(attempts)), login_sha256=login_sha))
+        elif not attempts:
+            attempts.append(dict(directory='operation', login_sha256=login_sha))
+        _save(attempts_path, attempts)
+        operation = root / attempts[-1]['directory']
         record = self.executor.execute(operation_directory=operation,
-            operation_id='codex-turn-' + hashlib.sha256(encoded).hexdigest()[:24],
+            operation_id='codex-turn-' + hashlib.sha256(encoded).hexdigest()[:24]
+                         + (':retry-'+str(len(attempts)-1) if len(attempts)>1 else ''),
             source_directory=source, source_files=file_manifest(source), input_directory=inputs,
             entrypoint='worker.py', arguments=[], kind='trial', card_sha256=bundle['execution_card_sha256'])
         if record['state'] != 'removed':
-            raise StateStoreError('Coding container remains active; do not start a replacement.')
-        for name in ('response.json', 'events.jsonl', 'stderr.log'):
+            raise CodingUnavailable('coding_operation_active', 'Coding container remains active; resume collects it without a replacement.')
+        # Keep every operation and its actual logs; credential fingerprints stay local.
+        history = []
+        for attempt in attempts:
+            directory = root / attempt['directory']
+            history.append(dict(directory=attempt['directory'],
+                operation=json.loads((directory/'operation.json').read_bytes()),
+                logs={name:(directory/'outputs'/name).read_text(encoding='utf-8',errors='replace')
+                      for name in ('events.jsonl','stderr.log') if (directory/'outputs'/name).is_file()}))
+        _save(root/'operation-history.json', dict(schema_version='edara.coding-operations/v1', operations=history))
+        for name in ('events.jsonl', 'stderr.log'):
             path = _checked_path(operation / 'outputs' / name)
             if path.is_file():
                 (root / name).write_bytes(path.read_bytes())
-        response = root / 'response.json'
-        if record['result']['exit_code'] != 0 or not response.is_file():
+        delivered = _checked_path(operation / 'outputs' / 'response.json')
+        if record['result']['exit_code'] != 0 or not delivered.is_file():
+            logs = '\n'.join(history[-1]['logs'].values())
+            if ('refresh token was already used' in logs or 'refresh_token_reused' in logs
+                    or 'Please log out and sign in again' in logs):
+                attempts[-1]['failure'] = 'coding_authentication_required'
+                _save(attempts_path, attempts)
+                raise CodingUnavailable('coding_authentication_required',
+                    'Subscription authentication failed; the coding request, code and trials are retained.')
             raise StateStoreError('Coding container did not complete; preserve its logs and partial output.')
+        response = root / 'response.json'
+        response.write_bytes(delivered.read_bytes())
         raw_text = response.read_text(encoding='utf-8')
         try:
             return validate_coding_result(json.loads(raw_text), grouped=grouped)

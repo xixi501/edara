@@ -105,19 +105,35 @@ def export_input(store, card_sha256):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run',required=True,type=Path)
-    parser.add_argument('--card',required=True)
+    selection=parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument('--card')
+    selection.add_argument('--coding-directory',type=Path,
+        help='Export the accepted measurement and code draft for local continuation; no control state.')
     parser.add_argument('--output',required=True,type=Path)
     args=parser.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
     store=open_store(args.run)
     try:
-        bundle=export_input(store,args.card)
+        if args.coding_directory is None:
+            bundle=export_input(store,args.card)
+        else:
+            # Keep the source run's installed codecs and audit logic. Only this
+            # read-only exporter comes from the current checkout, explicitly.
+            import importlib.util
+            spec=importlib.util.spec_from_file_location('edara.agent.experiment_continuation',
+                Path(__file__).parents[1]/'src/edara/agent/experiment_continuation.py')
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+            audit=store.verify()
+            if audit['verdict']!='passed':raise ValueError('Source audit did not pass.')
+            bundle=module.export_continuation(store,args.coding_directory)
         raw=canonical_json_bytes(bundle)
+        import gzip
+        packed=gzip.compress(raw,mtime=0) if args.output.suffix=='.gz' else raw
         args.output.parent.mkdir(parents=True,exist_ok=True)
         with args.output.open('xb') as handle:
-            handle.write(raw)
-        print(json.dumps(dict(output=str(args.output),sha256=hashlib.sha256(raw).hexdigest(),
+            handle.write(packed)
+        print(json.dumps(dict(output=str(args.output),sha256=hashlib.sha256(packed).hexdigest(),source_input_sha256=hashlib.sha256(raw).hexdigest(),
             source_state_ref=bundle['source_state_ref'],objects=len(bundle['objects'])),ensure_ascii=False))
     finally:
         store.close()

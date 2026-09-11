@@ -235,6 +235,12 @@ def _audit_model_consumption(view, batch, execution_ref):
     feedback = [view.read_object(u.value) for u in batch.updates if u.collection == 'output_feedback']
     diagnostic_receipts = {ObjectRef.parse(ref).sha256 for item in feedback for ref in item['receipt_refs']}
     reused = {ObjectRef.parse(view.read_object(u.value)['receipt_ref']).sha256 for u in batch.updates if u.collection=='output_reuses'}
+    from .experiment_continuation import reusable_measurement
+    refs={r.sha256:r for r in batch.audit_refs}
+    source_reuse=reusable_measurement(view,prepared['invocation'],
+        lambda sha:view.read_object(refs.get(sha) or view.reference('research_artifacts',sha)))
+    if source_reuse is not None:
+        reused.update(hashlib.sha256(canonical_json_bytes(r)).hexdigest() for r in source_reuse[2])
     artifacts = {ref.sha256: canonical_json_bytes(view.read_object(ref)) for ref in batch.audit_refs
                  if ref.kind == "research_artifact" and ref.sha256 in (set(result["output_artifact_sha256"]) | diagnostic_receipts) - reused}
     receipts = [validate_research_model_call(view.read_object(ref)) for ref in batch.audit_refs

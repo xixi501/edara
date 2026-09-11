@@ -228,7 +228,26 @@ class IsolatedCodingAdapter:
         coding_bundle = dict(bundle, environment=self.environment, experiment_image=self.executor.image,
             container_inputs=[dict(asset_id=i['asset_id'],path='/inputs/'+i['asset_id'],sha256=i['sha256'])
                               for i in bundle['resource_preparation']['items'] if i['status'] in {'reused','acquired'}])
-        files, previous, rounds = {},None,[]
+        from .coding_contract import coding_contract, contract_files, bind_handoff, validate_trial_groups
+        contract = coding_contract(bundle) if measurement_plan is not None else None
+        fixed_files = contract_files(contract) if contract else {}
+        if contract:
+            coding_bundle['coding_contract'] = contract
+            coding_bundle['provided_files'] = [dict(path=p,content=c) for p,c in fixed_files.items()]
+            coding_bundle['handoff_instruction'] = (
+                'The Harness supplies immutable edara_contract.py/json in each code snapshot. '
+                'Load the helper using runpy.run_path(str(Path(__file__).with_name("edara_contract.py"))) '
+                'under isolated Python, then call its measurements() to iterate exact result labels; convert labels to float only '
+                'for computation, never to regenerate identity strings. Compute actual values from raw samples. '
+                'For output_bindings choose the correct artifact_ids and paths; the Harness binds their declared '
+                'producer step_ids. Describe actual code implementation in correspondence; this still needs review. '
+                'Metadata corrections can return files=[] and ready_for_review; no extra trial is needed solely '
+                'to change the handoff. Never modify the provided contract files.')
+        files, previous, rounds = dict(fixed_files),None,[]
+        if bundle.get('coding_draft'):
+            files.update({r['path']:r['content'] for r in bundle['coding_draft']['files'] if r['path'] not in fixed_files})
+            previous = dict(files=[dict(path=p,content=c) for p,c in files.items()],
+                            imported_draft=bundle['coding_draft'], qualification='unreviewed_draft')
         output_errors = []
         versions = (bundle['resource_preparation'].get('environment') or {}).get('versions',{})
         for number in range(1,self.max_rounds+1):
@@ -240,6 +259,18 @@ class IsolatedCodingAdapter:
                 from edara.errors import ArtifactValidationError
                 try:
                     validate_coding_result(payload, grouped=measurement_plan is not None)
+                    if contract:
+                        for row in payload['files']:
+                            if row['path'] in fixed_files and row['content'] != fixed_files[row['path']]:
+                                raise StateStoreError('Coding cannot change the frozen contract helper or labels.')
+                        payload = bind_handoff(payload, contract)
+                        _save(turn/'bound-handoff.json', payload)
+                    known_interface=(previous or {}).get('trial') or {}
+                    if (payload['status']=='ready_for_review'
+                            and known_interface.get('interface_check',{}).get('valid') is False):
+                        raise StateStoreError('The preserved trial has invalid result identities or metadata. '
+                            'Repair the program using the frozen labels, then request_trial; changing handoff text '
+                            'alone cannot establish formal readiness. '+json.dumps(known_interface['interface_check']))
                     pending_dependencies = [r for r in payload['dependency_requests']
                                             if versions.get(r['name']) != r['version']]
                     if (payload['status']=='resource_required' and payload['dependency_requests']
@@ -259,7 +290,7 @@ class IsolatedCodingAdapter:
                     request_sha256=feedback['request_sha256'],response_sha256=feedback['response_sha256'],
                     source_files=[],trial=None,feedback=feedback,
                     records=[dict(path=name,object_ref=self.workspace.write_bytes((turn/name).read_bytes(),suffix='experiment'))
-                        for name in ('request.json','response.json','events.jsonl','stderr.log','feedback.json') if (turn/name).is_file()]))
+                        for name in ('request.json','response.json','events.jsonl','stderr.log','feedback.json','bound-handoff.json','operation-history.json') if (turn/name).is_file()]))
                 _save(root/'coding-rounds.json',dict(rounds=rounds))
                 output_errors.append(str(error))
                 if output_errors[-3:] == [str(error)]*3:
@@ -283,7 +314,7 @@ class IsolatedCodingAdapter:
             row = dict(round=number,codex=coding_usage(turn),request_sha256=hashlib.sha256((turn/'request.json').read_bytes()).hexdigest(),
                 response_sha256=hashlib.sha256(canonical_json_bytes(payload)).hexdigest(),source_files=manifest,trial=None,
                 records=[dict(path='request.json',object_ref=self.workspace.write_bytes((turn/'request.json').read_bytes(),suffix='experiment'))])
-            for name in ('response.json','events.jsonl','stderr.log'):
+            for name in ('response.json','events.jsonl','stderr.log','bound-handoff.json','operation-history.json'):
                 if (turn/name).is_file():
                     row['records'].append(dict(path=name,object_ref=self.workspace.write_bytes((turn/name).read_bytes(),suffix='experiment')))
             previous = dict(files=[dict(path=p,content=c) for p,c in files.items()],handoff=payload,trial=None)
@@ -298,6 +329,10 @@ class IsolatedCodingAdapter:
                 previous['trial'] = dict(operation=record,
                     stdout=(operation/'stdout.log').read_text(encoding='utf-8',errors='replace'),
                     stderr=(operation/'stderr.log').read_text(encoding='utf-8',errors='replace'))
+                if measurement_plan is not None:
+                    metrics = _checked_path(operation/'outputs'/payload['metrics_path'])
+                    previous['trial']['interface_check'] = (validate_trial_groups(metrics.read_bytes(), measurement_plan)
+                        if metrics.is_file() else dict(valid=False,errors=['Trial metrics output is missing.']))
             rounds.append(row)
             _save(root/'coding-rounds.json',dict(rounds=rounds))
             if payload['status']=='ready_for_review':

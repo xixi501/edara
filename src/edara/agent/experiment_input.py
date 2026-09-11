@@ -31,6 +31,12 @@ def bundle_read(bundle, digest):
 
 
 def validate_bundle(bundle):
+    if bundle.get('schema_version') == 'edara.reviewed-experiment-continuation/v1':
+        from .experiment_continuation import validate_capture
+        return validate_capture(bundle)
+    if bundle.get('schema_version') == 'edara.reviewed-experiment-input/v2':
+        from .experiment_continuation import validate_continuation
+        return validate_continuation(bundle)
     from . import proposal_contracts as c
     _fields(bundle, 'schema_version bundle_id source_state_ref source_code_identity topic_sha256 roots objects review_proof created_at', 'Reviewed experiment input')
     if bundle['schema_version'] != BUNDLE_SCHEMA:
@@ -112,6 +118,15 @@ def validate_bundle(bundle):
 def derive_adoption(bundle, *, source_state_ref):
     from . import proposal_contracts as c
     validate_bundle(bundle)
+    if bundle['schema_version'] in {'edara.reviewed-experiment-input/v2','edara.reviewed-experiment-continuation/v1'}:
+        original=bundle['continuation'].get('original_design',bundle['continuation'].get('design_input'))
+        current={k:bundle_read(bundle,bundle['roots'][k]) for k in (
+            'evidence_view','candidate','method','experiment_plan','execution_card')}
+        body=dict(schema_version=ADOPTION_SCHEMA,source_state_ref=source_state_ref,
+            input_bundle_sha256=canonical_sha256(bundle),original_state_ref=bundle['source_state_ref'],
+            original_review_sha256=original['roots']['design_review'],
+            mapping={k:dict(original_sha256=bundle['roots'][k],current_sha256=canonical_sha256(v)) for k,v in current.items()})
+        return dict(body,adoption_id=_content_id('experiment-adoption',body)),current
     roots = bundle['roots']
     old = {key: bundle_read(bundle, sha) for key, sha in roots.items()}
     view = build_exploration_view(basis=old['basis'], source_state_ref=source_state_ref)
@@ -179,7 +194,14 @@ def validate_adoption_transition(view, batch):
                 raise StateStoreError('Cannot replace a captured experiment design input.')
             from .task_state import read_task_root
             topic = view.read_object(ObjectRef.parse(read_task_root(view)['initial_input_capsules'][0]))
-            if validate_bundle(view.read_object(update.value))['topic_sha256'] != topic['source_sha256']:
+            captured=validate_bundle(view.read_object(update.value))
+            if captured['schema_version']=='edara.reviewed-experiment-continuation/v1':
+                from .experiment_continuation import validate_capture_proof
+                proof=ObjectRef.parse(captured['proof_ref'])
+                if proof not in batch.audit_refs or proof.run_id!=view.state_ref.run_id:
+                    raise StateStoreError('Captured continuation must commit its complete local proof.')
+                validate_capture_proof(captured,view.read_blob)
+            if captured['topic_sha256'] != topic['source_sha256']:
                 raise StateStoreError('Design input belongs to another captured topic.')
         if update.collection == 'research_artifacts' and update.value.object_schema == ADOPTION_SCHEMA and not executions:
             raise StateStoreError('Design adoption cannot bypass its native Skill.')
@@ -204,4 +226,5 @@ def validate_adoption_transition(view, batch):
 
 
 CODECS = (ObjectCodec('experiment_input', BUNDLE_SCHEMA, validate_bundle, 'artifact_json'),
+          ObjectCodec('experiment_input', 'edara.reviewed-experiment-continuation/v1', validate_bundle, 'artifact_json'),
           ObjectCodec('research_artifact', ADOPTION_SCHEMA, validate_adoption, 'artifact_json'))

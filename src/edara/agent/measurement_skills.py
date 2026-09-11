@@ -336,7 +336,12 @@ def resource_and_adoption_context(view, call, read):
     if origin.get('schema_version')==ADOPTION_SCHEMA:
         ref=view.reference('experiment_inputs','current')
         bundle=view.read_object(ref)
-        if ref.sha256!=origin['input_bundle_sha256']:
+        if bundle['schema_version']=='edara.reviewed-experiment-continuation/v1' and origin==bundle['continuation']['design_adoption']:
+            bundle=bundle['continuation']['original_design']
+            ref_hash=bundle['input_sha256']
+        else:
+            ref_hash=ref.sha256
+        if ref_hash!=origin['input_bundle_sha256']:
             raise StateStoreError('Measurement confirmation belongs to another adopted input.')
         # The full science occurs once, in current inputs. The comparison records
         # every field and any original value which differs; no summary model.
@@ -383,9 +388,10 @@ def model_inputs(capability, call, read, read_bytes=None):
                 from .measurement_revision import failure_context
                 checker=validate_checker(read(failed))
                 review=validate_measurement_review(read(previous))
+                from .experiment_continuation import resources_match
                 if (review['schema_version']!=REVISED_REVIEW_SCHEMA or review['verdict']!='accepted'
                         or review['measurement_plan_sha256']!=_digest(plan)
-                        or review['resource_preparation_sha256']!=call['inputs']['resource_preparation_sha256']
+                        or not resources_match(read(review['resource_preparation_sha256']),inputs['resource_preparation'])
                         or checker['measurement_plan_sha256']!=_digest(plan)
                         or checker['measurement_review_sha256']!=previous):
                     raise ArtifactValidationError('Case re-review differs from its original fixed inputs.')
@@ -462,6 +468,21 @@ class MeasurementModelSkill(_ProposalSkill):
     def execute(self, invocation):
         from .output_feedback import validate_generated
         call = self._call(invocation)
+        from .experiment_continuation import reusable_measurement
+        reused=reusable_measurement(self.workspace.store.view(),call,self.workspace.read_json)
+        if reused is not None:
+            name,value,receipts=reused
+            outputs={name+'_sha256':self.workspace.write_json(value)['sha256']}
+            refs=[*outputs.values(),*[self.workspace.write_json(r)['sha256'] for r in receipts]]
+            if name=='measurement_review':
+                outputs['accepted']=True
+            else:
+                captured=self.workspace.store.view().get('experiment_inputs','current')
+                from .experiment_input import bundle_read
+                for material in (captured['continuation']['design_adoption'],
+                                 bundle_read(captured,captured['continuation']['resource_preparation_sha256'])):
+                    refs.append(self.workspace.write_json(material)['sha256'])
+            return self._complete(call,reason='accepted_source_'+name+'_reused_without_model_call',outputs=outputs,artifacts=refs)
         inputs = model_inputs(self.capability, call, self.workspace.read_json,
                               lambda sha:self.workspace.read_bytes(sha,suffix='experiment'))
         if self.capability != CHECKER_CAPABILITY:

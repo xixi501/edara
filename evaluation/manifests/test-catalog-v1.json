@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "18299a901f9865d49a0659c0ee24e8136cc7ee31ee50c04de820c8690e20b7b6",
+    "feature_registry_fixed_tests_sha256": "0d7396f45b73e8c81096e6d0c42474e1b2022b71db67f5aef4a4a207b38baa48",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -31,8 +31,8 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 64,
-    "test_record_count": 449
+    "test_file_count": 65,
+    "test_record_count": 453
   },
   "tests": [
     {
@@ -4535,12 +4535,28 @@
     },
     {
       "current_file_path": "tests/test_codex_container.py",
+      "current_pytest_node_id": "tests/test_codex_container.py::test_authentication_resume_retries_only_failed_operation",
+      "feature_registry_feature_ids": [
+        "P24-X5-W2"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "f4c21f0b3c9fe50fd8ac654c5ed4cbbce2cfd9870eb0f16ae94a7012b38779af",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "52ec6a09eab143845fb9dd8e259178d4fe81d3b9207f7caba58a15e53876f444",
+      "stable_test_id": "test-fcfcabd4c90be0ad05e2",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_codex_container.py",
       "current_pytest_node_id": "tests/test_codex_container.py::test_coding_profile_rejects_shared_auth_mount_and_formal_execution",
       "feature_registry_feature_ids": [
         "P24-X4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a7f1556236379e3d3fc99c04af87257ab1f6d7a803105f0131f2d06f6a752e50",
+      "file_sha256": "f4c21f0b3c9fe50fd8ac654c5ed4cbbce2cfd9870eb0f16ae94a7012b38779af",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4556,7 +4572,7 @@
         "P24-X4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a7f1556236379e3d3fc99c04af87257ab1f6d7a803105f0131f2d06f6a752e50",
+      "file_sha256": "f4c21f0b3c9fe50fd8ac654c5ed4cbbce2cfd9870eb0f16ae94a7012b38779af",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -4572,13 +4588,59 @@
         "P24-X4"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "a7f1556236379e3d3fc99c04af87257ab1f6d7a803105f0131f2d06f6a752e50",
+      "file_sha256": "f4c21f0b3c9fe50fd8ac654c5ed4cbbce2cfd9870eb0f16ae94a7012b38779af",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
       "owner": "component_owner",
       "source_sha256": "9059a525c529b16a2ba1eb0fc530d4b99a17c89da1201108ad965f8f202306c4",
       "stable_test_id": "test-c502205b08d7ab05183a",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_coding_continuation.py",
+      "current_pytest_node_id": "tests/test_coding_continuation.py::test_adopted_measurements_and_coding_resume_do_not_recall_upstream",
+      "feature_registry_feature_ids": [
+        "P24-X5-W2"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "7bd6a7a0b5b40a53b4cfc84d7ad87ac5b842ba3095930cdd179ae74dc60e5b15",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "61b3966f0597645123002f3189f2b59b8c4601858acf8d8736b95f8ce5c84fc6",
+      "stable_test_id": "test-91722e85d7cb644531a3",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_coding_continuation.py",
+      "current_pytest_node_id": "tests/test_coding_continuation.py::test_frozen_label_helper_runs_under_container_isolated_python",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "7bd6a7a0b5b40a53b4cfc84d7ad87ac5b842ba3095930cdd179ae74dc60e5b15",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "b2591e4e6e60e1be786d746c42b2c36d99d17af2f00a5ec91917cae0fe77dffa",
+      "stable_test_id": "test-0887eee3d1d92cc3325b",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_coding_continuation.py",
+      "current_pytest_node_id": "tests/test_coding_continuation.py::test_frozen_labels_and_artifact_binding_do_not_change_computed_values",
+      "feature_registry_feature_ids": [
+        "P24-X5-W2"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "7bd6a7a0b5b40a53b4cfc84d7ad87ac5b842ba3095930cdd179ae74dc60e5b15",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "928176106bd926e10b250fbf84afb1ddf43e7b1f3f4fcf9dc45858af4a2707c4",
+      "stable_test_id": "test-c609141d3a535de20eda",
       "suite": "unit"
     },
     {

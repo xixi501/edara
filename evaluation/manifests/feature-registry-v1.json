@@ -6087,6 +6087,143 @@
       ],
       "status": "in_progress",
       "title": "\u590d\u6838\u7ea0\u9519\u4e0e\u63d0\u524d\u7f16\u7801\u8bd5\u8dd1"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_coding_continuation.py::test_adopted_measurements_and_coding_resume_do_not_recall_upstream",
+          "tests/test_coding_continuation.py::test_frozen_labels_and_artifact_binding_do_not_change_computed_values",
+          "tests/test_codex_container.py::test_authentication_resume_retries_only_failed_operation"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u4f7f\u7528\u4fdd\u7559\u54cd\u5e94\u514d\u8d39\u56de\u653e\u548c\u5408\u6210\u95ed\u73af\uff0c\u4e0d\u542f\u52a8\u65b0\u7684\u4ed8\u8d39\u89c2\u5bdf\uff1b\u65e7 run \u4fdd\u6301\u51bb\u7ed3\u4ee3\u7801\u53ca\u539f\u7ed3\u8bba\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.local_coding_resume",
+            "metric_id": "local_coding_resume",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.preserve_reviewed_inputs",
+            "metric_id": "preserve_reviewed_inputs",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.frozen_handoff",
+            "metric_id": "frozen_handoff",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.offline_failure_replay",
+            "metric_id": "offline_failure_replay",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "86ca9aff52823068fa7510f0bbc9e0f7ecdb6287",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "72d4c405865b534c79adf8baa8ef97ca8dc350016e15c3285afd70fe85c21b08",
+        "inputs": [
+          {
+            "path": "src/edara/agent/experiment_input.py",
+            "sha256": "e519f275794d8bd9a401cb65f34c66cb6b6e30dae60fced3d14c7a3a461eb44e"
+          },
+          {
+            "path": "src/edara/agent/codex_container.py",
+            "sha256": "e5863c0470640602de1ce4a2714ddf4effc6418c7799974c5e72a6dae5228697"
+          },
+          {
+            "path": "src/edara/agent/isolated_experiment.py",
+            "sha256": "293063111c814c6ab300eef92daf1d1c2b17f925c8286bf6a04509f0caf4b1ef"
+          },
+          {
+            "path": "src/edara/agent/measurement_skills.py",
+            "sha256": "59464c92949f14b9919d299526184b13754131427b803e90a29dd8264536e455"
+          },
+          {
+            "path": "src/edara/agent/measurement_state.py",
+            "sha256": "d374bdca832c3f4328176af27e70b6ce58174b7b53ff6955f2602af0f3e9e396"
+          }
+        ],
+        "observation": "\u4f7f\u7528 attempt50 \u4fdd\u7559\u6750\u6599\u514d\u8d39\u56de\u653e\uff1b\u672c\u8f6e\u4e0d\u542f\u52a8\u65b0\u7684\u4ed8\u8d39\u89c2\u5bdf\u3002"
+      },
+      "consumers": [
+        "Exploratory experiment coding, collection, verification and export"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent",
+          "src/edara/llm"
+        ],
+        "feature_ids": [
+          "P24-X5-W1"
+        ]
+      },
+      "expected_behavior": "\u590d\u7528\u56fa\u5b9a\u5df2\u5ba1\u8bbe\u8ba1\u4e0e\u8ba1\u91cf\uff0c\u51bb\u7ed3\u673a\u68b0\u5b57\u6bb5\uff1b\u540c\u4e00\u7f16\u7801\u64cd\u4f5c\u5931\u8d25\u540e\u4fdd\u7559\u8bb0\u5f55\u5e76\u5c40\u90e8\u7ee7\u7eed\uff0c\u4e0d\u91cd\u590d\u8bbe\u8ba1\u8bc4\u5ba1\u6216\u8bd5\u8dd1\u3002",
+      "feature_id": "P24-X5-W2",
+      "implementation": {
+        "boundary": "\u73b0\u6709\u6750\u6599\u91c7\u7528\u3001\u7f16\u7801\u56de\u5408\u548c\u539f\u751f\u6267\u884c\u8def\u5f84\uff1b\u4e0d\u8fc1\u79fb\u65e7\u63a7\u5236\u72b6\u6001\uff0c\u4e0d\u964d\u4f4e\u6b63\u5f0f\u8d44\u683c\u3002",
+        "commits": [],
+        "paths": [
+          "README.md",
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/plan.md",
+          "evaluation/README.md",
+          "src/edara/agent/codex_coding.py",
+          "src/edara/agent/codex_container.py",
+          "src/edara/agent/codex_container_worker.py",
+          "src/edara/agent/coding_contract.py",
+          "src/edara/agent/experiment_continuation.py",
+          "src/edara/agent/experiment_input.py",
+          "src/edara/agent/experiment_skills.py",
+          "src/edara/agent/isolated_experiment.py",
+          "src/edara/agent/measurement_skills.py",
+          "src/edara/agent/measurement_state.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/runtime.py",
+          "tools/export_reviewed_experiment_input.py"
+        ]
+      },
+      "non_goals": [
+        "\u4e0d\u542f\u52a8\u4ed8\u8d39 run",
+        "\u4e0d\u5efa\u8bbe\u901a\u7528\u5386\u53f2\u8fc1\u79fb\u6216\u6062\u590d\u6846\u67b6",
+        "\u4e0d\u5c06\u8bd5\u8dd1\u6539\u79f0\u6b63\u5f0f\u5b9e\u9a8c",
+        "\u4e0d\u6539\u5199\u5386\u53f2\u8bc4\u5ba1\u6216\u6269\u5927\u79d1\u5b66\u7ed3\u8bba"
+      ],
+      "problem": "\u7f16\u7801\u4e0e\u4ea4\u63a5\u9519\u8bef\u5bfc\u81f4\u91cd\u590d\u4e0a\u6e38\u8c03\u7528\uff1b\u767b\u5f55\u5931\u8d25\u4e0d\u80fd\u53ea\u6062\u590d\u5f53\u524d\u64cd\u4f5c\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-3",
+        "stage-4",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "\u7f16\u7801\u5c40\u90e8\u7eed\u63a5\u4e0e\u51bb\u7ed3\u4ea4\u63a5\u6a21\u677f"
     }
   ],
   "registry_id": "edara-public-features",

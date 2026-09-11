@@ -10,6 +10,41 @@ from edara.agent.store_v2 import StateStoreError
 from isolated_experiment_fixture import Coding, Containers
 
 
+def test_authentication_resume_retries_only_failed_operation(tmp_path):
+    from edara.agent.codex_coding import CodingUnavailable
+    bundle=dict(execution_card_sha256='b'*64,resource_preparation=dict(items=[]),
+        execution_card=dict(measurements=[dict(metric='error')],procedures=[dict(step_id='measure')],
+            expected_artifacts=[dict(artifact_id='raw',produced_by='measure')]))
+    payload=Coding().turn(directory=tmp_path/'fake-provider',bundle=bundle,previous={})
+    class Transport(Containers):
+        def __call__(self,cmd,**kwargs):
+            result=super().__call__(cmd,**kwargs)
+            if cmd[4]=='wait':
+                if self.started==1:
+                    self.container['State']['ExitCode']=1
+                    (self.outputs/'events.jsonl').write_text(json.dumps(dict(type='error',message='refresh token was already used')))
+                else:
+                    (self.outputs/'response.json').write_text(json.dumps(payload))
+                    (self.outputs/'events.jsonl').write_text('{"type":"turn.completed","usage":{"input_tokens":2,"output_tokens":3}}')
+                (self.outputs/'stderr.log').write_text('')
+            return result
+    transport=Transport(network='bridge')
+    runner=executor(tmp_path,transport)
+    args=dict(directory=tmp_path/'turn',bundle=bundle)
+    for _ in range(2):
+        with pytest.raises(CodingUnavailable,match='authentication|subscription login'):
+            ContainerCodex(runner).turn(**args)
+    assert transport.started==1
+    old=(tmp_path/'turn/operation/operation.json').read_bytes()
+    (runner.subscription_directory/'auth.json').write_text('{"tokens":"updated-synthetic-secret"}')
+    assert ContainerCodex(runner).turn(**args)==payload
+    assert ContainerCodex(runner).turn(**args)==payload and transport.started==2
+    assert (tmp_path/'turn/operation/operation.json').read_bytes()==old
+    history=json.loads((tmp_path/'turn/operation-history.json').read_bytes())
+    assert [r['operation']['result']['exit_code'] for r in history['operations']]==[1,0]
+    assert 'synthetic-secret' not in json.dumps(history)
+
+
 def executor(tmp_path, transport):
     auth = tmp_path / 'subscription'
     auth.mkdir()

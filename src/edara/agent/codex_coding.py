@@ -31,6 +31,14 @@ class InvalidCodingHandoff(StateStoreError):
         self.raw_text = raw_text
 
 
+class CodingUnavailable(StateStoreError):
+    """A saved coding operation can wait without discarding its pending Skill."""
+
+    def __init__(self, reason_code, message):
+        super().__init__(message)
+        self.reason_code = reason_code
+
+
 def coding_command(executable: Path, *, directory: Path, schema: Path | None = None,
                    output: Path | None = None) -> list[str]:
     command = [str(executable), '--ask-for-approval', 'never', 'exec', '--ephemeral',
@@ -63,7 +71,7 @@ def coding_environment(home: Path, temporary: Path):
     return environment
 
 
-def coding_schema(*, grouped=False):
+def coding_schema(*, grouped=False, contract=None):
     string = {'type': 'string'}
     strings = {'type': 'array', 'items': string}
     def obj(properties):
@@ -117,6 +125,12 @@ def coding_schema(*, grouped=False):
             'expected_artifacts in correspondence/output_bindings, and all measurement-plan raw paths. A request_trial '
             'may have unfinished final bindings; return runnable code and use actual feedback before declaring readiness. '
             'Science changes require design_revision_required. Do not claim unexecuted checks passed.')
+    if contract is not None:
+        properties=schema['properties']['output_bindings']['items']['properties']
+        properties['artifact_ids']['items']={'type':'string','enum':sorted(contract['artifact_producers'])}
+        properties['artifact_ids']['description']=(
+            'Only execution-card artifact IDs. A reviewed raw-table path is not an artifact ID; '
+            'use [] for auxiliary raw/metric files which have no declared card artifact.')
     return schema
 
 
@@ -202,6 +216,27 @@ def coding_usage(directory):
     """Report only identities and counters emitted by the CLI; missing is unknown."""
     path = Path(directory)/'events.jsonl'
     session, usage = None, None
+    history=Path(directory)/'operation-history.json'
+    if history.is_file():
+        records=json.loads(history.read_bytes())['operations']
+        known=[]
+        for record in records:
+            counters=None
+            for line in record['logs'].get('events.jsonl','').splitlines():
+                try:event=json.loads(line)
+                except json.JSONDecodeError:continue
+                if not isinstance(event,dict):continue
+                if event.get('type')=='thread.started':session=event.get('thread_id')
+                values=event.get('usage')
+                if (event.get('type')=='turn.completed' and isinstance(values,dict) and values
+                        and all(type(v) is int and v>=0 for v in values.values())):
+                    counters={k:(counters or {}).get(k,0)+v for k,v in values.items()}
+            known.append(counters)
+        if known and all(v is not None for v in known):
+            usage={}
+            for counters in known:
+                for key,value in counters.items():usage[key]=usage.get(key,0)+value
+        return dict(session_id=session,usage=usage)
     if not path.is_file():
         return dict(session_id=session,usage=usage)
     for line in path.read_text(encoding='utf-8',errors='replace').splitlines():

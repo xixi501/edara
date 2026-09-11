@@ -121,6 +121,10 @@ class ExperimentCodeGenerateSkill(_ProposalSkill):
                 bundle['checker_sha256']=inputs['checker_sha256']
             bundle.update(measurement_plan=measured, **{k:inputs[k] for k in (
                 'measurement_plan_sha256','measurement_review_sha256')})
+            captured=self.workspace.store.view().get('experiment_inputs','current')
+            if (captured is not None and captured['schema_version']=='edara.reviewed-experiment-continuation/v1'
+                    and all(inputs[k]==captured['continuation'][k] for k in ('measurement_plan_sha256','measurement_review_sha256'))):
+                bundle['coding_draft']=captured['continuation']['coding_draft']
             if self.repairable and inputs['previous_implementation_sha256']!='0'*64:
                 from .isolated_experiment import coding_draft_input
                 bundle['previous_draft']=coding_draft_input(inputs,self.workspace.read_json,

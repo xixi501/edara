@@ -6303,7 +6303,9 @@
       "feature_id": "P24-X5-W3",
       "implementation": {
         "boundary": "\u73b0\u6709\u6750\u6599\u91c7\u7528\u3001\u7f16\u7801\u56de\u5408\u548c\u539f\u751f\u6267\u884c\u8def\u5f84\uff1b\u4e0d\u8fc1\u79fb\u65e7\u63a7\u5236\u72b6\u6001\uff0c\u4e0d\u964d\u4f4e\u6b63\u5f0f\u8d44\u683c\u3002",
-        "commits": [],
+        "commits": [
+          "8f7ddc7730687f3246d6498af930834a0b007601"
+        ],
         "paths": [
           "docs/ARCHITECTURE.md",
           "docs/OPERATIONS.md",
@@ -6320,9 +6322,19 @@
         "\u4e0d\u5efa\u8bbe\u901a\u7528\u5386\u53f2\u8fc1\u79fb\u6846\u67b6"
       ],
       "problem": "\u7f16\u7801\u5de5\u7a0b\u4fee\u590d\u540e\uff0c\u5df2\u91cd\u5ba1\u6848\u4f8b\u548c\u518d\u6b21\u91c7\u7528\u7684\u6750\u6599\u4ecd\u88ab\u521d\u7248\u7eed\u63a5\u8f93\u5165\u62d2\u7edd\uff0c\u8feb\u4f7f\u91cd\u590d\u72ec\u7acb\u8bc4\u5ba1\u3002",
-      "result": null,
+      "result": {
+        "bound_commit": "8f7ddc7730687f3246d6498af930834a0b007601",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/reviewed-continuation-acceptance-v1.json",
+        "schema_version": "edara.reviewed-continuation-acceptance/v1",
+        "sha256": "1dc29bbce5914fe187eda370cf9a4382fdf9cb9f0d69b888243b91c0abea3af8",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "8f7ddc7730687f3246d6498af930834a0b007601"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
@@ -6331,7 +6343,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "\u5df2\u91cd\u5ba1\u8ba1\u91cf\u4e0e\u8fde\u7eed\u91c7\u7528\u6765\u6e90\u590d\u7528"
     }
   ],

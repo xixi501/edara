@@ -8,6 +8,7 @@ from .grouped_measurements import CODECS as MEASUREMENT_CODECS
 from .experiment_checker import CODECS as CHECKER_CODECS
 from .measurement_state import validate_transition as validate_measurement_transition
 from .experiment_input import CODECS as EXPERIMENT_INPUT_CODECS, validate_adoption_transition
+from .experiment_qualification import CODECS as QUALIFICATION_CODECS, validate_definition_transition
 from .execution_state import EXECUTION_CODECS, validate_execution_transition
 from .model_budget_state import validate_model_budget_transition
 from .native_proposal_state import PROPOSAL_CODECS, validate_native_proposal_transition
@@ -25,7 +26,8 @@ from .turn_state import TURN_CODECS, validate_turn_transition
 CODECS = (*TASK_CODECS, *PLAN_CODECS, *EXECUTION_CODECS, *CALL_CODECS, *RESEARCH_CODECS,
           *RESEARCH_EXECUTION_CODECS, EVIDENCE_CODEC, *TURN_CODECS, *CONTROL_CODECS,
           NETWORK_CODEC, MEMORY_CODEC, CAPSULE_V2_CODEC, CAPSULE_V3_CODEC, CONNECTION_CODEC, *PROPOSAL_CODECS,
-          *EXPERIMENT_CODECS, *MODEL_RECOVERY_CODECS, *MEASUREMENT_CODECS, *CHECKER_CODECS, *EXPERIMENT_INPUT_CODECS)
+          *EXPERIMENT_CODECS, *MODEL_RECOVERY_CODECS, *MEASUREMENT_CODECS, *CHECKER_CODECS, *EXPERIMENT_INPUT_CODECS,
+          *QUALIFICATION_CODECS)
 VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     execution=validate_execution_transition, calls=validate_call_transition,
     model_budget=validate_model_budget_transition, research_execution=validate_research_execution_transition,
@@ -34,4 +36,4 @@ VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     native_memory=validate_native_memory_transition, native_context=validate_native_context_transition,
     native_proposal=validate_native_proposal_transition, connection_recovery=validate_recovery_transition,
     model_recovery=validate_model_recovery_transition, measurements=validate_measurement_transition,
-    experiment_input=validate_adoption_transition)
+    experiment_input=validate_adoption_transition, experiment_definition=validate_definition_transition)

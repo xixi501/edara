@@ -209,6 +209,19 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             diagnostic_refs = (*diagnostic_refs, update.value)
         source = self.store.head()
         from .store_v2 import StateUpdate
+        formats = [pair for model in self.model_ports for pair in getattr(model,'format_calls',())]
+        if formats and not feedback_updates:
+            from .skill_contracts import build_skill_result
+            refs = tuple(self.store.put_object('research_artifact',receipt) for receipt,_ in formats)
+            usage = dict(result['usage'])
+            for key in ('cost_microusd','model_calls','network_requests'):
+                usage[key] += sum(item[key] for _,item in formats)
+            result = build_skill_result(skill_spec=skill.skill_spec,invocation=invocation,
+                status=result['status'],outcome=result['outcome'],failure_class=result['failure_class'],
+                reason_code=result['reason_code'],outputs=result['outputs'],
+                output_artifact_sha256=[*result['output_artifact_sha256'],*(ref.sha256 for ref in refs)],
+                usage=usage,created_at=result['created_at'])
+            diagnostic_refs = (*diagnostic_refs,*refs)
         compositions = tuple(ref for m in self.model_ports for ref in getattr(m,'compositions',()))
         reuses = tuple(ref for m in self.model_ports for ref in getattr(m,'reuses',()))
         diagnostic_refs = (*diagnostic_refs,*compositions,*reuses)

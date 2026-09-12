@@ -447,12 +447,20 @@ def resource_and_adoption_context(view, call, read):
 
 
 def model_inputs(capability, call, read, read_bytes=None):
+    from .measurement_revision import qualification_problem
+    qualification=qualification_problem(call,read)
     if capability == PLAN_CAPABILITY:
         inputs = design_inputs(call, read)
         previous = call['inputs'].get('previous_review_sha256', '0'*64)
         if previous != '0'*64:
             review = validate_measurement_review(read(previous))
             inputs.update(previous_measurement_plan=read(review['measurement_plan_sha256']), previous_review=review)
+        definition_sha=call['inputs'].get('previous_definition_review_sha256','0'*64)
+        if definition_sha!='0'*64:
+            from .experiment_qualification import validate_definition_review
+            definition=validate_definition_review(read(definition_sha))
+            inputs.update(previous_measurement_plan=read(definition['measurement_plan_sha256']),
+                          definition_problems=definition)
         failed=call['inputs'].get('failure_checker_sha256','0'*64)
         if failed!='0'*64:
             from .measurement_revision import failure_context
@@ -460,6 +468,9 @@ def model_inputs(capability, call, read, read_bytes=None):
             review=validate_measurement_review(read(checker['measurement_review_sha256']))
             inputs.update(previous_measurement_plan=read(checker['measurement_plan_sha256']),
                           case_failures=failure_context(checker,review,read_bytes))
+        if qualification is not None:
+            inputs.update(qualification_problem=qualification,
+                          previous_measurement_plan=read(qualification['measurement_plan_sha256']))
         return inputs
     plan = validate_measurement_plan(read(call['inputs']['measurement_plan_sha256']))
     inputs = dict(measurement_plan=plan,
@@ -468,6 +479,13 @@ def model_inputs(capability, call, read, read_bytes=None):
     if capability == REVIEW_CAPABILITY:
         inputs.update(design_origin=read(plan['design_origin_sha256']),
                       resource_preparation=read(call['inputs']['resource_preparation_sha256']))
+        if 'definition_review_sha256' in call['inputs']:
+            from .experiment_qualification import validate_definition_review
+            definition=validate_definition_review(read(call['inputs']['definition_review_sha256']))
+            if (definition['verdict']!='accepted' or definition['measurement_plan_sha256']!=_digest(plan)
+                    or definition['resource_preparation_sha256']!=call['inputs']['resource_preparation_sha256']):
+                raise ArtifactValidationError('Case preparation lacks its accepted current definition.')
+            inputs['definition_review']=definition
         if 'failure_checker_sha256' in call['inputs']:
             inputs['revision_protocol']=True
             failed=call['inputs']['failure_checker_sha256']
@@ -479,7 +497,7 @@ def model_inputs(capability, call, read, read_bytes=None):
                 checker=validate_checker(read(failed))
                 review=validate_measurement_review(read(previous))
                 from .experiment_continuation import resources_match
-                if (review['schema_version']!=REVISED_REVIEW_SCHEMA or review['verdict']!='accepted'
+                if (review['schema_version'] not in {REVISED_REVIEW_SCHEMA,'edara.experiment-measurement-review/v4'} or review['verdict']!='accepted'
                         or review['measurement_plan_sha256']!=_digest(plan)
                         or not resources_match(read(review['resource_preparation_sha256']),inputs['resource_preparation'])
                         or checker['measurement_plan_sha256']!=_digest(plan)
@@ -487,7 +505,16 @@ def model_inputs(capability, call, read, read_bytes=None):
                     raise ArtifactValidationError('Case re-review differs from its original fixed inputs.')
                 inputs.update(previous_case_review=review, previous_case_review_sha256=previous,
                     case_failures=failure_context(checker,review,read_bytes))
+                if qualification is not None:
+                    from .measurement_revision import qualification_case_failures
+                    inputs['case_failures']=qualification_case_failures(qualification,checker,review)
     if capability == CHECKER_CAPABILITY:
+        if qualification is not None:
+            # The checker author receives the problem class and frozen definition,
+            # never reference-case answers or formal aggregate values.
+            inputs['qualification_diagnostic']=dict(source_sha256=_digest(qualification),
+                kind='independent_checker_review' if 'review_parts' in qualification else 'formal_verification',
+                instruction='Recheck the implementation against the complete frozen calculation definitions; preserve all key calculations.')
         previous = call['inputs'].get('previous_checker_sha256', '0'*64)
         if previous != '0'*64:
             checker = validate_checker(read(previous))
@@ -527,12 +554,13 @@ def model_inputs(capability, call, read, read_bytes=None):
 
 
 class MeasurementModelSkill(_ProposalSkill):
-    def __init__(self, workspace, port, capability, *, executor=None, work_root=None, repairable=False):
+    def __init__(self, workspace, port, capability, *, executor=None, work_root=None, repairable=False,separated=False):
         super().__init__(workspace)
         if capability not in SYSTEM:
             raise StateStoreError('Unsupported measurement model Skill.')
         self.port, self.capability, self.executor, self.work_root = port, capability, executor, work_root
         self.repairable=repairable
+        self.separated=separated
         self.identity = self._bind_model_port(port, role='reviewer' if capability == REVIEW_CAPABILITY else 'proposer')
         fields = ({k+'_sha256': 'sha256' for k in ('execution_card', 'experiment_plan', 'method', 'design_origin', 'resource_preparation')}
                   if capability == PLAN_CAPABILITY else {'measurement_plan_sha256': 'sha256',
@@ -545,10 +573,18 @@ class MeasurementModelSkill(_ProposalSkill):
         if repairable and capability in {PLAN_CAPABILITY,REVIEW_CAPABILITY}:
             fields['failure_checker_sha256']='sha256'
             fields['previous_review_sha256']='sha256'
+        if separated and capability in {PLAN_CAPABILITY,REVIEW_CAPABILITY}:
+            fields['previous_definition_review_sha256' if capability==PLAN_CAPABILITY else 'definition_review_sha256']='sha256'
+        if separated:
+            fields['qualification_issue_sha256']='sha256'
         outputs = ({'measurement_plan_sha256': 'sha256'} if capability == PLAN_CAPABILITY else
                    {'measurement_review_sha256': 'sha256', 'accepted': 'boolean'} if capability == REVIEW_CAPABILITY else
                    {'checker_sha256': 'sha256', 'checks_passed': 'boolean'})
         version=('v5' if capability==PLAN_CAPABILITY else 'v4' if capability==REVIEW_CAPABILITY else 'v3') if repairable else ('v3' if capability==REVIEW_CAPABILITY else 'v2')
+        if separated and capability in {PLAN_CAPABILITY,REVIEW_CAPABILITY}:
+            version='v6' if capability==PLAN_CAPABILITY else 'v5'
+        elif separated:
+            version='v4'
         self._spec = build_skill_spec(skill_id='skill.'+capability, skill_version=version, capability_id=capability,
             input_schema=fields, output_schema=outputs,
             required_permissions=['filesystem_read', 'filesystem_write', 'model_calls'] + (['external_execution'] if capability == CHECKER_CAPABILITY else []),
@@ -559,7 +595,7 @@ class MeasurementModelSkill(_ProposalSkill):
         from .output_feedback import validate_generated
         call = self._call(invocation)
         from .experiment_continuation import reusable_measurement
-        reused=reusable_measurement(self.workspace.store.view(),call,self.workspace.read_json)
+        reused=None if self.separated and self.capability==REVIEW_CAPABILITY else reusable_measurement(self.workspace.store.view(),call,self.workspace.read_json)
         if reused is not None:
             name,value,receipts=reused
             outputs={name+'_sha256':self.workspace.write_json(value)['sha256']}
@@ -636,6 +672,10 @@ class MeasurementModelSkill(_ProposalSkill):
                         failure_checker_sha256=call['inputs']['failure_checker_sha256'] if call['inputs']['failure_checker_sha256']!='0'*64 else None,
                         resource_preparation_sha256=call['inputs']['resource_preparation_sha256'],
                         part_sources=part_sources(inputs,part_receipts))
+                if self.separated:
+                    body.update(schema_version='edara.experiment-measurement-review/v4',
+                        definition_review_sha256=call['inputs']['definition_review_sha256'],
+                        qualification_issue_sha256=call['inputs']['qualification_issue_sha256'] if call['inputs']['qualification_issue_sha256']!='0'*64 else None)
                 value = validate_measurement_review(dict(body, review_id=_content_id('measurement-review', body)))
                 return validate_review_coverage(value, plan)
             value = validate_generated(model, build_review)
@@ -677,11 +717,12 @@ class MeasurementModelSkill(_ProposalSkill):
 
 
 class ExperimentVerifySkill(_ProposalSkill):
-    def __init__(self, workspace, executor, work_root):
+    def __init__(self, workspace, executor, work_root, *, separated=False):
         super().__init__(workspace)
         self.executor, self.work_root = executor, Path(work_root)
-        self._spec = build_skill_spec(skill_id='skill.'+VERIFY_CAPABILITY, skill_version='v1',
-            capability_id=VERIFY_CAPABILITY, input_schema={k:'sha256' for k in ('experiment_result_sha256','checker_sha256','implementation_review_sha256')},
+        self.separated=separated
+        self._spec = build_skill_spec(skill_id='skill.'+VERIFY_CAPABILITY, skill_version='v2' if separated else 'v1',
+            capability_id=VERIFY_CAPABILITY, input_schema={k:'sha256' for k in ('experiment_result_sha256','checker_sha256','checker_review_sha256' if separated else 'implementation_review_sha256')},
             output_schema={'experiment_result_sha256': 'sha256', 'verification_sha256': 'sha256', 'verified': 'boolean'},
             required_permissions=['external_execution', 'filesystem_read', 'filesystem_write'],
             evidence_requirement='independent_evaluator', failure_classes=['code_failure', 'harness_failure', 'environment_failure'],
@@ -696,8 +737,16 @@ class ExperimentVerifySkill(_ProposalSkill):
         implementation = read(attempt['implementation_sha256'])
         checker = validate_checker(read(call['inputs']['checker_sha256']))
         from .experiment_cycle import validate_implementation_review
-        review=validate_implementation_review(read(call['inputs']['implementation_review_sha256']))
-        if (review['verdict']!='accepted' or review['implementation_sha256']!=_digest(implementation)
+        review=validate_implementation_review(read(attempt['implementation_review_sha256'] if self.separated else call['inputs']['implementation_review_sha256']))
+        if self.separated:
+            from .experiment_qualification import validate_checker_review,validate_collection_qualification
+            validate_collection_qualification(implementation,review,read)
+            qualification=validate_checker_review(read(call['inputs']['checker_review_sha256']))
+            if (qualification['verdict']!='accepted' or qualification['checker_sha256']!=_digest(checker)
+                    or qualification['definition_review_sha256']!=implementation['definition_review_sha256']
+                    or qualification['measurement_plan_sha256']!=implementation['measurement_plan_sha256']):
+                raise ArtifactValidationError('Data and checker qualifications do not belong to the same definition.')
+        elif (review['verdict']!='accepted' or review['implementation_sha256']!=_digest(implementation)
                 or review.get('checker_sha256')!=_digest(checker)
                 or review.get('original_result_sha256') not in {'0'*64,_digest(original)}
                 or checker['measurement_plan_sha256']!=implementation['measurement_plan_sha256']):
@@ -710,13 +759,18 @@ class ExperimentVerifySkill(_ProposalSkill):
             root=self.work_root/('verify-'+call['invocation_id'].split('-')[-1]),
             sources=checker_sources(checker, self.workspace), entrypoint=checker['entrypoint'], plan=plan,
             raw=raw, queries=calculation_queries(plan), operation_id=call['invocation_id'])
+        input_diagnostics=check_raw_tables(plan['payload'], raw)
         comparison = compare_grouped_results(plan['payload'], original['measurements'], rows,
-            raw_errors=[*check_raw_tables(plan['payload'], raw), *errors])
+            raw_errors=[*input_diagnostics, *errors])
         body = dict(schema_version=VERIFICATION_SCHEMA, source_state_ref=call['source_state_ref'],
             original_result_sha256=_digest(original), implementation_sha256=_digest(implementation),
             implementation_review_sha256=_digest(review), checker_sha256=_digest(checker),
             measurement_plan_sha256=_digest(plan), operation=record, records=saved,
             comparison=comparison, recomputed=rows, created_at=record['finished_at'])
+        if self.separated:
+            body.update(schema_version='edara.experiment-verification/v2',
+                checker_review_sha256=call['inputs']['checker_review_sha256'],
+                input_diagnostics=input_diagnostics,output_diagnostics=errors)
         verification = validate_verification(dict(body, verification_id=_content_id('experiment-verification', body)))
         result = derive_verified_result(original, verification, source_state_ref=call['source_state_ref'])
         refs = [self.workspace.write_json(obj) for obj in (verification, result)]

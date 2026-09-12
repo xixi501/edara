@@ -12,6 +12,7 @@ from .skill_contracts import canonical_sha256, validate_skill_result
 from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateStoreError, StateUpdate
 from .output_feedback import CODEC as FEEDBACK_CODEC
 from .output_composition import CODEC as COMPOSITION_CODEC, REUSE_CODEC
+from .output_format import CODEC as FORMAT_CODEC
 
 ATTEMPT_SCHEMA = "edara.agent-research-attempt/v2"
 
@@ -140,7 +141,7 @@ def validate_research_attempt(value):
     return value
 
 
-RESEARCH_EXECUTION_CODECS = (ObjectCodec("action_attempt", ATTEMPT_SCHEMA, validate_research_attempt, "artifact_json"), PIVOT_CODEC, FEEDBACK_CODEC, COMPOSITION_CODEC, REUSE_CODEC)
+RESEARCH_EXECUTION_CODECS = (ObjectCodec("action_attempt", ATTEMPT_SCHEMA, validate_research_attempt, "artifact_json"), PIVOT_CODEC, FEEDBACK_CODEC, COMPOSITION_CODEC, REUSE_CODEC, FORMAT_CODEC)
 
 
 def reduce_research_plan(view, execution_ref, output_refs):

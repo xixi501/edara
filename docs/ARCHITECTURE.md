@@ -229,3 +229,8 @@ Evidence 使用原生 ObjectRef/StateRef，身份绑定 run、关系和来源尝
 候选身份归并优先使用稳定标识。仅标题、首位作者和年份相同，但 DOI 或数据库标识不兼容的记录分别保留；弱元数据不能把不同发表版本拼接成一个来源。相同稳定标识下的矛盾仍作为身份错误报告。
 
 模型的参数化选择只包含 capability、材料、理由与研究意图；内部动作类型由系统从能力表推导。参数化选择的动作标识使用可读的 capability 名称；研究意图标识、完整提交与制品 hash 由系统生成或绑定。材料标识只在保存的固定目录中解析；未知 Skill 或材料明确拒绝，不按相似字符串猜测模型意图。
+## P24-X6：采集与结论资格分离
+
+在 `edara.agent-runtime-config/v10` 中，计量定义评审和实验代码评审共同授予原始数据采集资格；已采集数据先保存为 `collection_status=complete, verification_status=pending`，不因 checker 尚未完成而丢弃。checker、案例重审和 verification 是独立分支，汇合时按设计、定义、代码和原始数据的明确引用匹配，不按最近对象猜测。复核失败只阻止相应结论，并保留原始数据。
+
+同一 Skill 的确定性格式差异由 Skill 内部发起一次短格式修复。原响应、修复响应、调用 receipt 和 `output_composition` 均保留；修复不得改变科学 verdict，附加评审说明保存为单独的 `retained_explanation`。无法证明只是格式的问题交回原角色或 Policy，不能静默删字段或降低科学条件。旧配置与旧运行继续按原契约读取。

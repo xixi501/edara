@@ -72,7 +72,16 @@ class Reviewer(p.FakeReviewer):
 class Transport(n.ProposalTransport):
     def response(self, prompt_text):
         prompt=json.loads(prompt_text.split('\n<output_correction>',1)[0])
+        if 'saved_response' in prompt:
+            value,end=json.JSONDecoder().raw_decode(prompt['saved_response'])
+            return dict(payload=value,retained_explanation=prompt['saved_response'][end:].strip())
         operation=prompt['operation']
+        if operation in {'experiment.measurement.definition.review','experiment.checker.review'}:
+            return dict(verdict='accepted',issues=[],rationale='Synthetic deterministic review fixture; no real scientific acceptance claim.')
+        if operation=='experiment.implementation.review':
+            assert 'checker' not in prompt['inputs']
+            assert prompt['inputs']['source_files'] and prompt['inputs']['definition_review']['verdict']=='accepted'
+            return dict(verdict='accepted',issues=[])
         if operation==PLAN_CAPABILITY:
             case=getattr(self.delegate,'measurement_case',None)
             return case.plan_payload() if case else plan_payload()
@@ -98,7 +107,7 @@ class Transport(n.ProposalTransport):
                                        for key in sorted(problems)]
             return value
         if operation==CHECKER_CAPABILITY:
-            assert not set(prompt['inputs'])-{'measurement_plan','execution_card','method','experiment_plan','previous_checker','formal_checker_diagnostic'}
+            assert not set(prompt['inputs'])-{'measurement_plan','execution_card','method','experiment_plan','previous_checker','formal_checker_diagnostic','qualification_diagnostic'}
             repaired='formal_checker_diagnostic' in prompt['inputs']
             case=getattr(self.delegate,'measurement_case',None)
             source=case.CHECKER_SOURCE if case else CHECKER_SOURCE
@@ -230,21 +239,26 @@ def ports(*, wrong_formal=False, actual_container=False, checker_failure_once=Fa
                 checker_failure_once=checker_failure_once,missing_checker_output_once=missing_checker_output_once))
         exp_root=store.run_dir/'experiments'
         measurement_ports=[MeasurementModelPort(m,d.identity) for m,d in zip(models,delegates)]
-        repairable=frozen['schema_version']=='edara.agent-runtime-config/v9'
+        separated=frozen['schema_version']=='edara.agent-runtime-config/v10'
+        repairable=frozen['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}
         coder=GroupedCoding();coder.measurement_case=measurement_case
         skills=[NativeExplorationBindSkill(workspace),AdoptExperimentDesignSkill(workspace),
-            *ProposalDesignCapabilityPack(workspace,proposer,reviewer,joint_review=True,grouped=True).skills(),
+            *ProposalDesignCapabilityPack(workspace,proposer,reviewer,joint_review=True,grouped=True,separated=separated).skills(),
             *ExperimentResourceCapabilityPack(workspace,Path(frozen['experiment']['resource_root']),
                 {k:Path(v) for k,v in frozen['experiment']['local_catalog'].items()},None,
                 environment=environment_binding(summary,frozen['exploration']['container']['image'])).skills(),
             *ExperimentCapabilityPack(workspace,codex_adapter=IsolatedCodingAdapter(coder=coder,executor=executor,
                 environment=summary,max_rounds=3,workspace=workspace),work_root=exp_root,
                 python_executable=Path(frozen['experiment']['python_executable']),runner=IsolatedExperimentRunner(executor),
-                reviewer=ExperimentModelReviewer(models[1],e.IDENTITY),isolated=True,grouped=True,repairable=repairable).skills(),
-            MeasurementModelSkill(workspace,measurement_ports[0],PLAN_CAPABILITY,repairable=repairable),
-            MeasurementModelSkill(workspace,measurement_ports[1],REVIEW_CAPABILITY,repairable=repairable),
-            MeasurementModelSkill(workspace,measurement_ports[0],CHECKER_CAPABILITY,executor=executor,work_root=exp_root,repairable=repairable),
-            ExperimentVerifySkill(workspace,executor,exp_root)]
+                reviewer=ExperimentModelReviewer(models[1],e.IDENTITY),isolated=True,grouped=True,repairable=repairable,separated=separated).skills(),
+            MeasurementModelSkill(workspace,measurement_ports[0],PLAN_CAPABILITY,repairable=repairable,separated=separated),
+            MeasurementModelSkill(workspace,measurement_ports[1],REVIEW_CAPABILITY,repairable=repairable,separated=separated),
+            MeasurementModelSkill(workspace,measurement_ports[0],CHECKER_CAPABILITY,executor=executor,work_root=exp_root,repairable=repairable,separated=separated),
+            ExperimentVerifySkill(workspace,executor,exp_root,separated=separated)]
+        if separated:
+            from edara.agent.experiment_qualification import MeasurementDefinitionReviewSkill,ExperimentCheckerReviewSkill
+            skills.extend([MeasurementDefinitionReviewSkill(workspace,measurement_ports[1]),
+                           ExperimentCheckerReviewSkill(workspace,measurement_ports[1])])
         return SkillRegistry(skills),policy,models,None
     return assemble
 

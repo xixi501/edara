@@ -25,10 +25,12 @@ PLAN_REVIEW_SCHEMA = 'edara.experiment-measurement-review/v1'
 PARTITIONED_REVIEW_SCHEMA = 'edara.experiment-measurement-review/v2'
 GROUPED_IMPLEMENTATION_SCHEMA = 'edara.experiment-implementation/v3'
 GROUPED_RESULT_SCHEMA = 'edara.experiment-result/v3'
+COLLECTION_RESULT_SCHEMA = 'edara.experiment-result/v4'
 GROUPED_OUTPUT_SCHEMA = 'edara.grouped-measurements/v1'
 CHECKER_SCHEMA = 'edara.experiment-checker/v1'
 DIAGNOSTIC_CHECKER_SCHEMA = 'edara.experiment-checker/v2'
 REVISED_REVIEW_SCHEMA = 'edara.experiment-measurement-review/v3'
+CASE_REVIEW_SCHEMA = 'edara.experiment-measurement-review/v4'
 EARLY_IMPLEMENTATION_SCHEMA = 'edara.experiment-implementation/v4'
 VERIFICATION_SCHEMA = 'edara.experiment-verification/v1'
 
@@ -246,13 +248,20 @@ def validate_plan_card(plan, card):
 
 
 def validate_measurement_review(value):
-    revised = value.get('schema_version') == REVISED_REVIEW_SCHEMA
-    extra = ' part_receipt_sha256s' if value.get('schema_version') in {PARTITIONED_REVIEW_SCHEMA, REVISED_REVIEW_SCHEMA} else ''
+    cases = value.get('schema_version') == CASE_REVIEW_SCHEMA
+    revised = value.get('schema_version') in {REVISED_REVIEW_SCHEMA,CASE_REVIEW_SCHEMA}
+    extra = ' part_receipt_sha256s' if value.get('schema_version') in {PARTITIONED_REVIEW_SCHEMA, REVISED_REVIEW_SCHEMA,CASE_REVIEW_SCHEMA} else ''
     if revised:
         extra += ' previous_review_sha256 failure_checker_sha256 resource_preparation_sha256 part_sources dispositions'
+    if cases:
+        extra += ' definition_review_sha256 qualification_issue_sha256'
     _fields(value, 'schema_version review_id source_state_ref measurement_plan_sha256 execution_card_sha256 design_origin_sha256 reviewer_identity reviewer_receipt_sha256 verdict issues validation_cases created_at'+extra, 'Measurement review')
-    if value['schema_version'] not in {PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA, REVISED_REVIEW_SCHEMA}:
+    if value['schema_version'] not in {PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA, REVISED_REVIEW_SCHEMA,CASE_REVIEW_SCHEMA}:
         raise ArtifactValidationError('Unsupported measurement review version.')
+    if cases:
+        _sha(value['definition_review_sha256'],'Case definition qualification')
+        if value['qualification_issue_sha256'] is not None:
+            _sha(value['qualification_issue_sha256'],'Case qualification issue')
     if extra:
         parts = value['part_receipt_sha256s']
         if not isinstance(parts, list) or not parts or len(set(parts)) != len(parts) or parts[-1] != value['reviewer_receipt_sha256']:
@@ -486,6 +495,10 @@ def derive_unverified_result(*, implementation, attempt, source_state_ref, raw, 
         missing_artifacts=missing, raw_artifacts=artifacts, metric_checks=[],
         execution_validity='unverified' if attempt['status']=='succeeded' and not missing else 'invalid',
         created_at=attempt['finished_at'])
+    if implementation['schema_version']=='edara.experiment-implementation/v5':
+        body.update(schema_version=COLLECTION_RESULT_SCHEMA,
+            collection_status='complete' if attempt['status']=='succeeded' and not missing else 'incomplete' if attempt['status']=='succeeded' else 'failed',
+            verification_status='pending')
     return validate_grouped_result(dict(body, result_id=_content_id('experiment-result', body)))
 
 
@@ -501,12 +514,25 @@ def derive_verified_result(original, verification, *, source_state_ref):
         prior_result_sha256=canonical_sha256(original), created_at=verification['created_at'],
         status='complete' if valid else original['status'], execution_validity='valid' if valid else 'invalid',
         metric_checks=verification['comparison']['checks'])
+    if original['schema_version']==COLLECTION_RESULT_SCHEMA:
+        process=verification['operation']['result']
+        if process is None or process['exit_code']!=0 or process['oom_killed'] or verification.get('output_diagnostics'):
+            status='checker_failed'
+        elif verification.get('input_diagnostics'):
+            status='input_invalid'
+        elif verification['comparison']['valid']:
+            status='consistent'
+        else:
+            status='mismatch'
+        body.update(verification_status=status,
+            execution_validity='invalid' if original['collection_status']!='complete' or status=='input_invalid' else 'valid' if valid else 'unverified')
     return validate_grouped_result(dict(body, result_id=_content_id('experiment-result', body)))
 
 
 def validate_grouped_result(value):
-    _fields(value, 'schema_version result_id source_state_ref attempt_sha256 execution_card_sha256 measurement_plan_sha256 verification_sha256 prior_result_sha256 status measurements missing_artifacts raw_artifacts metric_checks execution_validity created_at', 'Grouped experiment result')
-    if value['schema_version'] != GROUPED_RESULT_SCHEMA:
+    separated=value.get('schema_version')==COLLECTION_RESULT_SCHEMA
+    _fields(value, 'schema_version result_id source_state_ref attempt_sha256 execution_card_sha256 measurement_plan_sha256 verification_sha256 prior_result_sha256 status measurements missing_artifacts raw_artifacts metric_checks execution_validity created_at'+(' collection_status verification_status' if separated else ''), 'Grouped experiment result')
+    if value['schema_version'] not in {GROUPED_RESULT_SCHEMA,COLLECTION_RESULT_SCHEMA}:
         raise ArtifactValidationError('Unsupported grouped result.')
     StateRef.parse(value['source_state_ref'])
     for key in ('attempt_sha256', 'execution_card_sha256', 'measurement_plan_sha256'):
@@ -546,6 +572,13 @@ def validate_grouped_result(value):
         raise ArtifactValidationError('Verification must preserve the original unverified result.')
     if value['status'] == 'complete' and (value['execution_validity'] != 'valid' or value['missing_artifacts'] or not value['metric_checks']):
         raise ArtifactValidationError('Complete grouped results require complete verified measurements.')
+    if separated:
+        if (value['collection_status'] not in {'complete','incomplete','failed'}
+                or value['verification_status'] not in {'pending','consistent','mismatch','checker_failed','input_invalid'}
+                or (value['verification_sha256'] is None)!=(value['verification_status']=='pending')
+                or (value['collection_status']=='complete' and bool(value['missing_artifacts']))
+                or (value['execution_validity']=='valid' and (value['collection_status']!='complete' or value['verification_status']!='consistent'))):
+            raise ArtifactValidationError('Collection and verification qualifications contradict their records.')
     body = {k: v for k, v in value.items() if k != 'result_id'}
     if value['result_id'] != _content_id('experiment-result', body):
         raise ArtifactValidationError('Grouped result identity differs.')
@@ -558,4 +591,5 @@ CODECS = (
     ObjectCodec('research_artifact', PLAN_REVIEW_SCHEMA, validate_measurement_review, 'artifact_json'),
     ObjectCodec('research_artifact', PARTITIONED_REVIEW_SCHEMA, validate_measurement_review, 'artifact_json'),
     ObjectCodec('research_artifact', REVISED_REVIEW_SCHEMA, validate_measurement_review, 'artifact_json'),
+    ObjectCodec('research_artifact', CASE_REVIEW_SCHEMA, validate_measurement_review, 'artifact_json'),
 )

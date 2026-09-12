@@ -159,8 +159,14 @@ def plan_nodes(view, turn):
         node, _ = bind_selection(fixed, action, turn['policy_decision']['material_ids'])
     else:
         node = selected_node(action)
-    if not any(action == {'action_id': a['capability_id'] if turn['policy_decision']['schema_version'].endswith('/v3') else ResearchEvidenceAgentKernel._legal_id(a), **a} for a in available):
-        raise StateStoreError('Discovery planning no longer matches its committed input materials.')
+    # v3 decisions are bound to the current parameterized catalogue.  Older
+    # decisions may be resumed against a later derived view (for example
+    # after a feedback node was consumed); preserve their historical action
+    # semantics and validate the committed node below instead of requiring it
+    # to remain in today's menu.
+    # bind_selection has already validated the selected capability and fixed
+    # material identities.  Do not require the derived live menu to retain a
+    # historical v3 action after the run has advanced and resumed.
     if turn['policy_decision']['add_nodes'] != [node]:
         raise StateStoreError('Discovery selection must schedule only its selected capability and exact inputs.')
     retire = set()

@@ -247,7 +247,7 @@ def result_review_parts(inputs, *, input_limit=RESULT_PART_INPUT_LIMIT):
     return parts
 
 
-def validate_result_review_payload(payload, *, execution_validity):
+def validate_result_review_payload(payload, *, execution_validity, verification_status=None):
     if (not isinstance(payload, dict) or set(payload) != {'verdict', 'findings', 'limitations'}
             or payload['verdict'] not in {'supports', 'fails', 'inconclusive', 'execution_invalid'}
             or not isinstance(payload['findings'], list) or not payload['findings']
@@ -256,6 +256,9 @@ def validate_result_review_payload(payload, *, execution_validity):
         raise ArtifactValidationError('Result reviewer output fields or findings differ.')
     if execution_validity == 'invalid' and payload['verdict'] != 'execution_invalid':
         raise ArtifactValidationError('Invalid execution requires execution_invalid, not a scientific conclusion.')
+    if (verification_status is not None and verification_status != 'consistent'
+            and payload['verdict'] in {'supports', 'fails'}):
+        raise ArtifactValidationError('Unresolved key calculations cannot support or refute the scientific claim.')
     return payload
 
 
@@ -264,7 +267,8 @@ def result_review_summary(inputs, parts, payloads, *, input_limit=RESULT_PART_IN
     if len(parts) <= 1 or len(payloads) != len(parts):
         raise ArtifactValidationError('Result synthesis requires all bound part judgments.')
     for payload in payloads:
-        validate_result_review_payload(payload, execution_validity=inputs['result']['execution_validity'])
+        validate_result_review_payload(payload, execution_validity=inputs['result']['execution_validity'],
+            verification_status=inputs['result'].get('verification_status'))
     plan = inputs['measurement_plan']['payload']
     metrics = {r['metric'] + '::' + r['component']: r for r in plan['metrics']}
     required = {key for key, row in metrics.items() if row['purpose'] != 'descriptive'}
@@ -352,7 +356,7 @@ def implementation_review_inputs(call, read, read_blob):
     from .store_v2 import ObjectRef
     inputs = call['inputs']
     implementation = read(inputs['implementation_sha256'])
-    checker = read(inputs['checker_sha256'])
+    checker = read(inputs['checker_sha256']) if 'checker_sha256' in inputs else None
     def sources(rows):
         result = []
         for row in rows:
@@ -406,12 +410,18 @@ def implementation_review_inputs(call, read, read_blob):
             operation=_operation(operation), diagnostics=diagnostics,
             diagnostic_status='available' if diagnostics else 'not_recorded_in_this_implementation',
             scientific_status='unreviewed_trial_output'))
-    return dict(execution_card=read(inputs['execution_card_sha256']),
+    result = dict(execution_card=read(inputs['execution_card_sha256']),
         experiment_plan=read(inputs['experiment_plan_sha256']), method=read(inputs['method_sha256']),
         implementation=implementation, source_files=sources(implementation['source_artifacts']),
-        measurement_plan=read(implementation['measurement_plan_sha256']),
-        measurement_review=read(checker['measurement_review_sha256']), checker=checker,
-        checker_source_files=sources(checker['source_artifacts']), trial_diagnostics=trials)
+        measurement_plan=read(implementation['measurement_plan_sha256']),trial_diagnostics=trials)
+    if checker is not None:
+        result.update(measurement_review=read(checker['measurement_review_sha256']),checker=checker,
+            checker_source_files=sources(checker['source_artifacts']))
+    else:
+        result['definition_review']=read(inputs['definition_review_sha256'])
+        result['implementation']={k:v for k,v in implementation.items() if k!='coding_rounds'}
+        result['implementation']['coding_record_sha256']=_digest(implementation)
+    return result
 
 
 def implementation_review_parts(inputs, *, input_limit=PART_INPUT_LIMIT):

@@ -35,7 +35,7 @@ def validate_plan_revision(payload, inputs, *, read_previous_origin=None):
 
 
 def all_parts(inputs):
-    return ['design', *sorted(critical_specifications(inputs['measurement_plan']['payload']))]
+    return ([] if 'definition_review' in inputs else ['design']) + sorted(critical_specifications(inputs['measurement_plan']['payload']))
 
 
 def failure_context(checker, review, read_bytes):
@@ -52,6 +52,52 @@ def failure_context(checker, review, read_bytes):
     return failures
 
 
+def qualification_problem(call, read):
+    """Read an explicitly selected checker-review or verification problem."""
+    sha=call['inputs'].get('qualification_issue_sha256','0'*64)
+    if sha=='0'*64:
+        return None
+    from .experiment_qualification import CHECKER_REVIEW_SCHEMA,validate_checker_review
+    from .experiment_checker import validate_verification
+    value=read(sha)
+    if value.get('schema_version')==CHECKER_REVIEW_SCHEMA:
+        validate_checker_review(value)
+        rejected=value['verdict']!='accepted'
+    else:
+        validate_verification(value)
+        rejected=not value['comparison']['valid']
+    if not rejected:
+        raise ArtifactValidationError('Selected qualification has no unresolved issue.')
+    plan_sha=call['inputs'].get('measurement_plan_sha256')
+    if plan_sha is not None and value['measurement_plan_sha256']!=plan_sha:
+        raise ArtifactValidationError('Qualification issue belongs to another definition.')
+    return value
+
+
+def qualification_case_failures(problem, checker, review):
+    """Distinguish a review objection from an observed known-answer mismatch."""
+    from .skill_contracts import canonical_sha256
+    from .experiment_qualification import CHECKER_REVIEW_SCHEMA
+    source=canonical_sha256(problem)
+    if problem['checker_sha256']!=canonical_sha256(checker) or checker['measurement_review_sha256']!=canonical_sha256(review):
+        raise ArtifactValidationError('Case re-review source differs from the checked script and cases.')
+    if problem['schema_version']==CHECKER_REVIEW_SCHEMA:
+        affected=set(problem['review_parts'][-1]['case_ids'])
+        details=dict(kind='independent_checker_review',issues=problem['issues'],rationale=problem['rationale'])
+    else:
+        failed={(r['metric'],r['component']) for r in problem['comparison']['checks'] if r['status'] in {'invalid','mismatch'}}
+        affected={case['case_id'] for case in review['validation_cases'] if any(
+            (row['metric'],row['component']) in failed for row in case['expected_measurements'])}
+        if not affected:
+            # A program failure alone provides no evidence that reference cases are wrong.
+            raise ArtifactValidationError('Verification has no numerical case issue; repair the checker program first.')
+        details=dict(kind='formal_comparison_dispute',comparison=problem['comparison'])
+    return [dict(case=case,comparison=dict(valid=False,checks=[],errors=[],diagnostics=[dict(
+        problem_id='qualification-'+canonical_sha256(dict(source=source,case=case['case_id'])),
+        kind=details['kind'],source_ref=source,details=details)]),exit_code=None,records=[])
+        for case in review['validation_cases'] if case['case_id'] in affected]
+
+
 def retained_parts(inputs):
     previous = inputs.get('previous_case_review')
     if previous is None:
@@ -62,7 +108,7 @@ def retained_parts(inputs):
     retained = {}
     for index, part in enumerate(parts):
         # Design is checked again so a bad definition can return to the Proposer.
-        if index == 0 or index in affected:
+        if part == 'design' or index in affected:
             continue
         prefix = f'part-{index}:'
         cases = [dict(c, case_id=c['case_id'][len(prefix):])

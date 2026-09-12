@@ -134,6 +134,11 @@ def failure_part(view, feedback):
     call = view.get('model_calls', feedback['candidate_source_call_id'])
     request = view.read_object(ObjectRef.parse(call['request_ref']))
     query = json.loads(context_query(request).split('\n<output_correction>\n', 1)[0])
+    from .output_format import is_format_operation
+    if is_format_operation(request['operation_id']):
+        call=view.get('model_calls',query['original_call_id'])
+        request=view.read_object(ObjectRef.parse(call['request_ref']))
+        query=json.loads(context_query(request).split('\n<output_correction>\n',1)[0])
     return query.get('review_part')
 
 
@@ -341,16 +346,64 @@ def prior_policy_failure(view):
                 errors=value['errors'], unchanged_attempts=same_failure_count(view,value))
 
 
+def feedback_applicable(view, value, nodes=None, *, selected_repair_node=None):
+    """History is immutable; only unresolved inputs on this branch are actionable."""
+    from .plan_state import read_plan
+    from .execution_state import read_skill_executions
+    nodes = nodes or {n['node_id']: n for n in read_plan(view)['nodes']}
+    if value['prepared_ref'] is None:
+        return False
+    original = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
+    node = nodes.get(original['plan_node_id'])
+    selected = nodes.get(selected_repair_node) if selected_repair_node else None
+    request = view.get('repair_requests', selected_repair_node) if selected_repair_node else None
+    continuing = (selected is not None and selected['state'] == 'ready' and request is not None
+                  and request['feedback_id'] == value['feedback_id']
+                  and selected['dependencies'] == node['dependencies'] if node is not None else False)
+    if node is None or (node['state'] != 'failed' and not (continuing and node['state'] == 'superseded')) or any(
+            nodes[d]['state'] != 'verified' for d in node['dependencies']):
+        return False
+    inputs = original['inputs']
+    previous_plan = inputs.get('measurement_plan_sha256')
+    for key in ('failure_checker_sha256', 'previous_review_sha256', 'previous_definition_review_sha256',
+                'definition_review_sha256','implementation_sha256','checker_sha256','experiment_result_sha256'):
+        source = inputs.get(key)
+        if previous_plan is None and source and source != '0' * 64:
+            material = view.get('research_artifacts', source)
+            if material is not None:
+                previous_plan = material.get('measurement_plan_sha256')
+    for execution in read_skill_executions(view):
+        call, result = execution['skill_invocation'], execution['skill_result']
+        current = nodes.get(call['plan_node_id'])
+        if (result['status'] != 'completed' or current is None or current['state'] != 'verified'
+                or call['source_state_ref']['sequence'] <= value['source_state_ref']['sequence']):
+            continue
+        if call['capability_id'] == original['capability_id'] and call['inputs'] == inputs:
+            return False
+        for predecessor, output_key, bound_keys in (
+                ('previous_review_sha256','measurement_review_sha256',('measurement_review_sha256','previous_review_sha256')),
+                ('previous_checker_sha256','checker_sha256',('checker_sha256','failure_checker_sha256','previous_checker_sha256'))):
+            previous=call['inputs'].get(predecessor)
+            if previous and previous!='0'*64 and result['outputs'].get(output_key) and any(inputs.get(k)==previous for k in bound_keys):
+                return False
+        new_plan = result['outputs'].get('measurement_plan_sha256')
+        if previous_plan and new_plan and previous_plan != new_plan:
+            old = view.get('research_artifacts', previous_plan)
+            new = view.get('research_artifacts', new_plan)
+            if old is not None and new is not None and all(old[k] == new[k] for k in (
+                    'execution_card_sha256', 'method_sha256', 'experiment_plan_sha256')):
+                return False
+    return True
+
+
 def repair_choices(context):
     from .plan_state import read_plan
     from .contracts import canonical_json_bytes
     view = context.store.view
     nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
-    if any(n['state'] in {'ready','pending'} for n in nodes.values()):
-        return []
     choices = []
     for value in feedbacks(view):
-        if value['prepared_ref'] is None or same_failure_count(view,value)>=3:
+        if not feedback_applicable(view, value, nodes) or same_failure_count(view,value)>=3:
             continue
         invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
         original = nodes.get(invocation['plan_node_id'])

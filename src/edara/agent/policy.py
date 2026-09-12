@@ -646,9 +646,12 @@ def validate_parameterized_decision(value, *, view):
         raise ArtifactValidationError('Parameterized selection requires its captured material catalogue.')
     if value.get('schema_version') == SKILL_SELECTION_SCHEMA:
         selection = _exact(value, {'schema_version','capability_id','reason_code','material_ids','research_intent'}, 'Skill selection')
-        action = next((a for a in fixed['legal_actions'] if a['capability_id'] == selection['capability_id']), None)
-        if action is None:
-            raise ArtifactValidationError('Policy selected an unknown Skill.')
+        candidates = [a for a in fixed['legal_actions'] if a['capability_id'] == selection['capability_id']]
+        if len(candidates) > 1:
+            candidates = [a for a in candidates if (a['action_type'] == 'propose_plan_delta') == bool(selection['material_ids'])]
+        if len(candidates) != 1:
+            raise ArtifactValidationError('Skill selection is unknown or ambiguous; select repair materials or use a bound decision action ID.')
+        action = candidates[0]
         raw = dict(schema_version=POLICY_DECISION_V3_SCHEMA,
             decision_type=next(k for k,v in _DECISION_ACTION_TYPE.items() if v == action['action_type']),
             selected_action_id=action['action_id'],reason_code=selection['reason_code'],

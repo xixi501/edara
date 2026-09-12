@@ -359,3 +359,70 @@ def test_three_unchanged_skill_errors_remove_identical_repair_option(tmp_path):
         assert transport.sends==3 and len(feedbacks(store.view()))==3
         assert loop.status()['status']=='paused' and loop.status()['reason_code']=='no_legal_action'
         store.verify()
+
+
+@pytest.mark.parametrize('source', ['measurement_plan_sha256','previous_review_sha256','failure_checker_sha256'])
+def test_current_feedback_excludes_superseded_plan_but_keeps_history(monkeypatch, source):
+    from types import SimpleNamespace
+    from edara.agent.output_feedback import feedback_applicable, repair_choices
+    import edara.agent.output_feedback as module
+    from edara.agent import execution_state
+    plan = dict(execution_card_sha256='a'*64, method_sha256='b'*64, experiment_plan_sha256='c'*64)
+    old, new, link = '1'*64, '2'*64, '3'*64
+    original = dict(plan_node_id='failed',capability_id='experiment.measurement.plan',
+                    inputs={source:old if source=='measurement_plan_sha256' else link})
+    ref = dict(schema_version='edara.agent-object-ref/v2',run_id='r',sha256='4'*64,
+               kind='prepared_skill',object_schema='edara.agent-prepared-skill/v2',size_bytes=1)
+    feedback = dict(prepared_ref=ref, source_state_ref=dict(sequence=10),
+                    feedback_id='failure', capability_id=original['capability_id'], errors={'response':'format'})
+    nodes = {'failed':dict(node_id='failed',capability_id=original['capability_id'],state='failed',dependencies=['prefix']),
+             'prefix':dict(node_id='prefix',capability_id='prefix',state='verified',dependencies=[]),
+             'next':dict(node_id='next',capability_id='experiment.measurement.plan',state='ready',dependencies=['prefix'])}
+    objects={old:dict(plan,payload={'value':1}),new:dict(plan,payload={'value':2}),link:dict(measurement_plan_sha256=old)}
+    view = SimpleNamespace(read_object=lambda _:dict(invocation=original),get=lambda collection,key:objects.get(key))
+    history=[]
+    monkeypatch.setattr(execution_state,'read_skill_executions',lambda _:history)
+    monkeypatch.setattr(module,'feedbacks',lambda _:[feedback])
+    monkeypatch.setattr(module,'same_failure_count',lambda *_:0)
+    from edara.agent import plan_state
+    monkeypatch.setattr(plan_state,'read_plan',lambda _:dict(nodes=list(nodes.values())))
+    context=SimpleNamespace(store=SimpleNamespace(view=view))
+    assert feedback_applicable(view,feedback,nodes)
+    assert len(repair_choices(context))==1  # Another ready node must not hide repair.
+    nodes['next']['state']='verified'
+    history.append(dict(skill_invocation=dict(plan_node_id='next',capability_id=original['capability_id'],
+                        source_state_ref=dict(sequence=12),inputs={}),
+                        skill_result=dict(status='completed',outputs=dict(measurement_plan_sha256=new))))
+    assert not feedback_applicable(view,feedback,nodes)
+    assert repair_choices(context)==[]
+    assert feedback['errors']=={'response':'format'}
+    objects[new]['execution_card_sha256']='d'*64  # An unrelated design cannot retire this issue.
+    assert feedback_applicable(view,feedback,nodes)
+
+
+def test_proposal_repairs_and_ready_skills_share_policy_menu(monkeypatch):
+    from types import SimpleNamespace
+    from edara.agent.proposal_kernel import ProposalAgentKernel
+    import edara.agent.output_feedback as feedback
+    capability='experiment.measurement.review'
+    failed=dict(node_id='failed',capability_id=capability,state='failed',dependencies=[])
+    ready=dict(node_id='ready',capability_id='experiment.checker.generate',state='ready',dependencies=[])
+    plan=dict(nodes=[failed,ready],plan_id='p',revision=1)
+    action=dict(action_type='execute_skill',capability_id=ready['capability_id'],plan_node_id='ready')
+    draft=SimpleNamespace(plan_node_id='ready',execution_mode='reviewer_gate',as_mapping=lambda:dict(action))
+    context=SimpleNamespace(plan=plan)
+    kernel=ProposalAgentKernel.__new__(ProposalAgentKernel)
+    kernel.context=context
+    kernel.proposal_coordinator=SimpleNamespace(_validate_context=lambda _:None,
+        capability_ids={capability,ready['capability_id']},prepare_actions=lambda _:[draft])
+    kernel._obligation_sha=lambda _:'0'*64
+    import edara.agent.proposal_kernel as module
+    monkeypatch.setattr(module,'_proposal_policy_obligations',lambda _:[])
+    repair_node=dict(node_id='repair',capability_id=capability,dependencies=[],state='pending')
+    option=dict(action_type='propose_plan_delta',capability_id=capability,plan_node_id='repair',
+                description='Fix format\n<node>\n'+json.dumps(repair_node)+'\n</node>\n<materials>\n["repair:feedback"]\n</materials>')
+    monkeypatch.setattr(feedback,'repair_choices',lambda _:[option])
+    prepared=kernel.prepare_turn(plan=plan)
+    assert prepared.auto_action is None
+    assert {a['capability_id'] for a in prepared.legal_actions}=={capability,ready['capability_id'],'agent.control.pause'}
+    assert prepared.materials[0]['binding']['material_ids']==['repair:feedback']

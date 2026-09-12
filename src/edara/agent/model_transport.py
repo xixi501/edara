@@ -338,6 +338,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.compositions = []
         self.last_payload = None
         self.reuses = []
+        self._format_operation = None
+        self.format_calls = []
 
     def accepts_response_model(self, model):
         if model == self.transport.identity['model_id']:
@@ -365,16 +367,24 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.compositions = []
         self.last_payload = None
         self.reuses = []
+        self._format_operation = None
+        self.format_calls = []
 
     def call(self, *, system: str, prompt: str):
+        from .output_format import enabled, call
+        if enabled(self.transport.journal.store.view(), self._operation_prefix):
+            return call(self, system=system, prompt=prompt)
+        return self._call_once(system=system, prompt=prompt)
+
+    def _call_once(self, *, system: str, prompt: str):
         if self._operation_prefix is None:
             raise StateStoreError("Research model lacks its bound Skill invocation.")
-        operation = f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
+        operation = self._format_operation or f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
         journal = self.transport.journal
         from .output_feedback import repair_feedback
         view = journal.store.view()
         prepared = view.get('skill_invocations', self._operation_prefix)
-        feedback = None if prepared is None else repair_feedback(view, prepared['invocation'])
+        feedback = None if prepared is None or self._format_operation else repair_feedback(view, prepared['invocation'])
         if feedback is not None:
             from .output_composition import reuse_output
             reused = reuse_output(view,feedback,role=self.role,ordinal=self._ordinal,
@@ -390,7 +400,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 return payload,dict(receipt),dict(self.last_usage)
             failed = view.get('model_calls',feedback['call_ids'][-1])
             request = view.read_object(ObjectRef.parse(failed['request_ref']))
-            if request['operation_id'].split(':model:',1)[1] != f'{self.role}:{self._ordinal}':
+            if request['operation_id'].split(':model:',1)[1].replace(':format:',':') != f'{self.role}:{self._ordinal}':
                 feedback = None
         if feedback is not None:
             request = view.get('repair_requests', prepared['invocation']['plan_node_id'])
@@ -399,7 +409,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                                                previous=previous_output(view, feedback))
         existing = journal.find_operation(operation)
         if existing is None:
-            context = self.context_factory(journal.store.view(), role=self.role, system=system,
+            from .output_format import format_capsule
+            factory = format_capsule if self._format_operation else self.context_factory
+            context = factory(journal.store.view(), role=self.role, system=system,
                                            prompt=prompt, identity=self.transport.identity)
         else:
             request = journal.store.read_object(ObjectRef.parse(existing["request_ref"]))
@@ -460,6 +472,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.call_ids.append(call_id)
         self.receipts.append(receipt)
         self.usages.append(dict(self.last_usage))
+        if self._format_operation:
+            self.format_calls.append((dict(receipt),dict(self.last_usage)))
         self._ordinal += 1
         if output_error is not None:
             from .output_feedback import ModelOutputError

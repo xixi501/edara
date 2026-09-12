@@ -44,6 +44,8 @@ def prior_calls(view,feedback):
             call = view.get('model_calls',key)
             request = view.read_object(ObjectRef.parse(call['request_ref']))
             suffix = request['operation_id'].split(':model:',1)[1]
+            if ':format:' in suffix:
+                continue
             calls.setdefault(suffix,key)
         feedback = None if feedback['previous_id'] is None else view.get('output_feedback',feedback['previous_id'])
     return calls
@@ -52,7 +54,7 @@ def prior_calls(view,feedback):
 def reusable_call(view,feedback,role,ordinal):
     current = view.get('model_calls',feedback['call_ids'][-1])
     request = view.read_object(ObjectRef.parse(current['request_ref']))
-    failed_role, failed_ordinal = request['operation_id'].split(':model:',1)[1].rsplit(':',1)
+    failed_role, failed_ordinal = request['operation_id'].split(':model:',1)[1].replace(':format:',':').rsplit(':',1)
     if role!=failed_role or ordinal>=int(failed_ordinal):
         return None
     return prior_calls(view,feedback).get(f'{role}:{ordinal}')
@@ -125,11 +127,14 @@ def effective_payload(view, call_id, staged=(), trail=()):
     refs = [r for _,r in view.references('output_compositions')]
     refs += [r for r in staged if r.kind=='output_composition']
     matches = [view.read_object(r) for r in set(refs) if view.read_object(r)['call_id']==call_id]
-    raw = raw_payload(view,call_id)
     if not matches:
-        return raw
+        return raw_payload(view,call_id)
     if len(matches)!=1:
         raise StateStoreError('Response has multiple output compositions.')
+    from .output_format import SCHEMA as FORMAT_SCHEMA, effective_payload as formatted_payload
+    if matches[0]['schema_version']==FORMAT_SCHEMA:
+        return formatted_payload(view,matches[0])
+    raw = raw_payload(view,call_id)
     composition = validate(matches[0])
     feedback = view.read_object(ObjectRef.parse(composition['feedback_ref']))
     base = effective_payload(view,feedback['candidate_source_call_id'],staged,(*trail,call_id))
@@ -172,6 +177,16 @@ def validate_transition(view,batch):
                 raise StateStoreError('Reused receipt is not an original committed diagnostic.')
             continue
         if update.collection!='output_compositions':
+            continue
+        from .output_format import SCHEMA as FORMAT_SCHEMA, validate_record, effective_payload as formatted_payload
+        candidate=view.read_object(update.value)
+        if candidate['schema_version']==FORMAT_SCHEMA:
+            value=validate_record(candidate)
+            if (update.key!=value['call_id'] or update.key not in consumed
+                    or value['repair_call_id'] is not None and value['repair_call_id'] not in consumed
+                    or view.reference(update.collection,update.key) is not None):
+                raise StateStoreError('Format derivation must commit once with its original and repair calls.')
+            formatted_payload(view,value)
             continue
         value = validate(view.read_object(update.value))
         if update.key!=value['call_id'] or update.key not in consumed or view.reference(update.collection,update.key) is not None:

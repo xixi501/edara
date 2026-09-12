@@ -41,7 +41,7 @@ def validate_isolated_implementation(value):
     _d_directory(Path(isolation['input_directory']))
     if value['command'] != ['python','-I','/code/'+isolation['entrypoint'],*isolation['arguments']]:
         raise ArtifactValidationError('Implementation command differs from its fixed Python entrypoint.')
-    grouped = value['schema_version'] in {'edara.experiment-implementation/v3','edara.experiment-implementation/v4'}
+    grouped = value['schema_version'] in {'edara.experiment-implementation/v3','edara.experiment-implementation/v4','edara.experiment-implementation/v5'}
     if (not grouped and not isinstance(value['metric_checks'],list)) or not isinstance(value['output_bindings'],list):
         raise ArtifactValidationError('Implementation must declare raw outputs and independent metrics.')
     metrics = [] if grouped else [validate_metric_spec(s)['metric'] for s in value['metric_checks']]
@@ -372,10 +372,10 @@ class IsolatedCodingAdapter:
                     isolation=dict(image=self.executor.image,input_directory=str(inputs),input_files=file_manifest(inputs),
                         entrypoint=payload['entrypoint'],arguments=payload['arguments'],environment=self.environment))
                 if measurement_plan is not None:
-                    body['schema_version'] = 'edara.experiment-implementation/v3' if 'checker_sha256' in bundle else 'edara.experiment-implementation/v4'
+                    body['schema_version'] = 'edara.experiment-implementation/v5' if 'definition_review_sha256' in bundle else 'edara.experiment-implementation/v3' if 'checker_sha256' in bundle else 'edara.experiment-implementation/v4'
                     del body['metric_checks']
                     body.update({name: bundle[name] for name in (
-                        'measurement_plan_sha256', 'measurement_review_sha256')})
+                        'measurement_plan_sha256', 'definition_review_sha256' if 'definition_review_sha256' in bundle else 'measurement_review_sha256')})
                     if 'checker_sha256' in bundle:
                         body['checker_sha256']=bundle['checker_sha256']
                 return validate_implementation(dict(body,implementation_id=_content_id('experiment-implementation',body)))
@@ -384,6 +384,10 @@ class IsolatedCodingAdapter:
 
 def validate_formal_checker(implementation, review, read):
     """Check formal eligibility before external execution as well as during commit."""
+    if implementation['schema_version']=='edara.experiment-implementation/v5':
+        from .experiment_qualification import validate_collection_qualification
+        validate_collection_qualification(implementation,review,read)
+        return
     from .experiment_checker import validate_checker
     checker=validate_checker(read(review['checker_sha256']))
     checked=read(checker['measurement_review_sha256'])
@@ -401,7 +405,7 @@ class IsolatedExperimentRunner:
 
     def run(self, *, implementation, review_sha256, source_state_ref):
         value = validate_implementation(implementation)
-        if value['schema_version'] not in {ISOLATED_IMPLEMENTATION_SCHEMA, 'edara.experiment-implementation/v3','edara.experiment-implementation/v4'}:
+        if value['schema_version'] not in {ISOLATED_IMPLEMENTATION_SCHEMA, 'edara.experiment-implementation/v3','edara.experiment-implementation/v4','edara.experiment-implementation/v5'}:
             raise StateStoreError('Isolated execution cannot reinterpret an old host implementation.')
         binding = value['isolation']
         if binding['image'] != self.executor.image or file_manifest(Path(binding['input_directory'])) != binding['input_files']:
@@ -447,7 +451,7 @@ def collect_formal_result(workspace, *, implementation, attempt, source_state_re
 
 
 def derive_formal_result(*, implementation, attempt, source_state_ref, card, raw, artifacts):
-    if implementation['schema_version'] in {'edara.experiment-implementation/v3','edara.experiment-implementation/v4'}:
+    if implementation['schema_version'] in {'edara.experiment-implementation/v3','edara.experiment-implementation/v4','edara.experiment-implementation/v5'}:
         from .grouped_measurements import derive_unverified_result
         return derive_unverified_result(implementation=implementation, attempt=attempt,
             source_state_ref=source_state_ref, raw=raw, artifacts=artifacts)
@@ -503,7 +507,7 @@ def validate_native_isolated_execution(view, execution, batch):
         expected = build_feedback(view,call,read(call['inputs']['result_review_sha256']))
         if read(result['outputs']['feedback_decision_sha256']) != expected:
             raise StateStoreError('Feedback differs from the actual Policy problem, reason or parameters.')
-    if capability == 'experiment.code.generate' and prepared['skill_spec']['skill_version'] in {'v2','v3','v4'}:
+    if capability == 'experiment.code.generate' and prepared['skill_spec']['skill_version'] in {'v2','v3','v4','v5'}:
         implementation = read(result['outputs']['implementation_sha256'])
         validate_implementation(implementation)
         expected_schema = 'edara.experiment-implementation/'+prepared['skill_spec']['skill_version']
@@ -512,19 +516,26 @@ def validate_native_isolated_execution(view, execution, batch):
         for key in ('execution_card_sha256','experiment_plan_sha256','method_sha256','resource_preparation_sha256'):
             if implementation[key] != call['inputs'][key]:
                 raise StateStoreError('Implementation differs from its reviewed coding inputs.')
-        if prepared['skill_spec']['skill_version'] in {'v3','v4'}:
+        if prepared['skill_spec']['skill_version'] in {'v3','v4','v5'}:
             from .grouped_measurements import validate_plan_card, validate_measurement_review
             from .experiment_checker import validate_checker
-            early=prepared['skill_spec']['skill_version']=='v4'
+            separated=prepared['skill_spec']['skill_version']=='v5'
+            early=prepared['skill_spec']['skill_version'] in {'v4','v5'}
             if early and call['inputs']['previous_implementation_sha256']!='0'*64:
                 coding_draft_input(call['inputs'],read,lambda ref:view.read_blob(ObjectRef.parse(ref)))
-            for key in (('measurement_plan_sha256','measurement_review_sha256') if early else ('measurement_plan_sha256','measurement_review_sha256','checker_sha256')):
+            for key in (('measurement_plan_sha256','definition_review_sha256') if separated else ('measurement_plan_sha256','measurement_review_sha256') if early else ('measurement_plan_sha256','measurement_review_sha256','checker_sha256')):
                 if implementation[key] != call['inputs'][key]:
                     raise StateStoreError('Grouped implementation differs from its measurement or checker inputs.')
             if call['inputs']['implementation_issue_sha256']!='0'*64:
                 coding_revision_input(call['inputs'],read,lambda ref:view.read_blob(ObjectRef.parse(ref)))
             plan = read(implementation['measurement_plan_sha256'])
-            review = validate_measurement_review(read(implementation['measurement_review_sha256']))
+            if separated:
+                from .experiment_qualification import validate_definition_review
+                review=validate_definition_review(read(implementation['definition_review_sha256']))
+                if review['resource_preparation_sha256']!=implementation['resource_preparation_sha256']:
+                    raise StateStoreError('Code qualification belongs to other resources.')
+            else:
+                review = validate_measurement_review(read(implementation['measurement_review_sha256']))
             validate_plan_card(plan, read(implementation['execution_card_sha256']))
             if review['verdict'] != 'accepted' or review['measurement_plan_sha256'] != implementation['measurement_plan_sha256']:
                 raise StateStoreError('Grouped implementation lacks its accepted plan.')
@@ -543,14 +554,15 @@ def validate_native_isolated_execution(view, execution, batch):
             if ref.sha256 not in result['output_artifact_sha256'] or refs.get(ref.sha256) != ref:
                 raise StateStoreError('Implementation omitted its original source or coding record.')
             view.read_blob(ref)
-    if capability != 'experiment.run.local' or prepared['skill_spec']['skill_version'] not in {'v2','v3'}:
+    if capability != 'experiment.run.local' or prepared['skill_spec']['skill_version'] not in {'v2','v3','v4'}:
         return
     implementation = validate_implementation(read(call['inputs']['implementation_sha256']))
     actual = validate_experiment_result(read(result['outputs']['experiment_result_sha256']))
     attempt = validate_experiment_attempt(read(result['outputs']['experiment_attempt_sha256']))
     version = prepared['skill_spec']['skill_version']
     implementation_versions={'v2':{'edara.experiment-implementation/v2'},
-                             'v3':{'edara.experiment-implementation/v3','edara.experiment-implementation/v4'}}
+                             'v3':{'edara.experiment-implementation/v3','edara.experiment-implementation/v4'},
+                             'v4':{'edara.experiment-implementation/v5'}}
     if (implementation['schema_version'] not in implementation_versions[version] or actual['schema_version'] != 'edara.experiment-result/'+version
             or attempt['schema_version'] != ISOLATED_ATTEMPT_SCHEMA or attempt['source_state_ref'] != call['source_state_ref']
             or any(attempt[key] != call['inputs'][key] for key in ('implementation_sha256','implementation_review_sha256','execution_card_sha256'))):
@@ -561,7 +573,7 @@ def validate_native_isolated_execution(view, execution, batch):
     if version=='v3' and (('checker_sha256' in implementation and review.get('checker_sha256')!=implementation['checker_sha256'])
                           or review.get('original_result_sha256')!='0'*64):
         raise StateStoreError('Formal execution cannot reuse a review intended only for recomputation.')
-    if version=='v3':
+    if version in {'v3','v4'}:
         validate_formal_checker(implementation,review,read)
     operation = attempt['container_operation']
     binding = operation['binding']
@@ -622,7 +634,8 @@ def _validate_partitioned_implementation_review(view, call, result, read, batch)
     records = []
     for _, record in active_calls(view):
         request = view.read_object(ObjectRef.parse(record['request_ref']))
-        if request['operation_id'].startswith(call['invocation_id']+':model:'):
+        from .output_format import is_format_operation
+        if request['operation_id'].startswith(call['invocation_id']+':model:') and not is_format_operation(request['operation_id']):
             records.append((record,request))
     for update in (() if batch is None else batch.updates):
         if update.collection != 'output_reuses':
@@ -686,7 +699,8 @@ def _validate_partitioned_result_review(view, call, result, read, batch):
     records = []
     for _, record in active_calls(view):
         request = view.read_object(ObjectRef.parse(record['request_ref']))
-        if request['operation_id'].startswith(call['invocation_id'] + ':model:'):
+        from .output_format import is_format_operation
+        if request['operation_id'].startswith(call['invocation_id'] + ':model:') and not is_format_operation(request['operation_id']):
             records.append((record, request))
     for update in (() if batch is None else batch.updates):
         if update.collection == 'output_reuses':
@@ -722,7 +736,8 @@ def _validate_partitioned_result_review(view, call, result, read, batch):
             raise StateStoreError('Result review part lacks its original request and response receipt.')
         payload = effective_payload(view, record['call_id'], () if batch is None else batch.audit_refs)
         try:
-            validate_result_review_payload(payload, execution_validity=inputs['result']['execution_validity'])
+            validate_result_review_payload(payload, execution_validity=inputs['result']['execution_validity'],
+                verification_status=inputs['result'].get('verification_status'))
         except ArtifactValidationError as exc:
             raise StateStoreError(str(exc)) from exc
         payloads.append(payload)
@@ -745,7 +760,7 @@ def validate_experiment_review_response(view, call, result, read, batch=None):
     source_key = 'implementation_sha256' if implementation_review else 'experiment_result_sha256'
     source = read(call['inputs'][source_key])
     if source['schema_version'] not in {ISOLATED_IMPLEMENTATION_SCHEMA, ISOLATED_RESULT_SCHEMA,
-            'edara.experiment-implementation/v3', 'edara.experiment-implementation/v4', 'edara.experiment-result/v3'}:
+            'edara.experiment-implementation/v3', 'edara.experiment-implementation/v4', 'edara.experiment-result/v3','edara.experiment-result/v4'}:
         return
     prepared = view.get('skill_invocations',call['invocation_id'])
     if implementation_review and prepared['skill_spec']['skill_version'] == 'v3':
@@ -762,7 +777,8 @@ def validate_experiment_review_response(view, call, result, read, batch=None):
     from .model_recovery import active_calls
     for _, record in active_calls(view):
         request = view.read_object(ObjectRef.parse(record['request_ref']))
-        if request['operation_id'].startswith(call['invocation_id']+':model:'):
+        from .output_format import is_format_operation
+        if request['operation_id'].startswith(call['invocation_id']+':model:') and not is_format_operation(request['operation_id']):
             records.append((record,request))
     if len(records)!=1 or records[0][0]['phase']!='received':
         raise StateStoreError('Experiment review requires one saved independent response.')

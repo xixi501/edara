@@ -250,9 +250,15 @@ def repair_comparison(comparison):
 
 
 def validate_verification(value):
-    _fields(value, 'schema_version verification_id source_state_ref original_result_sha256 implementation_sha256 implementation_review_sha256 checker_sha256 measurement_plan_sha256 operation records comparison recomputed created_at', 'Experiment verification')
-    if value['schema_version'] != VERIFICATION_SCHEMA:
+    separated=value.get('schema_version')=='edara.experiment-verification/v2'
+    _fields(value, 'schema_version verification_id source_state_ref original_result_sha256 implementation_sha256 implementation_review_sha256 checker_sha256 measurement_plan_sha256 operation records comparison recomputed created_at'+(' checker_review_sha256 input_diagnostics output_diagnostics' if separated else ''), 'Experiment verification')
+    if value['schema_version'] not in {VERIFICATION_SCHEMA,'edara.experiment-verification/v2'}:
         raise ArtifactValidationError('Unsupported verification record.')
+    if separated:
+        _sha(value['checker_review_sha256'],'Verification checker qualification')
+        for key in ('input_diagnostics','output_diagnostics'):
+            if not isinstance(value[key],list) or any(not isinstance(x,str) for x in value[key]):
+                raise ArtifactValidationError('Verification diagnostics must preserve their specific failures.')
     StateRef.parse(value['source_state_ref'])
     for key in ('original_result_sha256', 'implementation_sha256', 'implementation_review_sha256', 'checker_sha256', 'measurement_plan_sha256'):
         _sha(value[key], key)
@@ -274,4 +280,5 @@ CODECS = (
     ObjectCodec('research_artifact', CHECKER_SCHEMA, validate_checker, 'artifact_json'),
     ObjectCodec('research_artifact', DIAGNOSTIC_CHECKER_SCHEMA, validate_checker, 'artifact_json'),
     ObjectCodec('research_artifact', VERIFICATION_SCHEMA, validate_verification, 'artifact_json'),
+    ObjectCodec('research_artifact', 'edara.experiment-verification/v2', validate_verification, 'artifact_json'),
 )

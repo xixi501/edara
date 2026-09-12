@@ -74,44 +74,11 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         active = _active_nodes(plan)
         from .output_feedback import repair_choices
         repairs = repair_choices(self.context)
+        materials = None
+        repair_actions = []
         if repairs:
             from .parameterized_planning import catalogue
-
             repair_actions, materials = catalogue(repairs)
-            actions = [
-                {"action_id": action["capability_id"], **action}
-                for action in repair_actions
-            ]
-            failed = sorted(
-                (
-                    item
-                    for item in active
-                    if item["state"] == "failed"
-                    and item["capability_id"]
-                    in {action["capability_id"] for action in repair_actions}
-                ),
-                key=lambda item: str(item["node_id"]),
-            )
-            if not failed:
-                raise ArtifactValidationError(
-                    "Proposal output repair lacks its failed plan node."
-                )
-            pause = {
-                "action_id": "agent.control.pause",
-                "action_type": "pause",
-                "capability_id": "agent.control.pause",
-                "plan_node_id": failed[0]["node_id"],
-                "description": "Pause with the current Proposal output diagnosis.",
-            }
-            actions.append(pause)
-            obligation_sha = self._obligation_sha(plan)
-            return PreparedAgentTurn(
-                plan_node=dict(failed[0]),
-                legal_actions=tuple(actions),
-                obligation_state_sha256=obligation_sha,
-                obligation_state={"obligations": _proposal_policy_obligations(plan)},
-                materials=materials,
-            )
         verification = [
             item
             for item in active
@@ -158,7 +125,7 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         )
         nodes = {str(item["node_id"]): item for item in plan["nodes"]}
         obligation_sha = self._obligation_sha(plan)
-        if drafts and all(
+        if drafts and not repairs and all(
             draft.execution_mode in {"kernel_auto", "reviewer_gate"}
             for draft in drafts
         ):
@@ -180,7 +147,9 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
                 obligation_state_sha256=obligation_sha,
                 obligation_state={"obligations": _proposal_policy_obligations(plan)},
             )
-        actions: list[dict[str, object]] = []
+        actions: list[dict[str, object]] = [
+            {"action_id": self._proposal_legal_id(action), **action} for action in repair_actions
+        ]
         for draft in drafts:
             action = draft.as_mapping()
             actions.append(
@@ -239,4 +208,5 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             legal_actions=tuple(actions),
             obligation_state_sha256=obligation_sha,
             obligation_state={"obligations": _proposal_policy_obligations(plan)},
+            materials=materials,
         )

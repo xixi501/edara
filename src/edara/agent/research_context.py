@@ -214,13 +214,15 @@ def validate_native_context_transition(view, batch):
         role = capsule['role']
         invocation = request['operation_id'].split(':model:', 1)[0] if role != 'policy' else None
         import json
-        direct = bound_model_input(view, role=role, invocation_id=invocation)
+        from .output_format import validate_request as validate_format_request
+        formatting = validate_format_request(view,request)
+        direct = None if formatting else bound_model_input(view, role=role, invocation_id=invocation)
         if direct is not None:
             if request['operation_id'] != invocation + ':model:' + role + ':0':
                 raise StateStoreError('Source-bound model input belongs to its single captured model operation.')
         validate_bound_model_input(direct, system=capsule['messages'][0]['content'],
                                    prompt=context_query(capsule))
-        allowed, required_sources = context_sources(view, role=role, invocation_id=invocation)
+        allowed, required_sources = (set(),set()) if formatting else context_sources(view, role=role, invocation_id=invocation)
         items = [view.read_object(ObjectRef.parse(ref)) for ref in capsule['source_refs']]
         if any(item['source_ref']['sha256'] not in allowed for item in items):
             raise StateStoreError('Captured context exceeds the current action source scope.')

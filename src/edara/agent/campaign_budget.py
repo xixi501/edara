@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from contextlib import ExitStack
+from collections import OrderedDict
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from pathlib import Path
 
@@ -18,6 +19,17 @@ LIMIT_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v1'
 FUNDING_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v2'
 JUDGE_MODEL_AMENDMENT_SCHEMA = 'edara.campaign-judge-model-amendment/v1'
 OPERATIONAL_LIMITS = ('max_calls', 'max_total_tokens')
+_REVIEW_CALL_COUNTS = OrderedDict()
+
+
+def _review_count(key, compute):
+    """Bounded derived cache: content references change whenever sizing inputs change."""
+    if key not in _REVIEW_CALL_COUNTS:
+        _REVIEW_CALL_COUNTS[key]=compute()
+        if len(_REVIEW_CALL_COUNTS)>128:
+            _REVIEW_CALL_COUNTS.popitem(last=False)
+    _REVIEW_CALL_COUNTS.move_to_end(key)
+    return _REVIEW_CALL_COUNTS[key]
 
 
 def _current_experiment_round(completed):
@@ -41,8 +53,8 @@ def _implementation_review_calls(view, plan, completed, active, operation_id):
             raise StateStoreError('Review budget input is outside the current artifact scope.')
         return view.read_object(ref)
     def count(call):
-        inputs = implementation_review_inputs(call, read, view.read_blob)
-        return len(implementation_review_parts(inputs))
+        return _review_count(('implementation',*sorted(call['inputs'].items())),
+            lambda:len(implementation_review_parts(implementation_review_inputs(call,read,view.read_blob))))
     if active is not None and active['invocation']['capability_id'] == capability:
         if active['skill_spec']['skill_version'] != 'v3':
             return 0
@@ -93,8 +105,10 @@ def _result_review_calls(view, completed, active, operation_id):
             raise StateStoreError('Result budget log is outside the current artifact scope.')
         return view.read_blob(ref)
     def count(call):
-        parts = result_review_parts(result_review_inputs(call, read, blob))
-        return len(parts) + int(len(parts) > 1)
+        def compute():
+            parts=result_review_parts(result_review_inputs(call,read,blob))
+            return len(parts)+int(len(parts)>1)
+        return _review_count(('result',*sorted(call['inputs'].items())),compute)
     if active is not None and active['invocation']['capability_id'] == capability:
         if active['skill_spec']['skill_version'] != 'v2':
             return 0
@@ -117,7 +131,8 @@ def _result_review_calls(view, completed, active, operation_id):
         if digest is None:
             continue
         measurement = read(digest)
-        return result_review_call_bound(measurement, read(measurement['execution_card_sha256']))
+        return _review_count(('result_bound',digest,measurement['execution_card_sha256']),
+            lambda:result_review_call_bound(measurement,read(measurement['execution_card_sha256'])))
     return 1
 
 
@@ -464,7 +479,7 @@ class CampaignLedger(LLMBudgetLedger):
         from edara.llm.budget import _priced_microusd
         view = store.view()
         config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-        if config.get('schema_version') not in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9'}:
+        if config.get('schema_version') not in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}:
             return
         if not self.permits_store(store):
             raise StateStoreError('Follow-up protection lacks its campaign binding.')
@@ -485,10 +500,10 @@ class CampaignLedger(LLMBudgetLedger):
             pending.extend(['scientific_reviewer'] * calls)
         if not result_reviewed:
             calls = (_result_review_calls(view, completed, active, request['operation_id'])
-                     if config['schema_version'] == 'edara.agent-runtime-config/v9'
+                     if config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}
                      else int(capability != 'experiment.result.review'))
             pending.extend(['scientific_reviewer'] * calls)
-        if config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9'}:
+        if config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}:
             for needed,role,success_key in (
                 ('experiment.measurement.plan','proposer',None),
                 ('experiment.measurement.review','scientific_reviewer','accepted'),
@@ -497,6 +512,22 @@ class CampaignLedger(LLMBudgetLedger):
                     (success_key is None or e['skill_result']['outputs'].get(success_key) is True) for e in completed)
                 if not done and capability!=needed:
                     pending.append(role)
+            if config['schema_version']=='edara.agent-runtime-config/v10':
+                for needed in ('experiment.measurement.definition.review','experiment.checker.review'):
+                    if any(e['skill_invocation']['capability_id']==needed and e['skill_result']['outputs'].get('accepted') for e in completed):
+                        continue
+                    calls=int(capability!=needed)
+                    if needed=='experiment.checker.review':
+                        prepared=active if capability==needed else None
+                        if prepared is not None:
+                            from .experiment_qualification import checker_review_inputs,checker_review_parts
+                            inputs=prepared['invocation']['inputs']
+                            def compute():
+                                def read(sha):return view.read_object(view.reference('research_artifacts',sha))
+                                return len(checker_review_parts(checker_review_inputs(prepared['invocation'],read,view.read_blob)))
+                            count=_review_count(('checker_review',*sorted(inputs.items())),compute)
+                            calls=max(0,count-int(request['operation_id'].rsplit(':',1)[1])-1)
+                    pending.extend(['scientific_reviewer']*calls)
         elif not (request['operation_id'].startswith('policy:') and result_reviewed):
             pending.append('policy')
         minimum = 0

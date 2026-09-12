@@ -313,7 +313,7 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
                     raise StateStoreError('Import the complete source package, not a stored continuation projection.')
                 if captured['topic_sha256'] != topic['source_sha256']:
                     raise StateStoreError('Reviewed design belongs to another captured topic.')
-                if captured['schema_version']=='edara.reviewed-experiment-input/v2':
+                if captured['schema_version'] in {'edara.reviewed-experiment-input/v2','edara.reviewed-experiment-input/v3'}:
                     from .experiment_continuation import capture_continuation
                     captured, experiment_proof_ref = capture_continuation(store,captured)
                 experiment_input_ref = store.put_object('experiment_input', captured)

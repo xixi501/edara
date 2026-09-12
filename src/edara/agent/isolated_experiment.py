@@ -163,9 +163,12 @@ def validate_coding_handoff(payload, previous_files, card, *, measurement_plan=N
         steps = {r['step_id'] for r in card['procedures']}
         outputs = {r['artifact_id']:r['produced_by'] for r in card['expected_artifacts']}
         covered = set()
-        for item in payload['output_bindings']:
-            if not set(item['step_ids']) <= steps:
-                errors.append('Coding outputs refer to unknown execution steps.')
+        for index,item in enumerate(payload['output_bindings']):
+            unknown = set(item['step_ids']) - steps
+            if unknown:
+                errors.append(f'output_bindings[{index}] path={item["path"]!r}: '
+                    f'unknown step_ids={sorted(unknown)!r}; allowed step_ids={sorted(steps)!r}. '
+                    'Use execution_card.procedures[].step_id, not artifact IDs.')
             for key in item['artifact_ids']:
                 if key not in outputs or outputs[key] not in item['step_ids']:
                     errors.append(f'Coding output differs from required artifact producer: {key}.')

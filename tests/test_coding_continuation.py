@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import grouped_experiment_fixture as f
-from edara.agent.codex_coding import CodingUnavailable
+from edara.agent.codex_coding import CodingUnavailable, coding_schema
 from edara.agent.coding_contract import coding_contract, contract_files, bind_handoff, validate_trial_groups
 from edara.agent.experiment_continuation import export_continuation, validate_continuation
 from edara.agent.experiment_input import validate_bundle
@@ -27,6 +27,18 @@ def test_frozen_labels_and_artifact_binding_do_not_change_computed_values():
     result=validate_trial_groups(f.canonical_json_bytes(dict(schema_version=f.GROUPED_OUTPUT_SCHEMA,measurements=rows)),plan)
     assert not result['valid'] and result['missing_count']==result['extra_count']==1
     assert rows[0]['value']==0.2 and rows[0]['dimensions']['r']=='0.90000000000000002'
+
+
+@pytest.mark.parametrize('grouped',[False,True])
+def test_artifact_enum_does_not_restrict_step_ids_paths_or_arguments(grouped):
+    schema=json.loads(json.dumps(coding_schema(grouped=grouped,
+        contract={'artifact_producers':{'results':'measure'}})))
+    properties=schema['properties']
+    binding=properties['output_bindings']['items']['properties']
+    assert binding['artifact_ids']['items']['enum']==['results']
+    for field in (binding['step_ids'],properties['arguments'],properties['checks'],
+                  properties['correspondence']['items']['properties']['paths']):
+        assert field=={'type':'array','items':{'type':'string'}}
 
 
 def test_adopted_measurements_and_coding_resume_do_not_recall_upstream(tmp_path,monkeypatch):
@@ -150,3 +162,45 @@ def test_frozen_label_helper_runs_under_container_isolated_python(tmp_path):
     rows=json.loads((operation/'outputs/labels.json').read_bytes())
     assert [r['dimensions']['r'] for r in rows]==['0.9','1.0']
     assert all('value' not in r for r in rows)
+
+
+def test_corrected_case_review_continues_with_complete_prior_proof(tmp_path,monkeypatch):
+    spec=importlib.util.spec_from_file_location('input_export',Path(__file__).parents[1]/'tools/export_reviewed_experiment_input.py')
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    config['schema_version']='edara.agent-runtime-config/v9'
+    def choose(view,default):
+        for cap in ['proposal.method.design','experiment.measurement.review','experiment.checker.generate','experiment.code.generate']:
+            action=next((a for a in view['legal_actions'] if a['capability_id']==cap),None)
+            if action:return action
+        return default
+    with create_run(tmp_path/'design',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(choose_action=choose)) as source:
+        card=f.advance_until(source,'proposal.execution_card.compile')['skill_result']['outputs']['execution_card_sha256']
+        original=module.export_input(source.store,card)
+    path=tmp_path/'design.json';path.write_bytes(f.canonical_json_bytes(original))
+    with create_run(tmp_path/'source',topic_path=topic,config=config,target='exploratory-experiment',experiment_input_path=path,
+                    ports_builder=f.ports(choose_action=choose,missing_checker_output_once=True)) as source:
+        f.advance_until(source,'experiment.code.generate')
+        continued=export_continuation(source.store,next((source.store.run_dir/'experiments').glob('implementation-*')))
+        validate_continuation(continued)
+        assert len(continued['continuation']['review_history'])==1
+        assert source.store.verify()['verdict']=='passed'
+    for mutation in ['missing_history','changed_diagnostics','missing_call']:
+        bad=deepcopy(continued)
+        if mutation=='missing_history':bad['continuation']['review_history']=[]
+        elif mutation=='changed_diagnostics':bad['continuation']['review_inputs']['case_failures'][0]['exit_code']=987
+        else:bad['continuation']['review_history'][0]['review_calls'].pop()
+        with pytest.raises(Exception,match='prior|diagnostics|omits'):
+            validate_continuation(bad)
+    path=tmp_path/'continued.json.gz';path.write_bytes(gzip.compress(f.canonical_json_bytes(continued),mtime=0))
+    upstream=[];original_response=f.Transport.response
+    def response(transport,text):
+        upstream.append(json.loads(text.split('\n<output_correction>',1)[0])['operation'])
+        return original_response(transport,text)
+    monkeypatch.setattr(f.Transport,'response',response)
+    with create_run(tmp_path/'continued',topic_path=topic,config=config,target='exploratory-experiment',experiment_input_path=path,
+                    ports_builder=f.ports(choose_action=choose)) as task:
+        f.advance_until(task,'experiment.result.review')
+        assert not set(upstream)&{'experiment.measurement.plan','experiment.measurement.review'}
+        assert task.store.verify()['verdict']=='passed'

@@ -127,7 +127,9 @@ def coding_schema(*, grouped=False, contract=None):
             'Science changes require design_revision_required. Do not claim unexecuted checks passed.')
     if contract is not None:
         properties=schema['properties']['output_bindings']['items']['properties']
-        properties['artifact_ids']['items']={'type':'string','enum':sorted(contract['artifact_producers'])}
+        # Other string arrays describe paths, arguments and step IDs, not artifacts.
+        properties['artifact_ids']={'type':'array','items':{
+            'type':'string','enum':sorted(contract['artifact_producers'])}}
         properties['artifact_ids']['description']=(
             'Only execution-card artifact IDs. A reviewed raw-table path is not an artifact ID; '
             'use [] for auxiliary raw/metric files which have no declared card artifact.')

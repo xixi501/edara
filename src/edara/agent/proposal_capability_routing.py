@@ -831,7 +831,10 @@ class ProposalDesignCoordinator:
                 inputs['previous_checker_sha256'] = ZERO_SHA256
                 if self.repairable:
                     checked=self.workspace.read_json(inputs['measurement_review_sha256'])
-                    inputs['previous_checker_sha256']=checked.get('failure_checker_sha256') or ZERO_SHA256
+                    # A source review can retain a historical failed checker as
+                    # proof. It is not a pending repair operation in this run.
+                    if checked['source_state_ref']['run_id']==store.view.state_ref.run_id:
+                        inputs['previous_checker_sha256']=checked.get('failure_checker_sha256') or ZERO_SHA256
             inputs['previous_verification_sha256']=ZERO_SHA256
             try:
                 previous=ancestor(VERIFY_CAPABILITY)

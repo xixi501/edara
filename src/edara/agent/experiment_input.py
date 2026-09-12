@@ -34,7 +34,7 @@ def validate_bundle(bundle):
     if bundle.get('schema_version') == 'edara.reviewed-experiment-continuation/v1':
         from .experiment_continuation import validate_capture
         return validate_capture(bundle)
-    if bundle.get('schema_version') == 'edara.reviewed-experiment-input/v2':
+    if bundle.get('schema_version') in {'edara.reviewed-experiment-input/v2','edara.reviewed-experiment-input/v3'}:
         from .experiment_continuation import validate_continuation
         return validate_continuation(bundle)
     from . import proposal_contracts as c
@@ -118,8 +118,10 @@ def validate_bundle(bundle):
 def derive_adoption(bundle, *, source_state_ref):
     from . import proposal_contracts as c
     validate_bundle(bundle)
-    if bundle['schema_version'] in {'edara.reviewed-experiment-input/v2','edara.reviewed-experiment-continuation/v1'}:
+    if bundle['schema_version'] in {'edara.reviewed-experiment-input/v2','edara.reviewed-experiment-input/v3','edara.reviewed-experiment-continuation/v1'}:
         original=bundle['continuation'].get('original_design',bundle['continuation'].get('design_input'))
+        if original.get('schema_version')=='edara.reviewed-experiment-continuation/v1':
+            original=original['continuation']['original_design']
         current={k:bundle_read(bundle,bundle['roots'][k]) for k in (
             'evidence_view','candidate','method','experiment_plan','execution_card')}
         body=dict(schema_version=ADOPTION_SCHEMA,source_state_ref=source_state_ref,

@@ -134,7 +134,7 @@ def test_coding_output_feedback_preserves_response_and_repairs_only_candidate(tm
         assert json.loads(response.read_text())['metrics_path']=='/outputs/metrics.json'
 
 
-@pytest.mark.parametrize('missing',['files','metric_checks','correspondence','output_bindings','installed_resource','paired_reference'])
+@pytest.mark.parametrize('missing',['files','metric_checks','correspondence','output_bindings','installed_resource','paired_reference','wrong_step_ids'])
 def test_incomplete_coding_handoff_is_repaired_before_execution(tmp_path,monkeypatch,missing):
     original = Coding.turn
     def turn(self, **kwargs):
@@ -148,6 +148,8 @@ def test_incomplete_coding_handoff_is_repaired_before_execution(tmp_path,monkeyp
                 result['metric_checks'][0].update(reduction='rmse',reference_column=None)
                 result['metric_checks'].append(dict(result['metric_checks'][0],metric='other',
                     reduction='mean',reference_column='target'))
+            elif missing=='wrong_step_ids':
+                result['output_bindings'][0].update(artifact_ids=[],step_ids=['raw'])
             else:
                 result[missing]=[]
         else:
@@ -159,6 +161,10 @@ def test_incomplete_coding_handoff_is_repaired_before_execution(tmp_path,monkeyp
                 assert 'metric_checks[0]' in reason and 'rmse requires' in reason
                 assert 'metric_checks[1]' in reason and 'Unpaired metrics cannot' in reason
                 assert prior['metric_checks'][0]['reference_column'] is None
+            if missing=='wrong_step_ids':
+                reason=kwargs['previous']['validation_feedback']['reason']
+                assert "output_bindings[0] path='raw.csv'" in reason
+                assert "unknown step_ids=['raw']" in reason and 'allowed step_ids=' in reason
         (kwargs['directory']/'response.json').write_text(json.dumps(result),encoding='utf-8')
         return result
     monkeypatch.setattr(Coding,'turn',turn)

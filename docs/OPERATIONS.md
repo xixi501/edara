@@ -4,7 +4,7 @@
 
 ## 分组实验与已有设计采用
 
-`--experiment-input` 也接受 `edara.reviewed-experiment-input/v2` 续接包。使用旧 run 的冻结运行库执行 `python tools/export_reviewed_experiment_input.py --run <source-run> --coding-directory <preserved-implementation-directory> --output <outside-repo-input.json>`，只读审计并导出完整已接受计量、分段评审原响应及未评审代码草稿。导出工具使用当前只读导出代码，源 Store 的 codec 与审计仍来自原冻结库。首版限于已采用设计的初次完整接受评审；不导入纠错后的跨计划评审或旧 pending/control 状态。
+`--experiment-input` 也接受 `edara.reviewed-experiment-input/v2` 或 `/v3` 续接包。使用旧 run 的冻结运行库执行 `python tools/export_reviewed_experiment_input.py --run <source-run> --coding-directory <preserved-implementation-directory> --output <outside-repo-input.json>`，只读审计并导出完整已接受计量、分段评审原响应及未评审代码草稿。导出工具使用当前只读导出代码，源 Store 的 codec 与审计仍来自原冻结库。v2 保留初次完整接受评审；v3 另带已重审分组的原评审、失败来源和实际调用证明，并支持已采用来源包的完整证明。核对同一计量计划下的保留分组和独立新结论，不导入旧 pending/control 状态，也不把草稿或试跑当作正式资格。
 
 接收 run 核对课题、原设计、计量和资源摘要，资源准备仍实际检查当前材料。范围不变时，计量生成与评审节点只保存原对象的来源复用，新增模型调用为零；新实验仍需独立实现检查、正式执行及复核。资源身份变化时暂停这条复用路径，取得当前评审后再继续。
 

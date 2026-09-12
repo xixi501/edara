@@ -14,16 +14,21 @@ from .experiment_cycle import _content_id
 from .store_v2 import ObjectRef, StateRef, StateStoreError
 
 SCHEMA = 'edara.reviewed-experiment-input/v2'
+REVIEWED_SCHEMA = 'edara.reviewed-experiment-input/v3'
 CAPTURE_SCHEMA = 'edara.reviewed-experiment-continuation/v1'
 
 
 def captured_continuation(bundle, proof_ref):
     """Small read projection; the complete original bytes remain in the proof blob."""
     original=bundle['continuation']['design_input']
-    content={k:v for k,v in bundle['continuation'].items() if k not in {'design_input','review_inputs','review_calls'}}
-    content['original_design']={k:original[k] for k in ('roots','source_state_ref')}
-    content['original_design'].update(input_sha256=hashlib.sha256(canonical_json_bytes(original)).hexdigest(),
-        objects=[r for r in original['objects'] if r['encoding']=='json'])
+    content={k:v for k,v in bundle['continuation'].items() if k not in {
+        'design_input','design_proof','review_inputs','review_calls','review_history'}}
+    if original['schema_version']==CAPTURE_SCHEMA:
+        content['original_design']=original['continuation']['original_design']
+    else:
+        content['original_design']={k:original[k] for k in ('roots','source_state_ref')}
+        content['original_design'].update(input_sha256=hashlib.sha256(canonical_json_bytes(original)).hexdigest(),
+            objects=[r for r in original['objects'] if r['encoding']=='json'])
     body={k:v for k,v in bundle.items() if k not in {'schema_version','bundle_id','objects','continuation'}}
     body.update(schema_version=CAPTURE_SCHEMA,objects=[r for r in bundle['objects'] if r['encoding']=='json'],
         continuation=content,proof_ref=proof_ref.as_dict(),source_input_sha256=hashlib.sha256(canonical_json_bytes(bundle)).hexdigest())
@@ -77,12 +82,23 @@ def validate_continuation(bundle):
     from .model_transport import read_provider_delivery, provider_response_content, research_request_sha256
     from .research_memory import context_query
     _fields(bundle, 'schema_version bundle_id source_state_ref source_code_identity topic_sha256 roots objects continuation created_at', 'Experiment continuation')
-    if bundle['schema_version'] != SCHEMA:
+    if bundle['schema_version'] not in {SCHEMA,REVIEWED_SCHEMA}:
         raise ArtifactValidationError('Unsupported experiment continuation.')
     state = StateRef.parse(bundle['source_state_ref'])
-    content = _fields(bundle['continuation'], 'design_input design_adoption measurement_plan_sha256 measurement_review_sha256 resource_preparation_sha256 resource_summary review_inputs review_calls coding_draft', 'Continuation materials')
+    fields='design_input design_adoption measurement_plan_sha256 measurement_review_sha256 resource_preparation_sha256 resource_summary review_inputs review_calls coding_draft'
+    if bundle['schema_version']==REVIEWED_SCHEMA:
+        fields+=' design_proof review_history'
+    content = _fields(bundle['continuation'], fields, 'Continuation materials')
     original = validate_bundle(content['design_input'])
-    if original['schema_version'] != 'edara.reviewed-experiment-input/v1' or original['topic_sha256'] != bundle['topic_sha256']:
+    if original['schema_version']==CAPTURE_SCHEMA and bundle['schema_version']==REVIEWED_SCHEMA:
+        proof=base64.b64decode(content['design_proof'],validate=True)
+        ref=ObjectRef.parse(original['proof_ref'])
+        if hashlib.sha256(proof).hexdigest()!=ref.sha256 or len(proof)!=ref.size_bytes:
+            raise ArtifactValidationError('Prior design capture proof bytes differ.')
+        validate_capture_proof(original,lambda _:proof)
+    elif original['schema_version']!='edara.reviewed-experiment-input/v1':
+        raise ArtifactValidationError('Continuation requires the complete prior design proof.')
+    if original['topic_sha256'] != bundle['topic_sha256']:
         raise ArtifactValidationError('Continuation requires one original reviewed design and the same topic.')
     expected_adoption, design = derive_adoption(original, source_state_ref=content['design_adoption']['source_state_ref'])
     if expected_adoption != content['design_adoption']:
@@ -110,48 +126,90 @@ def validate_continuation(bundle):
             raise ArtifactValidationError('Continuation source belongs to another run or a future state.')
     validate_measurement_plan(plan)
     validate_review_coverage(review,plan)
-    if (review['verdict']!='accepted' or review.get('previous_review_sha256') is not None
-            or review.get('failure_checker_sha256') is not None
+    if (review['verdict']!='accepted'
+            or (bundle['schema_version']==SCHEMA and (review.get('previous_review_sha256') is not None
+                or review.get('failure_checker_sha256') is not None))
             or review['measurement_plan_sha256'] != content['measurement_plan_sha256']
             or review.get('resource_preparation_sha256') != content['resource_preparation_sha256']
             or any(plan[key+'_sha256']!=bundle['roots'][key] for key in ('execution_card','method','experiment_plan'))
             or plan['design_origin_sha256'] != hashlib.sha256(canonical_json_bytes(expected_adoption)).hexdigest()
             or plan['resource_summary_sha256'] != hashlib.sha256(canonical_json_bytes(content['resource_summary'])).hexdigest()):
-        raise ArtifactValidationError('Continuation qualification requires the complete accepted initial measurement review.')
-    inputs = content['review_inputs']
-    for key,value in dict(measurement_plan=plan, resource_preparation=resources,
-                          **{k:design[k] for k in ('execution_card','method','experiment_plan')}).items():
-        if inputs.get(key)!=value:
-            raise ArtifactValidationError('Original measurement review inputs are cross-bound.')
-    if inputs.get('resource_summary') != content['resource_summary']:
-        raise ArtifactValidationError('Original review resource context differs.')
-    calls, parts = content['review_calls'], review_parts(inputs)
-    if len(calls)!=len(parts) or len(calls)!=len(review['part_receipt_sha256s']):
-        raise ArtifactValidationError('Continuation omits an original review part.')
-    objects = {r['ref']['sha256']:r for r in bundle['objects']}
-    def raw(ref):
-        row=objects[ObjectRef.parse(ref).sha256]
-        if row['ref'] != ref or row['encoding']!='base64':
-            raise ArtifactValidationError('Original review raw object differs.')
-        return base64.b64decode(row['value'],validate=True)
-    payloads=[]
-    for index,(part,call) in enumerate(zip(parts,calls)):
-        request=json.loads(raw(call['request_ref']))
-        context=json.loads(raw(request['context_ref']))
-        if (request['model_identity']!=review['reviewer_identity'] or context['messages']!=request['messages']
-                or json.loads(context_query(context).split('\n<output_correction>\n',1)[0]) != request_definition(REVIEW_CAPABILITY,inputs,review_part=part)):
-            raise ArtifactValidationError('Continuation review request differs from its fixed design, part or role.')
-        response,_=read_provider_delivery(raw(call['response_ref']),model_id=request['model_identity']['model_id'],usage=call['usage'])
-        text=provider_response_content(response)
-        receipt=bundle_read(bundle,review['part_receipt_sha256s'][index])
-        if (receipt['request_sha256']!=research_request_sha256(request['model_identity'],request['messages'])
-                or receipt['response_sha256']!=hashlib.sha256(text.encode()).hexdigest()
-                or receipt['role']!='research_reviewer' or receipt['configured_model']!=review['reviewer_identity']['model_id']):
-            raise ArtifactValidationError('Continuation review receipt differs from the original response.')
-        payloads.append(parse_json_response(text)[0])
-    payload=merge_review_parts(inputs,payloads)
-    if any(review[k]!=value for k,value in payload.items()):
-        raise ArtifactValidationError('Continuation acceptance differs from the original independent responses.')
+        raise ArtifactValidationError('Continuation qualification requires the complete accepted measurement review.')
+    verified={}
+    def verify_review(review_sha, inputs, calls):
+        review=bundle_read(bundle,review_sha)
+        validate_review_coverage(review,plan)
+        source=StateRef.parse(review['source_state_ref'])
+        if (review['verdict']!='accepted' or review['measurement_plan_sha256']!=content['measurement_plan_sha256']
+                or review['resource_preparation_sha256']!=content['resource_preparation_sha256']
+                or source.run_id!=state.run_id or source.sequence>state.sequence):
+            raise ArtifactValidationError('Review history differs from the frozen plan, resource or state.')
+        previous=review.get('previous_review_sha256')
+        failure=review.get('failure_checker_sha256')
+        if previous is not None:
+            from .measurement_revision import failure_context
+            from .experiment_checker import validate_checker
+            if previous not in verified or inputs.get('previous_case_review')!=verified[previous]:
+                raise ArtifactValidationError('Continuation omits the accepted prior case review proof.')
+            checker=validate_checker(bundle_read(bundle,failure))
+            if (checker['measurement_review_sha256']!=previous
+                    or checker['measurement_plan_sha256']!=content['measurement_plan_sha256']
+                    or inputs.get('previous_case_review_sha256')!=previous):
+                raise ArtifactValidationError('Case review failure source is cross-bound.')
+            objects={r['ref']['sha256']:r for r in bundle['objects']}
+            def read_bytes(sha):
+                row=objects[sha]
+                return base64.b64decode(row['value'],validate=True) if row['encoding']=='base64' else canonical_json_bytes(row['value'])
+            if inputs.get('case_failures')!=failure_context(checker,verified[previous],read_bytes):
+                raise ArtifactValidationError('Case review diagnostics differ from the original failed checker.')
+        elif failure is not None or 'previous_case_review' in inputs or inputs.get('case_failures'):
+            raise ArtifactValidationError('Initial case review cannot borrow unverified failure inputs.')
+        for key,value in dict(measurement_plan=plan, resource_preparation=resources,
+                              **{k:design[k] for k in ('execution_card','method','experiment_plan')}).items():
+            if inputs.get(key)!=value:
+                raise ArtifactValidationError('Original measurement review inputs are cross-bound.')
+        if inputs.get('resource_summary') != content['resource_summary']:
+            raise ArtifactValidationError('Original review resource context differs.')
+        parts = review_parts(inputs)
+        if len(calls)!=len(parts) or len(calls)!=len(review['part_receipt_sha256s']):
+            raise ArtifactValidationError('Continuation omits an original review part.')
+        objects = {r['ref']['sha256']:r for r in bundle['objects']}
+        def raw(ref):
+            row=objects[ObjectRef.parse(ref).sha256]
+            if row['ref'] != ref or row['encoding']!='base64':
+                raise ArtifactValidationError('Original review raw object differs.')
+            return base64.b64decode(row['value'],validate=True)
+        payloads=[]
+        for index,(part,call) in enumerate(zip(parts,calls)):
+            request=json.loads(raw(call['request_ref']))
+            context=json.loads(raw(request['context_ref']))
+            if (request['model_identity']!=review['reviewer_identity'] or context['messages']!=request['messages']
+                    or json.loads(context_query(context).split('\n<output_correction>\n',1)[0]) != request_definition(REVIEW_CAPABILITY,inputs,review_part=part)):
+                raise ArtifactValidationError('Continuation review request differs from its fixed design, part or role.')
+            response,_=read_provider_delivery(raw(call['response_ref']),model_id=request['model_identity']['model_id'],usage=call['usage'])
+            text=provider_response_content(response)
+            receipt=bundle_read(bundle,review['part_receipt_sha256s'][index])
+            if (receipt['request_sha256']!=research_request_sha256(request['model_identity'],request['messages'])
+                    or receipt['response_sha256']!=hashlib.sha256(text.encode()).hexdigest()
+                    or receipt['role']!='research_reviewer' or receipt['configured_model']!=review['reviewer_identity']['model_id']):
+                raise ArtifactValidationError('Continuation review receipt differs from the original response.')
+            payloads.append(parse_json_response(text)[0])
+        payload=merge_review_parts(inputs,payloads)
+        if any(review[k]!=value for k,value in payload.items()):
+            raise ArtifactValidationError('Continuation acceptance differs from the original independent responses.')
+        if review.get('schema_version')=='edara.experiment-measurement-review/v3':
+            from .measurement_revision import part_sources
+            if review['part_sources']!=part_sources(inputs,review['part_receipt_sha256s']):
+                raise ArtifactValidationError('Retained case-review part provenance differs.')
+        verified[review_sha]=review
+    for item in content.get('review_history',[]):
+        _fields(item,'review_sha256 review_inputs review_calls','Prior case review proof')
+        if item['review_sha256'] in verified:
+            raise ArtifactValidationError('Duplicate case review history.')
+        verify_review(item['review_sha256'],item['review_inputs'],item['review_calls'])
+    verify_review(content['measurement_review_sha256'],content['review_inputs'],content['review_calls'])
+    if set(verified)!={content['measurement_review_sha256'],*(r['previous_review_sha256'] for r in verified.values() if r.get('previous_review_sha256'))}:
+        raise ArtifactValidationError('Unrelated case review history.')
     draft=content['coding_draft']
     from .container_execution import relative_file
     paths=set()
@@ -213,7 +271,7 @@ def export_continuation(store, coding_directory):
     from .model_transport import research_request_sha256
     view=store.view()
     original=view.get('experiment_inputs','current')
-    if original is None or original['schema_version']!='edara.reviewed-experiment-input/v1':
+    if original is None or original['schema_version'] not in {'edara.reviewed-experiment-input/v1',CAPTURE_SCHEMA}:
         raise StateStoreError('Continuation export requires an adopted original design.')
     read=lambda sha:view.read_object(store.object_ref(sha))
     directory=Path(coding_directory)
@@ -223,7 +281,25 @@ def export_continuation(store, coding_directory):
         raise StateStoreError('No preserved coding snapshot is available.')
     last=usable[-1]
     request=json.loads((directory/'coding'/str(last['round'])/'request.json').read_bytes())
-    bundle=request['bundle']
+    bundle=dict(request['bundle'])
+    # Coding may precede a case correction. Follow that explicit review lineage,
+    # retaining the same scientific plan; the code remains an unreviewed draft.
+    reviews={}
+    for _,ref in view.references('executions'):
+        execution=view.read_object(ref)
+        sha=execution['skill_result']['outputs'].get('measurement_review_sha256')
+        if sha and execution['skill_result']['status']=='completed':
+            reviews[sha]=read(sha)
+    while True:
+        successors=[sha for sha,value in reviews.items()
+            if value.get('previous_review_sha256')==bundle['measurement_review_sha256']
+            and value['verdict']=='accepted'
+            and value['measurement_plan_sha256']==bundle['measurement_plan_sha256']
+            and value['resource_preparation_sha256']==bundle['resource_preparation_sha256']]
+        if not successors:break
+        if len(successors)!=1:
+            raise StateStoreError('Continuation has ambiguous accepted case-review successors.')
+        bundle['measurement_review_sha256']=successors[0]
     review=read(bundle['measurement_review_sha256'])
     executions=[]
     for _,ref in view.references('executions'):
@@ -262,12 +338,36 @@ def export_continuation(store, coding_directory):
         if record['phase']!='committed':continue
         req=read(ObjectRef.parse(record['request_ref']).sha256)
         indexed[research_request_sha256(req['model_identity'],req['messages'])]=(record,req)
-    calls=[]
-    for sha in review['part_receipt_sha256s']:
-        record,req=indexed[read(sha)['request_sha256']]
-        for key in ('request_ref','response_ref'):capture(ObjectRef.parse(record[key]),raw_only=True)
-        capture(ObjectRef.parse(req['context_ref']),raw_only=True)
-        calls.append({k:record[k] for k in ('request_ref','response_ref','usage')})
+    def capture_review(digest, review_inputs):
+        value=read(digest)
+        capture(store.object_ref(digest))
+        calls=[]
+        for sha in value['part_receipt_sha256s']:
+            capture(store.object_ref(sha))
+            record,req=indexed[read(sha)['request_sha256']]
+            for key in ('request_ref','response_ref'):capture(ObjectRef.parse(record[key]),raw_only=True)
+            capture(ObjectRef.parse(req['context_ref']),raw_only=True)
+            calls.append({k:record[k] for k in ('request_ref','response_ref','usage')})
+        failed=value.get('failure_checker_sha256')
+        if failed:
+            capture(store.object_ref(failed))
+            for run in read(failed)['validation_runs']:
+                for row in run['records']:
+                    capture(ObjectRef.parse(row['object_ref']))
+        return dict(review_sha256=digest,review_inputs=review_inputs,review_calls=calls)
+    latest=capture_review(bundle['measurement_review_sha256'],inputs)
+    history=[]
+    prior=review.get('previous_review_sha256')
+    while prior:
+        matches=[view.read_object(ref) for _,ref in view.references('executions')
+            if view.read_object(ref)['skill_result']['outputs'].get('measurement_review_sha256')==prior]
+        if len(matches)!=1:
+            raise StateStoreError('Continuation requires the committed prior case review.')
+        prior_call=read(ObjectRef.parse(matches[0]['prepared_ref']).sha256)['invocation']
+        prior_inputs=model_inputs(REVIEW_CAPABILITY,prior_call,read,lambda sha:view.read_blob(store.object_ref(sha)))
+        prior_inputs.update(resource_and_adoption_context(view,prior_call,read))
+        history.insert(0,capture_review(prior,prior_inputs))
+        prior=read(prior).get('previous_review_sha256')
     files=[]
     for row in last['source_files']:
         raw=(directory/'snapshots'/str(last['round'])/row['path']).read_bytes()
@@ -276,9 +376,14 @@ def export_continuation(store, coding_directory):
         files.append(dict(path=row['path'],sha256=row['sha256'],content=raw.decode('utf-8')))
     draft=dict(qualification='unreviewed_draft',source_round=last['round'],files=files,
         prior_feedback=[r['feedback'] for r in rounds if r.get('feedback')])
-    body=dict(schema_version=SCHEMA,source_state_ref=view.state_ref.as_dict(),source_code_identity=store._metadata['source_manifest'],
+    extended=bool(history) or original['schema_version']==CAPTURE_SCHEMA
+    extra={}
+    if extended:
+        extra=dict(review_history=history,design_proof=(base64.b64encode(
+            store.read_blob(ObjectRef.parse(original['proof_ref']))).decode() if original['schema_version']==CAPTURE_SCHEMA else None))
+    body=dict(schema_version=REVIEWED_SCHEMA if extended else SCHEMA,source_state_ref=view.state_ref.as_dict(),source_code_identity=store._metadata['source_manifest'],
         topic_sha256=original['topic_sha256'],roots=roots,objects=list(objects.values()),created_at=call['created_at'],
         continuation=dict(design_input=original,design_adoption=adoption,
             **{k:bundle[k] for k in ('measurement_plan_sha256','measurement_review_sha256','resource_preparation_sha256')},
-            resource_summary=inputs['resource_summary'],review_inputs=inputs,review_calls=calls,coding_draft=draft))
+            resource_summary=inputs['resource_summary'],review_inputs=inputs,review_calls=latest['review_calls'],coding_draft=draft,**extra))
     return dict(body,bundle_id=_content_id('reviewed-experiment-input',body))

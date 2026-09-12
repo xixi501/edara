@@ -96,7 +96,8 @@ def checker_repair_input(inputs):
     result['previous_checker'] = dict(result['previous_checker'], diagnostics=diagnostics)
     # A malformed output prevents numerical comparison. Keep a complete example
     # per calculation part and exact format error, rather than repeating it for
-    # every case. Numerical differences and execution failures stay complete.
+    # every case. Equal execution failures without outputs are handled likewise;
+    # numerical differences and distinct execution failures stay complete.
     representatives={}
     compact=[]
     for row in diagnostics:
@@ -106,9 +107,15 @@ def checker_repair_input(inputs):
         only_format=(row.get('exit_code')==0 and formats and all(isinstance(d,dict)
             and d.get('kind') in {'output_format','missing_group'} for d in issues)
             and re.fullmatch(r'part-\d+:.*',case_id))
-        key=(case_id.split(':',1)[0],tuple(sorted(formats))) if only_format else None
+        same_execution=(row.get('exit_code') not in (None,0) and row.get('stderr')
+            and not row.get('observed_outputs') and issues and all(isinstance(d,dict)
+            and d.get('kind') in {'execution','output_format','missing_group'} for d in issues)
+            and re.fullmatch(r'part-\d+:.*',case_id))
+        key=('format',case_id.split(':',1)[0],tuple(sorted(formats))) if only_format else (
+            ('execution',case_id.split(':',1)[0],row['exit_code'],row['stderr']) if same_execution else None)
         if key is not None and key in representatives:
-            compact.append(dict(case_id=case_id,same_format_as=representatives[key],
+            row_ref='same_format_as' if only_format else 'same_execution_as'
+            compact.append(dict(case_id=case_id,**{row_ref:representatives[key]},
                 diagnostic_sha256=_digest(row),unassessed_query_count=len(row.get('queries',[]))))
         else:
             compact.append(row)
@@ -177,7 +184,9 @@ def request_definition(capability, inputs, *, review_part=None):
             'Cartesian products; queries already contain concrete scalar cells. Raw files are relative to the input '
             'manifest directory. Each query names metric/component/dimensions/unit/sample_count; derive the requested value '
             'from original rows and reviewed formulas, never from candidate aggregate values. For calculation_test use the '
-            'provided smaller sample groups; do not change scientific formulas. Return only requested groups in '
+            'provided smaller sample groups and query-specific raw files; do not eagerly load unrelated full-experiment '
+            'files that are absent from a case. Missing inputs needed by a requested calculation still fail; '
+            'do not change scientific formulas. Return only requested groups in '
             'edara.grouped-measurements/v1 {schema_version,measurements}; rows exactly metric,component,dimensions,value,unit,'
             'sample_count,undefined_reason. Reject malformed data; never invent a zero for missing inputs. Nonfinite values '
             'need the plan-defined explicit null reason. Compute theoretical references and ratios independently. '
@@ -190,9 +199,10 @@ def request_definition(capability, inputs, *, review_part=None):
         instruction += (' The complete method and experiment plan are supplied; measurement_plan binds their compiled '
             'execution card. Valid observed output JSON omits only whitespace outside strings; its original byte hash '
             'is recorded separately. For repeated output-format-only failures, same_format_as identifies the complete '
-            'representative from the same calculation part; diagnostic_sha256 binds the full saved case diagnostic. '
+            'representative from the same calculation part. same_execution_as does likewise only for identical '
+            'stderr and exit status with no output. diagnostic_sha256 binds the full saved case diagnostic. '
             'Those omitted cases have NOT had their values checked; all cases run again after repair. Numerical '
-            'differences, execution failures and checker source remain complete. Echo each query dimension as its '
+            'differences, distinct execution failures and checker source remain complete. Echo each query dimension as its '
             'exact declared string; do not convert output dimension labels to numbers.')
         contract = dict(files=[dict(path='relative .py file', content='complete Python code')],
                         entrypoint='relative .py entrypoint', summary='what this code independently computes')

@@ -192,6 +192,27 @@ def test_repeated_format_failures_keep_each_part_and_all_numerical_differences()
     assert result['files']==inputs['previous_checker']['files'] and inputs==original
 
 
+def test_repeated_execution_failure_keeps_distinct_inputs_and_partial_results():
+    from edara.agent.measurement_skills import checker_repair_input
+    def failure(case):
+        return dict(case_id=case,exit_code=1,stderr='FileNotFoundError: raw.csv',
+            comparison=dict(diagnostics=[dict(kind='execution'),dict(kind='output_format'),dict(kind='missing_group')]),
+            queries=[dict(metric='error')],raw_files=[dict(path='case.csv',content='exact,bytes')],observed_outputs=[])
+    rows=[failure(case) for case in ('part-1:a','part-1:b','part-2:a','part-1:different','part-1:partial','part-1:numerical')]
+    rows[3]['stderr']='ValueError: inconsistent sample'
+    rows[4]['observed_outputs']=[dict(path='result.json',content='{"value":2.5}')]
+    rows[5]['comparison']['diagnostics'].append(dict(kind='numerical_difference',actual=2.5))
+    inputs=dict(previous_checker=dict(diagnostics=rows))
+    original=deepcopy(inputs)
+    result=checker_repair_input(inputs)['previous_checker']['diagnostics']
+    assert result[1]['same_execution_as']=='part-1:a' and result[1]['unassessed_query_count']==1
+    for index in (0,2,3,4,5):
+        assert result[index]['stderr']==rows[index]['stderr']
+        assert result[index]['raw_files']==rows[index]['raw_files']
+        assert result[index]['comparison']==rows[index]['comparison']
+    assert inputs==original
+
+
 @pytest.mark.parametrize('problem',['unit','dimensions','metric'])
 def test_case_binding_feedback_identifies_the_bad_field(problem):
     from edara.agent.measurement_skills import validate_review_part

@@ -25,6 +25,37 @@ def test_noop_plan_check_allows_changed_design_or_resource_context():
         assert validate_plan_revision(payload,changed)==payload
 
 
+def test_adopted_plan_revision_compares_bound_materials_not_receipt_identity():
+    from edara.agent.measurement_revision import validate_plan_revision
+    from edara.agent.skill_contracts import canonical_sha256
+    from edara.agent.experiment_input import ADOPTION_SCHEMA
+    payload=measurement_payload()
+    origin=dict(schema_version=ADOPTION_SCHEMA,adoption_id='old',input_bundle_sha256='a'*64,
+        mapping={k:dict(original_sha256='b'*64,current_sha256='b'*64)
+                 for k in ('candidate','evidence_view','execution_card','experiment_plan','method')},
+        original_review_sha256='c'*64)
+    inputs={k:{'identity':k} for k in ('execution_card','experiment_plan','method','resource_summary')}
+    inputs['design_origin']=origin
+    previous=dict(payload=deepcopy(payload),**{k+'_sha256':canonical_sha256(v) for k,v in inputs.items()})
+    inputs['previous_measurement_plan']=previous
+    inputs['design_origin']=dict(deepcopy(origin),adoption_id='new',input_bundle_sha256='d'*64)
+    def read(sha):
+        assert sha==previous['design_origin_sha256']
+        return origin
+    # Frozen v4 did not compare adoption materials; its old audit stays unchanged.
+    assert validate_plan_revision(payload,inputs)==payload
+    with pytest.raises(ArtifactValidationError,match='no content change'):
+        validate_plan_revision(payload,inputs,read_previous_origin=read)
+    for key in ('candidate','evidence_view','method'):
+        changed=deepcopy(inputs)
+        changed['design_origin']['mapping'][key]['current_sha256']='e'*64
+        assert validate_plan_revision(payload,changed,read_previous_origin=read)==payload
+    changed=deepcopy(inputs);changed['design_origin']['original_review_sha256']='f'*64
+    assert validate_plan_revision(payload,changed,read_previous_origin=read)==payload
+    changed=deepcopy(inputs);changed['resource_summary']['revision']='different available resources'
+    assert validate_plan_revision(payload,changed,read_previous_origin=read)==payload
+
+
 def measurement_payload():
     groups = [dict(dimensions={'condition': c, 'r': r}, expected_count=2)
               for c in ('baseline', 'candidate') for r in ('0.9', '1.0')]

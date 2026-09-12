@@ -5,7 +5,7 @@ from edara.errors import ArtifactValidationError
 from .grouped_measurements import critical_specifications
 
 
-def validate_plan_revision(payload, inputs):
+def validate_plan_revision(payload, inputs, *, read_previous_origin=None):
     """An unchanged definition is feedback, not a new repair qualification."""
     from .grouped_measurements import validate_plan_payload
     from .skill_contracts import canonical_sha256
@@ -13,7 +13,18 @@ def validate_plan_revision(payload, inputs):
     previous = inputs.get('previous_measurement_plan')
     same_context = previous is not None and all(
         previous[name+'_sha256'] == canonical_sha256(inputs[name])
-        for name in ('execution_card','experiment_plan','method','design_origin','resource_summary'))
+        for name in ('execution_card','experiment_plan','method','resource_summary'))
+    if same_context:
+        same_origin = previous['design_origin_sha256'] == canonical_sha256(inputs['design_origin'])
+        if not same_origin and read_previous_origin is not None:
+            from .experiment_input import ADOPTION_SCHEMA
+            old = read_previous_origin(previous['design_origin_sha256'])
+            current = inputs['design_origin']
+            # A new adoption receipt does not change its bound scientific materials.
+            same_origin = (old.get('schema_version') == current.get('schema_version') == ADOPTION_SCHEMA
+                and old['mapping'] == current['mapping']
+                and old['original_review_sha256'] == current['original_review_sha256'])
+        same_context = same_origin
     if same_context and content == previous['payload']:
         raise ArtifactValidationError(
             'Measurement revision has no content change: it repeats the bound previous plan. '

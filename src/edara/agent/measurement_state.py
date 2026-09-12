@@ -225,11 +225,12 @@ def validate_transition(view, batch):
         if cap == PLAN_CAPABILITY:
             validate_measurement_plan(actual)
             validate_plan_card(actual, read(call['inputs']['execution_card_sha256']))
-            if prepared['skill_spec']['skill_version'] == 'v4':
+            if prepared['skill_spec']['skill_version'] in {'v4','v5'}:
                 from .measurement_revision import validate_plan_revision
                 inputs=model_inputs(cap,call,read,lambda sha:view.read_blob(refs.get(sha) or view.reference('research_artifacts',sha)))
                 inputs.update(resource_and_adoption_context(view,call,read))
-                validate_plan_revision(actual['payload'], inputs)
+                validate_plan_revision(actual['payload'], inputs,
+                    read_previous_origin=read if prepared['skill_spec']['skill_version']=='v5' else None)
             from .exploration_design import frozen_resources
             if (actual['payload'] != payload or actual['resource_summary_sha256'] != canonical_sha256(frozen_resources(view))
                     or any(actual[k] != call['inputs'][k] for k in ('execution_card_sha256','experiment_plan_sha256','method_sha256','design_origin_sha256'))):

@@ -178,7 +178,7 @@ class NativeResearchContext:
         allowed, required_sources = context_sources(view, role=role, invocation_id=self.invocation_id)
         previous = self.indexes.get(role)
         index = ResearchMemoryIndex(view, role=role, research_scope=scope, encoder=self.encoder,
-                                    mode=self.mode, previous=previous)
+                                    mode=self.mode, previous=previous, source_sha256s=allowed)
         if previous is not None:
             previous.close()
         self.indexes[role] = index

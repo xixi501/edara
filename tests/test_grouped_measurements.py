@@ -169,6 +169,29 @@ def test_checker_request_preserves_literals_and_complete_scientific_inputs():
     assert inputs == original
 
 
+def test_repeated_format_failures_keep_each_part_and_all_numerical_differences():
+    from edara.agent.measurement_skills import checker_repair_input
+    def failure(case):
+        return dict(case_id=case,exit_code=0,comparison=dict(valid=False,diagnostics=[
+            dict(kind='output_format',message='Dimensions must be strings.'),dict(kind='missing_group')]),
+            queries=[dict(metric='error',dimensions={'r':'1.0'})],raw_files=[dict(path='raw.csv',content='r,x\n1.0,3\n')],
+            observed_outputs=[dict(path='recomputed.json',content='{"measurements":[]}')])
+    rows=[failure(case) for case in ('part-1:a','part-1:b','part-2:a','part-1:numeric','part-1:crash')]
+    rows[3]['comparison']['diagnostics'].append(dict(kind='numerical_difference',actual=2.5))
+    rows[4]['exit_code']=1
+    inputs=dict(previous_checker=dict(files=[dict(path='check.py',content='unchanged')],diagnostics=rows))
+    original=deepcopy(inputs)
+    result=checker_repair_input(inputs)['previous_checker']
+    assert [r['case_id'] for r in result['diagnostics']]==[r['case_id'] for r in rows]
+    assert result['diagnostics'][1]['same_format_as']=='part-1:a'
+    assert len(result['diagnostics'][1]['diagnostic_sha256'])==64
+    assert result['diagnostics'][1]['unassessed_query_count']==1
+    for index in (0,2,3,4):
+        assert result['diagnostics'][index]['comparison']==rows[index]['comparison']
+        assert result['diagnostics'][index]['raw_files']==rows[index]['raw_files']
+    assert result['files']==inputs['previous_checker']['files'] and inputs==original
+
+
 @pytest.mark.parametrize('problem',['unit','dimensions','metric'])
 def test_case_binding_feedback_identifies_the_bad_field(problem):
     from edara.agent.measurement_skills import validate_review_part

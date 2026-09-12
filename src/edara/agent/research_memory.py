@@ -213,7 +213,8 @@ class ResearchMemoryIndex:
     def __init__(self, view: StateReadView, *, role: str, research_scope: str,
                  encoder: DenseEncoder | None, mode: str = "hybrid",
                  statuses: tuple[str, ...] = ("active",),
-                 previous: "ResearchMemoryIndex | None" = None) -> None:
+                 previous: "ResearchMemoryIndex | None" = None,
+                 source_sha256s: set[str] | None = None) -> None:
         if role not in ROLES or mode not in {"hybrid", "lexical_baseline"}:
             raise StateStoreError("Memory role or retrieval mode is invalid.")
         if mode == "hybrid" and encoder is None:
@@ -231,6 +232,8 @@ class ResearchMemoryIndex:
         for memory_id, reference in view.references("memories"):
             item = validate_memory_item(view.read_object(reference))
             if role not in item["roles"] or item["research_scope"] != research_scope or item["status"] not in statuses:
+                continue
+            if source_sha256s is not None and item['source_ref']['sha256'] not in source_sha256s:
                 continue
             if item['text_field'].startswith('/') and native_catalog is None:
                 from .research_memory_sources import material_catalog

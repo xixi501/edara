@@ -94,6 +94,26 @@ def checker_repair_input(inputs):
             outputs.append(dict(item, content=compact, original_content_sha256=hashlib.sha256(text.encode()).hexdigest()))
         diagnostics.append(dict(row, observed_outputs=outputs) if 'observed_outputs' in row else row)
     result['previous_checker'] = dict(result['previous_checker'], diagnostics=diagnostics)
+    # A malformed output prevents numerical comparison. Keep a complete example
+    # per calculation part and exact format error, rather than repeating it for
+    # every case. Numerical differences and execution failures stay complete.
+    representatives={}
+    compact=[]
+    for row in diagnostics:
+        issues=row.get('comparison',{}).get('diagnostics',[])
+        formats=[d.get('message') for d in issues if isinstance(d,dict) and d.get('kind')=='output_format']
+        case_id=row.get('case_id','')
+        only_format=(row.get('exit_code')==0 and formats and all(isinstance(d,dict)
+            and d.get('kind') in {'output_format','missing_group'} for d in issues)
+            and re.fullmatch(r'part-\d+:.*',case_id))
+        key=(case_id.split(':',1)[0],tuple(sorted(formats))) if only_format else None
+        if key is not None and key in representatives:
+            compact.append(dict(case_id=case_id,same_format_as=representatives[key],
+                diagnostic_sha256=_digest(row),unassessed_query_count=len(row.get('queries',[]))))
+        else:
+            compact.append(row)
+            if key is not None:representatives[key]=case_id
+    result['previous_checker']['diagnostics']=compact
     return result
 
 
@@ -169,7 +189,11 @@ def request_definition(capability, inputs, *, review_part=None):
             'inconsistent or malformed raw rows rather than dropping them or trusting a precomputed column.')
         instruction += (' The complete method and experiment plan are supplied; measurement_plan binds their compiled '
             'execution card. Valid observed output JSON omits only whitespace outside strings; its original byte hash '
-            'is recorded separately. No scientific values, raw inputs or source code are summarized.')
+            'is recorded separately. For repeated output-format-only failures, same_format_as identifies the complete '
+            'representative from the same calculation part; diagnostic_sha256 binds the full saved case diagnostic. '
+            'Those omitted cases have NOT had their values checked; all cases run again after repair. Numerical '
+            'differences, execution failures and checker source remain complete. Echo each query dimension as its '
+            'exact declared string; do not convert output dimension labels to numbers.')
         contract = dict(files=[dict(path='relative .py file', content='complete Python code')],
                         entrypoint='relative .py entrypoint', summary='what this code independently computes')
     else:

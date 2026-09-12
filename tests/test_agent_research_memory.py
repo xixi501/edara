@@ -61,6 +61,19 @@ def test_scope_filter_precedes_embedding_and_query_binding(store):
     index.close()
 
 
+def test_action_scope_precedes_embedding_and_empty_scope_does_no_inference(store):
+    visible=add(store,'Selected research source')
+    add(store,'Unrelated material with the same role')
+    encoder=FixtureEncoder()
+    index=ResearchMemoryIndex(store.view(),role='proposer',research_scope='scope-a',encoder=encoder,source_sha256s=set())
+    assert index.ids==[] and index.query(query(store)).hits==() and encoder.seen==[]
+    index.close()
+    index=ResearchMemoryIndex(store.view(),role='proposer',research_scope='scope-a',encoder=encoder,
+        source_sha256s={visible['source_ref']['sha256']})
+    assert encoder.seen==['Selected research source'] and index.ids==[visible['memory_id']]
+    index.close()
+
+
 def test_source_visibility_and_exact_span_are_required(store):
     with pytest.raises(StateStoreError, match="agent-visible"):
         add(store, "evaluator-only answer", visibility="evaluator_only")

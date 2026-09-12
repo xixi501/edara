@@ -28,10 +28,12 @@ def probe(*, directory, campaign, model, base_url, api_key_env, parameters):
 
 
 def _probe(*, directory, campaign, model, base_url, api_key_env, parameters,
-           messages, schema, validate_content, observation_id=None, input_bound=4096):
+           messages, schema, validate_content, observation_id=None, input_bound=4096,
+           expected_bucket=None, timeout=180):
     root = _directory(directory)
     root.mkdir(parents=True,exist_ok=True)
-    if campaign['bucket'] != ('judge' if model=='deepseek-v4-pro' else 'research'):
+    bucket = expected_bucket or ('judge' if model=='deepseek-v4-pro' else 'research')
+    if campaign['bucket'] != bucket:
         raise StateStoreError('Probe role differs from its campaign allocation.')
 
     class RawPolicy(NetworkPolicy):
@@ -41,7 +43,7 @@ def _probe(*, directory, campaign, model, base_url, api_key_env, parameters,
         def cache_write(self): return False
 
     policy = load_network_policy({'network':{'mode':'strict','proxy':{'mode':'direct'}}})
-    client = LLMClient(base_url,'',model=model,api_key_env=api_key_env,max_retries=0,timeout=180,
+    client = LLMClient(base_url,'',model=model,api_key_env=api_key_env,max_retries=0,timeout=timeout,
         network_policy=RawPolicy(**policy.__dict__),billing_mode='priced',
         request_options=parameters['request_options'],response_format_json=parameters['response_format_json'],
         billing_prompt_token_upper_bound=input_bound,billing_completion_token_upper_bound=parameters['max_tokens'])

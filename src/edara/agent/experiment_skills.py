@@ -20,7 +20,7 @@ from .proposal_contracts import validate_complete_execution_card, validate_compl
 from .proposal_skills import _ProposalSkill, _digest
 from .research_contracts import validate_research_model_call
 from .skill_contracts import build_skill_spec
-from .store_v2 import StateRef, StateStoreError
+from .store_v2 import ObjectRef, StateRef, StateStoreError
 
 
 CODE_GENERATE_CAPABILITY = "experiment.code.generate"
@@ -183,7 +183,7 @@ class ExperimentImplementationReviewSkill(_ProposalSkill):
         self.reviewer = reviewer
         self.reviewer_identity = self._bind_model_port(reviewer, role="reviewer")
         self.grouped=grouped
-        self._spec = build_skill_spec(skill_id="skill.experiment.implementation-review", skill_version="v2" if grouped else "v1",
+        self._spec = build_skill_spec(skill_id="skill.experiment.implementation-review", skill_version="v3" if grouped else "v1",
             capability_id=IMPLEMENTATION_REVIEW_CAPABILITY,
             input_schema={"execution_card_sha256":"sha256", "experiment_plan_sha256":"sha256",
                           "implementation_sha256":"sha256", "method_sha256":"sha256",
@@ -211,11 +211,41 @@ class ExperimentImplementationReviewSkill(_ProposalSkill):
             additions = dict(measurement_plan=self.workspace.read_json(implementation['measurement_plan_sha256']),
                 measurement_review=self.workspace.read_json(checker['measurement_review_sha256']),
                 checker=checker, checker_source_files=checker_sources(checker, self.workspace))
-        payload, receipt, usage = self.reviewer.review_implementation(execution_card=card,
-            experiment_plan=plan, method=method, implementation=implementation,
-            source_files=_source_files(implementation), **additions)
-        receipt_sha, normalized_usage = self._write_model_receipt(receipt, usage)
         from .output_feedback import validate_generated
+        part_records = []
+        if self.grouped:
+            from .experiment_review_context import (implementation_review_inputs, implementation_review_parts,
+                merge_implementation_reviews, validate_implementation_review_payload)
+            full_inputs = implementation_review_inputs(call, self.workspace.read_json,
+                lambda ref: self.workspace.store.read_blob(ref))
+            parts = implementation_review_parts(full_inputs)
+            payloads, usages = [], []
+            for part in parts:
+                candidate, receipt, usage = self.reviewer.review_implementation(**full_inputs, review_part=part)
+                if usage.get('model_calls') == 0:
+                    model = self.reviewer.model
+                    store = model.transport.journal.store
+                    if not any(store.read_object(ObjectRef.parse(store.read_object(r)['receipt_ref'])) == receipt
+                               for r in model.reuses):
+                        raise StateStoreError('Implementation review reuse lacks its original bound receipt.')
+                    receipt_sha = self.workspace.write_json(self._validated_model_receipt(receipt))['sha256']
+                else:
+                    receipt_sha, usage = self._write_model_receipt(receipt, usage)
+                candidate = validate_generated(getattr(self.reviewer, 'model', None),
+                    lambda: validate_implementation_review_payload(candidate))
+                part_records.append(dict(index=len(part_records), case_ids=part['review_partition']['case_ids'],
+                    input_sha256=_digest(part), receipt_sha256=receipt_sha))
+                payloads.append(candidate)
+                usages.append(usage)
+                if candidate['verdict'] != 'accepted':
+                    break
+            payload = merge_implementation_reviews(parts, payloads)
+            normalized_usage = {key: sum(u.get(key, 0) for u in usages) for key in {k for u in usages for k in u}}
+        else:
+            payload, receipt, usage = self.reviewer.review_implementation(execution_card=card,
+                experiment_plan=plan, method=method, implementation=implementation,
+                source_files=_source_files(implementation), **additions)
+            receipt_sha, normalized_usage = self._write_model_receipt(receipt, usage)
         def validate_payload():
             if not isinstance(payload, Mapping) or set(payload) != {"verdict","issues"}:
                 raise ArtifactValidationError("Implementation reviewer output fields differ.")
@@ -227,7 +257,7 @@ class ExperimentImplementationReviewSkill(_ProposalSkill):
                 "reviewer_identity":self.reviewer_identity, "reviewer_receipt_sha256":receipt_sha,
                 "verdict":payload["verdict"], "issues":payload["issues"], "created_at":call["created_at"]}
         if self.grouped:
-            body.update(schema_version='edara.experiment-implementation-review/v2',
+            body.update(schema_version='edara.experiment-implementation-review/v3', review_parts=part_records,
                 checker_sha256=inputs['checker_sha256'],original_result_sha256=inputs['original_result_sha256'])
         from .skill_contracts import canonical_sha256
         review = validate_generated(getattr(self.reviewer, "model", None),
@@ -236,7 +266,7 @@ class ExperimentImplementationReviewSkill(_ProposalSkill):
         reference = self.workspace.write_json(review)
         return self._complete(call, reason="experiment_implementation_independently_reviewed",
             outputs={"implementation_review_sha256":reference["sha256"],"accepted":review["verdict"]=="accepted"},
-            artifacts=[reference["sha256"],receipt_sha], usage=normalized_usage,
+            artifacts=[reference["sha256"],receipt_sha,*[p['receipt_sha256'] for p in part_records]], usage=normalized_usage,
             outcome="positive" if review["verdict"]=="accepted" else "negative")
 
 
@@ -315,11 +345,12 @@ class ExperimentRunSkill(_ProposalSkill):
 
 
 class ExperimentResultReviewSkill(_ProposalSkill):
-    def __init__(self, workspace, reviewer: ExperimentReviewerPort):
+    def __init__(self, workspace, reviewer: ExperimentReviewerPort, *, grouped=False):
         super().__init__(workspace)
         self.reviewer = reviewer
         self.reviewer_identity = self._bind_model_port(reviewer, role="reviewer")
-        self._spec = build_skill_spec(skill_id="skill.experiment.result-review", skill_version="v1",
+        self.grouped = grouped
+        self._spec = build_skill_spec(skill_id="skill.experiment.result-review", skill_version="v2" if grouped else "v1",
             capability_id=RESULT_REVIEW_CAPABILITY,
             input_schema={"execution_card_sha256":"sha256","experiment_result_sha256":"sha256"},
             output_schema={"result_review_sha256":"sha256"},
@@ -343,9 +374,42 @@ class ExperimentResultReviewSkill(_ProposalSkill):
         if result['schema_version']=='edara.experiment-result/v3':
             additions=dict(measurement_plan=self.workspace.read_json(result['measurement_plan_sha256']),
                 verification=None if result['verification_sha256'] is None else self.workspace.read_json(result['verification_sha256']))
-        payload,receipt,usage=self.reviewer.review_result(execution_card=card,result=result,stdout=stdout,stderr=stderr,**additions)
-        receipt_sha,normalized_usage=self._write_model_receipt(receipt,usage)
         from .output_feedback import validate_generated
+        part_records = []
+        if self.grouped:
+            from .experiment_review_context import (result_review_inputs, result_review_parts,
+                result_review_summary, validate_result_review_payload)
+            full_inputs = result_review_inputs(call, self.workspace.read_json,
+                lambda sha: self.workspace.read_bytes(sha, suffix='experiment'))
+            parts = result_review_parts(full_inputs)
+            payloads, usages = [], []
+            def interpret(part):
+                candidate, receipt, usage = self.reviewer.review_result(execution_card=card, result=result,
+                    stdout=stdout, stderr=stderr, **additions, review_part=part)
+                if usage.get('model_calls') == 0:
+                    model = self.reviewer.model
+                    store = model.transport.journal.store
+                    if not any(store.read_object(ObjectRef.parse(store.read_object(r)['receipt_ref'])) == receipt
+                               for r in model.reuses):
+                        raise StateStoreError('Result review reuse lacks its original bound receipt.')
+                    receipt_sha = self.workspace.write_json(self._validated_model_receipt(receipt))['sha256']
+                else:
+                    receipt_sha, usage = self._write_model_receipt(receipt, usage)
+                candidate = validate_generated(getattr(self.reviewer, 'model', None),
+                    lambda: validate_result_review_payload(candidate, execution_validity=result['execution_validity']))
+                usages.append(usage)
+                return candidate, receipt_sha
+            for part in parts:
+                payload, receipt_sha = interpret(part)
+                payloads.append(payload)
+                part_records.append(dict(index=len(part_records), input_sha256=_digest(part), receipt_sha256=receipt_sha))
+            synthesis = parts[0] if len(parts) == 1 else result_review_summary(full_inputs, parts, payloads)
+            if len(parts) > 1:
+                payload, receipt_sha = interpret(synthesis)
+            normalized_usage = {key: sum(u.get(key, 0) for u in usages) for key in {k for u in usages for k in u}}
+        else:
+            payload,receipt,usage=self.reviewer.review_result(execution_card=card,result=result,stdout=stdout,stderr=stderr,**additions)
+            receipt_sha,normalized_usage=self._write_model_receipt(receipt,usage)
         def validate_payload():
             if not isinstance(payload,Mapping) or set(payload)!={"verdict","findings","limitations"}:
                 raise ArtifactValidationError("Result reviewer output fields differ.")
@@ -358,13 +422,17 @@ class ExperimentResultReviewSkill(_ProposalSkill):
               "reviewer_identity":self.reviewer_identity,"reviewer_receipt_sha256":receipt_sha,
               "verdict":payload["verdict"],"findings":payload["findings"],"limitations":payload["limitations"],
               "created_at":call["created_at"]}
+        if self.grouped:
+            body.update(schema_version='edara.experiment-result-review/v2', review_parts=part_records,
+                        synthesis_input_sha256=_digest(synthesis))
         from .skill_contracts import canonical_sha256
         review=validate_generated(getattr(self.reviewer, "model", None),
             lambda: validate_result_review(
                 {**body,"review_id":"experiment-result-review-"+canonical_sha256(body)}))
         reference=self.workspace.write_json(review)
         return self._complete(call,reason="experiment_result_independently_reviewed",
-            outputs={"result_review_sha256":reference["sha256"]},artifacts=[reference["sha256"],receipt_sha],
+            outputs={"result_review_sha256":reference["sha256"]},
+            artifacts=list(dict.fromkeys([reference["sha256"],receipt_sha,*[p['receipt_sha256'] for p in part_records]])),
             usage=normalized_usage,outcome="positive" if review["verdict"]=="supports" else "inconclusive")
 
 
@@ -451,7 +519,7 @@ class ExperimentCapabilityPack:
         return [ExperimentCodeGenerateSkill(self.workspace,self.codex_adapter,work_root=self.work_root,
                     python_executable=self.python_executable,isolated=self.isolated,grouped=self.grouped,repairable=self.repairable),
                 ExperimentImplementationReviewSkill(self.workspace,self.reviewer,grouped=self.grouped),
-                ExperimentRunSkill(self.workspace,self.runner,isolated=self.isolated,grouped=self.grouped),ExperimentResultReviewSkill(self.workspace,self.reviewer),
+                ExperimentRunSkill(self.workspace,self.runner,isolated=self.isolated,grouped=self.grouped),ExperimentResultReviewSkill(self.workspace,self.reviewer,grouped=self.grouped),
                 ExperimentEvidenceRequestSkill(self.workspace),
                 *(ExperimentFeedbackDecisionSkill(self.workspace,capability,isolated=self.isolated) for capability in FEEDBACK_ACTIONS)]
 

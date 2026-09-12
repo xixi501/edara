@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import ExitStack
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from pathlib import Path
 
@@ -15,6 +16,7 @@ SCHEMA = 'edara.acceptance-campaign/v1'
 BUCKETS = {'research': 9000, 'judge': 1000}
 LIMIT_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v1'
 FUNDING_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v2'
+JUDGE_MODEL_AMENDMENT_SCHEMA = 'edara.campaign-judge-model-amendment/v1'
 OPERATIONAL_LIMITS = ('max_calls', 'max_total_tokens')
 
 
@@ -28,6 +30,97 @@ def _current_experiment_round(completed):
     return [e for e in completed if StateRef.parse(e['skill_invocation']['source_state_ref']).sequence > boundary]
 
 
+
+def _implementation_review_calls(view, plan, completed, active, operation_id):
+    """Protect all required review parts once the actual code and checker exist."""
+    from .experiment_review_context import implementation_review_inputs, implementation_review_parts
+    capability = 'experiment.implementation.review'
+    def read(digest):
+        ref = view.reference('research_artifacts', digest)
+        if ref is None:
+            raise StateStoreError('Review budget input is outside the current artifact scope.')
+        return view.read_object(ref)
+    def count(call):
+        inputs = implementation_review_inputs(call, read, view.read_blob)
+        return len(implementation_review_parts(inputs))
+    if active is not None and active['invocation']['capability_id'] == capability:
+        if active['skill_spec']['skill_version'] != 'v3':
+            return 0
+        ordinal = int(operation_id.rsplit(':', 1)[1])
+        return max(0, count(active['invocation']) - ordinal - 1)
+    history = {e['skill_invocation']['plan_node_id']: e for e in completed}
+    counts = []
+    for node in plan.values():
+        if node['capability_id'] != capability or node['state'] not in {'ready', 'pending'}:
+            continue
+        def dependency_outputs(key):
+            frontier, seen = set(node['dependencies']), set()
+            while frontier:
+                found = {history[n]['skill_result']['outputs'][key] for n in frontier
+                         if n in history and key in history[n]['skill_result']['outputs']}
+                if found:
+                    return sorted(found)
+                seen.update(frontier)
+                frontier = {parent for n in frontier if n in plan for parent in plan[n]['dependencies']} - seen
+            return []
+        codes = dependency_outputs('implementation_sha256')
+        checkers = dependency_outputs('checker_sha256')
+        if len(codes) == len(checkers) == 1:
+            implementation = read(codes[0])
+            call = dict(inputs={k: implementation[k] for k in
+                ('execution_card_sha256', 'experiment_plan_sha256', 'method_sha256')})
+            call['inputs'].update(implementation_sha256=codes[0], checker_sha256=checkers[0])
+            counts.append(count(call))
+    # Until both implementations are available, retain the existing one-call
+    # floor. It is recalculated before every subsequent paid request.
+    return sum(counts) if counts else 1
+
+
+
+def _result_review_calls(view, completed, active, operation_id):
+    """Recompute interpretation protection from actual results or frozen output groups."""
+    from .experiment_review_context import (result_review_inputs, result_review_parts,
+                                            result_review_call_bound)
+    capability = 'experiment.result.review'
+    def read(digest):
+        ref = view.reference('research_artifacts', digest)
+        if ref is None:
+            raise StateStoreError('Result budget input is outside the current artifact scope.')
+        return view.read_object(ref)
+    def blob(digest):
+        ref = view.reference('research_artifacts', digest)
+        if ref is None:
+            raise StateStoreError('Result budget log is outside the current artifact scope.')
+        return view.read_blob(ref)
+    def count(call):
+        parts = result_review_parts(result_review_inputs(call, read, blob))
+        return len(parts) + int(len(parts) > 1)
+    if active is not None and active['invocation']['capability_id'] == capability:
+        if active['skill_spec']['skill_version'] != 'v2':
+            return 0
+        ordinal = int(operation_id.rsplit(':', 1)[1])
+        return max(0, count(active['invocation']) - ordinal - 1)
+    # Only the current experiment round's verified executions are supplied.
+    # The newest saved result supersedes its unverified predecessor for sizing.
+    for execution in reversed(completed):
+        outputs = execution['skill_result']['outputs']
+        digest = outputs.get('experiment_result_sha256')
+        if digest is not None:
+            result = read(digest)
+            return count(dict(inputs=dict(execution_card_sha256=result['execution_card_sha256'],
+                                           experiment_result_sha256=digest)))
+    # Before outputs exist, use the declared groups, never a fabricated result
+    # or an extra reservation. Actual inputs replace this estimate later.
+    for execution in reversed(completed):
+        outputs = execution['skill_result']['outputs']
+        digest = outputs.get('measurement_plan_sha256')
+        if digest is None:
+            continue
+        measurement = read(digest)
+        return result_review_call_bound(measurement, read(measurement['execution_card_sha256']))
+    return 1
+
+
 def _directory(path):
     path = Path(path)
     if not path.is_absolute() or (os.name == 'nt' and path.drive.lower() != 'd:'):
@@ -35,22 +128,59 @@ def _directory(path):
     return _checked_path(path)
 
 
-def _lock(root):
-    handle = _checked_path(root / '.budget.lock').open('a+b')
+def _file_lock(path, *, shared=False):
+    handle = _checked_path(path).open('a+b')
     try:
         if handle.tell() == 0:
             handle.write(b'0'); handle.flush()
         handle.seek(0)
         if os.name == 'nt':
             import msvcrt
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            if shared:
+                import ctypes
+                from ctypes import wintypes
+                class Overlapped(ctypes.Structure):
+                    _fields_ = [('Internal', ctypes.c_size_t), ('InternalHigh', ctypes.c_size_t),
+                                ('Offset', wintypes.DWORD), ('OffsetHigh', wintypes.DWORD),
+                                ('hEvent', wintypes.HANDLE)]
+                kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+                kernel.LockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+                                             wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(Overlapped)]
+                kernel.LockFileEx.restype = wintypes.BOOL
+                if not kernel.LockFileEx(msvcrt.get_osfhandle(handle.fileno()), 1, 0, 1, 0,
+                                         ctypes.byref(Overlapped())):
+                    raise ctypes.WinError(ctypes.get_last_error())
+            else:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(handle.fileno(), (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
     except OSError as error:
         handle.close()
         raise StateStoreError('Another process owns this campaign budget.') from error
     return handle
+
+
+def _lock(root, bucket=None):
+    """Keep old exclusive writers out; allow independent current bucket writers."""
+    locks = ExitStack()
+    try:
+        locks.enter_context(_file_lock(root / '.budget.lock', shared=bucket is not None))
+        for name in ([bucket] if bucket is not None else sorted(BUCKETS)):
+            locks.enter_context(_file_lock(root / ('.budget.' + name + '.lock')))
+        return locks
+    except BaseException:
+        locks.close()
+        raise
+
+
+def _price_row(row, fx):
+    rate = lambda key: int((Decimal(str(row[key])) * 1000000 / fx).to_integral_value(rounding=ROUND_CEILING))
+    return dict(base_url=row['base_url'], model=row['model'],
+        response_model_aliases=row['response_model_aliases'],
+        input_microusd_per_million_tokens=rate('input_cny_per_million_tokens'),
+        output_microusd_per_million_tokens=rate('output_cny_per_million_tokens'),
+        source_url=row['source_url'], source_checked_on=row['source_checked_on'])
 
 
 def campaign_policy(manifest, bucket):
@@ -64,12 +194,7 @@ def campaign_policy(manifest, bucket):
     for row in manifest['prices']:
         if row['model'] not in wanted:
             continue
-        rate = lambda key: int((Decimal(str(row[key])) * 1000000 / fx).to_integral_value(rounding=ROUND_CEILING))
-        priced.append(dict(base_url=row['base_url'], model=row['model'],
-            response_model_aliases=row['response_model_aliases'],
-            input_microusd_per_million_tokens=rate('input_cny_per_million_tokens'),
-            output_microusd_per_million_tokens=rate('output_cny_per_million_tokens'),
-            source_url=row['source_url'], source_checked_on=row['source_checked_on']))
+        priced.append(_price_row(row, fx))
     if {p['model'] for p in priced} != wanted or len(priced) != len(wanted):
         raise StateStoreError('Each exact campaign model needs one verified price.')
     policy = dict(schema_version=POLICY_SCHEMA_VERSION, currency='USD', pricing=priced,
@@ -103,8 +228,8 @@ def _effective_campaign(root, manifest, binding, receipt):
     policy = receipt['policy']
     if policy == base:
         return policy, BUCKETS[binding['bucket']]
-    if binding['bucket'] != 'research':
-        raise StateStoreError('Judge allocation cannot be changed by a research amendment.')
+    if binding['bucket'] == 'judge':
+        return _effective_judge_model(root, manifest, binding, receipt, base)
     archive = _checked_path(root/'limit-amendments')
     amendment = json.loads(_checked_path(archive/(receipt['policy_sha256']+'.json')).read_bytes())
     if (amendment.get('schema_version') not in {LIMIT_AMENDMENT_SCHEMA,FUNDING_AMENDMENT_SCHEMA}
@@ -138,6 +263,82 @@ def _effective_campaign(root, manifest, binding, receipt):
             or receipt['attempts'][:len(previous['attempts'])] != previous['attempts']):
         raise StateStoreError('Campaign amendment changed prior attempts or fees.')
     return policy, target_fen
+
+
+def _judge_model_policy(manifest, base, price):
+    """One explicit replacement for the unused evaluation model, with no new funds."""
+    if (price.get('model') != 'deepseek-flash' or price.get('base_url') != 'https://api.deepseek.com'
+            or price.get('response_model_aliases') != ['deepseek-flash']
+            or not str(price.get('source_url', '')).startswith('https://api-docs.deepseek.com/')):
+        raise StateStoreError('Judge model amendment requires the authorized exact model and official price source.')
+    policy = dict(base, pricing=[_price_row(price, Decimal(manifest['conversion']['cny_per_usd']))])
+    policy_sha256(policy)
+    return policy
+
+
+def _effective_judge_model(root, manifest, binding, receipt, base):
+    archive = _checked_path(root / 'judge-model-amendments')
+    amendment = json.loads(_checked_path(archive / (receipt['policy_sha256'] + '.json')).read_bytes())
+    if (amendment.get('schema_version') != JUDGE_MODEL_AMENDMENT_SCHEMA
+            or amendment.get('binding') != binding or not amendment.get('reason')
+            or amendment.get('target_policy') != receipt['policy']
+            or amendment.get('budget_fen') != BUCKETS['judge']):
+        raise StateStoreError('Judge model lacks its bound amendment.')
+    sha = amendment['previous_receipt_sha256']
+    if not isinstance(sha, str) or len(sha) != 64 or any(c not in '0123456789abcdef' for c in sha):
+        raise StateStoreError('Invalid prior Judge receipt identity.')
+    raw = _checked_path(archive / (sha + '.receipt.json')).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != sha:
+        raise StateStoreError('Prior Judge receipt snapshot changed.')
+    previous = json.loads(raw)
+    validate_budget_receipt(previous)
+    if previous['policy'] != base or previous['attempts']:
+        raise StateStoreError('Judge model amendment requires the unused original ledger.')
+    if receipt['policy'] != _judge_model_policy(manifest, base, amendment['price']):
+        raise StateStoreError('Judge model amendment changed its allocation, limits or sourced price.')
+    return receipt['policy'], BUCKETS['judge']
+
+
+def amend_unused_judge_model(binding, *, price, expected_receipt_sha256, reason):
+    """Explicit operator choice; retain the unused receipt and original manifest."""
+    if (set(binding) != {'directory', 'manifest_sha256', 'bucket'} or binding['bucket'] != 'judge'
+            or not isinstance(reason, str) or not reason.strip()):
+        raise StateStoreError('Judge model amendment requires a Judge binding and explicit reason.')
+    root = _directory(binding['directory'])
+    handle = _lock(root)
+    try:
+        manifest_raw = _checked_path(root / 'campaign.json').read_bytes()
+        if hashlib.sha256(manifest_raw).hexdigest() != binding['manifest_sha256']:
+            raise StateStoreError('Frozen campaign manifest changed.')
+        manifest = json.loads(manifest_raw)
+        path = _checked_path(root / 'judge.json')
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected_receipt_sha256:
+            raise StateStoreError('Judge receipt changed before model amendment.')
+        previous = json.loads(raw)
+        policy, _ = _effective_campaign(root, manifest, binding, previous)
+        if previous['attempts'] or policy != campaign_policy(manifest, 'judge'):
+            raise StateStoreError('Judge model amendment requires the unused original ledger.')
+        target = _judge_model_policy(manifest, policy, price)
+        target_sha = policy_sha256(target)
+        updated = dict(previous, policy=target, policy_sha256=target_sha)
+        validate_budget_receipt(updated)
+        archive = _checked_path(root / 'judge-model-amendments')
+        archive.mkdir(exist_ok=True)
+        snapshot = _checked_path(archive / (expected_receipt_sha256 + '.receipt.json'))
+        amendment_path = _checked_path(archive / (target_sha + '.json'))
+        if snapshot.exists() or amendment_path.exists():
+            raise StateStoreError('Judge model amendment already staged; inspect its retained records.')
+        amendment = dict(schema_version=JUDGE_MODEL_AMENDMENT_SCHEMA, binding=dict(binding), reason=reason,
+            previous_receipt_sha256=expected_receipt_sha256, target_policy=target, price=dict(price),
+            budget_fen=BUCKETS['judge'])
+        atomic_write_bytes(snapshot, raw)
+        atomic_write_json(amendment_path, amendment)
+        _effective_campaign(root, manifest, binding, updated)
+        atomic_write_json(path, updated)
+        return amendment
+    finally:
+        handle.close()
 
 
 def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_receipt_sha256, reason,
@@ -197,7 +398,7 @@ def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_rec
 
 
 class CampaignLedger(LLMBudgetLedger):
-    """A campaign writer lock lasts for the caller's run or isolated probe."""
+    """A bucket writer lock lasts for the caller's run or isolated probe."""
 
     def __init__(self, binding, *, scope_id, response_model_exception=None):
         from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
@@ -209,7 +410,7 @@ class CampaignLedger(LLMBudgetLedger):
         self.binding = dict(binding)
         self.scope_id = scope_id
         self.root = _directory(binding['directory'])
-        self._campaign_handle = _lock(self.root)
+        self._campaign_handle = _lock(self.root, binding['bucket'])
         self._request = None
         self._future_call_minimum = 0
         try:
@@ -277,10 +478,16 @@ class CampaignLedger(LLMBudgetLedger):
             and e['skill_result']['outputs'].get('accepted') is True for e in completed)
         result_reviewed = any(e['skill_invocation']['capability_id']=='experiment.result.review' for e in completed)
         pending = []
-        if not implementation_reviewed and capability not in {'experiment.implementation.review','experiment.result.review'}:
-            pending.append('scientific_reviewer')
-        if not result_reviewed and capability != 'experiment.result.review':
-            pending.append('scientific_reviewer')
+        if not implementation_reviewed and capability != 'experiment.result.review':
+            calls = (_implementation_review_calls(view, plan, completed, active, request['operation_id'])
+                     if config['schema_version'] == 'edara.agent-runtime-config/v9'
+                     else int(capability != 'experiment.implementation.review'))
+            pending.extend(['scientific_reviewer'] * calls)
+        if not result_reviewed:
+            calls = (_result_review_calls(view, completed, active, request['operation_id'])
+                     if config['schema_version'] == 'edara.agent-runtime-config/v9'
+                     else int(capability != 'experiment.result.review'))
+            pending.extend(['scientific_reviewer'] * calls)
         if config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9'}:
             for needed,role,success_key in (
                 ('experiment.measurement.plan','proposer',None),

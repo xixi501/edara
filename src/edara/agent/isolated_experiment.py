@@ -329,6 +329,20 @@ class IsolatedCodingAdapter:
                     kind='trial',card_sha256=bundle['execution_card_sha256'])
                 validate_collected_operation(record)
                 row['trial'] = record
+                # Keep small, declared JSON diagnostics in the existing Store
+                # records. Large measurements remain original trial files.
+                for item in record['result']['output_files']:
+                    if not item['path'].endswith('.json') or item['size_bytes'] > 32_768:
+                        continue
+                    raw = _checked_path(operation/'outputs'/item['path']).read_bytes()
+                    if hashlib.sha256(raw).hexdigest() != item['sha256']:
+                        raise StateStoreError('Trial diagnostic differs from its collected output.')
+                    try:
+                        json.loads(raw)
+                    except (ValueError, UnicodeError):
+                        continue
+                    row['records'].append(dict(path='trial/outputs/'+item['path'],
+                        object_ref=self.workspace.write_bytes(raw,suffix='experiment')))
                 previous['trial'] = dict(operation=record,
                     stdout=(operation/'stdout.log').read_text(encoding='utf-8',errors='replace'),
                     stderr=(operation/'stderr.log').read_text(encoding='utf-8',errors='replace'))
@@ -483,7 +497,7 @@ def validate_native_isolated_execution(view, execution, batch):
             raise StateStoreError('Isolated experiment input or output is outside this execution.')
         return view.read_object(ref)
     capability = call['capability_id']
-    validate_experiment_review_response(view, call, result, read)
+    validate_experiment_review_response(view, call, result, read, batch)
     if capability.startswith('experiment.feedback.') and prepared['skill_spec']['skill_version']=='v2':
         from .experiment_feedback import build_feedback
         expected = build_feedback(view,call,read(call['inputs']['result_review_sha256']))
@@ -584,7 +598,146 @@ def validate_native_isolated_execution(view, execution, batch):
         raise StateStoreError('Formal validity differs from independently recomputed original measurements.')
 
 
-def validate_experiment_review_response(view, call, result, read):
+def _validate_partitioned_implementation_review(view, call, result, read, batch):
+    from .experiment_review_context import (implementation_review_inputs, implementation_review_parts,
+        merge_implementation_reviews, PARTITIONED_REVIEW_SCHEMA)
+    from .experiment_cycle import validate_implementation_review
+    from .model_recovery import active_calls
+    from .model_transport import read_provider_delivery, provider_response_content, research_request_sha256
+    from .model_budget_state import read_model_authorization
+    from .output_composition import effective_payload
+    from .proposal_model_ports import _EXPERIMENT_IMPLEMENTATION_REVIEW_SYSTEM
+    actual = validate_implementation_review(read(result['outputs']['implementation_review_sha256']))
+    if actual['schema_version'] != PARTITIONED_REVIEW_SCHEMA:
+        raise StateStoreError('Partitioned implementation review uses the wrong artifact version.')
+    inputs = implementation_review_inputs(call, read, view.read_blob)
+    implementation, checker = inputs['implementation'], inputs['checker']
+    if (checker['measurement_plan_sha256'] != implementation['measurement_plan_sha256']
+            or not all(r['comparison']['valid'] for r in checker['validation_runs'])):
+        raise StateStoreError('Implementation review uses an unbound or untested checker.')
+    original = call['inputs']['original_result_sha256']
+    if original != '0'*64 and read(read(original)['attempt_sha256'])['implementation_sha256'] != call['inputs']['implementation_sha256']:
+        raise StateStoreError('Recomputation review belongs to another implementation.')
+    parts = implementation_review_parts(inputs)
+    records = []
+    for _, record in active_calls(view):
+        request = view.read_object(ObjectRef.parse(record['request_ref']))
+        if request['operation_id'].startswith(call['invocation_id']+':model:'):
+            records.append((record,request))
+    for update in (() if batch is None else batch.updates):
+        if update.collection != 'output_reuses':
+            continue
+        reuse = view.read_object(update.value)
+        if reuse['invocation_id'] == call['invocation_id']:
+            record = view.get('model_calls',reuse['call_id'])
+            records.append((record,view.read_object(ObjectRef.parse(record['request_ref']))))
+    records.sort(key=lambda pair:int(pair[1]['operation_id'].rsplit(':',1)[1]))
+    if not records or len(records) != len(actual['review_parts']) or len(records) > len(parts):
+        raise StateStoreError('Implementation review omits or adds original part responses.')
+    identity = read_model_authorization(view)['roles']['scientific_reviewer']['identity']
+    payloads = []
+    for index, ((record,request), binding) in enumerate(zip(records,actual['review_parts'])):
+        if record['phase'] not in {'received','committed'} or int(request['operation_id'].rsplit(':',1)[1]) != index:
+            raise StateStoreError('Implementation review response sequence differs.')
+        prompt = json.loads(context_query(request).split('\n<output_correction>\n',1)[0])
+        part = parts[index]
+        if (request['messages'][0]['content'] != _EXPERIMENT_IMPLEMENTATION_REVIEW_SYSTEM
+                or request['model_identity'] != identity or prompt['operation'] != 'review_experiment_implementation'
+                or prompt['inputs'] != part or binding['index'] != index
+                or binding['input_sha256'] != hashlib.sha256(canonical_json_bytes(part)).hexdigest()
+                or binding['case_ids'] != part['review_partition']['case_ids']):
+            raise StateStoreError('Implementation review part differs from its scientific inputs.')
+        receipt_sha = binding['receipt_sha256']
+        receipt = read(receipt_sha)
+        response,_ = read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
+            model_id=request['model_identity']['model_id'],usage=record['usage'],view=view)
+        if (receipt_sha not in result['output_artifact_sha256']
+                or receipt['request_sha256'] != research_request_sha256(request['model_identity'],request['messages'])
+                or receipt['response_sha256'] != hashlib.sha256(provider_response_content(response).encode()).hexdigest()):
+            raise StateStoreError('Implementation review part lacks its original receipt.')
+        payloads.append(effective_payload(view,record['call_id'],() if batch is None else batch.audit_refs))
+    try:
+        merged = merge_implementation_reviews(parts,payloads)
+    except ArtifactValidationError as exc:
+        raise StateStoreError(str(exc)) from exc
+    if (actual['reviewer_identity'] != identity or actual['source_state_ref'] != call['source_state_ref']
+            or actual['created_at'] != call['created_at']
+            or any(actual[k] != call['inputs'][k] for k in ('execution_card_sha256','implementation_sha256','checker_sha256','original_result_sha256'))
+            or actual['verdict'] != merged['verdict'] or actual['issues'] != merged['issues']
+            or result['outputs']['accepted'] != (merged['verdict'] == 'accepted')):
+        raise StateStoreError('Implementation review differs from the complete original part judgments.')
+
+
+def _validate_partitioned_result_review(view, call, result, read, batch):
+    from .experiment_review_context import (result_review_inputs, result_review_parts,
+        result_review_summary, validate_result_review_payload, PARTITIONED_RESULT_SCHEMA)
+    from .experiment_cycle import validate_result_review
+    from .model_recovery import active_calls
+    from .model_transport import read_provider_delivery, provider_response_content, research_request_sha256
+    from .model_budget_state import read_model_authorization
+    from .output_composition import effective_payload
+    from .proposal_model_ports import _EXPERIMENT_RESULT_REVIEW_SYSTEM
+    actual = validate_result_review(read(result['outputs']['result_review_sha256']))
+    if actual['schema_version'] != PARTITIONED_RESULT_SCHEMA:
+        raise StateStoreError('Partitioned result review uses the wrong artifact version.')
+    inputs = result_review_inputs(call, read,
+        lambda sha: view.read_blob(view.reference('research_artifacts', sha)))
+    parts = result_review_parts(inputs)
+    records = []
+    for _, record in active_calls(view):
+        request = view.read_object(ObjectRef.parse(record['request_ref']))
+        if request['operation_id'].startswith(call['invocation_id'] + ':model:'):
+            records.append((record, request))
+    for update in (() if batch is None else batch.updates):
+        if update.collection == 'output_reuses':
+            reuse = view.read_object(update.value)
+            if reuse['invocation_id'] == call['invocation_id']:
+                record = view.get('model_calls', reuse['call_id'])
+                records.append((record, view.read_object(ObjectRef.parse(record['request_ref']))))
+    records.sort(key=lambda pair: int(pair[1]['operation_id'].rsplit(':', 1)[1]))
+    expected_calls = len(parts) + (len(parts) > 1)
+    if len(records) != expected_calls or len(actual['review_parts']) != len(parts):
+        raise StateStoreError('Result review omits or adds independent part responses.')
+    identity = read_model_authorization(view)['roles']['scientific_reviewer']['identity']
+    payloads = []
+    final_input = None
+    for index, (record, request) in enumerate(records):
+        if record['phase'] not in {'received', 'committed'} or int(request['operation_id'].rsplit(':', 1)[1]) != index:
+            raise StateStoreError('Result review response sequence differs.')
+        prompt = json.loads(context_query(request).split('\n<output_correction>\n', 1)[0])
+        part = parts[index] if index < len(parts) else result_review_summary(inputs, parts, payloads)
+        binding = actual['review_parts'][index] if index < len(parts) else dict(
+            input_sha256=actual['synthesis_input_sha256'], receipt_sha256=actual['reviewer_receipt_sha256'])
+        if (request['messages'][0]['content'] != _EXPERIMENT_RESULT_REVIEW_SYSTEM
+                or request['model_identity'] != identity or prompt['operation'] != 'review_experiment_result'
+                or prompt['inputs'] != part or binding['input_sha256'] != hashlib.sha256(canonical_json_bytes(part)).hexdigest()):
+            raise StateStoreError('Result review part differs from its complete scientific inputs.')
+        receipt_sha = binding['receipt_sha256']
+        receipt = read(receipt_sha)
+        response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
+            model_id=request['model_identity']['model_id'], usage=record['usage'], view=view)
+        if (receipt_sha not in result['output_artifact_sha256']
+                or receipt['request_sha256'] != research_request_sha256(request['model_identity'], request['messages'])
+                or receipt['response_sha256'] != hashlib.sha256(provider_response_content(response).encode()).hexdigest()):
+            raise StateStoreError('Result review part lacks its original request and response receipt.')
+        payload = effective_payload(view, record['call_id'], () if batch is None else batch.audit_refs)
+        try:
+            validate_result_review_payload(payload, execution_validity=inputs['result']['execution_validity'])
+        except ArtifactValidationError as exc:
+            raise StateStoreError(str(exc)) from exc
+        payloads.append(payload)
+        final_input = part
+    if (actual['reviewer_identity'] != identity or actual['source_state_ref'] != call['source_state_ref']
+            or actual['created_at'] != call['created_at']
+            or actual['execution_card_sha256'] != call['inputs']['execution_card_sha256']
+            or actual['result_sha256'] != call['inputs']['experiment_result_sha256']
+            or actual['synthesis_input_sha256'] != hashlib.sha256(canonical_json_bytes(final_input)).hexdigest()
+            or actual['reviewer_receipt_sha256'] != (actual['review_parts'][0]['receipt_sha256'] if len(parts) == 1 else binding['receipt_sha256'])
+            or any(actual[k] != payloads[-1][k] for k in ('verdict', 'findings', 'limitations'))):
+        raise StateStoreError('Result interpretation differs from its complete original judgments.')
+
+
+def validate_experiment_review_response(view, call, result, read, batch=None):
     from .experiment_skills import IMPLEMENTATION_REVIEW_CAPABILITY, RESULT_REVIEW_CAPABILITY
     if call['capability_id'] not in {IMPLEMENTATION_REVIEW_CAPABILITY, RESULT_REVIEW_CAPABILITY}:
         return
@@ -593,6 +746,13 @@ def validate_experiment_review_response(view, call, result, read):
     source = read(call['inputs'][source_key])
     if source['schema_version'] not in {ISOLATED_IMPLEMENTATION_SCHEMA, ISOLATED_RESULT_SCHEMA,
             'edara.experiment-implementation/v3', 'edara.experiment-implementation/v4', 'edara.experiment-result/v3'}:
+        return
+    prepared = view.get('skill_invocations',call['invocation_id'])
+    if implementation_review and prepared['skill_spec']['skill_version'] == 'v3':
+        _validate_partitioned_implementation_review(view,call,result,read,batch)
+        return
+    if not implementation_review and prepared['skill_spec']['skill_version'] == 'v2':
+        _validate_partitioned_result_review(view,call,result,read,batch)
         return
     from edara.llm.client import parse_json_response
     from .model_transport import read_provider_delivery, provider_response_content
@@ -652,6 +812,9 @@ def validate_experiment_review_response(view, call, result, read):
         original_sha=call['inputs']['original_result_sha256']
         if original_sha!='0'*64 and read(read(original_sha)['attempt_sha256'])['implementation_sha256']!=call['inputs']['implementation_sha256']:
             raise StateStoreError('Recomputation review belongs to another formal implementation.')
+    if 'review_context' in prompt['inputs']:
+        from .experiment_review_context import project_review_inputs
+        inputs = project_review_inputs(inputs)
     reviewer = read_model_authorization(view)['roles']['scientific_reviewer']['identity']
     if (request['messages'][0]['content']!=system or prompt['operation']!=operation or prompt['inputs']!=inputs
             or request['model_identity']!=reviewer or actual['reviewer_identity']!=reviewer

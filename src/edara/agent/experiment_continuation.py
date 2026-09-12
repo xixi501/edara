@@ -16,9 +16,61 @@ from .store_v2 import ObjectRef, StateRef, StateStoreError
 SCHEMA = 'edara.reviewed-experiment-input/v2'
 REVIEWED_SCHEMA = 'edara.reviewed-experiment-input/v3'
 CAPTURE_SCHEMA = 'edara.reviewed-experiment-continuation/v1'
+TRIAL_SOURCE_SCHEMA = 'edara.coding-trial-source/v1'
+TRIAL_JSON_MAX_BYTES = 32768
 
 
-def captured_continuation(bundle, proof_ref):
+def validate_trial_source(value):
+    """Historical trial bytes remain tied to the original implementation and operation."""
+    from .grouped_measurements import _fields
+    from .experiment_cycle import validate_implementation
+    from .isolated_experiment import validate_collected_operation
+    from .container_execution import relative_file
+    _fields(value,'schema_version source_state_ref source_code_identity source_implementation round operation files',
+            'Historical coding trial')
+    if value['schema_version'] != TRIAL_SOURCE_SCHEMA:
+        raise ArtifactValidationError('Unsupported historical coding trial.')
+    state = StateRef.parse(value['source_state_ref'])
+    source = _fields(value['source_implementation'],'ref value','Historical implementation source')
+    ref = ObjectRef.parse(source['ref'])
+    implementation = validate_implementation(source['value'])
+    raw = canonical_json_bytes(implementation)
+    original = StateRef.parse(implementation['source_state_ref'])
+    if (ref.kind != 'research_artifact' or ref.run_id != state.run_id
+            or original.run_id != state.run_id or original.sequence > state.sequence
+            or ref.sha256 != hashlib.sha256(raw).hexdigest() or ref.size_bytes != len(raw)
+            or ref.object_schema != implementation['schema_version']):
+        raise ArtifactValidationError('Historical trial implementation source differs.')
+    turns = [r for r in implementation['coding_rounds'] if r['round'] == value['round']]
+    operation = validate_collected_operation(value['operation'])
+    if (len(turns) != 1 or turns[0]['trial'] != operation or operation['binding']['kind'] != 'trial'
+            or operation['binding']['card_sha256'] != implementation['execution_card_sha256']
+            or operation['binding']['source_files'] != turns[0]['source_files']):
+        raise ArtifactValidationError('Historical trial differs from its original coding round.')
+    expected = {r['path']:r for r in operation['result']['output_files']
+                if r['path'].lower().endswith('.json') and r['size_bytes'] <= TRIAL_JSON_MAX_BYTES}
+    seen = set()
+    for row in value['files']:
+        _fields(row,'path sha256 size_bytes content_base64','Historical trial output')
+        path = relative_file(row['path'])
+        raw = base64.b64decode(row['content_base64'],validate=True)
+        if (path in seen or expected.get(path) != {k:row[k] for k in ('path','sha256','size_bytes')}
+                or len(raw) != row['size_bytes'] or hashlib.sha256(raw).hexdigest() != row['sha256']):
+            raise ArtifactValidationError('Historical trial output bytes differ from the operation manifest.')
+        json.loads(raw)
+        seen.add(path)
+    if seen != set(expected):
+        raise ArtifactValidationError('Historical trial omits a bounded JSON diagnostic.')
+    return value
+
+
+def _adoption_input_projection(value):
+    return dict(roots=value['roots'],source_state_ref=value['source_state_ref'],
+        input_sha256=hashlib.sha256(canonical_json_bytes(value)).hexdigest(),
+        objects=[r for r in value['objects'] if r['encoding']=='json'])
+
+
+def captured_continuation(bundle, proof_ref, *, include_adoption_input=True):
     """Small read projection; the complete original bytes remain in the proof blob."""
     original=bundle['continuation']['design_input']
     content={k:v for k,v in bundle['continuation'].items() if k not in {
@@ -29,6 +81,8 @@ def captured_continuation(bundle, proof_ref):
         content['original_design']={k:original[k] for k in ('roots','source_state_ref')}
         content['original_design'].update(input_sha256=hashlib.sha256(canonical_json_bytes(original)).hexdigest(),
             objects=[r for r in original['objects'] if r['encoding']=='json'])
+    if include_adoption_input:
+        content['adoption_input']=_adoption_input_projection(original)
     body={k:v for k,v in bundle.items() if k not in {'schema_version','bundle_id','objects','continuation'}}
     body.update(schema_version=CAPTURE_SCHEMA,objects=[r for r in bundle['objects'] if r['encoding']=='json'],
         continuation=content,proof_ref=proof_ref.as_dict(),source_input_sha256=hashlib.sha256(canonical_json_bytes(bundle)).hexdigest())
@@ -42,7 +96,12 @@ def validate_capture(value):
     ref=ObjectRef.parse(value['proof_ref'])
     if value['schema_version']!=CAPTURE_SCHEMA or (ref.kind,ref.object_schema)!=('experiment_file','edara.experiment-file/v1'):
         raise ArtifactValidationError('Continuation proof must use the registered content store.')
-    for materials in (value,value['continuation']['original_design']):
+    source_materials=[value,value['continuation']['original_design']]
+    if 'adoption_input' in value['continuation']:
+        source=_fields(value['continuation']['adoption_input'],'roots source_state_ref input_sha256 objects',
+                       'Immediate adopted input')
+        source_materials.append(source)
+    for materials in source_materials:
         seen=set()
         state=StateRef.parse(materials['source_state_ref'])
         for row in materials['objects']:
@@ -65,8 +124,20 @@ def validate_capture_proof(value, read_blob):
     if hashlib.sha256(raw).hexdigest()!=value['source_input_sha256']:
         raise ArtifactValidationError('Continuation proof bytes differ from the source input.')
     bundle=validate_continuation(json.loads(raw))
-    if captured_continuation(bundle,ref)!=value:
+    if captured_continuation(bundle,ref,include_adoption_input='adoption_input' in value['continuation'])!=value:
         raise ArtifactValidationError('Continuation projection differs from its original review proof.')
+
+
+def original_adoption_input(captured, read_blob):
+    """Read the immediate reviewed input, not the first ancestor's design."""
+    validate_capture(captured)
+    if 'adoption_input' in captured['continuation']:
+        return captured['continuation']['adoption_input']
+    # Older captures retain the same full proof but have no immediate-input
+    # projection. Preserve their identity; do not reinterpret or rewrite them.
+    validate_capture_proof(captured,read_blob)
+    raw=gzip.decompress(read_blob(ObjectRef.parse(captured['proof_ref'])))
+    return _adoption_input_projection(json.loads(raw)['continuation']['design_input'])
 
 
 def capture_continuation(store, bundle):
@@ -220,6 +291,16 @@ def validate_continuation(bundle):
         paths.add(path)
     if draft['qualification']!='unreviewed_draft':
         raise ArtifactValidationError('Coding draft cannot import formal qualification.')
+    if 'source_state_ref' in draft:
+        StateRef.parse(draft['source_state_ref'])
+    for source in draft.get('trial_sources', []):
+        validate_trial_source(source)
+        implementation = source['source_implementation']['value']
+        if (source['source_state_ref'] != draft.get('source_state_ref')
+                or any(implementation[k+'_sha256'] != bundle['roots'][k]
+                       for k in ('execution_card','experiment_plan','method'))
+                or implementation.get('measurement_plan_sha256') != content['measurement_plan_sha256']):
+            raise ArtifactValidationError('Historical coding trial belongs to different continuation materials.')
     if bundle['bundle_id']!=_content_id('reviewed-experiment-input',{k:v for k,v in bundle.items() if k!='bundle_id'}):
         raise ArtifactValidationError('Continuation input identity differs.')
     return bundle
@@ -264,6 +345,74 @@ def reusable_measurement(view, call, read):
     return name, value, [bundle_read(bundle,sha) for sha in receipts]
 
 
+def _export_coding_draft(store, view, directory, rounds, last):
+    from .store_v2 import _checked_path
+    files=[]
+    for row in last['source_files']:
+        raw=_checked_path(directory/'snapshots'/str(last['round'])/row['path']).read_bytes()
+        if hashlib.sha256(raw).hexdigest()!=row['sha256'] or len(raw)!=row['size_bytes']:
+            raise StateStoreError('Coding draft bytes differ from the preserved snapshot.')
+        files.append(dict(path=row['path'],sha256=row['sha256'],content=raw.decode('utf-8')))
+    draft=dict(qualification='unreviewed_draft',source_round=last['round'],files=files,
+        prior_feedback=[r['feedback'] for r in rounds if r.get('feedback')],
+        source_state_ref=view.state_ref.as_dict(),source_code_identity=store._metadata['source_manifest'],trial_sources=[])
+    implementations=[]
+    for _,ref in view.references('research_artifacts'):
+        if ref.object_schema not in {'edara.experiment-implementation/v2','edara.experiment-implementation/v3',
+                                     'edara.experiment-implementation/v4'}:
+            continue
+        value=view.read_object(ref)
+        if Path(value['work_directory']).parent.parent.resolve()==directory.resolve():
+            implementations.append((ref,value))
+    if len(implementations)>1:
+        raise StateStoreError('Coding draft has ambiguous original implementations.')
+    if not implementations:
+        return draft  # Unsubmitted coding snapshots remain drafts, without invented trial authority.
+    ref,implementation=implementations[0]
+    if implementation['coding_rounds']!=rounds:
+        raise StateStoreError('Coding round file differs from the committed implementation.')
+    for turn in rounds:
+        operation=turn.get('trial')
+        if operation is None:continue
+        root=directory/'trials'/str(turn['round'])
+        if json.loads(_checked_path(root/'operation.json').read_bytes())!=operation:
+            raise StateStoreError('Historical trial operation file changed.')
+        outputs=[]
+        for item in operation['result']['output_files']:
+            if not item['path'].lower().endswith('.json') or item['size_bytes']>TRIAL_JSON_MAX_BYTES:continue
+            from .container_execution import relative_file
+            raw=_checked_path(root/'outputs'/relative_file(item['path'])).read_bytes()
+            outputs.append(dict(item,content_base64=base64.b64encode(raw).decode()))
+        value=dict(schema_version=TRIAL_SOURCE_SCHEMA,source_state_ref=view.state_ref.as_dict(),
+            source_code_identity=store._metadata['source_manifest'],source_implementation=dict(ref=ref.as_dict(),value=implementation),
+            round=turn['round'],operation=operation,files=outputs)
+        draft['trial_sources'].append(validate_trial_source(value))
+    return draft
+
+
+def _continued_measurement_source(store, view, original, coding_bundle, draft):
+    """A reused review has its original proof, not a new model call in this run."""
+    from .experiment_input import bundle_read
+    from .exploration_design import frozen_resources
+    if original['schema_version']!=CAPTURE_SCHEMA:
+        return None
+    content=original['continuation']
+    if any(coding_bundle[key]!=content[key] for key in ('measurement_plan_sha256','measurement_review_sha256')):
+        return None
+    raw=gzip.decompress(store.read_blob(ObjectRef.parse(original['proof_ref'])))
+    if hashlib.sha256(raw).hexdigest()!=original['source_input_sha256']:
+        raise StateStoreError('Captured measurement proof changed.')
+    source=validate_continuation(json.loads(raw))
+    if (any(coding_bundle[k+'_sha256']!=source['roots'][k] for k in ('execution_card','experiment_plan','method'))
+            or frozen_resources(view)!=content['resource_summary']
+            or not resources_match(bundle_read(source,content['resource_preparation_sha256']),
+                                   coding_bundle['resource_preparation'])):
+        raise StateStoreError('Continued coding differs from its original reviewed design or resource scope.')
+    body={k:v for k,v in source.items() if k!='bundle_id'}
+    body['continuation']=dict(source['continuation'],coding_draft=draft)
+    return dict(body,bundle_id=_content_id('reviewed-experiment-input',body))
+
+
 def export_continuation(store, coding_directory):
     """Called read-only under the source runtime; accepted bytes are never reissued."""
     from .experiment_input import bundle_read
@@ -282,6 +431,7 @@ def export_continuation(store, coding_directory):
     last=usable[-1]
     request=json.loads((directory/'coding'/str(last['round'])/'request.json').read_bytes())
     bundle=dict(request['bundle'])
+    draft=_export_coding_draft(store,view,directory,rounds,last)
     # Coding may precede a case correction. Follow that explicit review lineage,
     # retaining the same scientific plan; the code remains an unreviewed draft.
     reviews={}
@@ -300,6 +450,9 @@ def export_continuation(store, coding_directory):
         if len(successors)!=1:
             raise StateStoreError('Continuation has ambiguous accepted case-review successors.')
         bundle['measurement_review_sha256']=successors[0]
+    reused=_continued_measurement_source(store,view,original,bundle,draft)
+    if reused is not None:
+        return validate_continuation(reused)
     review=read(bundle['measurement_review_sha256'])
     executions=[]
     for _,ref in view.references('executions'):
@@ -368,14 +521,6 @@ def export_continuation(store, coding_directory):
         prior_inputs.update(resource_and_adoption_context(view,prior_call,read))
         history.insert(0,capture_review(prior,prior_inputs))
         prior=read(prior).get('previous_review_sha256')
-    files=[]
-    for row in last['source_files']:
-        raw=(directory/'snapshots'/str(last['round'])/row['path']).read_bytes()
-        if hashlib.sha256(raw).hexdigest()!=row['sha256'] or len(raw)!=row['size_bytes']:
-            raise StateStoreError('Coding draft bytes differ from the preserved snapshot.')
-        files.append(dict(path=row['path'],sha256=row['sha256'],content=raw.decode('utf-8')))
-    draft=dict(qualification='unreviewed_draft',source_round=last['round'],files=files,
-        prior_feedback=[r['feedback'] for r in rounds if r.get('feedback')])
     extended=bool(history) or original['schema_version']==CAPTURE_SCHEMA
     extra={}
     if extended:

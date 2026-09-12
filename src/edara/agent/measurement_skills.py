@@ -426,7 +426,8 @@ def resource_and_adoption_context(view, call, read):
         ref=view.reference('experiment_inputs','current')
         bundle=view.read_object(ref)
         if bundle['schema_version']=='edara.reviewed-experiment-continuation/v1' and origin==bundle['continuation']['design_adoption']:
-            bundle=bundle['continuation']['original_design']
+            from .experiment_continuation import original_adoption_input
+            bundle=original_adoption_input(bundle,view.read_blob)
             ref_hash=bundle['input_sha256']
         else:
             ref_hash=ref.sha256

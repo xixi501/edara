@@ -29,6 +29,7 @@ EXPERIMENT_RESULT_SCHEMA = "edara.experiment-result/v1"
 ISOLATED_RESULT_SCHEMA = "edara.experiment-result/v2"
 GROUPED_RESULT_SCHEMA = "edara.experiment-result/v3"
 RESULT_REVIEW_SCHEMA = "edara.experiment-result-review/v1"
+PARTITIONED_RESULT_REVIEW_SCHEMA = "edara.experiment-result-review/v2"
 FEEDBACK_DECISION_V1_SCHEMA = "edara.experiment-feedback-decision/v1"
 FEEDBACK_DECISION_SCHEMA = "edara.experiment-feedback-decision/v2"
 EXPLICIT_FEEDBACK_SCHEMA = 'edara.experiment-feedback-decision/v3'
@@ -168,14 +169,32 @@ def validate_implementation_review(value: object) -> dict[str, object]:
     fields = {"schema_version", "review_id", "source_state_ref", "implementation_sha256",
               "execution_card_sha256", "reviewer_identity", "reviewer_receipt_sha256",
               "verdict", "issues", "created_at"}
-    grouped=isinstance(value,Mapping) and value.get('schema_version')=='edara.experiment-implementation-review/v2'
+    split=isinstance(value,Mapping) and value.get('schema_version')=='edara.experiment-implementation-review/v3'
+    grouped=isinstance(value,Mapping) and value.get('schema_version') in {'edara.experiment-implementation-review/v2','edara.experiment-implementation-review/v3'}
     if grouped:
         fields |= {'checker_sha256','original_result_sha256'}
-    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] not in {IMPLEMENTATION_REVIEW_SCHEMA,'edara.experiment-implementation-review/v2'}:
+    if split:
+        fields.add('review_parts')
+    if not isinstance(value, Mapping) or set(value) != fields or value["schema_version"] not in {IMPLEMENTATION_REVIEW_SCHEMA,'edara.experiment-implementation-review/v2','edara.experiment-implementation-review/v3'}:
         raise ArtifactValidationError("Implementation review fields differ.")
     if grouped:
         _sha(value['checker_sha256'],'Reviewed checker')
         _sha(value['original_result_sha256'],'Review original result (zero before formal execution)')
+    if split:
+        if not isinstance(value['review_parts'],list) or not value['review_parts']:
+            raise ArtifactValidationError('Implementation review lacks its parts.')
+        covered=[]
+        for index,part in enumerate(value['review_parts']):
+            if not isinstance(part,Mapping) or set(part)!={'index','case_ids','input_sha256','receipt_sha256'} or part['index']!=index:
+                raise ArtifactValidationError('Implementation review part identity differs.')
+            _sha(part['input_sha256'],'Review part input')
+            _sha(part['receipt_sha256'],'Review part receipt')
+            _string_list(part['case_ids'],'Review part cases')
+            if not part['case_ids']:
+                raise ArtifactValidationError('Implementation review part omits its cases.')
+            covered.extend(part['case_ids'])
+        if len(covered)!=len(set(covered)) or value['reviewer_receipt_sha256']!=value['review_parts'][-1]['receipt_sha256']:
+            raise ArtifactValidationError('Implementation review part coverage or final receipt differs.')
     StateRef.parse(value["source_state_ref"])
     for field in ("implementation_sha256", "execution_card_sha256", "reviewer_receipt_sha256"):
         _sha(value[field], f"Implementation review {field}")
@@ -281,9 +300,11 @@ def validate_experiment_result(value: object) -> dict[str, object]:
 
 def _validate_review_or_decision(value: object, *, result: bool) -> dict[str, object]:
     if result:
-        schema, id_name, prefix = RESULT_REVIEW_SCHEMA, "review_id", "experiment-result-review"
+        schema, id_name, prefix = value.get('schema_version') if isinstance(value, Mapping) else None, "review_id", "experiment-result-review"
         fields = {"schema_version", id_name, "source_state_ref", "result_sha256", "execution_card_sha256",
                   "reviewer_identity", "reviewer_receipt_sha256", "verdict", "findings", "limitations", "created_at"}
+        if schema == PARTITIONED_RESULT_REVIEW_SCHEMA:
+            fields |= {'review_parts', 'synthesis_input_sha256'}
     else:
         schema, id_name, prefix = value.get("schema_version") if isinstance(value, Mapping) else None, "decision_id", "experiment-feedback"
         if schema == FEEDBACK_DECISION_V1_SCHEMA:
@@ -295,13 +316,23 @@ def _validate_review_or_decision(value: object, *, result: bool) -> dict[str, ob
         if schema==EXPLICIT_FEEDBACK_SCHEMA:
             fields |= {'policy_turn_ref','selected_findings'}
     if (not isinstance(value, Mapping) or set(value) != fields
-            or (result and value["schema_version"] != schema)
+            or (result and schema not in {RESULT_REVIEW_SCHEMA, PARTITIONED_RESULT_REVIEW_SCHEMA})
             or (not result and schema not in {FEEDBACK_DECISION_V1_SCHEMA, FEEDBACK_DECISION_SCHEMA, EXPLICIT_FEEDBACK_SCHEMA})):
         raise ArtifactValidationError("Experiment review or decision fields differ.")
     StateRef.parse(value["source_state_ref"])
     if result:
         for field in ("result_sha256", "execution_card_sha256", "reviewer_receipt_sha256"):
             _sha(value[field], f"Result review {field}")
+        if schema == PARTITIONED_RESULT_REVIEW_SCHEMA:
+            _sha(value['synthesis_input_sha256'], 'Result synthesis input')
+            if not isinstance(value['review_parts'], list) or not value['review_parts']:
+                raise ArtifactValidationError('Result review part coverage is missing.')
+            for index, part in enumerate(value['review_parts']):
+                if (not isinstance(part, Mapping) or set(part) != {'index', 'input_sha256', 'receipt_sha256'}
+                        or part['index'] != index):
+                    raise ArtifactValidationError('Result review part binding differs.')
+                for key in ('input_sha256', 'receipt_sha256'):
+                    _sha(part[key], 'Result part binding')
         if value["verdict"] not in {"supports", "fails", "inconclusive", "execution_invalid"}:
             raise ArtifactValidationError("Experiment result verdict is invalid.")
         _string_list(value["findings"], "Result review findings", nonempty=True)
@@ -369,12 +400,14 @@ EXPERIMENT_CODECS = tuple(ObjectCodec("research_artifact", schema, validator, "a
     (EARLY_IMPLEMENTATION_SCHEMA, validate_implementation),
     (IMPLEMENTATION_REVIEW_SCHEMA, validate_implementation_review),
     ('edara.experiment-implementation-review/v2', validate_implementation_review),
+    ('edara.experiment-implementation-review/v3', validate_implementation_review),
     (EXPERIMENT_ATTEMPT_SCHEMA, validate_experiment_attempt),
     (ISOLATED_ATTEMPT_SCHEMA, validate_experiment_attempt),
     (EXPERIMENT_RESULT_SCHEMA, validate_experiment_result),
     (ISOLATED_RESULT_SCHEMA, validate_experiment_result),
     (GROUPED_RESULT_SCHEMA, validate_experiment_result),
     (RESULT_REVIEW_SCHEMA, validate_result_review),
+    (PARTITIONED_RESULT_REVIEW_SCHEMA, validate_result_review),
     (FEEDBACK_DECISION_V1_SCHEMA, validate_feedback_decision),
     (FEEDBACK_DECISION_SCHEMA, validate_feedback_decision),
     (EXPLICIT_FEEDBACK_SCHEMA, validate_feedback_decision),

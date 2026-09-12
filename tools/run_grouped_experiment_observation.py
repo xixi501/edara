@@ -55,7 +55,7 @@ def main():
         exported=export_payload(task.store,reference=boundary)
         export_run(task.store,output/'delivery',reference=boundary)
         values=[r['value'] for r in exported['materials']]
-        reviews=[v for v in values if v['schema_version']=='edara.experiment-result-review/v1']
+        reviews=[v for v in values if v['schema_version'] in {'edara.experiment-result-review/v1','edara.experiment-result-review/v2'}]
         results={r['ref']['sha256']:r['value'] for r in exported['materials'] if r['ref']['object_schema']=='edara.experiment-result/v3'}
         review=reviews[-1] if reviews else None
         result=results.get(review['result_sha256']) if review else None

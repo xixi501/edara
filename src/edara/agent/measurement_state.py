@@ -153,14 +153,14 @@ def validate_transition(view, batch):
             validate_request(view, view.read_object(update.value))
     protected = {PLAN_SCHEMA, LEGACY_PLAN_SCHEMA, PLAN_REVIEW_SCHEMA, PARTITIONED_REVIEW_SCHEMA, CHECKER_SCHEMA, VERIFICATION_SCHEMA,
                  REVISED_REVIEW_SCHEMA, DIAGNOSTIC_CHECKER_SCHEMA,
-                 'edara.experiment-implementation/v3', 'edara.experiment-implementation/v4', 'edara.experiment-result/v3','edara.experiment-implementation-review/v2'}
+                 'edara.experiment-implementation/v3', 'edara.experiment-implementation/v4', 'edara.experiment-result/v3','edara.experiment-implementation-review/v2','edara.experiment-implementation-review/v3'}
     executions = [u for u in batch.updates if u.collection == 'executions']
     owners = {PLAN_CAPABILITY:{PLAN_SCHEMA:'measurement_plan_sha256'},
         REVIEW_CAPABILITY:{PLAN_REVIEW_SCHEMA:'measurement_review_sha256',PARTITIONED_REVIEW_SCHEMA:'measurement_review_sha256',REVISED_REVIEW_SCHEMA:'measurement_review_sha256'},
         CHECKER_CAPABILITY:{CHECKER_SCHEMA:'checker_sha256',DIAGNOSTIC_CHECKER_SCHEMA:'checker_sha256'},
         VERIFY_CAPABILITY:{VERIFICATION_SCHEMA:'verification_sha256','edara.experiment-result/v3':'experiment_result_sha256'},
         'experiment.code.generate':{'edara.experiment-implementation/v3':'implementation_sha256','edara.experiment-implementation/v4':'implementation_sha256'},
-        'experiment.implementation.review':{'edara.experiment-implementation-review/v2':'implementation_review_sha256'},
+        'experiment.implementation.review':{'edara.experiment-implementation-review/v2':'implementation_review_sha256','edara.experiment-implementation-review/v3':'implementation_review_sha256'},
         'experiment.run.local':{'edara.experiment-result/v3':'experiment_result_sha256'}}
     claimed=set()
     for update in executions:

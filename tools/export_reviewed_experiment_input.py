@@ -133,8 +133,13 @@ def main():
         args.output.parent.mkdir(parents=True,exist_ok=True)
         with args.output.open('xb') as handle:
             handle.write(packed)
-        print(json.dumps(dict(output=str(args.output),sha256=hashlib.sha256(packed).hexdigest(),source_input_sha256=hashlib.sha256(raw).hexdigest(),
-            source_state_ref=bundle['source_state_ref'],objects=len(bundle['objects'])),ensure_ascii=False))
+        summary=dict(output=str(args.output),sha256=hashlib.sha256(packed).hexdigest(),source_input_sha256=hashlib.sha256(raw).hexdigest(),
+            source_state_ref=bundle['source_state_ref'],objects=len(bundle['objects']))
+        if 'continuation' in bundle:
+            draft=bundle['continuation']['coding_draft']
+            summary.update(coding_source_state_ref=draft.get('source_state_ref'),
+                           historical_trial_count=len(draft.get('trial_sources',[])))
+        print(json.dumps(summary,ensure_ascii=False))
     finally:
         store.close()
 

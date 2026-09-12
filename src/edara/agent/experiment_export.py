@@ -22,7 +22,7 @@ def experiment_pages(store, payload, output, *, result_sha256=None):
         implementation = values[attempt['implementation_sha256']]
         card = values[result['execution_card_sha256']]
         implementation_review = values[attempt['implementation_review_sha256']]
-        reviews = [v for v in values.values() if v.get('schema_version')=='edara.experiment-result-review/v1' and v['result_sha256']==result_sha]
+        reviews = [v for v in values.values() if v.get('schema_version') in {'edara.experiment-result-review/v1','edara.experiment-result-review/v2'} and v['result_sha256']==result_sha]
         review_ids = {k for k,v in values.items() if v in reviews}
         decisions = [v for v in values.values() if v.get('schema_version','').startswith('edara.experiment-feedback-decision/') and v['result_review_sha256'] in review_ids]
         passed = (result['status']=='complete' and result['execution_validity']=='valid'

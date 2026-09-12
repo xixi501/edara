@@ -134,6 +134,145 @@ def test_campaign_single_writer_missing_ledger_and_exact_ceiling(tmp_path):
         CampaignLedger(dict(binding,bucket='research'),scope_id='run-A')
 
 
+def test_campaign_buckets_run_in_parallel_but_keep_writers_and_maintenance_exclusive(tmp_path):
+    from edara.agent.campaign_budget import _file_lock, _lock
+    binding = campaign(tmp_path/'campaign')
+    child_code = '''
+import json,sys
+from edara.agent.campaign_budget import CampaignLedger
+with CampaignLedger(json.loads(sys.argv[1]),scope_id='independent-judge') as ledger:
+    ledger.bind_request('judge-request','b'*64)
+    call=ledger.reserve(base_url='https://api.deepseek.com',model='deepseek-v4-pro',
+        input_token_upper_bound=100,output_token_limit=100)
+    ledger.reconcile(call,response_model='deepseek-v4-pro',prompt_tokens=5,completion_tokens=2,total_tokens=7)
+    print(json.dumps(ledger.report()))
+'''
+    with CampaignLedger(dict(binding,bucket='research'),scope_id='research') as ledger:
+        reserve(ledger)
+        before = ledger.receipt()
+        child = subprocess.run([sys.executable,'-c',child_code,json.dumps(dict(binding,bucket='judge'))],
+                               capture_output=True,text=True)
+        assert child.returncode == 0, child.stderr
+        assert json.loads(child.stdout)['attempted_calls'] == 1
+        assert ledger.receipt() == before
+        with pytest.raises(StateStoreError,match='Another process'):
+            CampaignLedger(dict(binding,bucket='research'),scope_id='other-research')
+        with pytest.raises(StateStoreError,match='Another process'):
+            _lock(tmp_path/'campaign')
+        # A frozen old writer holds this exact exclusive byte for its whole run.
+        with pytest.raises(StateStoreError,match='Another process'):
+            _file_lock(tmp_path/'campaign/.budget.lock')
+    with _file_lock(tmp_path/'campaign/.budget.lock'):
+        for bucket in ('research','judge'):
+            with pytest.raises(StateStoreError,match='Another process'):
+                CampaignLedger(dict(binding,bucket=bucket),scope_id='new-writer')
+    with _lock(tmp_path/'campaign'):
+        for bucket in ('research','judge'):
+            with pytest.raises(StateStoreError,match='Another process'):
+                CampaignLedger(dict(binding,bucket=bucket),scope_id='during-maintenance')
+    with CampaignLedger(dict(binding,bucket='judge'),scope_id='judge-restart') as ledger:
+        assert ledger.report()['attempted_calls'] == 1
+
+
+def _judge_amendment_price():
+    return dict(model='deepseek-flash',base_url='https://api.deepseek.com',
+        response_model_aliases=['deepseek-flash'],input_cny_per_million_tokens='2.03361',
+        output_cny_per_million_tokens='8.13444',source_url='https://api-docs.deepseek.com/quick_start/pricing/',
+        source_checked_on='2026-09-12')
+
+
+def test_unused_judge_model_change_preserves_original_budget_and_receipt(tmp_path):
+    import hashlib
+    from edara.agent.campaign_budget import amend_unused_judge_model, read_campaign_report
+    binding = dict(campaign(tmp_path/'campaign'),bucket='judge')
+    root = tmp_path/'campaign'
+    original = (root/'judge.json').read_bytes()
+    research = (root/'research.json').read_bytes()
+    manifest = (root/'campaign.json').read_bytes()
+    amendment = amend_unused_judge_model(binding,price=_judge_amendment_price(),
+        expected_receipt_sha256=hashlib.sha256(original).hexdigest(),reason='User selected V4.1 Flash for preliminary scoring.')
+    snapshot = root/'judge-model-amendments'/(amendment['previous_receipt_sha256']+'.receipt.json')
+    assert snapshot.read_bytes() == original
+    with CampaignLedger(binding,scope_id='arac-diagnostic') as ledger:
+        receipt = ledger.receipt()
+        previous = json.loads(original)
+        assert {k:v for k,v in receipt['policy'].items() if k!='pricing'} == {
+            k:v for k,v in previous['policy'].items() if k!='pricing'}
+        assert receipt['attempts'] == previous['attempts'] == []
+        assert receipt['totals'] == previous['totals']
+        assert Decimal(ledger.report()['remaining_cny']) == 10
+        ledger.bind_request('score','c'*64)
+        call = ledger.reserve(base_url='https://api.deepseek.com',model='deepseek-flash',
+            input_token_upper_bound=100,output_token_limit=100)
+        ledger.reconcile(call,response_model='deepseek-flash',prompt_tokens=20,completion_tokens=10,total_tokens=30)
+        saved = ledger.report()
+        ledger.bind_request('old-model','d'*64)
+        with pytest.raises(LLMBudgetError,match='not present'):
+            ledger.reserve(base_url='https://api.deepseek.com',model='deepseek-v4-pro',
+                input_token_upper_bound=100,output_token_limit=100)
+        assert ledger.report() == saved
+    with CampaignLedger(binding,scope_id='new-process') as ledger:
+        assert ledger.report() == saved
+        with pytest.raises(LLMBudgetError,match='cannot be resent'):
+            ledger.scope_id='arac-diagnostic'
+            ledger.bind_request('score','c'*64)
+            ledger.reserve(base_url='https://api.deepseek.com',model='deepseek-flash',
+                input_token_upper_bound=100,output_token_limit=100)
+    assert (root/'research.json').read_bytes() == research
+    assert (root/'campaign.json').read_bytes() == manifest
+    assert read_campaign_report(binding) == saved
+    snapshot.write_bytes(original+b' ')
+    with pytest.raises(StateStoreError,match='snapshot changed'):
+        read_campaign_report(binding)
+
+
+@pytest.mark.parametrize('bucket',['research','judge'])
+def test_judge_model_amendment_requires_no_active_bucket(tmp_path,bucket):
+    import hashlib
+    from edara.agent.campaign_budget import amend_unused_judge_model
+    binding = campaign(tmp_path/'campaign')
+    path = tmp_path/'campaign/judge.json'
+    raw = path.read_bytes()
+    with CampaignLedger(dict(binding,bucket=bucket),scope_id='active'):
+        with pytest.raises(StateStoreError,match='Another process'):
+            amend_unused_judge_model(dict(binding,bucket='judge'),price=_judge_amendment_price(),
+                expected_receipt_sha256=hashlib.sha256(raw).hexdigest(),reason='Authorized selection')
+    assert path.read_bytes() == raw
+
+
+def test_judge_model_amendment_rejects_stale_used_and_altered_records(tmp_path):
+    import hashlib
+    from edara.agent.campaign_budget import amend_unused_judge_model, read_campaign_report
+    from edara.llm.budget import policy_sha256
+    binding = dict(campaign(tmp_path/'campaign'),bucket='judge')
+    path = tmp_path/'campaign/judge.json'
+    raw = path.read_bytes()
+    args = dict(price=_judge_amendment_price(),expected_receipt_sha256=hashlib.sha256(raw).hexdigest(),
+                reason='Authorized selection')
+    with pytest.raises(StateStoreError,match='changed before'):
+        amend_unused_judge_model(binding,**{**args,'expected_receipt_sha256':'0'*64})
+    with pytest.raises(StateStoreError,match='authorized exact model'):
+        amend_unused_judge_model(binding,**{**args,'price':{**args['price'],'model':'different'}})
+    assert path.read_bytes() == raw
+    with CampaignLedger(binding,scope_id='already-used') as ledger:
+        ledger.bind_request('old-probe','e'*64)
+        ledger.reserve(base_url='https://api.deepseek.com',model='deepseek-v4-pro',
+            input_token_upper_bound=100,output_token_limit=100)
+    used = path.read_bytes()
+    with pytest.raises(StateStoreError,match='unused original ledger'):
+        amend_unused_judge_model(binding,**{**args,'expected_receipt_sha256':hashlib.sha256(used).hexdigest()})
+    assert path.read_bytes() == used
+    # A separate unused fixture verifies the amendment cannot become extra funds.
+    other = dict(campaign(tmp_path/'unused'),bucket='judge')
+    untouched = (tmp_path/'unused/judge.json').read_bytes()
+    amendment = amend_unused_judge_model(other,**{**args,'expected_receipt_sha256':hashlib.sha256(untouched).hexdigest()})
+    record = tmp_path/'unused/judge-model-amendments'/(policy_sha256(amendment['target_policy'])+'.json')
+    amendment['budget_fen'] += 1
+    record.write_text(json.dumps(amendment),encoding='utf-8')
+    with pytest.raises(StateStoreError,match='bound amendment'):
+        read_campaign_report(other)
+
+
 def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tmp_path,monkeypatch):
     import importlib.metadata
     from edara.agent import runtime
@@ -413,3 +552,76 @@ def test_aggregate_budget_errors_identify_exhausted_dimension(tmp_path,limit):
     with pytest.raises(LLMBudgetError) as error:
         ledger.reserve(**kwargs)
     assert error.value.code == 'budget_exhausted' and error.value.limit == limit
+
+def test_partitioned_review_protection_tracks_bound_remaining_calls(monkeypatch):
+    from types import SimpleNamespace
+    from edara.agent.campaign_budget import _implementation_review_calls
+    from edara.agent import experiment_review_context as review_context
+    captured = []
+    def inputs(call, read, read_blob):
+        captured.append(call['inputs'])
+        return call['inputs']
+    monkeypatch.setattr(review_context, 'implementation_review_inputs', inputs)
+    monkeypatch.setattr(review_context, 'implementation_review_parts', lambda value: [dict()] * 4)
+    implementation = dict(execution_card_sha256='card', experiment_plan_sha256='plan', method_sha256='method')
+    view = SimpleNamespace(reference=lambda collection, digest: digest,
+                           read_object=lambda ref: implementation, read_blob=lambda ref: b'')
+    active = dict(skill_spec=dict(skill_version='v3'),
+                  invocation=dict(capability_id='experiment.implementation.review',
+                                  inputs=dict(implementation_sha256='code', checker_sha256='checker')))
+    assert _implementation_review_calls(view, {}, [], active, 'inv:model:scientific_reviewer:0') == 3
+    assert _implementation_review_calls(view, {}, [], active, 'inv:model:scientific_reviewer:2') == 1
+    assert _implementation_review_calls(view, {}, [], active, 'inv:model:scientific_reviewer:3') == 0
+    active['skill_spec']['skill_version'] = 'v2'
+    assert _implementation_review_calls(view, {}, [], active, 'inv:model:scientific_reviewer:0') == 0
+    history = [dict(skill_invocation=dict(plan_node_id=node), skill_result=dict(outputs=output))
+               for node, output in [('code-node',dict(implementation_sha256='code')),
+                                    ('checker-node',dict(checker_sha256='checker'))]]
+    plan = dict(review=dict(capability_id='experiment.implementation.review', state='ready',
+                            dependencies=['code-node','checker-node']))
+    assert _implementation_review_calls(view, plan, history, None, 'policy:next') == 4
+    assert captured[-1] == dict(implementation, implementation_sha256='code', checker_sha256='checker')
+    # Checker-only re-review finds its unchanged code through explicit ancestry.
+    plan['review']['dependencies'] = ['checker-node']
+    plan['checker-node'] = dict(capability_id='experiment.checker.generate',state='verified',dependencies=['code-node'])
+    assert _implementation_review_calls(view, plan, history, None, 'policy:recheck') == 4
+    assert _implementation_review_calls(view, {}, [], None, 'policy:early') == 1
+
+
+
+def test_partitioned_result_protection_keeps_synthesis_and_uses_frozen_groups(monkeypatch):
+    from types import SimpleNamespace
+    from edara.agent.campaign_budget import _result_review_calls
+    from edara.agent import experiment_review_context as context
+    captured = []
+    values = {'measurement': dict(execution_card_sha256='card'), 'card': dict(design='fixed'),
+              'raw-result': dict(execution_card_sha256='card'),
+              'verified-result': dict(execution_card_sha256='card')}
+    view = SimpleNamespace(reference=lambda collection, digest: digest if digest in values else None,
+                           read_object=lambda ref: values[ref], read_blob=lambda ref: b'')
+    def inputs(call, read, blob):
+        captured.append(call['inputs'])
+        return read(call['inputs']['experiment_result_sha256'])
+    monkeypatch.setattr(context, 'result_review_inputs', inputs)
+    monkeypatch.setattr(context, 'result_review_parts', lambda value: [dict()] * 4)
+    def estimate(plan, card):
+        assert plan == values['measurement'] and card == values['card']
+        return 7
+    monkeypatch.setattr(context, 'result_review_call_bound', estimate)
+    active = dict(skill_spec=dict(skill_version='v2'),
+                  invocation=dict(capability_id='experiment.result.review',
+                                  inputs=dict(experiment_result_sha256='verified-result')))
+    assert _result_review_calls(view, [], active, 'inv:model:scientific_reviewer:0') == 4
+    assert _result_review_calls(view, [], active, 'inv:model:scientific_reviewer:3') == 1
+    assert _result_review_calls(view, [], active, 'inv:model:scientific_reviewer:4') == 0
+    active['skill_spec']['skill_version'] = 'v1'
+    assert _result_review_calls(view, [], active, 'inv:model:scientific_reviewer:0') == 0
+    history = [dict(skill_result=dict(outputs=dict(measurement_plan_sha256='measurement')))]
+    assert _result_review_calls(view, history, None, 'policy:before-data') == 7
+    history += [dict(skill_result=dict(outputs=dict(experiment_result_sha256=key)))
+                for key in ('raw-result', 'verified-result')]
+    assert _result_review_calls(view, history, None, 'policy:after-verification') == 5
+    assert captured[-1]['experiment_result_sha256'] == 'verified-result'
+    assert _result_review_calls(view, [], None, 'policy:before-plan') == 1
+    monkeypatch.setattr(context, 'result_review_parts', lambda value: [dict()])
+    assert _result_review_calls(view, history, None, 'policy:small-result') == 1

@@ -41,6 +41,45 @@ def test_artifact_enum_does_not_restrict_step_ids_paths_or_arguments(grouped):
         assert field=={'type':'array','items':{'type':'string'}}
 
 
+def test_historical_trial_carries_original_small_json_and_rejects_cross_binding(tmp_path):
+    import base64
+    import hashlib
+    from edara.agent.experiment_continuation import _export_coding_draft, validate_trial_source
+    from edara.agent.experiment_cycle import EXPERIMENT_CODECS
+    from edara.agent.research_workspace_v2 import RESEARCH_CODECS, ResearchWorkspaceV2
+    from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateUpdate
+    from test_isolated_experiment import setup, fixture_transition
+    with AgentStateStoreV2.create(tmp_path/'run',codecs=(*RESEARCH_CODECS,*EXPERIMENT_CODECS),
+            validators={'fixture':fixture_transition},source_manifest={'fixture':'historical-trial'}) as store:
+        _,_,implementation,_,_=setup(tmp_path,store.head().as_dict(),ResearchWorkspaceV2(store,input_refs=[]))
+        ref=store.put_object('research_artifact',implementation)
+        store.commit(store.head(),CommitBatch((StateUpdate('research_artifacts',ref.sha256,ref),)))
+        directory=tmp_path/'implementation'
+        rounds=json.loads((directory/'coding-rounds.json').read_bytes())['rounds']
+        draft=_export_coding_draft(store,store.view(),directory,rounds,rounds[-1])
+        assert draft['qualification']=='unreviewed_draft'
+        assert len(draft['trial_sources'])==1
+        source=validate_trial_source(draft['trial_sources'][0])
+        assert source['source_implementation']['ref']==ref.as_dict()
+        assert source['source_state_ref']==store.head().as_dict()
+        assert [row['path'] for row in source['files']]==['metrics.json']
+        row=source['files'][0]
+        raw=(directory/'trials/1/outputs/metrics.json').read_bytes()
+        assert base64.b64decode(row['content_base64'])==raw
+        assert row['sha256']==hashlib.sha256(raw).hexdigest()
+        for kind in ('bytes','omission','round','source'):
+            bad=deepcopy(source)
+            if kind=='bytes':bad['files'][0]['content_base64']=base64.b64encode(b'{}').decode()
+            elif kind=='omission':bad['files']=[]
+            elif kind=='round':bad['round']=2
+            else:bad['source_implementation']['ref']['sha256']='0'*64
+            with pytest.raises(Exception,match='differ|omits'):
+                validate_trial_source(bad)
+        (directory/'trials/1/outputs/metrics.json').write_bytes(b'{}')
+        with pytest.raises(Exception,match='bytes differ'):
+            _export_coding_draft(store,store.view(),directory,rounds,rounds[-1])
+
+
 def test_adopted_measurements_and_coding_resume_do_not_recall_upstream(tmp_path,monkeypatch):
     from edara.agent.execution_state import read_skill_executions
     spec=importlib.util.spec_from_file_location('input_export',Path(__file__).parents[1]/'tools/export_reviewed_experiment_input.py')
@@ -129,6 +168,16 @@ def test_adopted_measurements_and_coding_resume_do_not_recall_upstream(tmp_path,
         assert implementation['measurement_review_sha256']==continued['continuation']['measurement_review_sha256']
         assert task.store.head().run_id!=old_head.run_id
         assert task.store.verify()['verdict']=='passed'
+        # The third export reuses a prior measurement; it must not invent a
+        # fresh review request against this run's unrelated adoption identity.
+        work=next((target/'experiments').glob('implementation-*'))
+        exported=export_continuation(task.store,work)
+        validate_continuation(exported)
+        assert exported['source_state_ref']==continued['source_state_ref']
+        assert exported['continuation']['review_calls']==continued['continuation']['review_calls']
+        assert exported['continuation']['coding_draft']['source_state_ref']==task.store.head().as_dict()
+        historical=exported['continuation']['coding_draft']['trial_sources']
+        assert len(historical)==1 and historical[0]['files']
         executions=read_skill_executions(task.store.view())
         for e in executions:
             if e['skill_invocation']['capability_id'] in {'experiment.measurement.plan','experiment.measurement.review'}:
@@ -136,6 +185,34 @@ def test_adopted_measurements_and_coding_resume_do_not_recall_upstream(tmp_path,
         f.advance_until(task,'experiment.result.review')
         assert not set(upstream)&{'experiment.measurement.plan','experiment.measurement.review',
                                    'design_method','design_experiment','review_design'}
+        assert task.store.verify()['verdict']=='passed'
+    # Adopt that third-generation bundle, then actually re-review a failed
+    # checker group. The immediate adopted input differs from the first design.
+    reexported=tmp_path/'reexported.json.gz'
+    reexported.write_bytes(gzip.compress(f.canonical_json_bytes(exported),mtime=0))
+    upstream.clear()
+    def review_first(view,default):
+        for capability in ('experiment.measurement.review','experiment.checker.generate'):
+            selected=next((a for a in view['legal_actions'] if a['capability_id']==capability),None)
+            if selected:return selected
+        return default
+    with create_run(tmp_path/'third-generation',topic_path=topic,config=config,target='exploratory-experiment',
+            experiment_input_path=reexported,ports_builder=f.ports(choose_action=review_first,missing_checker_output_once=True)) as task:
+        captured=task.store.view().get('experiment_inputs','current')
+        immediate=captured['continuation']['adoption_input']
+        assert immediate['input_sha256']==captured['continuation']['design_adoption']['input_bundle_sha256']
+        from edara.agent.experiment_continuation import _adoption_input_projection
+        next_input=_adoption_input_projection(captured)
+        assert next_input['input_sha256']!=captured['continuation']['original_design']['input_sha256']
+        for _ in range(50):
+            task.loop.step(created_at=f.c.NOW,policy_model=task.policy)
+            reviews=[e for e in read_skill_executions(task.store.view())
+                     if e['skill_invocation']['capability_id']=='experiment.measurement.review'
+                     and e['skill_result']['status']=='completed'
+                     and e['skill_invocation']['inputs'].get('previous_review_sha256','0'*64)!='0'*64]
+            if reviews:break
+            assert task.loop.status()['status']=='running',task.loop.status()
+        assert reviews and 'experiment.measurement.review' in upstream
         assert task.store.verify()['verdict']=='passed'
 
 

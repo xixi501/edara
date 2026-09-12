@@ -11,6 +11,20 @@ from edara.agent.grouped_measurements import (
 )
 
 
+def test_noop_plan_check_allows_changed_design_or_resource_context():
+    from edara.agent.measurement_revision import validate_plan_revision
+    from edara.agent.skill_contracts import canonical_sha256
+    payload=measurement_payload()
+    inputs={k:{'identity':k} for k in ('execution_card','experiment_plan','method','design_origin','resource_summary')}
+    inputs['previous_measurement_plan']=dict(payload=deepcopy(payload),
+        **{k+'_sha256':canonical_sha256(v) for k,v in inputs.items()})
+    with pytest.raises(ArtifactValidationError,match='no content change'):
+        validate_plan_revision(deepcopy(payload),inputs)
+    for key in ('method','resource_summary'):
+        changed=deepcopy(inputs);changed[key]['revision']='new context'
+        assert validate_plan_revision(payload,changed)==payload
+
+
 def measurement_payload():
     groups = [dict(dimensions={'condition': c, 'r': r}, expected_count=2)
               for c in ('baseline', 'candidate') for r in ('0.9', '1.0')]

@@ -548,7 +548,7 @@ class MeasurementModelSkill(_ProposalSkill):
         outputs = ({'measurement_plan_sha256': 'sha256'} if capability == PLAN_CAPABILITY else
                    {'measurement_review_sha256': 'sha256', 'accepted': 'boolean'} if capability == REVIEW_CAPABILITY else
                    {'checker_sha256': 'sha256', 'checks_passed': 'boolean'})
-        version=('v4' if capability==REVIEW_CAPABILITY else 'v3') if repairable else ('v3' if capability==REVIEW_CAPABILITY else 'v2')
+        version=('v4' if capability in {PLAN_CAPABILITY,REVIEW_CAPABILITY} else 'v3') if repairable else ('v3' if capability==REVIEW_CAPABILITY else 'v2')
         self._spec = build_skill_spec(skill_id='skill.'+capability, skill_version=version, capability_id=capability,
             input_schema=fields, output_schema=outputs,
             required_permissions=['filesystem_read', 'filesystem_write', 'model_calls'] + (['external_execution'] if capability == CHECKER_CAPABILITY else []),
@@ -608,7 +608,9 @@ class MeasurementModelSkill(_ProposalSkill):
         model = getattr(self.port, 'model', None)
         artifacts = part_receipts or [receipt_sha]
         if self.capability == PLAN_CAPABILITY:
-            content = validate_generated(model, lambda: validate_plan_payload(payload))
+            from .measurement_revision import validate_plan_revision
+            content = validate_generated(model, lambda: validate_plan_revision(payload, inputs)
+                if self.repairable else validate_plan_payload(payload))
             preparation = inputs['resource_preparation']
             from .exploration_design import frozen_resources
             resources = frozen_resources(self.workspace.store.view())

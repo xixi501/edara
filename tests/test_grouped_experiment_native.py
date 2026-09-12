@@ -9,6 +9,61 @@ from edara.agent.experiment_input import derive_adoption,validate_bundle
 from edara.agent.store_v2 import StateRef,StateStoreError
 
 
+@pytest.mark.parametrize('bypass_output_check', [False, True])
+def test_unchanged_measurement_revision_keeps_qualification_and_returns_to_case_review(tmp_path, monkeypatch, bypass_output_check):
+    from edara.agent.execution_state import read_skill_executions
+    from edara.errors import ArtifactValidationError
+    import edara.agent.output_feedback as feedback_module
+    config,topic,basis=f.config_and_inputs(tmp_path)
+    config['schema_version']='edara.agent-runtime-config/v9'
+    original=f.Transport.response
+    unchanged=[]
+    def response(transport,text):
+        payload=original(transport,text)
+        prompt=json.loads(text.split('\n<output_correction>',1)[0])
+        if prompt['operation']=='experiment.measurement.plan' and 'previous_measurement_plan' in prompt['inputs']:
+            payload=deepcopy(prompt['inputs']['previous_measurement_plan']['payload'])
+            unchanged.append(payload)
+        return payload
+    monkeypatch.setattr(f.Transport,'response',response)
+    if bypass_output_check:
+        validate=feedback_module.validate_generated
+        def bypass(model,validator,**fields):
+            try:return validate(model,validator,**fields)
+            except ArtifactValidationError as error:
+                if 'Measurement revision has no content change' not in str(error):raise
+                return deepcopy(unchanged[-1])
+        monkeypatch.setattr(feedback_module,'validate_generated',bypass)
+    def choose(view,default):
+        order=(['proposal.method.design','experiment.measurement.review','experiment.checker.generate','experiment.code.generate']
+            if unchanged else ['proposal.method.design','experiment.code.generate','experiment.measurement.plan','experiment.checker.generate'])
+        for cap in order:
+            found=next((a for a in view['legal_actions'] if a['capability_id']==cap),None)
+            if found:return found
+        return default
+    with create_run(tmp_path/'run',topic_path=topic,config=config,target='exploratory-experiment',basis_path=basis,
+                    ports_builder=f.ports(choose_action=choose,missing_checker_output_once=True)) as task:
+        if bypass_output_check:
+            with pytest.raises(ArtifactValidationError,match='Measurement revision has no content change'):
+                f.advance_until(task,'experiment.result.review')
+        else:
+            f.advance_until(task,'experiment.result.review')
+        executions=read_skill_executions(task.store.view())
+        plans=[e for e in executions if e['skill_invocation']['capability_id']=='experiment.measurement.plan']
+        completed=[e for e in plans if e['skill_result']['status']=='completed']
+        assert len(completed)==1 and unchanged
+        assert len([e for e in executions if e['skill_invocation']['capability_id']=='experiment.code.generate'])==1
+        if not bypass_output_check:
+            assert len(plans)==2 and plans[-1]['skill_result']['reason_code']=='model_output_invalid'
+            feedback=[task.store.view().read_object(ref) for _,ref in task.store.view().references('output_feedback')]
+            assert any('Measurement revision has no content change' in str(row['errors']) for row in feedback)
+            reviews=[e for e in executions if e['skill_invocation']['capability_id']=='experiment.measurement.review']
+            assert len(reviews)==2
+            original_plan=completed[0]['skill_result']['outputs']['measurement_plan_sha256']
+            assert all(e['skill_invocation']['inputs']['measurement_plan_sha256']==original_plan for e in reviews)
+        assert task.store.verify()['verdict']=='passed'
+
+
 def test_repairable_measurement_revision_reuses_code_as_draft(tmp_path,monkeypatch):
     from edara.agent.execution_state import read_skill_executions
     config,topic,basis=f.config_and_inputs(tmp_path)

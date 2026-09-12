@@ -5,6 +5,24 @@ from edara.errors import ArtifactValidationError
 from .grouped_measurements import critical_specifications
 
 
+def validate_plan_revision(payload, inputs):
+    """An unchanged definition is feedback, not a new repair qualification."""
+    from .grouped_measurements import validate_plan_payload
+    from .skill_contracts import canonical_sha256
+    content = validate_plan_payload(payload)
+    previous = inputs.get('previous_measurement_plan')
+    same_context = previous is not None and all(
+        previous[name+'_sha256'] == canonical_sha256(inputs[name])
+        for name in ('execution_card','experiment_plan','method','design_origin','resource_summary'))
+    if same_context and content == previous['payload']:
+        raise ArtifactValidationError(
+            'Measurement revision has no content change: it repeats the bound previous plan. '
+            'Changing its identity cannot resolve the supplied review/checker problems. '
+            'Keep the previous plan, review and implementation. Policy may request case re-review, '
+            'repair the checker, or choose a concrete definition change; do not invent a change just to retry.')
+    return content
+
+
 def all_parts(inputs):
     return ['design', *sorted(critical_specifications(inputs['measurement_plan']['payload']))]
 

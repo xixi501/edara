@@ -22,6 +22,8 @@
 
 checker 失败时查看分类诊断和 Policy 选择：可以修脚本、返审案例、修订计量或暂停；有效计量资格允许先编码试跑。案例返审中保留的计算分组引用原 receipt，不计为新调用。正式运行需要与代码、当前计量和已检查 checker 匹配的独立实现评审，试跑结果不替代正式测量。计量定义改变后，旧实现仅作为历史或修订材料，不沿用旧正式资格。
 
+计量规划 Skill v4 对原样返回前一计划的修订保存“无内容变化”反馈，保留原计划、评审和代码，不重新生成计量资格。由 Policy 选择返审案例、修复脚本或实际修改定义；不能只换对象 ID 重启整套评审。
+
 数值不一致应先区分浮点尾差、参考值精度、样本计数、原始案例错误及实现错误。计量计划和独立评审分别核对比较容差与科学判断阈值，不能用零容差比较近似计算，也不能在失败后直接修改旧计划的容差。脚本修订会收到失败合成案例的原始文件、查询和实际输出，期望答案保持隔离；案例错误应形成新的评审与来源记录，不能让脚本迎合错误答案。若无进展而暂停，先核对这些证据，不原样重跑。
 
 使用 `runtime_config.template('exploratory-experiment', joint_review=True, coding_container=True, grouped_measurements=True)` 生成 v8 模板，显式填入已核验环境及现有 campaign。`--experiment-input` 与 `--basis` 互斥；前者使用完整的已审设计来源包，后者仍从材料形成新设计。旧 run 必须由原冻结运行库执行只读导出：`python tools/export_reviewed_experiment_input.py --run <source-run> --card <card-sha256> --output <outside-repo-input.json>`。包包含实际科学内容、原请求、响应、上下文及来源身份，不能用局部 `agent-export.json` 代替。

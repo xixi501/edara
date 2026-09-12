@@ -6455,7 +6455,9 @@
           "tests/test_agent_campaign_budget.py::test_partitioned_review_protection_tracks_bound_remaining_calls",
           "tests/test_agent_campaign_budget.py::test_partitioned_result_protection_keeps_synthesis_and_uses_frozen_groups",
           "tests/test_coding_continuation.py::test_historical_trial_carries_original_small_json_and_rejects_cross_binding",
-          "tests/test_coding_continuation.py::test_corrected_case_review_continues_with_complete_prior_proof"
+          "tests/test_coding_continuation.py::test_corrected_case_review_continues_with_complete_prior_proof",
+          "tests/test_grouped_experiment_native.py::test_unchanged_measurement_revision_keeps_qualification_and_returns_to_case_review",
+          "tests/test_grouped_measurements.py::test_noop_plan_check_allows_changed_design_or_resource_context"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -6508,7 +6510,7 @@
           "P24-X5-W3"
         ]
       },
-      "expected_behavior": "\u5b8c\u6574\u79d1\u5b66\u6750\u6599\u6309\u6765\u6e90\u53bb\u91cd\u3001\u5fc5\u8981\u65f6\u5206\u6279\u8bc4\u5ba1\uff1b\u91c7\u7528\u6765\u6e90\u4fdd\u7559\u539f\u8bc4\u5ba1\u548c\u8349\u7a3f\u8eab\u4efd\uff0c\u6b63\u5f0f\u6570\u636e\u3001\u590d\u6838\u53ca\u89e3\u91ca\u5206\u522b\u4ea4\u4ed8\u3002",
+      "expected_behavior": "\u5b8c\u6574\u79d1\u5b66\u6750\u6599\u6309\u6765\u6e90\u53bb\u91cd\u3001\u5fc5\u8981\u65f6\u5206\u6279\u8bc4\u5ba1\uff1b\u91c7\u7528\u6765\u6e90\u4fdd\u7559\u539f\u8bc4\u5ba1\u548c\u8349\u7a3f\u8eab\u4efd\uff0c\u6b63\u5f0f\u6570\u636e\u3001\u590d\u6838\u53ca\u89e3\u91ca\u5206\u522b\u4ea4\u4ed8\u3002 \u8ba1\u91cf\u89c4\u5212 Skill v4 \u5c06\u65e0\u5185\u5bb9\u53d8\u5316\u7684\u4fee\u8ba2\u4f5c\u4e3a\u53ef\u5904\u7406\u53cd\u9988\uff0c\u4fdd\u7559\u539f\u8ba1\u5212\u3001\u8bc4\u5ba1\u548c\u4ee3\u7801\uff1bPolicy \u7ee7\u7eed\u9009\u62e9\u6848\u4f8b\u91cd\u5ba1\u3001\u811a\u672c\u4fee\u590d\u6216\u5b9e\u9645\u5b9a\u4e49\u4fee\u8ba2\u3002",
       "feature_id": "P24-X5-W4",
       "implementation": {
         "boundary": "\u4ec5\u5f53\u524d\u5b9e\u9a8c\u5fc5\u7ecf\u63a5\u53e3\u548c\u72ec\u7acb\u8bc4\u4ef7\uff1b\u4e0d\u4fee\u6539\u79d1\u5b66 Gate\u3001\u5386\u53f2\u8fd0\u884c\u6216 SQLite \u7ed3\u6784\u3002",
@@ -6525,14 +6527,15 @@
           "src/edara/agent/campaign_budget.py",
           "tools/export_reviewed_experiment_input.py",
           "src/edara/agent/experiment_export.py",
-          "tools/run_grouped_experiment_observation.py"
+          "tools/run_grouped_experiment_observation.py",
+          "src/edara/agent/measurement_revision.py"
         ]
       },
       "non_goals": [
         "\u4e0d\u6539\u5199\u5386\u53f2\u8bc4\u5ba1\u6216\u5931\u8d25",
         "\u4e0d\u751f\u6210\u5b8c\u6574\u8bba\u6587\u6216\u6bd4\u8f83\u5176\u4ed6\u6846\u67b6\u8fd0\u884c"
       ],
-      "problem": "\u5b9e\u73b0\u8bc4\u5ba1\u628a\u91cd\u590d\u6267\u884c\u8bb0\u5f55\u53ca\u6848\u4f8b\u539f\u6587\u6574\u6279\u9001\u5165\u4e0a\u4e0b\u6587\uff0c\u963b\u6b62\u5df2\u6709\u4ee3\u7801\u8fdb\u5165\u6b63\u5f0f\u68c0\u67e5\u3002",
+      "problem": "\u5b9e\u73b0\u8bc4\u5ba1\u628a\u91cd\u590d\u6267\u884c\u8bb0\u5f55\u53ca\u6848\u4f8b\u539f\u6587\u6574\u6279\u9001\u5165\u4e0a\u4e0b\u6587\uff0c\u963b\u6b62\u5df2\u6709\u4ee3\u7801\u8fdb\u5165\u6b63\u5f0f\u68c0\u67e5\u3002\uff1b\u8ba1\u91cf\u4fee\u8ba2\u4ec5\u66f4\u6362\u8eab\u4efd\u3001\u5185\u5bb9\u672a\u53d8\u65f6\u4ecd\u89e6\u53d1\u6574\u5957\u91cd\u5ba1\uff0c\u91cd\u590d\u6d88\u8017\u8c03\u7528\u5e76\u4f7f\u65e2\u6709\u4ee3\u7801\u5931\u53bb\u8d44\u683c\u3002",
       "result": null,
       "rollback": {
         "commits": [],

@@ -23,7 +23,9 @@ def main():
         parser.add_argument('--'+name,required=True,type=Path)
     args=parser.parse_args()
     config=load_config(args.config,target='exploratory-experiment')
-    if config['schema_version'] not in {GROUPED_SCHEMA,REPAIRABLE_SCHEMA}:
+    # v10 carries the separated collection/verification qualification while
+    # retaining the grouped observation runner and result export contract.
+    if config['schema_version'] not in {GROUPED_SCHEMA,REPAIRABLE_SCHEMA,'edara.agent-runtime-config/v10'}:
         raise StateStoreError('This observation requires explicit grouped measurements.')
     output=runtime.local_directory(args.output,must_exist=False)
     output.mkdir(parents=True,exist_ok=False)

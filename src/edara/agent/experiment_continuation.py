@@ -307,8 +307,15 @@ def validate_continuation(bundle):
 
 
 def resources_match(old, current):
+    # A continuation is re-bound to the new run's state identity.  Provenance
+    # fields (preparation id, source state and generated summary hash) change
+    # when that rebinding occurs; compare the actual resource environment and
+    # asset identities instead of rejecting an unchanged resource set.
     def identity(value):
-        return dict(status=value['status'], environment=value.get('environment'),
+        environment=value.get('environment')
+        if isinstance(environment, dict):
+            environment={k:v for k,v in environment.items() if k!='summary_sha256'}
+        return dict(status=value['status'], environment=environment,
             execution_card_sha256=value['execution_card_sha256'],
             items=sorted([{k:r.get(k) for k in ('asset_id','sha256','size_bytes','status','environment_component')}
                           for r in value['items']],key=lambda r:r['asset_id']))
@@ -337,7 +344,14 @@ def reusable_measurement(view, call, read):
         return None
     from .exploration_design import frozen_resources
     old=bundle_read(bundle,content['resource_preparation_sha256'])
-    if frozen_resources(view)!=content['resource_summary'] or not resources_match(old,read(inputs['resource_preparation_sha256'])):
+    current_summary = frozen_resources(view)
+    expected_summary = content['resource_summary']
+    # The summary is regenerated for each adopted run; its timestamp is
+    # provenance, while the resource facts are the compatibility boundary.
+    if isinstance(current_summary, dict) and isinstance(expected_summary, dict):
+        current_summary = {k:v for k,v in current_summary.items() if k!='checked_at'}
+        expected_summary = {k:v for k,v in expected_summary.items() if k!='checked_at'}
+    if current_summary!=expected_summary or not resources_match(old,read(inputs['resource_preparation_sha256'])):
         raise StateStoreError('Continuation resources changed; obtain a current measurement review before coding.')
     name='measurement_plan' if call['capability_id']==PLAN_CAPABILITY else 'measurement_review'
     value=bundle_read(bundle,content[name+'_sha256'])

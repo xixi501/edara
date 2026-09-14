@@ -6670,6 +6670,7 @@
           "tests/test_resource_supply.py::test_supply_catalog_excludes_tampered_registered_file",
           "tests/test_agent_proposal_routing.py::test_policy_stop_routes_to_paper_phase_when_v11_is_frozen",
           "tests/test_experiment_handoff.py::test_environment_components_use_frozen_asset_id_when_identity_is_descriptive",
+          "tests/test_grouped_measurements.py::test_measurement_plan_prompt_forbids_policy_research_intent_field",
           "tests/test_paper_phase.py::test_paper_materials_and_manuscript_bind_existing_results",
           "tests/test_paper_phase.py::test_paper_claim_without_committed_evidence_is_rejected",
           "tests/test_paper_phase.py::test_paper_review_is_independent_and_rejects_unbound_claims",

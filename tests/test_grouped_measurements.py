@@ -188,6 +188,19 @@ def test_case_re_review_scopes_raw_examples_to_calculation_requests():
     assert planning['previous_review']['validation_cases'] == [case]
 
 
+def test_measurement_plan_prompt_forbids_policy_research_intent_field():
+    from edara.agent.measurement_skills import PLAN_CAPABILITY, request_definition
+
+    request = request_definition(PLAN_CAPABILITY, {
+        "execution_card": {"measurements": []},
+        "experiment_plan": {},
+        "method": {},
+        "resource_preparation": {},
+    })
+    assert "exactly raw_tables, metrics and decision_rules" in request["instruction"]
+    assert "Do not include research_intent" in request["instruction"]
+
+
 def test_checker_request_preserves_literals_and_complete_scientific_inputs():
     from edara.agent.measurement_skills import checker_repair_input
     import hashlib

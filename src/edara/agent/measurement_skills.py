@@ -152,6 +152,8 @@ def request_definition(capability, inputs, *, review_part=None):
             'roots, ratios and reductions need justified nonzero tolerances accounting for roundoff and reference precision; '
             'zero tolerance is appropriate only for exact comparisons. Define sample_count from independent sample '
             'identities, not trajectory rows, and state the aggregation order explicitly. '
+            'Return exactly raw_tables, metrics and decision_rules as the three top-level fields. '
+            'Do not include research_intent, schema_version, plan_id, type, or any other top-level key. '
             'Do not redesign the experiment or assign system hashes.')
         if 'previous_review' in inputs or inputs.get('case_failures'):
             instruction += (' Previous review judgments and all observed discrepancies are provided for definition repair. '

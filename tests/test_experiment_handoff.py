@@ -495,6 +495,22 @@ def test_frozen_host_locators_do_not_change_version():
         resolve_resource_locator({**github, "version": "different"})
 
 
+def test_environment_components_use_frozen_asset_id_when_identity_is_descriptive():
+    from edara.agent.experiment_resources import environment_component
+
+    environment = {"versions": {"torch": "2.6.0+cpu", "pillow": "12.3.0"}}
+    assert environment_component({
+        "asset_id": "torch", "identity": "torch CPU build", "role": "dependency",
+        "origin": "local", "expected_sha256": None, "locator": None,
+        "version": "2.6.0+cpu",
+    }, environment) == "torch"
+    assert environment_component({
+        "asset_id": "pillow", "identity": "Pillow, optional image rendering",
+        "role": "dependency", "origin": "local", "expected_sha256": None,
+        "locator": None, "version": "12.3.0",
+    }, environment) == "pillow"
+
+
 def test_complete_card_example_can_be_rendered_for_review():
     workspace = MemoryWorkspace()
     card, _ = _card(workspace)

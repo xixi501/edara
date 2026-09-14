@@ -48,10 +48,16 @@ def environment_component(asset, environment):
     if (environment is None or asset['role'] != 'dependency' or asset['origin'] != 'local'
             or asset['expected_sha256'] is not None or asset['locator'] is not None):
         return None
-    name = str(asset['identity']).casefold()
-    name = {'python': 'cpython', 'python standard library': 'cpython'}.get(name, name)
-    if name in environment['versions'] and asset['version'] == environment['versions'][name]:
-        return name
+    aliases = {
+        'python': 'cpython',
+        'python standard library': 'cpython',
+        'torch cpu build': 'torch',
+    }
+    for raw in (asset['asset_id'], asset['identity']):
+        name = str(raw).casefold().strip()
+        name = aliases.get(name, name)
+        if name in environment['versions'] and asset['version'] == environment['versions'][name]:
+            return name
     return None
 
 

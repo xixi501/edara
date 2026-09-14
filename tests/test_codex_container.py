@@ -45,6 +45,48 @@ def test_authentication_resume_retries_only_failed_operation(tmp_path):
     assert 'synthetic-secret' not in json.dumps(history)
 
 
+def test_model_capacity_resume_retries_only_failed_operation(tmp_path):
+    from edara.agent.codex_coding import CodingUnavailable
+
+    bundle = {
+        "execution_card_sha256": "b" * 64,
+        "resource_preparation": {"items": []},
+        "execution_card": {
+            "measurements": [{"metric": "error"}],
+            "procedures": [{"step_id": "measure"}],
+            "expected_artifacts": [{"artifact_id": "raw", "produced_by": "measure"}],
+        },
+    }
+    payload = Coding().turn(directory=tmp_path / "fake-provider", bundle=bundle, previous={})
+
+    class Transport(Containers):
+        def __call__(self, cmd, **kwargs):
+            result = super().__call__(cmd, **kwargs)
+            if cmd[4] == "wait":
+                if self.started == 1:
+                    self.container["State"]["ExitCode"] = 1
+                    (self.outputs / "events.jsonl").write_text(
+                        '{"type":"error","message":"Selected model is at capacity. Please try a different model."}'
+                    )
+                else:
+                    (self.outputs / "response.json").write_text(json.dumps(payload))
+                    (self.outputs / "events.jsonl").write_text(
+                        '{"type":"turn.completed","usage":{"input_tokens":2,"output_tokens":3}}'
+                    )
+                (self.outputs / "stderr.log").write_text("")
+            return result
+
+    transport = Transport(network="bridge")
+    coder = ContainerCodex(executor(tmp_path, transport))
+    args = dict(directory=tmp_path / "turn", bundle=bundle)
+    with pytest.raises(CodingUnavailable, match="capacity"):
+        coder.turn(**args)
+    assert coder.turn(**args) == payload
+    assert transport.started == 2
+    history = json.loads((tmp_path / "turn/operation-history.json").read_bytes())
+    assert [row["operation"]["result"]["exit_code"] for row in history["operations"]] == [1, 0]
+
+
 def executor(tmp_path, transport):
     auth = tmp_path / 'subscription'
     auth.mkdir()

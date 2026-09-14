@@ -77,6 +77,8 @@ class ContainerCodex:
                 raise CodingUnavailable('coding_authentication_required',
                     'Update the explicitly configured subscription login, then resume this pending coding turn.')
             attempts.append(dict(directory='retry-'+str(len(attempts)), login_sha256=login_sha))
+        elif attempts and attempts[-1].get('failure') == 'coding_model_capacity':
+            attempts.append(dict(directory='retry-'+str(len(attempts)), login_sha256=login_sha))
         elif not attempts:
             attempts.append(dict(directory='operation', login_sha256=login_sha))
         _save(attempts_path, attempts)
@@ -110,6 +112,12 @@ class ContainerCodex:
                 _save(attempts_path, attempts)
                 raise CodingUnavailable('coding_authentication_required',
                     'Subscription authentication failed; the coding request, code and trials are retained.')
+            if 'Selected model is at capacity' in logs:
+                attempts[-1]['failure'] = 'coding_model_capacity'
+                _save(attempts_path, attempts)
+                raise CodingUnavailable('coding_model_capacity',
+                    'The coding provider is at capacity; the failed operation is retained and resume will retry '
+                    'only this coding turn in a new container operation.')
             raise StateStoreError('Coding container did not complete; preserve its logs and partial output.')
         response = root / 'response.json'
         response.write_bytes(delivered.read_bytes())

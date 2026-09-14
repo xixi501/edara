@@ -6664,6 +6664,7 @@
       "acceptance": {
         "fixed_tests": [
           "tests/test_agent_store_v2.py::test_readonly_open_defers_history_audit_but_checks_read_objects",
+          "tests/test_codex_container.py::test_model_capacity_resume_retries_only_failed_operation",
           "tests/test_resource_supply.py::test_cli_exposes_resource_supply_entry",
           "tests/test_resource_supply.py::test_paused_supply_is_rechecked_after_new_process_without_rewriting_history",
           "tests/test_resource_supply.py::test_supply_catalog_excludes_tampered_registered_file",
@@ -6744,6 +6745,7 @@
         "commits": [],
         "paths": [
           "src/edara/agent/proposal_kernel.py",
+          "src/edara/agent/codex_container.py",
           "src/edara/agent/native_proposal_state.py",
           "src/edara/agent/runtime_config.py",
           "src/edara/agent/experiment_feedback.py",
@@ -6759,6 +6761,7 @@
           "src/edara/agent/runtime_export.py",
           "configs/diffusion-cpu.Dockerfile",
           "tests/test_experiment_handoff.py",
+          "tests/test_codex_container.py",
           "tests/test_paper_phase.py",
           "tests/test_runtime_preflight.py"
         ]

@@ -2,6 +2,24 @@
 
 本文件负责未来路线、依赖与决策门，不维护测试数量、当前完成勾选或科研评分。
 
+## 当前实施：P24-X7 连续研究回合与 Diffusion 实验论文闭环
+
+### Standalone Runtime
+
+资源交接先由 Proposal 和执行卡明确需要什么，再核对实际可用性。缺项清单须包含身份、版本、用途与相关步骤、已知获取来源、提供方式和核验要求；未知来源或版本保持未知，不生成虚构地址或兼容性结论。系统可取得的公开资源仍由资源 Skill 准备，需要用户提供的资源保留为缺项。补齐后应在同一 run 重检同一卡片，保留原准备失败记录和设计，不因本地暂时缺资源擅自退回合成实验。资源重检、用户提供入口及恢复链路分别验证，既有单项 Skill 测试不代表这些接线已经完成。
+
+E-DARA 的长期运行入口由独立 Runtime 负责：`edara-agent preflight` 先核验 D 盘资源、正式容器和（传入 `--config` 时）冻结 campaign，随后使用同一 CLI 的 `run`、`resume`、`status` 和 `audit`。Codex 只作为编码适配器，不承担研究循环控制。正式实验没有宿主机回退；Docker、campaign 或必要资源不可用时，Runtime 返回 `resources_pending` 并保留继续条件。Windows 用户可用 `tools/run_edara_runtime.ps1` 启动或恢复，脚本不会绕过预检。
+
+历史实验设计只作为 Policy 的候选观察材料。通过 `experiment.design.adopt` 显式采用后，Runtime 会重新绑定当前 `StateRef`、资源摘要、执行卡和当前代码身份；旧完成状态、pending turn、额度和结论不会迁入。历史失败和限制保留为反馈，当前实验必须取得自己的资格检查。
+
+结果评审后由 Policy 选择停止、修订、补证或新实验；Loop 继续执行所选动作，回溯通过新状态引用父结果并只使受影响后缀失效。首个真实入口为 ARAC 12047 diffusion 课题，系统依据 D 盘实际资源选择最小可运行方案。attempt64 仅作历史归档，不作为本轮 diffusion 依据。
+
+实验结果、独立复核和 Reviewer 解释完成后，论文导出器生成证据绑定的 claim manifest 和可编译 LaTeX 最小包；无证据内容只能列为限制或未决问题。资源、预算、完整性错误和 Policy 停止是连续运行的实际停止条件，不预设固定研究路线。
+
+`edara.agent-runtime-config/v11` 在连续研究停止后继续执行论文阶段：Proposer 根据固定 StateRef 下的来源、方法、执行卡、结果、独立复核和限制撰写英文论文稿，Scientific Reviewer 逐项检查 claim、数字、引用和限制。第一次修订之外仍不接受时暂停；接受后确定性生成 LaTeX、BibTeX、claim manifest，并由冻结的 Tectonic 版本实际编译 PDF。缺少编译器、复核或 PDF 时 run 不得完成。
+
+首个真实 CPU diffusion 入口使用冻结镜像中的 `torch==2.6.0+cpu`、`diffusers==0.40.0` 和公开的 `google/ddpm-cifar10-32` revision `267b167d...`。旧 checkpoint 的注意力键名通过确定性映射载入当前 `UNet2DModel`；该局部真实实验只回答当前课题的机制问题，不作为大规模模型或部署收益结论。
+
 ## 当前实施：P24-X6 采集、复核与结论分离
 
 已审设计与计量定义、独立代码检查和实际资源共同决定采集资格；案例准备和 checker 不再作为采集前置条件。采集后立即保存原始数据并导出待复核报告，关键计算经独立复核后再作科学解释。参考案例可以被重审，程序错误和案例争议不能直接推导为原实验执行无效。

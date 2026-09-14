@@ -7,6 +7,7 @@ from edara.agent.proposal_capability_routing import ProposalDesignCoordinator, _
 from edara.agent.plan_state import prepare_plan_updates
 from edara.agent.store_v2 import CommitBatch
 from edara.agent.task_state import initialize_task, read_task_root
+import test_agent_task_state
 from test_agent_task_state import create, payload, NOW
 from proposal_fixture import MemoryWorkspace, _w11_source_bundle, SOURCE_SNAPSHOT
 
@@ -67,3 +68,119 @@ def test_gap_uses_issue_target_and_rejects_unsupported_or_foreign_evidence():
     for altered in ({"evidence_ids": []}, {"evidence_ids": ["foreign"]}, {"rule_id": "unknown"}):
         with pytest.raises(ArtifactValidationError):
             _proposal_gap_binding(bundle["view"], [issue | altered])
+
+
+@pytest.mark.parametrize('continuous,ready', [(True,False), (True,True), (False,False)])
+def test_resource_recheck_preserves_design_and_only_replaces_same_preparation_choices(tmp_path, continuous, ready):
+    from edara.agent.contracts import canonical_json_bytes
+    from edara.agent.runtime_config import template
+    from edara.agent.task_state import CAPSULE_SCHEMA
+    from edara.agent.experiment_resources import RESOURCE_PREPARE_CAPABILITY as resource
+    from edara.agent.proposal_skills import EXPERIMENT_DESIGN_CAPABILITY as redesign
+    with create(tmp_path) as store:
+        # Fixed plan fixture: deterministic routing, not scientific acceptance.
+        nodes = [node('original',resource),node('retry',resource,['original']),
+                 node('redesign',redesign,['original']),node('other',redesign)]
+        task = payload(store)
+        config = template('exploratory-experiment',joint_review=True,coding_container=True,
+            grouped_measurements=True,repairable_measurements=True,separated_qualification=True,
+            continuous_research=continuous)
+        task['config_capsule'] = store.put_blob('run_capsule',CAPSULE_SCHEMA,canonical_json_bytes(config)).as_dict()
+        task['allowed_capabilities'] = sorted({'agent.plan.extend',resource,redesign})
+        initialize_task(store,task)
+        plan_id = 'plan-'+read_task_root(store.view())['task_id'].removeprefix('task-')
+        for phase in ('pending','ready'):
+            for item in nodes:
+                item['state'] = 'verified' if phase == 'ready' and item['node_id']=='original' else phase
+            store.commit(store.head(),CommitBatch(prepare_plan_updates(store,expected_head=store.head(),
+                plan_id=plan_id,nodes=nodes,created_at=NOW)))
+        context = native_routing_context(store.view())
+        coordinator = ProposalDesignCoordinator(context)
+        head = store.head()
+        reduced = coordinator.reduce_execution(context,dict(
+            skill_invocation=dict(capability_id=resource,plan_node_id='retry'),
+            skill_result=dict(outputs=dict(ready_for_coding=ready,preparation_sha256='f'*64))))
+        routes = {item['capability_id'] for item in reduced.continuations}
+        assert (resource in routes) == (continuous and not ready)
+        assert (redesign in routes) == (not ready)
+        if continuous:
+            assert ('redesign','superseded') in reduced.node_states
+        else:
+            assert not reduced.node_states
+        assert all(name not in {'original','other'} for name,_ in reduced.node_states)
+        assert store.head() == head
+        choices = coordinator.prepare_actions(context)
+        retry = next(a for a in choices if a.plan_node_id=='retry')
+        assert retry.execution_mode == 'policy_choice'
+
+
+def test_policy_stop_routes_to_paper_phase_when_v11_is_frozen(tmp_path):
+    from edara.agent.experiment_cycle import _content_id
+    from edara.agent.contracts import canonical_json_bytes
+    from edara.agent.native_proposal_state import PROPOSAL_CODECS
+    from edara.agent.experiment_cycle import EXPERIMENT_CODECS, FEEDBACK_DECISION_SCHEMA
+    from edara.agent.runtime_config import template
+    from edara.agent.store_v2 import AgentStateStoreV2, StateUpdate
+    from edara.agent.task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
+
+    with AgentStateStoreV2.create(
+        tmp_path / "paper-route",
+        codecs=(*test_agent_task_state.CODECS, *PROPOSAL_CODECS, *EXPERIMENT_CODECS),
+        validators=test_agent_task_state.VALIDATORS,
+        source_manifest={"fixture": "paper route"},
+    ) as store:
+        task = payload(store)
+        config = template(
+            "exploratory-experiment",
+            joint_review=True,
+            coding_container=True,
+            grouped_measurements=True,
+            repairable_measurements=True,
+            separated_qualification=True,
+            continuous_research=True,
+            paper_phase=True,
+        )
+        config["network"]["mode"] = "offline"
+        config["memory"]["mode"] = "lexical_baseline"
+        config["experiment"]["resource_root"] = str(tmp_path / "resources")
+        config["paper"]["tectonic_executable"] = str(tmp_path / "tectonic.exe")
+        task["config_capsule"] = store.put_blob(
+            "run_capsule", CAPSULE_SCHEMA, canonical_json_bytes(config)
+        ).as_dict()
+        task["allowed_capabilities"] = sorted({
+            "agent.plan.extend", "experiment.feedback.stop",
+            "paper.compose", "paper.review", "paper.export",
+        })
+        initialize_task(store, task)
+        task_root = read_task_root(store.view())
+        plan_id = "plan-" + task_root["task_id"].removeprefix("task-")
+        stop_node = node("stop", "experiment.feedback.stop", state="ready")
+        store.commit(store.head(), CommitBatch(prepare_plan_updates(
+            store, expected_head=store.head(), plan_id=plan_id,
+            nodes=[stop_node], created_at=NOW)))
+        body = {
+                "schema_version": FEEDBACK_DECISION_SCHEMA,
+            "source_state_ref": store.head().as_dict(),
+            "result_review_sha256": "a" * 64,
+            "action": "stop",
+            "reason": "The local experiment and interpretation are complete.",
+            "next_objective": None,
+            "review_verdict": "supports",
+            "target_problem": "No further local experiment is required.",
+            "parameters": {"route": "terminal"},
+            "created_at": NOW,
+        }
+        decision = {**body, "decision_id": _content_id("experiment-feedback", body)}
+        decision_ref = store.put_object("research_artifact", decision)
+        store.commit(store.head(), CommitBatch((
+            StateUpdate("research_artifacts", decision_ref.sha256, decision_ref),
+        ), reason="fixture_stop"))
+        context = native_routing_context(store.view())
+        reduced = ProposalDesignCoordinator(context).reduce_execution(context, {
+            "skill_invocation": {
+                "capability_id": "experiment.feedback.stop",
+                "plan_node_id": "stop",
+            },
+            "skill_result": {"outputs": {"feedback_decision_sha256": decision_ref.sha256}},
+        })
+        assert [item["capability_id"] for item in reduced.continuations] == ["paper.compose"]

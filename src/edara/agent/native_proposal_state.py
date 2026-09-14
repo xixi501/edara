@@ -12,6 +12,18 @@ from .skill_contracts import build_skill_spec
 from .research_memory import context_query
 from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError
 from .exploration_design import REVISION_SCHEMA, PACKAGE_SCHEMA, validate_linked_revision, validate_joint_package
+from .paper_phase import (
+    PAPER_EXPORT_SCHEMA,
+    PAPER_MANUSCRIPT_SCHEMA,
+    PAPER_MATERIALS_SCHEMA,
+    PAPER_REVIEW_SCHEMA,
+    paper_configured,
+    validate_paper_export,
+    validate_paper_manuscript,
+    validate_paper_materials,
+    validate_paper_review,
+)
+from .paper_skills import PAPER_EXPORT_CAPABILITY
 
 PROPOSAL_VALIDATORS = {
     REVISION_SCHEMA: validate_linked_revision,
@@ -33,11 +45,16 @@ PROPOSAL_VALIDATORS = {
     contracts.AGENT_PROPOSAL_PACKAGE_SCHEMA: contracts.validate_agent_proposal_package,
     RESOURCE_PREPARATION_SCHEMA: validate_resource_preparation,
     ENVIRONMENT_RESOURCE_SCHEMA: validate_resource_preparation,
+    PAPER_MATERIALS_SCHEMA: validate_paper_materials,
+    PAPER_MANUSCRIPT_SCHEMA: validate_paper_manuscript,
+    PAPER_REVIEW_SCHEMA: validate_paper_review,
+    PAPER_EXPORT_SCHEMA: validate_paper_export,
 }
 PROPOSAL_CODECS = tuple(ObjectCodec('research_artifact', schema, validator, 'artifact_json')
                         for schema, validator in sorted(PROPOSAL_VALIDATORS.items()))
 COMPLETION_SCHEMA = 'edara.agent-proposal-completion/v1'
 EXPERIMENT_COMPLETION_SCHEMA = 'edara.agent-experiment-completion/v1'
+EXPERIMENT_COMPLETION_V2_SCHEMA = 'edara.agent-experiment-completion/v2'
 
 
 def validate_proposal_completion(value):
@@ -69,6 +86,24 @@ def validate_experiment_completion(value):
 
 PROPOSAL_CODECS += (ObjectCodec('completion', EXPERIMENT_COMPLETION_SCHEMA,
                                 validate_experiment_completion, 'artifact_json'),)
+
+
+def validate_experiment_completion_v2(value):
+    if (not isinstance(value, dict) or set(value) != {'schema_version','source_state_ref',
+            'feedback_decision_ref','result_review_ref','experiment_result_ref',
+            'paper_export_ref','verdict'}
+            or value['schema_version'] != EXPERIMENT_COMPLETION_V2_SCHEMA):
+        raise StateStoreError('Paper-bound experiment completion fields differ.')
+    StateRef.parse(value['source_state_ref'])
+    for name in ('feedback_decision_ref','result_review_ref','experiment_result_ref','paper_export_ref'):
+        ObjectRef.parse(value[name])
+    if value['verdict'] not in {'paper_delivery_completed'}:
+        raise StateStoreError('Paper-bound completion verdict is invalid.')
+    return value
+
+
+PROPOSAL_CODECS += (ObjectCodec('completion', EXPERIMENT_COMPLETION_V2_SCHEMA,
+                                validate_experiment_completion_v2, 'artifact_json'),)
 
 
 def evidence_sources(view):
@@ -286,6 +321,8 @@ def target_completion(view):
 
 
 def completion_status(completion, target):
+    if completion['schema_version'] == EXPERIMENT_COMPLETION_V2_SCHEMA:
+        return 'completed'
     if completion['schema_version'] == EXPERIMENT_COMPLETION_SCHEMA:
         return 'completed'
     if completion['schema_version'] == COMPLETION_SCHEMA:
@@ -297,6 +334,7 @@ def completion_status(completion, target):
 
 def derive_experiment_completion(view):
     from .experiment_skills import FEEDBACK_ACTIONS, RESULT_REVIEW_CAPABILITY, EXPERIMENT_RUN_CAPABILITY
+    from .measurement_skills import VERIFY_CAPABILITY
     from .execution_state import read_skill_executions
     plan = read_plan(view)
     nodes = {item['node_id']: item for item in plan['nodes']}
@@ -306,6 +344,9 @@ def derive_experiment_completion(view):
     if not decisions:
         raise StateStoreError('Exploratory completion requires a Policy-selected feedback action.')
     decision = decisions[-1]
+    from .research_cycle import continuous_research, can_finish_research
+    if continuous_research(view) and not can_finish_research(view, plan=plan):
+        raise StateStoreError('Continuous research completes only after a committed Policy stop.')
     decision_node = nodes[decision['skill_invocation']['plan_node_id']]
     if len(decision_node['dependencies']) != 1:
         raise StateStoreError('Exploratory feedback does not bind one result review.')
@@ -319,7 +360,7 @@ def derive_experiment_completion(view):
     run_node_id = (str(review_node['dependencies'][0])
                    if review_node is not None and len(review_node['dependencies']) == 1 else None)
     run_execution = next((item for item in executions
-        if item['skill_invocation']['capability_id'] == EXPERIMENT_RUN_CAPABILITY
+        if item['skill_invocation']['capability_id'] in {EXPERIMENT_RUN_CAPABILITY, VERIFY_CAPABILITY}
         and item['skill_invocation']['plan_node_id'] == run_node_id), None)
     if decision_ref is None or review_execution is None or run_execution is None:
         raise StateStoreError('Exploratory completion lacks its result chain.')
@@ -331,6 +372,41 @@ def derive_experiment_completion(view):
         run_execution['skill_result']['outputs']['experiment_result_sha256'])
     if review_ref is None or result_ref is None:
         raise StateStoreError('Exploratory completion result chain is unavailable.')
+    if view.read_object(review_ref)['result_sha256'] != result_ref.sha256:
+        raise StateStoreError('Exploratory completion review refers to a different result.')
+    if paper_configured(view):
+        exports = [item for item in executions
+                   if item['skill_invocation']['capability_id'] == PAPER_EXPORT_CAPABILITY
+                   and item['skill_result']['status'] == 'completed']
+        if not exports:
+            raise StateStoreError('Continuous paper delivery requires a committed PDF export.')
+        export_execution = exports[-1]
+        export_ref = view.reference('research_artifacts',
+            export_execution['skill_result']['outputs']['paper_export_sha256'])
+        if export_ref is None:
+            raise StateStoreError('Paper export completion lacks its committed export record.')
+        export = validate_paper_export(view.read_object(export_ref))
+        manuscript_ref = view.reference('research_artifacts', export['manuscript_sha256'])
+        review_ref = view.reference('research_artifacts', export['review_sha256'])
+        materials_ref = view.reference('research_artifacts', export['materials_sha256'])
+        if manuscript_ref is None or review_ref is None or materials_ref is None:
+            raise StateStoreError('Paper export completion lacks its fixed source materials.')
+        manuscript = validate_paper_manuscript(view.read_object(manuscript_ref))
+        review = validate_paper_review(view.read_object(review_ref))
+        materials = validate_paper_materials(view.read_object(materials_ref))
+        if (review['verdict'] != 'accepted'
+                or review['manuscript_sha256'] != manuscript_ref.sha256
+                or manuscript['materials_sha256'] != materials_ref.sha256
+                or export['source_state_ref'] != view.state_ref.as_dict()):
+            raise StateStoreError('Paper export is not bound to its accepted fixed state.')
+        return validate_experiment_completion_v2(dict(
+            schema_version=EXPERIMENT_COMPLETION_V2_SCHEMA,
+            source_state_ref=view.state_ref.as_dict(),
+            feedback_decision_ref=decision_ref.as_dict(),
+            result_review_ref=review_ref.as_dict(),
+            experiment_result_ref=result_ref.as_dict(),
+            paper_export_ref=export_ref.as_dict(),
+            verdict='paper_delivery_completed'))
     return validate_experiment_completion(dict(schema_version=EXPERIMENT_COMPLETION_SCHEMA,
         source_state_ref=view.state_ref.as_dict(), feedback_decision_ref=decision_ref.as_dict(),
         result_review_ref=review_ref.as_dict(), experiment_result_ref=result_ref.as_dict(),

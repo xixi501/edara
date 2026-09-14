@@ -1,5 +1,9 @@
 # 安装、运行接口与恢复
 
+资源准备后的导出包含 `resource_handoffs` 和可读的 Proposal 资源交接区，按每次准备记录保留缺项及其卡片绑定。未知下载来源、未明确的步骤关系和未核实的版本不会补写成已知。已配置但尚不存在的文件可以由用户放到原路径，再由资源 Skill 重检；内容不匹配仍报告缺项。连续研究配置允许 Policy 在重检同一卡片、设计修订和暂停之间选择，不能把资源暂缺理解为必须改换实验。Proposal 新提出但冻结配置未登记的本地资源，在 run 暂停且没有未完成 turn 时可用 `edara-agent supply-resource --run-dir <run> --execution-card-sha256 <sha256> --asset-id <id> --file <path> --source-note <source>` 登记。该命令只保存绑定当前执行卡和文件字节的审计输入，不宣告资源就绪；恢复后仍由资源 Skill 重检。
+
+v11 连续研究在 Policy stop 后自动执行论文 compose、独立 review 和 PDF export。运行时配置的 `paper` 区绑定 `tectonic_executable`；`preflight --config` 会同时检查 Docker 实验镜像、campaign 和该编译器。`export --paper-output` 只复制已经独立接受并成功编译的论文文件，缺少 accepted paper review 或 PDF 时拒绝导出。v10 运行保持原有停止语义。
+
 结果解释分段后，每段响应及最终判断分别留存；恢复复用已到达的段，累计费用不重置。数据到达时先导出原始结果，独立复核和解释完成后另存绑定新固定状态的报告。历史审计只核对内容、引用和比较结果，不执行生成代码。
 
 分批实现评审仍是一次 Skill 执行，逐批保存真实调用与响应。失败后的新尝试沿用既有响应复用机制；缺少任一必要接受结果，不能进入正式实验。请求上限保持冻结配置，分批将完整公共科学内容与当前案例一起发送。查看具体诊断时，区别已记录的试跑观察、正式数据与独立解释。

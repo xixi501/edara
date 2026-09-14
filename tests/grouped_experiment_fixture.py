@@ -205,7 +205,7 @@ def config_and_inputs(tmp_path):
 
 
 def ports(*, wrong_formal=False, actual_container=False, checker_failure_once=False, missing_checker_output_once=False, measurement_case=None,
-            implementation_problem_once=False,measurement_design_problem_once=False,choose_action=None):
+            implementation_problem_once=False,measurement_design_problem_once=False,choose_action=None,decision_transform=None):
     def assemble(store,workspace,frozen,context):
         from edara.agent.model_transport import NativeResearchJSONModel
         from edara.agent.native_policy import NativePolicyModel
@@ -220,6 +220,8 @@ def ports(*, wrong_formal=False, actual_container=False, checker_failure_once=Fa
         from edara.agent.experiment_resources import environment_binding
         from edara.agent.skill import SkillRegistry
         pt=c.PolicyTransport(store)
+        if decision_transform is not None:
+            pt.decision_transform=decision_transform
         pt.choose_action=choose_action or (lambda view,chosen:next((a for a in view['legal_actions'] if a['capability_id']=='proposal.method.design'),chosen))
         policy=NativePolicyModel(pt,context_factory=context,parameters=frozen['roles']['policy']['parameters'])
         delegates=(p.FakeProposer(),Reviewer())

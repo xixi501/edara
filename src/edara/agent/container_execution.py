@@ -21,6 +21,17 @@ from .store_v2 import StateStoreError, _checked_path
 OPERATION_SCHEMA = 'edara.container-operation/v1'
 
 
+class ExecutorUnavailable(StateStoreError):
+    """The formal executor cannot currently reach its Docker daemon.
+
+    This is a resumable resource condition, not an experiment failure.  The
+    operation journal remains authoritative so a later resume can inspect the
+    same container identity instead of creating a replacement.
+    """
+
+    reason_code = 'docker_unavailable'
+
+
 def relative_file(value: str) -> str:
     """One portable path, never a host path or an interpreter option."""
     if (not isinstance(value, str) or not value or '\\' in value or ':' in value
@@ -72,10 +83,20 @@ class DockerExperimentExecutor:
         self.run_command = run_command
 
     def _docker(self, *args, timeout=60, check=True):
-        result = self.run_command([*self.prefix, *args], capture_output=True, timeout=timeout)
-        if check and result.returncode:
+        try:
+            result = self.run_command([*self.prefix, *args], capture_output=True, timeout=timeout)
+        except OSError as error:
+            raise ExecutorUnavailable('Docker daemon is unavailable.') from error
+        if result.returncode:
             detail = (result.stderr or b'').decode('utf-8', errors='replace')
-            raise StateStoreError('Docker operation failed: ' + detail)
+            lowered = detail.casefold()
+            if any(marker in lowered for marker in (
+                    'cannot connect to the docker api', 'docker_engine',
+                    'is the docker daemon running', 'access is denied',
+                    'permission denied while trying to connect')):
+                raise ExecutorUnavailable('Docker daemon is unavailable: ' + detail)
+            if check:
+                raise StateStoreError('Docker operation failed: ' + detail)
         return result
 
     def _profile(self, directories):

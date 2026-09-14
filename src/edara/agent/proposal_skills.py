@@ -1574,13 +1574,15 @@ class ExperimentResourcePrepareSkill(_ProposalSkill):
 
     def __init__(self, workspace: ResearchWorkspace, *, resource_root: Path,
                  local_catalog: Mapping[str, Path] | None = None, fetcher=None,
-                 max_asset_bytes: int = 4 * 1024 * 1024 * 1024, environment=None) -> None:
+                 max_asset_bytes: int = 4 * 1024 * 1024 * 1024, environment=None,
+                 supplied_resources=None) -> None:
         super().__init__(workspace)
         self.resource_root = Path(resource_root)
         self.local_catalog = dict(local_catalog or {})
         self.fetcher = fetcher
         self.max_asset_bytes = max_asset_bytes
         self.environment = environment
+        self.supplied_resources = supplied_resources
         self._spec = build_skill_spec(
             skill_id="skill.experiment.resource-prepare", skill_version="v2" if environment is not None else "v1",
             capability_id=RESOURCE_PREPARE_CAPABILITY,
@@ -1600,10 +1602,16 @@ class ExperimentResourcePrepareSkill(_ProposalSkill):
             raise ArtifactValidationError("Resource preparation requires a complete v2 execution card.")
         if _digest(card) != card_sha:
             raise ArtifactValidationError("Resource preparation card identity differs from its bytes.")
+        catalog = dict(self.local_catalog)
+        if self.supplied_resources is not None:
+            supplied = self.supplied_resources(card_sha, call["source_state_ref"])
+            if not isinstance(supplied, Mapping):
+                raise ArtifactValidationError("Registered resource catalog is invalid.")
+            catalog.update(dict(supplied))
         preparation = prepare_experiment_resources(
             card=card, execution_card_sha256=card_sha,
             source_state_ref=call["source_state_ref"], resource_root=self.resource_root,
-            local_catalog=self.local_catalog, fetcher=self.fetcher,
+            local_catalog=catalog, fetcher=self.fetcher,
             max_asset_bytes=self.max_asset_bytes, environment=self.environment,
         )
         reference = self.workspace.write_json(preparation)
@@ -1763,12 +1771,14 @@ class ExperimentResourceCapabilityPack:
     fetcher: object | None = None
     max_asset_bytes: int = 4 * 1024 * 1024 * 1024
     environment: Mapping[str, object] | None = None
+    supplied_resources: object | None = None
 
     def skills(self) -> tuple[SkillPort, ...]:
         return (ExperimentResourcePrepareSkill(
             self.workspace, resource_root=self.resource_root,
             local_catalog=self.local_catalog, fetcher=self.fetcher,
             max_asset_bytes=self.max_asset_bytes, environment=self.environment,
+            supplied_resources=self.supplied_resources,
         ),)
 
 
@@ -1787,10 +1797,12 @@ def extend_registry_with_proposal(
 def extend_registry_with_experiment_resources(
     registry: SkillRegistry, *, workspace: ResearchWorkspace, resource_root: Path,
     local_catalog: Mapping[str, Path] | None = None, fetcher=None,
-    max_asset_bytes: int = 4 * 1024 * 1024 * 1024,
+    max_asset_bytes: int = 4 * 1024 * 1024 * 1024, environment=None,
+    supplied_resources=None,
 ) -> SkillRegistry:
     return registry.extend(ExperimentResourceCapabilityPack(
-        workspace, resource_root, local_catalog, fetcher, max_asset_bytes
+        workspace, resource_root, local_catalog, fetcher, max_asset_bytes,
+        environment, supplied_resources
     ).skills())
 
 

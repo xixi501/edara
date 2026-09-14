@@ -106,14 +106,17 @@ def run_model_cost(view):
     return total
 
 
-def run_status(view):
+def run_status(view, *, fast=False):
     from .connection_recovery import connection_status
     from .model_recovery import recovery_status
     record = view.get('run_control', 'current')
-    return {'state_ref': view.state_ref.as_dict(), 'status': 'uninitialized' if record is None else record['status'],
-            'reason_code': None if record is None else record['reason_code'], 'usage': run_usage(view),
-            'remaining': remaining_budget(view), 'connections': connection_status(view),
+    result = {'state_ref': view.state_ref.as_dict(), 'status': 'uninitialized' if record is None else record['status'],
+            'reason_code': None if record is None else record['reason_code'],
+            'connections': connection_status(view),
             'model_recoveries': recovery_status(view)}
+    if not fast:
+        result.update(usage=run_usage(view), remaining=remaining_budget(view))
+    return result
 
 
 def completion_materials(view):

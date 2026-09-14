@@ -163,6 +163,9 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
                 # A completed resource check can still report missing resources.
                 # Exploration ends after the result-driven action, not the Proposal.
                 can_finish = any(item["capability_id"] in FEEDBACK_ACTIONS for item in active)
+                from .research_cycle import continuous_research, can_finish_research
+                if continuous_research(self.context.store.view):
+                    can_finish = can_finish and can_finish_research(self.context.store.view, plan=plan)
         if can_finish:
             selected = sorted(proposal, key=lambda item: str(item["node_id"]))[-1]
             finish = {

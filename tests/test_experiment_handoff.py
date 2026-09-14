@@ -330,10 +330,64 @@ def test_resource_skill_reports_user_input_and_transfer_unavailable(tmp_path):
     ]
 
 
+def test_missing_resource_handoff_preserves_unknowns_and_bound_card(tmp_path):
+    from edara.agent.experiment_resources import resource_handoff
+    workspace = MemoryWorkspace()
+    assets = [dict(asset_id='private-data', role='dataset', origin='local', identity='user data',
+        version='v1', locator=None, expected_sha256=None, required=True)]
+    card, card_sha = _card(workspace, assets=assets)
+    skill = ExperimentResourceCapabilityPack(workspace, tmp_path/'resources').skills()[0]
+    result = _execute(skill, {'execution_card_sha256': card_sha})
+    record = workspace.read_json(result['outputs']['preparation_sha256'])
+    handoff = resource_handoff(card, record)
+    missing = handoff['missing_assets'][0]
+    assert missing['asset'] == assets[0]
+    assert missing['status'] == 'needs_user'
+    assert missing['acquisition_source'] is None
+    assert missing['configured_path'] is None
+    assert missing['step_binding'] == 'needs_design_clarification'
+    assert missing['verification']['expected_sha256'] is None
+    assert handoff['resource_requirements'] == card['resource_requirements']
+    assert handoff['procedures'] == card['procedures']
+    different, _ = _card(workspace, assets=[dict(assets[0], version='v2')])
+    with pytest.raises(ArtifactValidationError, match='bindings'):
+        resource_handoff(different, record)
+
+
+def test_supplied_file_can_be_rechecked_without_changing_frozen_catalog(tmp_path):
+    from edara.agent.experiment_resources import resource_handoff
+    workspace = MemoryWorkspace()
+    content = b'fixed user supplied fixture'
+    path = tmp_path/'provided.bin'
+    assets = [dict(asset_id='provided-data', role='dataset', origin='local', identity='fixture',
+        version='v1', locator=None, expected_sha256=hashlib.sha256(content).hexdigest(), required=True)]
+    card, digest = _card(workspace, assets=assets)
+    skill = ExperimentResourceCapabilityPack(workspace,tmp_path/'resources',{'provided-data':path}).skills()[0]
+    def prepare():
+        result = _execute(skill, {'execution_card_sha256':digest})
+        return workspace.read_json(result['outputs']['preparation_sha256'])
+    pending = prepare()
+    handoff = resource_handoff(card,pending,local_catalog={'provided-data':path})
+    assert handoff['missing_assets'][0]['configured_path'] == str(path)
+    path.write_bytes(b'wrong content')
+    rejected = prepare()
+    assert rejected['status'] == 'resources_pending'
+    assert rejected['items'][0]['reason_code'] == 'local_content_mismatch'
+    path.write_bytes(content)
+    ready = prepare()
+    assert ready['status'] == 'ready_for_coding'
+    assert ready['execution_card_sha256'] == pending['execution_card_sha256']
+    assert ready['preparation_id'] != pending['preparation_id']
+    assert resource_handoff(card,ready)['missing_assets'] == []
+    assert pending['items'][0]['status'] == 'needs_user'
+
+
 @pytest.mark.parametrize('identity,role,version,expected_sha,ready', [
     ('CPython', 'dependency', '3.13.5', None, True),
     ('Python', 'dependency', '3.13.5', None, True),
     ('numpy', 'dependency', '2.1.3', None, True),
+    ('torch', 'dependency', '2.6.0+cpu', None, True),
+    ('diffusers', 'dependency', '0.40.0', None, True),
     ('CPython', 'dependency', '3.12.0', None, False),
     ('CPython', 'dataset', '3.13.5', None, False),
     ('CPython', 'dependency', '3.13.5', 'a'*64, False),
@@ -343,7 +397,9 @@ def test_environment_resources_are_versioned_dependencies_not_fake_files(tmp_pat
     from edara.agent.isolated_experiment import prepare_input_snapshot
     from edara.agent.store_v2 import StateStoreError
     summary = dict(schema_version='edara.execution-resource-summary/v1', probe_sha256='f'*64,
-                   experiment_container={'python':'3.13.5','numpy':'2.1.3'})
+                   experiment_container={'python':'3.13.5','numpy':'2.1.3',
+                       'torch':'2.6.0+cpu','diffusers':'0.40.0',
+                       'safetensors':'0.8.0','pillow':'12.3.0'})
     image = 'sha256:'+'b'*64
     binding = environment_binding(summary, image)
     workspace = MemoryWorkspace()

@@ -17,7 +17,7 @@ PACKAGE_SCHEMA = 'edara.agent-proposal-package/v2'
 
 def joint_exploration(view):
     config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-    return (config.get('schema_version') in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}
+    return (config.get('schema_version') in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}
             and config.get('control', {}).get('target') == 'exploratory-experiment')
 
 
@@ -28,17 +28,17 @@ def frozen_resources(view):
 
 def grouped_experiment(view):
     config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-    return config.get('schema_version') in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}
+    return config.get('schema_version') in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}
 
 
 def repairable_measurements(view):
     config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-    return config.get('schema_version') in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}
+    return config.get('schema_version') in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}
 
 
 def separated_qualification(view):
     config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-    return config.get('schema_version') == 'edara.agent-runtime-config/v10'
+    return config.get('schema_version') in {'edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}
 
 
 def linked_repair_inputs(inputs, previous):
@@ -88,9 +88,13 @@ def native_policy_messages(state, policy_view):
         latest = max(pending, key=lambda r: r['source_state_ref']['sequence'])
         if latest['status'] == 'resources_pending':
             prompt += ('\n<resource_preparation_feedback>\n' + canonical_json_bytes(latest).decode()
-                       + '\n</resource_preparation_feedback>\nChoose an available redesign action if a meaningful '
-                         'experiment can use obtainable materials. Otherwise pause with the actual missing resource '
-                         'and continuation condition. Do not claim unavailable resources are ready.\n')
+                       + '\n</resource_preparation_feedback>\nReport the missing resources from the execution card, '
+                         'their identity/version, purpose, known acquisition source, provision and verification steps. '
+                         'Keep unknown facts unknown. User-provided resources may justify pausing and then choosing '
+                         'experiment.resource.prepare to recheck the same card. Do not repeatedly recheck unchanged '
+                         'missing resources. Redesign is an alternative only when justified within the current research '
+                         'scope, not a requirement caused by a temporary shortage. Do not claim unavailable resources '
+                         'are ready or silently substitute a synthetic experiment.\n')
     return system, prompt
 
 

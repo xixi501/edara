@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from edara.agent.container_execution import DockerExperimentExecutor, file_manifest
+from edara.agent.container_execution import DockerExperimentExecutor, ExecutorUnavailable, file_manifest
 from edara.agent.store_v2 import StateStoreError
 
 
@@ -101,6 +101,18 @@ def test_timeout_stops_container_before_collection(tmp_path):
     assert record['result']['exit_code'] == 143
     actions = [c[1] for c in docker.calls]
     assert actions.index('stop') < actions.index('logs') < actions.index('rm')
+
+
+def test_docker_daemon_failure_is_resumable_resource_condition(tmp_path):
+    executor, _docker, args = setup(tmp_path)
+
+    def unavailable(command, **kwargs):
+        return subprocess.CompletedProcess(command, 1, b'',
+            b'permission denied while trying to connect to the Docker API at npipe:////./pipe/docker_engine')
+
+    executor.run_command = unavailable
+    with pytest.raises(ExecutorUnavailable, match='Docker daemon is unavailable'):
+        executor.execute(**args)
 
 
 @pytest.mark.parametrize('entrypoint', ['../escape.py', '/tmp/x.py', 'C:/x.py', '-c', 'a\\b.py'])

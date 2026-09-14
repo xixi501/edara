@@ -254,9 +254,9 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             self.store.commit(self.store.head(), control_batch(self.store, status='running',
                 reason_code='initialized', created_at=created_at))
 
-    def status(self):
+    def status(self, *, fast=False):
         from .run_control import run_status
-        return run_status(self.store.view())
+        return run_status(self.store.view(), fast=fast)
 
     def pause(self, *, created_at, reason_code='user_paused'):
         from .run_control import control_batch
@@ -283,10 +283,16 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .research_memory import ContextBudgetExceeded
         from edara.llm.budget import LLMBudgetError
         from .model_transport import ProviderOutputTruncated, ProviderOutputEmpty
+        from .container_execution import ExecutorUnavailable
+        from .paper_skills import PaperCompileUnavailable
         try:
             return self._step(created_at=created_at, policy_model=policy_model)
         except CodingUnavailable as error:
             return self.pause(created_at=created_at, reason_code=error.reason_code)
+        except ExecutorUnavailable as error:
+            return self.pause(created_at=created_at, reason_code=error.reason_code)
+        except PaperCompileUnavailable:
+            return self.pause(created_at=created_at, reason_code='paper_compile_failed')
         except ConnectionUnavailable:
             return self.pause(created_at=created_at, reason_code='connection_unavailable')
         except ModelBudgetExceeded:
@@ -372,8 +378,9 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         return self.status()
 
     def run(self, *, clock, policy_model=None, stop_requested=lambda: False):
-        while self.status()['status'] == 'running':
+        state = self.status()
+        while state['status'] == 'running':
             if stop_requested():
                 return self.pause(created_at=clock(), reason_code='user_paused')
-            self.step(created_at=clock(), policy_model=policy_model)
-        return self.status()
+            state = self.step(created_at=clock(), policy_model=policy_model)
+        return state

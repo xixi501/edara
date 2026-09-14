@@ -57,6 +57,13 @@ from .experiment_cycle import validate_feedback_decision, validate_implementatio
 from .exploration_basis import EXPLORATION_BIND_CAPABILITY
 from .experiment_input import ADOPT_CAPABILITY
 from .experiment_qualification import DEFINITION_CAPABILITY, CHECKER_REVIEW_CAPABILITY
+from .paper_phase import paper_configured
+from .paper_skills import (
+    PAPER_CAPABILITIES,
+    PAPER_COMPOSE_CAPABILITY,
+    PAPER_EXPORT_CAPABILITY,
+    PAPER_REVIEW_CAPABILITY,
+)
 from .measurement_skills import (PLAN_CAPABILITY as MEASUREMENT_PLAN, REVIEW_CAPABILITY as MEASUREMENT_REVIEW,
     CHECKER_CAPABILITY, VERIFY_CAPABILITY, CAPABILITIES as MEASUREMENT_CAPABILITIES)
 from .research_capability_routing import (
@@ -127,6 +134,9 @@ PROPOSAL_PRIMARY_OUTPUT = {
     EXPERIMENT_RUN_CAPABILITY: "experiment_result_sha256",
     RESULT_REVIEW_CAPABILITY: "result_review_sha256",
     EVIDENCE_REQUEST_CAPABILITY: "evidence_request_sha256",
+    PAPER_COMPOSE_CAPABILITY: "manuscript_sha256",
+    PAPER_REVIEW_CAPABILITY: "paper_review_sha256",
+    PAPER_EXPORT_CAPABILITY: "paper_export_sha256",
     **{capability: "feedback_decision_sha256" for capability in FEEDBACK_ACTIONS},
 }
 
@@ -147,6 +157,9 @@ _EXECUTION_MODES.update({
     EXPERIMENT_RUN_CAPABILITY: "kernel_auto",
     RESULT_REVIEW_CAPABILITY: "reviewer_gate",
     EVIDENCE_REQUEST_CAPABILITY: "kernel_auto",
+    PAPER_COMPOSE_CAPABILITY: "kernel_auto",
+    PAPER_REVIEW_CAPABILITY: "kernel_auto",
+    PAPER_EXPORT_CAPABILITY: "kernel_auto",
     **{capability: "policy_choice" for capability in FEEDBACK_ACTIONS},
 })
 
@@ -276,7 +289,7 @@ class ProposalDesignCoordinator:
     capability_ids = frozenset((*PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY,
                                 EXPLORATION_BIND_CAPABILITY, RESOURCE_PREPARE_CAPABILITY,
                                 *EXPERIMENT_CAPABILITIES, ADOPT_CAPABILITY, *MEASUREMENT_CAPABILITIES,
-                                DEFINITION_CAPABILITY,CHECKER_REVIEW_CAPABILITY))
+                                DEFINITION_CAPABILITY,CHECKER_REVIEW_CAPABILITY,*PAPER_CAPABILITIES))
 
     def __init__(self, context: CapabilityRoutingContext) -> None:
         if not isinstance(context.store, NativeRoutingState) or not isinstance(
@@ -295,6 +308,9 @@ class ProposalDesignCoordinator:
         self.repairable = repairable_measurements(context.store.view)
         from .exploration_design import separated_qualification
         self.separated=separated_qualification(context.store.view)
+        from .research_cycle import continuous_research
+        self.continuous = continuous_research(context.store.view)
+        self.paper_phase = paper_configured(context.store.view)
 
     def _validate_context(self, context: CapabilityRoutingContext) -> None:
         if context.store is not self.state or context.workspace is not self.workspace:
@@ -1221,6 +1237,37 @@ class ProposalDesignCoordinator:
         elif capability_id == EVIDENCE_REQUEST_CAPABILITY:
             feedback = dependency(*FEEDBACK_ACTIONS)
             inputs = {"feedback_decision_sha256": output(feedback, "feedback_decision_sha256")}
+        elif capability_id == PAPER_COMPOSE_CAPABILITY:
+            if any(parent["capability_id"] == PAPER_REVIEW_CAPABILITY
+                   for parent in plan["nodes"] if parent["node_id"] in node["dependencies"]):
+                review = dependency(PAPER_REVIEW_CAPABILITY)
+                inputs = {
+                    "feedback_decision_sha256": ZERO_SHA256,
+                    "previous_manuscript_sha256": input_value(review, "manuscript_sha256"),
+                    "paper_review_sha256": output(review, "paper_review_sha256"),
+                    "paper_materials_sha256": input_value(review, "paper_materials_sha256"),
+                }
+            else:
+                feedback = dependency(*FEEDBACK_ACTIONS)
+                inputs = {
+                    "feedback_decision_sha256": output(feedback, "feedback_decision_sha256"),
+                    "previous_manuscript_sha256": ZERO_SHA256,
+                    "paper_review_sha256": ZERO_SHA256,
+                    "paper_materials_sha256": ZERO_SHA256,
+                }
+        elif capability_id == PAPER_REVIEW_CAPABILITY:
+            compose = dependency(PAPER_COMPOSE_CAPABILITY)
+            inputs = {
+                "manuscript_sha256": output(compose, "manuscript_sha256"),
+                "paper_materials_sha256": output(compose, "paper_materials_sha256"),
+            }
+        elif capability_id == PAPER_EXPORT_CAPABILITY:
+            review = dependency(PAPER_REVIEW_CAPABILITY)
+            inputs = {
+                "manuscript_sha256": input_value(review, "manuscript_sha256"),
+                "paper_materials_sha256": input_value(review, "paper_materials_sha256"),
+                "paper_review_sha256": output(review, "paper_review_sha256"),
+            }
         else:  # pragma: no cover
             raise ArtifactValidationError("Proposal capability is unsupported.")
         if self.separated and capability_id in {MEASUREMENT_PLAN,MEASUREMENT_REVIEW,CHECKER_CAPABILITY}:
@@ -1494,6 +1541,17 @@ class ProposalDesignCoordinator:
         continuations: list[Mapping[str, object]] = []
         node_states: list[tuple[str, str]] = []
         observations: list[Mapping[str, object]] = []
+
+        if self.continuous and capability_id in {RESOURCE_PREPARE_CAPABILITY, EXPERIMENT_DESIGN_CAPABILITY}:
+            # A retry or redesign consumes only the alternatives for this
+            # failed preparation. Other resource/design branches stay intact.
+            parents = set(nodes[node_id]['dependencies'])
+            resource_parents = {p for p in parents if nodes[p]['capability_id'] == RESOURCE_PREPARE_CAPABILITY}
+            for sibling in nodes.values():
+                if (sibling['node_id'] != node_id and sibling['state'] == 'ready'
+                        and sibling['capability_id'] in {RESOURCE_PREPARE_CAPABILITY, EXPERIMENT_DESIGN_CAPABILITY}
+                        and resource_parents.intersection(sibling['dependencies'])):
+                    node_states.append((sibling['node_id'], 'superseded'))
 
         def add(
             capability: str,
@@ -2004,6 +2062,10 @@ class ProposalDesignCoordinator:
                 # A resource problem is an input to a Policy-selected redesign,
                 # not a scientific rejection or a forced resource replacement.
                 add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs, state="ready")
+                if self.continuous:
+                    # Policy can wait for user-provided resources and select
+                    # the same card's recheck after resume, without redesign.
+                    add(RESOURCE_PREPARE_CAPABILITY, [node_id], outputs, state="ready")
         elif self.separated and capability_id in {MEASUREMENT_PLAN,DEFINITION_CAPABILITY,MEASUREMENT_REVIEW,
                 CHECKER_CAPABILITY,CHECKER_REVIEW_CAPABILITY,CODE_GENERATE_CAPABILITY,IMPLEMENTATION_REVIEW_CAPABILITY,
                 EXPERIMENT_RUN_CAPABILITY,VERIFY_CAPABILITY}:
@@ -2064,7 +2126,33 @@ class ProposalDesignCoordinator:
             elif action in {"revise_proposal", "expand_experiment"}:
                 add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs, state="ready")
             elif action == "supplement_evidence":
-                add(EVIDENCE_REQUEST_CAPABILITY, [node_id], outputs, state="ready")
+                request_id = add(EVIDENCE_REQUEST_CAPABILITY, [node_id], outputs, state="ready")
+                # Recording a request is only the first step.  Put the actual
+                # query-plan choice back in the normal evidence capability
+                # menu, so Policy can choose search/read/relation work instead
+                # of leaving an open request as a dead end.
+                add(QUERY_PLAN_CAPABILITY, [request_id],
+                    {"source_feedback_node": node_id, "evidence_request": request_id},
+                    state="ready", prefix=REQUEST_EVIDENCE_PREFIX)
+            elif action == "stop" and self.paper_phase:
+                add(PAPER_COMPOSE_CAPABILITY, [node_id], outputs, state="ready")
+        elif capability_id == PAPER_COMPOSE_CAPABILITY:
+            add(PAPER_REVIEW_CAPABILITY, [node_id], outputs, state="ready")
+        elif capability_id == PAPER_REVIEW_CAPABILITY:
+            review = self.workspace.read_json(str(outputs["paper_review_sha256"]))
+            if outputs["accepted"] is True:
+                add(PAPER_EXPORT_CAPABILITY, [node_id], outputs, state="ready")
+            elif review["verdict"] == "revision_required":
+                revisions = [item for item in nodes.values()
+                    if item["capability_id"] == PAPER_COMPOSE_CAPABILITY
+                    and any(nodes[parent]["capability_id"] == PAPER_REVIEW_CAPABILITY
+                            for parent in item["dependencies"]
+                            if parent in nodes)]
+                if not revisions:
+                    add(PAPER_COMPOSE_CAPABILITY, [node_id],
+                        {"previous_manuscript_sha256": review["manuscript_sha256"],
+                         "paper_review_sha256": str(outputs["paper_review_sha256"])},
+                        state="ready")
         return CapabilityReduction(
             node_states=tuple(node_states),
             continuations=tuple(continuations),

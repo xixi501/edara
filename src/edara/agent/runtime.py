@@ -12,9 +12,10 @@ from .native_loop import NativeResearchLoop
 from .native_policy import NativePolicyModel, POLICY_PROMPT_BYTES
 from .research_context import NativeResearchContext
 from .research_workspace_v2 import ResearchWorkspaceV2
-from .runtime_config import model_authorization, validate_config
+from .runtime_config import (CODING_SCHEMAS, JOINT_SCHEMAS, SEPARATED_SCHEMA,
+                             model_authorization, validate_config)
 from .runtime_registration import CODECS, VALIDATORS
-from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectRef, StateStoreError, StateUpdate, _checked_path
+from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectRef, StateRef, StateStoreError, StateUpdate, _checked_path
 from .task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
 
 
@@ -74,6 +75,10 @@ def build_live_ports(store, workspace, config, context):
     from importlib.metadata import version, PackageNotFoundError
     if config['network']['mode'] == 'offline':
         raise StateStoreError('Offline CLI cannot dispatch live providers; synthetic ports belong to the test harness.')
+    if config.get('campaign') is None:
+        raise StateStoreError(
+            'Live research requires a frozen campaign binding with verified prices and remaining budget.'
+        )
     resources = local_directory(config['parser']['artifacts_path'])
     from edara.stage1_docling import verify_parser_resources
     verify_parser_resources(resources, config['parser']['resource_manifest_sha256'])
@@ -145,22 +150,35 @@ def build_live_ports(store, workspace, config, context):
             resource_summary=resource_summary)
         binding = NativeEvidenceBindSkill(workspace) if target == 'proposal-prefix' else NativeExplorationBindSkill(workspace)
         skills.extend([binding,*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer,
-            joint_review=config['schema_version'] in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'},
-            grouped=config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'},
-            separated=config['schema_version']=='edara.agent-runtime-config/v10').skills()])
+            joint_review=config['schema_version'] in JOINT_SCHEMAS,
+            grouped=config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'},
+            separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}).skills()])
+        if config['schema_version']=='edara.agent-runtime-config/v11':
+            from .paper_skills import PaperCapabilityPack, PaperModelPort
+            writer = PaperModelPort(models['proposer'],config['roles']['proposer']['identity'],role='proposer')
+            paper_reviewer = PaperModelPort(models['scientific_reviewer'],reviewer.identity,role='scientific_reviewer')
+            skills.extend(PaperCapabilityPack(workspace,writer.model,paper_reviewer.model,
+                writer.identity,paper_reviewer.identity).skills())
     if target == 'exploratory-experiment':
         experiment = config['experiment']
         resource_root = local_directory(experiment['resource_root'], must_exist=False)
-        joint = config['schema_version'] in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}
+        joint = config['schema_version'] in JOINT_SCHEMAS
         python_executable = _checked_path(Path(experiment['python_executable'] or sys.executable))
         if not joint and (not python_executable.is_file() or (sys.platform == 'win32' and python_executable.drive.casefold() != 'd:')):
             raise StateStoreError('Experiment Python requires an existing D-drive executable.')
         catalog = {key:_checked_path(Path(value)) for key,value in experiment['local_catalog'].items()}
         from .experiment_resources import environment_binding
+        from .resource_supply import resource_supply_catalog
         resources = config.get('exploration', {})
         environment = environment_binding(resources.get('resource_summary'), (resources.get('container') or {}).get('image'))
+
+        def supplied_resources(card_sha256, source_state_ref):
+            fixed = store.view(StateRef.parse(source_state_ref))
+            return resource_supply_catalog(fixed, card_sha256)
+
         skills.extend(ExperimentResourceCapabilityPack(workspace,resource_root,
-            catalog,HTTPSResourceFetcher(network_transport),experiment['max_asset_bytes'], environment).skills())
+            catalog,HTTPSResourceFetcher(network_transport),experiment['max_asset_bytes'], environment,
+            supplied_resources).skills())
         experiment_reviewer = ExperimentModelReviewer(models['scientific_reviewer'], reviewer.identity)
         if joint:
             from .codex_coding import CodeOnlyCodex
@@ -172,7 +190,7 @@ def build_live_ports(store, workspace, config, context):
                 raise StateStoreError('Joint exploration cannot fall back to host coding or execution.')
             executor = DockerExperimentExecutor(**{**frozen_container,'executable':Path(frozen_container['executable']),
                                                    'timeout_seconds':experiment['run_timeout_seconds']})
-            if config['schema_version'] in {'edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}:
+            if config['schema_version'] in {'edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}:
                 from .codex_container import ContainerCodex, DockerCodingExecutor
                 coder = ContainerCodex(DockerCodingExecutor(**{**frozen_container,
                     'executable':Path(frozen_container['executable']), 'image':coding['image'],
@@ -193,20 +211,20 @@ def build_live_ports(store, workspace, config, context):
             codex_adapter=coding_adapter,
             work_root=store.run_dir/'experiments', python_executable=python_executable,
             runner=runner,reviewer=experiment_reviewer,isolated=joint,
-            grouped=config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'},
-            repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}, separated=config['schema_version']=='edara.agent-runtime-config/v10').skills())
-        if config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}:
+            grouped=config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'},
+            repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}, separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}).skills())
+        if config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}:
             from .measurement_skills import (MeasurementModelPort, MeasurementModelSkill, ExperimentVerifySkill,
                 PLAN_CAPABILITY, REVIEW_CAPABILITY, CHECKER_CAPABILITY)
             from .experiment_input import AdoptExperimentDesignSkill
             measuring_proposer = MeasurementModelPort(models['proposer'],config['roles']['proposer']['identity'])
             measuring_reviewer = MeasurementModelPort(models['scientific_reviewer'],reviewer.identity)
             skills.extend([AdoptExperimentDesignSkill(workspace),
-                MeasurementModelSkill(workspace,measuring_proposer,PLAN_CAPABILITY,repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}, separated=config['schema_version']=='edara.agent-runtime-config/v10'),
-                MeasurementModelSkill(workspace,measuring_reviewer,REVIEW_CAPABILITY,repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}, separated=config['schema_version']=='edara.agent-runtime-config/v10'),
-                MeasurementModelSkill(workspace,measuring_proposer,CHECKER_CAPABILITY,executor=executor,work_root=store.run_dir/'experiments',repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}, separated=config['schema_version']=='edara.agent-runtime-config/v10'),
-                ExperimentVerifySkill(workspace,executor,store.run_dir/'experiments',separated=config['schema_version']=='edara.agent-runtime-config/v10')])
-        if config['schema_version']=='edara.agent-runtime-config/v10':
+                MeasurementModelSkill(workspace,measuring_proposer,PLAN_CAPABILITY,repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}, separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}),
+                MeasurementModelSkill(workspace,measuring_reviewer,REVIEW_CAPABILITY,repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}, separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}),
+                MeasurementModelSkill(workspace,measuring_proposer,CHECKER_CAPABILITY,executor=executor,work_root=store.run_dir/'experiments',repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}, separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}),
+                ExperimentVerifySkill(workspace,executor,store.run_dir/'experiments',separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'})])
+        if config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}:
             from .experiment_qualification import MeasurementDefinitionReviewSkill,ExperimentCheckerReviewSkill
             skills.extend([MeasurementDefinitionReviewSkill(workspace,measuring_reviewer),
                            ExperimentCheckerReviewSkill(workspace,measuring_reviewer)])
@@ -241,11 +259,17 @@ def stored_config(store):
     return validate_config(json.loads(store.read_blob(ObjectRef.parse(read_task_root(store.view())['config_capsule']))))
 
 
-def open_store(path, *, writable=False):
-    store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,writable=writable)
-    if store._metadata['source_manifest'] != {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}:
+def open_store(path, *, writable=False, allow_source_mismatch=False, audit_on_open=True):
+    store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,
+        writable=writable,audit_on_open=audit_on_open)
+    source_matches = store._metadata['source_manifest'] == {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}
+    if not source_matches and (writable or not allow_source_mismatch):
         store.close()
         raise StateStoreError('Run requires its original frozen package source; no implicit code migration.')
+    # Read-only audit/export may inspect historical runs with newer code. The
+    # mismatch is exposed to callers so it cannot be mistaken for an
+    # executable continuation.
+    store.source_manifest_matches = source_matches
     try:
         root = read_task_root(store.view())
         raw = _checked_path(store.run_dir/'inputs'/'topic.md').read_bytes()
@@ -279,7 +303,7 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
     from .research_evidence_skills import build_research_topic_input
     config = validate_config(config,target=target)
     if experiment_input_path is not None and (basis_path is not None or target != 'exploratory-experiment'
-            or config['schema_version'] not in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}):
+            or config['schema_version'] not in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}):
         raise StateStoreError('Reviewed-design input requires the explicit grouped exploration format and no basis argument.')
     path = local_directory(path,must_exist=False)
     if path.exists() and any(path.iterdir()):

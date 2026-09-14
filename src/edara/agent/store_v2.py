@@ -315,7 +315,9 @@ class AgentStateStoreV2:
     def open(cls, run_dir: Path, *, codecs: Sequence[ObjectCodec],
              validators: Mapping[str, TransitionValidator], writable: bool = False,
              expected_head: StateRef | None = None,
-             rebuild_projections: bool = False) -> "AgentStateStoreV2":
+             rebuild_projections: bool = False, audit_on_open: bool = True) -> "AgentStateStoreV2":
+        if not audit_on_open and writable:
+            raise StateStoreError("Writable state requires a full opening audit.")
         if rebuild_projections and not writable:
             raise StateStoreError("Projection rebuild requires the writer lock.")
         store = cls(run_dir, codecs=codecs, validators=validators, writable=writable)
@@ -339,7 +341,15 @@ class AgentStateStoreV2:
                 raise StateStoreError("Frozen codecs, validators or durability configuration differ.")
             if rebuild_projections:
                 store.rebuild_projections(expected_head=expected_head)
-            store.verify(expected_head=expected_head)
+            if audit_on_open:
+                store.verify(expected_head=expected_head)
+            else:
+                head = store.head()
+                if expected_head is not None and head != expected_head:
+                    raise StateStoreError("State head differs from its expected reference.")
+                # Validate the fixed projection and every object actually read;
+                # unrelated historical blobs belong to explicit verify().
+                store.view(head)
             return store
         except BaseException:
             store.close()

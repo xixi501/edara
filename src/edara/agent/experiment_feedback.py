@@ -13,7 +13,22 @@ def require_executed_followup(decision, decision_node_id, nodes, executions):
     if decision['schema_version']!=FEEDBACK_SCHEMA or decision['action']=='stop':
         return
     if decision['action']=='supplement_evidence':
-        raise StateStoreError('Evidence follow-up remains open until actual acquisition is connected and verified.')
+        # The request artifact itself is not completion.  A descendant query
+        # plan (and its normal evidence route) is the auditable hand-off.
+        descendants = {decision_node_id}
+        while True:
+            expanded = descendants | {key for key,node in nodes.items()
+                                       if any(d in descendants for d in node['dependencies'])}
+            if expanded == descendants:
+                break
+            descendants = expanded
+        from .research_evidence_skills import QUERY_PLAN_CAPABILITY
+        if any(execution['skill_invocation']['plan_node_id'] in descendants
+               and execution['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
+               and execution['skill_result']['status'] == 'completed'
+               for execution in executions):
+            return
+        raise StateStoreError('Evidence follow-up remains open: it has not produced a committed query plan.')
     from .experiment_skills import EXPERIMENT_RUN_CAPABILITY
     from .proposal_skills import PACKAGE_PROJECT_CAPABILITY
     required = PACKAGE_PROJECT_CAPABILITY if decision['action']=='revise_proposal' else EXPERIMENT_RUN_CAPABILITY

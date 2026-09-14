@@ -456,7 +456,9 @@ class ExperimentFeedbackDecisionSkill(_ProposalSkill):
         self.capability_id=capability_id
         self.isolated=isolated
         self._spec=build_skill_spec(skill_id="skill."+capability_id,skill_version="v2" if isolated else "v1",capability_id=capability_id,
-            input_schema={"result_review_sha256":"sha256"},output_schema={"feedback_decision_sha256":"sha256"},
+            input_schema={"result_review_sha256":"sha256"},
+            output_schema=( {"feedback_decision_sha256":"sha256","research_cycle_sha256":"sha256"}
+                            if isolated else {"feedback_decision_sha256":"sha256"}),
             required_permissions=["filesystem_read","filesystem_write"],evidence_requirement="none",
             failure_classes=["harness_failure","plan_error"],idempotency="content_hash",compensation_action=None)
 
@@ -467,8 +469,14 @@ class ExperimentFeedbackDecisionSkill(_ProposalSkill):
             from .experiment_feedback import build_feedback
             decision = build_feedback(self.workspace.store.view(StateRef.parse(call['source_state_ref'])),call,review)
             reference = self.workspace.write_json(decision)
+            from .research_cycle import build_cycle_record
+            cycle = build_cycle_record(source_state_ref=call['source_state_ref'], result_review=review,
+                action=decision['action'], reason=decision['reason'], next_objective=decision['next_objective'],
+                created_at=call['created_at'])
+            cycle_ref = self.workspace.write_json(cycle)
             return self._complete(call,reason='policy_selected_explicit_experiment_feedback',
-                outputs={'feedback_decision_sha256':reference['sha256']},artifacts=[reference['sha256']])
+                outputs={'feedback_decision_sha256':reference['sha256'],'research_cycle_sha256':cycle_ref['sha256']},
+                artifacts=[reference['sha256'],cycle_ref['sha256']])
         action=FEEDBACK_ACTIONS[self.capability_id]
         target = str((review["findings"] or review["limitations"])[0])
         route = {"repair":"code_repair", "revise_proposal":"experiment_redesign",

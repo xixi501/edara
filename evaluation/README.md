@@ -122,3 +122,9 @@ Stage 1 材料选择验收复用原生 Skills 和 turn 提交，检查选择与�
 全文来源失败反馈的固定检查还要核对：失败状态只出现在对应材料中，当前有效分支的成功和历史分支结果没有混淆，Agent 可选择其他材料或查询修订。测试中的可选路线不代表真实 Agent 已经改变策略；该观察由使用新源码身份的 W11 run 单独记录。
 
 跨入 Stage 2 的焦点绑定检查先生成多个已评审原子集合，再选择较早集合中的焦点；Evidence 查询必须读取焦点自身绑定的集合，并完成真实 Skill 提交。只检查“最新原子集合”的单分支 fixture 不能覆盖这个错误。
+
+## P24-X7 连续研究停止与论文交付
+
+v11 验收要求真实 run 在 Policy stop 后继续完成论文阶段。论文稿必须由固定 StateRef 下的结果、独立数值复核、方法、执行卡和来源支撑；独立 Paper Reviewer 逐条检查 claim 的证据绑定、数字、来源 ID、scope 和限制。第一次修订之外仍未接受时保持 `paper_review_rejected`，不得把草稿写成完成。接受后的导出必须在冻结 Tectonic 版本下生成非空 PDF，并保存 LaTeX、BibTeX 和 claim manifest 的实际 hash。PDF 编译失败保留 accepted 稿件并暂停为 `paper_compile_failed`。
+
+CPU diffusion 真实验收只证明当前小型公开模型上的局部机制观察；合成容器测试、真实容器模型加载、正式实验和最终 PDF 分别记录。

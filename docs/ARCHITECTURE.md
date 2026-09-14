@@ -234,3 +234,11 @@ Evidence 使用原生 ObjectRef/StateRef，身份绑定 run、关系和来源尝
 在 `edara.agent-runtime-config/v10` 中，计量定义评审和实验代码评审共同授予原始数据采集资格；已采集数据先保存为 `collection_status=complete, verification_status=pending`，不因 checker 尚未完成而丢弃。checker、案例重审和 verification 是独立分支，汇合时按设计、定义、代码和原始数据的明确引用匹配，不按最近对象猜测。复核失败只阻止相应结论，并保留原始数据。
 
 同一 Skill 的确定性格式差异由 Skill 内部发起一次短格式修复。原响应、修复响应、调用 receipt 和 `output_composition` 均保留；修复不得改变科学 verdict，附加评审说明保存为单独的 `retained_explanation`。无法证明只是格式的问题交回原角色或 Policy，不能静默删字段或降低科学条件。旧配置与旧运行继续按原契约读取。
+
+## P24-X7：连续研究停止后的论文交付
+
+`edara.agent-runtime-config/v11` 保留 v10 的研究与实验能力，并增加冻结 `paper` 配置。Policy 明确停止后，Coordinator 建立 `paper.compose -> paper.review -> paper.export` 后缀；停止不再直接结束 run。论文材料由同一固定 StateRef 的已提交实验、独立复核、Proposal 来源和限制确定性投影生成。
+
+`paper.compose` 由 Proposer 角色写出完整英文稿件；`paper.review` 由独立 Scientific Reviewer 检查每条 claim 的结果引用、数字、来源 ID 和限制。确定性检查再次核对 claim 证据与引用范围。首次拒绝生成一次同证据修订，第二次仍拒绝则保持暂停。`paper.export` 只接受已通过复核的稿件，写出 LaTeX、BibTeX、claim manifest，并用冻结 Tectonic 实际编译非空 PDF。PDF、复核、编译器或来源缺一不可。
+
+实验环境绑定扩展为 Python、NumPy、torch、diffusers、safetensors 和 Pillow 的显式版本集合。实验镜像探针在网络关闭、只读根目录和冻结 CPU/内存限制下运行；版本漂移、模型权重变化或编译器缺失都会使 preflight 返回 `resources_pending`，不触发宿主机回退。

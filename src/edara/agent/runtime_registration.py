@@ -19,15 +19,20 @@ from .research_execution_state import RESEARCH_EXECUTION_CODECS, validate_resear
 from .research_memory import MEMORY_CODEC, CAPSULE_V2_CODEC, CAPSULE_V3_CODEC, validate_memory_transition, validate_context_transition
 from .research_memory_sources import validate_native_memory_transition
 from .research_workspace_v2 import RESEARCH_CODECS
+from .research_cycle import CYCLE_SCHEMA, validate_cycle_record
+from .resource_supply import CODEC as RESOURCE_SUPPLY_CODEC, validate_supply_transition
 from .run_control import CONTROL_CODECS, validate_control_transition
 from .task_state import TASK_CODECS, validate_task_transition
 from .turn_state import TURN_CODECS, validate_turn_transition
+from .store_v2 import ObjectCodec
 
 CODECS = (*TASK_CODECS, *PLAN_CODECS, *EXECUTION_CODECS, *CALL_CODECS, *RESEARCH_CODECS,
           *RESEARCH_EXECUTION_CODECS, EVIDENCE_CODEC, *TURN_CODECS, *CONTROL_CODECS,
           NETWORK_CODEC, MEMORY_CODEC, CAPSULE_V2_CODEC, CAPSULE_V3_CODEC, CONNECTION_CODEC, *PROPOSAL_CODECS,
           *EXPERIMENT_CODECS, *MODEL_RECOVERY_CODECS, *MEASUREMENT_CODECS, *CHECKER_CODECS, *EXPERIMENT_INPUT_CODECS,
           *QUALIFICATION_CODECS)
+CODECS = (*CODECS, ObjectCodec('research_artifact', CYCLE_SCHEMA, validate_cycle_record, 'artifact_json'),
+          RESOURCE_SUPPLY_CODEC)
 VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     execution=validate_execution_transition, calls=validate_call_transition,
     model_budget=validate_model_budget_transition, research_execution=validate_research_execution_transition,
@@ -36,4 +41,5 @@ VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     native_memory=validate_native_memory_transition, native_context=validate_native_context_transition,
     native_proposal=validate_native_proposal_transition, connection_recovery=validate_recovery_transition,
     model_recovery=validate_model_recovery_transition, measurements=validate_measurement_transition,
-    experiment_input=validate_adoption_transition, experiment_definition=validate_definition_transition)
+    experiment_input=validate_adoption_transition, experiment_definition=validate_definition_transition,
+    resource_supply=validate_supply_transition)

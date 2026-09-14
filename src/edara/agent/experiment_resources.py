@@ -30,10 +30,18 @@ def environment_binding(summary, image):
     if not re.fullmatch(r'(?:[\w./:-]+@)?sha256:[0-9a-f]{64}', image):
         raise ArtifactValidationError('Experiment environment image is not frozen.')
     probe = summary['experiment_container']
+    version_fields = [
+        ('cpython', 'python'),
+        ('numpy', 'numpy'),
+        ('torch', 'torch'),
+        ('diffusers', 'diffusers'),
+        ('safetensors', 'safetensors'),
+        ('pillow', 'pillow'),
+    ]
     return dict(image=image, summary_sha256=hashlib.sha256(canonical_json_bytes(summary)).hexdigest(),
                 probe_sha256=_sha(summary['probe_sha256'], 'Environment probe'),
                 versions={name: _text(probe[key], 'Environment version')
-                          for name, key in [('cpython', 'python'), ('numpy', 'numpy')] if key in probe})
+                          for name, key in version_fields if key in probe})
 
 
 def environment_component(asset, environment):
@@ -143,7 +151,9 @@ def validate_resource_preparation(value: object) -> dict[str, object]:
             raise ArtifactValidationError('Experiment environment image is invalid.')
         for key in ('summary_sha256', 'probe_sha256'):
             _sha(environment[key], 'Experiment environment identity')
-        if not isinstance(environment['versions'], Mapping) or not set(environment['versions']) <= {'cpython', 'numpy'}:
+        if (not isinstance(environment['versions'], Mapping)
+                or not set(environment['versions']) <= {
+                    'cpython', 'numpy', 'torch', 'diffusers', 'safetensors', 'pillow'}):
             raise ArtifactValidationError('Experiment environment versions are invalid.')
         for version in environment['versions'].values():
             _text(version, 'Environment version')
@@ -205,6 +215,41 @@ def _file_identity(path: Path) -> tuple[str, int]:
             digest.update(block)
             size += len(block)
     return digest.hexdigest(), size
+
+
+def resource_handoff(card, preparation, *, local_catalog=None):
+    """Explain a fixed card's missing assets without inventing resource claims.
+
+    This is a derived report, not a readiness receipt or scientific artifact.
+    Compute requirements remain estimates unless the card says otherwise; an
+    unprobed GPU is not automatically a request for the user to buy a GPU.
+    """
+    card = validate_complete_execution_card(card)
+    record = validate_resource_preparation(preparation)
+    if (hashlib.sha256(canonical_json_bytes(card)).hexdigest() != record['execution_card_sha256']
+            or [a['asset_id'] for a in card['assets']] != [i['asset_id'] for i in record['items']]):
+        raise ArtifactValidationError('Resource handoff differs from its card and asset bindings.')
+    catalog = local_catalog or {}
+    missing = []
+    for asset, item in zip(card['assets'], record['items']):
+        if item['status'] not in {'needs_user', 'unavailable'}:
+            continue
+        steps = [step for step in card['procedures'] if asset['asset_id'] in step['inputs']]
+        path = catalog.get(asset['asset_id'])
+        missing.append(dict(asset=dict(asset), status=item['status'], reason_code=item['reason_code'],
+            dependent_steps=steps, step_binding='explicit' if steps else 'needs_design_clarification',
+            acquisition_source=asset['locator'], configured_path=None if path is None else str(path),
+            provision_instruction=('将所需文件放到已配置路径，再请求系统重检；不要覆盖历史结果。' if path is not None else
+                '提供符合此身份和版本的本地文件及来源说明；登记到本 run 后再重检，不能修改冻结配置冒充原绑定。'),
+            verification=dict(expected_sha256=asset['expected_sha256'],
+                provenance=('compare_declared_hash' if asset['expected_sha256'] is not None else
+                            'version_and_source_require_confirmation; a newly computed hash alone is not version proof'),
+                execution_environment='must_be_checked_separately')))
+    return dict(schema_version='edara.experiment-resource-handoff/v1',
+        execution_card_sha256=record['execution_card_sha256'], preparation_id=record['preparation_id'],
+        input_state_ref=record['source_state_ref'], status=record['status'], missing_assets=missing,
+        resource_requirements=card['resource_requirements'], procedures=card['procedures'],
+        boundary='This fixed preparation report does not establish environment readiness or experiment success.')
 
 
 def validate_environment_execution(view, execution, batch):

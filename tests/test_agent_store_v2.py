@@ -45,6 +45,43 @@ def put(store, number=1, text="", key="one", terminal=False):
     return head, ref
 
 
+def test_readonly_open_defers_history_audit_but_checks_read_objects(tmp_path, monkeypatch):
+    with create(tmp_path) as store:
+        old, first = put(store, 1)
+        head, second = put(store, 2)
+    def forbidden(*args, **kwargs):
+        raise AssertionError('A projection read must not replay history.')
+    with monkeypatch.context() as patch:
+        patch.setattr(AgentStateStoreV2, 'verify', forbidden)
+        with reopen(tmp_path, audit_on_open=False, expected_head=head) as store:
+            assert store.view().get('records', 'one')['number'] == 2
+            assert store.view(old).get('records', 'one')['number'] == 1
+    # Fast inspection is read-only; it cannot bypass audit before writing.
+    with pytest.raises(StateStoreError, match='Writable state'):
+        reopen(tmp_path, writable=True, audit_on_open=False)
+    with reopen(tmp_path, writable=True) as store:
+        store._connection.execute('UPDATE objects SET payload=? WHERE digest=?',
+                                  (b'broken', second.sha256))
+        store._connection.commit()
+    with reopen(tmp_path, audit_on_open=False) as store:
+        with pytest.raises(StateStoreError):
+            store.view().read_object(second)
+        with pytest.raises(StateStoreError):
+            store.verify()
+
+
+def test_readonly_open_rejects_corrupt_projection_and_wrong_head(tmp_path):
+    with create(tmp_path) as store:
+        old, _ = put(store, 1)
+        head, _ = put(store, 2)
+    with pytest.raises(StateStoreError, match='expected reference'):
+        reopen(tmp_path, audit_on_open=False, expected_head=old)
+    with reopen(tmp_path, writable=True) as store:
+        store._connection.execute("DELETE FROM current_state WHERE collection='records'")
+    with pytest.raises(StateStoreError, match='projection'):
+        reopen(tmp_path, audit_on_open=False, expected_head=head)
+
+
 @pytest.mark.parametrize("text", ["科学来源与证据", "科研" * 40000], ids=["inline", "blob"])
 def test_artifact_json_preserves_scientific_hashes_inline_and_in_blobs(tmp_path, text):
     from edara.agent.contracts import canonical_json_bytes

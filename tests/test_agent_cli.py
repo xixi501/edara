@@ -145,15 +145,9 @@ def test_live_ports_are_explicit_without_calls_or_hidden_cache(tmp_path,monkeypa
     real_version=importlib.metadata.version
     monkeypatch.setattr(importlib.metadata,'version',lambda name:'2.113.0' if name=='docling' else real_version(name))
     monkeypatch.setattr(LLMClient,'_require_api_key',lambda *a:pytest.fail('Assembly must not read credentials.'))
-    with runtime.create_run(tmp_path/'run',topic_path=topic,config=config,target='proposal-prefix') as task:
-        assert task.loop.status()['usage']['calls']==0
-        assert task.policy.transport.client.timeout == 900
-        for model in task.loop.model_ports:
-            client=model.transport.client
-            assert client.max_retries==0 and client.api_key==''
-            assert client.timeout == 900
-            assert not client.network_policy.cache_read and not client.network_policy.cache_write
-            assert model.context_factory is task.context
-        assert task.loop.network_transport is not None
-        assert task.loop.status()['status']=='running'
+    # Live assembly is intentionally refused until a frozen campaign binding
+    # is supplied; constructing providers without an auditable budget is not a
+    # valid offline test path.
+    with pytest.raises(StateStoreError, match='frozen campaign'):
+        runtime.create_run(tmp_path/'run',topic_path=topic,config=config,target='proposal-prefix')
     assert LLMClient._budget_ledger is None

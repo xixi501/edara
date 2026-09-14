@@ -14,13 +14,22 @@ CONTAINER_CODING_SCHEMA = 'edara.agent-runtime-config/v7'
 GROUPED_SCHEMA = 'edara.agent-runtime-config/v8'
 REPAIRABLE_SCHEMA = 'edara.agent-runtime-config/v9'
 SEPARATED_SCHEMA = 'edara.agent-runtime-config/v10'
-CODING_SCHEMAS = {CONTAINER_CODING_SCHEMA, GROUPED_SCHEMA, REPAIRABLE_SCHEMA, SEPARATED_SCHEMA}
+PAPER_SCHEMA = 'edara.agent-runtime-config/v11'
+CODING_SCHEMAS = {CONTAINER_CODING_SCHEMA, GROUPED_SCHEMA, REPAIRABLE_SCHEMA,
+                  SEPARATED_SCHEMA, PAPER_SCHEMA}
 JOINT_SCHEMAS = {JOINT_SCHEMA, *CODING_SCHEMAS}
+PAPER_RUNTIME_SCHEMA = 'edara.paper-runtime-config/v1'
 PREVIOUS_SCHEMAS = {'edara.agent-runtime-config/v3', 'edara.agent-runtime-config/v4'}
 ROLES = ('policy', 'proposer', 'scientific_reviewer')
 
 
-def template(target, *, joint_review=False, coding_container=False, grouped_measurements=False, repairable_measurements=False, separated_qualification=False):
+def template(target, *, joint_review=False, coding_container=False, grouped_measurements=False,
+             repairable_measurements=False, separated_qualification=False,
+             continuous_research=False, paper_phase=False):
+    if continuous_research and (not separated_qualification or target != 'exploratory-experiment'):
+        raise StateStoreError('Continuous research requires separated exploratory qualification.')
+    if paper_phase and not continuous_research:
+        raise StateStoreError('The paper phase requires continuous research.')
     if separated_qualification and not repairable_measurements:
         raise StateStoreError('Separate collection qualification requires repairable measurements.')
     if repairable_measurements and not grouped_measurements:
@@ -70,6 +79,13 @@ def template(target, *, joint_review=False, coding_container=False, grouped_meas
             raise StateStoreError('Joint experimental design is limited to the exploration entry.')
         result['schema_version'] = SEPARATED_SCHEMA if separated_qualification else REPAIRABLE_SCHEMA if repairable_measurements else GROUPED_SCHEMA if grouped_measurements else CONTAINER_CODING_SCHEMA if coding_container else JOINT_SCHEMA
         result['exploration'] = dict(resource_summary=None, container=None, coding=None)
+        if continuous_research:
+            from .research_cycle import CONFIG_SCHEMA as RESEARCH_CYCLE_SCHEMA
+            result['research_cycle'] = dict(schema_version=RESEARCH_CYCLE_SCHEMA, completion='policy_stop')
+        if paper_phase:
+            result['schema_version'] = PAPER_SCHEMA
+            result['paper'] = dict(schema_version=PAPER_RUNTIME_SCHEMA, language='en',
+                tectonic_executable=None, max_revision_rounds=1)
     return result
 
 
@@ -88,6 +104,27 @@ def validate_config(value, *, target=None):
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
     fields = set(template('evidence-prefix'))
+    if isinstance(value, dict) and 'research_cycle' in value:
+        from .research_cycle import validate_cycle_config
+        validate_cycle_config(value['research_cycle'])
+        if (value.get('schema_version') not in {SEPARATED_SCHEMA, PAPER_SCHEMA}
+                or value.get('control', {}).get('target') != 'exploratory-experiment'):
+            raise StateStoreError('Continuous research requires separated exploratory qualification.')
+        fields.add('research_cycle')
+    if isinstance(value, dict) and value.get('schema_version') == PAPER_SCHEMA:
+        if 'research_cycle' not in value:
+            raise StateStoreError('Paper runtime requires its continuous research contract.')
+        setting = value.get('paper')
+        if (not isinstance(setting, dict) or set(setting) != {
+                'schema_version', 'language', 'tectonic_executable', 'max_revision_rounds'}
+                or setting.get('schema_version') != PAPER_RUNTIME_SCHEMA
+                or setting.get('language') != 'en'
+                or not isinstance(setting.get('tectonic_executable'), str)
+                or not setting.get('tectonic_executable')
+                or type(setting.get('max_revision_rounds')) is not int
+                or setting.get('max_revision_rounds') != 1):
+            raise StateStoreError('Paper runtime configuration is incomplete.')
+        fields.add('paper')
     if isinstance(value, dict) and 'model_call_recovery' in value:
         from .model_recovery import validate_policy
         validate_policy(value['model_call_recovery'])

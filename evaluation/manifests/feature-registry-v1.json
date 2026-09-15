@@ -6920,6 +6920,7 @@
           "src/edara/agent/proposal_contracts.py",
           "src/edara/agent/proposal_skills.py",
           "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/policy.py",
           "src/edara/agent/output_format.py",
           "src/edara/agent/paper_phase.py",
           "runtime/p24-x8-live-config-risk-v3.json",

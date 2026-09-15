@@ -684,8 +684,10 @@ _PARAMETERIZED_TEMPLATE = """Choose one capability using legal_actions and the f
 Return exactly schema_version, capability_id, reason_code, material_ids, research_intent.
 schema_version is edara.agent-skill-selection/v1. capability_id is the exact readable Skill name,
 for example literature.search. Do not emit decision_type, selected_action_id, add_nodes, or storage identities.
-For a Skill with catalogue entries choose one or more material_ids belonging to that capability,
-and provide research_intent with only question, evidence_goals, priorities, strategy, uncertainties.
+For a Skill with catalogue entries choose material_ids belonging to that capability. For literature.search
+and literature.screen choose exactly one material_id. For literature.identity.merge choose a nonempty subset.
+For other catalogue-backed Skills choose a compatible nonempty subset. Provide research_intent with only
+question, evidence_goals, priorities, strategy, uncertainties.
 For an already bound Skill without catalogue entries, use material_ids [] and research_intent null.
 The system derives the action type, dependencies, plan node and intent identity. Do not emit intent_id or its schema_version.
 Adapt intent within the objective; strategy is breadth_first, mechanism_first, or boundary_first.

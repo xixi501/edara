@@ -2,7 +2,9 @@
 
 ## 提供 topic 参考资料
 
-用户可以在 topic 中附上论文、博客、数据集或项目链接，也可以使用重复的 `--reference` 参数。它们只作为待核验线索进入研究上下文；来源正文、版本和独立评审完成前不会成为 Evidence。被测模型 API 另有 `experiment.subject_api.run` 能力：Harness 以注入的 `SubjectModelPort` 提供模型调用，凭据、预算和原始响应不进入 Policy 或 Codex。自定义 ports builder 可以返回传统四元组后再附第五项受控端口，Runtime 才注册该能力；没有注入受控端口时，运行不会把研究角色模型误当成被测模型。线上适配可使用 `LLMSubjectModelPort`，并传入独立 ledger；它只通过原始响应观察器取得字节，不复用研究角色的账本或凭据。产品运行也可以在冻结配置中显式提供 `subject_api`：其中的模型身份、HTTPS endpoint、API key 环境变量、D 盘独立 ledger、费率和 token 上限必须完整绑定；没有该配置时不会创建被测模型端口。
+用户可以在 topic 中附上论文、博客、数据集或项目链接，也可以使用重复的 `--reference` 参数。它们只作为待核验线索进入研究上下文；来源正文、版本和独立评审完成前不会成为 Evidence。被测模型 API 另有 `experiment.subject_api.run` 能力：Harness 以注入的 `SubjectModelPort` 提供模型调用，凭据、预算和原始响应不进入 Policy 或 Codex。自定义 ports builder 可以返回传统四元组后再附第五项受控端口，Runtime 才注册该能力；没有注入受控端口时，运行不会把研究角色模型误当成被测模型。线上适配可使用 `LLMSubjectModelPort`，并传入独立 ledger；它只通过原始响应观察器取得字节，不复用研究角色的账本或凭据。产品运行也可以在冻结配置中显式提供 `subject_api`：单个端口保留 `edara.subject-api-runtime/v1` 兼容格式；命名 catalog 使用 `edara.subject-api-catalog/v1`，每个端口分别绑定模型身份、HTTPS endpoint、API key 环境变量、独立 D 盘 ledger、费率和 token 上限。没有该配置时不会创建被测模型端口。
+
+新研究使用 `edara-agent research run --topic <topic.md> --config <config.json> --run-dir <D:/...>`，可直接重复 `--reference <URL>`。运行时创建三份物理 Store：`control/agent/v2/state.sqlite3` 保存完整审计，`control/science/v1/science.sqlite3` 保存当前科学投影，`control/context/v1/context.sqlite3` 保存实际上下文与压缩记录。`research status/audit/export` 在读取派生材料前核对审计 head；三份 manifest 不一致时返回 `projection_pending`，不会把陈旧投影当作当前事实。使用 `edara-agent projection-status --run-dir <run>` 查看状态，使用 `edara-agent rebuild-projections --run-dir <run>` 从审计 Store 删除并重建两份派生 Store。旧 `run/resume/status/audit/export` 和 `edara-agent legacy ...` 保持历史单 Store 语义，不迁移旧运行。
 
 topic Markdown 中的 `http://` 或 `https://` 链接会被保存为待核验研究线索；也可以在新 run 中重复使用 `--reference <URL>`。例如：`edara-agent run --target exploratory-experiment --topic D:/topic.md --config D:/config.json --reference https://arxiv.org/abs/...`。线索会显示在 Policy 和查询规划上下文中，但不会自动提升为 Evidence。检索或原子材料形成后，Policy 可以直接选择当前材料进入探索设计，系统保存每份材料的来源、评审状态和限制；这不等于完整文献覆盖。系统必须先获取和核对来源，再由对应 Reviewer 判断是否可用。用户提供的私有、付费或无法访问材料会形成具体资源缺项，run 从保存的暂停状态继续。
 

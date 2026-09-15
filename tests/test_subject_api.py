@@ -10,8 +10,10 @@ from edara.agent.research_workspace_v2 import RESEARCH_CODECS, ResearchWorkspace
 from edara.agent.skill_contracts import build_skill_invocation
 from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateUpdate
 from edara.agent.subject_api import (LLMSubjectModelPort, SUBJECT_API_CAPABILITY,
-    SUBJECT_RUNTIME_SCHEMA, SubjectCallFailure, bind_request, build_request,
-    state_ref_is_ancestor, validate_response, validate_subject_runtime_config)
+    SUBJECT_CATALOG_SCHEMA, SUBJECT_RUNTIME_SCHEMA, SubjectCallFailure,
+    SubjectModelCatalog, bind_request, build_request, state_ref_is_ancestor,
+    subject_api_ports, validate_response, validate_subject_catalog,
+    validate_subject_runtime_config)
 from edara.agent.subject_api_skills import SubjectAPIExperimentSkill
 
 
@@ -236,3 +238,75 @@ def test_runtime_config_accepts_optional_subject_budget_without_changing_researc
     checked = validate_config(config)
     assert checked['subject_api']['ledger_path'].startswith('D:')
     assert checked['billing_policy'] is None
+
+
+def test_named_subject_catalog_requires_independent_ledgers_and_dispatches_port():
+    first = _subject_runtime_config()
+    second = _subject_runtime_config()
+    second = dict(
+        second,
+        identity={
+            'adapter_id': 'openai-compatible-subject-v1',
+            'model_id': 'second-subject-model',
+            'provider_endpoint_id': 'fixture-2',
+        },
+        ledger_path='D:/E-DARA-local/subject-ledger-2.json',
+    )
+    catalog = validate_subject_catalog({
+        'schema_version': SUBJECT_CATALOG_SCHEMA,
+        'ports': {'first': first, 'second': second},
+    })
+    assert [name for name, _ in subject_api_ports(catalog)] == ['first', 'second']
+    duplicate = {
+        'schema_version': SUBJECT_CATALOG_SCHEMA,
+        'ports': {'first': first, 'second': dict(second, ledger_path=first['ledger_path'])},
+    }
+    with pytest.raises(Exception, match='independent ledgers'):
+        validate_subject_catalog(duplicate)
+
+    calls = []
+
+    class Port:
+        def __init__(self, model):
+            self.identity = {
+                'adapter_id': 'fixture',
+                'model_id': model,
+                'provider_endpoint_id': 'fixture',
+            }
+
+        def invoke(self, **kwargs):
+            calls.append(kwargs)
+            return b'{}', {'input_tokens': 1, 'output_tokens': 1,
+                           'cost_microusd': 0, 'model_calls': 1}, {'status': 'completed'}
+
+    dispatcher = SubjectModelCatalog({
+        'first': Port('first-subject-model'),
+        'second': Port('second-subject-model'),
+    })
+    raw, usage, receipt = dispatcher.invoke(
+        request_id='subject-request-fixture',
+        port_name='second',
+        model='second-subject-model',
+        messages=[{'role': 'user', 'content': 'observe'}],
+        parameters={'temperature': 0},
+    )
+    assert raw == b'{}' and usage['model_calls'] == 1 and receipt['status'] == 'completed'
+    assert calls[0]['model'] == 'second-subject-model'
+
+
+def test_catalog_request_freezes_named_port_identity():
+    request = build_request(
+        source_state_ref={
+            'schema_version': 'edara.agent-state-ref/v2',
+            'run_id': 'run-fixture',
+            'sequence': 0,
+            'sha256': 'a' * 64,
+        },
+        port='second',
+        model='second-subject-model',
+        messages=[{'role': 'user', 'content': 'observe'}],
+        parameters={'temperature': 0},
+        purpose='bounded subject observation',
+    )
+    assert request['schema_version'] == 'edara.subject-api-request/v2'
+    assert request['port'] == 'second'

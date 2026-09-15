@@ -13,9 +13,11 @@ from edara.errors import ArtifactValidationError
 from .skill_contracts import canonical_sha256
 
 REQUEST_SCHEMA = 'edara.subject-api-request/v1'
+REQUEST_SCHEMA_V2 = 'edara.subject-api-request/v2'
 RESPONSE_SCHEMA = 'edara.subject-api-response/v1'
 SUBJECT_API_CAPABILITY = 'experiment.subject_api.run'
 SUBJECT_RUNTIME_SCHEMA = 'edara.subject-api-runtime/v1'
+SUBJECT_CATALOG_SCHEMA = 'edara.subject-api-catalog/v1'
 
 
 class SubjectModelPort(Protocol):
@@ -76,6 +78,103 @@ def validate_subject_runtime_config(value):
             or not isinstance(parameters['request_options'], Mapping)):
         raise ArtifactValidationError('Subject API runtime parameters are invalid.')
     return dict(value)
+
+
+def validate_subject_catalog(value):
+    """Validate named, independently budgeted model-under-test ports."""
+    if (
+        not isinstance(value, Mapping)
+        or set(value) != {'schema_version', 'ports'}
+        or value['schema_version'] != SUBJECT_CATALOG_SCHEMA
+        or not isinstance(value['ports'], Mapping)
+        or not value['ports']
+    ):
+        raise ArtifactValidationError('Subject API catalog fields differ.')
+    ports = {}
+    ledgers = set()
+    for name, setting in value['ports'].items():
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or len(name) > 64
+            or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in name)
+        ):
+            raise ArtifactValidationError('Subject API catalog port name is invalid.')
+        checked = validate_subject_runtime_config(setting)
+        ledger = checked['ledger_path'].casefold()
+        if ledger in ledgers:
+            raise ArtifactValidationError('Subject API catalog ports require independent ledgers.')
+        ledgers.add(ledger)
+        ports[name] = checked
+    return {'schema_version': SUBJECT_CATALOG_SCHEMA, 'ports': ports}
+
+
+def validate_subject_api_config(value):
+    if isinstance(value, Mapping) and value.get('schema_version') == SUBJECT_CATALOG_SCHEMA:
+        return validate_subject_catalog(value)
+    return validate_subject_runtime_config(value)
+
+
+def subject_api_ports(value):
+    """Return ordered (name, setting) pairs for legacy or catalog configs."""
+    checked = validate_subject_api_config(value)
+    if checked['schema_version'] == SUBJECT_CATALOG_SCHEMA:
+        return [(name, checked['ports'][name]) for name in sorted(checked['ports'])]
+    return [('default', checked)]
+
+
+class SubjectModelCatalog:
+    """Dispatch Harness-owned calls to one explicitly selected subject port."""
+
+    def __init__(self, ports: Mapping[str, SubjectModelPort]):
+        if not isinstance(ports, Mapping) or not ports:
+            raise ArtifactValidationError('Subject model catalog requires ports.')
+        self.ports = dict(ports)
+        identities = {}
+        for name, port in self.ports.items():
+            identity = _identity(getattr(port, 'identity', None), 'Subject catalog port')
+            identities[name] = identity
+        self.identities = identities
+        self.identity = {
+            'adapter_id': 'subject-model-catalog-v1',
+            'model_id': 'subject-model-catalog',
+            'provider_endpoint_id': 'local-catalog',
+        }
+
+    def identity_for(self, port_name):
+        if port_name not in self.ports:
+            raise ArtifactValidationError('Subject request names an unknown catalog port.')
+        return dict(self.identities[port_name])
+
+    def invoke(self, *, request_id, model, messages, parameters, port_name=None):
+        if port_name is None:
+            matches = [name for name, identity in self.identities.items()
+                       if identity['model_id'] == model]
+            if len(matches) != 1:
+                raise ArtifactValidationError(
+                    'Subject request must name a catalog port when model identity is ambiguous.'
+                )
+            port_name = matches[0]
+        identity = self.identity_for(port_name)
+        if identity['model_id'] != model:
+            raise ArtifactValidationError('Subject request model differs from its selected port.')
+        return self.ports[port_name].invoke(
+            request_id=request_id,
+            model=model,
+            messages=messages,
+            parameters=parameters,
+        )
+
+    def close(self):
+        seen = set()
+        for port in self.ports.values():
+            ledger = getattr(port, 'ledger', None)
+            if ledger is None or id(ledger) in seen:
+                continue
+            seen.add(id(ledger))
+            close = getattr(ledger, 'close', None)
+            if close is not None:
+                close()
 
 
 class LLMSubjectModelPort:
@@ -158,7 +257,13 @@ def _identity(value, label):
 
 def validate_request(value):
     fields = {'schema_version', 'request_id', 'source_state_ref', 'model', 'messages', 'parameters', 'purpose'}
-    if not isinstance(value, Mapping) or set(value) != fields or value['schema_version'] != REQUEST_SCHEMA:
+    if isinstance(value, Mapping) and value.get('schema_version') == REQUEST_SCHEMA_V2:
+        fields.add('port')
+    if (
+        not isinstance(value, Mapping)
+        or set(value) != fields
+        or value['schema_version'] not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2}
+    ):
         raise ArtifactValidationError('Subject API request fields differ.')
     from .store_v2 import StateRef
     StateRef.parse(value['source_state_ref'])
@@ -166,6 +271,13 @@ def validate_request(value):
         raise ArtifactValidationError('Subject API request identity is invalid.')
     if not isinstance(value['model'], str) or not value['model'].strip() or len(value['model']) > 128:
         raise ArtifactValidationError('Subject API model is invalid.')
+    if value['schema_version'] == REQUEST_SCHEMA_V2 and (
+        not isinstance(value['port'], str)
+        or not value['port'].strip()
+        or len(value['port']) > 64
+        or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in value['port'])
+    ):
+        raise ArtifactValidationError('Subject API catalog port is invalid.')
     messages = value['messages']
     if not isinstance(messages, list) or not messages or len(messages) > 64:
         raise ArtifactValidationError('Subject API messages are invalid.')
@@ -186,9 +298,16 @@ def validate_request(value):
     return dict(value)
 
 
-def build_request(*, source_state_ref, model, messages, parameters, purpose):
-    body = dict(schema_version=REQUEST_SCHEMA, source_state_ref=source_state_ref,
-                model=model, messages=[dict(m) for m in messages], parameters=dict(parameters), purpose=purpose)
+def build_request(*, source_state_ref, model, messages, parameters, purpose, port=None):
+    body = dict(
+        schema_version=REQUEST_SCHEMA_V2 if port is not None else REQUEST_SCHEMA,
+        source_state_ref=source_state_ref,
+        model=model,
+        messages=[dict(m) for m in messages],
+        parameters=dict(parameters),
+        purpose=purpose,
+        **({} if port is None else {'port': port}),
+    )
     return validate_request({**body, 'request_id': 'subject-request-' + canonical_sha256(body)})
 
 

@@ -117,6 +117,33 @@ def test_exploratory_topic_can_start_without_legacy_basis(tmp_path):
         assert task.store.view().reference('exploration_basis', 'current') is None
 
 
+def test_research_entry_uses_three_stores_and_exposes_projection_status(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(runtime, 'build_live_ports', f.build_ports)
+    topic, config = inputs(tmp_path)
+    root = tmp_path / 'research-run'
+    assert cli.main([
+        'research', 'run',
+        '--topic', str(topic),
+        '--config', str(config),
+        '--run-dir', str(root),
+    ]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'completed'
+    assert result['projections']['current'] is True
+    assert (root / 'control/science/v1/science.sqlite3').is_file()
+    assert (root / 'control/context/v1/context.sqlite3').is_file()
+
+    assert cli.main(['projection-status', '--run-dir', str(root)]) == 0
+    projection = json.loads(capsys.readouterr().out)
+    assert projection['current'] is True
+    assert projection['audit_sequence'] == result['state_ref']['sequence']
+
+    assert cli.main(['research', 'status', '--run-dir', str(root)]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status['status'] == 'completed'
+    assert status['projections']['current'] is True
+
+
 def test_runtime_configuration_refuses_implicit_live_or_budget_expansion():
     config = f.configuration()
     config['network']['mode']='strict'

@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 from contextlib import ExitStack
-from collections import OrderedDict
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from pathlib import Path
 
@@ -19,17 +18,10 @@ LIMIT_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v1'
 FUNDING_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v2'
 JUDGE_MODEL_AMENDMENT_SCHEMA = 'edara.campaign-judge-model-amendment/v1'
 OPERATIONAL_LIMITS = ('max_calls', 'max_total_tokens')
-_REVIEW_CALL_COUNTS = OrderedDict()
-
-
 def _review_count(key, compute):
-    """Bounded derived cache: content references change whenever sizing inputs change."""
-    if key not in _REVIEW_CALL_COUNTS:
-        _REVIEW_CALL_COUNTS[key]=compute()
-        if len(_REVIEW_CALL_COUNTS)>128:
-            _REVIEW_CALL_COUNTS.popitem(last=False)
-    _REVIEW_CALL_COUNTS.move_to_end(key)
-    return _REVIEW_CALL_COUNTS[key]
+    """Recompute from the current fixed inputs; never cache a mutable projection."""
+    del key
+    return compute()
 
 
 def _current_experiment_round(completed):

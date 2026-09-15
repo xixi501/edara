@@ -21,7 +21,8 @@ The run factory supplies frozen Skills, model ports and external resource limits
 No writer fallback, implicit provider creation, or unbounded run loop is provided.
     """
 
-    def __init__(self, store, *, registry, model_ports=(), network_transport=None, research_context=None):
+    def __init__(self, store, *, registry, model_ports=(), network_transport=None,
+                 research_context=None, projection_coordinator=None):
         required = (validate_task_transition, validate_plan_transition, validate_execution_transition,
                     validate_research_execution_transition, validate_turn_transition, validate_call_transition, validate_evidence_transition)
         if any(validator not in store._validators.values() for validator in required):
@@ -32,6 +33,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         self.model_ports = tuple(model_ports)
         self.network_transport = network_transport
         self.research_context = research_context
+        self.projection_coordinator = projection_coordinator
         if store.view().get('run_control', 'current') is not None:
             from .run_control import control_config
             from .native_proposal_state import validate_native_proposal_transition, PROPOSAL_CODECS
@@ -291,37 +293,51 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .container_execution import ExecutorUnavailable
         from .paper_skills import PaperCompileUnavailable
         try:
-            return self._step(created_at=created_at, policy_model=policy_model)
+            result = self._step(created_at=created_at, policy_model=policy_model)
         except CodingUnavailable as error:
-            return self.pause(created_at=created_at, reason_code=error.reason_code)
+            return self._finish(self.pause(created_at=created_at, reason_code=error.reason_code), created_at)
         except ExecutorUnavailable as error:
-            return self.pause(created_at=created_at, reason_code=error.reason_code)
+            return self._finish(self.pause(created_at=created_at, reason_code=error.reason_code), created_at)
         except PaperCompileUnavailable:
-            return self.pause(created_at=created_at, reason_code='paper_compile_failed')
+            return self._finish(self.pause(created_at=created_at, reason_code='paper_compile_failed'), created_at)
         except ConnectionUnavailable:
-            return self.pause(created_at=created_at, reason_code='connection_unavailable')
+            return self._finish(self.pause(created_at=created_at, reason_code='connection_unavailable'), created_at)
         except ModelBudgetExceeded:
-            return self.pause(created_at=created_at, reason_code='model_budget_exhausted')
+            return self._finish(self.pause(created_at=created_at, reason_code='model_budget_exhausted'), created_at)
         except NetworkBudgetExceeded:
-            return self.pause(created_at=created_at, reason_code='network_budget_exhausted')
+            return self._finish(self.pause(created_at=created_at, reason_code='network_budget_exhausted'), created_at)
         except ContextBudgetExceeded:
-            return self.pause(created_at=created_at, reason_code='required_context_exceeds_budget')
+            return self._finish(self.pause(created_at=created_at, reason_code='required_context_exceeds_budget'), created_at)
         except ProviderOutputTruncated:
-            return self.pause(created_at=created_at, reason_code='model_output_truncated')
+            return self._finish(self.pause(created_at=created_at, reason_code='model_output_truncated'), created_at)
         except ProviderOutputEmpty:
-            return self.pause(created_at=created_at, reason_code='model_output_empty')
+            return self._finish(self.pause(created_at=created_at, reason_code='model_output_empty'), created_at)
         except LLMBudgetError as error:
             if error.code != 'budget_exhausted':
                 raise
             reason = {'calls':'campaign_call_limit_reached', 'tokens':'campaign_token_limit_reached'}.get(
                 error.limit, 'monetary_budget_exhausted')
-            return self.pause(created_at=created_at, reason_code=reason)
+            return self._finish(self.pause(created_at=created_at, reason_code=reason), created_at)
         except Exception:
             # An uncertain delivery is a persisted external-call fact. Other
             # exceptions, especially integrity failures, remain failures.
             if self._uncertain_delivery() is None:
                 raise
-            return self.pause(created_at=created_at, reason_code=self._uncertain_delivery())
+            return self._finish(
+                self.pause(created_at=created_at, reason_code=self._uncertain_delivery()),
+                created_at,
+            )
+        return self._finish(result, created_at)
+
+    def _finish(self, result, created_at):
+        if self.projection_coordinator is None:
+            return result
+        try:
+            self.projection_coordinator.sync()
+        except StateStoreError:
+            if result['status'] == 'running':
+                return self.pause(created_at=created_at, reason_code='projection_pending')
+        return result
 
     def _uncertain_delivery(self):
         view = self.store.view()

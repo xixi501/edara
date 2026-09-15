@@ -1205,6 +1205,57 @@
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
+      "capability_id": "proposal.hypothesis.revise",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "HypothesisReviseSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.hypothesis-revise",
+        "skill_version": "v1",
+        "capability_id": "proposal.hypothesis.revise",
+        "input_schema": {
+          "candidate_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "hypothesis_review_sha256": "sha256",
+          "hypothesis_set_sha256": "sha256"
+        },
+        "output_schema": {
+          "candidate_count": "integer",
+          "candidate_sha256": "sha256",
+          "hypothesis_set_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-53ccdb3b575ce7782eb594bdf6101e7bcb67d2f0f7e45db84c624bc41db733f1"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
       "capability_id": "proposal.method.design",
       "stage": 3,
       "pack": "ProposalDesignCapabilityPack",
@@ -1268,6 +1319,8 @@
         "input_schema": {
           "candidate_sha256": "sha256",
           "evidence_view_sha256": "sha256",
+          "feedback_decision_sha256": "sha256",
+          "implementation_review_sha256": "sha256",
           "method_sha256": "sha256"
         },
         "output_schema": {
@@ -1287,7 +1340,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": null,
-        "skill_spec_id": "skill-spec-540dfc323a1e25c46cc9ba127c9f98b7fd6df5af0848a48a1db871672d0aab59"
+        "skill_spec_id": "skill-spec-eada1718b883ffff4b4eb89af10258aff64cc1729426a00729dc994047f30e99"
       },
       "execution_mode": "policy_choice",
       "model_role": "proposer",

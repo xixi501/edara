@@ -66,6 +66,8 @@ v6/v7 的隔离实现、运行和结果使用 v2 对象；反馈决定使用 v3 
 
 `AgentStateStoreV2` 使用 SQLite DELETE journal、FULL 同步与内容寻址对象。StateRef 绑定提交，ObjectRef 绑定类型、schema 与内容；固定 StateReadView 限制读取范围。对象、事件和提交链为权威数据，查询投影可在完整审计后重建。
 
+新 research run 在审计 Store 之外建立两份可删除的物理投影。`science.sqlite3` 只物化当前通过领域验证的科学集合；`context.sqlite3` 只物化实际上下文、调用请求和压缩记录。两份 Store 的 head 都绑定审计 Event digest 与 projector version，读取前重新核对权威对象字节。审计提交是唯一事实来源，派生写入失败不回滚审计；投影落后或损坏时运行暂停为 `projection_pending`，由 `rebuild-projections` 从审计恢复。旧 run 不迁移，继续使用原单 Store。
+
 任务、计划、执行、调用和领域转移使用显式注册的 codec 与 validator。模型 journal 区分准备、发送、结果保存及科学提交。旧调用身份不会重发；显式启用 model_call_recovery 的新运行可以在连接明确中断后建立关联的新生成调用。model_recovery 保存通信中断或流末尾明确暂时性服务错误的原始字节、前次调用和退避时间，model-call/v2 复用原请求与固定上下文。旧调用保持不确定并继续计入累计额度，只有关联链中取得完整响应的当前调用可以进入科学提交。保存的完整响应和未发送请求的预留继续按原规则复用。
 
 已确认收到的非法输出、空正文或截断响应，在新原生运行中与失败诊断、用量和调用消费一起提交；它们不生成成功决策或科学制品。Policy 可以选择同一 Skill 的新修订尝试、改变材料或研究策略，也可以暂停。原请求不重发，原响应不改写。格式探测继续报告实际输出问题，不取得研究状态写入权。
@@ -133,7 +135,7 @@ E-DARA 使用自己的 Harness。模型在当前允许的动作中选择研究�
 | Coordinator | 产生动作草案、输入引用、节点变化、失效候选和阻塞信息；不调用模型、Skill 或 Store.commit | `research_capability_routing.py`、`proposal_capability_routing.py` |
 | Policy | 从状态和义务生成的合法动作中提出选择，绑定 StateRef 与实际上下文 | `native_policy.py`、`policy.py`、`turn_state.py` |
 | Loop | 复用单步接口持续执行，持久化暂停、恢复、完成及累计资源 | `native_loop.py`、`run_control.py`、`network_state.py` |
-| Store | 保存不可变对象与增量提交，在事务中执行注册验证器 | `store_v2.py` |
+| Store | 保存不可变对象与增量提交，在事务中执行注册验证器；派生投影可重建 | `store_v2.py`、`projection_store.py` |
 | Reviewer | 独立科学评审，报告具体问题及其来源；不自行决定失效范围 | `research_model_ports.py`、`proposal_model_ports.py` |
 | Completion checker | 从固定材料重新推导 W11 或 Proposal 结论，与控制状态原子保存 | `completion_checks.py`、`run_control.py`、`native_proposal_state.py` |
 

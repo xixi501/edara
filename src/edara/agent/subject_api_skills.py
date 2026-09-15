@@ -34,13 +34,26 @@ class SubjectAPIExperimentSkill:
         request = validate_request(self.workspace.read_json(call['inputs']['request_sha256']))
         if not state_ref_is_ancestor(self.workspace.store, request['source_state_ref'], call['source_state_ref']):
             raise ArtifactValidationError('Subject API request is not bound to the current fixed state lineage.')
-        if request['model'] != self.port.identity.get('model_id'):
+        identity_for = getattr(self.port, 'identity_for', None)
+        expected_identity = (
+            identity_for(request['port'])
+            if identity_for is not None and request.get('port') is not None
+            else getattr(self.port, 'identity', {})
+        )
+        if request['model'] != expected_identity.get('model_id'):
             raise ArtifactValidationError('Subject API request model differs from the injected port identity.')
         raw = None
         status, error = 'completed', None
         try:
-            raw, usage, receipt = self.port.invoke(request_id=request['request_id'], model=request['model'],
-                messages=request['messages'], parameters=request['parameters'])
+            provider_call = dict(
+                request_id=request['request_id'],
+                model=request['model'],
+                messages=request['messages'],
+                parameters=request['parameters'],
+            )
+            if request.get('port') is not None:
+                provider_call['port_name'] = request['port']
+            raw, usage, receipt = self.port.invoke(**provider_call)
             if not isinstance(raw, bytes) or not raw:
                 raise ArtifactValidationError('Subject API returned no raw response bytes.')
             if not isinstance(usage, Mapping) or set(usage) != {'input_tokens', 'output_tokens', 'cost_microusd', 'model_calls'}:
@@ -58,7 +71,7 @@ class SubjectAPIExperimentSkill:
         raw_ref = None if raw is None else self.workspace.write_bytes(raw, suffix='txt')
         response_body = dict(schema_version=RESPONSE_SCHEMA, source_state_ref=call['source_state_ref'],
             request_sha256=call['inputs']['request_sha256'],
-            model_identity=dict(self.port.identity), raw_response_sha256=None if raw_ref is None else raw_ref['sha256'], usage=usage,
+            model_identity=dict(expected_identity), raw_response_sha256=None if raw_ref is None else raw_ref['sha256'], usage=usage,
             receipt=dict(receipt), status=status, error=error)
         response_body['response_id'] = 'subject-response-' + canonical_sha256(response_body)
         response = validate_response(response_body)

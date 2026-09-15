@@ -20,7 +20,7 @@
 
 资源交接先由 Proposal 和执行卡明确需要什么，再核对实际可用性。缺项清单须包含身份、版本、用途与相关步骤、已知获取来源、提供方式和核验要求；未知来源或版本保持未知，不生成虚构地址或兼容性结论。系统可取得的公开资源仍由资源 Skill 准备，需要用户提供的资源保留为缺项。补齐后应在同一 run 重检同一卡片，保留原准备失败记录和设计，不因本地暂时缺资源擅自退回合成实验。资源重检、用户提供入口及恢复链路分别验证，既有单项 Skill 测试不代表这些接线已经完成。
 
-E-DARA 的长期运行入口由独立 Runtime 负责：`edara-agent preflight` 先核验 D 盘资源、正式容器和（传入 `--config` 时）冻结 campaign，随后使用同一 CLI 的 `run`、`resume`、`status` 和 `audit`。Codex 只作为编码适配器，不承担研究循环控制。正式实验没有宿主机回退；Docker、campaign 或必要资源不可用时，Runtime 返回 `resources_pending` 并保留继续条件。Windows 用户可用 `tools/run_edara_runtime.ps1` 启动或恢复，脚本不会绕过预检。
+E-DARA 的长期运行入口由独立 Runtime 负责：`edara-agent preflight` 先核验 D 盘资源、正式容器和（传入 `--config` 时）冻结 campaign，新研究使用 `edara-agent research run/resume/status/audit/export`，旧 target 和旧 run 通过 `edara-agent legacy ...` 或原有兼容入口显式进入。新 research run 同时维护审计 Store、科学 Store 和上下文 Store；审计 Store 是唯一权威源，后两者可从审计提交重建。Codex 只作为编码适配器，不承担研究循环控制。正式实验没有宿主机回退；Docker、campaign 或必要资源不可用时，Runtime 返回 `resources_pending` 并保留继续条件。Windows 用户可用 `tools/run_edara_runtime.ps1` 启动或恢复，脚本不会绕过预检。
 
 历史实验设计只作为 Policy 的候选观察材料。通过 `experiment.design.adopt` 显式采用后，Runtime 会重新绑定当前 `StateRef`、资源摘要、执行卡和当前代码身份；旧完成状态、pending turn、额度和结论不会迁入。历史失败和限制保留为反馈，当前实验必须取得自己的资格检查。
 

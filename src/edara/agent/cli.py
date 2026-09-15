@@ -10,6 +10,28 @@ from .store_v2 import StateRef, StateStoreError
 def parser():
     result = argparse.ArgumentParser(prog='edara-agent',description='原生 Stage 0–3 研究、恢复与审计')
     commands = result.add_subparsers(dest='command',required=True)
+    def add_run_command(command):
+        command.add_argument('--target', required=True, choices=['evidence-prefix','proposal-prefix','exploratory-experiment'])
+        command.add_argument('--topic', required=True, type=Path)
+        command.add_argument('--config', required=True, type=Path)
+        command.add_argument('--reference', action='append', default=[],
+                             help='用户提供的论文、博客、项目或数据集 URL；只作为待核验线索保存')
+        inputs = command.add_mutually_exclusive_group()
+        inputs.add_argument('--basis', type=Path, help='探索实验的来源绑定材料 JSON')
+        inputs.add_argument('--experiment-input', type=Path, help='来源完整的已评审实验设计输入包')
+        command.add_argument('--run-dir', required=True, type=Path)
+
+    def add_resume_command(command):
+        command.add_argument('--run-dir', required=True, type=Path)
+
+    def add_read_command(command, *, export=False):
+        command.add_argument('--run-dir', required=True, type=Path)
+        command.add_argument('--state-ref', help='完整 StateRef JSON；未指定时使用当前状态')
+        if export:
+            command.add_argument('--output', required=True, type=Path)
+            command.add_argument('--paper-output', type=Path,
+                                 help='同时生成证据绑定的最小 LaTeX 草稿包')
+
     probe = commands.add_parser('probe-resources', help='探测本机和 D 盘实验资源')
     probe.add_argument('--resource-root', type=Path, default=Path('D:/E-DARA-local/resources'))
     probe.add_argument('--output', type=Path, help='保存资源摘要 JSON')
@@ -24,25 +46,54 @@ def parser():
     supply.add_argument('--asset-id', required=True)
     supply.add_argument('--file', required=True, type=Path)
     supply.add_argument('--source-note', required=True)
-    run = commands.add_parser('run',help='按显式目标和配置创建新 run')
-    run.add_argument('--target',required=True,choices=['evidence-prefix','proposal-prefix','exploratory-experiment'])
-    run.add_argument('--topic',required=True,type=Path)
-    run.add_argument('--config',required=True,type=Path)
-    run.add_argument('--reference', action='append', default=[],
-                     help='用户提供的论文、博客、项目或数据集 URL；只作为待核验线索保存')
-    inputs = run.add_mutually_exclusive_group()
-    inputs.add_argument('--basis',type=Path,help='探索实验的来源绑定材料 JSON')
-    inputs.add_argument('--experiment-input',type=Path,help='来源完整的已评审实验设计输入包')
-    for command in [run,*(commands.add_parser(name) for name in ['resume','status','audit','rebuild-index','export'])]:
-        command.add_argument('--run-dir',required=True,type=Path)
-        if command.prog.endswith(('audit','export')):
-            command.add_argument('--state-ref',help='完整 StateRef JSON；未指定时使用当前状态')
-        if command.prog.endswith('export'):
-            command.add_argument('--output',required=True,type=Path)
-            command.add_argument('--paper-output',type=Path,
-                                 help='同时生成证据绑定的最小 LaTeX 草稿包')
-        if command.prog.endswith('rebuild-index'):
-            command.add_argument('--role',choices=['policy','proposer','scientific_reviewer'],default='policy')
+    run = commands.add_parser('run', help='兼容入口：按显式 target 保存或恢复历史运行')
+    add_run_command(run)
+    resume = commands.add_parser('resume', help='兼容入口：恢复历史运行')
+    add_resume_command(resume)
+    status = commands.add_parser('status', help='兼容入口：读取历史运行状态')
+    add_read_command(status)
+    audit = commands.add_parser('audit', help='兼容入口：审计历史运行')
+    add_read_command(audit)
+    export = commands.add_parser('export', help='兼容入口：导出历史运行材料')
+    add_read_command(export, export=True)
+    rebuild = commands.add_parser('rebuild-index', help='重建历史运行的检索索引')
+    rebuild.add_argument('--run-dir', required=True, type=Path)
+    rebuild.add_argument('--role', choices=['policy','proposer','scientific_reviewer'], default='policy')
+
+    research = commands.add_parser('research', help='原始 Topic 主入口；使用审计权威和三份 Store')
+    research_commands = research.add_subparsers(dest='research_command', required=True)
+    research_run = research_commands.add_parser('run', help='从原始 topic 创建新的三 Store run')
+    research_run.add_argument('--topic', required=True, type=Path)
+    research_run.add_argument('--config', required=True, type=Path)
+    research_run.add_argument('--reference', action='append', default=[],
+                              help='未核验研究线索 URL；可重复提供')
+    research_run.add_argument('--run-dir', required=True, type=Path)
+    research_resume = research_commands.add_parser('resume', help='恢复三 Store run')
+    research_resume.add_argument('--run-dir', required=True, type=Path)
+    research_status = research_commands.add_parser('status', help='读取三 Store run 状态')
+    add_read_command(research_status)
+    research_audit = research_commands.add_parser('audit', help='审计三 Store run')
+    add_read_command(research_audit)
+    research_export = research_commands.add_parser('export', help='导出三 Store run 材料')
+    add_read_command(research_export, export=True)
+
+    legacy = commands.add_parser('legacy', help='显式进入历史 target 兼容路径')
+    legacy_commands = legacy.add_subparsers(dest='legacy_command', required=True)
+    legacy_run = legacy_commands.add_parser('run')
+    add_run_command(legacy_run)
+    legacy_resume = legacy_commands.add_parser('resume')
+    add_resume_command(legacy_resume)
+    legacy_status = legacy_commands.add_parser('status')
+    add_read_command(legacy_status)
+    legacy_audit = legacy_commands.add_parser('audit')
+    add_read_command(legacy_audit)
+    legacy_export = legacy_commands.add_parser('export')
+    add_read_command(legacy_export, export=True)
+
+    projection_status = commands.add_parser('projection-status', help='读取三份 Store 的 head manifest')
+    projection_status.add_argument('--run-dir', required=True, type=Path)
+    projection_rebuild = commands.add_parser('rebuild-projections', help='从审计 Store 重建科学与上下文投影')
+    projection_rebuild.add_argument('--run-dir', required=True, type=Path)
     return result
 
 
@@ -50,6 +101,11 @@ def execute(args):
     from .run_control import run_status
     from .runtime_config import load_config
     from .runtime_export import export_payload, export_run
+    action = args.command
+    projected = False
+    if args.command in {'research', 'legacy'}:
+        action = getattr(args, f'{args.command}_command')
+        projected = args.command == 'research'
     if args.command == 'probe-resources':
         from .environment_probe import probe_environment
         summary = probe_environment(resource_root=args.resource_root)
@@ -97,11 +153,22 @@ def execute(args):
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         return result, 0 if result['status'] == 'ready' else 2
-    if args.command in {'run','resume'}:
-        task = (runtime.create_run(args.run_dir,topic_path=args.topic,
-            config=load_config(args.config,target=args.target),target=args.target,basis_path=args.basis,
-            experiment_input_path=args.experiment_input, reference_urls=args.reference)
-            if args.command=='run' else runtime.resume_run(args.run_dir))
+    if action in {'run','resume'}:
+        if action == 'run':
+            frozen = load_config(args.config, target=getattr(args, 'target', None))
+            target = getattr(args, 'target', None) or frozen['control']['target']
+            task = runtime.create_run(
+                args.run_dir,
+                topic_path=args.topic,
+                config=frozen,
+                target=target,
+                basis_path=getattr(args, 'basis', None),
+                experiment_input_path=getattr(args, 'experiment_input', None),
+                reference_urls=args.reference,
+                projected=projected,
+            )
+        else:
+            task = runtime.resume_run(args.run_dir, projected=projected)
         with task:
             try:
                 status = task.loop.run(clock=runtime.now,policy_model=task.policy)
@@ -110,11 +177,46 @@ def execute(args):
             ledger=getattr(task.policy.transport,'ledger',None)
             if hasattr(ledger,'report'):
                 status['current_campaign_budget']=ledger.report()
+            if task.projections is not None:
+                status['projections'] = task.projections.status().as_dict()
             return status,0 if status['status']=='completed' else 2
-    writable = args.command in {'rebuild-index', 'supply-resource'}
+    if args.command == 'projection-status':
+        from .projection_store import open_projection_stores
+        with runtime.open_store(args.run_dir) as store:
+            try:
+                science, context_projection = open_projection_stores(
+                    args.run_dir, writable=False)
+                from .projection_store import ProjectionCoordinator
+                coordinator = ProjectionCoordinator(store, science, context_projection)
+                try:
+                    result = coordinator.status().as_dict()
+                finally:
+                    coordinator.close()
+            except (StateStoreError, OSError) as error:
+                result = {
+                    'schema_version': 'edara.derived-projection/v1',
+                    'audit_sequence': store.head().sequence,
+                    'science_sequence': None,
+                    'context_sequence': None,
+                    'current': False,
+                    'error': str(error),
+                }
+            result['audit_state_ref'] = store.head().as_dict()
+            return result, 0 if result['current'] else 2
+    if args.command == 'rebuild-projections':
+        from .projection_store import rebuild_projection_stores
+        with runtime.open_store(args.run_dir, writable=True) as store:
+            coordinator = rebuild_projection_stores(args.run_dir, store)
+            try:
+                result = coordinator.status().as_dict()
+            finally:
+                coordinator.close()
+            result['audit_state_ref'] = store.head().as_dict()
+            return result, 0 if result['current'] else 2
+    writable = action in {'rebuild-index', 'supply-resource'}
     with runtime.open_store(args.run_dir, writable=writable,
                             allow_source_mismatch=not writable, audit_on_open=writable) as store:
-        if args.command == 'supply-resource':
+        if action == 'supply-resource':
             from .resource_supply import register_resource
             return register_resource(store,
                 execution_card_sha256=args.execution_card_sha256,
@@ -122,28 +224,57 @@ def execute(args):
                 file=args.file,
                 source_note=args.source_note), 0
         reference = StateRef.parse(json.loads(args.state_ref)) if getattr(args,'state_ref',None) else None
-        if args.command=='status':
+        projection_result = None
+        projection_coordinator = None
+        if projected:
+            from .projection_store import ProjectionCoordinator, open_projection_stores
+            science, context_projection = open_projection_stores(args.run_dir, writable=False)
+            projection_coordinator = ProjectionCoordinator(store, science, context_projection)
+            try:
+                projection_coordinator.assert_current()
+            except StateStoreError as error:
+                failure = projection_coordinator.status().as_dict()
+                projection_coordinator.close()
+                return {
+                    'status': 'projection_pending',
+                    'error_type': type(error).__name__,
+                    'message': str(error),
+                    'projections': failure,
+                    'audit_state_ref': store.head().as_dict(),
+                }, 2
+            projection_result = projection_coordinator.status().as_dict()
+            projection_coordinator.close()
+            projection_coordinator = None
+        if action=='status':
             status=run_status(store.view(), fast=True)
             status['source_manifest_matches']=getattr(store,'source_manifest_matches',True)
             status['integrity_scope']='fixed_projection_and_requested_objects; full_audit_not_run'
+            if projection_result is not None:
+                status['projections'] = projection_result
             binding=runtime.stored_config(store).get('campaign')
             if binding is not None:
                 from .campaign_budget import read_campaign_report
                 status['current_campaign_budget']=read_campaign_report(binding)
             return status,0
-        if args.command=='audit':
+        if action=='audit':
             result = store.verify()
+            if projection_result is not None:
+                result['projections'] = projection_result
             if reference is not None:
                 historic = export_payload(store,reference=reference)
                 result['historical_state'] = {k:historic[k] for k in ('state_ref','status','evidence','completion')}
             return result,0
-        if args.command=='export':
+        if action=='export':
             result = export_run(store,args.output,reference=reference)
+            if projection_result is not None:
+                result['projections'] = projection_result
             if args.paper_output is not None:
                 from .paper_phase import export_accepted_paper
                 result['paper'] = export_accepted_paper(
                     store,args.paper_output,reference=reference)
             return result,0
+        if action != 'rebuild-index':
+            raise StateStoreError('Unsupported compatibility command.')
         from .research_memory import ResearchMemoryIndex
         from .task_state import read_task_root
         context = runtime.create_context(runtime.stored_config(store))

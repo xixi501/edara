@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import json
 from .model_budget_state import read_model_authorization
 from .research_memory import (ContextBudgetExceeded, MemoryQuery, MemoryResult, ResearchMemoryIndex,
                              build_context_capsule)
@@ -159,6 +160,10 @@ class NativeResearchContext:
         self.encoder, self.chunk_spans, self.mode = encoder, chunk_spans, mode
         self.invocation_id = None
         self.indexes = {}
+        self.context_projection = None
+
+    def bind_projection(self, projection):
+        self.context_projection = projection
 
     def bind_execution(self, invocation_id):
         self.invocation_id = invocation_id
@@ -200,9 +205,65 @@ class NativeResearchContext:
         scoped = MemoryResult(result.query, result.index_sha256,
             tuple(hit for hit in result.hits if hit.source_ref.sha256 in allowed), result.retrieval_mode)
         limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
-        return build_context_capsule(scoped, instructions=system, model_identity=identity,
+        capsule = build_context_capsule(scoped, instructions=system, model_identity=identity,
             count_tokens=request_token_upper_bound, tokenizer_identity={'algorithm':'utf8-bytes-plus-framing/v1'},
             request_token_limit=limit, request_prompt=prompt, compact_request=True)
+        if self.context_projection is not None:
+            self.context_projection.record_compression(
+                view.state_ref,
+                key=capsule['capsule_sha256'],
+                plan=context_compression_plan(capsule),
+            )
+        return capsule
+
+
+def context_compression_plan(capsule):
+    """Describe the exact lossless retrieval projection sent to a model.
+
+    This is an audit/context record, not Evidence. Required sources are never
+    represented as removed, and optional omissions remain explicit.
+    """
+    message = json.loads(capsule['messages'][1]['content'])
+    rows = message.get('sources', [])
+    grouped = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) < 5:
+            continue
+        source_index, source_group, field, text, required = row[:5]
+        key = str(source_group)
+        item = grouped.setdefault(key, {
+            'source_index': source_index,
+            'source_group': source_group,
+            'fields': [],
+            'excerpt_chars': 0,
+            'required': bool(required),
+        })
+        item['fields'].append(str(field))
+        item['excerpt_chars'] += len(str(text))
+        item['required'] = item['required'] or bool(required)
+    reasons = []
+    if capsule.get('omitted_ids'):
+        reasons.append('optional_sources_omitted_by_request_budget')
+    if message.get('source_columns'):
+        reasons.append('lossless_structured_source_rows')
+    if not reasons:
+        reasons.append('within_request_budget')
+    return {
+        'schema_version': 'edara.context-compression/v1',
+        'capsule_sha256': capsule['capsule_sha256'],
+        'role': capsule['role'],
+        'state_ref': capsule['state_ref'],
+        'index_sha256': capsule['index_sha256'],
+        'layer': 'lossless_structured',
+        'required_ids': list(capsule.get('required_ids', ())),
+        'omitted_ids': list(capsule.get('omitted_ids', ())),
+        'source_groups': [grouped[key] for key in sorted(grouped)],
+        'reasons': reasons,
+        'summary': {
+            'method': 'source_grouped_lossless_excerpt_manifest',
+            'note': 'Context-only plan; source text remains authoritative and is not Evidence by itself.',
+        },
+    }
 
 
 def validate_native_context_transition(view, batch):

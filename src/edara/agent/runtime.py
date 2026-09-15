@@ -11,6 +11,8 @@ from pathlib import Path
 from .contracts import canonical_json_bytes
 from .native_loop import NativeResearchLoop
 from .native_policy import NativePolicyModel, POLICY_PROMPT_BYTES
+from .projection_store import (ProjectionCoordinator, create_projection_stores,
+                               open_projection_stores)
 from .research_context import NativeResearchContext
 from .research_workspace_v2 import ResearchWorkspaceV2
 from .runtime_config import (CODING_SCHEMAS, JOINT_SCHEMAS, SEPARATED_SCHEMA,
@@ -258,23 +260,34 @@ def build_live_ports(store, workspace, config, context):
     subject_port = None
     subject_setting = config.get('subject_api')
     if subject_setting is not None:
-        from .subject_api import LLMSubjectModelPort, validate_subject_runtime_config
-        validate_subject_runtime_config(subject_setting)
-        subject_ledger_path = Path(subject_setting['ledger_path'])
-        subject_ledger_path.parent.mkdir(parents=True, exist_ok=True)
-        subject_ledger = LLMBudgetLedger(subject_setting['billing_policy'], subject_ledger_path)
-        subject_parameters = subject_setting['parameters']
-        subject_timeout = 900 * max(1, (subject_setting['limits']['request_output_token_bound'] + 65535) // 65536)
-        subject_client = LLMClient(
-            subject_setting['base_url'], '', model=subject_setting['identity']['model_id'],
-            max_tokens=subject_parameters['max_tokens'], temperature=subject_parameters['temperature'],
-            api_key_env=subject_setting['api_key_env'], max_retries=0, timeout=subject_timeout,
-            network_policy=model_network, billing_mode='priced',
-            request_options=subject_parameters['request_options'],
-            response_format_json=subject_parameters['response_format_json'],
-            billing_prompt_token_upper_bound=subject_setting['limits']['request_input_token_bound'],
-            billing_completion_token_upper_bound=subject_parameters['max_tokens'])
-        subject_port = LLMSubjectModelPort(subject_client, identity=subject_setting['identity'], ledger=subject_ledger)
+        from .subject_api import (LLMSubjectModelPort, SubjectModelCatalog,
+                                  subject_api_ports)
+        cataloged = isinstance(subject_setting, dict) and 'ports' in subject_setting
+        subject_ports = {}
+        for name, setting in subject_api_ports(subject_setting):
+            subject_ledger_path = Path(setting['ledger_path'])
+            subject_ledger_path.parent.mkdir(parents=True, exist_ok=True)
+            subject_ledger = LLMBudgetLedger(setting['billing_policy'], subject_ledger_path)
+            subject_parameters = setting['parameters']
+            subject_timeout = 900 * max(
+                1, (setting['limits']['request_output_token_bound'] + 65535) // 65536)
+            subject_client = LLMClient(
+                setting['base_url'], '', model=setting['identity']['model_id'],
+                max_tokens=subject_parameters['max_tokens'],
+                temperature=subject_parameters['temperature'],
+                api_key_env=setting['api_key_env'], max_retries=0,
+                timeout=subject_timeout, network_policy=model_network,
+                billing_mode='priced',
+                request_options=subject_parameters['request_options'],
+                response_format_json=subject_parameters['response_format_json'],
+                billing_prompt_token_upper_bound=setting['limits']['request_input_token_bound'],
+                billing_completion_token_upper_bound=subject_parameters['max_tokens'])
+            subject_ports[name] = LLMSubjectModelPort(
+                subject_client, identity=setting['identity'], ledger=subject_ledger)
+        if cataloged:
+            subject_port = SubjectModelCatalog(subject_ports)
+        else:
+            subject_port = subject_ports['default']
     if subject_port is None:
         return SkillRegistry(skills),policy,tuple(models.values()),network_transport
     return SkillRegistry(skills),policy,tuple(models.values()),network_transport,subject_port
@@ -287,6 +300,7 @@ class Runtime:
     policy: NativePolicyModel
     context: NativeResearchContext
     subject_port: object | None = None
+    projections: ProjectionCoordinator | None = None
 
     def close(self):
         from edara.llm.client import LLMClient
@@ -295,10 +309,15 @@ class Runtime:
             LLMClient.clear_budget()
         if ledger is not None and hasattr(ledger,'close'):
             ledger.close()
+        close_subject = getattr(self.subject_port, 'close', None)
+        if close_subject is not None:
+            close_subject()
         subject_ledger = getattr(self.subject_port, 'ledger', None)
         if subject_ledger is not None and subject_ledger is not ledger and hasattr(subject_ledger, 'close'):
             subject_ledger.close()
         self.context.close()
+        if self.projections is not None:
+            self.projections.close()
         self.store.close()
 
     def __enter__(self):
@@ -335,7 +354,7 @@ def open_store(path, *, writable=False, allow_source_mismatch=False, audit_on_op
     return store
 
 
-def _assemble(store, config, input_refs, context, ports_builder):
+def _assemble(store, config, input_refs, context, ports_builder, projection_coordinator=None):
     from edara.llm.client import LLMClient
     workspace = ResearchWorkspaceV2(store,input_refs=input_refs)
     previous = LLMClient._budget_ledger
@@ -351,8 +370,15 @@ def _assemble(store, config, input_refs, context, ports_builder):
         if subject_port is not None:
             from .subject_api_skills import SubjectAPIExperimentSkill
             registry = registry.extend((SubjectAPIExperimentSkill(workspace, subject_port),))
-        loop = NativeResearchLoop(store,registry=registry,model_ports=models,network_transport=network,research_context=context)
-        return Runtime(store,loop,policy,context,subject_port)
+        loop = NativeResearchLoop(
+            store,
+            registry=registry,
+            model_ports=models,
+            network_transport=network,
+            research_context=context,
+            projection_coordinator=projection_coordinator,
+        )
+        return Runtime(store, loop, policy, context, subject_port, projection_coordinator)
     except BaseException:
         ledger = LLMClient._budget_ledger
         if ledger is not previous:
@@ -363,7 +389,7 @@ def _assemble(store, config, input_refs, context, ports_builder):
 
 
 def create_run(path, *, topic_path, config, target, basis_path=None, experiment_input_path=None,
-               reference_urls=(), ports_builder=None):
+               reference_urls=(), ports_builder=None, projected=False):
     from .research_evidence_skills import build_research_topic_input
     config = validate_config(config,target=target)
     if experiment_input_path is not None and (basis_path is not None or target != 'exploratory-experiment'
@@ -383,10 +409,15 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
         references=_topic_references(text.strip(), reference_urls))
     context = create_context(config)
     store = None
+    projections = None
     runtime = None
     try:
         store = AgentStateStoreV2.create(path,codecs=CODECS,validators=VALIDATORS,
             source_manifest={'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()})
+        if projected:
+            science, context_projection = create_projection_stores(path)
+            projections = ProjectionCoordinator(store, science, context_projection)
+            context.bind_projection(context_projection)
         (path/'inputs').mkdir()
         with (path/'inputs'/'topic.md').open('xb') as handle:
             handle.write(raw)
@@ -422,7 +453,8 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
                 if basis['topic_sha256'] != topic['source_sha256']:
                     raise StateStoreError('Exploration basis belongs to another captured topic.')
                 basis_ref = store.put_object('research_artifact', basis)
-        runtime = _assemble(store,config,[input_ref],context,ports_builder or build_live_ports)
+        runtime = _assemble(store, config, [input_ref], context,
+                            ports_builder or build_live_ports, projections)
         capsule = lambda content:store.put_blob('run_capsule',CAPSULE_SCHEMA,content).as_dict()
         registry = runtime.loop.registry
         root = dict(objective=topic['topic'],constraints=sorted(config['research']['constraints']),
@@ -448,26 +480,55 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
                 tuple(r for r in (experiment_input_ref,experiment_proof_ref) if r is not None), reason='reviewed_experiment_input_captured'))
         runtime.loop.initialize_control(created_at=now())
         runtime.loop.initialize_plan(created_at=now())
+        if projections is not None:
+            projections.sync()
         return runtime
     except BaseException:
         if runtime is not None:
             runtime.close()
         else:
             context.close()
+            if projections is not None:
+                projections.close()
             if store is not None:
                 store.close()
         raise
 
 
-def resume_run(path, *, ports_builder=None):
+def resume_run(path, *, ports_builder=None, projected=False):
     store = open_store(path,writable=True)
     context = None
+    projections = None
     runtime = None
     try:
         config = stored_config(store)
         context = create_context(config)
+        if projected:
+            try:
+                science, context_projection = open_projection_stores(path, writable=True)
+            except StateStoreError:
+                for kind in ('science', 'context'):
+                    derived = path / 'control' / kind / 'v1' / f'{kind}.sqlite3'
+                    try:
+                        derived.unlink()
+                    except FileNotFoundError:
+                        pass
+                science, context_projection = create_projection_stores(path)
+            projections = ProjectionCoordinator(store, science, context_projection)
+            context.bind_projection(context_projection)
+            try:
+                projections.sync()
+            except StateStoreError:
+                from .run_control import control_batch, run_status
+                if run_status(store.view(), fast=True)['status'] == 'running':
+                    store.commit(store.head(), control_batch(
+                        store, status='paused', reason_code='projection_pending',
+                        created_at=now()))
+                raise
         root = read_task_root(store.view())
-        runtime = _assemble(store,config,[ObjectRef.parse(r) for r in root['initial_input_capsules']],context,ports_builder or build_live_ports)
+        runtime = _assemble(store, config,
+                            [ObjectRef.parse(r) for r in root['initial_input_capsules']],
+                            context, ports_builder or build_live_ports, projections)
         actual = canonical_json_bytes([s.skill_spec for _,s in sorted(runtime.loop.registry._skills.items())])
         if store.read_blob(ObjectRef.parse(root['skill_capsule'])) != actual:
             raise StateStoreError('Resumed registry differs from the frozen Skill specifications.')
@@ -479,5 +540,7 @@ def resume_run(path, *, ports_builder=None):
         else:
             if context is not None:
                 context.close()
+            if projections is not None:
+                projections.close()
             store.close()
         raise

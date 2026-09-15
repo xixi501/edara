@@ -6801,7 +6801,8 @@
           "tests/test_subject_api.py::test_named_subject_catalog_requires_independent_ledgers_and_dispatches_port",
           "tests/test_subject_api.py::test_catalog_request_freezes_named_port_identity",
           "tests/test_subject_api.py::test_subject_batch_skill_records_raw_responses_and_result_artifacts",
-          "tests/test_agent_proposal_routing.py::test_subject_api_execution_card_routes_to_subject_run_and_result_review"
+          "tests/test_agent_proposal_routing.py::test_subject_api_execution_card_routes_to_subject_run_and_result_review",
+          "tests/test_agent_discovery_planning.py::test_query_revision_binding_accepts_current_retrieval_failure"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -6926,6 +6927,7 @@
           "runtime/p24-x8-live-config-risk-v3.json",
           "tests/test_subject_api.py",
           "tests/test_agent_proposal_routing.py",
+          "tests/test_agent_discovery_planning.py",
           "tests/test_projection_store.py",
           "tests/test_agent_cli.py",
           "evaluation/manifests/agent-skill-inventory-v1.json",

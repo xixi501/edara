@@ -259,6 +259,53 @@ def _obligations_for(
     ]
 
 
+def query_plan_revision_sources(history: Sequence[Mapping[str, object]]) -> tuple[str, str]:
+    """Bind a query-plan revision to one current scientific or retrieval source."""
+    latest_gap = next(
+        (
+            item
+            for item in reversed(history)
+            if item["skill_invocation"]["capability_id"] == EVIDENCE_COVERAGE_CAPABILITY
+            and item["skill_result"]["status"] == "completed"
+            and int(item["skill_result"]["outputs"]["open_gap_count"]) > 0
+        ),
+        None,
+    )
+    if latest_gap is not None:
+        return str(latest_gap["skill_result"]["outputs"]["first_gap_sha256"]), ZERO_SHA256
+    latest_screen = next(
+        (
+            item
+            for item in reversed(history)
+            if item["skill_invocation"]["capability_id"] == SCREEN_CAPABILITY
+            and item["skill_result"]["status"] == "completed"
+            and int(item["skill_result"]["outputs"]["revision_count"]) > 0
+        ),
+        None,
+    )
+    if latest_screen is not None:
+        return ZERO_SHA256, str(
+            latest_screen["skill_result"]["outputs"]["review_sha256"]
+        )
+    latest_retrieval_feedback = next(
+        (
+            item
+            for item in reversed(history)
+            if item["skill_invocation"]["capability_id"] == SEARCH_CAPABILITY
+            and item["skill_result"]["status"] == "completed"
+            and item["skill_result"]["outputs"].get("candidate_count") == 0
+        ),
+        None,
+    )
+    if latest_retrieval_feedback is None:
+        raise ArtifactValidationError(
+            "Query revision lacks a current gap, screening request or retrieval feedback."
+        )
+    return ZERO_SHA256, str(
+        latest_retrieval_feedback["skill_result"]["outputs"]["search_receipt_sha256"]
+    )
+
+
 def _actions_for(
     context: CapabilityRoutingContext, capabilities: frozenset[str]
 ) -> list[CapabilityActionDraft]:
@@ -778,40 +825,11 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 if item["skill_invocation"]["capability_id"] == QUERY_PLAN_CAPABILITY
                 and item["skill_result"]["status"] == "completed"
             ]
-            gap = ZERO_SHA256
-            revision_source = ZERO_SHA256
             if prior_plans:
-                latest_gap = next(
-                    (
-                        item
-                        for item in reversed(history)
-                        if item["skill_invocation"]["capability_id"]
-                        == EVIDENCE_COVERAGE_CAPABILITY
-                        and item["skill_result"]["status"] == "completed"
-                        and int(item["skill_result"]["outputs"]["open_gap_count"]) > 0
-                    ),
-                    None,
-                )
-                latest_screen = next(
-                    (
-                        item
-                        for item in reversed(history)
-                        if item["skill_invocation"]["capability_id"] == SCREEN_CAPABILITY
-                        and item["skill_result"]["status"] == "completed"
-                        and int(item["skill_result"]["outputs"]["revision_count"]) > 0
-                    ),
-                    None,
-                )
-                if latest_gap is not None:
-                    gap = str(latest_gap["skill_result"]["outputs"]["first_gap_sha256"])
-                elif latest_screen is not None:
-                    revision_source = str(
-                        latest_screen["skill_result"]["outputs"]["review_sha256"]
-                    )
-                else:
-                    raise ArtifactValidationError(
-                        "Query revision lacks a current gap or screening request."
-                    )
+                gap, revision_source = query_plan_revision_sources(history)
+            else:
+                gap = ZERO_SHA256
+                revision_source = ZERO_SHA256
             prior_model_failure = ZERO_SHA256
             for reference in reversed(head["records"]["action_attempts"]):
                 attempt = store.read_object(reference, expected_kind="action_attempt")

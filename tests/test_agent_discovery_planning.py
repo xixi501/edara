@@ -13,6 +13,7 @@ from edara.agent.research_evidence_skills import (
 )
 from edara.agent.store_v2 import CommitBatch, StateStoreError
 from edara.agent.turn_state import pending_turn
+from edara.agent.research_capability_routing import query_plan_revision_sources
 from edara.errors import SearchAPIError
 
 
@@ -121,6 +122,22 @@ def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outco
             attempts = [store.read_object(ref) for _, ref in store.view().references('action_attempts')]
             assert any(a['action_type'] == SEARCH_CAPABILITY and a['result']['state'] == 'failed' for a in attempts)
         store.verify()
+
+
+def test_query_revision_binding_accepts_current_retrieval_failure():
+    receipt_sha256 = "a" * 64
+    gap_sha256, revision_source = query_plan_revision_sources([{
+        "skill_invocation": {"capability_id": SEARCH_CAPABILITY},
+        "skill_result": {
+            "status": "completed",
+            "outputs": {
+                "candidate_count": 0,
+                "search_receipt_sha256": receipt_sha256,
+            },
+        },
+    }])
+    assert gap_sha256 == "0" * 64
+    assert revision_source == receipt_sha256
 
 
 @pytest.mark.parametrize('all_repeated', [False, True])

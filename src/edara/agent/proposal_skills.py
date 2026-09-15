@@ -76,7 +76,7 @@ _METHOD_MODEL_FIELDS = frozenset(
 )
 
 
-_EXPERIMENT_MODEL_FIELDS = frozenset(
+_EXPERIMENT_MODEL_REQUIRED_FIELDS = frozenset(
     {
         "ablations",
         "assets",
@@ -103,6 +103,10 @@ _EXPERIMENT_MODEL_FIELDS = frozenset(
         "success_rule",
     }
 )
+
+_EXPERIMENT_MODEL_OPTIONAL_FIELDS = frozenset({'execution_target', 'subject_api'})
+
+_EXPERIMENT_MODEL_FIELDS = _EXPERIMENT_MODEL_REQUIRED_FIELDS | _EXPERIMENT_MODEL_OPTIONAL_FIELDS
 
 
 class ProposalProposerPort(Protocol):
@@ -138,6 +142,7 @@ class ProposalProposerPort(Protocol):
         candidate: Mapping[str, object],
         method: Mapping[str, object],
         feedback: Mapping[str, object] | None = None,
+        subject_api_catalog: Sequence[Mapping[str, object]] = (),
     ) -> tuple[Mapping[str, object], Mapping[str, object] | None, Mapping[str, int]]: ...
 
     def revise(
@@ -191,18 +196,19 @@ def _model_identity(value: object, context: str) -> dict[str, str]:
 
 
 def _exact_model_payload(
-    value: object, *, fields: frozenset[str], context: str
+    value: object, *, fields: frozenset[str], context: str,
+    optional: frozenset[str] = frozenset(),
 ) -> dict[str, object]:
     if not isinstance(value, Mapping):
         raise ArtifactValidationError(f"{context} fields are invalid.")
     actual = set(value)
-    if actual != fields:
+    if not fields <= actual or not actual <= fields | optional:
         missing = sorted(fields - actual)
-        extra = sorted(actual - fields)
+        extra = sorted(actual - fields - optional)
         raise ArtifactValidationError(
             f"{context} fields are invalid; missing={missing}, extra={extra}."
         )
-    return {field: value[field] for field in sorted(fields)}
+    return {field: value[field] for field in sorted(actual)}
 
 
 def _exact_revision_operations(value: object) -> list[dict[str, object]]:
@@ -1074,9 +1080,12 @@ class MethodDesignSkill(_ProposalSkill):
 
 
 class MinimumExperimentDesignSkill(_ProposalSkill):
-    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *, joint_review=False, grouped=False, separated=False) -> None:
+    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *,
+                 joint_review=False, grouped=False, separated=False,
+                 subject_api_catalog=()) -> None:
         super().__init__(workspace)
         self.proposer = proposer
+        self.subject_api_catalog = tuple(dict(item) for item in subject_api_catalog)
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
         self._spec = build_skill_spec(
             skill_id="skill.proposal.minimum-experiment",
@@ -1193,7 +1202,8 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
                 target_problem='Required resources are unavailable. Revise the experiment within the stated method, '
                                'preserve interpretation limits, and submit the new design for independent review.')
         payload, receipt, usage = self.proposer.design_experiment(
-            candidate=candidate, method=method, feedback=feedback
+            candidate=candidate, method=method, feedback=feedback,
+            subject_api_catalog=self.subject_api_catalog,
         )
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
         from .output_feedback import validate_generated
@@ -1201,7 +1211,8 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
             getattr(self.proposer, "model", None),
             lambda: _exact_model_payload(
                 payload,
-                fields=_EXPERIMENT_MODEL_FIELDS,
+                fields=_EXPERIMENT_MODEL_REQUIRED_FIELDS,
+                optional=_EXPERIMENT_MODEL_OPTIONAL_FIELDS,
                 context="Experiment proposer output",
             ),
         )
@@ -1742,6 +1753,7 @@ class ProposalDesignCapabilityPack:
     joint_review: bool = False
     grouped: bool = False
     separated: bool = False
+    subject_api_catalog: tuple[Mapping[str, object], ...] = ()
 
     def skills(self) -> tuple[SkillPort, ...]:
         _independent_identities(self.proposer.identity, self.reviewer.identity)
@@ -1753,7 +1765,14 @@ class ProposalDesignCapabilityPack:
             HypothesisSelectSkill(self.workspace),
             HypothesisReviewSkill(self.workspace, self.reviewer, self.proposer.identity),
             MethodDesignSkill(self.workspace, self.proposer, joint_review=self.joint_review),
-            MinimumExperimentDesignSkill(self.workspace, self.proposer, joint_review=self.joint_review,grouped=self.grouped,separated=self.separated),
+            MinimumExperimentDesignSkill(
+                self.workspace,
+                self.proposer,
+                joint_review=self.joint_review,
+                grouped=self.grouped,
+                separated=self.separated,
+                subject_api_catalog=self.subject_api_catalog,
+            ),
             ProposalDesignReviewSkill(
                 self.workspace, self.reviewer, self.proposer.identity
             ),

@@ -58,6 +58,7 @@ from .exploration_basis import EXPLORATION_BIND_CAPABILITY
 from .research_design import CAPABILITY as RESEARCH_BIND_CAPABILITY
 from .experiment_input import ADOPT_CAPABILITY
 from .experiment_qualification import DEFINITION_CAPABILITY, CHECKER_REVIEW_CAPABILITY
+from .subject_api_skills import CAPABILITY as SUBJECT_API_CAPABILITY
 from .paper_phase import paper_configured
 from .paper_skills import (
     PAPER_CAPABILITIES,
@@ -115,6 +116,7 @@ PROPOSAL_PRIMARY_OUTPUT = {
     MEASUREMENT_REVIEW: 'measurement_review_sha256',
     CHECKER_CAPABILITY: 'checker_sha256',
     VERIFY_CAPABILITY: 'experiment_result_sha256',
+    SUBJECT_API_CAPABILITY: 'experiment_result_sha256',
     EVIDENCE_BIND_CAPABILITY: "evidence_view_sha256",
     EXPLORATION_BIND_CAPABILITY: "evidence_view_sha256",
     RESEARCH_BIND_CAPABILITY: "evidence_view_sha256",
@@ -151,6 +153,7 @@ _EXECUTION_MODES.update({
     MEASUREMENT_REVIEW: 'reviewer_gate',
     CHECKER_CAPABILITY: 'kernel_auto',
     VERIFY_CAPABILITY: 'kernel_auto',
+    SUBJECT_API_CAPABILITY: 'kernel_auto',
     EVIDENCE_BIND_CAPABILITY: "kernel_auto",
     EXPLORATION_BIND_CAPABILITY: "kernel_auto",
     RESEARCH_BIND_CAPABILITY: "kernel_auto",
@@ -176,6 +179,7 @@ _OBLIGATION_KIND = {
     HYPOTHESIS_SELECT_CAPABILITY: "hypothesis_selected",
     METHOD_DESIGN_CAPABILITY: "method_evidence_bound",
     EXPERIMENT_DESIGN_CAPABILITY: "minimum_experiment_falsifiable",
+    SUBJECT_API_CAPABILITY: "model_under_test_observed",
     DESIGN_REVIEW_CAPABILITY: "proposal_review_complete",
     DESIGN_REVISE_CAPABILITY: "blocking_issues_resolved",
     EXECUTION_CARD_CAPABILITY: "diagnostic_handoff_verified",
@@ -292,7 +296,8 @@ class ProposalDesignCoordinator:
     capability_ids = frozenset((*PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY,
                                 EXPLORATION_BIND_CAPABILITY, RESEARCH_BIND_CAPABILITY, RESOURCE_PREPARE_CAPABILITY,
                                 *EXPERIMENT_CAPABILITIES, ADOPT_CAPABILITY, *MEASUREMENT_CAPABILITIES,
-                                DEFINITION_CAPABILITY,CHECKER_REVIEW_CAPABILITY,*PAPER_CAPABILITIES))
+                                DEFINITION_CAPABILITY,CHECKER_REVIEW_CAPABILITY,
+                                SUBJECT_API_CAPABILITY,*PAPER_CAPABILITIES))
 
     def __init__(self, context: CapabilityRoutingContext) -> None:
         if not isinstance(context.store, NativeRoutingState) or not isinstance(
@@ -1124,6 +1129,11 @@ class ProposalDesignCoordinator:
                 ),
                 "method_sha256": input_value(review, "method_sha256"),
             }
+        elif capability_id == SUBJECT_API_CAPABILITY:
+            card = dependency(EXECUTION_CARD_CAPABILITY)
+            inputs = {
+                "execution_card_sha256": output(card, "execution_card_sha256"),
+            }
         elif capability_id == PACKAGE_PROJECT_CAPABILITY:
             card = dependency(EXECUTION_CARD_CAPABILITY)
             review = ancestor(DESIGN_REVIEW_CAPABILITY)
@@ -1231,7 +1241,10 @@ class ProposalDesignCoordinator:
                 "implementation_review_sha256": output(review, "implementation_review_sha256"),
             }
         elif capability_id == RESULT_REVIEW_CAPABILITY:
-            run = dependency(VERIFY_CAPABILITY if self.grouped else EXPERIMENT_RUN_CAPABILITY)
+            try:
+                run = dependency(VERIFY_CAPABILITY if self.grouped else EXPERIMENT_RUN_CAPABILITY)
+            except ArtifactValidationError:
+                run = dependency(SUBJECT_API_CAPABILITY)
             design, _ = design_bundle()
             inputs = {
                 "execution_card_sha256": design['execution_card_sha256'],
@@ -2052,9 +2065,16 @@ class ProposalDesignCoordinator:
             else:
                 add(EXECUTION_CARD_CAPABILITY, [node_id], outputs)
         elif capability_id == EXECUTION_CARD_CAPABILITY:
-            adopted=self.grouped and context.store.view.reference('experiment_inputs','current') is not None
-            add(RESOURCE_PREPARE_CAPABILITY if adopted else PACKAGE_PROJECT_CAPABILITY, [node_id], outputs,
-                state='ready' if adopted else 'pending')
+            from .proposal_contracts import validate_complete_execution_card
+            card = validate_complete_execution_card(
+                self.workspace.read_json(str(outputs['execution_card_sha256']))
+            )
+            if card.get('execution_target') == 'subject_api':
+                add(SUBJECT_API_CAPABILITY, [node_id], outputs, state='ready')
+            else:
+                adopted=self.grouped and context.store.view.reference('experiment_inputs','current') is not None
+                add(RESOURCE_PREPARE_CAPABILITY if adopted else PACKAGE_PROJECT_CAPABILITY, [node_id], outputs,
+                    state='ready' if adopted else 'pending')
         elif capability_id == PACKAGE_PROJECT_CAPABILITY:
             from .run_control import control_config
             if control_config(context.store.view)['target'] == 'exploratory-experiment':
@@ -2109,6 +2129,8 @@ class ProposalDesignCoordinator:
                 add(EXPERIMENT_DESIGN_CAPABILITY, [node_id], outputs, state="ready")
         elif capability_id == EXPERIMENT_RUN_CAPABILITY:
             add(VERIFY_CAPABILITY if self.grouped else RESULT_REVIEW_CAPABILITY, [node_id], outputs, state="ready")
+        elif capability_id == SUBJECT_API_CAPABILITY:
+            add(RESULT_REVIEW_CAPABILITY, [node_id], outputs, state="ready")
         elif capability_id == VERIFY_CAPABILITY:
             verification=self.workspace.read_json(str(outputs['verification_sha256']))
             if 'verification_process_failed' in verification['comparison']['errors']:

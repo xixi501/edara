@@ -25,11 +25,20 @@ from .atomization_planning import REQUEST_SCHEMA as ATOM_REQUEST_SCHEMA, REQUEST
 from .reading_selection import SCHEMA as READING_SCHEMA, validate_reading_selection
 from .output_feedback import REQUEST_SCHEMA as REPAIR_SCHEMA, validate_request
 from .research_design import REQUEST_SCHEMA as DESIGN_REQUEST_SCHEMA, validate_request as validate_design_request
-from .subject_api import REQUEST_SCHEMA as SUBJECT_API_REQUEST_SCHEMA, RESPONSE_SCHEMA as SUBJECT_API_RESPONSE_SCHEMA, validate_request as validate_subject_api_request, validate_response as validate_subject_api_response
+from .subject_api import (
+    REQUEST_SCHEMA as SUBJECT_API_REQUEST_SCHEMA,
+    REQUEST_SCHEMA_V2 as SUBJECT_API_REQUEST_SCHEMA_V2,
+    REQUEST_SCHEMA_V3 as SUBJECT_API_REQUEST_SCHEMA_V3,
+    RESPONSE_SCHEMA as SUBJECT_API_RESPONSE_SCHEMA,
+    validate_request as validate_subject_api_request,
+    validate_response as validate_subject_api_response,
+)
 
 RESEARCH_VALIDATORS = {
     DESIGN_REQUEST_SCHEMA: validate_design_request,
     SUBJECT_API_REQUEST_SCHEMA: validate_subject_api_request,
+    SUBJECT_API_REQUEST_SCHEMA_V2: validate_subject_api_request,
+    SUBJECT_API_REQUEST_SCHEMA_V3: validate_subject_api_request,
     SUBJECT_API_RESPONSE_SCHEMA: validate_subject_api_response,
     REPAIR_SCHEMA: validate_request,
     READING_SCHEMA: validate_reading_selection,

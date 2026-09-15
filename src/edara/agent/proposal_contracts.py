@@ -1189,11 +1189,32 @@ def validate_complete_experiment_plan(value: object) -> dict[str, object]:
         "plan_id", "procedures", "repetitions", "research_question", "resource_requirements",
         "schema_version", "seeds", "stop_conditions", "success_rule",
     }
+    optional_fields = set()
+    if isinstance(value, Mapping):
+        optional_fields |= ({'execution_target'} if 'execution_target' in value else set())
+        optional_fields |= ({'subject_api'} if 'subject_api' in value else set())
+    if optional_fields and optional_fields != {'execution_target', 'subject_api'}:
+        raise ArtifactValidationError('CompleteExperimentPlan execution target fields are incomplete.')
+    fields |= optional_fields
     raw = _exact(value, fields, "CompleteExperimentPlan")
     if raw["schema_version"] != COMPLETE_EXPERIMENT_PLAN_SCHEMA:
         raise ArtifactValidationError("CompleteExperimentPlan schema is unsupported.")
     if raw["experiment_kind"] not in {"exploratory", "validation", "full"}:
         raise ArtifactValidationError("CompleteExperimentPlan kind is invalid.")
+    if 'execution_target' in raw:
+        if raw['execution_target'] not in {'local_code', 'subject_api'}:
+            raise ArtifactValidationError('CompleteExperimentPlan execution target is invalid.')
+        if raw['execution_target'] == 'subject_api':
+            from .subject_api import validate_subject_experiment
+            subject_api = validate_subject_experiment(raw.get('subject_api'))
+            if subject_api['repetitions'] != raw['repetitions']:
+                raise ArtifactValidationError('Subject API repetitions differ from the experiment plan.')
+            if subject_api['metrics'] != raw['metrics']:
+                raise ArtifactValidationError('Subject API metrics differ from the experiment plan.')
+            if subject_api['stop_conditions'] != raw['stop_conditions']:
+                raise ArtifactValidationError('Subject API stop conditions differ from the experiment plan.')
+        elif raw.get('subject_api') is not None:
+            raise ArtifactValidationError('Local code execution cannot carry a subject API section.')
     repetitions = raw["repetitions"]
     seeds = raw["seeds"]
     if isinstance(repetitions, bool) or not isinstance(repetitions, int) or not 1 <= repetitions <= 64:
@@ -1270,6 +1291,10 @@ def validate_complete_experiment_plan(value: object) -> dict[str, object]:
         "stop_conditions": _texts(raw["stop_conditions"], "CompleteExperimentPlan stop conditions"),
         "expected_artifacts": artifacts,
     }
+    if optional_fields:
+        normalized['execution_target'] = raw['execution_target']
+        if raw['execution_target'] == 'subject_api':
+            normalized['subject_api'] = subject_api
     return _content_bound(normalized, id_field="plan_id", prefix="complete-experiment")
 
 
@@ -1659,12 +1684,37 @@ def validate_complete_execution_card(value: object) -> dict[str, object]:
         "experiment_plan_sha256", "measurements", "method_sha256", "non_goals",
         "procedures", "repetitions", "research_question", "resource_requirements", "schema_version", "seeds",
     }
+    optional_fields = set()
+    if isinstance(value, Mapping):
+        optional_fields |= ({'execution_target'} if 'execution_target' in value else set())
+        optional_fields |= ({'subject_api'} if 'subject_api' in value else set())
+    if optional_fields and optional_fields != {'execution_target', 'subject_api'}:
+        raise ArtifactValidationError('CompleteExecutionCard execution target fields are incomplete.')
+    fields |= optional_fields
     raw = _exact(value, fields, "CompleteExecutionCard")
     if raw["schema_version"] != COMPLETE_EXECUTION_CARD_SCHEMA:
         raise ArtifactValidationError("CompleteExecutionCard schema is unsupported.")
     rules = _exact(raw["decision_rules"], {"supports", "fails", "inconclusive", "stop_conditions"}, "Execution card decision rules")
     if raw["experiment_kind"] not in {"exploratory", "validation", "full"}:
         raise ArtifactValidationError("CompleteExecutionCard kind is invalid.")
+    if 'execution_target' in raw:
+        if raw['execution_target'] not in {'local_code', 'subject_api'}:
+            raise ArtifactValidationError('CompleteExecutionCard execution target is invalid.')
+        if raw['execution_target'] == 'subject_api':
+            from .subject_api import validate_subject_experiment
+            subject_api = validate_subject_experiment(raw.get('subject_api'))
+            if subject_api['repetitions'] != raw['repetitions']:
+                raise ArtifactValidationError('Subject API repetitions differ from the execution card.')
+            card_metrics = [
+                str(item.get('metric')) for item in raw['measurements']
+                if isinstance(item, Mapping)
+            ]
+            if subject_api['metrics'] != card_metrics:
+                raise ArtifactValidationError('Subject API metrics differ from the execution card.')
+            if subject_api['stop_conditions'] != raw['decision_rules']['stop_conditions']:
+                raise ArtifactValidationError('Subject API stop conditions differ from the execution card.')
+        elif raw.get('subject_api') is not None:
+            raise ArtifactValidationError('Local code execution cannot carry a subject API section.')
     assets = [_complete_asset(item) for item in raw["assets"]] if isinstance(raw["assets"], list) else []
     procedures = [_complete_procedure(item) for item in raw["procedures"]] if isinstance(raw["procedures"], list) else []
     measurements = [_complete_measurement(item) for item in raw["measurements"]] if isinstance(raw["measurements"], list) else []
@@ -1719,6 +1769,10 @@ def validate_complete_execution_card(value: object) -> dict[str, object]:
         },
         "expected_artifacts": artifacts,
     }
+    if optional_fields:
+        normalized['execution_target'] = raw['execution_target']
+        if raw['execution_target'] == 'subject_api':
+            normalized['subject_api'] = subject_api
     if (not normalized["seeds"]
             or any(isinstance(item, bool) or not isinstance(item, int) or item < 0 for item in normalized["seeds"])
             or len(normalized["seeds"]) != len(set(normalized["seeds"]))):
@@ -1757,6 +1811,10 @@ def compile_complete_execution_card(
         },
         "expected_artifacts": plan["expected_artifacts"],
     }
+    if 'execution_target' in plan:
+        body['execution_target'] = plan['execution_target']
+        if plan['execution_target'] == 'subject_api':
+            body['subject_api'] = plan['subject_api']
     return validate_complete_execution_card({"card_id": _derived("complete-execution-card", body), **body})
 
 

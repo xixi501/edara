@@ -58,8 +58,9 @@ def structure_problem(payload, contract, path='response'):
     if not isinstance(payload, dict):
         return path+' must be a JSON object.'
     expected=set(contract.get('exact_fields',contract))
-    if set(payload) != expected:
-        return path+' fields differ: missing=' + repr(sorted(expected-set(payload))) + ', extra=' + repr(sorted(set(payload)-expected))
+    allowed = expected | set(contract.get('optional_fields', ()))
+    if not expected <= set(payload) or not set(payload) <= allowed:
+        return path+' fields differ: missing=' + repr(sorted(expected-set(payload))) + ', extra=' + repr(sorted(set(payload)-allowed))
     for key, prototype in contract.items():
         if key not in expected:
             continue

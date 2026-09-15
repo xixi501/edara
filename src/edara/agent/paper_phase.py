@@ -8,6 +8,7 @@ from pathlib import Path
 
 from edara.errors import ArtifactValidationError
 from .experiment_cycle import (
+    EXPERIMENT_RESULT_SCHEMA,
     ISOLATED_RESULT_SCHEMA,
     GROUPED_RESULT_SCHEMA,
     _content_id,
@@ -34,6 +35,7 @@ MANUSCRIPT_SECTIONS = (
 )
 
 _RESULT_SCHEMAS = {
+    EXPERIMENT_RESULT_SCHEMA,
     ISOLATED_RESULT_SCHEMA,
     GROUPED_RESULT_SCHEMA,
     COLLECTION_RESULT_SCHEMA,

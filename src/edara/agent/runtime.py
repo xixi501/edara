@@ -167,6 +167,16 @@ def build_live_ports(store, workspace, config, context):
     skills = [skill for pack in packs for skill in pack.skills()]
     if proposal:
         resource_summary = config.get('exploration', {}).get('resource_summary')
+        from .subject_api import subject_api_ports
+        subject_setting = config.get('subject_api')
+        subject_planning_catalog = tuple(
+            {
+                'port': name,
+                'identity': setting['identity'],
+                'limits': setting['limits'],
+            }
+            for name, setting in subject_api_ports(subject_setting)
+        ) if subject_setting is not None else ()
         proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'],
             resource_summary=resource_summary)
         proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
@@ -178,7 +188,8 @@ def build_live_ports(store, workspace, config, context):
         skills.extend([binding,*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer,
             joint_review=config['schema_version'] in JOINT_SCHEMAS,
             grouped=config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'},
-            separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}).skills()])
+            separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'},
+            subject_api_catalog=subject_planning_catalog).skills()])
         if config['schema_version']=='edara.agent-runtime-config/v11':
             from .paper_skills import PaperCapabilityPack, PaperModelPort
             writer = PaperModelPort(models['proposer'],config['roles']['proposer']['identity'],role='proposer')
@@ -368,8 +379,8 @@ def _assemble(store, config, input_refs, context, ports_builder, projection_coor
         registry,policy,models,network = supplied[:4]
         subject_port = supplied[4] if len(supplied) == 5 else None
         if subject_port is not None:
-            from .subject_api_skills import SubjectAPIExperimentSkill
-            registry = registry.extend((SubjectAPIExperimentSkill(workspace, subject_port),))
+            from .subject_api_skills import SubjectAPIBatchExperimentSkill
+            registry = registry.extend((SubjectAPIBatchExperimentSkill(workspace, subject_port),))
         loop = NativeResearchLoop(
             store,
             registry=registry,

@@ -5,7 +5,7 @@ from edara.agent.capability_routing import CapabilityRoutingContext
 from edara.agent.native_routing import native_routing_context
 from edara.agent.proposal_capability_routing import ProposalDesignCoordinator, _proposal_gap_binding
 from edara.agent.plan_state import prepare_plan_updates
-from edara.agent.store_v2 import CommitBatch
+from edara.agent.store_v2 import CommitBatch, StateUpdate
 from edara.agent.task_state import initialize_task, read_task_root
 import test_agent_task_state
 from test_agent_task_state import create, payload, NOW
@@ -184,3 +184,89 @@ def test_policy_stop_routes_to_paper_phase_when_v11_is_frozen(tmp_path):
             "skill_result": {"outputs": {"feedback_decision_sha256": decision_ref.sha256}},
         })
         assert [item["capability_id"] for item in reduced.continuations] == ["paper.compose"]
+
+
+def test_subject_api_execution_card_routes_to_subject_run_and_result_review(tmp_path):
+    from edara.agent.contracts import canonical_json_bytes
+    from edara.agent.experiment_cycle import EXPERIMENT_CODECS
+    from edara.agent.native_proposal_state import PROPOSAL_CODECS
+    from edara.agent.proposal_contracts import (
+        build_complete_experiment_plan,
+        compile_complete_execution_card,
+    )
+    from edara.agent.proposal_skills import EXECUTION_CARD_CAPABILITY
+    from edara.agent.runtime_config import template
+    from edara.agent.store_v2 import AgentStateStoreV2
+    from edara.agent.task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
+
+    with AgentStateStoreV2.create(
+        tmp_path / "subject-route",
+        codecs=(*test_agent_task_state.CODECS, *PROPOSAL_CODECS, *EXPERIMENT_CODECS),
+        validators=test_agent_task_state.VALIDATORS,
+        source_manifest={"fixture": "subject route"},
+    ) as store:
+        task = payload(store)
+        config = template("exploratory-experiment", joint_review=True, coding_container=True)
+        config["network"]["mode"] = "offline"
+        config["memory"]["mode"] = "lexical_baseline"
+        config["experiment"]["resource_root"] = str(tmp_path / "resources")
+        task["config_capsule"] = store.put_blob(
+            "run_capsule", CAPSULE_SCHEMA, canonical_json_bytes(config)
+        ).as_dict()
+        task["allowed_capabilities"] = sorted({
+            "agent.plan.extend", EXECUTION_CARD_CAPABILITY,
+        })
+        initialize_task(store, task)
+        from proposal_fixture import _complete_experiment_payload
+        fields = dict(_complete_experiment_payload())
+        fields.update(
+            execution_target="subject_api",
+            subject_api={
+                "schema_version": "edara.subject-api-experiment/v1",
+                "port": "subject-a",
+                "prompt_template": "Return a bounded risk judgment.",
+                "materials": ["case"],
+                "conditions": [{"condition_id": "single", "instruction": "Judge."}],
+                "random_parameters": {
+                    "temperature": 0, "max_tokens": 128,
+                    "json_mode": True, "request_options": {},
+                },
+                "repetitions": fields["repetitions"],
+                "metrics": fields["metrics"],
+                "stop_conditions": fields["stop_conditions"],
+            },
+        )
+        card = compile_complete_execution_card(
+            candidate_sha256="a" * 64,
+            method_sha256="b" * 64,
+            evidence_view_sha256="c" * 64,
+            experiment_plan=build_complete_experiment_plan(
+                candidate_sha256="a" * 64, method_sha256="b" * 64, **fields,
+            ),
+        )
+        card_ref = store.put_object("research_artifact", card)
+        store.commit(store.head(), CommitBatch((
+            StateUpdate("research_artifacts", card_ref.sha256, card_ref),
+        )))
+        plan_id = "plan-" + read_task_root(store.view())["task_id"].removeprefix("task-")
+        store.commit(store.head(), CommitBatch(prepare_plan_updates(
+            store,
+            expected_head=store.head(),
+            plan_id=plan_id,
+            nodes=[node("card", EXECUTION_CARD_CAPABILITY, state="ready")],
+            created_at=NOW,
+        )))
+        context = native_routing_context(store.view())
+        coordinator = ProposalDesignCoordinator(context)
+        reduced = coordinator.reduce_execution(context, {
+            "skill_invocation": {
+                "capability_id": EXECUTION_CARD_CAPABILITY,
+                "plan_node_id": "card",
+            },
+            "skill_result": {
+                "outputs": {"execution_card_sha256": card_ref.sha256},
+            },
+        })
+        assert [item["capability_id"] for item in reduced.continuations] == [
+            "experiment.subject_api.run"
+        ]

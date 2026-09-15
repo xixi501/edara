@@ -4,7 +4,13 @@ import hashlib
 import pytest
 
 from edara.agent.execution_state import EXECUTION_CODECS
+from edara.agent.experiment_cycle import EXPERIMENT_CODECS
+from edara.agent.native_proposal_state import PROPOSAL_CODECS
 from edara.agent.plan_state import PLAN_CODECS, prepare_plan_updates, read_plan, validate_plan_transition
+from edara.agent.proposal_contracts import (
+    build_complete_experiment_plan,
+    compile_complete_execution_card,
+)
 from edara.agent.research_evidence_skills import build_research_topic_input
 from edara.agent.research_workspace_v2 import RESEARCH_CODECS, ResearchWorkspaceV2
 from edara.agent.skill_contracts import build_skill_invocation
@@ -15,12 +21,14 @@ from edara.agent.subject_api import (LLMSubjectModelPort, SUBJECT_API_CAPABILITY
     subject_api_ports, validate_response, validate_subject_catalog,
     validate_subject_runtime_config)
 from edara.agent.subject_api_skills import SubjectAPIExperimentSkill
+from edara.agent.subject_api_skills import SubjectAPIBatchExperimentSkill
 
 
 def _store(path):
     return AgentStateStoreV2.create(
         path,
-        codecs=(*RESEARCH_CODECS, *EXECUTION_CODECS, *PLAN_CODECS),
+        codecs=(*RESEARCH_CODECS, *EXECUTION_CODECS, *EXPERIMENT_CODECS,
+                *PLAN_CODECS, *PROPOSAL_CODECS),
         validators={"fixture": lambda _view, _batch: None, "plan": validate_plan_transition},
         source_manifest={"fixture": "subject-api"},
     )
@@ -310,3 +318,89 @@ def test_catalog_request_freezes_named_port_identity():
     )
     assert request['schema_version'] == 'edara.subject-api-request/v2'
     assert request['port'] == 'second'
+
+
+def test_subject_batch_skill_records_raw_responses_and_result_artifacts(tmp_path):
+    text = "Run a frozen subject API experiment."
+    topic = build_research_topic_input(
+        topic="Subject experiment", intent="Observe model judgments",
+        source_id="subject-batch-fixture", source_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        source_text=text,
+    )
+    with _store(tmp_path) as store:
+        topic_ref = store.put_object("research_artifact", topic)
+        head = store.commit(store.head(), CommitBatch((StateUpdate("inputs", "topic", topic_ref),)))
+        workspace = ResearchWorkspaceV2(store, input_refs=[topic_ref])
+
+        class BatchPort:
+            identities = {
+                'subject-a': {
+                    'adapter_id': 'fixture-subject',
+                    'model_id': 'subject-a',
+                    'provider_endpoint_id': 'fixture',
+                },
+            }
+
+            def identity_for(self, port_name):
+                return dict(self.identities[port_name])
+
+            def invoke(self, *, request_id, model, messages, parameters, port_name=None):
+                assert request_id.startswith('subject-request-')
+                assert model == 'subject-a' and port_name == 'subject-a'
+                return (b'{"risk_score": 0.25}', {
+                    'input_tokens': 3, 'output_tokens': 2, 'cost_microusd': 1, 'model_calls': 1,
+                }, {'receipt_id': 'fixture-batch', 'status': 'completed'})
+
+        from proposal_fixture import _complete_experiment_payload
+        fields = dict(_complete_experiment_payload())
+        fields['metrics'] = ['risk_score']
+        fields['measurements'] = [{
+            'metric': 'risk_score',
+            'definition': 'Model-reported bounded risk probability.',
+            'inputs': ['raw subject response'],
+            'aggregation': 'Report each replicate without averaging.',
+            'interpretation': 'Descriptive observation pending independent review.',
+        }]
+        fields.update(
+            execution_target='subject_api',
+            subject_api={
+                'schema_version': 'edara.subject-api-experiment/v1',
+                'port': 'subject-a',
+                'prompt_template': 'Return a calibrated risk score.',
+                'materials': ['A bounded non-gambling risk case.'],
+                'conditions': [
+                    {'condition_id': 'single', 'instruction': 'Judge independently.'},
+                    {'condition_id': 'discussion', 'instruction': 'Revise after discussion.'},
+                ],
+                'random_parameters': {
+                    'temperature': 0, 'max_tokens': 128,
+                    'json_mode': True, 'request_options': {},
+                },
+                'repetitions': fields['repetitions'],
+                'metrics': fields['metrics'],
+                'stop_conditions': fields['stop_conditions'],
+            },
+        )
+        plan = build_complete_experiment_plan(
+            candidate_sha256='a' * 64, method_sha256='b' * 64, **fields,
+        )
+        card = compile_complete_execution_card(
+            candidate_sha256='a' * 64, method_sha256='b' * 64,
+            evidence_view_sha256='c' * 64, experiment_plan=plan,
+        )
+        card_ref = workspace.write_json(card)
+        skill = SubjectAPIBatchExperimentSkill(workspace, BatchPort())
+        result = skill.execute(build_skill_invocation(
+            skill_spec=skill.skill_spec,
+            source_state_ref=head.as_dict(),
+            plan_node_id='subject-batch',
+            granted_permissions=skill.skill_spec['required_permissions'],
+            inputs={'execution_card_sha256': card_ref['sha256']},
+            created_at='2026-09-15T00:00:00Z',
+        ))
+        assert result['status'] == 'completed'
+        result_object = workspace.read_json(result['outputs']['experiment_result_sha256'])
+        assert result_object['execution_card_sha256'] == card_ref['sha256']
+        assert len(result_object['measurements']) == 6
+        assert all(item['metric'] in fields['metrics'] for item in result_object['measurements'])
+        assert len(result['output_artifact_sha256']) > 4

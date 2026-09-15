@@ -4,7 +4,12 @@ from typing import Mapping, Protocol, Sequence
 from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
 from .proposal_contracts import PROPOSAL_HYPOTHESIS_REVIEW_RULES, PROPOSAL_REVIEW_RULES
-from .proposal_skills import _EXPERIMENT_MODEL_FIELDS, _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS
+from .proposal_skills import (
+    _EXPERIMENT_MODEL_OPTIONAL_FIELDS,
+    _EXPERIMENT_MODEL_REQUIRED_FIELDS,
+    _HYPOTHESIS_MODEL_FIELDS,
+    _METHOD_MODEL_FIELDS,
+)
 
 class ProposalJSONModel(Protocol):
     def call(self, *, system: str, prompt: str) -> tuple[
@@ -126,7 +131,8 @@ def _field_contract(fields, *, string_lists=(), integer_lists=(), integers=()):
 
 def _experiment_contract():
     return {
-        "exact_fields": sorted(_EXPERIMENT_MODEL_FIELDS),
+        "exact_fields": sorted(_EXPERIMENT_MODEL_REQUIRED_FIELDS),
+        "optional_fields": sorted(_EXPERIMENT_MODEL_OPTIONAL_FIELDS),
         "experiment_kind": "exploratory, validation, or full",
         "string_lists": ["ablations", "baselines", "comparators", "control_variables",
                          "dependent_variables", "independent_variables", "metrics", "non_goals",
@@ -170,6 +176,18 @@ def _experiment_contract():
             "integer from 1 to 64; choose the smallest count that is scientifically sufficient"
         ),
         "remaining_fields": "nonempty strings",
+        "execution_target": (
+            "optional; one of local_code or subject_api. Omit for local_code. "
+            "subject_api is allowed only when subject_api_catalog lists a usable port."
+        ),
+        "subject_api": (
+            "optional object required when execution_target=subject_api: exactly "
+            "{schema_version, port, prompt_template, materials, conditions, random_parameters, "
+            "repetitions, metrics, stop_conditions}; port must be one listed in subject_api_catalog; "
+            "conditions are unique {condition_id, instruction} objects; random_parameters is exactly "
+            "{temperature, max_tokens, json_mode, request_options}; metrics and stop_conditions must match "
+            "the top-level plan fields."
+        ),
     }
 
 
@@ -245,11 +263,18 @@ class ProposalModelProposer(_ProposalModelPort):
             instruction="Specify the smallest intervention, its location, formalism and exact difference from baseline.",
         )
 
-    def design_experiment(self, *, candidate, method, feedback=None):
+    def design_experiment(self, *, candidate, method, feedback=None, subject_api_catalog=()):
+        inputs = {
+            "candidate": candidate,
+            "method": method,
+            "feedback": feedback,
+        }
+        if subject_api_catalog:
+            inputs["subject_api_catalog"] = list(subject_api_catalog)
         return self._call(
             system=_PROPOSER_SYSTEM, operation="design_experiment",
             contract=_experiment_contract(),
-            inputs={"candidate": candidate, "method": method, "feedback": feedback},
+            inputs=inputs,
             instruction=("Define the current exploratory, validation, or full experiment completely enough for a coding "
                          "Skill to implement without choosing scientific steps. Specify frozen data split, assets and "
                          "versions, ordered procedures, parameters, outputs, measurement definitions, aggregation, "
@@ -257,7 +282,11 @@ class ProposalModelProposer(_ProposalModelPort):
                          "asset has no download locator. Prefer a minimal local Python experiment when that can answer "
                          "the question; require external compute or assets only when scientifically necessary. Do not "
                          "expose final-test material, invent availability, defer "
-                         "scientific choices to execution, or claim that the experiment has run. When feedback is "
+                         "scientific choices to execution, or claim that the experiment has run. When "
+                         "subject_api_catalog is nonempty and the experiment requires model judgments, use "
+                         "execution_target=subject_api and freeze the selected port, prompts, materials, "
+                         "conditions, random parameters, repetitions, metrics and stop conditions in subject_api. "
+                         "When feedback is "
                          "present, change the design only as needed to answer its reviewed target problem."),
         )
 

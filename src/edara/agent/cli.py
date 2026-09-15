@@ -28,6 +28,8 @@ def parser():
     run.add_argument('--target',required=True,choices=['evidence-prefix','proposal-prefix','exploratory-experiment'])
     run.add_argument('--topic',required=True,type=Path)
     run.add_argument('--config',required=True,type=Path)
+    run.add_argument('--reference', action='append', default=[],
+                     help='用户提供的论文、博客、项目或数据集 URL；只作为待核验线索保存')
     inputs = run.add_mutually_exclusive_group()
     inputs.add_argument('--basis',type=Path,help='探索实验的来源绑定材料 JSON')
     inputs.add_argument('--experiment-input',type=Path,help='来源完整的已评审实验设计输入包')
@@ -85,8 +87,10 @@ def execute(args):
             if isinstance(paper, dict):
                 compiler = Path(str(paper.get('tectonic_executable', '')))
                 if not compiler.is_file():
-                    result['status'] = 'resources_pending'
-                    result['reasons'].append('paper_compiler_unavailable')
+                    # PDF compilation is a terminal export capability.  It must
+                    # be reported, but it must not block research/data
+                    # collection that can already be completed and audited.
+                    result.setdefault('warnings', []).append('paper_compiler_unavailable')
         if campaign_report is not None:
             result['campaign_report'] = campaign_report
         if args.output is not None:
@@ -96,7 +100,7 @@ def execute(args):
     if args.command in {'run','resume'}:
         task = (runtime.create_run(args.run_dir,topic_path=args.topic,
             config=load_config(args.config,target=args.target),target=args.target,basis_path=args.basis,
-            experiment_input_path=args.experiment_input)
+            experiment_input_path=args.experiment_input, reference_urls=args.reference)
             if args.command=='run' else runtime.resume_run(args.run_dir))
         with task:
             try:

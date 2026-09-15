@@ -66,18 +66,29 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
         empty = int(outputs['candidate_count' if capability == SEARCH_CAPABILITY else 'accepted_count']) == 0
         failure = None
         state, reason = 'completed', 'screening_feedback_recorded'
+        provider_fault = False
+        query_revision = False
         if capability == SEARCH_CAPABILITY:
             receipt = validate_literature_search_receipt_v2(read_json(outputs['search_receipt_sha256']))
+            attempts = receipt['provider_attempts']
+            has_unavailable = any(p['status'] == 'unavailable' for p in attempts)
+            has_zero = any(p['status'] == 'zero_results' for p in attempts)
             reason = ('search_candidates_available' if not empty else
-                      'search_zero_results' if any(p['status'] == 'zero_results' for p in receipt['provider_attempts'])
-                      else 'search_providers_unavailable')
+                      'search_provider_unavailable_requires_retry' if has_unavailable else
+                      'search_zero_results_requires_query_revision' if has_zero else
+                      'search_providers_failed')
             if empty:
-                state, failure = 'failed', 'resource_unavailable'
+                if has_unavailable:
+                    state, failure, provider_fault = 'failed', 'resource_unavailable', True
+                else:
+                    state, failure, query_revision = 'rejected', 'plan_error', True
         elif not any(i['verdict'] in {'accepted','support_only'} for i in read_json(outputs['review_sha256'])['items']):
             state, failure, reason = 'rejected', 'plan_error', 'screening_requires_research_decision'
         # Failure remains a failed attempt. A later Policy choice supersedes the
         # unavailable execution node; it never rewrites its receipt or verdict.
-        return dict(failed=state != 'completed', provider_fault=False, screen_revision=False, evidence_gap=False,
+        return dict(failed=state != 'completed' and not provider_fault,
+                    provider_fault=provider_fault, query_revision=query_revision,
+                    screen_revision=False, evidence_gap=False,
                     result=_validate_result(dict(state=state, failure_class=failure,
                         outcome='not_assessed', reason_code=reason)))
     provider_fault = capability == SEARCH_CAPABILITY and bool(validate_literature_search_receipt_v2(
@@ -103,7 +114,8 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
               "evidence_coverage_gap_requires_plan_revision" if evidence_gap else
               "screening_revision_requires_query_repair" if screen_revision else
               "provider_unavailable_requires_route_choice" if provider_fault else result["reason_code"])
-    return {"failed": failed, "provider_fault": provider_fault, "screen_revision": screen_revision,
+    return {"failed": failed, "provider_fault": provider_fault, "query_revision": False,
+            "screen_revision": screen_revision,
             "evidence_gap": evidence_gap, "result": _validate_result({"state": state, "failure_class": failure,
                 "outcome": outcome, "reason_code": reason})}
 
@@ -164,7 +176,19 @@ def reduce_research_plan(view, execution_ref, output_refs):
     nodes[node_id]["state"] = "failed" if assessment["failed"] else "verified"
     kernel = native_kernel(view)
     pivot = None
-    if not assessment["failed"]:
+    if discovery and (assessment["provider_fault"] or assessment.get("query_revision")):
+        owner = kernel.coordinator_for(context, capability)
+        if assessment["provider_fault"]:
+            pivot = owner.provider_fault_reduction(context, node_id=node_id,
+                                                   fault_sha256=result["outputs"]["search_receipt_sha256"])
+        else:
+            pivot = owner.query_revision_reduction(context, node_id=node_id,
+                                                   reason_sha256=result["outputs"]["search_receipt_sha256"])
+        for key, state in pivot.node_states:
+            nodes[key]["state"] = state
+        for node in pivot.continuations:
+            nodes.setdefault(node["node_id"], dict(node))
+    elif not assessment["failed"]:
         if not discovery:
             supersede_competing_routes(nodes, capability=capability, node_id=node_id)
             pending = list(nodes[node_id]['dependencies'])

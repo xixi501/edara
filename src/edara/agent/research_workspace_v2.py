@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Mapping, Sequence
-from .research_contracts import RESEARCH_ARTIFACT_VALIDATORS, RESEARCH_SCOPE_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA_V2, RESEARCH_MODEL_FAILED_CALL_SCHEMA
+from .research_contracts import RESEARCH_ARTIFACT_VALIDATORS, RESEARCH_SCOPE_SCHEMA, RESEARCH_SCOPE_SCHEMA_V2, RESEARCH_MODEL_CALL_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA_V2, RESEARCH_MODEL_FAILED_CALL_SCHEMA
 from .research_evidence_contracts import STAGE0_V2_VALIDATORS, STAGE1_VALIDATORS, STAGE2_VALIDATORS, RESEARCH_MODEL_FAILURE_SCHEMA, validate_research_model_failure
-from .research_evidence_skills import RESEARCH_TOPIC_INPUT_SCHEMA, validate_research_topic_input
+from .research_evidence_skills import RESEARCH_TOPIC_INPUT_SCHEMA, RESEARCH_TOPIC_INPUT_SCHEMA_V3, validate_research_topic_input
 from .store_v2 import AgentStateStoreV2, ObjectCodec, ObjectRef, StateReadView, StateStoreError
 from .discovery_planning import REQUEST_SCHEMA, validate_discovery_request
 
@@ -24,19 +24,25 @@ from .atomization_planning import REQUEST_SCHEMA as ATOM_REQUEST_SCHEMA, REQUEST
 
 from .reading_selection import SCHEMA as READING_SCHEMA, validate_reading_selection
 from .output_feedback import REQUEST_SCHEMA as REPAIR_SCHEMA, validate_request
+from .research_design import REQUEST_SCHEMA as DESIGN_REQUEST_SCHEMA, validate_request as validate_design_request
+from .subject_api import REQUEST_SCHEMA as SUBJECT_API_REQUEST_SCHEMA, RESPONSE_SCHEMA as SUBJECT_API_RESPONSE_SCHEMA, validate_request as validate_subject_api_request, validate_response as validate_subject_api_response
 
 RESEARCH_VALIDATORS = {
+    DESIGN_REQUEST_SCHEMA: validate_design_request,
+    SUBJECT_API_REQUEST_SCHEMA: validate_subject_api_request,
+    SUBJECT_API_RESPONSE_SCHEMA: validate_subject_api_response,
     REPAIR_SCHEMA: validate_request,
     READING_SCHEMA: validate_reading_selection,
     ATOM_REQUEST_SCHEMA: validate_atomization_request,
     ATOM_REQUEST_V2_SCHEMA: validate_atomization_request,
     REQUEST_SCHEMA: validate_discovery_request,
     **{schema: RESEARCH_ARTIFACT_VALIDATORS[schema] for schema in (
-        RESEARCH_SCOPE_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA_V2,
+        RESEARCH_SCOPE_SCHEMA, RESEARCH_SCOPE_SCHEMA_V2, RESEARCH_MODEL_CALL_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA_V2,
         RESEARCH_MODEL_FAILED_CALL_SCHEMA)},
     **STAGE0_V2_VALIDATORS, **STAGE1_VALIDATORS, **STAGE2_VALIDATORS,
     RESEARCH_MODEL_FAILURE_SCHEMA: validate_research_model_failure,
     RESEARCH_TOPIC_INPUT_SCHEMA: validate_research_topic_input,
+    RESEARCH_TOPIC_INPUT_SCHEMA_V3: validate_research_topic_input,
 }
 
 
@@ -59,7 +65,8 @@ class ResearchWorkspaceV2:
         self.store = store
         self._inputs = {ref.sha256: ref for ref in input_refs}
         for ref in input_refs:
-            if ref.run_id != store.run_id or ref.kind != "research_artifact" or ref.object_schema != RESEARCH_TOPIC_INPUT_SCHEMA:
+            if (ref.run_id != store.run_id or ref.kind != "research_artifact"
+                    or ref.object_schema not in {RESEARCH_TOPIC_INPUT_SCHEMA, RESEARCH_TOPIC_INPUT_SCHEMA_V3}):
                 raise StateStoreError("Research input is not this run's captured topic.")
             store.read_object(ref)
         self.local_pdf_catalog = tuple(dict(item) for item in local_pdf_catalog)

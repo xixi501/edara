@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import hashlib
+import pytest
+
+from edara.agent.execution_state import EXECUTION_CODECS
+from edara.agent.plan_state import PLAN_CODECS, prepare_plan_updates, read_plan, validate_plan_transition
+from edara.agent.research_evidence_skills import build_research_topic_input
+from edara.agent.research_workspace_v2 import RESEARCH_CODECS, ResearchWorkspaceV2
+from edara.agent.skill_contracts import build_skill_invocation
+from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateUpdate
+from edara.agent.subject_api import (LLMSubjectModelPort, SUBJECT_API_CAPABILITY,
+    SUBJECT_RUNTIME_SCHEMA, SubjectCallFailure, bind_request, build_request,
+    state_ref_is_ancestor, validate_response, validate_subject_runtime_config)
+from edara.agent.subject_api_skills import SubjectAPIExperimentSkill
+
+
+def _store(path):
+    return AgentStateStoreV2.create(
+        path,
+        codecs=(*RESEARCH_CODECS, *EXECUTION_CODECS, *PLAN_CODECS),
+        validators={"fixture": lambda _view, _batch: None, "plan": validate_plan_transition},
+        source_manifest={"fixture": "subject-api"},
+    )
+
+
+class FakeSubjectPort:
+    identity = {
+        "adapter_id": "fake-subject-v1",
+        "model_id": "fake-model",
+        "provider_endpoint_id": "offline-fixture",
+    }
+
+    def invoke(self, *, request_id, model, messages, parameters):
+        assert request_id.startswith("subject-request-")
+        assert model == "fake-model"
+        assert messages and parameters == {"temperature": 0}
+        return b'{"answer":"observed"}', {
+            "input_tokens": 3,
+            "output_tokens": 2,
+            "cost_microusd": 0,
+            "model_calls": 1,
+        }, {"receipt_id": "fixture-1", "status": "completed"}
+
+
+class FailedSubjectPort(FakeSubjectPort):
+    def invoke(self, **_kwargs):
+        raise SubjectCallFailure(
+            "provider unavailable", status="uncertain",
+            usage={"input_tokens": 3, "output_tokens": 0, "cost_microusd": 4, "model_calls": 1},
+            receipt={"receipt_id": "fixture-uncertain", "status": "uncertain"},
+        )
+
+
+class FakeLLMResponse:
+    prompt_tokens = 4
+    completion_tokens = 3
+    audit_attempts = ({"charged_cost_microusd": 7},)
+    elapsed_sec = 0.2
+
+
+class FakeLLMClient:
+    def chat(self, messages, **kwargs):
+        assert messages and kwargs['max_tokens'] == 32
+        kwargs['response_observer'](b'{"answer":"live"}', None)
+        return FakeLLMResponse()
+
+
+def test_subject_api_saves_request_bound_response_and_raw_bytes(tmp_path):
+    text = "Run a bounded model-under-test experiment."
+    topic = build_research_topic_input(
+        topic="Model experiment", intent="Observe a response",
+        source_id="subject-fixture", source_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        source_text=text,
+    )
+    with _store(tmp_path) as store:
+        topic_ref = store.put_object("research_artifact", topic)
+        head = store.commit(store.head(), CommitBatch((StateUpdate("inputs", "topic", topic_ref),)))
+        workspace = ResearchWorkspaceV2(store, input_refs=[topic_ref])
+        request = build_request(
+            source_state_ref=head.as_dict(), model="fake-model",
+            messages=[{"role": "user", "content": "Return a bounded observation."}],
+            parameters={"temperature": 0}, purpose="fixture experiment",
+        )
+        request_ref = workspace.write_json(request)
+        skill = SubjectAPIExperimentSkill(workspace, FakeSubjectPort())
+        invocation = build_skill_invocation(
+            skill_spec=skill.skill_spec, source_state_ref=head.as_dict(),
+            plan_node_id="subject-api", granted_permissions=skill.skill_spec["required_permissions"],
+            inputs={"request_sha256": request_ref["sha256"]}, created_at="2026-09-15T00:00:00Z",
+        )
+        result = skill.execute(invocation)
+        assert result["status"] == "completed"
+        raw_sha = next(sha for sha in result["output_artifact_sha256"] if sha != result["outputs"]["response_sha256"])
+        assert set(result["output_artifact_sha256"]) == {
+            result["outputs"]["response_sha256"], raw_sha
+        }
+        response = workspace.read_json(result["outputs"]["response_sha256"])
+        assert validate_response(response)["request_sha256"] == request_ref["sha256"]
+        assert workspace.read_bytes(raw_sha, suffix="txt") == b'{"answer":"observed"}'
+
+
+def test_subject_api_preserves_uncertain_delivery_without_fabricating_raw_response(tmp_path):
+    text = "Run a bounded model-under-test experiment."
+    topic = build_research_topic_input(
+        topic="Model experiment", intent="Observe a response",
+        source_id="subject-failure-fixture", source_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        source_text=text,
+    )
+    with _store(tmp_path) as store:
+        topic_ref = store.put_object("research_artifact", topic)
+        head = store.commit(store.head(), CommitBatch((StateUpdate("inputs", "topic", topic_ref),)))
+        workspace = ResearchWorkspaceV2(store, input_refs=[topic_ref])
+        request_ref = workspace.write_json(build_request(
+            source_state_ref=head.as_dict(), model="fake-model",
+            messages=[{"role": "user", "content": "Return a bounded observation."}],
+            parameters={"temperature": 0}, purpose="fixture experiment",
+        ))
+        skill = SubjectAPIExperimentSkill(workspace, FailedSubjectPort())
+        invocation = build_skill_invocation(
+            skill_spec=skill.skill_spec, source_state_ref=head.as_dict(),
+            plan_node_id="subject-api", granted_permissions=skill.skill_spec["required_permissions"],
+            inputs={"request_sha256": request_ref["sha256"]}, created_at="2026-09-15T00:00:00Z",
+        )
+        result = skill.execute(invocation)
+        response = workspace.read_json(result["outputs"]["response_sha256"])
+        assert response["status"] == "uncertain"
+        assert response["raw_response_sha256"] is None
+        assert len(result["output_artifact_sha256"]) == 1
+
+
+def test_subject_request_source_can_be_a_verified_parent_state(tmp_path):
+    text = "Run a bounded model-under-test experiment."
+    topic = build_research_topic_input(
+        topic="Model experiment", intent="Observe a response",
+        source_id="subject-parent-fixture", source_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        source_text=text,
+    )
+    with _store(tmp_path) as store:
+        topic_ref = store.put_object("research_artifact", topic)
+        parent = store.commit(store.head(), CommitBatch((StateUpdate("inputs", "topic", topic_ref),)))
+        child = store.commit(parent, CommitBatch((StateUpdate("inputs", "marker", topic_ref),)))
+        assert state_ref_is_ancestor(store, parent.as_dict(), child.as_dict())
+        assert not state_ref_is_ancestor(store, child.as_dict(), parent.as_dict())
+
+
+def test_harness_binding_requires_ready_subject_node_and_persists_request(tmp_path):
+    text = "Run a bounded model-under-test experiment."
+    topic = build_research_topic_input(
+        topic="Model experiment", intent="Observe a response",
+        source_id="subject-bind-fixture", source_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        source_text=text,
+    )
+    with _store(tmp_path) as store:
+        topic_ref = store.put_object("research_artifact", topic)
+        head = store.commit(store.head(), CommitBatch((StateUpdate("inputs", "topic", topic_ref),)))
+        node = {
+            "node_id": "subject-node",
+            "capability_id": SUBJECT_API_CAPABILITY,
+            "dependencies": [],
+            "state": "ready",
+            "compatibility_stage_hint": None,
+            "legacy_step_id": None,
+        }
+        updates = prepare_plan_updates(
+            store, expected_head=head, plan_id="plan-subject-bind",
+            nodes=[node], created_at="2026-09-15T00:00:00Z",
+        )
+        planned = store.commit(head, CommitBatch(updates))
+        request = build_request(
+            source_state_ref=planned.as_dict(), model="fake-model",
+            messages=[{"role": "user", "content": "Return a bounded observation."}],
+            parameters={"temperature": 0}, purpose="fixture experiment",
+        )
+        ref = bind_request(store, request, node_id="subject-node")
+        assert store.view().reference("subject_api_requests", "subject-node") == ref
+        assert read_plan(store.view())["nodes"][0]["state"] == "ready"
+
+
+def test_openai_compatible_subject_adapter_returns_raw_bytes_and_usage():
+    port = LLMSubjectModelPort(FakeLLMClient(), identity={
+        'adapter_id': 'openai-compatible-subject-v1',
+        'model_id': 'subject-model',
+        'provider_endpoint_id': 'fixture',
+    })
+    raw, usage, receipt = port.invoke(
+        request_id='subject-request-fixture', model='subject-model',
+        messages=[{'role': 'user', 'content': 'observe'}],
+        parameters={'temperature': 0, 'max_tokens': 32, 'json_mode': True, 'request_options': {}},
+    )
+    assert raw == b'{"answer":"live"}'
+    assert usage == {'input_tokens': 4, 'output_tokens': 3, 'cost_microusd': 7, 'model_calls': 1}
+    assert receipt['status'] == 'completed'
+
+
+def _subject_runtime_config():
+    from edara.llm.budget import POLICY_SCHEMA_VERSION
+    return {
+        'schema_version': SUBJECT_RUNTIME_SCHEMA,
+        'identity': {'adapter_id': 'openai-compatible-subject-v1',
+                     'model_id': 'subject-model', 'provider_endpoint_id': 'fixture'},
+        'base_url': 'https://subject.example.test/v1',
+        'api_key_env': 'AUTODL_API_KEY',
+        'ledger_path': 'D:/E-DARA-local/subject-ledger.json',
+        'billing_policy': {
+            'schema_version': POLICY_SCHEMA_VERSION, 'currency': 'USD',
+            'max_calls': 20, 'max_cost_microusd': 1000000, 'max_total_tokens': 100000,
+            'pricing': [{
+                'base_url': 'https://subject.example.test/v1', 'model': 'subject-model',
+                'response_model_aliases': ['subject-model'],
+                'input_microusd_per_million_tokens': 1000000,
+                'output_microusd_per_million_tokens': 2000000,
+                'source_checked_on': '2026-09-15',
+                'source_url': 'https://pricing.example.test',
+            }],
+        },
+        'limits': {'request_input_token_bound': 4096, 'request_output_token_bound': 1024},
+        'parameters': {'max_tokens': 512, 'temperature': 0,
+                       'json_mode': True, 'request_options': {}, 'response_format_json': True},
+    }
+
+
+def test_subject_runtime_config_is_explicit_and_bounded():
+    setting = _subject_runtime_config()
+    assert validate_subject_runtime_config(setting)['identity']['model_id'] == 'subject-model'
+    invalid = dict(setting, base_url='https://user:secret@subject.example.test/v1')
+    with pytest.raises(Exception, match='credential-free'):
+        validate_subject_runtime_config(invalid)
+
+
+def test_runtime_config_accepts_optional_subject_budget_without_changing_research_budget():
+    from edara.agent.runtime_config import template, validate_config
+    config = template('evidence-prefix')
+    config['network']['mode'] = 'offline'
+    config['subject_api'] = _subject_runtime_config()
+    checked = validate_config(config)
+    assert checked['subject_api']['ledger_path'].startswith('D:')
+    assert checked['billing_policy'] is None

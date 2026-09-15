@@ -1,0 +1,275 @@
+"""Contracts for controlled model-under-test calls.
+
+The port is deliberately supplied by the Harness. Research Policy and Codex
+never receive its credentials or a general network client.
+"""
+from __future__ import annotations
+
+from typing import Mapping, Protocol, Sequence
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from edara.errors import ArtifactValidationError
+from .skill_contracts import canonical_sha256
+
+REQUEST_SCHEMA = 'edara.subject-api-request/v1'
+RESPONSE_SCHEMA = 'edara.subject-api-response/v1'
+SUBJECT_API_CAPABILITY = 'experiment.subject_api.run'
+SUBJECT_RUNTIME_SCHEMA = 'edara.subject-api-runtime/v1'
+
+
+class SubjectModelPort(Protocol):
+    identity: Mapping[str, object]
+
+    def invoke(self, *, request_id: str, model: str, messages: Sequence[Mapping[str, str]],
+               parameters: Mapping[str, object]) -> tuple[bytes, Mapping[str, object], Mapping[str, object]]: ...
+
+
+class SubjectCallFailure(Exception):
+    """A classified, already-journaled provider outcome supplied by the Harness."""
+
+    def __init__(self, message, *, status, usage, receipt, raw_response=None):
+        if status not in {'failed', 'uncertain'}:
+            raise ValueError('Subject failure status must be failed or uncertain.')
+        super().__init__(message)
+        self.status, self.usage, self.receipt = status, usage, receipt
+        self.raw_response = raw_response
+
+
+def validate_subject_runtime_config(value):
+    """Validate the explicit Harness-owned configuration for the model under test."""
+    fields = {'schema_version', 'identity', 'base_url', 'api_key_env', 'ledger_path',
+              'billing_policy', 'limits', 'parameters'}
+    if not isinstance(value, Mapping) or set(value) != fields or value['schema_version'] != SUBJECT_RUNTIME_SCHEMA:
+        raise ArtifactValidationError('Subject API runtime configuration fields differ.')
+    _identity(value['identity'], 'Subject API runtime')
+    base_url = value['base_url']
+    parsed = urlsplit(base_url) if isinstance(base_url, str) else None
+    if parsed is None or parsed.scheme != 'https' or not parsed.netloc or parsed.username or parsed.password:
+        raise ArtifactValidationError('Subject API runtime endpoint must be a credential-free HTTPS URL.')
+    key_env = value['api_key_env']
+    if (not isinstance(key_env, str) or not key_env.strip()
+            or any(ch not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_' for ch in key_env)):
+        raise ArtifactValidationError('Subject API runtime credential name is invalid.')
+    ledger_path = value['ledger_path']
+    if not isinstance(ledger_path, str) or not Path(ledger_path).is_absolute() or Path(ledger_path).drive.casefold() != 'd:':
+        raise ArtifactValidationError('Subject API ledger must be an absolute D-drive path.')
+    from edara.llm.budget import validate_budget_policy
+    validate_budget_policy(value['billing_policy'])
+    if value['billing_policy']['max_cost_microusd'] <= 0:
+        raise ArtifactValidationError('Subject API budget must have a positive cost ceiling.')
+    limits = value['limits']
+    if (not isinstance(limits, Mapping) or set(limits) != {'request_input_token_bound', 'request_output_token_bound'}
+            or any(type(limits[key]) is not int or limits[key] <= 0 for key in limits)):
+        raise ArtifactValidationError('Subject API token limits are invalid.')
+    parameters = value['parameters']
+    if (not isinstance(parameters, Mapping)
+            or set(parameters) != {'max_tokens', 'temperature', 'json_mode', 'request_options', 'response_format_json'}
+            or type(parameters['max_tokens']) is not int
+            or parameters['max_tokens'] <= 0
+            or parameters['max_tokens'] > limits['request_output_token_bound']
+            or not isinstance(parameters['temperature'], (int, float))
+            or isinstance(parameters['temperature'], bool)
+            or not 0 <= parameters['temperature'] <= 2
+            or parameters['json_mode'] is not True
+            or not isinstance(parameters['response_format_json'], bool)
+            or not isinstance(parameters['request_options'], Mapping)):
+        raise ArtifactValidationError('Subject API runtime parameters are invalid.')
+    return dict(value)
+
+
+class LLMSubjectModelPort:
+    """OpenAI-compatible adapter for a Harness-owned subject client.
+
+    The caller constructs the client and, optionally, an independent ledger.
+    No environment lookup, research-role fallback, or retry policy is hidden in
+    this adapter.  Raw provider bytes are captured through the client's
+    response observer and returned to the Skill for durable storage.
+    """
+
+    def __init__(self, client, *, identity, ledger=None):
+        self.client = client
+        self.identity = _identity(identity, 'Subject client')
+        self.ledger = ledger
+
+    @staticmethod
+    def _usage(response, attempts):
+        usage = getattr(response, 'prompt_tokens', 0), getattr(response, 'completion_tokens', 0)
+        cost = 0
+        for attempt in attempts or ():
+            if isinstance(attempt, Mapping):
+                cost += int(attempt.get('charged_cost_microusd', 0) or 0)
+        return dict(input_tokens=max(0, int(usage[0])), output_tokens=max(0, int(usage[1])),
+                    cost_microusd=max(0, cost), model_calls=1)
+
+    def invoke(self, *, request_id, model, messages, parameters):
+        if model != self.identity['model_id']:
+            raise ArtifactValidationError('Subject request model differs from the injected client.')
+        raw_holder = {}
+        previous = None
+        try:
+            from edara.llm.client import LLMClient
+            previous = LLMClient._budget_ledger
+            if self.ledger is not None:
+                LLMClient.configure_budget(self.ledger)
+            response = self.client.chat(
+                [dict(message) for message in messages],
+                temperature=parameters.get('temperature'),
+                max_tokens=parameters.get('max_tokens'),
+                json_mode=bool(parameters.get('json_mode', False)),
+                request_options_override=parameters.get('request_options', {}),
+                response_observer=lambda raw, _attempt: raw_holder.setdefault('raw', raw),
+            )
+            raw = raw_holder.get('raw')
+            if not isinstance(raw, bytes) or not raw:
+                raise SubjectCallFailure('Subject provider did not expose raw response bytes.',
+                    status='uncertain', usage=self._usage(response, getattr(response, 'audit_attempts', ())),
+                    receipt={'status': 'uncertain', 'request_id': request_id})
+            usage = self._usage(response, getattr(response, 'audit_attempts', ()))
+            receipt = {'status': 'completed', 'request_id': request_id,
+                       'attempts': list(getattr(response, 'audit_attempts', ())),
+                       'elapsed_sec': float(getattr(response, 'elapsed_sec', 0.0))}
+            return raw, usage, receipt
+        except SubjectCallFailure:
+            raise
+        except Exception as error:
+            attempts = getattr(error, 'audit_attempts', ())
+            category = str(getattr(error, 'category', '') or '')
+            status = 'uncertain' if category in {'timeout', 'provider_error', 'provider_5xx', 'rate_limited'} else 'failed'
+            usage = dict(input_tokens=0, output_tokens=0, cost_microusd=sum(
+                int(item.get('charged_cost_microusd', 0) or 0) for item in attempts if isinstance(item, Mapping)),
+                model_calls=1 if attempts else 0)
+            raise SubjectCallFailure(str(error), status=status, usage=usage,
+                receipt={'status': status, 'request_id': request_id, 'attempts': list(attempts)},
+                raw_response=raw_holder.get('raw')) from error
+        finally:
+            if self.ledger is not None:
+                from edara.llm.client import LLMClient
+                LLMClient._budget_ledger = previous
+
+
+def _identity(value, label):
+    if not isinstance(value, Mapping) or set(value) != {'adapter_id', 'model_id', 'provider_endpoint_id'}:
+        raise ArtifactValidationError(f'{label} identity is invalid.')
+    if any(not isinstance(value[k], str) or not value[k].strip() for k in value):
+        raise ArtifactValidationError(f'{label} identity is invalid.')
+    return dict(value)
+
+
+def validate_request(value):
+    fields = {'schema_version', 'request_id', 'source_state_ref', 'model', 'messages', 'parameters', 'purpose'}
+    if not isinstance(value, Mapping) or set(value) != fields or value['schema_version'] != REQUEST_SCHEMA:
+        raise ArtifactValidationError('Subject API request fields differ.')
+    from .store_v2 import StateRef
+    StateRef.parse(value['source_state_ref'])
+    if not isinstance(value['request_id'], str) or not value['request_id'].startswith('subject-request-'):
+        raise ArtifactValidationError('Subject API request identity is invalid.')
+    if not isinstance(value['model'], str) or not value['model'].strip() or len(value['model']) > 128:
+        raise ArtifactValidationError('Subject API model is invalid.')
+    messages = value['messages']
+    if not isinstance(messages, list) or not messages or len(messages) > 64:
+        raise ArtifactValidationError('Subject API messages are invalid.')
+    for message in messages:
+        if (not isinstance(message, Mapping) or set(message) != {'role', 'content'}
+                or message['role'] not in {'system', 'user', 'assistant'}
+                or not isinstance(message['content'], str) or not message['content'].strip()
+                or len(message['content']) > 200_000):
+            raise ArtifactValidationError('Subject API message is invalid.')
+    if not isinstance(value['parameters'], Mapping) or any(not isinstance(k, str) for k in value['parameters']):
+        raise ArtifactValidationError('Subject API parameters are invalid.')
+    if not isinstance(value['purpose'], str) or not value['purpose'].strip() or len(value['purpose']) > 1000:
+        raise ArtifactValidationError('Subject API purpose is invalid.')
+    body = {k: value[k] for k in fields if k != 'request_id'}
+    expected = 'subject-request-' + canonical_sha256(body)
+    if value['request_id'] != expected:
+        raise ArtifactValidationError('Subject API request identity differs from its content.')
+    return dict(value)
+
+
+def build_request(*, source_state_ref, model, messages, parameters, purpose):
+    body = dict(schema_version=REQUEST_SCHEMA, source_state_ref=source_state_ref,
+                model=model, messages=[dict(m) for m in messages], parameters=dict(parameters), purpose=purpose)
+    return validate_request({**body, 'request_id': 'subject-request-' + canonical_sha256(body)})
+
+
+def bind_request(store, request, *, node_id, reason='subject_api_request_bound'):
+    """Persist one Harness-created request for a ready Subject API node.
+
+    This is the only supported bridge from an external Harness into the native
+    plan.  It binds the request to the current StateRef and keeps the request
+    bytes in the ordinary research artifact collection; credentials remain in
+    the injected port.
+    """
+    from .plan_state import read_plan
+    from .store_v2 import CommitBatch, StateUpdate
+
+    request = validate_request(request)
+    if request['source_state_ref'] != store.head().as_dict():
+        raise ArtifactValidationError('Subject API request must bind the current state.')
+    plan = read_plan(store.view())
+    node = next((item for item in (plan or {}).get('nodes', []) if item['node_id'] == node_id), None)
+    if (node is None or node['capability_id'] != SUBJECT_API_CAPABILITY
+            or node['state'] not in {'ready', 'pending'}):
+        raise ArtifactValidationError('Subject API request must bind a pending or ready Subject API node.')
+    ref = store.put_object('research_artifact', request)
+    store.commit(store.head(), CommitBatch((
+        StateUpdate('research_artifacts', ref.sha256, ref),
+        StateUpdate('subject_api_requests', node_id, ref),
+    ), (ref,), reason=reason))
+    return ref
+
+
+def state_ref_is_ancestor(store, source_state_ref, current_state_ref):
+    """Return whether a request's fixed source state precedes the current view."""
+    from .store_v2 import StateRef
+
+    source = StateRef.parse(source_state_ref)
+    current = StateRef.parse(current_state_ref)
+    if source.run_id != current.run_id or source.sequence > current.sequence:
+        return False
+    candidate = current
+    while candidate.sequence >= source.sequence:
+        if candidate == source:
+            return True
+        if candidate.sequence == 0:
+            break
+        event = store._event(candidate.sequence)[1]
+        previous = event['previous']
+        if previous is None:
+            break
+        candidate = StateRef.parse(previous)
+    return False
+
+
+def validate_response(value):
+    fields = {'schema_version', 'response_id', 'source_state_ref', 'request_sha256',
+              'model_identity', 'raw_response_sha256', 'usage', 'receipt', 'status', 'error'}
+    if not isinstance(value, Mapping) or set(value) != fields or value['schema_version'] != RESPONSE_SCHEMA:
+        raise ArtifactValidationError('Subject API response fields differ.')
+    from .store_v2 import StateRef
+    StateRef.parse(value['source_state_ref'])
+    if not isinstance(value['response_id'], str) or not value['response_id'].startswith('subject-response-'):
+        raise ArtifactValidationError('Subject API response identity is invalid.')
+    def digest(item):
+        return isinstance(item, str) and len(item) == 64 and all(c in '0123456789abcdef' for c in item)
+    if (not digest(value['request_sha256']) or value['raw_response_sha256'] is not None
+            and not digest(value['raw_response_sha256'])):
+        raise ArtifactValidationError('Subject API response references are invalid.')
+    _identity(value['model_identity'], 'Subject API model')
+    if value['status'] not in {'completed', 'failed', 'uncertain'}:
+        raise ArtifactValidationError('Subject API response status is invalid.')
+    if value['status'] == 'completed' and (value['raw_response_sha256'] is None or value['error'] is not None):
+        raise ArtifactValidationError('Completed subject response requires raw bytes and no failure.')
+    usage = value['usage']
+    if not isinstance(usage, Mapping) or set(usage) != {'input_tokens', 'output_tokens', 'cost_microusd', 'model_calls'}:
+        raise ArtifactValidationError('Subject API usage fields differ.')
+    if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in usage.values()):
+        raise ArtifactValidationError('Subject API usage is invalid.')
+    if usage['model_calls'] not in {0, 1} or value['status'] in {'completed', 'uncertain'} and usage['model_calls'] != 1:
+        raise ArtifactValidationError('Subject API usage call count is invalid.')
+    if not isinstance(value['receipt'], Mapping) or not isinstance(value['error'], (str, type(None))):
+        raise ArtifactValidationError('Subject API receipt or error is invalid.')
+    body = {k: value[k] for k in fields if k != 'response_id'}
+    if value['response_id'] != 'subject-response-' + canonical_sha256(body):
+        raise ArtifactValidationError('Subject API response identity differs from its content.')
+    return dict(value)

@@ -1,5 +1,11 @@
 # 架构与实现边界
 
+## 原始 topic 与用户参考
+
+统一研究入口保存完整 topic 字节，并把 topic 内 URL 或 CLI `--reference` URL 作为 `edara.research-topic-input/v3` 的固定 `references`。Topic Frame 生成的 `edara.research-scope/v2` 以 `reference_leads` 保留这些线索，状态固定为 `unverified_user_lead`。它们会进入 Policy 与查询规划的实际上下文，但不具备 Evidence 资格；只有公开获取 receipt、来源身份、原文片段和独立 Reviewer 记录齐全后，才能成为研究依据。探索入口在获得已提交的检索、技术原子或 Evidence 材料后，Policy 可选择 `proposal.research.bind` 形成当前设计输入，不要求先导入旧 basis，也不会把材料状态提升为 Evidence。旧 v2 topic、v1 scope 和历史 run 继续按原契约读取。
+
+原始 topic 可以直接建立新研究计划。旧 `basis` 和 `experiment-input` 只在调用方明确选择历史续接时使用，不能成为新 topic 的隐含前置条件。
+
 分组结果解释使用 experiment-result-review/v2：模型端口和原生验证读取同一固定视图，逐组保留测量、独立复算与差异；必要时分段调用，最后合并判断。最终判断直接读取关键指标及其依赖、异常和原执行卡规则，并绑定各段真实响应。描述性明细保存在分组输入中，不据此改变正式结果的有效性。
 
 已有设计续接分别记录原计量评审的实际输入与当前采用映射，历史试跑的小型诊断绑定原代码快照和容器操作。原调用及旧状态不改写，采用后仍须取得当前实现资格。
@@ -139,7 +145,7 @@ E-DARA 使用自己的 Harness。模型在当前允许的动作中选择研究�
 
 原生运行只预置课题整理。随后从已提交材料推导可用能力和输入绑定，Policy 选择规划查询、执行查询、归一化或合并候选、独立筛选、确认短名单或暂停。可用动作不会自动成为待执行计划；只有选中的能力进入计划。选择后的机械执行沿用同一 Loop 路径。能力清单与材料前提由 Kernel 检查，模型不能跳过评审、改预算或伪造来源。
 
-规划决策、节点变化与带来源引用的研究请求原子绑定。研究意图由已提交请求读取，并传给查询生成端口；恢复复用原决策。检索空结果、提供方不可用和筛选拒绝保留原始 receipt 与失败尝试，后续选择以追加节点版本替代已失败的工作，不改写历史或清空有效来源。测试注入标记不决定原生 Stage 0 的恢复资格。
+规划决策、节点变化与带来源引用的研究请求原子绑定。研究意图由已提交请求读取，并传给查询生成端口；恢复复用原决策。`zero_results` 只在请求完成但没有候选时形成查询方向反馈；`rate_limited`、超时和提供方不可用先沿原查询进入有界等待、重试和其他已启用提供方路线。每个提供方的 receipt 独立保留，混合状态不能被压成零结果；只有基础设施路线耗尽后，Policy 才能选择改写查询。筛选拒绝仍是独立科学反馈。所有后续选择以追加节点版本替代失败工作，不改写历史或清空有效来源。测试注入标记不决定原生 Stage 0 的恢复资格。
 
 候选集合可以由一个检索结果归一化，也可以在一次 Skill 调用中合并所选的多个来源。阅读选择和全文获取消费所选评审实际绑定的候选集合，不隐式改用全局最近的集合。查询数量受现有上限约束，不要求固定两条；arXiv 适配器将词和带引号短语逐项绑定查询字段。查询计划修订后，旧计划及其结果继续可审计，动作目录只把最新已验证计划中尚未执行的查询列为当前搜索选项，避免历史待执行查询随修订累积。
 
@@ -242,3 +248,4 @@ Evidence 使用原生 ObjectRef/StateRef，身份绑定 run、关系和来源尝
 `paper.compose` 由 Proposer 角色写出完整英文稿件；`paper.review` 由独立 Scientific Reviewer 检查每条 claim 的结果引用、数字、来源 ID 和限制。确定性检查再次核对 claim 证据与引用范围。首次拒绝生成一次同证据修订，第二次仍拒绝则保持暂停。`paper.export` 只接受已通过复核的稿件，写出 LaTeX、BibTeX、claim manifest，并用冻结 Tectonic 实际编译非空 PDF。PDF、复核、编译器或来源缺一不可。
 
 实验环境绑定扩展为 Python、NumPy、torch、diffusers、safetensors 和 Pillow 的显式版本集合。实验镜像探针在网络关闭、只读根目录和冻结 CPU/内存限制下运行；版本漂移、模型权重变化或编译器缺失都会使 preflight 返回 `resources_pending`，不触发宿主机回退。
+用户 topic 可携带外部参考线索（论文、博客、项目或数据集 URL）。Topic Frame、Policy 和查询规划保存同一份未核验线索；只有来源读取和独立评审通过后才进入正式研究制品。被测 API 调用通过独立的 `experiment.subject_api.run` Skill 和 Harness 注入端口，使用独立调用身份、原始响应和用量记录；研究侧模型调用、Codex 和普通网络能力不能取得该端口的凭据。Harness 的 ports builder 可以在传统四元组 `(registry, policy, models, network)` 后显式提供第五项 `SubjectModelPort`；Runtime 只注册这个注入端口，不从研究角色自动推断被测模型。`LLMSubjectModelPort` 接受独立账本，并通过原始响应观察器保存被测响应字节。

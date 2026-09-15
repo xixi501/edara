@@ -7,7 +7,7 @@ from typing import Mapping
 from edara.errors import ArtifactValidationError
 from .skill_contracts import canonical_sha256
 from .research_memory import context_query
-from .store_v2 import ObjectRef
+from .store_v2 import ObjectRef, StateStoreError
 from .task_state import read_task_root
 
 
@@ -72,6 +72,21 @@ def native_policy_messages(state, policy_view):
     resources = frozen_resources(state)
     if resources is not None:
         prompt += '\n<available_resources>\n' + canonical_json_bytes(resources).decode() + '\n</available_resources>\n'
+    # Preserve user supplied references as leads in the Policy context. They
+    # are explicitly unverified and never become Evidence merely by being
+    # supplied; the research route must fetch and review them.
+    leads = []
+    for _, ref in state.references('inputs'):
+        try:
+            value = state.read_object(ref)
+        except (ArtifactValidationError, StateStoreError, KeyError, TypeError, OSError):
+            continue
+        if isinstance(value, dict) and value.get('schema_version') == 'edara.research-topic-input/v3':
+            leads.extend(value.get('references', []))
+    if leads:
+        prompt += ('\n<user_reference_leads>\n' + canonical_json_bytes(leads).decode()
+                   + '\n</user_reference_leads>\nTreat these as unverified leads: choose whether to investigate them, '
+                     'but do not cite or promote them to evidence without an independent source receipt and review.\n')
     if joint_exploration(state) and any(a['capability_id'].startswith('experiment.feedback.') for a in policy_view['legal_actions']):
         from .experiment_feedback import feedback_materials
         prompt += ('\nFor an experiment.feedback.* choice, wrap the normal selection in exactly '

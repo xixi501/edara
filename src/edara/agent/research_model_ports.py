@@ -168,6 +168,8 @@ class DeepSeekEvidenceProposer:
                 "ScreeningRevision, copy a relevant prior query_id as parent_query_id, and must not repeat earlier text. "
                 "For a ScreeningRevision, address each requested coverage_target and reason_code. Scope: "
                 + self._json(scope)
+                + " User reference leads in Scope are unverified. Use them as starting points for targeted verification, "
+                  "never as established facts or evidence. "
                 + " ResearchIntent: " + self._json(research_intent)
                 + " Parent: "
                 + self._json(parent_plan)

@@ -148,3 +148,24 @@ class NativeExplorationBindSkill(_ProposalSkill):
             outputs={"evidence_view_sha256": reference["sha256"], "scope_sha256": scope_ref["sha256"]},
             artifacts=[reference["sha256"], scope_ref["sha256"]])
 
+
+class NativeResearchMaterialsBindSkill(_ProposalSkill):
+    """Bind Policy-selected in-run materials without importing a legacy completion."""
+    def __init__(self, workspace):
+        super().__init__(workspace)
+        from .research_design import CAPABILITY
+        self._spec = build_skill_spec(skill_id='skill.proposal.research-bind', skill_version='v1',
+            capability_id=CAPABILITY, input_schema={'request_sha256': 'sha256', 'scope_sha256': 'sha256'},
+            output_schema={'basis_sha256': 'sha256', 'evidence_view_sha256': 'sha256', 'scope_sha256': 'sha256'},
+            required_permissions=['filesystem_read', 'filesystem_write'], evidence_requirement='none',
+            failure_classes=['harness_failure', 'plan_error'], idempotency='content_hash', compensation_action=None)
+
+    def execute(self, invocation):
+        from .research_design import derive_binding
+        call = self._call(invocation)
+        basis, bound, scope = derive_binding(self.workspace.store.view(StateRef.parse(call['source_state_ref'])), call)
+        outputs = {key: self.workspace.write_json(value)['sha256'] for key, value in (
+            ('basis_sha256', basis), ('evidence_view_sha256', bound), ('scope_sha256', scope))}
+        return self._complete(call, reason='current_research_materials_bound', outputs=outputs,
+                              artifacts=list(outputs.values()))
+

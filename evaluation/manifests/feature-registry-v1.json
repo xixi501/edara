@@ -1768,6 +1768,7 @@
         "components": [
           "src/edara/agent/native_loop.py",
           "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/kernel_contracts.py",
           "src/edara/agent/proposal_capability_routing.py",
           "src/edara/agent/proposal_contracts.py",
           "src/edara/agent/proposal_kernel.py",
@@ -6785,6 +6786,149 @@
       ],
       "status": "in_progress",
       "title": "\u7ed3\u679c\u9a71\u52a8\u8fde\u7eed\u7814\u7a76\u4e0e\u6709\u6765\u6e90\u7684\u8bba\u6587\u4ea4\u4ed8"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_research_workspace_v2.py::test_topic_can_carry_user_reference_leads_without_promoting_them_to_evidence",
+          "tests/test_agent_research_workspace_v2.py::test_topic_skill_carries_reference_leads_into_scope_as_unverified",
+          "tests/test_agent_cli.py::test_exploratory_topic_can_start_without_legacy_basis"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "\u514d\u8d39\u56de\u653e\u4e0e\u65e7\u7248\u672c\u8bfb\u53d6\u5355\u72ec\u6838\u67e5\uff0c\u4e0d\u91cd\u8dd1\u6216\u6539\u5199\u5386\u53f2\u79d1\u7814\u3002"
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.raw_topic_to_paper",
+            "metric_id": "raw_topic_to_paper",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.local_repair_retains_progress",
+            "metric_id": "local_repair_retains_progress",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.controlled_subject_api",
+            "metric_id": "controlled_subject_api",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.reference_provenance",
+            "metric_id": "reference_provenance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/plan.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "bad2a8da4c1db35d35575efb94be926d15db9715",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "91c940e3d252645ffe078104129dd1117f3cd9b1bbec2c2743b8d7b0622573f4",
+        "inputs": [
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "37547180ac6b6592d8ee09fb7aa49a63ec9ea754871ed62cb8df089a64eb510d"
+          },
+          {
+            "path": "src/edara/agent/output_feedback.py",
+            "sha256": "c2f27e9e66b43db6e43730c2b17cf0e8036b2b0e3211e3fdd482ef0cea343c16"
+          },
+          {
+            "path": "src/edara/agent/research_context.py",
+            "sha256": "3d29b29b263425ef1591b39b38fbf702dd9dc9f21a424d8e0d121b678ba54fc4"
+          },
+          {
+            "path": "src/edara/agent/research_evidence_skills.py",
+            "sha256": "28f47ed88fb7a2a36c545b1dc9f9a9028953c8b00feae13a946f49511e2619c1"
+          },
+          {
+            "path": "src/edara/agent/proposal_capability_routing.py",
+            "sha256": "897166b1b1fcb327f5871e8012ac8800238dc5faa000ac4d57e5b64255054804"
+          }
+        ],
+        "observation": "\u4efb\u52a1\u5f00\u59cb\u65f6 tracked \u5de5\u4f5c\u6811\u5e72\u51c0\uff1b\u4e94\u4efd\u672a\u8ddf\u8e2a\u7528\u6237\u6c47\u62a5\u4fdd\u6301\u4e0d\u53d8\u3002\u6b64\u524d\u672c\u8f6e\u53c2\u8003\u8f93\u5165\u4fee\u6539\u5c1a\u672a\u63d0\u4ea4\u3002"
+      },
+      "consumers": [
+        "\u539f\u751f\u7814\u7a76 CLI\u3001Policy\u3001Skill\u3001\u5ba1\u8ba1\u4e0e\u8bba\u6587\u5bfc\u51fa"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X7",
+          "P24-X6"
+        ]
+      },
+      "expected_behavior": "\u539f\u59cb topic \u53ef\u76f4\u63a5\u542f\u52a8\u65b0\u7814\u7a76\uff1b\u7528\u6237 URL \u4f5c\u4e3a\u672a\u6838\u9a8c\u7ebf\u7d22\u8fdb\u5165 Topic Frame\u3001Policy \u548c\u67e5\u8be2\u89c4\u5212\uff1b\u663e\u5f0f\u65e7 basis \u7eed\u63a5\u4ecd\u517c\u5bb9\u3002",
+      "feature_id": "P24-X8",
+      "implementation": {
+        "boundary": "\u53ea\u5728\u65b0\u4e3b\u8def\u5f84\u6536\u655b\u6d3b\u52a8\u5951\u7ea6\uff1b\u7528\u6237\u53c2\u8003\u662f\u5f85\u6838\u9a8c\u7ebf\u7d22\u3002\u88ab\u6d4b API \u9884\u7b97\u72ec\u7acb\uff0c\u51ed\u636e\u53ea\u7531\u53ef\u4fe1 Harness \u4f7f\u7528\u3002",
+        "commits": [],
+        "paths": [
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/plan.md",
+          "src/edara/agent/cli.py",
+          "src/edara/agent/exploration_design.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/output_feedback.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/research_context.py",
+          "src/edara/agent/research_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/task_state.py",
+          "src/edara/agent/research_design.py",
+          "src/edara/agent/exploration_basis.py",
+          "src/edara/agent/discovery_planning.py",
+          "src/edara/agent/turn_state.py",
+          "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/subject_api.py",
+          "src/edara/agent/subject_api_skills.py",
+          "tests/test_subject_api.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/proposal_kernel.py"
+        ]
+      },
+      "non_goals": [
+        "\u4e0d\u786c\u7f16\u7801\u5177\u4f53\u8bfe\u9898\u7684\u65b9\u6cd5\u3001\u6307\u6807\u6216\u7ed3\u8bba",
+        "\u4e0d\u91cd\u5efa\u63a7\u5236\u5668\uff0c\u4e0d\u6539\u5199\u5386\u53f2 run\u3001\u8bc4\u5ba1\u548c\u7528\u6237\u6587\u6863"
+      ],
+      "problem": "\u65b0\u7814\u7a76\u4ecd\u4f9d\u8d56\u5916\u90e8\u6750\u6599\u5305\uff1b\u7528\u6237\u53c2\u8003\u7ebf\u7d22\u5c1a\u672a\u8d2f\u901a Scope\u3001Policy \u4e0e\u67e5\u8be2\u89c4\u5212\uff1b\u957f\u4e0a\u4e0b\u6587\u6062\u590d\u4e0e\u88ab\u6d4b API \u6b63\u5f0f\u5b9e\u9a8c\u4ecd\u7f3a\u5c11\u901a\u7528\u63a5\u7ebf\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-0",
+        "stage-1",
+        "stage-2",
+        "stage-3",
+        "stage-4",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "\u539f\u59cb\u8bfe\u9898\u3001\u7528\u6237\u53c2\u8003\u4e0e\u53ef\u4fe1\u8f7b\u91cf\u7814\u7a76\u8bba\u6587\u95ed\u73af"
     }
   ],
   "registry_id": "edara-public-features",

@@ -6,7 +6,8 @@ from edara.agent.contracts import canonical_json_bytes
 from edara.agent.execution_state import EXECUTION_CODECS, prepare_skill, commit_skill_execution, read_skill_executions, validate_execution_transition
 from edara.agent.plan_state import PLAN_CODECS, prepare_plan_updates, read_plan, validate_plan_transition
 from edara.agent.research_contracts import build_research_scope
-from edara.agent.research_evidence_skills import TopicFrameV2Skill, build_research_topic_input
+from edara.agent.research_evidence_skills import (TopicFrameV2Skill, build_research_topic_input,
+    RESEARCH_TOPIC_INPUT_SCHEMA_V3, validate_research_topic_input)
 from edara.agent.research_workspace_v2 import RESEARCH_CODECS, ResearchWorkspaceV2
 from edara.agent.skill_contracts import build_skill_invocation
 from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, ObjectRef, StateStoreError, StateUpdate
@@ -26,6 +27,18 @@ def topic():
     text = "Study bounded test-time error correction."
     return build_research_topic_input(topic="Error correction", intent="Identify the failure boundary",
         source_id="fixture-topic", source_sha256=hashlib.sha256(text.encode()).hexdigest(), source_text=text)
+
+
+def test_topic_can_carry_user_reference_leads_without_promoting_them_to_evidence():
+    text = "Study risk forecasting.\nSee https://arxiv.org/abs/1234.5678 and https://github.com/example/project"
+    value = build_research_topic_input(topic="Risk forecasting", intent="Compare aggregation",
+        source_id="fixture-topic-refs", source_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        source_text=text, references=[
+            {"url": "https://arxiv.org/abs/1234.5678", "kind": "paper", "note": "reference"},
+            {"url": "https://github.com/example/project", "kind": "project", "note": "reference"},
+        ])
+    assert value["schema_version"] == RESEARCH_TOPIC_INPUT_SCHEMA_V3
+    assert len(validate_research_topic_input(value)["references"]) == 2
 
 
 class Proposer:
@@ -106,6 +119,33 @@ def test_topic_skill_persists_native_objects_without_invoking_v1_writer(tmp_path
         workspace = ResearchWorkspaceV2(store, input_refs=[source_ref])
         assert workspace.read_topic(source_ref.sha256) == topic()
         assert workspace.read_json(digest) == scope
+
+
+def test_topic_skill_carries_reference_leads_into_scope_as_unverified(tmp_path):
+    text = "Study risk forecasting.\nhttps://arxiv.org/abs/1234.5678"
+    captured = build_research_topic_input(
+        topic="Risk forecasting", intent="Compare aggregation", source_id="fixture-topic-lead",
+        source_sha256=hashlib.sha256(text.encode()).hexdigest(), source_text=text,
+        references=[{"url": "https://arxiv.org/abs/1234.5678", "kind": "paper", "note": "lead"}],
+    )
+    with create(tmp_path) as store:
+        source_ref = store.put_object("research_artifact", captured)
+        workspace = ResearchWorkspaceV2(store, input_refs=[source_ref])
+        skill = TopicFrameV2Skill(workspace, Proposer())
+        invocation = build_skill_invocation(
+            skill_spec=skill.skill_spec, source_state_ref=store.head().as_dict(),
+            plan_node_id="frame-reference-lead",
+            granted_permissions=skill.skill_spec["required_permissions"],
+            inputs={"topic_sha256": source_ref.sha256}, created_at="2026-09-05T00:00:00Z",
+        )
+        result = skill.execute(invocation)
+        scope = workspace.read_json(result["outputs"]["scope_sha256"])
+        assert scope["schema_version"] == "edara.research-scope/v2"
+        assert scope["reference_leads"] == [{
+            "url": "https://arxiv.org/abs/1234.5678", "kind": "paper", "note": "lead",
+            "status": "unverified_user_lead",
+        }]
+        assert "evidence" not in scope
 
 
 def test_native_sources_reuse_verified_blob_files_and_reject_corruption(tmp_path):

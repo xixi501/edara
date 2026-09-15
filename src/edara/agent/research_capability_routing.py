@@ -8,6 +8,7 @@ from .json_objects import _parse_canonical_json
 from .research_autonomy import derive_research_obligation_state
 from .research_evidence_contracts import RESEARCH_MODEL_FAILURE_SCHEMA, validate_candidate_review_v2, validate_evidence_gap, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_research_artifact_collection
 from .research_evidence_skills import ATOM_EXTRACT_CAPABILITY, ATOM_FOCUS_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_REVIEW_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY, EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_QUERY_CAPABILITY, EVIDENCE_RELATION_CAPABILITY, EVIDENCE_STATEMENT_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, IDENTITY_MERGE_CAPABILITY, PASSAGE_RANK_CAPABILITY, PDF_PARSE_CAPABILITY, QUERY_PLAN_CAPABILITY, SCREEN_CAPABILITY, SEARCH_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY, TOPIC_FRAME_CAPABILITY, ZERO_SHA256, validate_research_topic_input
+from .subject_api_skills import CAPABILITY as SUBJECT_API_CAPABILITY
 from .skill_contracts import canonical_sha256
 from .store_v2 import ObjectRef, StateReadView
 from .native_routing import NativeRoutingState
@@ -53,6 +54,7 @@ RESEARCH_CAPABILITIES = frozenset(
     DISCOVERY_CAPABILITIES
     | FULLTEXT_ATOMIZATION_CAPABILITIES
     | EVIDENCE_GRAPH_CAPABILITIES
+    | {SUBJECT_API_CAPABILITY}
 )
 
 
@@ -75,6 +77,7 @@ RESEARCH_PRIMARY_OUTPUT = {
     EVIDENCE_RELATION_CAPABILITY: "relation_index_sha256",
     EVIDENCE_GRAPH_CAPABILITY: "evidence_graph_sha256",
     EVIDENCE_COVERAGE_CAPABILITY: "coverage_sha256",
+    SUBJECT_API_CAPABILITY: "response_sha256",
 }
 
 
@@ -91,6 +94,7 @@ _EXECUTION_MODES = {
     ATOM_FOCUS_CAPABILITY: "kernel_auto",
     EVIDENCE_STATEMENT_CAPABILITY: "kernel_auto",
     EVIDENCE_GRAPH_CAPABILITY: "kernel_auto",
+    SUBJECT_API_CAPABILITY: "policy_choice",
 }
 
 
@@ -574,26 +578,19 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
         node_id: str,
         fault_sha256: str,
     ) -> CapabilityReduction:
-        """Offer query revision and provider retry without choosing either route."""
+        """Retry the recorded query before treating provider failure as research feedback.
+
+        A provider outage is an infrastructure event.  The first continuation keeps
+        the query text and its material binding unchanged; query revision is only
+        created after a subsequent attempt still reports no usable provider.
+        """
 
         nodes = {str(item["node_id"]): dict(item) for item in context.plan["nodes"]}
-        focus = next((
-            item
-            for item in nodes.values()
-            if item["capability_id"] == ATOM_FOCUS_CAPABILITY
-            and item["state"] == "verified"
-        ), None)
-        query = None if focus is None else research_node(
-            QUERY_PLAN_CAPABILITY,
-            [str(focus["node_id"])],
-            {"fault": fault_sha256, "strategy": "revise_query"},
-            state="ready",
-        )
         source_plan_node = str(nodes[node_id]["dependencies"][0])
         retry = research_node(
             SEARCH_CAPABILITY,
             [source_plan_node],
-            {"fault": fault_sha256, "strategy": "alternate_provider"},
+            {"fault": fault_sha256, "strategy": "retry_same_query_after_backoff"},
             state="ready",
         )
         match = re.search(r"-q(\d+)$", node_id)
@@ -613,9 +610,8 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
         # Existing node dependencies are immutable. Replace only the failed
         # branch's descendants, wiring them to the new provider retry.
         replacements = {node_id: str(retry["node_id"])}
-        # During initial discovery there is no reviewed Atom or EvidenceGap
-        # authorizing a query revision yet. Retry the existing bounded query.
-        continuations = [retry] if query is None else [query, retry]
+        # Do not rewrite a query while the provider route is still unresolved.
+        continuations = [retry]
         pending = invalidated - {node_id}
         while pending:
             ready = sorted(key for key in pending
@@ -639,6 +635,47 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 "pivot_kind": "provider_fault",
                 "pivot_node_id": node_id,
                 "resolution_reason_code": "provider_route_alternatives_added",
+            },
+        )
+
+    def query_revision_reduction(
+        self,
+        context: CapabilityRoutingContext,
+        *,
+        node_id: str,
+        reason_sha256: str,
+    ) -> CapabilityReduction:
+        """Replace a genuinely empty search branch with a Policy query revision."""
+        nodes = {str(item["node_id"]): dict(item) for item in context.plan["nodes"]}
+        invalidated = {node_id}
+        while True:
+            descendants = {
+                key for key, node in nodes.items()
+                if node["state"] not in {"invalidated", "superseded"}
+                and invalidated.intersection(node["dependencies"])
+            }
+            if descendants <= invalidated:
+                break
+            invalidated.update(descendants)
+        topic = next(
+            item for item in nodes.values()
+            if item["capability_id"] == TOPIC_FRAME_CAPABILITY
+            and item["state"] == "verified"
+        )
+        query = research_node(
+            QUERY_PLAN_CAPABILITY,
+            [str(topic["node_id"])],
+            {"reason": reason_sha256, "strategy": "revise_query_after_zero_results"},
+            state="ready",
+        )
+        return CapabilityReduction(
+            node_states=tuple((key, "invalidated") for key in sorted(invalidated)),
+            continuations=(query,),
+            invalidation_candidates=tuple(sorted(invalidated)),
+            pivot_candidate={
+                "pivot_kind": "zero_results",
+                "pivot_node_id": node_id,
+                "resolution_reason_code": "query_revision_after_zero_results",
             },
         )
 
@@ -1156,6 +1193,29 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
         raise ArtifactValidationError("Full-text capability is unsupported.")
 
 
+class SubjectAPICoordinator(_ResearchCoordinatorBase):
+    """Route an explicitly prepared model-under-test request.
+
+    The request is written by the Harness and bound to the plan node.  This
+    coordinator never invents prompts, selects credentials, or falls back to a
+    research role; it only exposes a ready request to the injected Subject API
+    Skill and preserves its response as an observation.
+    """
+
+    coordinator_id = "subject-api-coordinator-v1"
+    capability_ids = frozenset({SUBJECT_API_CAPABILITY})
+
+    def prepare_invocation(self, context, node):
+        self._node_and_dependencies(context, SUBJECT_API_CAPABILITY)
+        store = _validated_store(context)
+        request = store.view.reference("subject_api_requests", str(node["node_id"]))
+        if request is None:
+            raise ArtifactValidationError(
+                "Subject API node lacks its Harness-bound request."
+            )
+        return {"request_sha256": request.sha256}
+
+
 class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
     coordinator_id = "evidence-graph-coordinator-v1"
     capability_ids = EVIDENCE_GRAPH_CAPABILITIES
@@ -1456,6 +1516,7 @@ def build_research_coordinator_registry() -> CapabilityCoordinatorRegistry:
             LiteratureDiscoveryCoordinator(),
             FullTextAtomizationCoordinator(),
             EvidenceGraphCoordinator(),
+            SubjectAPICoordinator(),
         ),
         expected_capabilities=sorted(RESEARCH_CAPABILITIES),
     )

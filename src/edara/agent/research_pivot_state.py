@@ -17,7 +17,7 @@ def validate_research_pivot(value):
     StateRef.parse(value["source_state_ref"])
     for field in ("pivot_id", "pivot_node_id", "reason_code"):
         _identifier(value[field], field)
-    if value["pivot_kind"] not in {"provider_fault", "screening_revision", "evidence_gap",
+    if value["pivot_kind"] not in {"provider_fault", "zero_results", "screening_revision", "evidence_gap",
             'proposal_local_revision', 'proposal_evidence_gap'} or value["status"] != "routes_available":
         raise StateStoreError("Research pivot must preserve its unresolved route choice.")
     for field, kind in (("trigger_attempt", "action_attempt"), ("original_plan", "plan_header"), ("result_plan", "plan_header")):

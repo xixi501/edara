@@ -49,6 +49,9 @@ _PERMISSIONS = frozenset(
         "filesystem_write",
         "model_calls",
         "network",
+        # Kept separate from research model calls: only the Harness may grant
+        # access to the model-under-test adapter.
+        "subject_api",
     }
 )
 

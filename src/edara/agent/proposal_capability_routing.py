@@ -55,6 +55,7 @@ from .experiment_skills import (
 )
 from .experiment_cycle import validate_feedback_decision, validate_implementation_review
 from .exploration_basis import EXPLORATION_BIND_CAPABILITY
+from .research_design import CAPABILITY as RESEARCH_BIND_CAPABILITY
 from .experiment_input import ADOPT_CAPABILITY
 from .experiment_qualification import DEFINITION_CAPABILITY, CHECKER_REVIEW_CAPABILITY
 from .paper_phase import paper_configured
@@ -116,6 +117,7 @@ PROPOSAL_PRIMARY_OUTPUT = {
     VERIFY_CAPABILITY: 'experiment_result_sha256',
     EVIDENCE_BIND_CAPABILITY: "evidence_view_sha256",
     EXPLORATION_BIND_CAPABILITY: "evidence_view_sha256",
+    RESEARCH_BIND_CAPABILITY: "evidence_view_sha256",
     PROBLEM_ANCHOR_CAPABILITY: "anchor_sha256",
     HYPOTHESIS_COMPOSE_CAPABILITY: "candidate_sha256",
     HYPOTHESIS_RIVAL_CAPABILITY: "candidate_sha256",
@@ -151,6 +153,7 @@ _EXECUTION_MODES.update({
     VERIFY_CAPABILITY: 'kernel_auto',
     EVIDENCE_BIND_CAPABILITY: "kernel_auto",
     EXPLORATION_BIND_CAPABILITY: "kernel_auto",
+    RESEARCH_BIND_CAPABILITY: "kernel_auto",
     RESOURCE_PREPARE_CAPABILITY: "policy_choice",
     CODE_GENERATE_CAPABILITY: "policy_choice",
     IMPLEMENTATION_REVIEW_CAPABILITY: "reviewer_gate",
@@ -287,7 +290,7 @@ class ProposalDesignCoordinator:
 
     coordinator_id = "proposal-design-coordinator-v1"
     capability_ids = frozenset((*PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY,
-                                EXPLORATION_BIND_CAPABILITY, RESOURCE_PREPARE_CAPABILITY,
+                                EXPLORATION_BIND_CAPABILITY, RESEARCH_BIND_CAPABILITY, RESOURCE_PREPARE_CAPABILITY,
                                 *EXPERIMENT_CAPABILITIES, ADOPT_CAPABILITY, *MEASUREMENT_CAPABILITIES,
                                 DEFINITION_CAPABILITY,CHECKER_REVIEW_CAPABILITY,*PAPER_CAPABILITIES))
 
@@ -920,6 +923,9 @@ class ProposalDesignCoordinator:
             inputs = dict(experiment_result_sha256=original,
                 implementation_review_sha256=output(review,'implementation_review_sha256'),
                 checker_sha256=input_value(review,'checker_sha256'))
+        elif capability_id == RESEARCH_BIND_CAPABILITY:
+            from .research_design import binding_inputs
+            inputs = binding_inputs(context.store.view, node)
         elif capability_id == EVIDENCE_BIND_CAPABILITY:
             from .native_proposal_state import binding_inputs
             inputs = binding_inputs(context.store.view)
@@ -929,11 +935,11 @@ class ProposalDesignCoordinator:
                 raise ArtifactValidationError("Exploratory Proposal lacks its imported source basis.")
             inputs = {"basis_sha256": reference.sha256}
         elif capability_id == PROBLEM_ANCHOR_CAPABILITY:
-            bind = dependency(EVIDENCE_BIND_CAPABILITY, EXPLORATION_BIND_CAPABILITY)
+            bind = dependency(EVIDENCE_BIND_CAPABILITY, EXPLORATION_BIND_CAPABILITY, RESEARCH_BIND_CAPABILITY)
             inputs = {
                 "evidence_view_sha256": output(bind, "evidence_view_sha256"),
                 "scope_sha256": (output(bind, "scope_sha256")
-                    if bind["skill_invocation"]["capability_id"] == EXPLORATION_BIND_CAPABILITY
+                    if bind["skill_invocation"]["capability_id"] in {EXPLORATION_BIND_CAPABILITY, RESEARCH_BIND_CAPABILITY}
                     else self.latest_execution_output(
                         store, [("research.topic.frame", "scope_sha256")], plan=plan)),
             }
@@ -1901,7 +1907,7 @@ class ProposalDesignCoordinator:
                 prefix=SWITCH_PREFIX,
             )
 
-        if capability_id in {EVIDENCE_BIND_CAPABILITY, EXPLORATION_BIND_CAPABILITY}:
+        if capability_id in {EVIDENCE_BIND_CAPABILITY, EXPLORATION_BIND_CAPABILITY, RESEARCH_BIND_CAPABILITY}:
             add(PROBLEM_ANCHOR_CAPABILITY, [node_id], outputs)
         elif capability_id == PROBLEM_ANCHOR_CAPABILITY:
             add(HYPOTHESIS_COMPOSE_CAPABILITY, [node_id], outputs)

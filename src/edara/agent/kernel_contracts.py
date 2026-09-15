@@ -59,7 +59,9 @@ _PERMISSION_FIELDS = {
     "filesystem_write",
     "model_calls",
     "network",
+    "subject_api",
 }
+_LEGACY_PERMISSION_FIELDS = _PERMISSION_FIELDS - {"subject_api"}
 
 
 _HARD_BUDGET_FIELDS = {
@@ -198,9 +200,12 @@ def _model_identity(value: object, context: str) -> dict[str, object]:
 
 
 def _permission_ceiling(value: object) -> dict[str, object]:
-    payload = _exact(value, _PERMISSION_FIELDS, "TaskRoot permission ceiling")
+    payload = _object(value, "TaskRoot permission ceiling")
+    if set(payload) != _LEGACY_PERMISSION_FIELDS and set(payload) != _PERMISSION_FIELDS:
+        raise ArtifactValidationError("TaskRoot permission ceiling fields are invalid.")
     result: dict[str, object] = {}
-    for field in sorted(_PERMISSION_FIELDS):
+    fields = _PERMISSION_FIELDS if set(payload) == _PERMISSION_FIELDS else _LEGACY_PERMISSION_FIELDS
+    for field in sorted(fields):
         allowed = payload[field]
         if not isinstance(allowed, bool):
             raise ArtifactValidationError(

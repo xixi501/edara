@@ -29,7 +29,7 @@ def validate_discovery_request(value):
 
 
 def current_intent(view):
-    requests = [view.read_object(r) for collection in ('discovery_requests', 'atomization_requests', 'repair_requests')
+    requests = [view.read_object(r) for collection in ('discovery_requests', 'atomization_requests', 'repair_requests', 'research_design_requests')
                 for _, r in view.references(collection)]
     return (default_research_plan_intent() if not requests else
             max(requests, key=lambda r:r['source_state_ref']['sequence'])['research_intent'])
@@ -74,22 +74,29 @@ def choices(context, *, after_shortlist=False):
                       + canonical_json_bytes(fields).decode().strip() + '\n</node>')
         offered.append(action)
 
-    # Planning is legal even after a successful but unhelpful search. The model
-    # supplies the reason and intent; no synthetic Reviewer verdict is required.
+    # Planning is legal after a genuine zero-result search.  A provider outage is
+    # handled first by retrying the same query; it must not be presented as a
+    # scientific reason to rewrite the query.
     feedback = []
+    provider_retry_pending = False
+    zero_result_feedback = False
     for k, n in nodes.items():
         if k not in outputs:
             continue
         if n['capability_id'] == SEARCH_CAPABILITY:
             receipt = context.workspace.read_json(outputs[k]['search_receipt_sha256'])
+            statuses = {str(item['status']) for item in receipt['provider_attempts']}
+            provider_retry_pending = provider_retry_pending or bool(statuses & {'unavailable', 'failed'})
+            zero_result_feedback = zero_result_feedback or 'zero_results' in statuses
             feedback.append({'node_id': k, 'query': receipt['query_text'],
                              'providers': receipt['provider_attempts'],
                              'titles': [c['title'] for c in receipt['candidates']]})
         elif n['capability_id'] == SCREEN_CAPABILITY:
             feedback.append({'node_id': k, 'review': context.workspace.read_json(outputs[k]['review_sha256'])})
-    add(QUERY_PLAN_CAPABILITY, [topic], 'Plan or revise executable queries for your current information need. '
-        'Explain what should change in research_intent. Committed retrieval feedback: '
-        + json.dumps(feedback, ensure_ascii=True, separators=(',', ':')))
+    if not provider_retry_pending:
+        add(QUERY_PLAN_CAPABILITY, [topic], 'Plan or revise executable queries for your current information need. '
+            'Explain what should change in research_intent. Committed retrieval feedback: '
+            + json.dumps(feedback, ensure_ascii=True, separators=(',', ':')))
 
     current_query_nodes = [
         item['skill_invocation']['plan_node_id']
@@ -107,9 +114,13 @@ def choices(context, *, after_shortlist=False):
                         and key in n['dependencies'] and k.endswith(f'-q{index}')]
             if previous:
                 receipts = [context.workspace.read_json(outputs[k]['search_receipt_sha256']) for k in previous]
-                if any(any(p['status'] in {'completed', 'zero_results'} for p in r['provider_attempts']) for r in receipts):
+                statuses = {str(p['status']) for r in receipts for p in r['provider_attempts']}
+                if 'completed' in statuses or ('zero_results' in statuses and not ({'unavailable', 'failed'} & statuses)):
                     continue
-            add(SEARCH_CAPABILITY, [key], 'Execute this query, or retry its recorded unavailable providers: '
+            explanation = ('Retry the same query after the provider backoff, then use the other enabled '
+                           'providers if the current provider remains unavailable: '
+                           if previous else 'Execute this query: ')
+            add(SEARCH_CAPABILITY, [key], explanation
                 + json.dumps(query, ensure_ascii=True, separators=(',', ':')), index=index)
 
     sources = [k for k, n in active.items() if n['capability_id'] in {SEARCH_CAPABILITY, IDENTITY_MERGE_CAPABILITY}
@@ -149,6 +160,8 @@ def plan_nodes(view, turn):
                  atom_choices(context) if active_atomization(plan) else choices(context))
     from .output_feedback import repair_choices
     available += repair_choices(context)
+    from .research_design import choices as design_choices
+    available += design_choices(context)
     action = turn['selected_action']
     if turn['policy_decision']['schema_version'] == 'edara.agent-policy-decision/v3':
         from .parameterized_planning import catalogue, bind_selection
@@ -209,6 +222,11 @@ def selected_request(view, turn):
                 source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent'])
     action = turn['selected_action']
     node_id = turn['policy_decision']['add_nodes'][0]['node_id']
+    from .research_design import CAPABILITY as DESIGN_BIND, REQUEST_SCHEMA as DESIGN_REQUEST, validate_request as validate_design_request
+    if action['capability_id'] == DESIGN_BIND:
+        from .parameterized_planning import turn_materials
+        return 'research_design_requests', node_id, validate_design_request(dict(
+            schema_version=DESIGN_REQUEST, material_ids=turn_materials(view, turn), **body))
     if node_id.startswith('node-repair-'):
         from .parameterized_planning import turn_materials
         from .output_feedback import REQUEST_SCHEMA as SCHEMA, validate_request

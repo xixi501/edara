@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -21,6 +22,27 @@ from .task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
 
 def now():
     return datetime.now(timezone.utc).isoformat().replace('+00:00','Z')
+
+
+def _topic_references(text, extra_urls=()):
+    """Capture user-supplied links as auditable research leads, not evidence."""
+    references = []
+    seen = set()
+    lines = list(text.splitlines())
+    for line in lines + [str(url) for url in extra_urls]:
+        for url in re.findall(r"https?://[^\s)>]+", line):
+            url = url.rstrip(".,;:]")
+            if url in seen:
+                continue
+            seen.add(url)
+            lower = url.lower()
+            kind = ("paper" if any(token in lower for token in ("arxiv.org", "doi.org", "nature.com", "openreview.net"))
+                    else "project" if any(token in lower for token in ("github.com", "gitlab.com"))
+                    else "dataset" if any(token in lower for token in ("huggingface.co", "kaggle.com", "zenodo.org"))
+                    else "blog" if any(token in lower for token in ("medium.com", "mp.weixin.qq.com"))
+                    else "other")
+            references.append({"url": url, "kind": kind, "note": line.strip()[:2000]})
+    return references
 
 
 def package_sources():
@@ -66,7 +88,7 @@ def build_live_ports(store, workspace, config, context):
     from .experiment_resources import HTTPSResourceFetcher
     from .experiment_cycle import CodexCLIAdapter, LocalExperimentRunner
     from .experiment_skills import ExperimentCapabilityPack
-    from .exploration_basis import NativeExplorationBindSkill
+    from .exploration_basis import NativeExplorationBindSkill, NativeResearchMaterialsBindSkill
     from .research_evidence_skills import (LiteratureDiscoveryCapabilityPack, FullTextAtomizationCapabilityPack,
         EvidenceGraphCapabilityPack, DoclingDocumentParser)
     from .research_model_ports import DeepSeekEvidenceProposer, GLMEvidenceReviewer
@@ -149,6 +171,8 @@ def build_live_ports(store, workspace, config, context):
             review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix),
             resource_summary=resource_summary)
         binding = NativeEvidenceBindSkill(workspace) if target == 'proposal-prefix' else NativeExplorationBindSkill(workspace)
+        if target == 'exploratory-experiment':
+            skills.append(NativeResearchMaterialsBindSkill(workspace))
         skills.extend([binding,*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer,
             joint_review=config['schema_version'] in JOINT_SCHEMAS,
             grouped=config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'},
@@ -228,7 +252,32 @@ def build_live_ports(store, workspace, config, context):
             from .experiment_qualification import MeasurementDefinitionReviewSkill,ExperimentCheckerReviewSkill
             skills.extend([MeasurementDefinitionReviewSkill(workspace,measuring_reviewer),
                            ExperimentCheckerReviewSkill(workspace,measuring_reviewer)])
-    return SkillRegistry(skills),policy,tuple(models.values()),network_transport
+    # The model-under-test is an explicit, independently budgeted Harness
+    # port.  It is never inferred from the research roles and is only built
+    # when the frozen run configuration contains a subject_api section.
+    subject_port = None
+    subject_setting = config.get('subject_api')
+    if subject_setting is not None:
+        from .subject_api import LLMSubjectModelPort, validate_subject_runtime_config
+        validate_subject_runtime_config(subject_setting)
+        subject_ledger_path = Path(subject_setting['ledger_path'])
+        subject_ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        subject_ledger = LLMBudgetLedger(subject_setting['billing_policy'], subject_ledger_path)
+        subject_parameters = subject_setting['parameters']
+        subject_timeout = 900 * max(1, (subject_setting['limits']['request_output_token_bound'] + 65535) // 65536)
+        subject_client = LLMClient(
+            subject_setting['base_url'], '', model=subject_setting['identity']['model_id'],
+            max_tokens=subject_parameters['max_tokens'], temperature=subject_parameters['temperature'],
+            api_key_env=subject_setting['api_key_env'], max_retries=0, timeout=subject_timeout,
+            network_policy=model_network, billing_mode='priced',
+            request_options=subject_parameters['request_options'],
+            response_format_json=subject_parameters['response_format_json'],
+            billing_prompt_token_upper_bound=subject_setting['limits']['request_input_token_bound'],
+            billing_completion_token_upper_bound=subject_parameters['max_tokens'])
+        subject_port = LLMSubjectModelPort(subject_client, identity=subject_setting['identity'], ledger=subject_ledger)
+    if subject_port is None:
+        return SkillRegistry(skills),policy,tuple(models.values()),network_transport
+    return SkillRegistry(skills),policy,tuple(models.values()),network_transport,subject_port
 
 
 @dataclass
@@ -237,6 +286,7 @@ class Runtime:
     loop: NativeResearchLoop
     policy: NativePolicyModel
     context: NativeResearchContext
+    subject_port: object | None = None
 
     def close(self):
         from edara.llm.client import LLMClient
@@ -245,6 +295,9 @@ class Runtime:
             LLMClient.clear_budget()
         if ledger is not None and hasattr(ledger,'close'):
             ledger.close()
+        subject_ledger = getattr(self.subject_port, 'ledger', None)
+        if subject_ledger is not None and subject_ledger is not ledger and hasattr(subject_ledger, 'close'):
+            subject_ledger.close()
         self.context.close()
         self.store.close()
 
@@ -287,9 +340,19 @@ def _assemble(store, config, input_refs, context, ports_builder):
     workspace = ResearchWorkspaceV2(store,input_refs=input_refs)
     previous = LLMClient._budget_ledger
     try:
-        registry,policy,models,network = ports_builder(store,workspace,config,context)
+        supplied = ports_builder(store,workspace,config,context)
+        # Test and Harness builders may provide a fifth, explicit SubjectModelPort.
+        # The product builder intentionally does not create one implicitly: a
+        # model-under-test must be injected with its own credentials and budget.
+        if not isinstance(supplied, (tuple, list)) or len(supplied) not in {4, 5}:
+            raise StateStoreError('Port builder must return (registry, policy, models, network[, subject_port]).')
+        registry,policy,models,network = supplied[:4]
+        subject_port = supplied[4] if len(supplied) == 5 else None
+        if subject_port is not None:
+            from .subject_api_skills import SubjectAPIExperimentSkill
+            registry = registry.extend((SubjectAPIExperimentSkill(workspace, subject_port),))
         loop = NativeResearchLoop(store,registry=registry,model_ports=models,network_transport=network,research_context=context)
-        return Runtime(store,loop,policy,context)
+        return Runtime(store,loop,policy,context,subject_port)
     except BaseException:
         ledger = LLMClient._budget_ledger
         if ledger is not previous:
@@ -299,7 +362,8 @@ def _assemble(store, config, input_refs, context, ports_builder):
         raise
 
 
-def create_run(path, *, topic_path, config, target, basis_path=None, experiment_input_path=None, ports_builder=None):
+def create_run(path, *, topic_path, config, target, basis_path=None, experiment_input_path=None,
+               reference_urls=(), ports_builder=None):
     from .research_evidence_skills import build_research_topic_input
     config = validate_config(config,target=target)
     if experiment_input_path is not None and (basis_path is not None or target != 'exploratory-experiment'
@@ -315,7 +379,8 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
         raise StateStoreError('The captured topic is empty.')
     topic = build_research_topic_input(topic=text.strip().splitlines()[0].lstrip('# ').strip(),
         intent=config['research']['intent'],source_id='captured-topic',
-        source_sha256=hashlib.sha256(raw).hexdigest(),source_text=text.strip())
+        source_sha256=hashlib.sha256(raw).hexdigest(),source_text=text.strip(),
+        references=_topic_references(text.strip(), reference_urls))
     context = create_context(config)
     store = None
     runtime = None
@@ -347,13 +412,16 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
                     captured, experiment_proof_ref = capture_continuation(store,captured)
                 experiment_input_ref = store.put_object('experiment_input', captured)
                 basis = bundle_read(captured,captured['roots']['basis'])
-            elif basis_path is None:
-                raise StateStoreError('Exploratory experiment requires an explicit source-basis file.')
-            else:
+            elif basis_path is not None:
                 basis = validate_exploration_basis(json.loads(_checked_path(Path(basis_path)).read_text(encoding='utf-8')))
-            if basis['topic_sha256'] != topic['source_sha256']:
-                raise StateStoreError('Exploration basis belongs to another captured topic.')
-            basis_ref = store.put_object('research_artifact', basis)
+            else:
+                # A raw topic is a valid new research start. The legacy basis
+                # remains optional for explicit historical continuation.
+                basis = None
+            if basis is not None:
+                if basis['topic_sha256'] != topic['source_sha256']:
+                    raise StateStoreError('Exploration basis belongs to another captured topic.')
+                basis_ref = store.put_object('research_artifact', basis)
         runtime = _assemble(store,config,[input_ref],context,ports_builder or build_live_ports)
         capsule = lambda content:store.put_blob('run_capsule',CAPSULE_SCHEMA,content).as_dict()
         registry = runtime.loop.registry
@@ -361,7 +429,8 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
             uncertainties=sorted(config['research']['uncertainties']),stop_conditions=['Deliver the independently checked target or an explicit pause.'],
             created_at=now(),initial_input_capsules=[input_ref.as_dict()],hard_budget=config['hard_budget'],
             permission_ceiling=dict(credential_access=True,external_execution=target=='exploratory-experiment',filesystem_read=True,
-                filesystem_write=True,model_calls=True,network=True),
+                filesystem_write=True,model_calls=True,network=True,
+                subject_api=target=='exploratory-experiment'),
             allowed_capabilities=sorted(['agent.plan.extend',*registry._skills]),
             policy_identity=config['roles']['policy']['identity'],
             reviewer_identity=dict(adapter_id='native-completion-v1',model_id='deterministic-native-completion',provider_endpoint_id='local-evaluator'),

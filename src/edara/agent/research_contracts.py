@@ -8,6 +8,7 @@ from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
 
 RESEARCH_SCOPE_SCHEMA = "edara.research-scope/v1"
+RESEARCH_SCOPE_SCHEMA_V2 = "edara.research-scope/v2"
 
 
 LITERATURE_QUERY_PLAN_SCHEMA = "edara.literature-query-plan/v1"
@@ -105,8 +106,11 @@ def validate_research_scope(value: object) -> dict[str, object]:
         "schema_version", "scope_id", "topic", "intent", "objects", "tasks",
         "methods", "mechanisms", "constraints", "unknowns", "include", "exclude",
     }
+    if isinstance(value, Mapping) and value.get("schema_version") == RESEARCH_SCOPE_SCHEMA_V2:
+        fields.add("reference_leads")
     raw = _exact(value, fields, "ResearchScope")
-    if raw["schema_version"] != RESEARCH_SCOPE_SCHEMA:
+    schema = raw["schema_version"]
+    if not isinstance(schema, str) or schema not in {RESEARCH_SCOPE_SCHEMA, RESEARCH_SCOPE_SCHEMA_V2}:
         raise ArtifactValidationError("ResearchScope schema is unsupported.")
     normalized = {
         "schema_version": RESEARCH_SCOPE_SCHEMA,
@@ -122,6 +126,25 @@ def validate_research_scope(value: object) -> dict[str, object]:
         "include": _texts(raw["include"], "ResearchScope inclusion", allow_empty=False),
         "exclude": _texts(raw["exclude"], "ResearchScope exclusion", allow_empty=False),
     }
+    if schema == RESEARCH_SCOPE_SCHEMA_V2:
+        leads = raw["reference_leads"]
+        if not isinstance(leads, list) or len(leads) > 32:
+            raise ArtifactValidationError("ResearchScope reference leads are invalid.")
+        normalized_leads = []
+        for lead in leads:
+            if not isinstance(lead, Mapping) or set(lead) != {"url", "kind", "note", "status"}:
+                raise ArtifactValidationError("ResearchScope reference lead fields are invalid.")
+            url, kind, note, status = (lead[k] for k in ("url", "kind", "note", "status"))
+            if (not isinstance(url, str) or re.fullmatch(r"https?://[^\s]{1,2048}", url) is None
+                    or not isinstance(kind, str) or kind not in {"paper", "blog", "project", "dataset", "other"}
+                    or not isinstance(note, str) or len(note) > 2000
+                    or status != "unverified_user_lead"):
+                raise ArtifactValidationError("ResearchScope reference lead is invalid.")
+            normalized_leads.append({"url": url, "kind": kind, "note": note, "status": status})
+        if len({item["url"] for item in normalized_leads}) != len(normalized_leads):
+            raise ArtifactValidationError("ResearchScope reference leads are duplicated.")
+        normalized["schema_version"] = RESEARCH_SCOPE_SCHEMA_V2
+        normalized["reference_leads"] = normalized_leads
     return _canonical(normalized, id_field="scope_id", prefix="research-scope")
 
 
@@ -581,6 +604,7 @@ def audit_research_model_execution_usage(
 
 RESEARCH_ARTIFACT_VALIDATORS = {
     RESEARCH_SCOPE_SCHEMA: validate_research_scope,
+    RESEARCH_SCOPE_SCHEMA_V2: validate_research_scope,
     LITERATURE_QUERY_PLAN_SCHEMA: validate_literature_query_plan,
     PAPER_CANDIDATE_SCHEMA: validate_paper_candidate,
     LITERATURE_SEARCH_RECEIPT_SCHEMA: validate_literature_search_receipt,

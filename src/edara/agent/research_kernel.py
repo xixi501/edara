@@ -46,16 +46,19 @@ class ResearchEvidenceAgentKernel:
                 raise ArtifactValidationError('Discovery choices require the fixed current plan.')
             from .output_feedback import repair_choices
             repairs = repair_choices(self.context)
+            from .research_design import choices as design_choices
+            designs = design_choices(self.context)
             supplement = active_supplementation(self.context)
             selected_material_node = any(
                 n['state'] == 'ready' and n['node_id'].startswith(
                     ('node-repair-', 'node-evidence-supplement-')
                 ) for n in plan['nodes']
             )
-            if active_discovery(plan) or active_atomization(plan) or supplement or repairs or selected_material_node:
+            if active_discovery(plan) or active_atomization(plan) or supplement or repairs or designs or selected_material_node:
                 drafts = (evidence_choices(self.context) if supplement else
                           atom_choices(self.context) if active_atomization(plan) else choices(self.context))
                 drafts += repairs
+                drafts += designs
                 if drafts:
                     from .parameterized_planning import catalogue
                     drafts, materials = catalogue(drafts)

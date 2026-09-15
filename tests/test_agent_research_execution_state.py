@@ -35,6 +35,46 @@ def test_injected_source_failure_is_failed_resource_not_scientific_rejection():
         "reason_code": "provider_unavailable_requires_route_choice"}
 
 
+def _search_assessment_receipt(statuses):
+    return build_literature_search_receipt_v2(
+        query_plan_sha256="a" * 64,
+        query_id="query-routing",
+        query_text="routing test",
+        provider_attempts=[{
+            "provider": provider,
+            "status": status,
+            "result_count": 0,
+            "failure_class": None if status == "zero_results" else "resource_unavailable",
+            "reason_code": "provider_zero_results" if status == "zero_results" else "rate_limited",
+            "request_sha256": chr(97 + index) * 64,
+        } for index, (provider, status) in enumerate(statuses)],
+        validation_injected=False,
+        candidates=[],
+    )
+
+
+@pytest.mark.parametrize("statuses, expected", [
+    ([('arxiv', 'zero_results'), ('openalex', 'zero_results')],
+     dict(provider_fault=False, query_revision=True, failed=True,
+          reason_code='search_zero_results_requires_query_revision')),
+    ([('arxiv', 'unavailable'), ('openalex', 'unavailable')],
+     dict(provider_fault=True, query_revision=False, failed=False,
+          reason_code='search_provider_unavailable_requires_retry')),
+    ([('arxiv', 'zero_results'), ('openalex', 'unavailable')],
+     dict(provider_fault=True, query_revision=False, failed=False,
+          reason_code='search_provider_unavailable_requires_retry')),
+])
+def test_search_feedback_separates_direction_from_provider_failure(statuses, expected):
+    receipt = _search_assessment_receipt(statuses)
+    result = {"status": "completed", "outputs": {
+        "search_receipt_sha256": canonical_sha256(receipt), "candidate_count": 0},
+        "outcome": "not_assessed", "reason_code": "search_finished"}
+    assessment = assess_research_result(SEARCH_CAPABILITY, result, lambda sha: receipt, discovery=True)
+    for key in ("provider_fault", "query_revision", "failed"):
+        assert assessment[key] is expected[key]
+    assert assessment["result"]["reason_code"] == expected["reason_code"]
+
+
 def test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution(tmp_path):
     with AgentStateStoreV2.create(tmp_path, codecs=NATIVE_CODECS, validators=NATIVE_VALIDATORS,
             source_manifest={"fixture": "research attempt integrity"}) as store:

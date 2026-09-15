@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Mapping
 from .kernel_contracts import _validate_task_root_fields, derive_task_id
-from .research_evidence_skills import RESEARCH_TOPIC_INPUT_SCHEMA
+from .research_evidence_skills import RESEARCH_TOPIC_INPUT_SCHEMA, RESEARCH_TOPIC_INPUT_SCHEMA_V3
 from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectCodec, ObjectRef, StateReadView, StateStoreError, StateUpdate
 
 TASK_SCHEMA = "edara.agent-task-root/v2"
@@ -26,7 +26,8 @@ def _input_refs(value: object, context: str) -> list[dict[str, object]]:
     if not isinstance(value, list):
         raise StateStoreError(f"{context} must be a list.")
     refs = [ObjectRef.parse(item) for item in value]
-    if any(ref.kind != "research_artifact" or ref.object_schema != RESEARCH_TOPIC_INPUT_SCHEMA for ref in refs):
+    if any(ref.kind != "research_artifact" or ref.object_schema not in {
+            RESEARCH_TOPIC_INPUT_SCHEMA, RESEARCH_TOPIC_INPUT_SCHEMA_V3} for ref in refs):
         raise StateStoreError("Native research input requires a captured topic.")
     if len({ref.sha256 for ref in refs}) != len(refs):
         raise StateStoreError("Native research inputs are duplicated.")

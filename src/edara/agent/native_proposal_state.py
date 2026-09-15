@@ -229,6 +229,15 @@ def validate_native_proposal_transition(view, batch):
         if set(actual_artifacts) != expected_artifacts or len(actual_artifacts) != len(expected_artifacts):
             raise StateStoreError('Research artifacts differ from Skill outputs and coordinator observations.')
         from .exploration_basis import EXPLORATION_BIND_CAPABILITY, build_exploration_view
+        from .research_design import CAPABILITY as RESEARCH_BIND_CAPABILITY, derive_binding
+        if call['capability_id'] == RESEARCH_BIND_CAPABILITY:
+            basis, bound, scope = derive_binding(view, call)
+            for key, value in (('basis_sha256', basis), ('evidence_view_sha256', bound), ('scope_sha256', scope)):
+                sha = execution['skill_result']['outputs'][key]
+                matches = [u for u in batch.updates if u.collection == 'research_artifacts' and u.key == sha]
+                if len(matches) != 1 or view.read_object(matches[0].value) != value:
+                    raise StateStoreError('Research design binding differs from its Policy-selected native sources.')
+            continue
         if call['capability_id'] == 'experiment.design.adopt':
             # The dedicated validator rebuilds the complete adopted view and
             # design from captured input; no old control/completion is imported.

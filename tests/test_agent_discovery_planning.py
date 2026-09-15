@@ -87,7 +87,11 @@ def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outco
         loop.step(created_at=f.NOW, policy_model=policy)
         prepared = loop.kernel.prepare_turn(plan=read_plan(store.view()))
         capabilities = {a['capability_id'] for a in prepared.legal_actions}
-        assert QUERY_PLAN_CAPABILITY in capabilities
+        if outcome == 'unavailable':
+            assert QUERY_PLAN_CAPABILITY not in capabilities
+            assert (prepared.auto_action and prepared.auto_action['capability_id'] == SEARCH_CAPABILITY) or SEARCH_CAPABILITY in capabilities
+        else:
+            assert QUERY_PLAN_CAPABILITY in capabilities
         assert (IDENTITY_MERGE_CAPABILITY in capabilities) == (outcome == 'candidates')
         from edara.agent.research_capability_routing import outputs_by_node
         outputs = outputs_by_node(store.view())
@@ -95,6 +99,11 @@ def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outco
         receipt = store.read_object(store.object_ref(receipt_sha))
         assert receipt['validation_injected'] is False
         assert receipt['candidates'] or receipt['status'] != 'completed'
+        if outcome != 'candidates':
+            # The route is the assertion here: an empty result exposes query
+            # revision, while a provider fault exposes only retry/availability.
+            # The remainder of this test exercises candidate screening.
+            return
         # A different fake model answer under the SAME state chooses a different
         # capability; production contains no such priority table.
         transport.choose_action = lambda view, default: next(a for a in view['legal_actions']

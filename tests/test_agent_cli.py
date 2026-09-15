@@ -85,6 +85,38 @@ def test_runtime_resume_preserves_task_and_configuration(tmp_path):
         runtime.open_store(root)
 
 
+def test_runtime_captures_explicit_reference_leads_without_legacy_basis(tmp_path):
+    topic = tmp_path / 'topic.md'
+    topic.write_text('# Risk aggregation\nCompare independent and interactive forecasts.\n', encoding='utf-8')
+    config = f.configuration('evidence-prefix')
+    root = tmp_path / 'run'
+    with runtime.create_run(root, topic_path=topic, config=config, target='evidence-prefix',
+                            reference_urls=['https://arxiv.org/abs/1234.5678'],
+                            ports_builder=f.build_ports) as task:
+        captured = task.store.read_object(task.store.view().reference('inputs',
+            task.store.view().get('task', 'root')['initial_input_capsules'][0]['sha256']))
+        assert captured['schema_version'] == 'edara.research-topic-input/v3'
+        assert captured['references'] == [{
+            'url': 'https://arxiv.org/abs/1234.5678', 'kind': 'paper',
+            'note': 'https://arxiv.org/abs/1234.5678',
+        }]
+
+
+def test_exploratory_topic_can_start_without_legacy_basis(tmp_path):
+    topic = tmp_path / 'topic.md'
+    topic.write_text('# Risk aggregation\nStart from the captured topic.\n', encoding='utf-8')
+    config = f.configuration('exploratory-experiment')
+    config['experiment']['python_executable'] = str(Path(__file__).parents[1] / '.venv' / 'Scripts' / 'python.exe')
+    config['experiment']['resource_root'] = str(tmp_path / 'resources')
+    root = tmp_path / 'run'
+    with runtime.create_run(root, topic_path=topic, config=config,
+                            target='exploratory-experiment', ports_builder=f.build_ports) as task:
+        from edara.agent.plan_state import read_plan
+        plan = read_plan(task.store.view())
+        assert plan['nodes'][0]['capability_id'] == 'research.topic.frame'
+        assert task.store.view().reference('exploration_basis', 'current') is None
+
+
 def test_runtime_configuration_refuses_implicit_live_or_budget_expansion():
     config = f.configuration()
     config['network']['mode']='strict'

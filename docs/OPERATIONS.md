@@ -1,5 +1,13 @@
 # 安装、运行接口与恢复
 
+## 提供 topic 参考资料
+
+用户可以在 topic 中附上论文、博客、数据集或项目链接，也可以使用重复的 `--reference` 参数。它们只作为待核验线索进入研究上下文；来源正文、版本和独立评审完成前不会成为 Evidence。被测模型 API 另有 `experiment.subject_api.run` 能力：Harness 以注入的 `SubjectModelPort` 提供模型调用，凭据、预算和原始响应不进入 Policy 或 Codex。自定义 ports builder 可以返回传统四元组后再附第五项受控端口，Runtime 才注册该能力；没有注入受控端口时，运行不会把研究角色模型误当成被测模型。线上适配可使用 `LLMSubjectModelPort`，并传入独立 ledger；它只通过原始响应观察器取得字节，不复用研究角色的账本或凭据。产品运行也可以在冻结配置中显式提供 `subject_api`：其中的模型身份、HTTPS endpoint、API key 环境变量、D 盘独立 ledger、费率和 token 上限必须完整绑定；没有该配置时不会创建被测模型端口。
+
+topic Markdown 中的 `http://` 或 `https://` 链接会被保存为待核验研究线索；也可以在新 run 中重复使用 `--reference <URL>`。例如：`edara-agent run --target exploratory-experiment --topic D:/topic.md --config D:/config.json --reference https://arxiv.org/abs/...`。线索会显示在 Policy 和查询规划上下文中，但不会自动提升为 Evidence。检索或原子材料形成后，Policy 可以直接选择当前材料进入探索设计，系统保存每份材料的来源、评审状态和限制；这不等于完整文献覆盖。系统必须先获取和核对来源，再由对应 Reviewer 判断是否可用。用户提供的私有、付费或无法访问材料会形成具体资源缺项，run 从保存的暂停状态继续。
+
+新 topic 不需要 `--basis`。该参数和 `--experiment-input` 仅用于明确的历史设计续接；续接仍重新绑定当前状态、资源和代码身份。
+
 资源准备后的导出包含 `resource_handoffs` 和可读的 Proposal 资源交接区，按每次准备记录保留缺项及其卡片绑定。未知下载来源、未明确的步骤关系和未核实的版本不会补写成已知。已配置但尚不存在的文件可以由用户放到原路径，再由资源 Skill 重检；内容不匹配仍报告缺项。连续研究配置允许 Policy 在重检同一卡片、设计修订和暂停之间选择，不能把资源暂缺理解为必须改换实验。Proposal 新提出但冻结配置未登记的本地资源，在 run 暂停且没有未完成 turn 时可用 `edara-agent supply-resource --run-dir <run> --execution-card-sha256 <sha256> --asset-id <id> --file <path> --source-note <source>` 登记。该命令只保存绑定当前执行卡和文件字节的审计输入，不宣告资源就绪；恢复后仍由资源 Skill 重检。
 
 v11 连续研究在 Policy stop 后自动执行论文 compose、独立 review 和 PDF export。运行时配置的 `paper` 区绑定 `tectonic_executable`；`preflight --config` 会同时检查 Docker 实验镜像、campaign 和该编译器。`export --paper-output` 只复制已经独立接受并成功编译的论文文件，缺少 accepted paper review 或 PDF 时拒绝导出。v10 运行保持原有停止语义。
@@ -181,7 +189,7 @@ OpenAlex 候选保留论文元数据，只采用符合既有 HTTPS 约束的直�
 
 最初检索阶段发生已识别的提供商故障时，恢复路线复用原有查询及已验证课题前缀，不要求提前存在 TechnicalAtom。全文获取失败会在新 receipt 中分别记录 HTTP 状态、`Retry-After` 和失败阶段；`429` 表示服务明确限流，`provider_server_error` 表示服务端响应错误，`timeout` 仍按发生阶段解释。只有服务实际返回这些信号时才能据此判断原因，旧的宽泛诊断不能反推为限流。
 
-可重试的 arXiv HTTP 响应最多沿用该次请求已有的有界重试；`Retry-After` 不超过单次超时时才等待，超过边界时立即保留失败供 Agent 决策。全文全部不可用后，Policy 可以选择修改查询、换材料或其他合法动作；选择查询规划时，执行提交绑定本次失败集合，查询 Skill 获得诊断和原研究意图。系统不自动替 Policy 决定替代查询。
+检索失败按原因分路由。`zero_results` 表示已完成请求但没有候选，才进入查询方向反馈，允许 Policy 改写查询。`rate_limited`、超时、服务端错误和其他提供方不可用表示基础设施问题：先按 `Retry-After` 或现有有界退避等待并重试同一查询，保留原查询、请求身份和失败 receipt；仍不可用时再使用查询中已启用的其他提供方。只有在重试和可用提供方都不能取得结果后，才向 Policy 暴露改写查询的选项。混合结果保留每个提供方的状态，不能因为其中一个限流就把整次检索判为零结果。全部提供方都不可用时，状态是资源阻塞，不是科学上的零结果。
 
 下一轮选择中的每个全文材料显示该来源已有的状态和尝试次数。历史分支的失败用于解释此前发生了什么，历史分支的成功不会让当前分支跳过必要获取。Policy 仍可再次选择同一来源；若真实输入没有变化并重复同类失败，既有停滞检查会要求改变材料或研究策略。
 

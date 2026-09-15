@@ -63,9 +63,14 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             adopted = view.reference('experiment_inputs', 'current')
             reference = adopted or view.reference('exploration_basis', 'current')
             if reference is None:
-                raise StateStoreError('Exploratory experiment initialization lacks its source basis.')
-            frame = research_node('experiment.design.adopt' if adopted is not None else EXPLORATION_BIND_CAPABILITY, [],
-                                  {('input_bundle_sha256' if adopted is not None else 'basis_sha256'): reference.sha256}, state='ready')
+                # New research starts from the captured topic. Explicit basis
+                # and reviewed-input imports remain available for historical
+                # continuation, but are not a prerequisite for a new topic.
+                frame = minimum_research_evidence_nodes()[0]
+                frame["state"] = "ready"
+            else:
+                frame = research_node('experiment.design.adopt' if adopted is not None else EXPLORATION_BIND_CAPABILITY, [],
+                                      {('input_bundle_sha256' if adopted is not None else 'basis_sha256'): reference.sha256}, state='ready')
         else:
             frame = minimum_research_evidence_nodes()[0]
             frame["state"] = "ready"

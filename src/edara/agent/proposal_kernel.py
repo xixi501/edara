@@ -2,7 +2,7 @@
 from __future__ import annotations
 from typing import Mapping
 from edara.errors import ArtifactValidationError
-from .capability_routing import CapabilityRoutingContext
+from .capability_routing import CapabilityActionDraft, CapabilityRoutingContext
 from .kernel_types import PreparedAgentTurn
 from .research_kernel import ResearchEvidenceAgentKernel
 from .skill_contracts import canonical_sha256
@@ -16,6 +16,7 @@ from .proposal_capability_routing import (
 )
 from .proposal_skills import (PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY,
     DESIGN_REVIEW_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY, DESIGN_REVISE_CAPABILITY)
+from .research_capability_routing import SUBJECT_API_CAPABILITY
 EVIDENCE_PREFIX_VERIFY_CAPABILITY = "evidence.prefix.verify"
 
 class ProposalAgentKernel(ResearchEvidenceAgentKernel):
@@ -122,6 +123,23 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             self.proposal_coordinator.prepare_actions(
                 self.context
             )
+        )
+        # A Harness-bound subject call is a research action that may follow a
+        # Proposal result.  Keep it in the same Policy menu even while other
+        # Proposal nodes remain active; the request itself is still validated
+        # and owned by the research coordinator.
+        subject_nodes = [item for item in active
+                         if item['state'] == 'ready'
+                         and item['capability_id'] == SUBJECT_API_CAPABILITY]
+        drafts.extend(
+            CapabilityActionDraft(
+                action_type='execute_skill',
+                capability_id=SUBJECT_API_CAPABILITY,
+                plan_node_id=str(item['node_id']),
+                description='Execute the explicitly Harness-bound model-under-test request.',
+                execution_mode='policy_choice',
+            )
+            for item in subject_nodes
         )
         nodes = {str(item["node_id"]): item for item in plan["nodes"]}
         obligation_sha = self._obligation_sha(plan)

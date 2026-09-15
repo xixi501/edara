@@ -434,6 +434,47 @@ def test_evidence_gap_query_revision_accepts_two_bounded_queries() -> None:
     assert len(queries) == 2
 
 
+def test_query_planner_receives_user_reference_leads_as_unverified_context() -> None:
+    class _Model:
+        def __init__(self):
+            self.prompt = None
+
+        def call(self, **kwargs):
+            self.prompt = kwargs["prompt"]
+            query = {
+                "text": "low probability risk decision aggregation",
+                "purpose": "direct_validation",
+                "providers": ["arxiv"],
+                "coverage_targets": ["interaction mechanism"],
+                "parent_query_id": None,
+            }
+            return (
+                {"queries": [query]},
+                None,
+                {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
+            )
+
+    model = _Model()
+    DeepSeekEvidenceProposer(model, providers=["arxiv"]).plan_queries(
+        scope={
+            "topic": "low probability risk decision",
+            "reference_leads": [{
+                "url": "https://example.org/lead-paper",
+                "kind": "paper",
+                "note": "user supplied starting point",
+                "status": "unverified_user_lead",
+            }],
+        },
+        revision=1,
+        parent_plan=None,
+        evidence_gap=None,
+        revision_source=None,
+        prior_model_failure=None,
+    )
+    assert "https://example.org/lead-paper" in model.prompt
+    assert "unverified" in model.prompt.lower()
+
+
 def test_live_fulltext_reads_only_run_mounted_local_pdf(tmp_path: Path) -> None:
     local = tmp_path / "local-pdf"
     local.mkdir()

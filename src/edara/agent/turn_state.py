@@ -143,7 +143,7 @@ def validate_turn_transition(view, batch):
                 nodes.update({u.key: view.read_object(u.value)['node'] for u in batch.updates if u.collection == 'plan_nodes'})
                 headers = [u for u in batch.updates if u.collection == 'plan']
                 collection, key, expected_request = selected_request(view, turn)
-                requests = [u for u in batch.updates if u.collection in {'discovery_requests', 'atomization_requests', 'repair_requests'}]
+                requests = [u for u in batch.updates if u.collection in {'discovery_requests', 'atomization_requests', 'repair_requests', 'research_design_requests'}]
                 if (update.collection != 'turn_outcomes' or len(headers) != 1 or headers[0].value != update.value
                         or sorted(nodes.values(), key=lambda n:n['node_id']) != sorted(expected_nodes, key=lambda n:n['node_id'])
                         or len(requests) != 1 or requests[0].collection != collection or requests[0].key != key):
@@ -175,7 +175,7 @@ def validate_turn_transition(view, batch):
                         or ObjectRef.parse(record["prepared_ref"]) != view.reference("turn_invocations", update.key)
                         or not any(item.collection == "executions" and item.value == update.value for item in batch.updates)):
                     raise StateStoreError("Turn outcome lacks its atomic Skill result.")
-    if any(u.collection in {'discovery_requests', 'atomization_requests', 'repair_requests'} for u in batch.updates) and not any(
+    if any(u.collection in {'discovery_requests', 'atomization_requests', 'repair_requests', 'research_design_requests'} for u in batch.updates) and not any(
             u.collection == 'turn_outcomes' and view.get('turn_decisions', u.key)['selected_action']['action_type'] == 'propose_plan_delta'
             for u in batch.updates):
         raise StateStoreError('Discovery intent requires its selected planning turn.')

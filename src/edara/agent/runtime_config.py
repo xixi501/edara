@@ -136,6 +136,10 @@ def validate_config(value, *, target=None):
                 or value.get('campaign') is None):
             raise StateStoreError('Temporary model response exception requires its exact authorized campaign configuration.')
         fields.add('response_model_exception')
+    if isinstance(value, dict) and 'subject_api' in value:
+        from .subject_api import validate_subject_runtime_config
+        validate_subject_runtime_config(value['subject_api'])
+        fields.add('subject_api')
     if isinstance(value, dict) and value.get('schema_version') in JOINT_SCHEMAS:
         fields.add('exploration')
     if isinstance(value,dict) and value.get('schema_version') in PREVIOUS_SCHEMAS:

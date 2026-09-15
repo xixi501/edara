@@ -69,6 +69,8 @@ EVIDENCE_COVERAGE_CAPABILITY = "evidence.coverage.inspect"
 
 
 RESEARCH_TOPIC_INPUT_SCHEMA = "edara.research-topic-input/v2"
+RESEARCH_TOPIC_INPUT_SCHEMA_V3 = "edara.research-topic-input/v3"
+_TOPIC_INPUT_SCHEMAS = {RESEARCH_TOPIC_INPUT_SCHEMA, RESEARCH_TOPIC_INPUT_SCHEMA_V3}
 
 
 ZERO_SHA256 = "0" * 64
@@ -81,30 +83,46 @@ def build_research_topic_input(
     source_id: str,
     source_sha256: str,
     source_text: str,
+    references: Sequence[Mapping[str, object]] = (),
 ) -> dict[str, object]:
     payload = {
-        "schema_version": RESEARCH_TOPIC_INPUT_SCHEMA,
+        "schema_version": RESEARCH_TOPIC_INPUT_SCHEMA_V3 if references else RESEARCH_TOPIC_INPUT_SCHEMA,
         "source_id": source_id,
         "source_sha256": source_sha256,
         "source_text": source_text,
         "topic": topic,
         "intent": intent,
     }
+    if references:
+        payload["references"] = [dict(item) for item in references]
     return validate_research_topic_input(payload)
 
 
 def validate_research_topic_input(value: object) -> dict[str, object]:
-    if not isinstance(value, Mapping) or set(value) != {
+    if not isinstance(value, Mapping) or set(value) not in ({
         "intent",
         "schema_version",
         "source_id",
         "source_sha256",
         "source_text",
         "topic",
-    }:
+    }, {
+        "intent",
+        "references",
+        "schema_version",
+        "source_id",
+        "source_sha256",
+        "source_text",
+        "topic",
+    }):
         raise ArtifactValidationError("Research topic input fields are invalid.")
-    if value["schema_version"] != RESEARCH_TOPIC_INPUT_SCHEMA:
+    schema = value["schema_version"]
+    if not isinstance(schema, str) or schema not in _TOPIC_INPUT_SCHEMAS:
         raise ArtifactValidationError("Research topic input schema is unsupported.")
+    if schema == RESEARCH_TOPIC_INPUT_SCHEMA_V3 and "references" not in value:
+        raise ArtifactValidationError("Research topic references are required for v3.")
+    if schema == RESEARCH_TOPIC_INPUT_SCHEMA and "references" in value:
+        raise ArtifactValidationError("Research topic references require v3.")
     source_id = str(value["source_id"])
     if re.fullmatch(r"[a-z][a-z0-9._:-]{0,159}", source_id) is None:
         raise ArtifactValidationError("Research topic source ID is invalid.")
@@ -125,6 +143,20 @@ def validate_research_topic_input(value: object) -> dict[str, object]:
         or len(source_text) > 64_000
     ):
         raise ArtifactValidationError("Research source text is invalid.")
+    if schema == RESEARCH_TOPIC_INPUT_SCHEMA_V3:
+        references = value["references"]
+        if not isinstance(references, list) or len(references) > 32:
+            raise ArtifactValidationError("Research topic references are invalid.")
+        for item in references:
+            if not isinstance(item, Mapping) or set(item) != {"url", "kind", "note"}:
+                raise ArtifactValidationError("Research topic reference fields are invalid.")
+            url, kind, note = item["url"], item["kind"], item["note"]
+            if (not isinstance(url, str) or not re.fullmatch(r"https?://[^\s]{1,2048}", url)
+                    or not isinstance(kind, str) or kind not in {"paper", "blog", "project", "dataset", "other"}
+                    or not isinstance(note, str) or len(note) > 2000):
+                raise ArtifactValidationError("Research topic reference is invalid.")
+        if len({item["url"] for item in references}) != len(references):
+            raise ArtifactValidationError("Research topic references are duplicated.")
     return dict(value)
 
 
@@ -286,6 +318,24 @@ class TopicFrameV2Skill(_EvidenceSkill):
             raise ArtifactValidationError(
                 "Research scope changes the captured topic or intent."
             )
+        # User supplied links are research leads, not evidence. Preserve them
+        # in the committed scope so query planning and reviewers can decide
+        # whether to fetch and verify them, without granting scientific status.
+        references = topic.get("references", [])
+        if references:
+            scope = {
+                **scope,
+                "schema_version": "edara.research-scope/v2",
+                "reference_leads": [
+                    {**dict(item), "status": "unverified_user_lead"}
+                    for item in references
+                ],
+            }
+            scope["scope_id"] = hashlib.sha256(canonical_json_bytes({
+                key: value for key, value in scope.items() if key != "scope_id"
+            })).hexdigest()
+            scope["scope_id"] = "research-scope-" + scope["scope_id"]
+            scope = validate_research_scope(scope)
         scope_ref = self.workspace.write_json(scope)
         artifacts = [str(scope_ref["sha256"])]
         if receipt is not None:

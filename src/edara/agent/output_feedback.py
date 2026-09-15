@@ -135,7 +135,10 @@ def failure_part(view, feedback):
     request = view.read_object(ObjectRef.parse(call['request_ref']))
     query = json.loads(context_query(request).split('\n<output_correction>\n', 1)[0])
     from .output_format import is_format_operation
-    if is_format_operation(request['operation_id']):
+    # Older fixtures and historical calls may not carry the optional operation
+    # label.  Missing metadata is not evidence of a format repair; retain the
+    # frozen input identity instead of turning an audit read into a crash.
+    if is_format_operation(request.get('operation_id', '')):
         call=view.get('model_calls',query['original_call_id'])
         request=view.read_object(ObjectRef.parse(call['request_ref']))
         query=json.loads(context_query(request).split('\n<output_correction>\n',1)[0])

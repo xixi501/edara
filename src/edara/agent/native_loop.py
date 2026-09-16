@@ -120,7 +120,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             if stale:
                 stale_ids = {node['node_id'] for node in stale}
                 nodes = [
-                    {**node, 'state': 'failed'} if node['node_id'] in stale_ids else node
+                    {**node, 'state': 'invalidated'} if node['node_id'] in stale_ids else node
                     for node in plan['nodes']
                 ]
                 self.store.commit(

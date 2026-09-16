@@ -35,10 +35,28 @@ def _decision_sequence(item):
     return item['source_state_ref']['sequence']
 
 
+def _query_plan_cycle_stagnated(decisions) -> bool:
+    """Three complete plan-select/execute cycles without another capability."""
+    if len(decisions) < 6:
+        return False
+    recent = decisions[-6:]
+    return all(
+        item['selected_action'].get('capability_id') == QUERY_PLAN_CAPABILITY
+        for item in recent
+    )
+
+
 def strategy_stagnated(view) -> bool:
     """Detect a plan-only recovery loop after Evidence once existed."""
     from .plan_state import read_plan
 
+    decisions = [
+        view.read_object(ref)
+        for _, ref in view.references('turn_decisions')
+    ]
+    decisions.sort(key=_decision_sequence)
+    if _query_plan_cycle_stagnated(decisions):
+        return True
     evidence = [view.read_object(ref) for _, ref in view.references('evidence')]
     if not evidence or any(item['status'] == 'active' for item in evidence):
         return False
@@ -51,11 +69,6 @@ def strategy_stagnated(view) -> bool:
         for node in plan['nodes']
     ):
         return False
-    decisions = [
-        view.read_object(ref)
-        for _, ref in view.references('turn_decisions')
-    ]
-    decisions.sort(key=_decision_sequence)
     recent = decisions[-3:]
     return len(recent) == 3 and all(
         item['policy_decision'] is not None

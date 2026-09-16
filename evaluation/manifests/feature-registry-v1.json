@@ -6802,6 +6802,7 @@
           "tests/test_agent_atomization_planning.py::test_focus_retirement_preserves_invalidated_terminal_nodes",
           "tests/test_agent_evidence_state.py::test_plan_revision_atomically_invalidates_retired_evidence",
           "tests/test_agent_research_progress.py::test_plan_only_recovery_loop_is_detected",
+          "tests/test_agent_research_progress.py::test_repeated_query_plan_cycles_are_stagnation_even_with_active_evidence",
           "tests/test_agent_research_progress.py::test_ready_rebuild_or_active_evidence_is_not_stagnation",
           "tests/test_projection_store.py::test_projection_sync_is_audit_bound_and_separates_science_from_context",
           "tests/test_projection_store.py::test_projection_staleness_and_rebuild_are_explicit",

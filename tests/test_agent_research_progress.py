@@ -63,3 +63,25 @@ def test_ready_rebuild_or_active_evidence_is_not_stagnation(monkeypatch):
         nodes=[],
     )
     assert not strategy_stagnated(view)
+
+
+def test_repeated_query_plan_cycles_are_stagnation_even_with_active_evidence(monkeypatch):
+    decisions = [
+        _decision(index)
+        for index in range(6)
+    ]
+    for index, item in enumerate(decisions):
+        item['selected_action']['action_type'] = (
+            'propose_plan_delta' if index % 2 == 0 else 'execute_skill'
+        )
+        item['selected_action']['capability_id'] = 'literature.query.plan'
+    view = _View(
+        evidence=[{'status': 'active'}],
+        decisions=decisions,
+        nodes=[],
+    )
+    monkeypatch.setattr(
+        'edara.agent.plan_state.read_plan',
+        lambda _view: view.plan,
+    )
+    assert strategy_stagnated(view)

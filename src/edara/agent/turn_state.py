@@ -55,7 +55,12 @@ def pending_turn(view):
     return None if not turns else view.read_object(turns[0][1])
 
 
-def validate_turn_transition(view, batch):
+def validate_turn_transition(
+    view,
+    batch,
+    *,
+    allow_historical_policy_view: bool = False,
+):
     decisions = [update for update in batch.updates if update.collection == "turn_decisions"]
     policy_views = [update for update in batch.updates if update.collection == "policy_views"]
     from .discovery_planning import current_intent
@@ -97,11 +102,34 @@ def validate_turn_transition(view, batch):
             if policy_view['prior_policy_failure'] != prior_policy_failure(view):
                 raise StateStoreError('Policy correction differs from its committed feedback.')
             root = read_task_root(view)
-            if (policy_view["research_intent"] != current_intent(view)
-                    or policy_view["source_state_ref"] != turn["source_state_ref"]
-                    or policy_view.get("materials") != (list(prepared.materials) if prepared.materials is not None else None)
-                    or policy_view["legal_actions"] != sorted(prepared.legal_actions, key=lambda item: item["action_id"])
-                    or any(policy_view[key] != root[key] for key in ("objective", "constraints", "stop_conditions", "uncertainties"))):
+            legality_matches = (
+                policy_view["research_intent"] == current_intent(view)
+                and policy_view["source_state_ref"] == turn["source_state_ref"]
+                and policy_view.get("materials")
+                == (
+                    list(prepared.materials)
+                    if prepared.materials is not None
+                    else None
+                )
+                and policy_view["legal_actions"]
+                == sorted(
+                    prepared.legal_actions,
+                    key=lambda item: item["action_id"],
+                )
+            )
+            if (
+                (not allow_historical_policy_view and not legality_matches)
+                or policy_view["source_state_ref"] != turn["source_state_ref"]
+                or any(
+                    policy_view[key] != root[key]
+                    for key in (
+                        "objective",
+                        "constraints",
+                        "stop_conditions",
+                        "uncertainties",
+                    )
+                )
+            ):
                 raise StateStoreError("Policy view differs from the current task or legal actions.")
             call = view.get("model_calls", turn["model_call_id"])
             if call is None or call["phase"] != "received":

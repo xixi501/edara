@@ -25,7 +25,14 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                  research_context=None, projection_coordinator=None):
         required = (validate_task_transition, validate_plan_transition, validate_execution_transition,
                     validate_research_execution_transition, validate_turn_transition, validate_call_transition, validate_evidence_transition)
-        if any(validator not in store._validators.values() for validator in required):
+        if any(
+            not any(
+                registered is expected
+                or getattr(registered, "func", None) is expected
+                for registered in store._validators.values()
+            )
+            for expected in required
+        ):
             raise StateStoreError("Native research loop lacks its required state validators.")
         if store._codecs.get((EVIDENCE_CODEC.kind, EVIDENCE_CODEC.schema)) != EVIDENCE_CODEC:
             raise StateStoreError("Native research loop lacks its Evidence codec.")

@@ -179,6 +179,7 @@ def migrate_run(
         source_dir,
         writable=False,
         allow_source_mismatch=True,
+        allow_source_migration=True,
     )
     try:
         source_head = source_store.head()

@@ -1,4 +1,6 @@
 """The explicit codec and validator set for new command-line runs."""
+from functools import partial
+
 from .call_journal import CALL_CODECS, validate_call_transition
 from .connection_recovery import CODEC as CONNECTION_CODEC, validate_recovery_transition
 from .model_recovery import CODECS as MODEL_RECOVERY_CODECS, validate_transition as validate_model_recovery_transition
@@ -44,3 +46,11 @@ VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     model_recovery=validate_model_recovery_transition, measurements=validate_measurement_transition,
     experiment_input=validate_adoption_transition, experiment_definition=validate_definition_transition,
     resource_supply=validate_supply_transition)
+
+MIGRATION_VALIDATORS = dict(
+    VALIDATORS,
+    turn=partial(
+        validate_turn_transition,
+        allow_historical_policy_view=True,
+    ),
+)

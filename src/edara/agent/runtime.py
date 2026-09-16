@@ -17,7 +17,7 @@ from .research_context import NativeResearchContext
 from .research_workspace_v2 import ResearchWorkspaceV2
 from .runtime_config import (CODING_SCHEMAS, JOINT_SCHEMAS, SEPARATED_SCHEMA,
                              model_authorization, validate_config)
-from .runtime_registration import CODECS, VALIDATORS
+from .runtime_registration import CODECS, MIGRATION_VALIDATORS, VALIDATORS
 from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectRef, StateRef, StateStoreError, StateUpdate, _checked_path
 from .task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
 
@@ -350,7 +350,8 @@ def open_store(
     allow_source_migration=False,
     audit_on_open=True,
 ):
-    store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,
+    validators = MIGRATION_VALIDATORS if allow_source_migration else VALIDATORS
+    store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=validators,
         writable=writable,audit_on_open=audit_on_open,
         allow_codec_superset=(allow_source_mismatch or allow_source_migration))
     source_matches = store._metadata['source_manifest'] == {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}

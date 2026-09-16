@@ -145,6 +145,15 @@ def failure_part(view, feedback):
     return query.get('review_part')
 
 
+def source_migration_after(view, feedback):
+    migration = view.get('source_migrations', 'current')
+    return (
+        isinstance(migration, dict)
+        and int(migration.get('source_head', {}).get('sequence', 0))
+        > int(feedback['source_state_ref']['sequence'])
+    )
+
+
 def repair_feedback(view, invocation):
     request = view.get('repair_requests', invocation['plan_node_id'])
     return None if request is None else view.get('output_feedback', request['feedback_id'])
@@ -342,8 +351,14 @@ def prior_policy_failure(view):
         return None
     value = max(values, key=lambda v:v['source_state_ref']['sequence'])
     # A later accepted Policy decision ends the correction conversation.
-    if any(view.read_object(ref)['source_state_ref']['sequence'] > value['source_state_ref']['sequence']
-           for _,ref in view.references('turn_decisions')):
+    if (
+        not source_migration_after(view, value)
+        and any(
+            view.read_object(ref)['source_state_ref']['sequence']
+            > value['source_state_ref']['sequence']
+            for _, ref in view.references('turn_decisions')
+        )
+    ):
         return None
     return dict(schema_version='edara.agent-policy-failure/v2', feedback_id=value['feedback_id'],
                 errors=value['errors'], unchanged_attempts=same_failure_count(view,value))
@@ -415,11 +430,7 @@ def repair_choices(context):
         repeated = same_failure_count(view, value) >= 3
         if repeated:
             migration = view.get('source_migrations', 'current')
-            migration_after_failure = (
-                isinstance(migration, dict)
-                and int(migration.get('source_head', {}).get('sequence', 0))
-                > int(value['source_state_ref']['sequence'])
-            )
+            migration_after_failure = source_migration_after(view, value)
             if migration_after_failure:
                 node = dict(
                     node_id='node-repair-migration-' + digest(value['feedback_id']),

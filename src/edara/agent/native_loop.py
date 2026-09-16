@@ -90,7 +90,11 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
     def select_next(self, *, remaining_budget=None, created_at, policy_model=None):
         view = self.store.view()
         from .run_control import validate_control_transition, remaining_budget as persisted_budget
-        if validate_control_transition in self.store._validators.values():
+        if any(
+            registered is validate_control_transition
+            or getattr(registered, "func", None) is validate_control_transition
+            for registered in self.store._validators.values()
+        ):
             if view.get('run_control', 'current')['status'] != 'running':
                 raise StateStoreError('Only an initialized running task may select work.')
             remaining_budget = {k:v for k,v in persisted_budget(view).items()
@@ -262,7 +266,11 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
 
     def initialize_control(self, *, created_at):
         from .run_control import control_batch, validate_control_transition
-        if validate_control_transition not in self.store._validators.values():
+        if not any(
+            registered is validate_control_transition
+            or getattr(registered, "func", None) is validate_control_transition
+            for registered in self.store._validators.values()
+        ):
             raise StateStoreError("Continuous operation requires the run control validator.")
         if self.store.view().get('run_control', 'current') is None:
             self.store.commit(self.store.head(), control_batch(self.store, status='running',

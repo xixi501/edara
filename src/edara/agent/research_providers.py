@@ -10,6 +10,20 @@ from edara.search.adapter import SearchAdapter, SearchPaper
 
 from edara.search.openalex_fulltext import OpenAlexOaPdfError
 
+
+DEFAULT_FULLTEXT_ALLOWED_HOSTS = frozenset({
+    "arxiv.org",
+    "openreview.net",
+    "proceedings.mlr.press",
+    "aclanthology.org",
+    "openaccess.thecvf.com",
+    "europepmc.org",
+    "ncbi.nlm.nih.gov",
+    "zenodo.org",
+    "figshare.com",
+})
+
+
 class LiveLiteratureProvider:
     def __init__(
         self,
@@ -104,9 +118,33 @@ class LiveLiteratureProvider:
         ]
 
 class LiveFullTextAcquisition:
-    def __init__(self, adapter: SearchAdapter, run_dir: Path) -> None:
+    def __init__(
+        self,
+        adapter: SearchAdapter,
+        run_dir: Path,
+        *,
+        allowed_hosts: frozenset[str] = DEFAULT_FULLTEXT_ALLOWED_HOSTS,
+    ) -> None:
         self.adapter = adapter
         self.run_dir = run_dir
+        self.allowed_hosts = frozenset(
+            item.casefold().strip(".") for item in allowed_hosts
+        )
+
+    def _require_allowed_route(self, route: Mapping[str, object]) -> None:
+        if route["location_type"] == "local_pdf":
+            return
+        from urllib.parse import urlsplit
+
+        host = (urlsplit(str(route["locator"])).hostname or "").casefold().strip(".")
+        if not any(
+            host == allowed or host.endswith("." + allowed)
+            for allowed in self.allowed_hosts
+        ):
+            error = SearchAPIError("route_host_not_allowed")
+            error.category = "route_host_not_allowed"
+            error.phase = "policy"
+            raise error
 
     def fetch(
         self,
@@ -115,6 +153,7 @@ class LiveFullTextAcquisition:
         route: Mapping[str, object],
         max_bytes: int,
     ):
+        self._require_allowed_route(route)
         if route["location_type"] == "arxiv_pdf":
             artifact = self.adapter.fetch_arxiv_pdf(
                 str(candidate["arxiv_id"]), str(route["locator"]), max_bytes=max_bytes

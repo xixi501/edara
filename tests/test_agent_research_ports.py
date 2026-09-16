@@ -562,7 +562,9 @@ def test_live_fulltext_normalizes_openalex_provider_error() -> None:
         def fetch_openalex_oa_pdf(self, locator: str, *, max_bytes: int):
             raise OpenAlexOaPdfError("provider_error")
 
-    acquisition = LiveFullTextAcquisition(_OpenAlex403Adapter(), Path("."))
+    acquisition = LiveFullTextAcquisition(
+        _OpenAlex403Adapter(), Path("."), allowed_hosts=frozenset({"oa.example"})
+    )
     with pytest.raises(SearchAPIError) as raised:
         acquisition.fetch(
             candidate={"candidate_id": "paper-openalex"},
@@ -575,3 +577,24 @@ def test_live_fulltext_normalizes_openalex_provider_error() -> None:
             max_bytes=1024,
         )
     assert raised.value.category == "provider_error"
+
+
+def test_live_fulltext_blocks_unapproved_publisher_hosts() -> None:
+    class _FailIfCalledAdapter(_SearchAdapter):
+        def fetch_openalex_oa_pdf(self, locator: str, *, max_bytes: int):
+            raise AssertionError("policy must reject the route before network access")
+
+    acquisition = LiveFullTextAcquisition(_FailIfCalledAdapter(), Path("."))
+    with pytest.raises(SearchAPIError) as raised:
+        acquisition.fetch(
+            candidate={"candidate_id": "paper-blocked"},
+            route={
+                "provider": "openalex",
+                "location_type": "openalex_oa_pdf",
+                "locator": "https://www.jneurosci.org/content/paper.full.pdf",
+                "license": "CC-BY-4.0",
+            },
+            max_bytes=1024,
+        )
+    assert raised.value.category == "route_host_not_allowed"
+    assert raised.value.phase == "policy"

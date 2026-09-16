@@ -153,6 +153,8 @@ E-DARA 使用自己的 Harness。模型在当前允许的动作中选择研究�
 
 全文 receipt 保留每条获取路线的科学状态和传输诊断。新 receipt 将 HTTP 状态、`Retry-After` 以及失败发生在响应头还是正文读取阶段分别保存，避免把限流、访问拒绝、服务端错误和超时压成同一个标签。全文全部不可用时，失败集合进入下一次 Policy 材料反馈；只有 Policy 选择查询规划，Kernel 才把该集合绑定为修订来源，协调器不会自行生成替代查询。
 
+全文下载在 transport 之前执行固定 repository host allowlist。OpenAlex 返回的任意出版社 URL 只有位于允许的 repository 域内才允许联网，其他路由记录为 `route_host_not_allowed`；该策略避免系统反复访问 Cloudflare 或反爬页面，Policy 随后必须换材料、换来源或明确暂停。
+
 当前全文材料还携带该来源已有的获取状态和尝试次数。历史失败可以作为 Policy 的选择依据，但不会删除当前材料或触发固定恢复动作；只有当前有效分支中已经获取的来源才视为完成。这样，换来源、重试或回到查询规划仍由 Policy 选择，Kernel 只核对材料和分支身份。
 
 Stage 0 和首次原子焦点形成前的 Stage 1 使用材料驱动的选择。Stage 2 的初次陈述、关系评审、图构建和覆盖检查仍按依赖自动推进；确定性覆盖检查产生 EvidenceGap 后，Coordinator 只报告缺口和失效候选，Policy 从绑定固定状态的材料目录选择补充搜索、重读已解析来源或更换已独立评审焦点。Kernel 验证选择后才创建一个补证节点，后续关系和覆盖仍由原有规则检查。Stage 3 仍有按既有规则推导的研究顺序；这些边界不等于已经完成全链自主规划。详见[决策权审查清单](../evaluation/manifests/decision-authority-audit-v1.json)。

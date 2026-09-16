@@ -5,7 +5,12 @@ import pytest
 
 import control_fixture as f
 import research_fixture as r
-from edara.agent.discovery_planning import current_intent, prepare_discovery_batch, selected_node
+from edara.agent.discovery_planning import (
+    current_intent,
+    prepare_discovery_batch,
+    query_plan_revision_available,
+    selected_node,
+)
 from edara.agent.plan_state import read_plan
 from edara.agent.research_autonomy import build_research_plan_intent
 from edara.agent.research_evidence_skills import (
@@ -212,6 +217,38 @@ def test_query_revision_binding_accepts_current_retrieval_failure():
     }])
     assert gap_sha256 == "0" * 64
     assert revision_source == receipt_sha256
+
+
+def test_query_plan_revision_budget_resets_at_screen():
+    def execution(capability, status='completed'):
+        return {
+            'skill_invocation': {'capability_id': capability},
+            'skill_result': {'status': status},
+        }
+
+    plans = [execution(QUERY_PLAN_CAPABILITY) for _ in range(3)]
+    assert not query_plan_revision_available(plans)
+    assert query_plan_revision_available([
+        *plans,
+        execution(SCREEN_CAPABILITY),
+    ])
+    assert query_plan_revision_available([
+        *plans,
+        execution(SCREEN_CAPABILITY),
+        execution(QUERY_PLAN_CAPABILITY),
+    ])
+    assert not query_plan_revision_available([
+        *plans,
+        execution(SCREEN_CAPABILITY),
+        execution(QUERY_PLAN_CAPABILITY),
+        execution(QUERY_PLAN_CAPABILITY),
+        execution(QUERY_PLAN_CAPABILITY),
+    ])
+    assert query_plan_revision_available([
+        *plans,
+        execution(QUERY_PLAN_CAPABILITY, status='failed'),
+        execution(SCREEN_CAPABILITY),
+    ])
 
 
 @pytest.mark.parametrize('all_repeated', [False, True])

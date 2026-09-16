@@ -2,7 +2,7 @@
 
 ## 原始 topic 与用户参考
 
-统一研究入口保存完整 topic 字节，并把 topic 内 URL 或 CLI `--reference` URL 作为 `edara.research-topic-input/v3` 的固定 `references`。Topic Frame 生成的 `edara.research-scope/v2` 以 `reference_leads` 保留这些线索，状态固定为 `unverified_user_lead`。它们会进入 Policy 与查询规划的实际上下文，但不具备 Evidence 资格；只有公开获取 receipt、来源身份、原文片段和独立 Reviewer 记录齐全后，才能成为研究依据。新 `research` run 在 Policy 可选择 `proposal.research.bind` 前，必须完成 accepted technical atom 的独立复核、当前唯一 EvidenceGraph 和 gap-free EvidenceCoverage；设计材料只包含 accepted technical atom 和 accepted Evidence。旧 legacy/basis 入口在没有 W11 EvidenceGraph 时仍保持历史材料语义，不会把材料状态提升为 Evidence。旧 v2 topic、v1 scope 和历史 run 继续按原契约读取。
+统一研究入口保存完整 topic 字节，并把 topic 内 URL 或 CLI `--reference` URL 作为 `edara.research-topic-input/v3` 的固定 `references`。Topic Frame 生成的 `edara.research-scope/v2` 以 `reference_leads` 保留这些线索，状态固定为 `unverified_user_lead`。它们会进入 Policy 与查询规划的实际上下文，但不具备 Evidence 资格；只有公开获取 receipt、来源身份、原文片段和独立 Reviewer 记录齐全后，才能成为研究依据。新 `research` run 在 Policy 可选择 `proposal.research.bind` 前，必须完成 accepted technical atom 的独立复核、当前唯一 EvidenceGraph 和 gap-free EvidenceCoverage；设计材料只包含 accepted technical atom 和 accepted Evidence。自最近一次 screen 起，query plan 最多新增 3 个修订；达到上限后 Policy 仍可执行当前未执行的查询、合并候选、重新筛选、补全全文或暂停，不形成固定工作流。旧 legacy/basis 入口在没有 W11 EvidenceGraph 时仍保持历史材料语义，不会把材料状态提升为 Evidence。旧 v2 topic、v1 scope 和历史 run 继续按原契约读取。
 
 原始 topic 可以直接建立新研究计划。旧 `basis` 和 `experiment-input` 只在调用方明确选择历史续接时使用，不能成为新 topic 的隐含前置条件。
 

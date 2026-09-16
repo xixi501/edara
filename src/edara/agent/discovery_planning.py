@@ -14,6 +14,7 @@ from .store_v2 import ObjectRef, StateRef, StateStoreError
 REQUEST_SCHEMA = 'edara.discovery-request/v1'
 CAPABILITIES = frozenset({QUERY_PLAN_CAPABILITY, SEARCH_CAPABILITY,
                          IDENTITY_MERGE_CAPABILITY, SCREEN_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY})
+MAX_QUERY_PLAN_REVISIONS_PER_SCREEN = 3
 
 
 def validate_discovery_request(value):
@@ -40,6 +41,23 @@ def active_discovery(plan):
     return not any(n['capability_id'] == SHORTLIST_VERIFY_CAPABILITY and n['state'] == 'verified'
                    for n in plan['nodes']) and not any(
         n['capability_id'].startswith('proposal.') for n in plan['nodes'])
+
+
+def query_plan_revision_available(history):
+    """Bound repeated query rewrites without prescribing a workflow."""
+
+    revisions = 0
+    for execution in reversed(history):
+        invocation = execution['skill_invocation']
+        result = execution['skill_result']
+        if result['status'] != 'completed':
+            continue
+        capability = invocation['capability_id']
+        if capability == SCREEN_CAPABILITY:
+            break
+        if capability == QUERY_PLAN_CAPABILITY:
+            revisions += 1
+    return revisions < MAX_QUERY_PLAN_REVISIONS_PER_SCREEN
 
 
 def choices(context, *, after_shortlist=False):
@@ -127,7 +145,8 @@ def choices(context, *, after_shortlist=False):
                              'titles': [c['title'] for c in receipt['candidates']]})
         elif n['capability_id'] == SCREEN_CAPABILITY:
             feedback.append({'node_id': k, 'review': context.workspace.read_json(outputs[k]['review_sha256'])})
-    if not provider_retry_pending or zero_result_feedback:
+    if query_plan_revision_available(execution_history(reader)) and (
+            not provider_retry_pending or zero_result_feedback):
         add(QUERY_PLAN_CAPABILITY, [topic], 'Plan or revise executable queries for your current information need. '
             'Only completed zero-result searches are evidence for query revision; '
             'an unavailable provider has not evaluated the query. '

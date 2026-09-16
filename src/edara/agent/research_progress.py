@@ -46,6 +46,15 @@ def _query_plan_cycle_stagnated(decisions) -> bool:
     )
 
 
+def query_plan_cycle_stagnated(view) -> bool:
+    decisions = [
+        view.read_object(ref)
+        for _, ref in view.references('turn_decisions')
+    ]
+    decisions.sort(key=_decision_sequence)
+    return _query_plan_cycle_stagnated(decisions)
+
+
 def strategy_stagnated(view) -> bool:
     """Detect a plan-only recovery loop after Evidence once existed."""
     from .plan_state import read_plan
@@ -55,7 +64,7 @@ def strategy_stagnated(view) -> bool:
         for _, ref in view.references('turn_decisions')
     ]
     decisions.sort(key=_decision_sequence)
-    if _query_plan_cycle_stagnated(decisions):
+    if query_plan_cycle_stagnated(view):
         return True
     evidence = [view.read_object(ref) for _, ref in view.references('evidence')]
     if not evidence or any(item['status'] == 'active' for item in evidence):

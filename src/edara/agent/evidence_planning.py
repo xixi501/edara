@@ -151,13 +151,16 @@ def choices(context):
         ensure_ascii=True,
         separators=(",", ":"),
     )
-    add(
-        QUERY_PLAN_CAPABILITY,
-        [topic_node, focus_node],
-        "Search for new literature that directly addresses this reviewed coverage gap: "
-        + compact_gap,
-        ["gap:" + gap_sha],
-    )
+    from .research_progress import query_plan_cycle_stagnated
+
+    if not query_plan_cycle_stagnated(context.store.view):
+        add(
+            QUERY_PLAN_CAPABILITY,
+            [topic_node, focus_node],
+            "Search for new literature that directly addresses this reviewed coverage gap: "
+            + compact_gap,
+            ["gap:" + gap_sha],
+        )
     for key, node in active.items():
         if node["capability_id"] != PDF_PARSE_CAPABILITY:
             continue

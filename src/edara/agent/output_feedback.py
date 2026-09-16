@@ -402,11 +402,17 @@ def feedback_applicable(view, value, nodes=None, *, selected_repair_node=None):
 def repair_choices(context):
     from .plan_state import read_plan
     from .contracts import canonical_json_bytes
+    from .research_progress import query_plan_cycle_stagnated
     view = context.store.view
     nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
     choices = []
     for value in feedbacks(view):
         if not feedback_applicable(view, value, nodes):
+            continue
+        if (
+            value['capability_id'] == 'literature.query.plan'
+            and query_plan_cycle_stagnated(view)
+        ):
             continue
         invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
         original = nodes.get(invocation['plan_node_id'])

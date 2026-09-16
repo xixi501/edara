@@ -145,8 +145,13 @@ def choices(context, *, after_shortlist=False):
                              'titles': [c['title'] for c in receipt['candidates']]})
         elif n['capability_id'] == SCREEN_CAPABILITY:
             feedback.append({'node_id': k, 'review': context.workspace.read_json(outputs[k]['review_sha256'])})
-    if query_plan_revision_available(execution_history(reader)) and (
-            not provider_retry_pending or zero_result_feedback):
+    from .research_progress import query_plan_cycle_stagnated
+
+    if (
+        not query_plan_cycle_stagnated(reader.view)
+        and query_plan_revision_available(execution_history(reader))
+        and (not provider_retry_pending or zero_result_feedback)
+    ):
         add(QUERY_PLAN_CAPABILITY, [topic], 'Plan or revise executable queries for your current information need. '
             'Only completed zero-result searches are evidence for query revision; '
             'an unavailable provider has not evaluated the query. '

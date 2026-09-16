@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import time
+from datetime import datetime, timezone
 from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateStoreError, StateUpdate, canonical_bytes
 
 POLICY_SCHEMA = 'edara.agent-model-recovery-policy/v1'
@@ -127,6 +128,7 @@ def recover_unknown_dispatch(
     reason: str,
     expected_state_sha256: str | None = None,
     clock=time.time,
+    created_at: str | None = None,
 ):
     """Explicitly replace one dispatched call whose process ended without a response."""
     from .call_journal import ModelCallJournal
@@ -136,44 +138,69 @@ def recover_unknown_dispatch(
     view = store.view()
     if expected_state_sha256 is not None and view.state_ref.sha256 != expected_state_sha256:
         raise StateStoreError('Run state changed before unknown dispatch recovery.')
-    old = latest_call(view, call_id)
-    if (old['phase'] != 'dispatched' or old['response_ref'] is not None
-            or view.reference('model_interruptions', call_id) is not None):
-        raise StateStoreError('Unknown dispatch recovery requires one unresolved dispatched call.')
-    request_ref = ObjectRef.parse(old['request_ref'])
-    empty_sha256 = hashlib.sha256(b'').hexdigest()
-    value = {
-        'call_id': call_id,
-        'request_ref': request_ref.as_dict(),
-        'status': 'unknown',
-        'model_request_write_started': True,
-        'phase': 'unknown',
-        'http_status': None,
-        'errors': [],
-        'received_bytes': 0,
-        'received_sha256': empty_sha256,
-        'partial_response_base64': '',
-        'reason': reason.strip(),
-        'recorded_at': clock(),
-    }
-    ref = store.put_blob('model_transfer', TRANSFER_SCHEMA, canonical_bytes(value))
-    row = {
-        'schema_version': SCHEMA,
-        'call_id': call_id,
-        'request_ref': request_ref.as_dict(),
-        'transfer_ref': ref.as_dict(),
-        'ended_at': value['recorded_at'],
-    }
-    store.commit(
-        view.state_ref,
-        CommitBatch(
-            (
-                StateUpdate('model_interruptions', call_id, store.put_object('model_interruption', row)),
-                StateUpdate('model_transfers', call_id, ref),
+    old = view.get('model_calls', call_id)
+    if old is None:
+        raise StateStoreError('Unknown dispatch recovery requires a captured model call.')
+    interruption_ref = view.reference('model_interruptions', call_id)
+    if interruption_ref is None:
+        if old['phase'] != 'dispatched' or old['response_ref'] is not None:
+            raise StateStoreError('Unknown dispatch recovery requires one unresolved dispatched call.')
+        request_ref = ObjectRef.parse(old['request_ref'])
+        empty_sha256 = hashlib.sha256(b'').hexdigest()
+        value = {
+            'call_id': call_id,
+            'request_ref': request_ref.as_dict(),
+            'status': 'unknown',
+            'model_request_write_started': True,
+            'phase': 'unknown',
+            'http_status': None,
+            'errors': [],
+            'received_bytes': 0,
+            'received_sha256': empty_sha256,
+            'partial_response_base64': '',
+            'reason': reason.strip(),
+            'recorded_at': clock(),
+        }
+        ref = store.put_blob('model_transfer', TRANSFER_SCHEMA, canonical_bytes(value))
+        row = {
+            'schema_version': SCHEMA,
+            'call_id': call_id,
+            'request_ref': request_ref.as_dict(),
+            'transfer_ref': ref.as_dict(),
+            'ended_at': value['recorded_at'],
+        }
+        store.commit(
+            view.state_ref,
+            CommitBatch(
+                (
+                    StateUpdate('model_interruptions', call_id, store.put_object('model_interruption', row)),
+                    StateUpdate('model_transfers', call_id, ref),
+                ),
+                reason='unknown_model_dispatch_authorized',
             ),
-            reason='unknown_model_dispatch_authorized',
-        ),
-    )
+        )
+        view = store.view()
+    else:
+        diagnostic = transfer(view, view.read_object(interruption_ref))
+        if diagnostic['status'] != 'unknown':
+            raise StateStoreError('Unknown dispatch recovery cannot replace a non-unknown interruption.')
+
+    from .run_control import control_batch, run_status
+    if run_status(view, fast=True)['status'] == 'paused':
+        store.commit(
+            view.state_ref,
+            control_batch(
+                store,
+                status='running',
+                reason_code='resumed',
+                created_at=created_at or datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+            ),
+        )
+        view = store.view()
+
+    current = latest_call(view, call_id)
+    if current['call_id'] != call_id:
+        return current['call_id']
     return replacement(ModelCallJournal(store), call_id)
 
 

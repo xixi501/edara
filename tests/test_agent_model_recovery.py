@@ -7,7 +7,7 @@ import test_agent_connection_recovery as c
 from edara.agent import connection_recovery as unsent, model_recovery as recovery
 from edara.agent.call_journal import CallOutcomeUnknown, ModelCallJournal
 from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateUpdate, StateStoreError
-from edara.agent.run_control import CONFIG_SCHEMA
+from edara.agent.run_control import CONFIG_SCHEMA, control_batch
 from edara.agent.model_budget_state import model_budget_usage, ModelBudgetExceeded
 from edara.llm.budget import LLMBudgetLedger
 from edara.llm.client import LLMClient
@@ -186,12 +186,22 @@ def test_explicit_unknown_dispatch_recovery_creates_one_bounded_replacement(tmp_
     state = c.sockets(monkeypatch, 'none')
     with store:
         ModelCallJournal(store).dispatch(call)
+        store.commit(
+            store.head(),
+            control_batch(
+                store,
+                status='paused',
+                reason_code='model_response_uncertain',
+                created_at=c.NOW,
+            ),
+        )
         replacement = recovery.recover_unknown_dispatch(
             store,
             call,
             reason='operator authorized one replacement after process interruption',
             expected_state_sha256=store.head().sha256,
             clock=lambda: now[0],
+            created_at=c.NOW,
         )
         assert replacement != call
         assert ModelCallJournal(store).record(call)['phase'] == 'dispatched'
@@ -201,6 +211,14 @@ def test_explicit_unknown_dispatch_recovery_creates_one_bounded_replacement(tmp_
             store.view().get('model_interruptions', call),
         )
         assert diagnostic['status'] == 'unknown' and diagnostic['received_bytes'] == 0
+        assert store.view().get('run_control', 'current')['status'] == 'running'
+        assert recovery.recover_unknown_dispatch(
+            store,
+            call,
+            reason='idempotent recovery check',
+            clock=lambda: now[0],
+            created_at=c.NOW,
+        ) == replacement
 
         value = c.transport(store, ledger).obtain(call)
         assert json.loads(value[0]) == {'answer': 'fixture'}

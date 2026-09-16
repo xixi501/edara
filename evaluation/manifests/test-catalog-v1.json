@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "ba2b1ce856ad2bdedfc3f1a63b9ed35d59161543f52414c4eded118cf8789bcf",
+    "feature_registry_fixed_tests_sha256": "4b881b8aba81e0b1d056d5aefd9cd855341c4c7d2192be0638de92a1ea31d15a",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 82,
-    "test_record_count": 579
+    "test_record_count": 580
   },
   "tests": [
     {
@@ -4853,13 +4853,31 @@
         "P24-W11"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "663e43bc9e6d00bcec05495ae6932d53864d31563685aeb1880c8d397bb7efa1",
+      "file_sha256": "cc963736688dc6ff83c31eab81a35c602cf510bb99e4d7854341f78bd8380297",
+      "historical_node_ids": [],
+      "historical_source_sha256": [
+        "373271f6dd77d460912fce6abced6854a457ee9cc3eb052728b49fa6475c14a1"
+      ],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "08d1e3d09ce61bdc50cee4645559287ae0ab0d7fe5514d06dba775c297c6587a",
+      "stable_test_id": "test-540fb934ea1c78a9418c",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_turn_state.py",
+      "current_pytest_node_id": "tests/test_agent_turn_state.py::test_policy_material_compatibility_ignores_only_removed_capability",
+      "feature_registry_feature_ids": [
+        "P24-X8"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cc963736688dc6ff83c31eab81a35c602cf510bb99e4d7854341f78bd8380297",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "373271f6dd77d460912fce6abced6854a457ee9cc3eb052728b49fa6475c14a1",
-      "stable_test_id": "test-540fb934ea1c78a9418c",
+      "source_sha256": "a7f3842b71e7df66b63c0c5f2b12b8008eae0a33f6d9a2fa0029f6f5b9ee6704",
+      "stable_test_id": "test-0a814e348ec81d933659",
       "suite": "unit"
     },
     {
@@ -4869,12 +4887,14 @@
         "P24-W11"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "663e43bc9e6d00bcec05495ae6932d53864d31563685aeb1880c8d397bb7efa1",
+      "file_sha256": "cc963736688dc6ff83c31eab81a35c602cf510bb99e4d7854341f78bd8380297",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "bdec9f60d688071fddb3ae285218872ef3580153705f82c34a3d6bb560b40124"
+      ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "bdec9f60d688071fddb3ae285218872ef3580153705f82c34a3d6bb560b40124",
+      "source_sha256": "50ddd9efcfe86620ebf354cf9b1f1077830baa62fe059fec4cfd4eab43eedf19",
       "stable_test_id": "test-deaafc6fc0e1f3151d4c",
       "suite": "unit"
     },

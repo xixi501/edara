@@ -6804,6 +6804,7 @@
           "tests/test_agent_research_progress.py::test_plan_only_recovery_loop_is_detected",
           "tests/test_agent_research_progress.py::test_repeated_query_plan_cycles_are_stagnation_even_with_active_evidence",
           "tests/test_agent_research_progress.py::test_ready_rebuild_or_active_evidence_is_not_stagnation",
+          "tests/test_agent_turn_state.py::test_policy_material_compatibility_ignores_only_removed_capability",
           "tests/test_projection_store.py::test_projection_sync_is_audit_bound_and_separates_science_from_context",
           "tests/test_projection_store.py::test_projection_staleness_and_rebuild_are_explicit",
           "tests/test_projection_store.py::test_context_auxiliary_records_never_enter_science_projection",

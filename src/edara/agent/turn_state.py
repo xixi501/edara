@@ -42,6 +42,20 @@ def validate_turn_decision(value):
     return value
 
 
+def policy_materials_match(actual, expected, legal_actions) -> bool:
+    if actual == expected:
+        return True
+    if actual is None or expected is None:
+        return False
+    capabilities = {
+        action["capability_id"] for action in legal_actions
+    }
+    return [
+        material for material in actual
+        if material.get("capability_id") in capabilities
+    ] == expected
+
+
 TURN_CODECS = (ObjectCodec("turn_decision", TURN_SCHEMA, validate_turn_decision, "artifact_json"),
                ObjectCodec("policy_view", POLICY_VIEW_V3_SCHEMA, validate_agent_policy_view_v3, "artifact_json"),
                ObjectCodec("policy_view", POLICY_VIEW_V4_SCHEMA, validate_agent_policy_view_v3, "artifact_json"))
@@ -97,9 +111,22 @@ def validate_turn_transition(view, batch):
             if policy_view['prior_policy_failure'] != prior_policy_failure(view):
                 raise StateStoreError('Policy correction differs from its committed feedback.')
             root = read_task_root(view)
+            expected_materials = (
+                list(prepared.materials) if prepared.materials is not None else None
+            )
+            actual_materials = policy_view.get("materials")
+            # A source-updated decision may carry materials for a capability
+            # that the halt guard has since removed from the legal actions.
+            # Keep those historical materials only when no remaining action
+            # depends on them; current actionable materials must match exactly.
+            materials_match = policy_materials_match(
+                actual_materials,
+                expected_materials,
+                prepared.legal_actions,
+            )
             if (policy_view["research_intent"] != current_intent(view)
                     or policy_view["source_state_ref"] != turn["source_state_ref"]
-                    or policy_view.get("materials") != (list(prepared.materials) if prepared.materials is not None else None)
+                    or not materials_match
                     or policy_view["legal_actions"] != sorted(prepared.legal_actions, key=lambda item: item["action_id"])
                     or any(policy_view[key] != root[key] for key in ("objective", "constraints", "stop_conditions", "uncertainties"))):
                 raise StateStoreError("Policy view differs from the current task or legal actions.")

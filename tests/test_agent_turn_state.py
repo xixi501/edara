@@ -9,7 +9,13 @@ from edara.agent.skill import FakeSkillAdapter
 from edara.agent.skill_contracts import build_skill_invocation, build_skill_spec
 from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateStoreError
 from edara.agent.task_state import initialize_task, read_task_root
-from edara.agent.turn_state import TURN_CODECS, pending_turn, prepare_turn_batch, validate_turn_transition
+from edara.agent.turn_state import (
+    TURN_CODECS,
+    pending_turn,
+    policy_materials_match,
+    prepare_turn_batch,
+    validate_turn_transition,
+)
 from test_agent_task_state import CODECS, VALIDATORS, payload, plan_updates, NOW
 
 TURN_TEST_CODECS = (*CODECS, *TURN_CODECS)
@@ -63,6 +69,19 @@ def test_automatic_decision_preparation_and_result_resume_as_one_turn(tmp_path):
         assert pending_turn(store.view()) is None
         assert store.view().reference("turn_outcomes", turn["turn_id"]) is not None
         assert skill.call_count == 1 and store.verify()["verdict"] == "passed"
+
+
+def test_policy_material_compatibility_ignores_only_removed_capability():
+    actions = [{"capability_id": "evidence.statement.extract"}]
+    expected = [{"material_id": "current", "capability_id": "evidence.statement.extract"}]
+    historical = [{"material_id": "old-query-plan", "capability_id": "literature.query.plan"}]
+    assert policy_materials_match([*expected, *historical], expected, actions)
+    assert not policy_materials_match(
+        [*expected, {"material_id": "extra", "capability_id": "evidence.statement.extract"}],
+        expected,
+        actions,
+    )
+    assert not policy_materials_match(historical, expected, actions)
 
 
 def test_policy_selection_commits_only_with_its_actual_response(tmp_path, monkeypatch):

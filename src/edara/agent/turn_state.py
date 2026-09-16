@@ -216,7 +216,11 @@ def validate_turn_transition(
 
 def prepare_turn_batch(store, *, source_state_ref, selected_action, created_at, auto_rule_id=None,
                        policy_view=None, policy_decision=None, model_call_id=None):
-    if validate_turn_transition not in store._validators.values():
+    if not any(
+        registered is validate_turn_transition
+        or getattr(registered, "func", None) is validate_turn_transition
+        for registered in store._validators.values()
+    ):
         raise StateStoreError("The run lacks its turn decision validator.")
     view = store.view(source_state_ref)
     policy_ref = None if policy_view is None else store.put_object("policy_view", policy_view)

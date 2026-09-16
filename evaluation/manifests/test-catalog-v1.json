@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 80,
-    "test_record_count": 554
+    "test_record_count": 555
   },
   "tests": [
     {
@@ -1026,7 +1026,7 @@
         "P24-P5-W7"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "f6a711d6cc2695be6ffb74590e8dab29985e66aced48b8ff6a321c45df394863",
+      "file_sha256": "0986cfa0a46c493e07a723ef7c6c800d9be3a8bae5c20b378e55ce008f0f12cc",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1042,7 +1042,7 @@
         "P24-P5-W7"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "f6a711d6cc2695be6ffb74590e8dab29985e66aced48b8ff6a321c45df394863",
+      "file_sha256": "0986cfa0a46c493e07a723ef7c6c800d9be3a8bae5c20b378e55ce008f0f12cc",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1058,13 +1058,27 @@
         "P24-P5-W7"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "f6a711d6cc2695be6ffb74590e8dab29985e66aced48b8ff6a321c45df394863",
+      "file_sha256": "0986cfa0a46c493e07a723ef7c6c800d9be3a8bae5c20b378e55ce008f0f12cc",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
       "owner": "component_owner",
       "source_sha256": "a591d59887a62c917cfeb58f8dc95f76a24befc74a4e7cb26ea5739b9f569963",
       "stable_test_id": "test-da3104975cc9ad1e1faa",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_evidence_planning.py",
+      "current_pytest_node_id": "tests/test_agent_evidence_planning.py::test_projected_design_waits_for_closed_reviewed_evidence_chain",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "0986cfa0a46c493e07a723ef7c6c800d9be3a8bae5c20b378e55ce008f0f12cc",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "2b12032a3a635cc04eab3ac651b564ac5a1388da08249a3d73b7964925d62c49",
+      "stable_test_id": "test-cb61d0dff7ef2410855c",
       "suite": "unit"
     },
     {

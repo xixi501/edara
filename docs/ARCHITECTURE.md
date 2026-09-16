@@ -2,7 +2,7 @@
 
 ## 原始 topic 与用户参考
 
-统一研究入口保存完整 topic 字节，并把 topic 内 URL 或 CLI `--reference` URL 作为 `edara.research-topic-input/v3` 的固定 `references`。Topic Frame 生成的 `edara.research-scope/v2` 以 `reference_leads` 保留这些线索，状态固定为 `unverified_user_lead`。它们会进入 Policy 与查询规划的实际上下文，但不具备 Evidence 资格；只有公开获取 receipt、来源身份、原文片段和独立 Reviewer 记录齐全后，才能成为研究依据。探索入口在获得已提交的检索、技术原子或 Evidence 材料后，Policy 可选择 `proposal.research.bind` 形成当前设计输入，不要求先导入旧 basis，也不会把材料状态提升为 Evidence。旧 v2 topic、v1 scope 和历史 run 继续按原契约读取。
+统一研究入口保存完整 topic 字节，并把 topic 内 URL 或 CLI `--reference` URL 作为 `edara.research-topic-input/v3` 的固定 `references`。Topic Frame 生成的 `edara.research-scope/v2` 以 `reference_leads` 保留这些线索，状态固定为 `unverified_user_lead`。它们会进入 Policy 与查询规划的实际上下文，但不具备 Evidence 资格；只有公开获取 receipt、来源身份、原文片段和独立 Reviewer 记录齐全后，才能成为研究依据。新 `research` run 在 Policy 可选择 `proposal.research.bind` 前，必须完成 accepted technical atom 的独立复核、当前唯一 EvidenceGraph 和 gap-free EvidenceCoverage；设计材料只包含 accepted technical atom 和 accepted Evidence。旧 legacy/basis 入口在没有 W11 EvidenceGraph 时仍保持历史材料语义，不会把材料状态提升为 Evidence。旧 v2 topic、v1 scope 和历史 run 继续按原契约读取。
 
 原始 topic 可以直接建立新研究计划。旧 `basis` 和 `experiment-input` 只在调用方明确选择历史续接时使用，不能成为新 topic 的隐含前置条件。
 
@@ -114,7 +114,7 @@ Proposal 模型端口及制品变换保留输入、评审与调用 receipt 语�
 
 `ExperimentResourceCapabilityPack` 是同一 Skill Registry 的可选扩展。`experiment.resource.prepare` 读取 v2 执行卡，查找显式本地目录或获取冻结的公开单文件，随后保存版本、来源、hash、本机位置和缺项。资源记录不改变执行卡，也不证明编码、环境安装或实验运行成功。
 
-`exploratory-experiment` 使用 `edara.exploration-basis/v1` 显式导入一个旧 run 固定状态中的少量材料。`edara.proposal-evidence-view/v3` 保留每项原有评审和状态，并保持 Evidence 集合为空；它允许 Proposal 形成可解释的探索假设，但不能冒充 W11 通过。探索设计评审中的局部设计问题可以继续进入 Policy 可选的修订；没有 W11 EvidenceGraph 时不会伪造正式补证回路，Reviewer 提出的证据缺口仍保持未解决。后续仍沿用同一个 Proposal Kernel、Coordinator、Policy 和 Skill Registry。
+`exploratory-experiment` 的旧 basis/legacy 入口使用 `edara.exploration-basis/v1` 显式导入一个旧 run 固定状态中的少量材料。该兼容路径的 `edara.proposal-evidence-view/v3` 保留每项原有评审和状态，并允许 Evidence 集合为空；它允许 Proposal 形成可解释的探索假设，但不能冒充 W11 通过。新 `research` run 不复用这一绕过规则，必须先关闭当前 EvidenceCoverage gap 并建立 EvidenceGraph。探索设计评审中的局部设计问题可以继续进入 Policy 可选的修订；没有 W11 EvidenceGraph 时不会伪造正式补证回路，Reviewer 提出的证据缺口仍保持未解决。后续仍沿用同一个 Proposal Kernel、Coordinator、Policy 和 Skill Registry。
 
 `ExperimentCapabilityPack` 依次提供 Codex 实现、独立实现评审、本机正式执行、结果评审和五种 Policy 反馈动作。Codex 输入包含执行卡、完整方法与实验设计、资源记录和允许的 Python；工程修复还包含上次结果、日志与评审问题。输出绑定源文件及卡片步骤。GLM Reviewer 检查算法、划分、对照、指标和泄漏。工程问题返回 Codex；需要改变科学含义的问题返回实验设计并重新形成卡片。正式执行只读取已通过评审的实现，由 E-DARA 启动固定子进程并保存日志、输出清单和测量。Policy 的反馈选择会建立相应后续节点，Coordinator 只归约该选择，不替 Policy 固定研究路线。
 

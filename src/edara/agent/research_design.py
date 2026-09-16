@@ -23,7 +23,12 @@ def validate_request(value):
 
 
 def material_options(view):
-    """Only committed producers supply materials; retrieval is not scientific acceptance."""
+    """Only committed producers supply materials; retrieval is not scientific acceptance.
+
+    Legacy runs retain their historical mixed-material menu.  A projected
+    research run may bind design only to the independently reviewed evidence
+    chain: accepted technical atoms and accepted Evidence.
+    """
     from .execution_state import read_skill_executions
     from .plan_state import read_plan
     from .evidence_state import read_evidence
@@ -77,7 +82,34 @@ def material_options(view):
             dependencies=evidence['dependency_node_ids'], kind='evidence', status='accepted',
             title=evidence['evidence_id'], quote=statement['exact_quote'],
             locator=statement['candidate_id'] + ':' + statement['chunk_id'], review=review_ref)
+    if view.get('run_control', 'current') is not None:
+        options = {
+            key: option
+            for key, option in options.items()
+            if (
+                option['material']['kind'] == 'evidence'
+                or (
+                    option['material']['kind'] == 'technical_atom'
+                    and option['material']['scientific_status'] == 'accepted'
+                )
+            )
+        }
     return options
+
+
+def _projected_evidence_chain_ready(context):
+    """Require one current, gap-free reviewed evidence chain for new runs."""
+
+    if context.store.view.get('run_control', 'current') is None:
+        return True
+    from .evidence_planning import current_gap_sha256
+    from .run_control import completion_materials
+
+    try:
+        completion_materials(context.store.view)
+    except StateStoreError:
+        return False
+    return current_gap_sha256(context) is None
 
 
 def choices(context):
@@ -93,6 +125,9 @@ def choices(context):
             or any(n['capability_id'].startswith('proposal.') and n['state'] not in {'superseded', 'invalidated'}
                    for n in plan['nodes'])):
         return []
+    projected = view.get('run_control', 'current') is not None
+    if projected and not _projected_evidence_chain_ready(context):
+        return []
     scopes = [n['node_id'] for n in plan['nodes'] if n['state'] == 'verified'
               and n['capability_id'] == 'research.topic.frame']
     if len(scopes) != 1:
@@ -102,10 +137,16 @@ def choices(context):
         node = research_node(CAPABILITY, sorted(set([scopes[0], *option['dependencies']])), key)
         node['node_id'] = node['node_id'].replace('node-', 'node-discovery-', 1)
         material = option['material']
-        description = ('Use selected current materials to draft a research design. '
-                       'Full W11 coverage is not required; preserve source status and limitations. '
-                       + material['title'] + '; status=' + material['scientific_status'] + '; '
-                       + material['summary'][:800])
+        description = (
+            'Use the current independently reviewed evidence chain to draft a research design. '
+            if projected else
+            'Use selected current materials to draft a research design. '
+            'Full W11 coverage is not required; preserve source status and limitations. '
+        )
+        description += (
+            material['title'] + '; status=' + material['scientific_status'] + '; '
+            + material['summary'][:800]
+        )
         fields = {k: node[k] for k in ('node_id', 'capability_id', 'dependencies', 'state')}
         offered.append(dict(action_type='propose_plan_delta', capability_id=CAPABILITY,
             plan_node_id=node['node_id'], description=description + '\n<node>\n'

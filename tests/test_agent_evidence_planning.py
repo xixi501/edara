@@ -11,6 +11,7 @@ from edara.agent.research_evidence_skills import (
     EVIDENCE_COVERAGE_CAPABILITY,
     EVIDENCE_STATEMENT_CAPABILITY,
     QUERY_PLAN_CAPABILITY,
+    SEARCH_CAPABILITY,
 )
 from edara.agent.turn_state import pending_turn
 from test_agent_discovery_planning import advance
@@ -91,6 +92,55 @@ def test_gap_returns_to_policy_with_material_bound_routes(tmp_path):
         ).inputs
         assert inputs["evidence_gap_sha256"] == gap_sha
         assert store.verify()["verdict"] == "passed"
+
+
+def test_projected_design_waits_for_closed_reviewed_evidence_chain(
+    tmp_path, monkeypatch
+):
+    import edara.agent.run_control as run_control
+    from edara.agent import research_design
+
+    with fixture.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, reviewer, _ = fixture.setup(store, initialize=True)
+        original_control_config = run_control.control_config
+        monkeypatch.setattr(
+            run_control,
+            "control_config",
+            lambda view: {
+                **original_control_config(view),
+                "target": "exploratory-experiment",
+            },
+        )
+        advance(loop, policy, SEARCH_CAPABILITY)
+        loop.step(created_at=fixture.NOW, policy_model=policy)
+        context = native_routing_context(store.view())
+        context.task_root["allowed_capabilities"] = sorted(
+            set(context.task_root["allowed_capabilities"])
+            | {research_design.CAPABILITY}
+        )
+        assert research_design.material_options(store.view()) == {}
+        assert research_design.choices(context) == []
+
+        reviewer.include_bounds = True
+        advance(loop, policy, EVIDENCE_COVERAGE_CAPABILITY)
+        loop.step(created_at=fixture.NOW, policy_model=policy)
+        context = native_routing_context(store.view())
+        context.task_root["allowed_capabilities"] = sorted(
+            set(context.task_root["allowed_capabilities"])
+            | {research_design.CAPABILITY}
+        )
+        assert current_gap_sha256(context) is None
+        options = research_design.material_options(store.view())
+        assert options
+        assert all(
+            option["material"]["kind"] == "evidence"
+            or (
+                option["material"]["kind"] == "technical_atom"
+                and option["material"]["scientific_status"] == "accepted"
+            )
+            for option in options.values()
+        )
+        assert research_design.choices(context)
 
 
 def test_policy_selected_statement_can_close_gap_without_research_route_duplication(tmp_path):

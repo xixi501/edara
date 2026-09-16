@@ -249,8 +249,6 @@ class NativeResearchContext:
         represented = {index.items[key][0]['source_ref']['sha256'] for key in required}
         if represented != required_sources:
             raise StateStoreError('Required research sources are missing from the synchronized memory.')
-        if len(required) > 80:
-            raise ContextBudgetExceeded('Required research source fragments exceed the retrieval candidate bound.')
         # The embedding query is a bounded research question, not the entire
         # model prompt/JSON envelope. Mandatory sources remain separate.
         query_text = read_task_root(view)['objective']

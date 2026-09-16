@@ -23,6 +23,11 @@ def parser():
 
     def add_resume_command(command):
         command.add_argument('--run-dir', required=True, type=Path)
+        command.add_argument(
+            '--allow-source-update',
+            action='store_true',
+            help='工程修复后显式授权同一 run 使用更新源码并从失败点重试',
+        )
 
     def add_read_command(command, *, export=False):
         command.add_argument('--run-dir', required=True, type=Path)
@@ -75,6 +80,11 @@ def parser():
     research_run.add_argument('--run-dir', required=True, type=Path)
     research_resume = research_commands.add_parser('resume', help='恢复三 Store run')
     research_resume.add_argument('--run-dir', required=True, type=Path)
+    research_resume.add_argument(
+        '--allow-source-update',
+        action='store_true',
+        help='工程修复后显式授权同一 run 使用更新源码并从失败点重试',
+    )
     research_status = research_commands.add_parser('status', help='读取三 Store run 状态')
     add_read_command(research_status)
     research_audit = research_commands.add_parser('audit', help='审计三 Store run')
@@ -174,12 +184,26 @@ def execute(args):
                 checkpoint_path=getattr(args, 'checkpoint', None),
             )
         else:
-            task = runtime.resume_run(args.run_dir, projected=projected)
+            task = runtime.resume_run(
+                args.run_dir,
+                projected=projected,
+                allow_source_update=getattr(args, 'allow_source_update', False),
+            )
         with task:
             try:
                 status = task.loop.run(clock=runtime.now,policy_model=task.policy)
             except KeyboardInterrupt:
                 status = task.loop.pause(created_at=runtime.now(),reason_code='user_paused')
+            except Exception as error:
+                status = task.loop.pause(
+                    created_at=runtime.now(),
+                    reason_code='engineering_failure',
+                )
+                status['engineering_failure'] = {
+                    'error_type': type(error).__name__,
+                    'message': str(error),
+                }
+                return status, 1
             ledger=getattr(task.policy.transport,'ledger',None)
             if hasattr(ledger,'report'):
                 status['current_campaign_budget']=ledger.report()

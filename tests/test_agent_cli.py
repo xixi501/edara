@@ -85,6 +85,80 @@ def test_runtime_resume_preserves_task_and_configuration(tmp_path):
         runtime.open_store(root)
 
 
+def test_cli_pauses_unhandled_engineering_failure(tmp_path,monkeypatch,capsys):
+    monkeypatch.setattr(runtime,'build_live_ports',f.build_ports)
+    topic,config = inputs(tmp_path,'evidence-prefix')
+    root = tmp_path/'engineering-failure'
+
+    def fail(_self, **_kwargs):
+        raise RuntimeError('synthetic engineering defect')
+
+    monkeypatch.setattr(runtime.NativeResearchLoop,'run',fail)
+    assert cli.main([
+        'research','run',
+        '--topic',str(topic),
+        '--config',str(config),
+        '--run-dir',str(root),
+    ]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result['status'] == 'paused'
+    assert result['reason_code'] == 'engineering_failure'
+    assert result['engineering_failure'] == {
+        'error_type':'RuntimeError',
+        'message':'synthetic engineering defect',
+    }
+    with runtime.open_store(root) as store:
+        from edara.agent.run_control import run_status
+
+        assert run_status(store.view())['reason_code'] == 'engineering_failure'
+
+
+def test_resume_allow_source_update_records_audit_and_continues(tmp_path,monkeypatch):
+    topic,config = inputs(tmp_path,'evidence-prefix')
+    config_value = json.loads(config.read_text(encoding='utf-8'))
+    root = tmp_path/'source-update'
+    with runtime.create_run(
+        root,
+        topic_path=topic,
+        config=config_value,
+        target='evidence-prefix',
+        ports_builder=f.build_ports,
+    ) as task:
+        task.loop.pause(created_at=runtime.now(),reason_code='engineering_failure')
+
+    original = runtime.package_sources()
+    changed = dict(original)
+    changed['codex_engineering_fix.py'] = '0' * 64
+    monkeypatch.setattr(runtime,'package_sources',lambda:changed)
+    with pytest.raises(StateStoreError,match='frozen package source'):
+        runtime.resume_run(root,ports_builder=f.build_ports)
+
+    task = runtime.resume_run(
+        root,
+        ports_builder=f.build_ports,
+        allow_source_update=True,
+    )
+    try:
+        assert task.loop.status()['status'] == 'running'
+        rows = task.store._connection.execute(
+            "SELECT payload FROM events"
+        ).fetchall()
+        rows = [
+            row for row in rows
+            if json.loads(row[0])['reason'] == 'source_update_authorized'
+        ]
+        assert len(rows) == 1
+        event = json.loads(rows[0][0])
+        assert len(event['audit_refs']) == 1
+        record = json.loads(task.store.read_blob(
+            runtime.ObjectRef.parse(event['audit_refs'][0])
+        ))
+        assert record['schema_version'] == 'edara.agent-source-update/v1'
+        assert record['current_source_manifest']['package_sources'] == changed
+    finally:
+        task.close()
+
+
 def test_runtime_captures_explicit_reference_leads_without_legacy_basis(tmp_path):
     topic = tmp_path / 'topic.md'
     topic.write_text('# Risk aggregation\nCompare independent and interactive forecasts.\n', encoding='utf-8')

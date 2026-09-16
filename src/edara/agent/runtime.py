@@ -353,7 +353,7 @@ def open_store(
         writable=writable,audit_on_open=audit_on_open,
         allow_codec_superset=allow_source_mismatch)
     source_matches = store._metadata['source_manifest'] == {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}
-    if not source_matches and (writable or not allow_source_mismatch):
+    if not source_matches and not allow_source_mismatch:
         store.close()
         raise StateStoreError('Run requires its original frozen package source; no implicit code migration.')
     # Read-only audit/export may inspect historical runs with newer code. The
@@ -532,8 +532,13 @@ def resume_run(
     *,
     ports_builder=None,
     projected=False,
+    allow_source_update=False,
 ):
-    store = open_store(path,writable=True)
+    store = open_store(
+        path,
+        writable=True,
+        allow_source_mismatch=allow_source_update,
+    )
     context = None
     projections = None
     runtime = None
@@ -567,8 +572,31 @@ def resume_run(
                             [ObjectRef.parse(r) for r in root['initial_input_capsules']],
                             context, ports_builder or build_live_ports, projections)
         actual = canonical_json_bytes([s.skill_spec for _,s in sorted(runtime.loop.registry._skills.items())])
-        if store.read_blob(ObjectRef.parse(root['skill_capsule'])) != actual:
+        skills_match = store.read_blob(ObjectRef.parse(root['skill_capsule'])) == actual
+        if not skills_match and not allow_source_update:
             raise StateStoreError('Resumed registry differs from the frozen Skill specifications.')
+        if not store.source_manifest_matches or not skills_match:
+            record = {
+                'schema_version': 'edara.agent-source-update/v1',
+                'previous_source_manifest': store._metadata['source_manifest'],
+                'current_source_manifest': {
+                    'runtime_schema': 'edara.agent-runtime/v1',
+                    'package_sources': package_sources(),
+                },
+                'previous_skill_capsule_sha256': root['skill_capsule']['sha256'],
+                'current_skill_capsule_sha256': hashlib.sha256(actual).hexdigest(),
+                'authorized_at': now(),
+                'reason': 'operator_resume_after_engineering_failure',
+            }
+            record_ref = store.put_blob(
+                'run_capsule',
+                CAPSULE_SCHEMA,
+                canonical_json_bytes(record),
+            )
+            store.commit(
+                store.head(),
+                CommitBatch((), (record_ref,), reason='source_update_authorized'),
+            )
         runtime.loop.resume(created_at=now())
         return runtime
     except BaseException:

@@ -77,7 +77,7 @@ def material_catalog(view):
             if not isinstance(item, dict) or not isinstance(item.get('sha256'), str):
                 continue
             ref = view.reference('research_artifacts', item['sha256'])
-            if ref is not None:
+            if ref is not None and ref.kind == 'research_artifact':
                 catalog[ref.sha256] = (ref, 'active', SOURCE_ROLES)
     for collection in ('action_attempts','pivot_cases'):
         for _,ref in view.references(collection):

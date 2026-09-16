@@ -177,6 +177,11 @@ def test_relation_checkpoint_roundtrips_binary_sources_and_resumes(tmp_path):
             )
             raw = store.view().read_blob(ref)
             assert len(raw) == ref.size_bytes
+        from edara.agent.research_memory_sources import material_catalog
+
+        assert {
+            artifact["sha256"] for artifact in binary
+        }.isdisjoint(material_catalog(store.view()))
 
         node = checkpoint_plan_node(checkpoint)
         plan = read_plan(store.view())

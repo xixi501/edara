@@ -89,6 +89,24 @@ def evidence_statement_direct_refs(view, *, role, invocation_id):
     return refs
 
 
+def evidence_relation_direct_refs(view, *, role, invocation_id):
+    """Return inputs already rendered in the relation reviewer prompt."""
+
+    if role != 'scientific_reviewer' or invocation_id is None:
+        return set()
+    prepared = view.get('skill_invocations', invocation_id)
+    if prepared is None or prepared['invocation']['capability_id'] != 'evidence.relation.review':
+        return set()
+    inputs = prepared['invocation']['inputs']
+    refs = set()
+    for field in ('atom_set_sha256', 'evidence_plan_sha256', 'statement_index_sha256'):
+        ref = view.reference('research_artifacts', str(inputs[field]))
+        if ref is None:
+            raise StateStoreError('Evidence relation input lacks its committed source.')
+        refs.add(ref.sha256)
+    return refs
+
+
 def bound_model_input(view, *, role, invocation_id):
     """Return a model prompt whose complete scientific input is already explicit."""
     review = atom_review_input(view, role=role, invocation_id=invocation_id)
@@ -155,8 +173,13 @@ def context_sources(view, *, role, invocation_id=None):
     direct_refs = (
         {ref.sha256 for ref in direct[0]}
         if direct is not None
-        else evidence_statement_direct_refs(
-            view, role=role, invocation_id=invocation_id
+        else (
+            evidence_statement_direct_refs(
+                view, role=role, invocation_id=invocation_id
+            )
+            | evidence_relation_direct_refs(
+                view, role=role, invocation_id=invocation_id
+            )
         )
     )
     if direct is not None or direct_refs:

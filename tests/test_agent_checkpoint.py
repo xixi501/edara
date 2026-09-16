@@ -1,10 +1,12 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from edara.agent import runtime
 from edara.agent.execution_state import read_skill_executions
 from edara.agent.plan_state import read_plan
 from edara.agent.research_checkpoint import export_checkpoint
+from edara.agent.research_context import evidence_relation_direct_refs
 from edara.agent.research_evidence_skills import EVIDENCE_QUERY_CAPABILITY
 import runtime_fixture as f
 
@@ -71,3 +73,26 @@ def test_checkpoint_resumes_new_run_at_evidence_statement(tmp_path):
             "parsed_index_sha256",
         }
         assert task.store.view().reference("research_checkpoints", "current") is not None
+
+
+def test_relation_review_direct_refs_are_removed_from_retrieval_scope():
+    fields = {
+        "atom_set_sha256": "a" * 64,
+        "evidence_plan_sha256": "b" * 64,
+        "statement_index_sha256": "c" * 64,
+    }
+    view = SimpleNamespace(
+        get=lambda collection, key: {
+            "invocation": {
+                "capability_id": "evidence.relation.review",
+                "inputs": fields,
+            }
+        },
+        reference=lambda collection, key: SimpleNamespace(sha256=key),
+    )
+
+    assert evidence_relation_direct_refs(
+        view,
+        role="scientific_reviewer",
+        invocation_id="invocation",
+    ) == set(fields.values())

@@ -6920,6 +6920,7 @@
           "src/edara/agent/runtime.py",
           "src/edara/agent/runtime_registration.py",
           "src/edara/agent/runtime_migration.py",
+          "src/edara/agent/store_v2.py",
           "src/edara/agent/task_state.py",
           "src/edara/agent/research_design.py",
           "src/edara/agent/exploration_basis.py",

@@ -315,7 +315,8 @@ class AgentStateStoreV2:
     def open(cls, run_dir: Path, *, codecs: Sequence[ObjectCodec],
              validators: Mapping[str, TransitionValidator], writable: bool = False,
              expected_head: StateRef | None = None,
-             rebuild_projections: bool = False, audit_on_open: bool = True) -> "AgentStateStoreV2":
+             rebuild_projections: bool = False, audit_on_open: bool = True,
+             allow_codec_superset: bool = False) -> "AgentStateStoreV2":
         if not audit_on_open and writable:
             raise StateStoreError("Writable state requires a full opening audit.")
         if rebuild_projections and not writable:
@@ -335,7 +336,16 @@ class AgentStateStoreV2:
             if set(store._metadata) != expected_fields or store._metadata["schema_version"] != STORE_SCHEMA:
                 raise StateStoreError("Unsupported state metadata.")
             store.run_id = _key(store._metadata["run_id"])
-            if (store._metadata["codecs"] != store._codec_identities()
+            stored_codecs = {
+                tuple(item) for item in store._metadata["codecs"]
+            }
+            current_codecs = {
+                tuple(item) for item in store._codec_identities()
+            }
+            codecs_match = stored_codecs == current_codecs or (
+                allow_codec_superset and stored_codecs <= current_codecs
+            )
+            if (not codecs_match
                     or store._metadata["validators"] != sorted(validators)
                     or store._metadata["journal_mode"] != "DELETE" or store._metadata["synchronous"] != "FULL"):
                 raise StateStoreError("Frozen codecs, validators or durability configuration differ.")

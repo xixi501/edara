@@ -351,7 +351,8 @@ def open_store(
     audit_on_open=True,
 ):
     store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,
-        writable=writable,audit_on_open=audit_on_open)
+        writable=writable,audit_on_open=audit_on_open,
+        allow_codec_superset=(allow_source_mismatch or allow_source_migration))
     source_matches = store._metadata['source_manifest'] == {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}
     if not source_matches and (
         not allow_source_mismatch and not allow_source_migration

@@ -408,6 +408,61 @@ def test_statement_candidate_identity_is_derived_from_selected_chunk() -> None:
     assert proposals[0]["char_start"] >= 40
 
 
+@pytest.mark.parametrize(
+    "qualifiers,expected",
+    [
+        ("condition: test-time", ["condition: test-time"]),
+        (
+            {"condition": "test-time", "limitation_notes": "bounded setting"},
+            ["condition: test-time", "limitation_notes: bounded setting"],
+        ),
+        (
+            ["test-time", {"condition": "bounded setting"}],
+            ["test-time", "condition: bounded setting"],
+        ),
+        (None, []),
+    ],
+)
+def test_statement_qualifiers_normalize_without_losing_content(
+    qualifiers, expected
+) -> None:
+    class _Model:
+        def call(self, **_kwargs):
+            return (
+                {
+                    "statements": [
+                        {
+                            "source_index": 0,
+                            "statement": "Correction reduces diffusion error.",
+                            "qualifiers": qualifiers,
+                        }
+                    ]
+                },
+                None,
+                {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
+            )
+
+    proposals, _receipt, _usage = DeepSeekEvidenceProposer(_Model()).extract_statements(
+        evidence_plan={"needs": []},
+        atom_set={"atoms": []},
+        parsed_papers=[],
+        chunk_indexes=[
+            {
+                "candidate_id": "paper-a",
+                "chunks": [
+                    {
+                        "chunk_id": "chunk-a",
+                        "text": "Test-time correction reduces accumulated diffusion error.",
+                        "char_start": 0,
+                    }
+                ],
+            }
+        ],
+    )
+
+    assert proposals[0]["qualifiers"] == expected
+
+
 def test_evidence_gap_query_revision_accepts_two_bounded_queries() -> None:
     class _Model:
         def call(self, **_kwargs):

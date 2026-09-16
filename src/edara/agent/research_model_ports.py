@@ -64,6 +64,57 @@ def _source_span_for_statement(text: str, statement: str) -> tuple[str, int, int
     return quote, start, end
 
 
+def _normalize_statement_qualifiers(value: object) -> list[str]:
+    """Normalize harmless model-specific qualifier envelopes without changing content."""
+
+    def scalar_text(item: object) -> str | None:
+        if item is None:
+            return None
+        if isinstance(item, bool):
+            return "true" if item else "false"
+        if isinstance(item, (str, int, float)):
+            text = str(item).strip()
+            return text or None
+        if isinstance(item, list) and all(
+            isinstance(entry, (str, int, float, bool)) or entry is None
+            for entry in item
+        ):
+            values = [scalar_text(entry) for entry in item]
+            return ", ".join(entry for entry in values if entry)
+        raise ArtifactValidationError(
+            "Evidence statement qualifiers contain an unsupported value."
+        )
+
+    if value is None:
+        return []
+    if isinstance(value, str):
+        text = value.strip()
+        return [] if not text else [text]
+    if isinstance(value, Mapping):
+        return [
+            f"{key}: {text}"
+            for key in sorted(value)
+            if (text := scalar_text(value[key])) is not None
+        ]
+    if isinstance(value, list):
+        result: list[str] = []
+        for item in value:
+            if isinstance(item, Mapping):
+                result.extend(
+                    f"{key}: {text}"
+                    for key in sorted(item)
+                    if (text := scalar_text(item[key])) is not None
+                )
+            else:
+                text = scalar_text(item)
+                if text is not None:
+                    result.append(text)
+        return result
+    raise ArtifactValidationError(
+        "Evidence statement qualifiers must be strings, an object, or null."
+    )
+
+
 def _source_clause_options(text: str) -> list[str]:
     """Return bounded exact spans for model selection without quote rewriting."""
 
@@ -405,6 +456,7 @@ class DeepSeekEvidenceProposer:
             system="You extract source-bound evidence statements. Return exact JSON only.",
             prompt=(
                 'Return exactly {"statements":[...]}. Each item has only source_index,statement,qualifiers. '
+                "qualifiers must be a JSON list of strings. "
                 "source_index must be an integer shown in Chunks. Select the source with the strongest support; statement must stay "
                 "within its conditions and results. Exact source text is copied deterministically after your selection. "
                 "Extract only items relevant to a planned need. "
@@ -445,8 +497,7 @@ class DeepSeekEvidenceProposer:
             statement = item["statement"]
             if not isinstance(statement, str) or not statement.strip():
                 raise ArtifactValidationError("Evidence statement text is invalid.")
-            if not isinstance(item['qualifiers'],list) or any(not isinstance(v,str) or not v.strip() for v in item['qualifiers']):
-                raise ArtifactValidationError('Evidence statement qualifiers must be strings.')
+            qualifiers = _normalize_statement_qualifiers(item["qualifiers"])
             quote, start, end = _source_span_for_statement(
                 str(chunk["text"]), statement
             )
@@ -459,7 +510,7 @@ class DeepSeekEvidenceProposer:
             return (
                 {
                     "statement": item["statement"],
-                    "qualifiers": item["qualifiers"],
+                    "qualifiers": qualifiers,
                     "candidate_id": chunk["candidate_id"],
                     "chunk_id": chunk["chunk_id"],
                     "exact_quote": quote,

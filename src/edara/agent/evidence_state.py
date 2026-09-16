@@ -205,8 +205,18 @@ def _derive_sources(view, batch, execution_ref, attempt_ref, *, require_consumpt
             raise StateStoreError("Evidence statement document differs from its parsed source.")
         sources += _source_objects(get, parsed_sha=atom["parsed_paper_sha256"],
             candidate_id=atom["candidate_id"], chunk_id=atom["chunk_id"], quote=atom["technical_atom"]["source_clause"])
-        if not {ref.sha256 for ref in (*sources, statement_ref, atom_ref, query_ref)} <= available_sources:
-            raise StateStoreError("Evidence materials lack execution provenance in the declared dependencies: " + ",".join(sorted({ref.sha256 for ref in (*sources, statement_ref, atom_ref, query_ref)} - available_sources)))
+        required_sources = {ref.sha256 for ref in (*sources, statement_ref, atom_ref, query_ref)}
+        from .research_checkpoint import checkpoint_artifact_sha256s
+
+        imported_sources = checkpoint_artifact_sha256s(
+            view, plan_node_id=call["plan_node_id"]
+        )
+        if not required_sources <= available_sources | imported_sources:
+            raise StateStoreError(
+                "Evidence materials lack execution provenance in the declared "
+                "dependencies: "
+                + ",".join(sorted(required_sources - available_sources - imported_sources))
+            )
         identity = {"run_id": view.state_ref.run_id, "artifact": relation_ref.as_dict(), "source_attempt": attempt_ref.as_dict()}
         record = dict(schema_version=EVIDENCE_SCHEMA, evidence_id="evidence-" + digest(identity), revision=1,
             previous_revision=None, created_at=result["created_at"], **{k: v for k, v in identity.items() if k != "run_id"},

@@ -1,6 +1,7 @@
 """Verified-prefix checkpoint export/import for a fresh research run."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -179,14 +180,43 @@ def validate_checkpoint_v2(value: object) -> dict[str, object]:
     for item in artifacts:
         if (
             not isinstance(item, Mapping)
-            or set(item) != {"sha256", "object_schema", "value"}
+            or set(item) != {"sha256", "kind", "object_schema", "encoding", "payload"}
             or not isinstance(item["object_schema"], str)
-            or not isinstance(item["value"], Mapping)
-            or item["value"].get("schema_version") != item["object_schema"]
+            or item["kind"] not in {"research_artifact", "research_pdf", "research_text"}
+            or item["encoding"] not in {"json", "base64"}
         ):
             raise ArtifactValidationError(
                 "Research checkpoint v2 artifact fields differ."
             )
+        if item["encoding"] == "json":
+            if (
+                item["kind"] != "research_artifact"
+                or not isinstance(item["payload"], Mapping)
+                or item["payload"].get("schema_version") != item["object_schema"]
+            ):
+                raise ArtifactValidationError(
+                    "Research checkpoint v2 JSON artifact is invalid."
+                )
+            payload = dict(item["payload"])
+        else:
+            if (
+                item["kind"] not in {"research_pdf", "research_text"}
+                or not isinstance(item["payload"], str)
+            ):
+                raise ArtifactValidationError(
+                    "Research checkpoint v2 binary artifact is invalid."
+                )
+            try:
+                decoded = base64.b64decode(item["payload"], validate=True)
+            except ValueError as error:
+                raise ArtifactValidationError(
+                    "Research checkpoint v2 binary payload is invalid."
+                ) from error
+            if base64.b64encode(decoded).decode("ascii") != item["payload"]:
+                raise ArtifactValidationError(
+                    "Research checkpoint v2 binary payload is not canonical."
+                )
+            payload = item["payload"]
         sha = _sha(item["sha256"], "Research checkpoint v2 artifact")
         if sha in seen:
             raise ArtifactValidationError(
@@ -196,8 +226,10 @@ def validate_checkpoint_v2(value: object) -> dict[str, object]:
         normalized_artifacts.append(
             {
                 "sha256": sha,
+                "kind": item["kind"],
                 "object_schema": item["object_schema"],
-                "value": dict(item["value"]),
+                "encoding": item["encoding"],
+                "payload": payload,
             }
         )
     outputs = value["outputs"]
@@ -343,16 +375,24 @@ def export_checkpoint_v2(
         if sha in artifacts or view.reference("research_artifacts", sha) is None:
             continue
         ref = view.reference("research_artifacts", sha)
-        try:
-            value = source_store.read_object(ref)
-        except StateStoreError as error:
-            if "Binary object requires read_blob" in str(error):
-                continue
-            raise
+        if ref.kind in {"research_pdf", "research_text"}:
+            artifacts[sha] = {
+                "sha256": sha,
+                "kind": ref.kind,
+                "object_schema": ref.object_schema,
+                "encoding": "base64",
+                "payload": base64.b64encode(
+                    source_store.read_blob(ref)
+                ).decode("ascii"),
+            }
+            continue
+        value = source_store.read_object(ref)
         artifacts[sha] = {
             "sha256": sha,
+            "kind": ref.kind,
             "object_schema": ref.object_schema,
-            "value": value,
+            "encoding": "json",
+            "payload": value,
         }
         pending.extend(
             sorted(
@@ -395,7 +435,16 @@ def import_checkpoint(store, checkpoint: Mapping[str, object]) -> dict[str, obje
     value = _validate_any_checkpoint(checkpoint)
     updates = []
     for artifact in value["artifacts"]:
-        ref = store.put_object("research_artifact", artifact["value"])
+        if artifact.get("encoding") == "base64":
+            ref = store.put_blob(
+                artifact["kind"],
+                artifact["object_schema"],
+                base64.b64decode(artifact["payload"], validate=True),
+            )
+        elif artifact.get("encoding") == "json":
+            ref = store.put_object(artifact["kind"], artifact["payload"])
+        else:
+            ref = store.put_object("research_artifact", artifact["value"])
         if ref.sha256 != artifact["sha256"]:
             raise StateStoreError("Imported checkpoint artifact digest differs.")
         updates.append(StateUpdate("research_artifacts", ref.sha256, ref))
@@ -448,6 +497,16 @@ def checkpoint_plan_node(checkpoint: Mapping[str, object]) -> dict[str, object]:
         "compatibility_stage_hint": None,
         "legacy_step_id": None,
     }
+
+
+def checkpoint_artifact_sha256s(view, *, plan_node_id: str) -> set[str]:
+    ref = view.reference("research_checkpoints", "current")
+    if ref is None:
+        return set()
+    checkpoint = _validate_any_checkpoint(view.read_object(ref))
+    if checkpoint_plan_node(checkpoint)["node_id"] != plan_node_id:
+        return set()
+    return {str(item["sha256"]) for item in checkpoint["artifacts"]}
 
 
 CODECS = (

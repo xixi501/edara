@@ -224,7 +224,7 @@ ContextCapsule v2 保存完整来源引用，模型消息使用紧凑引用序�
 
 `runtime_registration.py` 固定新命令运行的 codec 与领域验证器。`runtime_config.py` 校验显式角色、资源和目标上限；非金额上限为长链研究保留充足空间，付费调用仍由独立的跨 run campaign 账本约束。`runtime.py` 捕获输入、配置、SkillSpec 与包源码身份，再装配同一 NativeResearchLoop。恢复使用原 run 的配置与注册，拒绝源码漂移。课题原始字节保留在 run 内，其 hash 与已提交课题绑定；状态、审计和导出不装配模型。`runtime_export.py` 确定性输出当前或指定历史状态的原生制品与审计引用，不生成旧 checkpoint。
 
-`edara.research-checkpoint/v1` 是从旧 run 迁移已接受研究前缀的显式入口。导出仅包含指定阶段输出及其依赖的研究制品、来源 StateRef 和代码身份；导入新 run 后直接建立 ready 的 evidence statement 节点，旧 PolicyView、pending turn、失败反馈、账本和控制状态不进入新 run。该入口用于工程效率，不改变被导入制品原有的评审状态，也不把导入本身提升为科学 Evidence。
+`edara.research-checkpoint/v1/v2` 是从旧 run 迁移已接受研究前缀的显式入口。导出仅包含指定阶段输出及其依赖的研究制品、来源 StateRef 和代码身份；v2 对 relation review 前缀保留原始 PDF/text 二进制，导入新 run 后直接建立 ready 的 evidence statement 或 relation review 节点。旧 PolicyView、pending turn、失败反馈、账本和控制状态不进入新 run。导入制品只作为有来源的前缀材料；relation review、Reviewer receipt 和 Evidence 提交仍必须在新 run 内完成。
 
 ## 原生来源 Evidence
 

@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "1d81c46f64ce937f3f3fdcd775dd2df9d199044b791fe5203c1f3f40719bcef6",
+    "feature_registry_fixed_tests_sha256": "f4bf4597851e02925bd018bf6b8bb3ceb23adc8472b1427810272f5333ed069d",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 81,
-    "test_record_count": 560
+    "test_record_count": 561
   },
   "tests": [
     {
@@ -626,7 +626,7 @@
         "P24-X8"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "bcb4278fb411e1cdfff80e78b541157e103f8373af8fbd25e42bef484431aac7",
+      "file_sha256": "003944020d797aca666d6360147dca80647e4096dcb1d155edec2e2d3355c2a2",
       "historical_node_ids": [],
       "historical_source_sha256": [
         "eb4bf064c891c8e949c1adfbf68081189c36a9a59a9984767d6494e6573533e9"
@@ -639,12 +639,28 @@
     },
     {
       "current_file_path": "tests/test_agent_checkpoint.py",
+      "current_pytest_node_id": "tests/test_agent_checkpoint.py::test_relation_checkpoint_roundtrips_binary_sources_and_resumes",
+      "feature_registry_feature_ids": [
+        "P24-X8"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "003944020d797aca666d6360147dca80647e4096dcb1d155edec2e2d3355c2a2",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "8966460ab1f32d169a6083efffa0a164ffa9cd6b8564d7a099ecdb3536983452",
+      "stable_test_id": "test-0358ff11ddb151c52fcb",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_checkpoint.py",
       "current_pytest_node_id": "tests/test_agent_checkpoint.py::test_relation_review_direct_refs_are_removed_from_retrieval_scope",
       "feature_registry_feature_ids": [
         "P24-X8"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "bcb4278fb411e1cdfff80e78b541157e103f8373af8fbd25e42bef484431aac7",
+      "file_sha256": "003944020d797aca666d6360147dca80647e4096dcb1d155edec2e2d3355c2a2",
       "historical_node_ids": [],
       "historical_source_sha256": [
         "d007752126c1f401b55efb46dffcc544ab9f91454de53a3e72736e14974352fe"

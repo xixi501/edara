@@ -6809,7 +6809,8 @@
           "tests/test_agent_research_ports.py::test_statement_qualifiers_normalize_without_losing_content",
           "tests/test_agent_research_context.py::test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval",
           "tests/test_agent_checkpoint.py::test_checkpoint_resumes_new_run_at_evidence_statement",
-          "tests/test_agent_checkpoint.py::test_relation_review_direct_refs_are_removed_from_retrieval_scope"
+          "tests/test_agent_checkpoint.py::test_relation_review_direct_refs_are_removed_from_retrieval_scope",
+          "tests/test_agent_checkpoint.py::test_relation_checkpoint_roundtrips_binary_sources_and_resumes"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -6915,6 +6916,7 @@
           "src/edara/agent/proposal_capability_routing.py",
           "src/edara/agent/research_context.py",
           "src/edara/agent/research_checkpoint.py",
+          "src/edara/agent/evidence_state.py",
           "src/edara/agent/research_contracts.py",
           "src/edara/agent/research_evidence_skills.py",
           "src/edara/agent/research_model_ports.py",

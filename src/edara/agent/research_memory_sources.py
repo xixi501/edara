@@ -70,6 +70,15 @@ def material_catalog(view):
         status='active' if 'active' in statuses else 'superseded' if statuses=={'superseded'} else 'invalidated'
         roles=SOURCE_ROLES if ref.object_schema in NEUTRAL_SCHEMAS else RESEARCH_ROLES
         catalog[ref.sha256]=(ref,status,roles)
+    checkpoint_ref = view.reference('research_checkpoints', 'current')
+    if checkpoint_ref is not None:
+        checkpoint = view.read_object(checkpoint_ref)
+        for item in checkpoint.get('artifacts', []):
+            if not isinstance(item, dict) or not isinstance(item.get('sha256'), str):
+                continue
+            ref = view.reference('research_artifacts', item['sha256'])
+            if ref is not None:
+                catalog[ref.sha256] = (ref, 'active', SOURCE_ROLES)
     for collection in ('action_attempts','pivot_cases'):
         for _,ref in view.references(collection):
             catalog[ref.sha256]=(ref,'active',RESEARCH_ROLES)

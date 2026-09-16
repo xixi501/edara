@@ -6,13 +6,18 @@ import json
 from pathlib import Path
 
 from edara.agent import runtime
-from edara.agent.research_checkpoint import export_checkpoint
+from edara.agent.research_checkpoint import export_checkpoint_v2
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument(
+        "--resume-capability",
+        default="evidence.statement.extract",
+        help="Checkpoint 导入后直接 ready 的 capability",
+    )
     args = parser.parse_args(argv)
     if args.output.exists():
         raise SystemExit("Checkpoint output already exists.")
@@ -23,7 +28,11 @@ def main(argv: list[str] | None = None) -> int:
         audit_on_open=True,
     )
     try:
-        checkpoint = export_checkpoint(store, created_at=runtime.now())
+        checkpoint = export_checkpoint_v2(
+            store,
+            created_at=runtime.now(),
+            resume_capability=args.resume_capability,
+        )
     finally:
         store.close()
     args.output.parent.mkdir(parents=True, exist_ok=True)

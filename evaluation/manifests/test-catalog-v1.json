@@ -626,7 +626,7 @@
         "P24-X8"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "397de9d45d06cf4031460337077515c6b02381c06cf198e1a667c93b9f8ee7b5",
+      "file_sha256": "bcb4278fb411e1cdfff80e78b541157e103f8373af8fbd25e42bef484431aac7",
       "historical_node_ids": [],
       "historical_source_sha256": [
         "eb4bf064c891c8e949c1adfbf68081189c36a9a59a9984767d6494e6573533e9"
@@ -644,12 +644,14 @@
         "P24-X8"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "397de9d45d06cf4031460337077515c6b02381c06cf198e1a667c93b9f8ee7b5",
+      "file_sha256": "bcb4278fb411e1cdfff80e78b541157e103f8373af8fbd25e42bef484431aac7",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "d007752126c1f401b55efb46dffcc544ab9f91454de53a3e72736e14974352fe"
+      ],
       "markers": [],
       "owner": "runtime_operations_owner",
-      "source_sha256": "d007752126c1f401b55efb46dffcc544ab9f91454de53a3e72736e14974352fe",
+      "source_sha256": "dbfc3d2b53b1f1e5ec98a67a0fa89b7e9df446415c0e905b6c7dd54a94b3858b",
       "stable_test_id": "test-bb61d5ca44bd411f7f3c",
       "suite": "recovery"
     },

@@ -104,6 +104,17 @@ def evidence_relation_direct_refs(view, *, role, invocation_id):
         if ref is None:
             raise StateStoreError('Evidence relation input lacks its committed source.')
         refs.add(ref.sha256)
+    statement_index = view.read_object(
+        view.reference('research_artifacts', str(inputs['statement_index_sha256']))
+    )
+    from .research_evidence_contracts import validate_research_artifact_collection
+
+    statement_index = validate_research_artifact_collection(statement_index)
+    for item in statement_index['items']:
+        ref = view.reference('research_artifacts', str(item))
+        if ref is None:
+            raise StateStoreError('Evidence relation statement input is unavailable.')
+        refs.add(ref.sha256)
     return refs
 
 

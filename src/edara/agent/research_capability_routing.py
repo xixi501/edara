@@ -1496,8 +1496,10 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                     )
                 ),
                 "statement_index_sha256": str(
-                    dependency(
-                        EVIDENCE_STATEMENT_CAPABILITY, "statement_index_sha256"
+                    latest_output(
+                        store,
+                        EVIDENCE_STATEMENT_CAPABILITY,
+                        "statement_index_sha256",
                     )
                 ),
             }

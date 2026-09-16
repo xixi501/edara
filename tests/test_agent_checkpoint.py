@@ -76,11 +76,21 @@ def test_checkpoint_resumes_new_run_at_evidence_statement(tmp_path):
 
 
 def test_relation_review_direct_refs_are_removed_from_retrieval_scope():
+    from edara.agent.research_evidence_contracts import (
+        build_research_artifact_collection,
+    )
+
     fields = {
         "atom_set_sha256": "a" * 64,
         "evidence_plan_sha256": "b" * 64,
         "statement_index_sha256": "c" * 64,
     }
+    statement_item = "d" * 64
+    statement_index = build_research_artifact_collection(
+        collection_kind="evidence_statements",
+        source_sha256="e" * 64,
+        items=[statement_item],
+    )
     view = SimpleNamespace(
         get=lambda collection, key: {
             "invocation": {
@@ -89,10 +99,11 @@ def test_relation_review_direct_refs_are_removed_from_retrieval_scope():
             }
         },
         reference=lambda collection, key: SimpleNamespace(sha256=key),
+        read_object=lambda _: statement_index,
     )
 
     assert evidence_relation_direct_refs(
         view,
         role="scientific_reviewer",
         invocation_id="invocation",
-    ) == set(fields.values())
+    ) == set(fields.values()) | {statement_item}

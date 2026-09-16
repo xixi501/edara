@@ -14,6 +14,7 @@ from .research_evidence_skills import (
     ATOM_EXTRACT_CAPABILITY,
     ATOM_FOCUS_CAPABILITY,
     EVIDENCE_QUERY_CAPABILITY,
+    EVIDENCE_RELATION_CAPABILITY,
     EVIDENCE_STATEMENT_CAPABILITY,
     PDF_PARSE_CAPABILITY,
 )
@@ -22,11 +23,16 @@ from .task_state import read_task_root
 
 
 SCHEMA = "edara.research-checkpoint/v1"
+SCHEMA_V2 = "edara.research-checkpoint/v2"
 OUTPUTS = {
     PDF_PARSE_CAPABILITY: "parsed_index_sha256",
     ATOM_EXTRACT_CAPABILITY: "atom_set_sha256",
     ATOM_FOCUS_CAPABILITY: "focus_portfolio_sha256",
     EVIDENCE_QUERY_CAPABILITY: "evidence_plan_sha256",
+}
+RESUME_CAPABILITIES = {
+    EVIDENCE_STATEMENT_CAPABILITY,
+    EVIDENCE_RELATION_CAPABILITY,
 }
 
 
@@ -126,6 +132,119 @@ def validate_checkpoint(value: object) -> dict[str, object]:
     return {"checkpoint_id": expected, **body}
 
 
+def validate_checkpoint_v2(value: object) -> dict[str, object]:
+    fields = {
+        "schema_version",
+        "checkpoint_id",
+        "source_run_id",
+        "source_state_ref",
+        "source_code_identity",
+        "topic_sha256",
+        "artifacts",
+        "outputs",
+        "resume_capability",
+        "created_at",
+    }
+    if (
+        not isinstance(value, Mapping)
+        or set(value) != fields
+        or value["schema_version"] != SCHEMA_V2
+    ):
+        raise ArtifactValidationError("Research checkpoint v2 fields differ.")
+    source_ref = StateRef.parse(value["source_state_ref"])
+    if value["source_run_id"] != source_ref.run_id:
+        raise ArtifactValidationError("Research checkpoint v2 source run differs.")
+    source_identity = value["source_code_identity"]
+    if (
+        not isinstance(source_identity, Mapping)
+        or set(source_identity) != {"runtime_schema", "package_sources"}
+        or not isinstance(source_identity["package_sources"], Mapping)
+    ):
+        raise ArtifactValidationError(
+            "Research checkpoint v2 source identity is invalid."
+        )
+    resume_capability = value["resume_capability"]
+    if (
+        not isinstance(resume_capability, str)
+        or resume_capability not in RESUME_CAPABILITIES
+    ):
+        raise ArtifactValidationError(
+            "Research checkpoint v2 resume capability is invalid."
+        )
+    artifacts = value["artifacts"]
+    if not isinstance(artifacts, list) or not artifacts:
+        raise ArtifactValidationError("Research checkpoint v2 artifacts are missing.")
+    normalized_artifacts = []
+    seen = set()
+    for item in artifacts:
+        if (
+            not isinstance(item, Mapping)
+            or set(item) != {"sha256", "object_schema", "value"}
+            or not isinstance(item["object_schema"], str)
+            or not isinstance(item["value"], Mapping)
+            or item["value"].get("schema_version") != item["object_schema"]
+        ):
+            raise ArtifactValidationError(
+                "Research checkpoint v2 artifact fields differ."
+            )
+        sha = _sha(item["sha256"], "Research checkpoint v2 artifact")
+        if sha in seen:
+            raise ArtifactValidationError(
+                "Research checkpoint v2 artifact is duplicated."
+            )
+        seen.add(sha)
+        normalized_artifacts.append(
+            {
+                "sha256": sha,
+                "object_schema": item["object_schema"],
+                "value": dict(item["value"]),
+            }
+        )
+    outputs = value["outputs"]
+    if not isinstance(outputs, Mapping) or not outputs:
+        raise ArtifactValidationError("Research checkpoint v2 outputs differ.")
+    normalized_outputs = {}
+    for capability, row in outputs.items():
+        if not isinstance(capability, str) or not isinstance(row, Mapping) or not row:
+            raise ArtifactValidationError(
+                "Research checkpoint v2 output fields differ."
+            )
+        normalized_row = {}
+        for output_name, output_sha in row.items():
+            if (
+                not isinstance(output_name, str)
+                or not output_name
+                or _sha(output_sha, "Research checkpoint v2 output") not in seen
+            ):
+                raise ArtifactValidationError(
+                    "Research checkpoint v2 output is invalid or not bundled."
+                )
+            normalized_row[output_name] = output_sha
+        normalized_outputs[capability] = normalized_row
+    body = {
+        "schema_version": SCHEMA_V2,
+        "source_run_id": source_ref.run_id,
+        "source_state_ref": source_ref.as_dict(),
+        "source_code_identity": {
+            "runtime_schema": source_identity["runtime_schema"],
+            "package_sources": dict(sorted(source_identity["package_sources"].items())),
+        },
+        "topic_sha256": _sha(value["topic_sha256"], "Research checkpoint v2 topic"),
+        "artifacts": normalized_artifacts,
+        "outputs": normalized_outputs,
+        "resume_capability": resume_capability,
+        "created_at": value["created_at"],
+    }
+    expected = "research-checkpoint-v2-" + hashlib.sha256(
+        canonical_json_bytes(body)
+    ).hexdigest()
+    if value["checkpoint_id"] != expected:
+        raise ArtifactValidationError(
+            "Research checkpoint v2 identity differs."
+        )
+    return {"checkpoint_id": expected, **body}
+
+
 def _hash_strings(value: object):
     if isinstance(value, Mapping):
         for item in value.values():
@@ -198,8 +317,82 @@ def export_checkpoint(source_store, *, created_at: str) -> dict[str, object]:
     )
 
 
+def export_checkpoint_v2(
+    source_store,
+    *,
+    created_at: str,
+    resume_capability: str,
+) -> dict[str, object]:
+    if resume_capability not in RESUME_CAPABILITIES:
+        raise StateStoreError("Research checkpoint v2 resume capability is invalid.")
+    specs = dict(OUTPUTS)
+    if resume_capability == EVIDENCE_RELATION_CAPABILITY:
+        specs[EVIDENCE_STATEMENT_CAPABILITY] = "statement_index_sha256"
+    view = source_store.view()
+    root = read_task_root(view)
+    topic_ref = view.reference("inputs", root["initial_input_capsules"][0]["sha256"])
+    topic = source_store.read_object(topic_ref)
+    roots = {
+        latest_output(view, capability, output_name)
+        for capability, output_name in specs.items()
+    }
+    pending = list(sorted(roots))
+    artifacts = {}
+    while pending:
+        sha = pending.pop()
+        if sha in artifacts or view.reference("research_artifacts", sha) is None:
+            continue
+        ref = view.reference("research_artifacts", sha)
+        try:
+            value = source_store.read_object(ref)
+        except StateStoreError as error:
+            if "Binary object requires read_blob" in str(error):
+                continue
+            raise
+        artifacts[sha] = {
+            "sha256": sha,
+            "object_schema": ref.object_schema,
+            "value": value,
+        }
+        pending.extend(
+            sorted(
+                set(_hash_strings(value))
+                - set(artifacts)
+                - set(pending)
+            )
+        )
+    outputs = {
+        capability: {output_name: latest_output(view, capability, output_name)}
+        for capability, output_name in specs.items()
+    }
+    body = {
+        "schema_version": SCHEMA_V2,
+        "source_run_id": view.state_ref.run_id,
+        "source_state_ref": view.state_ref.as_dict(),
+        "source_code_identity": source_store._metadata["source_manifest"],
+        "topic_sha256": topic["source_sha256"],
+        "artifacts": [artifacts[key] for key in sorted(artifacts)],
+        "outputs": outputs,
+        "resume_capability": resume_capability,
+        "created_at": created_at,
+    }
+    return validate_checkpoint_v2(
+        {
+            "checkpoint_id": "research-checkpoint-v2-"
+            + hashlib.sha256(canonical_json_bytes(body)).hexdigest(),
+            **body,
+        }
+    )
+
+
+def _validate_any_checkpoint(value: object) -> dict[str, object]:
+    if isinstance(value, Mapping) and value.get("schema_version") == SCHEMA_V2:
+        return validate_checkpoint_v2(value)
+    return validate_checkpoint(value)
+
+
 def import_checkpoint(store, checkpoint: Mapping[str, object]) -> dict[str, object]:
-    value = validate_checkpoint(checkpoint)
+    value = _validate_any_checkpoint(checkpoint)
     updates = []
     for artifact in value["artifacts"]:
         ref = store.put_object("research_artifact", artifact["value"])
@@ -228,24 +421,28 @@ def load_checkpoint(path) -> dict[str, object]:
     source = Path(path)
     if not source.is_file():
         raise StateStoreError("Research checkpoint file is unavailable.")
-    return validate_checkpoint(json.loads(source.read_text(encoding="utf-8")))
+    return _validate_any_checkpoint(
+        json.loads(source.read_text(encoding="utf-8"))
+    )
 
 
 def checkpoint_output(view, *, capability_id: str, name: str):
     ref = view.reference("research_checkpoints", "current")
     if ref is None:
         return None
-    checkpoint = validate_checkpoint(view.read_object(ref))
+    checkpoint = _validate_any_checkpoint(view.read_object(ref))
     output = checkpoint["outputs"].get(capability_id)
     return None if output is None else output.get(name)
 
 
 def checkpoint_plan_node(checkpoint: Mapping[str, object]) -> dict[str, object]:
-    value = validate_checkpoint(checkpoint)
+    value = _validate_any_checkpoint(checkpoint)
     digest = hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+    capability = value.get("resume_capability", EVIDENCE_STATEMENT_CAPABILITY)
+    label = capability.replace(".", "-")
     return {
-        "node_id": "node-checkpoint-evidence-statement-extract-" + digest,
-        "capability_id": EVIDENCE_STATEMENT_CAPABILITY,
+        "node_id": f"node-checkpoint-{label}-" + digest,
+        "capability_id": capability,
         "dependencies": [],
         "state": "ready",
         "compatibility_stage_hint": None,
@@ -253,4 +450,12 @@ def checkpoint_plan_node(checkpoint: Mapping[str, object]) -> dict[str, object]:
     }
 
 
-CODEC = ObjectCodec("research_artifact", SCHEMA, validate_checkpoint, "artifact_json")
+CODECS = (
+    ObjectCodec("research_artifact", SCHEMA, validate_checkpoint, "artifact_json"),
+    ObjectCodec(
+        "research_artifact",
+        SCHEMA_V2,
+        validate_checkpoint_v2,
+        "artifact_json",
+    ),
+)

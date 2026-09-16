@@ -597,7 +597,7 @@ def resume_run(
                 store.head(),
                 CommitBatch((), (record_ref,), reason='source_update_authorized'),
             )
-        runtime.loop.resume(created_at=now())
+        runtime.loop.resume(created_at=now(), verify=False)
         return runtime
     except BaseException:
         if runtime is not None:

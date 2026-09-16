@@ -552,6 +552,9 @@ def resume_run(
                     'package_sources': package_sources(),
                 },
             )
+            from .runtime_migration import cancel_stale_pending_plan_turn
+
+            cancel_stale_pending_plan_turn(store, created_at=now())
         if projected:
             try:
                 science, context_projection = open_projection_stores(path, writable=True)

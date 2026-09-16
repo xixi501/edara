@@ -53,4 +53,8 @@ MIGRATION_VALIDATORS = dict(
         validate_turn_transition,
         allow_historical_policy_view=True,
     ),
+    control=partial(
+        validate_control_transition,
+        allow_source_migration_turn_cancel=True,
+    ),
 )

@@ -162,6 +162,38 @@ def require_source_migration(view, *, target_source_manifest) -> dict[str, objec
     return migration
 
 
+def cancel_stale_pending_plan_turn(store, *, created_at):
+    """Close a pre-migration planning turn so Policy can select under the new code."""
+
+    from .run_control import control_batch, run_status
+    from .turn_state import pending_turn
+
+    turn = pending_turn(store.view())
+    if (
+        turn is None
+        or turn['selected_action']['action_type'] != 'propose_plan_delta'
+        or run_status(store.view(), fast=True)['status'] != 'running'
+    ):
+        return None
+    batch = control_batch(
+        store,
+        status='paused',
+        reason_code='source_migration_superseded_turn',
+        created_at=created_at,
+        turn_id=turn['turn_id'],
+    )
+    control_ref = batch.updates[0].value
+    combined = CommitBatch(
+        (
+            *batch.updates,
+            StateUpdate('turn_outcomes', turn['turn_id'], control_ref),
+        ),
+        (*batch.audit_refs, control_ref),
+        reason='source_migration_superseded_turn',
+    )
+    return store.commit(store.head(), combined)
+
+
 def migrate_run(
     source,
     target,

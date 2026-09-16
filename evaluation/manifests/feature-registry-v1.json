@@ -6929,6 +6929,7 @@
           "src/edara/agent/discovery_planning.py",
           "src/edara/agent/turn_state.py",
           "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/run_control.py",
           "src/edara/agent/subject_api.py",
           "src/edara/agent/subject_api_analysis.py",
           "src/edara/agent/subject_api_skills.py",

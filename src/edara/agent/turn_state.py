@@ -165,6 +165,14 @@ def validate_turn_transition(
             if turn is None:
                 raise StateStoreError("Turn binding lacks a selected action.")
             if turn["selected_action"]["action_type"] == "propose_plan_delta":
+                if (
+                    allow_historical_policy_view
+                    and update.collection == "turn_outcomes"
+                    and update.value.kind == "run_control"
+                    and view.read_object(update.value).get("reason_code")
+                    == "source_migration_superseded_turn"
+                ):
+                    continue
                 from .discovery_planning import plan_nodes, selected_request
                 expected_nodes = plan_nodes(view, turn)
                 nodes = {n['node_id']: n for n in read_plan(view)['nodes']}

@@ -73,6 +73,63 @@ def test_source_retirement_preserves_independent_branch_and_history(tmp_path):
         assert store.verify()["verdict"] == "passed"
 
 
+def test_plan_revision_atomically_invalidates_retired_evidence(tmp_path):
+    from edara.agent.plan_state import prepare_plan_updates
+    from test_agent_kernel_contracts import NOW
+
+    with open_store(tmp_path, create=True) as store:
+        registry, reviewer, _ = setup(store, initialize=True)
+        execute(store, *until_review(store, registry, reviewer), reviewer)
+        record = read_evidence(store.view())[0]
+        dependency = record["dependency_node_ids"][0]
+        plan = read_plan(store.view())
+        retired = {dependency}
+        changed = True
+        while changed:
+            changed = False
+            for node in plan["nodes"]:
+                if (
+                    node["node_id"] not in retired
+                    and set(node["dependencies"]) & retired
+                ):
+                    retired.add(node["node_id"])
+                    changed = True
+        nodes = [
+            {**node, "state": "invalidated"}
+            if node["node_id"] == dependency
+            else {**node, "state": "superseded"}
+            if node["node_id"] in retired
+            else node
+            for node in plan["nodes"]
+        ]
+        updates = prepare_plan_updates(
+            store,
+            expected_head=store.head(),
+            plan_id=plan["plan_id"],
+            nodes=nodes,
+            created_at=NOW,
+        )
+        from edara.agent.evidence_state import prepare_evidence_updates
+
+        batch = CommitBatch(
+            updates,
+            reason="test_plan_revision_retires_evidence",
+        )
+        updates = (*updates, *prepare_evidence_updates(store, batch))
+        store.commit(
+            store.head(),
+            CommitBatch(updates, reason="test_plan_revision_retires_evidence"),
+        )
+        assert read_evidence(store.view()) == []
+        invalidated = read_evidence(store.view(), include_invalidated=True)
+        assert invalidated
+        assert all(item["status"] == "invalidated" for item in invalidated)
+        assert {
+            ObjectRef.parse(item["invalidation_trigger"]).kind
+            for item in invalidated
+        } == {"plan_header"}
+
+
 def test_received_review_resumes_in_new_process_once(tmp_path):
     with open_store(tmp_path, create=True) as store:
         registry, reviewer, transport = setup(store, initialize=True)

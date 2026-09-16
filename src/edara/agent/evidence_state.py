@@ -50,7 +50,10 @@ def validate_source_evidence(value):
         if revision != 2:
             raise StateStoreError("Evidence can only append its invalidation version.")
         previous, trigger = ObjectRef.parse(value["previous_revision"]), ObjectRef.parse(value["invalidation_trigger"])
-        if previous.kind != "evidence" or trigger.kind != "action_attempt":
+        if previous.kind != "evidence" or trigger.kind not in {
+            "action_attempt",
+            "plan_header",
+        }:
             raise StateStoreError("Evidence invalidation lacks its predecessor and cause.")
         refs.extend((previous, trigger))
         _identifier(value["reason_code"], "Evidence invalidation reason")
@@ -249,11 +252,25 @@ def derive_evidence_updates(view, batch, *, require_consumption=True):
         record = validate_source_evidence(view.read_object(ref))
         if record["status"] != "active" or not retired.intersection(record["dependency_node_ids"]):
             continue
-        if len(attempts) != 1 or len(executions) != 1:
-            raise StateStoreError("Evidence invalidation requires its atomic triggering execution.")
-        trigger = view.read_object(attempts[0])
+        if attempts or executions:
+            if len(attempts) != 1 or len(executions) != 1:
+                raise StateStoreError("Evidence invalidation requires its atomic triggering execution.")
+            trigger_ref = attempts[0]
+        else:
+            headers = [
+                update.value
+                for update in batch.updates
+                if update.collection == "plan"
+            ]
+            if len(headers) != 1:
+                raise StateStoreError(
+                    "Evidence invalidation requires its atomic triggering execution or plan revision."
+                )
+            trigger_ref = headers[0]
+        trigger = view.read_object(trigger_ref)
         changes[key] = validate_source_evidence(dict(record, revision=2, previous_revision=ref.as_dict(),
-            status="invalidated", reason_code="source_dependency_retired", invalidation_trigger=attempts[0].as_dict(),
+            status="invalidated", reason_code="source_dependency_retired",
+            invalidation_trigger=trigger_ref.as_dict(),
             created_at=trigger["created_at"]))
     return changes
 

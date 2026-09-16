@@ -298,7 +298,11 @@ def prepare_discovery_batch(store, turn, *, created_at):
     updates.extend((StateUpdate(collection, key, ref),
                     StateUpdate('research_artifacts', ref.sha256, ref),
                     StateUpdate('turn_outcomes', turn['turn_id'], updates[0].value)))
-    return CommitBatch(tuple(updates), reason='discovery_capability_selected')
+    batch = CommitBatch(tuple(updates), reason='discovery_capability_selected')
+    from .evidence_state import prepare_evidence_updates
+
+    updates.extend(prepare_evidence_updates(store, batch))
+    return CommitBatch(tuple(updates), reason=batch.reason)
 
 
 def selected_request(view, turn):

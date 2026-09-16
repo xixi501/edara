@@ -6826,7 +6826,8 @@
           "tests/test_agent_checkpoint.py::test_checkpoint_resumes_new_run_at_evidence_statement",
           "tests/test_agent_checkpoint.py::test_relation_review_direct_refs_are_removed_from_retrieval_scope",
           "tests/test_agent_checkpoint.py::test_relation_checkpoint_roundtrips_binary_sources_and_resumes",
-          "tests/test_agent_model_recovery.py::test_explicit_unknown_dispatch_recovery_creates_one_bounded_replacement"
+          "tests/test_agent_model_recovery.py::test_explicit_unknown_dispatch_recovery_creates_one_bounded_replacement",
+          "tests/test_agent_model_transport.py::test_frozen_config_accepts_monotonic_ledger_extension"
         ],
         "historical_backtest": {
           "applicable": false,

@@ -112,6 +112,23 @@ def test_original_response_and_exact_messages_survive_reopen_without_resend(tmp_
         assert store.verify()["verdict"] == "passed"
 
 
+def test_frozen_config_accepts_monotonic_ledger_extension(tmp_path, monkeypatch):
+    policy = _policy()
+    ledger = LLMBudgetLedger(policy, tmp_path / "billing.json")
+    target = {**policy, "max_cost_microusd": policy["max_cost_microusd"] * 2}
+    receipt = json.loads((tmp_path / "billing.json").read_text())
+    receipt["policy"] = target
+    receipt["policy_sha256"] = policy_sha256(target)
+    (tmp_path / "billing.json").write_text(json.dumps(receipt), encoding="utf-8")
+    raw, requests = response_bytes(), []
+    fake_http(monkeypatch, raw, requests)
+    with create(tmp_path, config={"billing_policy": policy}) as store:
+        call, _ = prepare(store)
+        text, _ = transport(store, ledger).obtain(call)
+        assert json.loads(text) == {"answer": "fixture"}
+        assert len(requests) == 1
+
+
 @pytest.mark.parametrize('failure', ['incomplete', 'timeout', 'open', 'short_length'])
 def test_interrupted_transfer_preserves_partial_and_remains_uncertain(tmp_path, monkeypatch, failure):
     import hashlib

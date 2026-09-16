@@ -161,8 +161,28 @@ class JournalModelTransport:
                 raise StateStoreError("Priced transport requires its explicitly configured billing ledger.")
         if self.ledger is not None:
             receipt = self.ledger.receipt()
-            if (receipt["policy_sha256"] != authorization["billing_policy_sha256"]
-                    or receipt["policy"].get("max_cost_microusd", float("inf")) > root["hard_budget"]["max_cost_microusd"]):
+            try:
+                config = json.loads(
+                    view.read_blob(ObjectRef.parse(root["config_capsule"]))
+                )
+                frozen_policy = config.get("billing_policy")
+            except (ValueError, TypeError, UnicodeError):
+                frozen_policy = None
+            if frozen_policy is None:
+                valid = (
+                    receipt["policy_sha256"] == authorization["billing_policy_sha256"]
+                    and receipt["policy"].get("max_cost_microusd", float("inf"))
+                    <= root["hard_budget"]["max_cost_microusd"]
+                )
+            else:
+                from edara.llm.budget import policy_extends, policy_sha256
+
+                valid = (
+                    policy_sha256(frozen_policy)
+                    == authorization["billing_policy_sha256"]
+                    and policy_extends(frozen_policy, receipt["policy"])
+                )
+            if not valid:
                 raise StateStoreError("Billing ledger differs from the frozen task budget.")
 
     def obtain(self, call_id: str) -> tuple[str, dict[str, int] | None]:

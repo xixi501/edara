@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from edara.errors import ArtifactValidationError
 
 from .discovery_planning import current_intent
@@ -108,11 +110,60 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .research_progress import strategy_stagnated
 
         if strategy_stagnated(view):
-            self.pause(
-                created_at=created_at,
-                reason_code='policy_strategy_stagnation',
-            )
-            return None
+            from .research_evidence_skills import QUERY_PLAN_CAPABILITY
+
+            stale = [
+                node for node in plan['nodes']
+                if node['state'] in {'ready', 'pending'}
+                and node['capability_id'] == QUERY_PLAN_CAPABILITY
+            ]
+            if stale:
+                stale_ids = {node['node_id'] for node in stale}
+                nodes = [
+                    {**node, 'state': 'failed'} if node['node_id'] in stale_ids else node
+                    for node in plan['nodes']
+                ]
+                self.store.commit(
+                    view.state_ref,
+                    CommitBatch(
+                        prepare_plan_updates(
+                            self.store,
+                            expected_head=view.state_ref,
+                            plan_id=plan['plan_id'],
+                            nodes=nodes,
+                            created_at=created_at,
+                        ),
+                        reason='stagnation_query_plan_retired',
+                    ),
+                )
+                view = self.store.view()
+                plan = read_plan(view)
+                prepared = self.kernel.prepare_turn(plan=plan)
+                actions = tuple(
+                    action for action in prepared.legal_actions
+                    if action.get('capability_id') != QUERY_PLAN_CAPABILITY
+                )
+                auto_action = prepared.auto_action
+                if auto_action is not None and auto_action.get('capability_id') == QUERY_PLAN_CAPABILITY:
+                    auto_action = None
+                if not actions and auto_action is None:
+                    self.pause(
+                        created_at=created_at,
+                        reason_code='policy_strategy_stagnation',
+                    )
+                    return None
+                prepared = replace(
+                    prepared,
+                    legal_actions=actions,
+                    auto_action=auto_action,
+                    auto_rule_id=(prepared.auto_rule_id if auto_action is not None else None),
+                )
+            else:
+                self.pause(
+                    created_at=created_at,
+                    reason_code='policy_strategy_stagnation',
+                )
+                return None
         if prepared.auto_action is not None:
             batch = prepare_turn_batch(self.store, source_state_ref=view.state_ref, created_at=created_at,
                 selected_action=prepared.auto_action, auto_rule_id=prepared.auto_rule_id)

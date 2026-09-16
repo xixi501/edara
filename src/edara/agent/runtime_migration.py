@@ -182,16 +182,7 @@ def cancel_stale_pending_plan_turn(store, *, created_at):
         created_at=created_at,
         turn_id=turn['turn_id'],
     )
-    control_ref = batch.updates[0].value
-    combined = CommitBatch(
-        (
-            *batch.updates,
-            StateUpdate('turn_outcomes', turn['turn_id'], control_ref),
-        ),
-        (*batch.audit_refs, control_ref),
-        reason='source_migration_superseded_turn',
-    )
-    return store.commit(store.head(), combined)
+    return store.commit(store.head(), batch)
 
 
 def migrate_run(

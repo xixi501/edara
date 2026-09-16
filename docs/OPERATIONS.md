@@ -237,6 +237,8 @@ Subject API 使用独立 ledger；追加额度由维护接口 `extend_subject_ap
 
 完整模型请求使用明确标注的 UTF-8 字节加消息封装上界计量，不冒充供应商的精确 tokenizer。请求过大时，系统先对完整规范 JSON 输入尝试无损的结构化表示；不额外调用模型，也不增加费用预留或修改科学内容。v3 胶囊记录实际精简后的请求，`context_query` 可以精确还原端口输入供校验与恢复使用。整理后仍超出完整请求或必需来源预算时，记录 `required_context_exceeds_budget` 暂停。此时应分别检查唯一必要内容、可选材料和请求封装，不能把有损摘要冒充完整评审输入。索引、向量缓存和内存连接均为可重建投影，结束运行时关闭上下文对象。
 
+`literature.query.plan` 的 scope、research intent、EvidenceGap、parent plan 和 revision source 已完整进入直接 prompt；其检索上下文只保留捕获 topic 等必要材料，不沿间接 hash 展开整套证据图。这样避免把与查询规划无关的 Evidence statements 和 TechnicalAtomSet 重复装入请求，同时不改变缺口、父计划或修订依据。
+
 原子 Reviewer 请求中的必需科学字段与固定 Skill 输入绑定，完整请求预算和补充检索预算分别计量，原子集合不重复进入检索部分。Evidence 查询计划把焦点和对应原子集完整绑定到 proposer 请求，记忆检索不再重复索引这些直接输入；焦点制品没有可检索文本时也不能因此伪造为当前依据。排查上下文暂停时分别检查二者，不通过增大检索预算掩盖重复装配。初审不加入研究侧自评；复审只增加该评审的已保存问题、合格项及修订要求。恢复复用原请求和胶囊，修改装配代码后的真实验收使用新 run，旧 run 仍由其冻结代码读取。
 
 模型、缓存、wheelhouse 和维护记录保留在仓库外 D 盘；模板使用相对路径或调用方显式参数，不提交本机配置。BGE 资源准备工具见 `tools/prepare_agent_embedding.py`，冻结检索配置见 [可靠性配置](../evaluation/manifests/p24-agent-reliability-profile-v1.json)。基础导入不加载 BGE/Docling，正式运行只使用校验后的本地资源。

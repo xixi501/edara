@@ -6822,6 +6822,7 @@
           "tests/test_agent_research_context.py::test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval",
           "tests/test_agent_research_memory.py::test_required_evidence_can_exceed_the_optional_result_bound",
           "tests/test_agent_research_memory.py::test_required_evidence_can_exceed_the_retrieval_token_bound",
+          "tests/test_agent_research_context.py::test_query_planning_does_not_expand_indirect_evidence_into_context",
           "tests/test_agent_output_feedback.py::test_skill_domain_validation_after_model_call_becomes_repairable_feedback",
           "tests/test_agent_checkpoint.py::test_checkpoint_resumes_new_run_at_evidence_statement",
           "tests/test_agent_checkpoint.py::test_relation_review_direct_refs_are_removed_from_retrieval_scope",

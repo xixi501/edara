@@ -9,7 +9,7 @@ from edara.agent.research_memory import (MEMORY_CODEC, CAPSULE_V2_CODEC, MemoryQ
     validate_memory_transition)
 from edara.agent.research_memory_sources import material_catalog, synchronize_memory, text_fields, validate_native_memory_transition
 from edara.agent.contracts import canonical_json_bytes
-from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateRef, StateUpdate, StateStoreError
+from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, ObjectRef, StateRef, StateUpdate, StateStoreError
 from edara.agent.task_state import read_task_root
 
 
@@ -211,6 +211,58 @@ def test_large_equivalent_json_request_uses_lossless_structured_compaction():
     )
     assert capsule['schema_version'] == 'edara.agent-context-capsule/v3'
     assert json.loads(context_query(capsule)) == document
+
+
+def test_query_planning_does_not_expand_indirect_evidence_into_context(monkeypatch):
+    from edara.agent import evidence_state, research_context
+
+    topic = ObjectRef('run-fixture', 'research_artifact', 'edara.research-topic-input/v3', '1' * 64, 10)
+    parent = ObjectRef('run-fixture', 'research_artifact', 'edara.literature-query-plan/v2', '2' * 64, 10)
+    atom_set = ObjectRef('run-fixture', 'research_artifact', 'edara.technical-atom-set/v3', '3' * 64, 10)
+    statement = ObjectRef('run-fixture', 'research_artifact', 'edara.evidence-statement/v1', '4' * 64, 10)
+    invocation_id = 'skill-invocation-query-plan'
+    values = {
+        parent.sha256: {'schema_version': 'edara.literature-query-plan/v2', 'atom_set_sha256': atom_set.sha256,
+                        'statement_sha256': statement.sha256},
+        atom_set.sha256: {'schema_version': 'edara.technical-atom-set/v3', 'atoms': []},
+        statement.sha256: {'schema_version': 'edara.evidence-statement/v1', 'statement': 'indirect'},
+    }
+
+    class View:
+        def get(self, collection, key):
+            if collection == 'skill_invocations' and key == invocation_id:
+                return {'invocation': {
+                    'capability_id': 'literature.query.plan',
+                    'inputs': {'parent_plan_sha256': parent.sha256},
+                }}
+            return None
+
+        def references(self, collection):
+            if collection == 'inputs':
+                return [('topic', topic)]
+            if collection == 'research_artifacts':
+                return [(ref.sha256, ref) for ref in (parent, atom_set, statement)]
+            return []
+
+        def read_object(self, ref):
+            return values[ref.sha256]
+
+    monkeypatch.setattr(research_context, 'material_catalog', lambda view: {
+        topic.sha256: (topic, 'active', ('policy', 'proposer', 'scientific_reviewer')),
+        parent.sha256: (parent, 'active', ('policy', 'proposer', 'scientific_reviewer')),
+        atom_set.sha256: (atom_set, 'active', ('policy', 'proposer', 'scientific_reviewer')),
+        statement.sha256: (statement, 'active', ('policy', 'proposer', 'scientific_reviewer')),
+    })
+    monkeypatch.setattr(research_context, 'bound_model_input', lambda *args, **kwargs: None)
+    monkeypatch.setattr(evidence_state, 'read_evidence', lambda view: [])
+
+    allowed, required = research_context.context_sources(
+        View(), role='proposer', invocation_id=invocation_id
+    )
+    assert required == {topic.sha256}
+    assert atom_set.sha256 not in required
+    assert statement.sha256 not in required
+    assert atom_set.sha256 in allowed
 
 
 def test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):

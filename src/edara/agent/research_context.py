@@ -156,12 +156,20 @@ def context_sources(view, *, role, invocation_id=None):
         selected = set(referenced_hashes(prepared['invocation']['inputs']))
         known = {ref.sha256: ref for _, ref in view.references('research_artifacts') if ref.kind == 'research_artifact'}
         seen, pending = set(), list(selected)
-        while pending:
-            sha = pending.pop()
-            if sha in seen or sha not in known:
-                continue
-            seen.add(sha)
-            pending.extend(set(referenced_hashes(view.read_object(known[sha]))) - seen)
+        # Query planning already receives the complete scope, research intent,
+        # gap and parent plan in its prompt. Expanding every indirect hash pulls
+        # the whole evidence graph back into retrieval and can exceed the
+        # request budget without adding any planner input.
+        if not (
+            role == 'proposer'
+            and prepared['invocation']['capability_id'] == 'literature.query.plan'
+        ):
+            while pending:
+                sha = pending.pop()
+                if sha in seen or sha not in known:
+                    continue
+                seen.add(sha)
+                pending.extend(set(referenced_hashes(view.read_object(known[sha]))) - seen)
         selected |= seen
         # Skill ports already capture their exact selected passages in prompt.
         # A transitive parsed-paper reference is permission to retrieve, not a

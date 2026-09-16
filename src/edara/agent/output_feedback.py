@@ -414,6 +414,39 @@ def repair_choices(context):
             continue
         repeated = same_failure_count(view, value) >= 3
         if repeated:
+            migration = view.get('source_migrations', 'current')
+            migration_after_failure = (
+                isinstance(migration, dict)
+                and int(migration.get('source_head', {}).get('sequence', 0))
+                > int(value['source_state_ref']['sequence'])
+            )
+            if migration_after_failure:
+                node = dict(
+                    node_id='node-repair-migration-' + digest(value['feedback_id']),
+                    capability_id=value['capability_id'],
+                    dependencies=original['dependencies'],
+                    state='pending',
+                )
+                choices.append(dict(
+                    action_type='propose_plan_delta',
+                    capability_id=value['capability_id'],
+                    plan_node_id=node['node_id'],
+                    description=(
+                        'A validated source migration changed the runtime after the '
+                        'three recorded failures. Retry the same scientific inputs '
+                        'under the new code; the original failures and outputs remain '
+                        'in the audit. Migration: '
+                        + str(migration.get('migration_id'))
+                        + '. Errors: '
+                        + json.dumps(value['errors'], ensure_ascii=True)
+                        + '\n<node>\n'
+                        + canonical_json_bytes(node).decode().strip()
+                        + '\n</node>\n<materials>\n'
+                        + json.dumps(['repair:' + value['feedback_id']])
+                        + '\n</materials>'
+                    ),
+                ))
+                continue
             # Same-error retries are deliberately exhausted, but the failed
             # turn must still leave Policy with a legal route.  Expose a
             # typed pause so Policy can change strategy, revise the design,

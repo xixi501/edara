@@ -6807,6 +6807,7 @@
           "tests/test_agent_discovery_planning.py::test_query_revision_binding_accepts_current_retrieval_failure",
           "tests/test_agent_research_context.py::test_large_equivalent_json_request_uses_lossless_structured_compaction",
           "tests/test_agent_research_ports.py::test_statement_qualifiers_normalize_without_losing_content",
+          "tests/test_agent_output_feedback.py::test_source_migration_after_repeated_failure_offers_fresh_repair",
           "tests/test_agent_research_context.py::test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval",
           "tests/test_agent_cli.py::test_research_source_migration_copies_verified_prefix",
           "tests/test_agent_cli.py::test_research_resume_requires_registered_source_migration"
@@ -6942,6 +6943,7 @@
           "tests/test_subject_api_analysis.py",
           "tests/test_agent_research_context.py",
           "tests/test_agent_research_ports.py",
+          "tests/test_agent_output_feedback.py",
           "tests/test_agent_proposal_routing.py",
           "tests/test_agent_discovery_planning.py",
           "tests/test_projection_store.py",

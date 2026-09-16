@@ -145,15 +145,6 @@ def failure_part(view, feedback):
     return query.get('review_part')
 
 
-def source_migration_after(view, feedback):
-    migration = view.get('source_migrations', 'current')
-    return (
-        isinstance(migration, dict)
-        and int(migration.get('source_head', {}).get('sequence', 0))
-        > int(feedback['source_state_ref']['sequence'])
-    )
-
-
 def repair_feedback(view, invocation):
     request = view.get('repair_requests', invocation['plan_node_id'])
     return None if request is None else view.get('output_feedback', request['feedback_id'])
@@ -266,10 +257,7 @@ def exhausted_feedback(view, invocation):
         if role not in keys:
             keys[role] = research_failure_key(view, invocation['capability_id'], role, invocation['inputs'])
         if value['semantic_key'] == keys[role]:
-            if (
-                same_failure_count(view, value) >= 3
-                and not source_migration_after(view, value)
-            ):
+            if same_failure_count(view,value) >= 3:
                 return value
             # Only the latest problem for a role defines a consecutive streak.
             keys[role] = None
@@ -353,17 +341,9 @@ def prior_policy_failure(view):
     if not values:
         return None
     value = max(values, key=lambda v:v['source_state_ref']['sequence'])
-    if source_migration_after(view, value):
-        return None
     # A later accepted Policy decision ends the correction conversation.
-    if (
-        not source_migration_after(view, value)
-        and any(
-            view.read_object(ref)['source_state_ref']['sequence']
-            > value['source_state_ref']['sequence']
-            for _, ref in view.references('turn_decisions')
-        )
-    ):
+    if any(view.read_object(ref)['source_state_ref']['sequence'] > value['source_state_ref']['sequence']
+           for _,ref in view.references('turn_decisions')):
         return None
     return dict(schema_version='edara.agent-policy-failure/v2', feedback_id=value['feedback_id'],
                 errors=value['errors'], unchanged_attempts=same_failure_count(view,value))
@@ -434,35 +414,6 @@ def repair_choices(context):
             continue
         repeated = same_failure_count(view, value) >= 3
         if repeated:
-            migration = view.get('source_migrations', 'current')
-            migration_after_failure = source_migration_after(view, value)
-            if migration_after_failure:
-                node = dict(
-                    node_id='node-repair-migration-' + digest(value['feedback_id']),
-                    capability_id=value['capability_id'],
-                    dependencies=original['dependencies'],
-                    state='pending',
-                )
-                choices.append(dict(
-                    action_type='propose_plan_delta',
-                    capability_id=value['capability_id'],
-                    plan_node_id=node['node_id'],
-                    description=(
-                        'A validated source migration changed the runtime after the '
-                        'three recorded failures. Retry the same scientific inputs '
-                        'under the new code; the original failures and outputs remain '
-                        'in the audit. Migration: '
-                        + str(migration.get('migration_id'))
-                        + '. Errors: '
-                        + json.dumps(value['errors'], ensure_ascii=True)
-                        + '\n<node>\n'
-                        + canonical_json_bytes(node).decode().strip()
-                        + '\n</node>\n<materials>\n'
-                        + json.dumps(['repair:' + value['feedback_id']])
-                        + '\n</materials>'
-                    ),
-                ))
-                continue
             # Same-error retries are deliberately exhausted, but the failed
             # turn must still leave Policy with a legal route.  Expose a
             # typed pause so Policy can change strategy, revise the design,

@@ -180,12 +180,7 @@ def control_batch(store, *, status, reason_code, created_at, turn_id=None, compl
     return CommitBatch(tuple(updates), reason=reason_code, terminal=status == 'completed')
 
 
-def validate_control_transition(
-    view,
-    batch,
-    *,
-    allow_source_migration_turn_cancel: bool = False,
-):
+def validate_control_transition(view, batch):
     from .turn_state import pending_turn
     if view.get('task', 'root') is None:
         return  # The task validator owns the single immutable initialization.
@@ -224,11 +219,7 @@ def validate_control_transition(
                     or bindings[0].key != record['turn_id'] or bindings[0].value != controls[0].value):
                 raise StateStoreError("Control outcome does not consume its pending decision.")
             action = turn['selected_action']['action_type']
-            if action not in {'pause', 'propose_finish'} and not (
-                allow_source_migration_turn_cancel
-                and action == 'propose_plan_delta'
-                and record['reason_code'] == 'source_migration_superseded_turn'
-            ):
+            if action not in {'pause', 'propose_finish'}:
                 raise StateStoreError("A Skill turn cannot be consumed as a control outcome.")
             if action == 'pause' and (record['status'] != 'paused' or completions):
                 raise StateStoreError("Pause cannot claim scientific completion.")

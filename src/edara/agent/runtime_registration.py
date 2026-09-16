@@ -1,6 +1,4 @@
 """The explicit codec and validator set for new command-line runs."""
-from functools import partial
-
 from .call_journal import CALL_CODECS, validate_call_transition
 from .connection_recovery import CODEC as CONNECTION_CODEC, validate_recovery_transition
 from .model_recovery import CODECS as MODEL_RECOVERY_CODECS, validate_transition as validate_model_recovery_transition
@@ -24,7 +22,7 @@ from .research_workspace_v2 import RESEARCH_CODECS
 from .research_cycle import CYCLE_SCHEMA, validate_cycle_record
 from .resource_supply import CODEC as RESOURCE_SUPPLY_CODEC, validate_supply_transition
 from .run_control import CONTROL_CODECS, validate_control_transition
-from .runtime_migration import CODEC as SOURCE_MIGRATION_CODEC
+from .research_checkpoint import CODEC as RESEARCH_CHECKPOINT_CODEC
 from .task_state import TASK_CODECS, validate_task_transition
 from .turn_state import TURN_CODECS, validate_turn_transition
 from .store_v2 import ObjectCodec
@@ -35,7 +33,7 @@ CODECS = (*TASK_CODECS, *PLAN_CODECS, *EXECUTION_CODECS, *CALL_CODECS, *RESEARCH
           *EXPERIMENT_CODECS, *MODEL_RECOVERY_CODECS, *MEASUREMENT_CODECS, *CHECKER_CODECS, *EXPERIMENT_INPUT_CODECS,
           *QUALIFICATION_CODECS)
 CODECS = (*CODECS, ObjectCodec('research_artifact', CYCLE_SCHEMA, validate_cycle_record, 'artifact_json'),
-          RESOURCE_SUPPLY_CODEC, SOURCE_MIGRATION_CODEC)
+          RESOURCE_SUPPLY_CODEC, RESEARCH_CHECKPOINT_CODEC)
 VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     execution=validate_execution_transition, calls=validate_call_transition,
     model_budget=validate_model_budget_transition, research_execution=validate_research_execution_transition,
@@ -46,15 +44,3 @@ VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     model_recovery=validate_model_recovery_transition, measurements=validate_measurement_transition,
     experiment_input=validate_adoption_transition, experiment_definition=validate_definition_transition,
     resource_supply=validate_supply_transition)
-
-MIGRATION_VALIDATORS = dict(
-    VALIDATORS,
-    turn=partial(
-        validate_turn_transition,
-        allow_historical_policy_view=True,
-    ),
-    control=partial(
-        validate_control_transition,
-        allow_source_migration_turn_cancel=True,
-    ),
-)

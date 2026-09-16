@@ -17,7 +17,7 @@ from .research_context import NativeResearchContext
 from .research_workspace_v2 import ResearchWorkspaceV2
 from .runtime_config import (CODING_SCHEMAS, JOINT_SCHEMAS, SEPARATED_SCHEMA,
                              model_authorization, validate_config)
-from .runtime_registration import CODECS, MIGRATION_VALIDATORS, VALIDATORS
+from .runtime_registration import CODECS, VALIDATORS
 from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectRef, StateRef, StateStoreError, StateUpdate, _checked_path
 from .task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
 
@@ -347,20 +347,13 @@ def open_store(
     *,
     writable=False,
     allow_source_mismatch=False,
-    allow_source_migration=False,
     audit_on_open=True,
 ):
-    validators = MIGRATION_VALIDATORS if allow_source_migration else VALIDATORS
-    store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=validators,
+    store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,
         writable=writable,audit_on_open=audit_on_open,
-        allow_codec_superset=(allow_source_mismatch or allow_source_migration))
+        allow_codec_superset=allow_source_mismatch)
     source_matches = store._metadata['source_manifest'] == {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}
-    if not source_matches and (
-        not allow_source_mismatch and not allow_source_migration
-    ):
-        store.close()
-        raise StateStoreError('Run requires its original frozen package source; no implicit code migration.')
-    if not source_matches and writable and not allow_source_migration:
+    if not source_matches and (writable or not allow_source_mismatch):
         store.close()
         raise StateStoreError('Run requires its original frozen package source; no implicit code migration.')
     # Read-only audit/export may inspect historical runs with newer code. The
@@ -414,9 +407,15 @@ def _assemble(store, config, input_refs, context, ports_builder, projection_coor
 
 
 def create_run(path, *, topic_path, config, target, basis_path=None, experiment_input_path=None,
-               reference_urls=(), ports_builder=None, projected=False):
+               reference_urls=(), checkpoint_path=None, ports_builder=None, projected=False):
     from .research_evidence_skills import build_research_topic_input
     config = validate_config(config,target=target)
+    if checkpoint_path is not None and (
+        basis_path is not None or experiment_input_path is not None
+    ):
+        raise StateStoreError(
+            'Research checkpoint cannot be combined with legacy basis or experiment input.'
+        )
     if experiment_input_path is not None and (basis_path is not None or target != 'exploratory-experiment'
             or config['schema_version'] not in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}):
         raise StateStoreError('Reviewed-design input requires the explicit grouped exploration format and no basis argument.')
@@ -504,7 +503,15 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
             store.commit(store.head(), CommitBatch((StateUpdate('experiment_inputs','current',experiment_input_ref),),
                 tuple(r for r in (experiment_input_ref,experiment_proof_ref) if r is not None), reason='reviewed_experiment_input_captured'))
         runtime.loop.initialize_control(created_at=now())
-        runtime.loop.initialize_plan(created_at=now())
+        checkpoint = None
+        if checkpoint_path is not None:
+            from .research_checkpoint import import_checkpoint, load_checkpoint
+
+            checkpoint = load_checkpoint(checkpoint_path)
+            if checkpoint['topic_sha256'] != topic['source_sha256']:
+                raise StateStoreError('Research checkpoint belongs to another topic.')
+            import_checkpoint(store, checkpoint)
+        runtime.loop.initialize_plan(created_at=now(), checkpoint=checkpoint)
         if projections is not None:
             projections.sync()
         return runtime
@@ -525,36 +532,14 @@ def resume_run(
     *,
     ports_builder=None,
     projected=False,
-    allow_source_migration=False,
 ):
-    store = open_store(
-        path,
-        writable=True,
-        allow_source_migration=allow_source_migration,
-    )
+    store = open_store(path,writable=True)
     context = None
     projections = None
     runtime = None
     try:
         config = stored_config(store)
         context = create_context(config)
-        if not store.source_manifest_matches:
-            if not allow_source_migration:
-                raise StateStoreError(
-                    'Run requires an explicit source migration before writable continuation.'
-                )
-            from .runtime_migration import require_source_migration
-
-            require_source_migration(
-                store.view(),
-                target_source_manifest={
-                    'runtime_schema': 'edara.agent-runtime/v1',
-                    'package_sources': package_sources(),
-                },
-            )
-            from .runtime_migration import cancel_stale_pending_plan_turn
-
-            cancel_stale_pending_plan_turn(store, created_at=now())
         if projected:
             try:
                 science, context_projection = open_projection_stores(path, writable=True)

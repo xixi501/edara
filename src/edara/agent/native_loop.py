@@ -25,14 +25,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                  research_context=None, projection_coordinator=None):
         required = (validate_task_transition, validate_plan_transition, validate_execution_transition,
                     validate_research_execution_transition, validate_turn_transition, validate_call_transition, validate_evidence_transition)
-        if any(
-            not any(
-                registered is expected
-                or getattr(registered, "func", None) is expected
-                for registered in store._validators.values()
-            )
-            for expected in required
-        ):
+        if any(validator not in store._validators.values() for validator in required):
             raise StateStoreError("Native research loop lacks its required state validators.")
         if store._codecs.get((EVIDENCE_CODEC.kind, EVIDENCE_CODEC.schema)) != EVIDENCE_CODEC:
             raise StateStoreError("Native research loop lacks its Evidence codec.")
@@ -59,14 +52,18 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
     def kernel(self):
         return native_kernel(self.store.view())
 
-    def initialize_plan(self, *, created_at):
+    def initialize_plan(self, *, created_at, checkpoint=None):
         view = self.store.view()
         if read_plan(view) is not None:
             raise StateStoreError("Native research initialization requires an absent plan.")
         root = read_task_root(view)
         from .run_control import control_config
         target = control_config(view)['target']
-        if target == 'exploratory-experiment':
+        if checkpoint is not None:
+            from .research_checkpoint import checkpoint_plan_node
+
+            frame = checkpoint_plan_node(checkpoint)
+        elif target == 'exploratory-experiment':
             from .exploration_basis import EXPLORATION_BIND_CAPABILITY
             from .research_capability_routing import research_node
             adopted = view.reference('experiment_inputs', 'current')
@@ -90,11 +87,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
     def select_next(self, *, remaining_budget=None, created_at, policy_model=None):
         view = self.store.view()
         from .run_control import validate_control_transition, remaining_budget as persisted_budget
-        if any(
-            registered is validate_control_transition
-            or getattr(registered, "func", None) is validate_control_transition
-            for registered in self.store._validators.values()
-        ):
+        if validate_control_transition in self.store._validators.values():
             if view.get('run_control', 'current')['status'] != 'running':
                 raise StateStoreError('Only an initialized running task may select work.')
             remaining_budget = {k:v for k,v in persisted_budget(view).items()
@@ -266,11 +259,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
 
     def initialize_control(self, *, created_at):
         from .run_control import control_batch, validate_control_transition
-        if not any(
-            registered is validate_control_transition
-            or getattr(registered, "func", None) is validate_control_transition
-            for registered in self.store._validators.values()
-        ):
+        if validate_control_transition not in self.store._validators.values():
             raise StateStoreError("Continuous operation requires the run control validator.")
         if self.store.view().get('run_control', 'current') is None:
             self.store.commit(self.store.head(), control_batch(self.store, status='running',

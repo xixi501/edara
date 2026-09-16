@@ -55,12 +55,7 @@ def pending_turn(view):
     return None if not turns else view.read_object(turns[0][1])
 
 
-def validate_turn_transition(
-    view,
-    batch,
-    *,
-    allow_historical_policy_view: bool = False,
-):
+def validate_turn_transition(view, batch):
     decisions = [update for update in batch.updates if update.collection == "turn_decisions"]
     policy_views = [update for update in batch.updates if update.collection == "policy_views"]
     from .discovery_planning import current_intent
@@ -102,34 +97,11 @@ def validate_turn_transition(
             if policy_view['prior_policy_failure'] != prior_policy_failure(view):
                 raise StateStoreError('Policy correction differs from its committed feedback.')
             root = read_task_root(view)
-            legality_matches = (
-                policy_view["research_intent"] == current_intent(view)
-                and policy_view["source_state_ref"] == turn["source_state_ref"]
-                and policy_view.get("materials")
-                == (
-                    list(prepared.materials)
-                    if prepared.materials is not None
-                    else None
-                )
-                and policy_view["legal_actions"]
-                == sorted(
-                    prepared.legal_actions,
-                    key=lambda item: item["action_id"],
-                )
-            )
-            if (
-                (not allow_historical_policy_view and not legality_matches)
-                or policy_view["source_state_ref"] != turn["source_state_ref"]
-                or any(
-                    policy_view[key] != root[key]
-                    for key in (
-                        "objective",
-                        "constraints",
-                        "stop_conditions",
-                        "uncertainties",
-                    )
-                )
-            ):
+            if (policy_view["research_intent"] != current_intent(view)
+                    or policy_view["source_state_ref"] != turn["source_state_ref"]
+                    or policy_view.get("materials") != (list(prepared.materials) if prepared.materials is not None else None)
+                    or policy_view["legal_actions"] != sorted(prepared.legal_actions, key=lambda item: item["action_id"])
+                    or any(policy_view[key] != root[key] for key in ("objective", "constraints", "stop_conditions", "uncertainties"))):
                 raise StateStoreError("Policy view differs from the current task or legal actions.")
             call = view.get("model_calls", turn["model_call_id"])
             if call is None or call["phase"] != "received":
@@ -165,14 +137,6 @@ def validate_turn_transition(
             if turn is None:
                 raise StateStoreError("Turn binding lacks a selected action.")
             if turn["selected_action"]["action_type"] == "propose_plan_delta":
-                if (
-                    allow_historical_policy_view
-                    and update.collection == "turn_outcomes"
-                    and update.value.kind == "run_control"
-                    and view.read_object(update.value).get("reason_code")
-                    == "source_migration_superseded_turn"
-                ):
-                    continue
                 from .discovery_planning import plan_nodes, selected_request
                 expected_nodes = plan_nodes(view, turn)
                 nodes = {n['node_id']: n for n in read_plan(view)['nodes']}
@@ -224,11 +188,7 @@ def validate_turn_transition(
 
 def prepare_turn_batch(store, *, source_state_ref, selected_action, created_at, auto_rule_id=None,
                        policy_view=None, policy_decision=None, model_call_id=None):
-    if not any(
-        registered is validate_turn_transition
-        or getattr(registered, "func", None) is validate_turn_transition
-        for registered in store._validators.values()
-    ):
+    if validate_turn_transition not in store._validators.values():
         raise StateStoreError("The run lacks its turn decision validator.")
     view = store.view(source_state_ref)
     policy_ref = None if policy_view is None else store.put_object("policy_view", policy_view)

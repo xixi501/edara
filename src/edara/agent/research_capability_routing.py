@@ -177,6 +177,14 @@ def latest_output(
             break
         if invocation["capability_id"] == capability_id:
             result = item["skill_result"]["outputs"].get(name)
+    if result is None and before_node is None:
+        from .research_checkpoint import checkpoint_output
+
+        result = checkpoint_output(
+            store.view if isinstance(store, NativeRoutingState) else store,
+            capability_id=capability_id,
+            name=name,
+        )
     if result is None:
         raise ArtifactValidationError(
             f"No completed {capability_id} output {name} exists."

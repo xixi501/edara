@@ -1,0 +1,73 @@
+import json
+from pathlib import Path
+
+from edara.agent import runtime
+from edara.agent.execution_state import read_skill_executions
+from edara.agent.plan_state import read_plan
+from edara.agent.research_checkpoint import export_checkpoint
+from edara.agent.research_evidence_skills import EVIDENCE_QUERY_CAPABILITY
+import runtime_fixture as f
+
+
+def test_checkpoint_resumes_new_run_at_evidence_statement(tmp_path):
+    topic = tmp_path / "topic.md"
+    topic.write_text(
+        "# Checkpoint test\nUse the verified research prefix.\n",
+        encoding="utf-8",
+    )
+    config = f.configuration("exploratory-experiment")
+    config["experiment"]["python_executable"] = str(
+        (Path(__file__).parents[1] / ".venv" / "Scripts" / "python.exe")
+    )
+    config["experiment"]["resource_root"] = str(tmp_path / "resources")
+    source = tmp_path / "source"
+    with runtime.create_run(
+        source,
+        topic_path=topic,
+        config=config,
+        target="exploratory-experiment",
+        ports_builder=f.build_ports,
+    ) as task:
+        for _ in range(80):
+            task.loop.step(created_at=runtime.now(), policy_model=task.policy)
+            executions = read_skill_executions(task.store.view())
+            if any(
+                item["skill_invocation"]["capability_id"] == EVIDENCE_QUERY_CAPABILITY
+                and item["skill_result"]["status"] == "completed"
+                for item in executions
+            ):
+                break
+        else:
+            raise AssertionError("Synthetic source did not reach evidence query planning.")
+        checkpoint = export_checkpoint(task.store, created_at=runtime.now())
+
+    checkpoint_path = tmp_path / "checkpoint.json"
+    checkpoint_path.write_text(
+        json.dumps(checkpoint, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    target = tmp_path / "target"
+    with runtime.create_run(
+        target,
+        topic_path=topic,
+        config=config,
+        target="exploratory-experiment",
+        checkpoint_path=checkpoint_path,
+        ports_builder=f.build_ports,
+    ) as task:
+        nodes = read_plan(task.store.view())["nodes"]
+        assert len(nodes) == 1
+        assert nodes[0]["state"] == "ready"
+        assert nodes[0]["capability_id"] == "evidence.statement.extract"
+        prepared = task.loop.kernel.prepare_native_invocation(
+            view=task.store.view(),
+            capability_id=nodes[0]["capability_id"],
+            plan_node_id=nodes[0]["node_id"],
+        )
+        assert set(prepared.inputs) == {
+            "atom_set_sha256",
+            "evidence_gap_sha256",
+            "evidence_plan_sha256",
+            "parsed_index_sha256",
+        }
+        assert task.store.view().reference("research_checkpoints", "current") is not None

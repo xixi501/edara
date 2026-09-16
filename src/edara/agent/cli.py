@@ -67,21 +67,14 @@ def parser():
     research_run.add_argument('--config', required=True, type=Path)
     research_run.add_argument('--reference', action='append', default=[],
                               help='未核验研究线索 URL；可重复提供')
+    research_run.add_argument(
+        '--checkpoint',
+        type=Path,
+        help='已验证研究前缀 checkpoint；只导入科学制品，不导入旧控制状态',
+    )
     research_run.add_argument('--run-dir', required=True, type=Path)
     research_resume = research_commands.add_parser('resume', help='恢复三 Store run')
     research_resume.add_argument('--run-dir', required=True, type=Path)
-    research_resume.add_argument(
-        '--allow-source-migration',
-        action='store_true',
-        help='恢复已登记源码迁移的副本；不用于普通 run',
-    )
-    research_migrate = research_commands.add_parser(
-        'migrate',
-        help='复制暂停 run，登记源码迁移并保留全部 StateRef',
-    )
-    research_migrate.add_argument('--source-run-dir', required=True, type=Path)
-    research_migrate.add_argument('--target-run-dir', required=True, type=Path)
-    research_migrate.add_argument('--reason', required=True)
     research_status = research_commands.add_parser('status', help='读取三 Store run 状态')
     add_read_command(research_status)
     research_audit = research_commands.add_parser('audit', help='审计三 Store run')
@@ -165,15 +158,6 @@ def execute(args):
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         return result, 0 if result['status'] == 'ready' else 2
-    if action == 'migrate':
-        from .runtime_migration import migrate_run
-
-        return migrate_run(
-            args.source_run_dir,
-            args.target_run_dir,
-            reason=args.reason,
-            created_at=runtime.now(),
-        ), 0
     if action in {'run','resume'}:
         if action == 'run':
             frozen = load_config(args.config, target=getattr(args, 'target', None))
@@ -187,16 +171,10 @@ def execute(args):
                 experiment_input_path=getattr(args, 'experiment_input', None),
                 reference_urls=args.reference,
                 projected=projected,
+                checkpoint_path=getattr(args, 'checkpoint', None),
             )
         else:
-            task = runtime.resume_run(
-                args.run_dir,
-                projected=projected,
-                allow_source_migration=(
-                    projected
-                    and getattr(args, 'allow_source_migration', False)
-                ),
-            )
+            task = runtime.resume_run(args.run_dir, projected=projected)
         with task:
             try:
                 status = task.loop.run(clock=runtime.now,policy_model=task.policy)

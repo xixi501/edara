@@ -144,11 +144,21 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                     )
                     return None
             else:
-                self.pause(
-                    created_at=created_at,
-                    reason_code='policy_strategy_stagnation',
-                )
-                return None
+                non_pause = [
+                    action for action in prepared.legal_actions
+                    if action.get('capability_id') != QUERY_PLAN_CAPABILITY
+                    and action.get('action_type') != 'pause'
+                ]
+                auto = prepared.auto_action
+                if (
+                    not non_pause
+                    and (auto is None or auto.get('capability_id') == QUERY_PLAN_CAPABILITY)
+                ):
+                    self.pause(
+                        created_at=created_at,
+                        reason_code='policy_strategy_stagnation',
+                    )
+                    return None
         if prepared.auto_action is not None:
             batch = prepare_turn_batch(self.store, source_state_ref=view.state_ref, created_at=created_at,
                 selected_action=prepared.auto_action, auto_rule_id=prepared.auto_rule_id)

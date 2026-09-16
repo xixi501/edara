@@ -1980,6 +1980,7 @@ class AtomExtractSkill(_EvidenceSkill):
         from .research_evidence_contracts import atom_assignment_id, validate_atom_assignment_bindings
         atom_records, artifact_hashes = [], []
         assignment_atoms = {atom_assignment_id(a):[] for a in plan['assignments']}
+        seen_atom_ids = set()
         total_usage = self._usage()
         ordinal = 1
         for assignment in plan["assignments"]:
@@ -2051,14 +2052,19 @@ class AtomExtractSkill(_EvidenceSkill):
                     ordinal=ordinal+index,
                     document_sha256=str(chunk_index["document_text_sha256"]),
                 )
-                return (
-                    build_atom_record(
+                record = build_atom_record(
                         candidate_id=str(candidate["candidate_id"]),
                         parsed_paper_sha256=parsed_sha,
                         chunk_id=chunk_id,
                         technical_atom={**technical, "schema_version":"edara.technical-atom/v5"},
                     )
-                )
+                if record["atom_id"] in seen_atom_ids:
+                    raise ArtifactValidationError(
+                        "Atom duplicates a source clause already extracted by an "
+                        "earlier assignment; choose a different exact source clause."
+                    )
+                seen_atom_ids.add(record["atom_id"])
+                return record
             from .output_feedback import validate_items
             model = getattr(self.proposer, 'model', None)
             raw = getattr(model, 'last_payload', None)

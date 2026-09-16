@@ -127,6 +127,42 @@ def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypat
         store.verify()
 
 
+def test_skill_domain_validation_after_model_call_becomes_repairable_feedback(tmp_path, monkeypatch):
+    from edara.errors import ArtifactValidationError
+    with f.open_store(tmp_path,create=True) as store:
+        loop,policy,_,_,_ = setup(store,initialize=True)
+        skill = loop.registry.resolve(TOPIC_FRAME_CAPABILITY)
+        transport = attach_proposer(store,loop,[json.dumps(SCOPE),json.dumps(SCOPE)])
+        original = skill.execute
+        attempts = {'count':0}
+
+        def execute(invocation):
+            attempts['count'] += 1
+            if attempts['count'] == 1:
+                skill.proposer.model.call(
+                    system='Synthetic output before cross-item validation.',
+                    prompt=json.dumps({'query':'synthetic'}),
+                )
+                raise ArtifactValidationError('Cross-item domain validation failed.')
+            return original(invocation)
+
+        monkeypatch.setattr(skill, 'execute', execute)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        values = feedbacks(store.view())
+        assert len(values) == 1
+        assert values[0]['role'] == 'proposer'
+        assert values[0]['errors'] == {'response':'Cross-item domain validation failed.'}
+
+        repair_transport = Transport(store,f.POLICY_IDENTITY,[choose_repair])
+        policy = NativePolicyModel(repair_transport,context_factory=f.context_factory,parameters=PARAMETERS)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        loop.step(created_at=f.NOW,policy_model=policy)
+        attempts = [store.read_object(ref) for _,ref in store.view().references('action_attempts')]
+        assert {item['result']['state'] for item in attempts} == {'rejected','completed'}
+        assert transport.sends == 2
+        store.verify()
+
+
 def test_policy_invalid_output_returns_feedback_and_stops_unchanged_third(tmp_path):
     with f.open_store(tmp_path,create=True) as store:
         loop,_,_,_,_ = setup(store,initialize=True)

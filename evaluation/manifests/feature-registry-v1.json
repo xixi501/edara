@@ -6808,6 +6808,7 @@
           "tests/test_agent_research_context.py::test_large_equivalent_json_request_uses_lossless_structured_compaction",
           "tests/test_agent_research_ports.py::test_statement_qualifiers_normalize_without_losing_content",
           "tests/test_agent_research_context.py::test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval",
+          "tests/test_agent_output_feedback.py::test_skill_domain_validation_after_model_call_becomes_repairable_feedback",
           "tests/test_agent_checkpoint.py::test_checkpoint_resumes_new_run_at_evidence_statement",
           "tests/test_agent_checkpoint.py::test_relation_review_direct_refs_are_removed_from_retrieval_scope",
           "tests/test_agent_checkpoint.py::test_relation_checkpoint_roundtrips_binary_sources_and_resumes"

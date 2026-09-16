@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from edara.errors import ArtifactValidationError
+
 from .discovery_planning import current_intent
 from .call_journal import ModelCallJournal, validate_call_transition
 from .evidence_state import EVIDENCE_CODEC, validate_evidence_transition
@@ -198,15 +200,17 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                     reason_code='unchanged_input_exhausted_choose_other_materials_or_strategy', outputs={},
                     output_artifact_sha256=[], usage=dict(cost_microusd=0,model_calls=0,network_requests=0,executor_calls=1),
                     created_at=created_at)
-        except ModelOutputError as error:
+        except ArtifactValidationError as error:
             from .skill_contracts import build_skill_result
             models = [m for m in self.model_ports if m.call_ids]
             if not models:
                 raise
+            if not isinstance(error, ModelOutputError):
+                error = ModelOutputError(str(error))
             receipts = [r for m in models for r in m.receipts]
-            diagnostic_refs = tuple(self.store.put_object('research_artifact',r) for r in receipts)
+            diagnostic_refs = tuple(self.store.put_object('research_artifact', r) for r in receipts)
             usages = [u for m in models for u in m.usages]
-            usage = {k:sum(u[k] for u in usages) for k in ('cost_microusd','model_calls','network_requests')}
+            usage = {k: sum(u[k] for u in usages) for k in ('cost_microusd','model_calls','network_requests')}
             usage['executor_calls'] = 1
             result = build_skill_result(skill_spec=skill.skill_spec, invocation=invocation,
                 status='failed', outcome='not_assessed', failure_class='plan_error',
@@ -215,8 +219,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 created_at=created_at, call_ids=[c for m in models for c in m.call_ids],
                 receipts=diagnostic_refs, prepared_ref=prepared_ref)
             from .store_v2 import StateUpdate
-            feedback_updates = (update, *(StateUpdate('output_receipts',ref.sha256,ref) for ref in diagnostic_refs
-                if self.store.view().reference('output_receipts',ref.sha256) is None))
+            feedback_updates = (update, *(StateUpdate('output_receipts', ref.sha256, ref) for ref in diagnostic_refs
+                if self.store.view().reference('output_receipts', ref.sha256) is None))
             diagnostic_refs = (*diagnostic_refs, update.value)
         source = self.store.head()
         from .store_v2 import StateUpdate

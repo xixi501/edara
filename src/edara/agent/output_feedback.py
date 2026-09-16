@@ -353,6 +353,8 @@ def prior_policy_failure(view):
     if not values:
         return None
     value = max(values, key=lambda v:v['source_state_ref']['sequence'])
+    if source_migration_after(view, value):
+        return None
     # A later accepted Policy decision ends the correction conversation.
     if (
         not source_migration_after(view, value)

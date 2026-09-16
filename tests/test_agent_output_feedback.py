@@ -453,6 +453,21 @@ def test_source_migration_allows_one_new_execution_after_exhaustion(monkeypatch)
     assert module.exhausted_feedback(view, invocation) is feedback
 
 
+def test_source_migration_clears_prior_policy_failure_projection(monkeypatch):
+    from types import SimpleNamespace
+    import edara.agent.output_feedback as module
+
+    feedback = {
+        'role': 'policy',
+        'source_state_ref': {'sequence': 10},
+    }
+    view = SimpleNamespace()
+    monkeypatch.setattr(module, 'feedbacks', lambda _: [feedback])
+    monkeypatch.setattr(module, 'source_migration_after', lambda *_: True)
+
+    assert module.prior_policy_failure(view) is None
+
+
 @pytest.mark.parametrize('source', ['measurement_plan_sha256','previous_review_sha256','failure_checker_sha256'])
 def test_current_feedback_excludes_superseded_plan_but_keeps_history(monkeypatch, source):
     from types import SimpleNamespace

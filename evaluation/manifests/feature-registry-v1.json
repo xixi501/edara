@@ -6809,6 +6809,7 @@
           "tests/test_agent_research_ports.py::test_statement_qualifiers_normalize_without_losing_content",
           "tests/test_agent_output_feedback.py::test_source_migration_after_repeated_failure_offers_fresh_repair",
           "tests/test_agent_output_feedback.py::test_source_migration_allows_one_new_execution_after_exhaustion",
+          "tests/test_agent_output_feedback.py::test_source_migration_clears_prior_policy_failure_projection",
           "tests/test_agent_research_context.py::test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval",
           "tests/test_agent_cli.py::test_research_source_migration_copies_verified_prefix",
           "tests/test_agent_cli.py::test_research_resume_requires_registered_source_migration"

@@ -468,12 +468,16 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
     def fits(hits):
         if request_token_limit is None:
             return tokens(hits) <= token_limit
-        return tokens(hits) <= request_token_limit and retrieval_tokens(hits) <= token_limit
+        return (
+            tokens(hits) <= request_token_limit
+            and retrieval_tokens(hits) <= retrieval_limit
+        )
 
     if request_token_limit is not None and (type(request_token_limit) is not int or request_token_limit <= 0):
         raise StateStoreError('Request context budget must be positive.')
 
     required = [hit for hit in result.hits if hit.required]
+    retrieval_limit = max(token_limit, retrieval_tokens(required))
     if (compact_request and request_token_limit is not None and request_prompt is not None
             and not fits(required)):
         # A JSON document nested as a string pays for every escaped quote and
@@ -513,7 +517,7 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
         "token_count": tokens(selected), "token_limit": token_limit}
     if request_token_limit is not None:
         payload.update(schema_version=CAPSULE_V3_SCHEMA if structured_query else CAPSULE_V2_SCHEMA, token_limit=request_token_limit,
-                       retrieval_token_count=retrieval_tokens(selected), retrieval_token_limit=token_limit,
+                       retrieval_token_count=retrieval_tokens(selected), retrieval_token_limit=retrieval_limit,
                        retrieval_query=result.query.text)
     return validate_context_capsule({**payload, "capsule_sha256": digest(payload)})
 
@@ -527,7 +531,7 @@ def validate_context_capsule(value: object) -> dict[str, object]:
         fields |= {'retrieval_token_count', 'retrieval_token_limit', 'retrieval_query'}
         _text(value.get('retrieval_query'), 'retrieval query')
         if (type(value.get('retrieval_token_count')) is not int or type(value.get('retrieval_token_limit')) is not int
-                or not 0 <= value['retrieval_token_count'] <= value['retrieval_token_limit'] <= 6000):
+                or not 0 <= value['retrieval_token_count'] <= value['retrieval_token_limit'] <= value['token_limit']):
             raise StateStoreError('Retrieval context budget is invalid.')
     if not isinstance(value, dict) or set(value) != fields or value["schema_version"] not in {CAPSULE_SCHEMA, *NATIVE_CAPSULE_SCHEMAS}:
         raise StateStoreError("Context capsule fields or schema differ.")

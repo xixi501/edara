@@ -354,10 +354,16 @@ def validate_native_context_transition(view, batch):
         from .research_memory import SOURCE_COLUMNS
         retrieval_count = request_token_upper_bound([{'role':'user','content':canonical_bytes(
             {'source_columns':SOURCE_COLUMNS,'sources':retrieval}).decode()}])
+        required_retrieval = request_token_upper_bound([{'role':'user','content':canonical_bytes(
+            {'source_columns':SOURCE_COLUMNS,'sources':[
+                row for row in retrieval if row[4]
+            ]}).decode()}])
+        expected_retrieval_limit = max(6000, required_retrieval)
         limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
         if (capsule.get('schema_version') not in {'edara.agent-context-capsule/v2','edara.agent-context-capsule/v3'}
                 or capsule.get('retrieval_token_count') != retrieval_count
-                or capsule.get('retrieval_token_limit') != 6000 or capsule['token_limit'] != limit):
+                or capsule.get('retrieval_token_limit') != expected_retrieval_limit
+                or capsule['token_limit'] != limit):
             raise StateStoreError('Native context budgets differ from their frozen accounting.')
         if (capsule['tokenizer_identity'] != {'algorithm':'utf8-bytes-plus-framing/v1'}
                 or capsule['token_count'] != request_token_upper_bound(capsule['messages'])):

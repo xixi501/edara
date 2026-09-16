@@ -136,7 +136,7 @@ def validate_bound_model_input(binding, *, system, prompt):
         raise StateStoreError('source-bound input prompt differs from its complete input.')
 
 
-def context_sources(view, *, role, invocation_id=None):
+def context_sources(view, *, role, invocation_id=None, bounded_query_plan=True):
     """Reviewer retrieval follows this invocation, never the whole run history."""
     prepared = view.get('skill_invocations', invocation_id) if invocation_id else None
     if role == 'proposer' and prepared is not None and prepared['invocation']['capability_id'] == 'experiment.checker.generate':
@@ -161,7 +161,8 @@ def context_sources(view, *, role, invocation_id=None):
         # the whole evidence graph back into retrieval and can exceed the
         # request budget without adding any planner input.
         if not (
-            role == 'proposer'
+            bounded_query_plan
+            and role == 'proposer'
             and prepared['invocation']['capability_id'] == 'literature.query.plan'
         ):
             while pending:
@@ -348,15 +349,49 @@ def validate_native_context_transition(view, batch):
         validate_bound_model_input(direct, system=capsule['messages'][0]['content'],
                                    prompt=context_query(capsule))
         allowed, required_sources = (set(),set()) if formatting else context_sources(view, role=role, invocation_id=invocation)
+        _, legacy_required_sources = (
+            (set(), set())
+            if formatting
+            else context_sources(
+                view,
+                role=role,
+                invocation_id=invocation,
+                bounded_query_plan=False,
+            )
+        )
         items = [view.read_object(ObjectRef.parse(ref)) for ref in capsule['source_refs']]
         if any(item['source_ref']['sha256'] not in allowed for item in items):
             raise StateStoreError('Captured context exceeds the current action source scope.')
-        required = {key for key, ref in view.references('memories')
-                    if (item := view.read_object(ref))['status'] == 'active' and role in item['roles']
-                    and item['source_ref']['sha256'] in required_sources}
-        if required != set(capsule['required_ids']):
+
+        def required_memory_ids(sources):
+            return {
+                key
+                for key, ref in view.references('memories')
+                if (item := view.read_object(ref))['status'] == 'active'
+                and role in item['roles']
+                and item['source_ref']['sha256'] in sources
+            }
+
+        required_options = (
+            (required_memory_ids(required_sources), required_sources),
+            (required_memory_ids(legacy_required_sources), legacy_required_sources),
+        )
+        matching = next(
+            (
+                (required, sources)
+                for required, sources in required_options
+                if required == set(capsule['required_ids'])
+            ),
+            None,
+        )
+        if matching is None:
             raise StateStoreError('Captured context omits mandatory research evidence.')
-        if {item['source_ref']['sha256'] for item in items if item['memory_id'] in required} != required_sources:
+        required, accepted_sources = matching
+        if {
+            item['source_ref']['sha256']
+            for item in items
+            if item['memory_id'] in required
+        } != accepted_sources:
             raise StateStoreError('Captured context lacks the complete required source set.')
         retrieval = json.loads(capsule['messages'][1]['content'])['sources']
         from .research_memory import SOURCE_COLUMNS

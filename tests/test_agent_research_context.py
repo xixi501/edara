@@ -263,6 +263,14 @@ def test_query_planning_does_not_expand_indirect_evidence_into_context(monkeypat
     assert atom_set.sha256 not in required
     assert statement.sha256 not in required
     assert atom_set.sha256 in allowed
+    _, legacy_required = research_context.context_sources(
+        View(),
+        role='proposer',
+        invocation_id=invocation_id,
+        bounded_query_plan=False,
+    )
+    assert atom_set.sha256 in legacy_required
+    assert statement.sha256 in legacy_required
 
 
 def test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):

@@ -373,8 +373,11 @@ class ResearchMemoryIndex:
             raise StateStoreError("Memory query text or result limit is invalid.")
         if len(set(query.required_ids)) != len(query.required_ids) or not set(query.required_ids) <= self.items.keys():
             raise StateStoreError("Required evidence is unavailable in the authorized memory scope.")
-        if len(query.required_ids) > query.limit:
-            raise StateStoreError("Required evidence exceeds the result limit.")
+        if len(query.required_ids) > 512:
+            raise ContextBudgetExceeded(
+                "Required evidence exceeds the bounded retrieval index."
+            )
+        effective_limit = max(query.limit, len(query.required_ids))
         scores: dict[str, float] = {}
         terms = sorted(set(lexical_terms(query.text).split()))
         if terms:
@@ -392,7 +395,7 @@ class ResearchMemoryIndex:
         for key in query.required_ids:
             scores.setdefault(key, 0.0)
         scores = {key: scores[key] for key in sorted(
-            scores, key=lambda key: (key not in query.required_ids, -scores[key], key))[:80]}
+            scores, key=lambda key: (key not in query.required_ids, -scores[key], key))[:effective_limit]}
         # Explicit relation traversal is bidirectional: a counterexample that
         # points at a selected claim must remain discoverable. Scope is unchanged.
         neighbors = {key: set() for key in self.ids}
@@ -406,11 +409,11 @@ class ResearchMemoryIndex:
             expanded = dict(scores)
             for key in sorted(scores, key=lambda key: (-scores[key], key)):
                 for target in sorted(neighbors[key]):
-                    if len(expanded) >= 80 and target not in expanded:
+                    if len(expanded) >= effective_limit and target not in expanded:
                         continue
                     expanded.setdefault(target, scores[key] / 2)
             scores = expanded
-        ordered = sorted(scores, key=lambda key: (key not in query.required_ids, -scores[key], key))[:query.limit]
+        ordered = sorted(scores, key=lambda key: (key not in query.required_ids, -scores[key], key))[:effective_limit]
         hits = []
         for key in ordered:
             item, ref, text = self.items[key]

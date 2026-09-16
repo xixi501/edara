@@ -149,6 +149,19 @@ def test_context_preserves_required_sources_and_exact_messages(store):
     index.close()
 
 
+def test_required_evidence_can_exceed_the_optional_result_bound(store):
+    required = tuple(add(store, f"required evidence {index}")["memory_id"] for index in range(90))
+    index = ResearchMemoryIndex(
+        store.view(),
+        role="proposer",
+        research_scope="scope-a",
+        encoder=FixtureEncoder(),
+    )
+    result = index.query(query(store, required_ids=required))
+    assert {hit.memory_id for hit in result.hits} == set(required)
+    index.close()
+
+
 def test_context_rejects_relabelled_quote_even_with_recomputed_capsule_hash(store):
     item = add(store, "The measured result was negative.")
     index = ResearchMemoryIndex(store.view(), role="proposer", research_scope="scope-a", encoder=FixtureEncoder())

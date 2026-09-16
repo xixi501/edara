@@ -354,10 +354,12 @@ def open_store(
     writable=False,
     allow_source_mismatch=False,
     audit_on_open=True,
+    incremental_audit=False,
 ):
     store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,
         writable=writable,audit_on_open=audit_on_open,
-        allow_codec_superset=allow_source_mismatch)
+        allow_codec_superset=allow_source_mismatch,
+        incremental_audit=incremental_audit)
     source_matches = store._metadata['source_manifest'] == {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}
     if not source_matches and not allow_source_mismatch:
         store.close()
@@ -544,6 +546,7 @@ def resume_run(
         path,
         writable=True,
         allow_source_mismatch=allow_source_update,
+        incremental_audit=True,
     )
     context = None
     projections = None

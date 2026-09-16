@@ -247,6 +247,7 @@ def execute(args):
             args.run_dir,
             writable=True,
             allow_source_mismatch=True,
+            incremental_audit=True,
         ) as store:
             replacement = recover_unknown_dispatch(
                 store,

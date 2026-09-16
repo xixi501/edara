@@ -317,7 +317,8 @@ class AgentStateStoreV2:
              validators: Mapping[str, TransitionValidator], writable: bool = False,
              expected_head: StateRef | None = None,
              rebuild_projections: bool = False, audit_on_open: bool = True,
-             allow_codec_superset: bool = False) -> "AgentStateStoreV2":
+             allow_codec_superset: bool = False,
+             incremental_audit: bool = False) -> "AgentStateStoreV2":
         if not audit_on_open and writable:
             raise StateStoreError("Writable state requires a full opening audit.")
         if rebuild_projections and not writable:
@@ -353,7 +354,7 @@ class AgentStateStoreV2:
             if rebuild_projections:
                 store.rebuild_projections(expected_head=expected_head)
             if audit_on_open:
-                store.verify(expected_head=expected_head)
+                store.verify(expected_head=expected_head, incremental=incremental_audit)
             else:
                 head = store.head()
                 if expected_head is not None and head != expected_head:
@@ -702,30 +703,38 @@ class AgentStateStoreV2:
             previous, terminal = reference, batch.terminal
         return previous, state, versions
 
-    def verify(self, *, expected_head: StateRef | None = None) -> dict[str, object]:
+    def verify(
+        self,
+        *,
+        expected_head: StateRef | None = None,
+        incremental: bool = False,
+    ) -> dict[str, object]:
         connection = self._connection
         if connection.in_transaction:
             raise StateStoreError("Full audit requires a separate read transaction.")
         self._verification_cache = {}
-        if not self.writable:
-            # Release live read locks before the potentially long domain replay.
-            snapshot = sqlite3.connect(':memory:', isolation_level=None)
-            try:
-                connection.backup(snapshot, pages=256)
-                snapshot.execute('PRAGMA query_only=ON')
-                self._connection = snapshot
-                return self._verify_snapshot(expected_head=expected_head)
-            except BaseException:
-                self._view_cache = None
-                raise
-            finally:
-                self._connection = connection
-                snapshot.close()
-                self._verification_cache = None
         try:
+            if not self.writable:
+                # Release live read locks before the potentially long domain replay.
+                snapshot = sqlite3.connect(':memory:', isolation_level=None)
+                try:
+                    connection.backup(snapshot, pages=256)
+                    snapshot.execute('PRAGMA query_only=ON')
+                    self._connection = snapshot
+                    verifier = (self._verify_incremental_snapshot if incremental
+                               else self._verify_snapshot)
+                    return verifier(expected_head=expected_head)
+                except BaseException:
+                    self._view_cache = None
+                    raise
+                finally:
+                    self._connection = connection
+                    snapshot.close()
             connection.execute("BEGIN")
             try:
-                result = self._verify_snapshot(expected_head=expected_head)
+                verifier = (self._verify_incremental_snapshot if incremental
+                           else self._verify_snapshot)
+                result = verifier(expected_head=expected_head)
                 connection.commit()
                 return result
             except BaseException:
@@ -734,6 +743,102 @@ class AgentStateStoreV2:
                 raise
         finally:
             self._verification_cache = None
+
+    def _verify_incremental_snapshot(
+        self,
+        *,
+        expected_head: StateRef | None = None,
+    ) -> dict[str, object]:
+        """Verify the latest checkpoint and replay only its unverified suffix."""
+        if self._connection.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+            raise StateStoreError("SQLite integrity check failed.")
+        checkpoint_row = self._connection.execute(
+            "SELECT sequence,digest,payload FROM checkpoints ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        if checkpoint_row is None:
+            return self._verify_snapshot(expected_head=expected_head)
+        sequence, expected_digest, raw = checkpoint_row
+        checkpoint_sequence = _sequence(sequence)
+        checkpoint_ref, checkpoint_event = self._event(checkpoint_sequence)
+        checkpoint = _parse(raw)
+        if (
+            set(checkpoint) != {"state_ref", "state"}
+            or digest(checkpoint) != expected_digest
+            or checkpoint["state_ref"] != checkpoint_ref.as_dict()
+            or digest(checkpoint["state"]) != checkpoint_event["state_sha256"]
+        ):
+            raise StateStoreError("Latest checkpoint is not bound to its event.")
+        state: dict[tuple[str, str], ObjectRef] = {}
+        for item in checkpoint["state"]:
+            if not isinstance(item, dict) or set(item) != {"collection", "key", "value"}:
+                raise StateStoreError("Checkpoint state fields differ.")
+            key = (_key(item["collection"]), _key(item["key"]))
+            ref = ObjectRef.parse(item["value"])
+            if ref.run_id != self.run_id:
+                raise StateStoreError("Checkpoint object belongs to another run.")
+            state[key] = ref
+            self._verified_content(ref)
+        if _state_digest(state) != checkpoint_event["state_sha256"]:
+            raise StateStoreError("Checkpoint state digest differs.")
+
+        previous = checkpoint_ref
+        versions: list[tuple[str, str, int, str]] = []
+        head = self.head()
+        if previous.sequence > head.sequence:
+            raise StateStoreError("Checkpoint is ahead of the event head.")
+        for sequence in range(previous.sequence + 1, head.sequence + 1):
+            reference, event = self._event(sequence)
+            if event["previous"] != previous.as_dict() or event["terminal"]:
+                raise StateStoreError("Incremental history hash chain or terminal boundary differs.")
+            batch = self._batch(event)
+            staged = [*(item.value for item in batch.updates), *batch.audit_refs]
+            for item in staged:
+                self._verified_content(item)
+            state = self._apply(state, batch)
+            if _state_digest(state) != event["state_sha256"]:
+                raise StateStoreError("Incremental replayed state digest differs.")
+            versions.extend(
+                (item.collection, item.key, sequence, item.value.sha256)
+                for item in batch.updates
+            )
+            previous = reference
+        if previous != head:
+            raise StateStoreError("Incremental replay did not reach the event head.")
+        if expected_head is not None and head != expected_head:
+            raise StateStoreError("History differs from the externally bound head.")
+        actual_tail = self._connection.execute(
+            "SELECT collection,item_key,sequence,object_digest FROM state_versions WHERE sequence>? ORDER BY sequence,collection,item_key",
+            (checkpoint_sequence,),
+        ).fetchall()
+        if sorted(actual_tail) != sorted(versions):
+            raise StateStoreError("Historical projection differs from the authoritative tail.")
+        actual_current = self._connection.execute(
+            "SELECT collection,item_key,object_digest FROM current_state"
+        ).fetchall()
+        latest = [
+            (collection, key, ref.sha256)
+            for (collection, key), ref in state.items()
+        ]
+        if sorted(actual_current) != sorted(latest):
+            raise StateStoreError("Current projection differs from incremental replay.")
+        expected_sequences = [
+            sequence for sequence in range(1, head.sequence + 1)
+            if sequence & (sequence - 1) == 0 or self._event(sequence)[1]["terminal"]
+        ]
+        checkpoints = self._connection.execute(
+            "SELECT sequence FROM checkpoints ORDER BY sequence"
+        ).fetchall()
+        if [row[0] for row in checkpoints] != expected_sequences:
+            raise StateStoreError("Checkpoint schedule differs; rebuild verified projections.")
+        self._view_cache = StateReadView(self, head, state)
+        return {
+            "schema_version": "edara.agent-state-audit/v2",
+            "head": head.as_dict(),
+            "event_count": head.sequence + 1,
+            "incremental_from": checkpoint_ref.as_dict(),
+            "projection_valid": True,
+            "verdict": "passed",
+        }
 
     def _verify_snapshot(self, *, expected_head: StateRef | None = None) -> dict[str, object]:
         if self._connection.execute("PRAGMA integrity_check").fetchone() != ("ok",):

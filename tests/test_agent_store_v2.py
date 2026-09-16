@@ -82,6 +82,19 @@ def test_readonly_open_rejects_corrupt_projection_and_wrong_head(tmp_path):
         reopen(tmp_path, audit_on_open=False, expected_head=head)
 
 
+def test_incremental_verify_replays_only_the_checkpoint_suffix(tmp_path):
+    with create(tmp_path) as store:
+        for number in range(1, 11):
+            put(store, number, key="one")
+        head = store.head()
+    with reopen(tmp_path, writable=True) as store:
+        result = store.verify(incremental=True)
+        assert result["verdict"] == "passed"
+        assert result["incremental_from"]["sequence"] == 8
+        assert result["head"] == head.as_dict()
+        assert store.verify()["verdict"] == "passed"
+
+
 @pytest.mark.parametrize("text", ["科学来源与证据", "科研" * 40000], ids=["inline", "blob"])
 def test_artifact_json_preserves_scientific_hashes_inline_and_in_blobs(tmp_path, text):
     from edara.agent.contracts import canonical_json_bytes

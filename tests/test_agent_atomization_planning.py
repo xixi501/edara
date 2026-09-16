@@ -11,6 +11,7 @@ from edara.agent.plan_state import read_plan
 from edara.agent.research_capability_routing import outputs_by_node
 from edara.agent.native_routing import native_routing_context
 from edara.agent.research_autonomy import build_research_plan_intent
+from edara.agent.discovery_planning import _retire_plan_nodes
 from edara.agent.research_evidence_skills import (
     SHORTLIST_VERIFY_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, PDF_PARSE_CAPABILITY,
     PASSAGE_RANK_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_REVIEW_CAPABILITY, ATOM_FOCUS_CAPABILITY,
@@ -30,6 +31,29 @@ def shortlist(loop, policy):
 def choose_one_source(view, default):
     return next(a for a in view['legal_actions'] if a['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY
                 and len(selected_materials(a)) == 1)
+
+
+def test_focus_retirement_preserves_invalidated_terminal_nodes():
+    nodes = [
+        {
+            'node_id': 'coverage',
+            'capability_id': 'evidence.coverage.inspect',
+            'state': 'invalidated',
+        },
+        {
+            'node_id': 'focus',
+            'capability_id': 'literature.atom.focus',
+            'state': 'verified',
+        },
+    ]
+    preserved = _retire_plan_nodes(
+        nodes,
+        retire={'coverage', 'focus'},
+        selected_capability='literature.atom.focus',
+        retirable_capabilities=frozenset(),
+    )
+    assert preserved[0]['state'] == 'invalidated'
+    assert preserved[1]['state'] == 'superseded'
 
 
 def test_selected_source_is_atomic_and_resumes_without_reselection(tmp_path):

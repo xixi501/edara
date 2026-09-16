@@ -210,6 +210,27 @@ def selected_node(action):
     return json.loads(action['description'].split('<node>\n', 1)[1].split('\n</node>', 1)[0])
 
 
+def _retire_plan_nodes(
+    nodes,
+    *,
+    retire,
+    selected_capability,
+    retirable_capabilities,
+):
+    return [
+        item if item['state'] == 'invalidated'
+        else {**item, 'state': 'superseded'} if (
+            item['node_id'] in retire
+            or item['state'] == 'failed'
+            and item['capability_id'] in (
+                retirable_capabilities | {selected_capability}
+            )
+        )
+        else item
+        for item in nodes
+    ]
+
+
 def plan_nodes(view, turn):
     from .plan_state import read_plan
     from .native_routing import native_routing_context
@@ -256,11 +277,12 @@ def plan_nodes(view, turn):
                 if current['node_id'] not in retire and set(current['dependencies']) & retire:
                     retire.add(current['node_id'])
                     changed = True
-    preserved = [{**n, 'state': 'superseded'} if (
-        n['node_id'] in retire or
-        n['state'] == 'failed' and n['capability_id'] in
-        (CAPABILITIES | ATOM_CAPABILITIES | EVIDENCE_CAPABILITIES | {node['capability_id']})
-    ) else n for n in plan['nodes']]
+    preserved = _retire_plan_nodes(
+        plan['nodes'],
+        retire=retire,
+        selected_capability=node['capability_id'],
+        retirable_capabilities=CAPABILITIES | ATOM_CAPABILITIES | EVIDENCE_CAPABILITIES,
+    )
     return [*preserved, {**node, 'state': 'ready', 'compatibility_stage_hint': None, 'legacy_step_id': None}]
 
 

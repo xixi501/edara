@@ -6798,6 +6798,7 @@
           "tests/test_agent_cli.py::test_research_entry_uses_three_stores_and_exposes_projection_status",
           "tests/test_agent_cli.py::test_cli_pauses_unhandled_engineering_failure",
           "tests/test_agent_cli.py::test_resume_allow_source_update_records_audit_and_continues",
+          "tests/test_agent_atomization_planning.py::test_focus_retirement_preserves_invalidated_terminal_nodes",
           "tests/test_projection_store.py::test_projection_sync_is_audit_bound_and_separates_science_from_context",
           "tests/test_projection_store.py::test_projection_staleness_and_rebuild_are_explicit",
           "tests/test_projection_store.py::test_context_auxiliary_records_never_enter_science_projection",

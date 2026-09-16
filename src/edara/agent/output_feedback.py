@@ -266,7 +266,10 @@ def exhausted_feedback(view, invocation):
         if role not in keys:
             keys[role] = research_failure_key(view, invocation['capability_id'], role, invocation['inputs'])
         if value['semantic_key'] == keys[role]:
-            if same_failure_count(view,value) >= 3:
+            if (
+                same_failure_count(view, value) >= 3
+                and not source_migration_after(view, value)
+            ):
                 return value
             # Only the latest problem for a role defines a consecutive streak.
             keys[role] = None

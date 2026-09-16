@@ -420,6 +420,39 @@ def test_source_migration_after_repeated_failure_offers_fresh_repair(monkeypatch
     assert 'repair:feedback-failure' in choices[0]['description']
 
 
+def test_source_migration_allows_one_new_execution_after_exhaustion(monkeypatch):
+    from types import SimpleNamespace
+    import edara.agent.output_feedback as module
+
+    feedback = {
+        'prepared_ref': {
+            'schema_version': 'edara.agent-object-ref/v2',
+            'run_id': 'r',
+            'sha256': 'c' * 64,
+            'kind': 'prepared_skill',
+            'object_schema': 'edara.agent-prepared-skill/v2',
+            'size_bytes': 1,
+        },
+        'source_state_ref': {'sequence': 10},
+        'capability_id': 'evidence.statement.extract',
+        'role': 'proposer',
+        'semantic_key': 'same',
+    }
+    invocation = {
+        'capability_id': 'evidence.statement.extract',
+        'inputs': {'atom_set_sha256': 'a' * 64},
+    }
+    view = SimpleNamespace()
+    monkeypatch.setattr(module, 'feedbacks', lambda _: [feedback])
+    monkeypatch.setattr(module, 'same_failure_count', lambda *_: 3)
+    monkeypatch.setattr(module, 'research_failure_key', lambda *_: 'same')
+    monkeypatch.setattr(module, 'source_migration_after', lambda *_: True)
+
+    assert module.exhausted_feedback(view, invocation) is None
+    monkeypatch.setattr(module, 'source_migration_after', lambda *_: False)
+    assert module.exhausted_feedback(view, invocation) is feedback
+
+
 @pytest.mark.parametrize('source', ['measurement_plan_sha256','previous_review_sha256','failure_checker_sha256'])
 def test_current_feedback_excludes_superseded_plan_but_keeps_history(monkeypatch, source):
     from types import SimpleNamespace

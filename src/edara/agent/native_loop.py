@@ -105,6 +105,14 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         if plan is None:
             raise StateStoreError("Initialize the native research plan before selecting work.")
         prepared = self.kernel.prepare_turn(plan=plan)
+        from .research_progress import strategy_stagnated
+
+        if strategy_stagnated(view):
+            self.pause(
+                created_at=created_at,
+                reason_code='policy_strategy_stagnation',
+            )
+            return None
         if prepared.auto_action is not None:
             batch = prepare_turn_batch(self.store, source_state_ref=view.state_ref, created_at=created_at,
                 selected_action=prepared.auto_action, auto_rule_id=prepared.auto_rule_id)

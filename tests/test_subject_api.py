@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import pytest
 
 from edara.agent.execution_state import EXECUTION_CODECS
@@ -18,7 +19,7 @@ from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateUpdate
 from edara.agent.subject_api import (LLMSubjectModelPort, SUBJECT_API_CAPABILITY,
     SUBJECT_CATALOG_SCHEMA, SUBJECT_RUNTIME_SCHEMA, SubjectCallFailure,
     SubjectModelCatalog, bind_request, build_request, state_ref_is_ancestor,
-    subject_api_ports, validate_response, validate_subject_catalog,
+    extend_subject_api_ledger, subject_api_ports, validate_response, validate_subject_catalog,
     validate_subject_runtime_config)
 from edara.agent.subject_api_skills import SubjectAPIExperimentSkill
 from edara.agent.subject_api_skills import SubjectAPIBatchExperimentSkill
@@ -236,6 +237,41 @@ def test_subject_runtime_config_is_explicit_and_bounded():
     invalid = dict(setting, base_url='https://user:secret@subject.example.test/v1')
     with pytest.raises(Exception, match='credential-free'):
         validate_subject_runtime_config(invalid)
+
+
+def test_extend_subject_api_ledger_preserves_old_receipt(tmp_path):
+    from edara.llm.budget import LLMBudgetLedger
+
+    setting = _subject_runtime_config()
+    ledger_path = tmp_path / 'subject-ledger.json'
+    LLMBudgetLedger(setting['billing_policy'], ledger_path)
+    before = ledger_path.read_bytes()
+    digest = hashlib.sha256(before).hexdigest()
+    amendment = extend_subject_api_ledger(
+        ledger_path,
+        max_calls=500,
+        max_cost_microusd=35_000_000,
+        max_total_tokens=10_000_000,
+        expected_receipt_sha256=digest,
+        reason='test budget increase',
+    )
+    updated = json.loads(ledger_path.read_bytes())
+    assert updated['policy']['max_cost_microusd'] == 35_000_000
+    assert updated['policy']['max_calls'] == 500
+    assert updated['policy']['max_total_tokens'] == 10_000_000
+    assert amendment['previous_receipt_sha256'] == digest
+    assert (
+        tmp_path / 'subject-api-amendments' / (digest + '.receipt.json')
+    ).read_bytes() == before
+    with pytest.raises(Exception, match='changed before amendment'):
+        extend_subject_api_ledger(
+            ledger_path,
+            max_calls=500,
+            max_cost_microusd=35_000_000,
+            max_total_tokens=10_000_000,
+            expected_receipt_sha256=digest,
+            reason='stale request',
+        )
 
 
 def test_runtime_config_accepts_optional_subject_budget_without_changing_research_budget():

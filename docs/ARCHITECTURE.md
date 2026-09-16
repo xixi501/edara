@@ -236,6 +236,8 @@ ContextCapsule v2 保存完整来源引用，模型消息使用紧凑引用序�
 
 Evidence 使用原生 ObjectRef/StateRef，身份绑定 run、关系和来源尝试；状态变化追加版本。节点失效或被替代时，同事务使关联 Evidence 失效并保存触发尝试，其他分支保持原引用。单纯覆盖缺口保留已验证证据。补充全文生成的陈述显式依赖既有原子焦点和证据查询，防止丢失适用范围的来源。
 
+连续研究还维护有界进度保护：如果 Evidence 曾经存在、当前全部失效、没有 ready/running 的重建节点，并且最近三轮 Policy 决策仍是同构计划修订，则暂停为 `policy_strategy_stagnation`。存在 ready 的 relation、statement、graph、coverage、检索或解析节点时视为有意义的证据重建，不被停滞保护阻断。
+
 `read_evidence` 只读取传入固定视图的集合，可按目标原子过滤；历史查询传入旧 StateRef 的视图。失效版本只能显式读取，不自动复活；新尝试建立新证据。原始来源、原 verdict 和旧版本保持原义。损坏是完整性错误，不是科学反例。
 
 新增领域 codec/validator 由运行装配显式注册，NativeResearchLoop 必须具备该注册。较低层的历史组件 fixture 可以保持原冻结注册，但不产生原生 Evidence，也不能作为当前 NativeResearchLoop 运行。原生 Proposal 通过独立的 v2 EvidenceView 契约消费来源 Evidence，旧格式纯契约保留历史含义。

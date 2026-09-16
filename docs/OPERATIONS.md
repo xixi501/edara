@@ -225,6 +225,8 @@ Policy、Proposer 和科学 Reviewer 的真实响应按前述输出容量等待�
 
 调用数、token 和金额是不同限制：原生暂停分别使用 `campaign_call_limit_reached`、`campaign_token_limit_reached` 和 `monetary_budget_exhausted`。上限调整由维护接口 `extend_campaign_limits` 执行，要求用户授权、原 receipt hash、调整理由和已释放的运行写锁。非金额调整保留原 v1 语义；显式传入 `additional_budget_fen` 追加研究金额时，v2 调整记录保存追加数额、调整前后人民币总额和原始 receipt 字节快照。费率、Judge 账本及所有历史尝试不变，结果不明的预留继续占用额度。新运行的 `billing_policy` 必须绑定调整后的策略；旧 run 的冻结代码与配置不修改，不能用新策略恢复旧运行。`current_campaign_budget` 报告当前授权金额、可用余额、生效的非金额上限和累计 token。
 
+Subject API 使用独立 ledger；追加额度由维护接口 `extend_subject_api_ledger` 执行，要求原 receipt SHA-256、目标上限和原因。接口只允许增加 `max_calls`、`max_cost_microusd` 或 `max_total_tokens`，保存旧 receipt 快照和 amendment，并拒绝覆盖已记录的调整。没有历史调用时直接替换 policy；已有调用时通过新的定价 epoch 保留历史。
+
 `status` 中 `remaining` 的费用是该 run 固定状态下的余额；`current_campaign_budget` 是整个验收批次当前的共享余额，可能包含其他 run 和探测。二者分别呈现，不将当前共享账本写进历史状态。共享费用仍由每次发送前的预留强制约束。费用报告采用冻结的未命中缓存费率上界，区分已确认用量与不确定预留，不声称等于供应商账单。
 
 无研究材料的按价探测由仓库工具 `tools/acceptance_probe.py --config <仓库外配置>` 执行。配置须显式提供精确模型、官方入口、已授权的环境变量名称、请求参数和 campaign 绑定。原请求、响应及费用保存在指定目录；再次执行同一配置只复用已保存结果，不重发结果不明的请求。旧 unpriced probe 保持原版本语义。

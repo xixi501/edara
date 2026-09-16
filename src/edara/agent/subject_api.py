@@ -25,6 +25,75 @@ SUBJECT_PROTOCOL_INDEPENDENT = 'independent'
 SUBJECT_PROTOCOL_ROUND_ROBIN = 'round_robin'
 
 
+def extend_subject_api_ledger(
+    ledger_path,
+    *,
+    max_calls: int,
+    max_cost_microusd: int,
+    max_total_tokens: int,
+    expected_receipt_sha256: str,
+    reason: str,
+) -> dict[str, object]:
+    """Operator-only, audited increase of an existing Subject API ledger."""
+    import hashlib
+    import json
+    from edara.artifacts import atomic_write_bytes, atomic_write_json
+    from edara.llm.budget import policy_sha256, reprice_budget_receipt
+    from .store_v2 import StateStoreError
+
+    path = Path(ledger_path)
+    if not path.is_file():
+        raise StateStoreError('Subject API ledger is unavailable.')
+    if not isinstance(reason, str) or not reason.strip():
+        raise StateStoreError('Subject API budget amendment requires a reason.')
+    for name, value in (
+        ('max_calls', max_calls),
+        ('max_cost_microusd', max_cost_microusd),
+        ('max_total_tokens', max_total_tokens),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise StateStoreError(f'Subject API budget {name} is invalid.')
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected_receipt_sha256:
+        raise StateStoreError('Subject API ledger changed before amendment.')
+    receipt = json.loads(raw)
+    target = dict(receipt['policy'])
+    target.update(
+        max_calls=max_calls,
+        max_cost_microusd=max_cost_microusd,
+        max_total_tokens=max_total_tokens,
+    )
+    if receipt.get('attempts'):
+        updated = reprice_budget_receipt(receipt, target)
+    else:
+        updated = {
+            **receipt,
+            'policy': target,
+            'policy_sha256': policy_sha256(target),
+            'status': 'active',
+        }
+        from edara.llm.budget import validate_budget_receipt
+
+        validate_budget_receipt(updated)
+    archive = path.parent / 'subject-api-amendments'
+    archive.mkdir(parents=True, exist_ok=True)
+    snapshot = archive / (expected_receipt_sha256 + '.receipt.json')
+    amendment_path = archive / (policy_sha256(target) + '.json')
+    if snapshot.exists() or amendment_path.exists():
+        raise StateStoreError('Subject API budget amendment is already recorded.')
+    amendment = {
+        'schema_version': 'edara.subject-api-budget-amendment/v1',
+        'ledger_path': str(path),
+        'previous_receipt_sha256': expected_receipt_sha256,
+        'target_policy': target,
+        'reason': reason,
+    }
+    atomic_write_bytes(snapshot, raw)
+    atomic_write_json(amendment_path, amendment)
+    atomic_write_json(path, updated)
+    return amendment
+
+
 class SubjectModelPort(Protocol):
     identity: Mapping[str, object]
 

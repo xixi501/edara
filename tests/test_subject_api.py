@@ -274,6 +274,33 @@ def test_extend_subject_api_ledger_preserves_old_receipt(tmp_path):
         )
 
 
+def test_subject_ledger_reload_accepts_only_monotonic_extension(tmp_path):
+    from edara.llm.budget import LLMBudgetError, LLMBudgetLedger, policy_sha256
+
+    setting = _subject_runtime_config()
+    ledger_path = tmp_path / 'subject-ledger.json'
+    LLMBudgetLedger(setting['billing_policy'], ledger_path)
+    digest = hashlib.sha256(ledger_path.read_bytes()).hexdigest()
+    extend_subject_api_ledger(
+        ledger_path,
+        max_calls=500,
+        max_cost_microusd=35_000_000,
+        max_total_tokens=10_000_000,
+        expected_receipt_sha256=digest,
+        reason='test monotonic reload',
+    )
+    reloaded = LLMBudgetLedger(
+        setting['billing_policy'],
+        ledger_path,
+        allow_monotonic_extension=True,
+    )
+    assert reloaded.policy_digest == policy_sha256(
+        json.loads(ledger_path.read_bytes())['policy']
+    )
+    with pytest.raises(LLMBudgetError, match='policy has drifted'):
+        LLMBudgetLedger(setting['billing_policy'], ledger_path)
+
+
 def test_runtime_config_accepts_optional_subject_budget_without_changing_research_budget():
     from edara.agent.runtime_config import template, validate_config
     config = template('evidence-prefix')

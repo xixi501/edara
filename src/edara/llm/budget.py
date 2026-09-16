@@ -146,6 +146,25 @@ def policy_sha256(policy: Mapping[str, object]) -> str:
     return hashlib.sha256(_canonical_bytes(policy)).hexdigest()
 
 
+def policy_extends(frozen: Mapping[str, object], current: Mapping[str, object]) -> bool:
+    """Allow only monotonic limits with unchanged pricing identities."""
+    if frozen == current:
+        return True
+    if (
+        not isinstance(frozen, Mapping)
+        or not isinstance(current, Mapping)
+        or frozen.get("schema_version") != current.get("schema_version")
+        or frozen.get("currency") != current.get("currency")
+    ):
+        return False
+    if any(
+        int(current.get(field, 0)) < int(frozen.get(field, 0))
+        for field in ("max_calls", "max_cost_microusd", "max_total_tokens")
+    ):
+        return False
+    return frozen.get("pricing") == current.get("pricing")
+
+
 def _positive_int(value: object, *, allow_zero: bool = False) -> bool:
     minimum = 0 if allow_zero else 1
     return (
@@ -459,7 +478,13 @@ class BudgetReservation:
 class LLMBudgetLedger:
     """Thread-safe budget ledger persisted after every state transition."""
 
-    def __init__(self, policy: Mapping[str, object], receipt_path: Path):
+    def __init__(
+        self,
+        policy: Mapping[str, object],
+        receipt_path: Path,
+        *,
+        allow_monotonic_extension: bool = False,
+    ):
         validate_budget_policy(policy)
         self._policy = json.loads(json.dumps(policy))
         self._policy_sha256 = policy_sha256(policy)
@@ -477,9 +502,14 @@ class LLMBudgetLedger:
             receipt = read_json_object(receipt_path)
             validate_budget_receipt(receipt)
             if receipt["policy_sha256"] != self._policy_sha256:
-                raise LLMBudgetError(
-                    "budget_policy_drift", "Existing LLM budget policy has drifted."
-                )
+                if not allow_monotonic_extension or not policy_extends(
+                    self._policy, receipt["policy"]
+                ):
+                    raise LLMBudgetError(
+                        "budget_policy_drift", "Existing LLM budget policy has drifted."
+                    )
+                self._policy = json.loads(json.dumps(receipt["policy"]))
+                self._policy_sha256 = str(receipt["policy_sha256"])
             self._receipt_schema_version = str(receipt["schema_version"])
             self._attempts = json.loads(json.dumps(receipt["attempts"]))
             if self._receipt_schema_version == REPRICED_RECEIPT_SCHEMA_VERSION:

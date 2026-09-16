@@ -280,7 +280,11 @@ def build_live_ports(store, workspace, config, context):
         for name, setting in subject_api_ports(subject_setting):
             subject_ledger_path = Path(setting['ledger_path'])
             subject_ledger_path.parent.mkdir(parents=True, exist_ok=True)
-            subject_ledger = LLMBudgetLedger(setting['billing_policy'], subject_ledger_path)
+            subject_ledger = LLMBudgetLedger(
+                setting['billing_policy'],
+                subject_ledger_path,
+                allow_monotonic_extension=True,
+            )
             subject_parameters = setting['parameters']
             subject_timeout = 900 * max(
                 1, (setting['limits']['request_output_token_bound'] + 65535) // 65536)

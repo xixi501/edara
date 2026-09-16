@@ -144,6 +144,97 @@ def test_research_entry_uses_three_stores_and_exposes_projection_status(tmp_path
     assert status['projections']['current'] is True
 
 
+def test_research_source_migration_copies_verified_prefix(tmp_path, monkeypatch, capsys):
+    source = tmp_path / 'source'
+    target = tmp_path / 'target'
+    topic, _ = inputs(tmp_path, 'evidence-prefix')
+    config = f.configuration('evidence-prefix')
+    current_sources = runtime.package_sources
+    monkeypatch.setattr(
+        runtime,
+        'package_sources',
+        lambda: {'src/edara/agent/old.py': 'a' * 64},
+    )
+    try:
+        with runtime.create_run(
+            source,
+            topic_path=topic,
+            config=config,
+            target='evidence-prefix',
+            ports_builder=f.build_ports,
+        ) as task:
+            task.loop.step(
+                created_at=runtime.now(),
+                policy_model=task.policy,
+            )
+            task.loop.pause(created_at=runtime.now(), reason_code='fixture_pause')
+            source_head = task.store.head()
+            source_calls = dict(task.store.view().references('model_calls'))
+    finally:
+        monkeypatch.setattr(runtime, 'package_sources', current_sources)
+
+    monkeypatch.setattr(runtime, 'build_live_ports', f.build_ports)
+    assert cli.main([
+        'research',
+        'migrate',
+        '--source-run-dir',
+        str(source),
+        '--target-run-dir',
+        str(target),
+        '--reason',
+        'Continue after a compatible context-binding fix.',
+    ]) == 0
+    migrated = json.loads(capsys.readouterr().out)
+    assert migrated['source_head'] == source_head.as_dict()
+
+    with runtime.open_store(
+        target,
+        writable=True,
+        allow_source_migration=True,
+    ) as store:
+        migration_ref = store.view().reference('source_migrations', 'current')
+        assert migration_ref is not None
+        migration = store.read_object(migration_ref)
+        assert migration['source_head'] == source_head.as_dict()
+        assert migration['target_source_manifest']['package_sources'] == current_sources()
+        assert dict(store.view().references('model_calls')) == source_calls
+
+
+def test_research_resume_requires_registered_source_migration(tmp_path):
+    topic, _ = inputs(tmp_path, 'evidence-prefix')
+    config = f.configuration('evidence-prefix')
+    source = tmp_path / 'source'
+    target = tmp_path / 'target'
+    current_sources = runtime.package_sources
+    try:
+        runtime.package_sources = lambda: {'src/edara/agent/old.py': 'b' * 64}
+        with runtime.create_run(
+            source,
+            topic_path=topic,
+            config=config,
+            target='evidence-prefix',
+            ports_builder=f.build_ports,
+        ):
+            pass
+    finally:
+        runtime.package_sources = current_sources
+    from edara.agent.runtime_migration import migrate_run
+    migrate_run(
+        source,
+        target,
+        reason='Verify explicit migration guard.',
+        created_at=runtime.now(),
+    )
+    with runtime.resume_run(
+        target,
+        ports_builder=f.build_ports,
+        allow_source_migration=True,
+    ):
+        pass
+    with pytest.raises(StateStoreError, match='code migration'):
+        runtime.resume_run(target, ports_builder=f.build_ports)
+
+
 def test_runtime_configuration_refuses_implicit_live_or_budget_expansion():
     config = f.configuration()
     config['network']['mode']='strict'

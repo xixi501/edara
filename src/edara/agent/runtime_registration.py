@@ -22,6 +22,7 @@ from .research_workspace_v2 import RESEARCH_CODECS
 from .research_cycle import CYCLE_SCHEMA, validate_cycle_record
 from .resource_supply import CODEC as RESOURCE_SUPPLY_CODEC, validate_supply_transition
 from .run_control import CONTROL_CODECS, validate_control_transition
+from .runtime_migration import CODEC as SOURCE_MIGRATION_CODEC
 from .task_state import TASK_CODECS, validate_task_transition
 from .turn_state import TURN_CODECS, validate_turn_transition
 from .store_v2 import ObjectCodec
@@ -32,7 +33,7 @@ CODECS = (*TASK_CODECS, *PLAN_CODECS, *EXECUTION_CODECS, *CALL_CODECS, *RESEARCH
           *EXPERIMENT_CODECS, *MODEL_RECOVERY_CODECS, *MEASUREMENT_CODECS, *CHECKER_CODECS, *EXPERIMENT_INPUT_CODECS,
           *QUALIFICATION_CODECS)
 CODECS = (*CODECS, ObjectCodec('research_artifact', CYCLE_SCHEMA, validate_cycle_record, 'artifact_json'),
-          RESOURCE_SUPPLY_CODEC)
+          RESOURCE_SUPPLY_CODEC, SOURCE_MIGRATION_CODEC)
 VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     execution=validate_execution_transition, calls=validate_call_transition,
     model_budget=validate_model_budget_transition, research_execution=validate_research_execution_transition,

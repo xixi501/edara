@@ -342,11 +342,23 @@ def stored_config(store):
     return validate_config(json.loads(store.read_blob(ObjectRef.parse(read_task_root(store.view())['config_capsule']))))
 
 
-def open_store(path, *, writable=False, allow_source_mismatch=False, audit_on_open=True):
+def open_store(
+    path,
+    *,
+    writable=False,
+    allow_source_mismatch=False,
+    allow_source_migration=False,
+    audit_on_open=True,
+):
     store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,
         writable=writable,audit_on_open=audit_on_open)
     source_matches = store._metadata['source_manifest'] == {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}
-    if not source_matches and (writable or not allow_source_mismatch):
+    if not source_matches and (
+        not allow_source_mismatch and not allow_source_migration
+    ):
+        store.close()
+        raise StateStoreError('Run requires its original frozen package source; no implicit code migration.')
+    if not source_matches and writable and not allow_source_migration:
         store.close()
         raise StateStoreError('Run requires its original frozen package source; no implicit code migration.')
     # Read-only audit/export may inspect historical runs with newer code. The
@@ -506,14 +518,38 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
         raise
 
 
-def resume_run(path, *, ports_builder=None, projected=False):
-    store = open_store(path,writable=True)
+def resume_run(
+    path,
+    *,
+    ports_builder=None,
+    projected=False,
+    allow_source_migration=False,
+):
+    store = open_store(
+        path,
+        writable=True,
+        allow_source_migration=allow_source_migration,
+    )
     context = None
     projections = None
     runtime = None
     try:
         config = stored_config(store)
         context = create_context(config)
+        if not store.source_manifest_matches:
+            if not allow_source_migration:
+                raise StateStoreError(
+                    'Run requires an explicit source migration before writable continuation.'
+                )
+            from .runtime_migration import require_source_migration
+
+            require_source_migration(
+                store.view(),
+                target_source_manifest={
+                    'runtime_schema': 'edara.agent-runtime/v1',
+                    'package_sources': package_sources(),
+                },
+            )
         if projected:
             try:
                 science, context_projection = open_projection_stores(path, writable=True)

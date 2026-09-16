@@ -222,7 +222,7 @@ ContextCapsule v2 保存完整来源引用，模型消息使用紧凑引用序�
 
 上述能力通过原生入口装配，命令存在与安装包、真实运行验收分别记录。`completion_checks.evaluate_evidence_state` 从固定视图选取原生有效 Evidence，检查指定图的完整关系覆盖；材料级旧接口仍用于独立规则测试。纯检查函数不写 Store，W11 和 Proposal 完成由控制事务验证器重新推导并保存。Proposal 原始评审响应与保存的 verdict 再次核对，不能把原始拒绝改写为通过。
 
-`runtime_registration.py` 固定新命令运行的 codec 与领域验证器。`runtime_config.py` 校验显式角色、资源和目标上限；非金额上限为长链研究保留充足空间，付费调用仍由独立的跨 run campaign 账本约束。`runtime.py` 捕获输入、配置、SkillSpec 与包源码身份，再装配同一 NativeResearchLoop。恢复使用原 run 的配置与注册，拒绝源码漂移。课题原始字节保留在 run 内，其 hash 与已提交课题绑定；状态、审计和导出不装配模型。`runtime_export.py` 确定性输出当前或指定历史状态的原生制品与审计引用，不生成旧 checkpoint。
+`runtime_registration.py` 固定新命令运行的 codec 与领域验证器。`runtime_config.py` 校验显式角色、资源和目标上限；非金额上限为长链研究保留充足空间，付费调用仍由独立的跨 run campaign 账本约束。`runtime.py` 捕获输入、配置、SkillSpec 与包源码身份，再装配同一 NativeResearchLoop。普通恢复使用原 run 的配置与注册，拒绝源码漂移。仅当修复是 schema-compatible 系统工程变化时，`runtime_migration.py` 可以复制暂停 run，提交源 head 与源/目标源码身份的迁移记录；副本保留全部 StateRef 和 receipt，使用显式 `--allow-source-migration` 继续，源 run 不变。该记录不是恢复链的一部分，也不能改变科学制品或结论。课题原始字节保留在 run 内，其 hash 与已提交课题绑定；状态、审计和导出不装配模型。`runtime_export.py` 确定性输出当前或指定历史状态的原生制品与审计引用，不生成旧 checkpoint。
 
 ## 原生来源 Evidence
 

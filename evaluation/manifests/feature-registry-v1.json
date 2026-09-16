@@ -6805,7 +6805,10 @@
           "tests/test_subject_api_analysis.py::test_round_robin_coverage_requires_every_agent_round",
           "tests/test_agent_proposal_routing.py::test_subject_api_execution_card_routes_to_subject_run_and_result_review",
           "tests/test_agent_discovery_planning.py::test_query_revision_binding_accepts_current_retrieval_failure",
-          "tests/test_agent_research_context.py::test_large_equivalent_json_request_uses_lossless_structured_compaction"
+          "tests/test_agent_research_context.py::test_large_equivalent_json_request_uses_lossless_structured_compaction",
+          "tests/test_agent_research_context.py::test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval",
+          "tests/test_agent_cli.py::test_research_source_migration_copies_verified_prefix",
+          "tests/test_agent_cli.py::test_research_resume_requires_registered_source_migration"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -6915,6 +6918,8 @@
           "src/edara/agent/research_model_ports.py",
           "src/edara/agent/research_workspace_v2.py",
           "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_registration.py",
+          "src/edara/agent/runtime_migration.py",
           "src/edara/agent/task_state.py",
           "src/edara/agent/research_design.py",
           "src/edara/agent/exploration_basis.py",

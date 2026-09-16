@@ -181,6 +181,37 @@ def test_unknown_process_exit_without_interruption_is_not_replaced(tmp_path, mon
         assert len(store.view().references('model_calls')) == 1 and not ledger.receipt()['attempts']
 
 
+def test_explicit_unknown_dispatch_recovery_creates_one_bounded_replacement(tmp_path, monkeypatch):
+    store, ledger, call, now = setup(tmp_path, monkeypatch)
+    state = c.sockets(monkeypatch, 'none')
+    with store:
+        ModelCallJournal(store).dispatch(call)
+        replacement = recovery.recover_unknown_dispatch(
+            store,
+            call,
+            reason='operator authorized one replacement after process interruption',
+            expected_state_sha256=store.head().sha256,
+            clock=lambda: now[0],
+        )
+        assert replacement != call
+        assert ModelCallJournal(store).record(call)['phase'] == 'dispatched'
+        assert recovery.latest_call(store.view(), call)['call_id'] == replacement
+        diagnostic = recovery.transfer(
+            store.view(),
+            store.view().get('model_interruptions', call),
+        )
+        assert diagnostic['status'] == 'unknown' and diagnostic['received_bytes'] == 0
+
+        value = c.transport(store, ledger).obtain(call)
+        assert json.loads(value[0]) == {'answer': 'fixture'}
+        assert state['connects'] == 1
+        assert ModelCallJournal(store).record(replacement)['phase'] == 'received'
+        assert ledger.receipt()['attempts'][0]['status'] == 'completed'
+        assert c.transport(store, ledger).obtain(call) == value
+        assert state['connects'] == 1
+        assert store.verify()['verdict'] == 'passed'
+
+
 @pytest.mark.parametrize('error,status', [('SSLCertVerificationError',None), ('HTTPError',429), ('HTTPError',401), ('ValueError',200)])
 def test_permanent_errors_and_provider_rejections_are_ineligible(error, status):
     assert not recovery.retryable(dict(errors=[dict(type=error)], http_status=status, phase='body'))

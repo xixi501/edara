@@ -109,6 +109,14 @@ def parser():
     projection_status.add_argument('--run-dir', required=True, type=Path)
     projection_rebuild = commands.add_parser('rebuild-projections', help='从审计 Store 重建科学与上下文投影')
     projection_rebuild.add_argument('--run-dir', required=True, type=Path)
+    recover_unknown = commands.add_parser(
+        'recover-unknown-model-call',
+        help='显式授权为无响应的 dispatched 模型调用创建一次同输入替代调用',
+    )
+    recover_unknown.add_argument('--run-dir', required=True, type=Path)
+    recover_unknown.add_argument('--call-id', required=True)
+    recover_unknown.add_argument('--reason', required=True)
+    recover_unknown.add_argument('--expected-state-sha256', required=True)
     return result
 
 
@@ -233,6 +241,25 @@ def execute(args):
                 }
             result['audit_state_ref'] = store.head().as_dict()
             return result, 0 if result['current'] else 2
+    if args.command == 'recover-unknown-model-call':
+        from .model_recovery import recover_unknown_dispatch
+        with runtime.open_store(
+            args.run_dir,
+            writable=True,
+            allow_source_mismatch=True,
+        ) as store:
+            replacement = recover_unknown_dispatch(
+                store,
+                args.call_id,
+                reason=args.reason,
+                expected_state_sha256=args.expected_state_sha256,
+            )
+            return {
+                'status': 'recovered',
+                'call_id': args.call_id,
+                'replacement_call_id': replacement,
+                'state_ref': store.head().as_dict(),
+            }, 0
     if args.command == 'rebuild-projections':
         from .projection_store import rebuild_projection_stores
         with runtime.open_store(args.run_dir, writable=True) as store:

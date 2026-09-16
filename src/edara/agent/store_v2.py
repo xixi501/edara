@@ -273,6 +273,7 @@ class AgentStateStoreV2:
         self._connection: sqlite3.Connection | None = None
         self._writer_handle = None
         self._view_cache: StateReadView | None = None
+        self._verification_cache: dict[ObjectRef, bytes] | None = None
         self.run_id = ""
         self._metadata: dict[str, object] = {}
 
@@ -409,6 +410,7 @@ class AgentStateStoreV2:
             self._writer_handle.close()
             self._writer_handle = None
         self._view_cache = None
+        self._verification_cache = None
 
     def __enter__(self) -> "AgentStateStoreV2":
         return self
@@ -491,19 +493,23 @@ class AgentStateStoreV2:
                                        (reference.sha256,)).fetchone()
         if row is None or row[:3] != (reference.kind, reference.object_schema, reference.size_bytes):
             raise StateStoreError("Object identity is missing or differs.")
-        raw, blob_hash = row[3:]
+        raw = self._verification_cache.get(reference) if self._verification_cache is not None else None
         if raw is None:
-            if blob_hash != reference.sha256:
-                raise StateStoreError("Blob identity differs.")
-            try:
-                with open(filesystem_path(self._blob_path(blob_hash)), "rb") as handle:
-                    raw = handle.read()
-            except OSError as error:
-                raise StateStoreError("Referenced blob is unavailable.") from error
-        elif blob_hash is not None:
-            raise StateStoreError("Object has conflicting storage encodings.")
-        if len(raw) != reference.size_bytes or hashlib.sha256(raw).hexdigest() != reference.sha256:
-            raise StateStoreError("Object content hash differs.")
+            raw, blob_hash = row[3:]
+            if raw is None:
+                if blob_hash != reference.sha256:
+                    raise StateStoreError("Blob identity differs.")
+                try:
+                    with open(filesystem_path(self._blob_path(blob_hash)), "rb") as handle:
+                        raw = handle.read()
+                except OSError as error:
+                    raise StateStoreError("Referenced blob is unavailable.") from error
+            elif blob_hash is not None:
+                raise StateStoreError("Object has conflicting storage encodings.")
+            if len(raw) != reference.size_bytes or hashlib.sha256(raw).hexdigest() != reference.sha256:
+                raise StateStoreError("Object content hash differs.")
+            if self._verification_cache is not None:
+                self._verification_cache[reference] = raw
         codec = self._codecs.get((reference.kind, reference.object_schema))
         if codec is None:
             raise StateStoreError("Object validator is unavailable.")
@@ -700,6 +706,7 @@ class AgentStateStoreV2:
         connection = self._connection
         if connection.in_transaction:
             raise StateStoreError("Full audit requires a separate read transaction.")
+        self._verification_cache = {}
         if not self.writable:
             # Release live read locks before the potentially long domain replay.
             snapshot = sqlite3.connect(':memory:', isolation_level=None)
@@ -714,15 +721,19 @@ class AgentStateStoreV2:
             finally:
                 self._connection = connection
                 snapshot.close()
-        connection.execute("BEGIN")
+                self._verification_cache = None
         try:
-            result = self._verify_snapshot(expected_head=expected_head)
-            connection.commit()
-            return result
-        except BaseException:
-            connection.rollback()
-            self._view_cache = None
-            raise
+            connection.execute("BEGIN")
+            try:
+                result = self._verify_snapshot(expected_head=expected_head)
+                connection.commit()
+                return result
+            except BaseException:
+                connection.rollback()
+                self._view_cache = None
+                raise
+        finally:
+            self._verification_cache = None
 
     def _verify_snapshot(self, *, expected_head: StateRef | None = None) -> dict[str, object]:
         if self._connection.execute("PRAGMA integrity_check").fetchone() != ("ok",):

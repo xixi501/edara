@@ -57,15 +57,27 @@ CODECS = (ObjectCodec('model_interruption', SCHEMA, validate_interruption),
 def transfer(view, row):
     value = json.loads(view.read_blob(ObjectRef.parse(row['transfer_ref'])))
     if (value['call_id'] != row['call_id'] or value['request_ref'] != row['request_ref']
-            or value['status'] != 'interrupted' or value['model_request_write_started'] is not True):
+            or value['status'] not in {'interrupted', 'unknown'}
+            or value['model_request_write_started'] is not True):
         raise StateStoreError('Interruption does not bind an ended, dispatched transfer.')
     raw = base64.b64decode(value['partial_response_base64'] or '', validate=True)
     if len(raw) != value['received_bytes'] or hashlib.sha256(raw).hexdigest() != value['received_sha256']:
         raise StateStoreError('Interrupted response bytes differ from their diagnostic.')
+    if value['status'] == 'unknown':
+        if (value.get('phase') != 'unknown' or value.get('errors') != []
+                or not isinstance(value.get('reason'), str) or not value['reason'].strip()):
+            raise StateStoreError('Unknown dispatch recovery requires an explicit reason.')
     return value
 
 
 def retryable(value):
+    if value.get('status') == 'unknown':
+        return (
+            value.get('phase') == 'unknown'
+            and value.get('model_request_write_started') is True
+            and not value.get('partial_response_base64')
+            and value.get('received_bytes') == 0
+        )
     # A terminal 5xx generation error can use the same bounded replacement;
     # HTTP rejections, certificate/config errors and scientific output cannot.
     errors = value.get('errors', [])
@@ -106,6 +118,63 @@ def record_interruption(store, value, *, clock=time.time):
     store.commit(store.head(), CommitBatch((StateUpdate('model_interruptions', row['call_id'],
         store.put_object('model_interruption', row)), StateUpdate('model_transfers', row['call_id'], ref)),
         reason='model_transfer_interrupted'))
+
+
+def recover_unknown_dispatch(
+    store,
+    call_id: str,
+    *,
+    reason: str,
+    expected_state_sha256: str | None = None,
+    clock=time.time,
+):
+    """Explicitly replace one dispatched call whose process ended without a response."""
+    from .call_journal import ModelCallJournal
+
+    if not isinstance(reason, str) or not reason.strip():
+        raise StateStoreError('Unknown dispatch recovery requires a reason.')
+    view = store.view()
+    if expected_state_sha256 is not None and view.state_ref.sha256 != expected_state_sha256:
+        raise StateStoreError('Run state changed before unknown dispatch recovery.')
+    old = latest_call(view, call_id)
+    if (old['phase'] != 'dispatched' or old['response_ref'] is not None
+            or view.reference('model_interruptions', call_id) is not None):
+        raise StateStoreError('Unknown dispatch recovery requires one unresolved dispatched call.')
+    request_ref = ObjectRef.parse(old['request_ref'])
+    empty_sha256 = hashlib.sha256(b'').hexdigest()
+    value = {
+        'call_id': call_id,
+        'request_ref': request_ref.as_dict(),
+        'status': 'unknown',
+        'model_request_write_started': True,
+        'phase': 'unknown',
+        'http_status': None,
+        'errors': [],
+        'received_bytes': 0,
+        'received_sha256': empty_sha256,
+        'partial_response_base64': '',
+        'reason': reason.strip(),
+        'recorded_at': clock(),
+    }
+    ref = store.put_blob('model_transfer', TRANSFER_SCHEMA, canonical_bytes(value))
+    row = {
+        'schema_version': SCHEMA,
+        'call_id': call_id,
+        'request_ref': request_ref.as_dict(),
+        'transfer_ref': ref.as_dict(),
+        'ended_at': value['recorded_at'],
+    }
+    store.commit(
+        view.state_ref,
+        CommitBatch(
+            (
+                StateUpdate('model_interruptions', call_id, store.put_object('model_interruption', row)),
+                StateUpdate('model_transfers', call_id, ref),
+            ),
+            reason='unknown_model_dispatch_authorized',
+        ),
+    )
+    return replacement(ModelCallJournal(store), call_id)
 
 
 def active_calls(view):

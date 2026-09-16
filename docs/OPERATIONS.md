@@ -6,7 +6,7 @@
 
 新研究使用 `edara-agent research run --topic <topic.md> --config <config.json> --run-dir <D:/...>`，可直接重复 `--reference <URL>`。运行时创建三份物理 Store：`control/agent/v2/state.sqlite3` 保存完整审计，`control/science/v1/science.sqlite3` 保存当前科学投影，`control/context/v1/context.sqlite3` 保存实际上下文与压缩记录。`research status/audit/export` 在读取派生材料前核对审计 head；三份 manifest 不一致时返回 `projection_pending`，不会把陈旧投影当作当前事实。使用 `edara-agent projection-status --run-dir <run>` 查看状态，使用 `edara-agent rebuild-projections --run-dir <run>` 从审计 Store 删除并重建两份派生 Store。旧 `run/resume/status/audit/export` 和 `edara-agent legacy ...` 保持历史单 Store 语义，不迁移旧运行。
 
-新探索的完整执行卡可声明 `execution_target=subject_api`。`subject_api` 区冻结 catalog 端口名、system prompt、材料、condition、temperature/max_tokens/json_mode/request_options、重复次数、指标和停止条件；`proposal.experiment.minimum.design` 只能从冻结 catalog 选择端口。运行按 condition × replicate 保存每个原始 request、原始响应、解析响应、usage 和 receipt，再确定性生成 `edara.experiment-result/v1`，交给原有独立 `experiment.result.review`。Codex 和实验代码不接触该端口凭据；研究侧模型、被测模型和各自账本保持分离。
+新探索的完整执行卡可声明 `execution_target=subject_api`。`subject_api` 区冻结 system prompt、材料、condition、temperature/max_tokens/json_mode/request_options、重复次数、指标和停止条件；`proposal.experiment.minimum.design` 只能从冻结 catalog 选择端口。协议为 `independent` 时按 condition × replicate 保存每个原始 request、原始响应、解析响应、usage 和 receipt；协议为 `round_robin` 时冻结 agent 顺序和 rounds，每一轮调用都单独保存 agent、round、request、response 和 receipt，并将前序响应作为后续调用的已持久化 transcript。两种协议都生成 coverage 和 `edara.experiment-result/v1`，交给原有独立 `experiment.result.review`；模型响应中的数字只有经过冻结 `analysis_plan` 的确定性聚合才能成为 measurement，不能直接成为论文 claim。Codex 和实验代码不接触该端口凭据；研究侧模型、被测模型和各自账本保持分离。
 
 topic Markdown 中的 `http://` 或 `https://` 链接会被保存为待核验研究线索；也可以在新 run 中重复使用 `--reference <URL>`。例如：`edara-agent run --target exploratory-experiment --topic D:/topic.md --config D:/config.json --reference https://arxiv.org/abs/...`。线索会显示在 Policy 和查询规划上下文中，但不会自动提升为 Evidence。检索或原子材料形成后，Policy 可以直接选择当前材料进入探索设计，系统保存每份材料的来源、评审状态和限制；这不等于完整文献覆盖。系统必须先获取和核对来源，再由对应 Reviewer 判断是否可用。用户提供的私有、付费或无法访问材料会形成具体资源缺项，run 从保存的暂停状态继续。
 
@@ -193,7 +193,7 @@ OpenAlex 候选保留论文元数据，只采用符合既有 HTTPS 约束的直�
 
 最初检索阶段发生已识别的提供商故障时，恢复路线复用原有查询及已验证课题前缀，不要求提前存在 TechnicalAtom。全文获取失败会在新 receipt 中分别记录 HTTP 状态、`Retry-After` 和失败阶段；`429` 表示服务明确限流，`provider_server_error` 表示服务端响应错误，`timeout` 仍按发生阶段解释。只有服务实际返回这些信号时才能据此判断原因，旧的宽泛诊断不能反推为限流。
 
-检索失败按原因分路由。`zero_results` 表示已完成请求但没有候选，才进入查询方向反馈，允许 Policy 改写查询。`rate_limited`、超时、服务端错误和其他提供方不可用表示基础设施问题：先按 `Retry-After` 或现有有界退避等待并重试同一查询，保留原查询、请求身份和失败 receipt；仍不可用时再使用查询中已启用的其他提供方。只有在重试和可用提供方都不能取得结果后，才向 Policy 暴露改写查询的选项。混合结果保留每个提供方的状态，不能因为其中一个限流就把整次检索判为零结果。全部提供方都不可用时，状态是资源阻塞，不是科学上的零结果。
+检索失败按原因分路由。`zero_results` 表示已完成请求但没有候选，才进入查询方向反馈，允许 Policy 改写查询。`rate_limited`、超时、服务端错误和其他提供方不可用表示基础设施问题：先按 `Retry-After` 或现有有界退避等待并重试同一查询，保留原查询、请求身份和失败 receipt；仍不可用时再使用查询中已启用的其他提供方。只存在故障时不以此推断查询不合适；若另一提供方已完成请求且零结果，Policy 可据此修订查询，同时保留故障方的原查询重试。失败提交不自动生成待执行的重试节点。混合结果保留每个提供方的状态，不能因为其中一个限流就把整次检索判为零结果。全部提供方都不可用时，状态是资源阻塞，不是科学上的零结果。
 
 下一轮选择中的每个全文材料显示该来源已有的状态和尝试次数。历史分支的失败用于解释此前发生了什么，历史分支的成功不会让当前分支跳过必要获取。Policy 仍可再次选择同一来源；若真实输入没有变化并重复同类失败，既有停滞检查会要求改变材料或研究策略。
 

@@ -4,6 +4,7 @@ import copy
 import pytest
 
 import control_fixture as f
+import research_fixture as r
 from edara.agent.discovery_planning import current_intent, prepare_discovery_batch, selected_node
 from edara.agent.plan_state import read_plan
 from edara.agent.research_autonomy import build_research_plan_intent
@@ -24,6 +25,29 @@ def advance(loop, policy, capability):
             return turn
         loop.step(created_at=f.NOW, policy_model=policy)
     raise AssertionError('Requested capability was not reached')
+
+
+def use_mixed_provider_query(monkeypatch):
+    original = r.FakeDiscoveryProposer.plan_queries
+
+    def mixed(self, *, scope, revision, parent_plan, evidence_gap,
+              revision_source, prior_model_failure, research_intent=None):
+        if revision != 1:
+            return original(
+                self, scope=scope, revision=revision, parent_plan=parent_plan,
+                evidence_gap=evidence_gap, revision_source=revision_source,
+                prior_model_failure=prior_model_failure,
+                research_intent=research_intent,
+            )
+        return ([{
+            "text": "mixed provider low-probability risk evidence",
+            "purpose": "direct_validation",
+            "providers": ["arxiv", "openalex"],
+            "coverage_targets": ["test-time correction"],
+            "parent_query_id": None,
+        }], r._receipt("query_proposer", revision), r.ZERO_USAGE)
+
+    monkeypatch.setattr(r.FakeDiscoveryProposer, "plan_queries", mixed)
 
 
 def test_discovery_selection_and_intent_resume_without_another_policy_call(tmp_path):
@@ -72,8 +96,10 @@ def test_discovery_plan_rejects_extra_nodes_and_missing_intent(tmp_path):
                 plan_id=read_plan(store.view())['plan_id'], nodes=[*nodes, extra], created_at=f.NOW)))
 
 
-@pytest.mark.parametrize('outcome', ['empty', 'unavailable', 'candidates'])
-def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outcome):
+@pytest.mark.parametrize('outcome', ['empty', 'unavailable', 'mixed', 'candidates'])
+def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outcome, monkeypatch):
+    if outcome == 'mixed':
+        use_mixed_provider_query(monkeypatch)
     with f.open_store(tmp_path, create=True) as store:
         loop, policy, transport, *_ = f.setup(store, initialize=True)
         advance(loop, policy, SEARCH_CAPABILITY)
@@ -81,9 +107,15 @@ def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outco
         if outcome != 'candidates':
             class Provider:
                 def search(self, provider, query):
-                    if outcome == 'empty':
+                    if outcome == 'empty' or (outcome == 'mixed' and provider == 'openalex'):
                         return []
-                    raise SearchAPIError('provider_timeout')
+                    error = SearchAPIError('provider_timeout')
+                    # Mark the simulated transport failure explicitly.  The
+                    # production adapter uses this category to continue to
+                    # the next enabled provider; an unclassified exception
+                    # correctly represents an abort, not a mixed receipt.
+                    error.category = 'provider_timeout'
+                    raise error
             skill.search_port = Provider()
         loop.step(created_at=f.NOW, policy_model=policy)
         prepared = loop.kernel.prepare_turn(plan=read_plan(store.view()))
@@ -93,6 +125,10 @@ def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outco
             assert (prepared.auto_action and prepared.auto_action['capability_id'] == SEARCH_CAPABILITY) or SEARCH_CAPABILITY in capabilities
         else:
             assert QUERY_PLAN_CAPABILITY in capabilities
+        if outcome in {'unavailable', 'mixed'}:
+            assert SEARCH_CAPABILITY in capabilities
+            assert prepared.auto_action is None
+            assert not any(n['state'] in {'ready', 'pending'} for n in read_plan(store.view())['nodes'])
         assert (IDENTITY_MERGE_CAPABILITY in capabilities) == (outcome == 'candidates')
         from edara.agent.research_capability_routing import outputs_by_node
         outputs = outputs_by_node(store.view())
@@ -122,6 +158,44 @@ def test_actual_search_feedback_changes_available_policy_choices(tmp_path, outco
             attempts = [store.read_object(ref) for _, ref in store.view().references('action_attempts')]
             assert any(a['action_type'] == SEARCH_CAPABILITY and a['result']['state'] == 'failed' for a in attempts)
         store.verify()
+
+
+@pytest.mark.parametrize('selected', [SEARCH_CAPABILITY, QUERY_PLAN_CAPABILITY])
+def test_mixed_provider_feedback_executes_the_policy_selected_route(tmp_path, selected, monkeypatch):
+    use_mixed_provider_query(monkeypatch)
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        advance(loop, policy, SEARCH_CAPABILITY)
+        search = loop.registry.resolve(SEARCH_CAPABILITY)
+        original = search.search_port
+        class Mixed:
+            def search(self, provider, query):
+                if provider == 'openalex':
+                    return []
+                error = SearchAPIError('rate_limited')
+                error.category = 'rate_limited'
+                raise error
+        search.search_port = Mixed()
+        loop.step(created_at=f.NOW, policy_model=policy)
+        old_nodes = {n['node_id'] for n in read_plan(store.view())['nodes']}
+        transport.choose_action = lambda view, default: next(
+            a for a in view['legal_actions'] if a['capability_id'] == selected)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        added = [n for n in read_plan(store.view())['nodes'] if n['node_id'] not in old_nodes]
+        # Query revision may already be materialized by the search reduction;
+        # selecting it then consumes that existing node.  Retry creates a new
+        # node because it is a new execution attempt.
+        if selected == QUERY_PLAN_CAPABILITY:
+            assert any(n['capability_id'] == selected for n in read_plan(store.view())['nodes'])
+        else:
+            assert len(added) == 1 and added[0]['capability_id'] == selected
+        search.search_port = original
+        loop.step(created_at=f.NOW, policy_model=policy)
+        from edara.agent.research_capability_routing import execution_history
+        last = execution_history(store.view())[-1]
+        assert last['skill_invocation']['capability_id'] == selected
+        assert last['skill_result']['status'] == 'completed'
+        assert store.verify()['verdict'] == 'passed'
 
 
 def test_query_revision_binding_accepts_current_retrieval_failure():

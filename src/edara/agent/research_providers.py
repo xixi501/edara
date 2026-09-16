@@ -8,6 +8,8 @@ from edara.errors import SearchAPIError
 
 from edara.search.adapter import SearchAdapter, SearchPaper
 
+from edara.search.openalex_fulltext import OpenAlexOaPdfError
+
 class LiveLiteratureProvider:
     def __init__(
         self,
@@ -118,9 +120,17 @@ class LiveFullTextAcquisition:
                 str(candidate["arxiv_id"]), str(route["locator"]), max_bytes=max_bytes
             )
         elif route["location_type"] == "openalex_oa_pdf":
-            artifact = self.adapter.fetch_openalex_oa_pdf(
-                str(route["locator"]), max_bytes=max_bytes
-            )
+            try:
+                artifact = self.adapter.fetch_openalex_oa_pdf(
+                    str(route["locator"]), max_bytes=max_bytes
+                )
+            except OpenAlexOaPdfError as error:
+                # Keep provider transport/validation failures on the same
+                # receipt path as arXiv failures. A 403 or invalid OA route
+                # must not abort the whole research run.
+                normalized = SearchAPIError(str(error))
+                normalized.category = str(getattr(error, "category", "provider_error"))
+                raise normalized from error
         elif route["location_type"] == "local_pdf":
             root = (self.run_dir / "local-pdf").resolve(strict=True)
             candidate_path = (self.run_dir / str(route["locator"])).resolve(

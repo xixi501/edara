@@ -48,7 +48,11 @@ def linked_repair_inputs(inputs, previous):
     Null/incomplete replacements still need the original; original identities
     and source metadata always remain bound. This is a prompt projection only.
     """
-    from .proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
+    from .proposal_skills import (
+        _HYPOTHESIS_MODEL_FIELDS,
+        _METHOD_MODEL_FIELDS,
+        _EXPERIMENT_MODEL_FIELDS,
+    )
     projected = dict(inputs)
     if not isinstance(previous, dict):
         return projected
@@ -147,7 +151,12 @@ def validate_linked_revision(value):
 
 def revise_linked_design(*, candidate, method, experiment, payload, issues):
     """Validate every changed body and bind the entire chain before writing any part."""
-    from .proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
+    from .proposal_skills import (
+        _HYPOTHESIS_MODEL_FIELDS,
+        _METHOD_MODEL_FIELDS,
+        _EXPERIMENT_MODEL_FIELDS,
+        _EXPERIMENT_MODEL_OPTIONAL_FIELDS,
+    )
     from .proposal_contracts import build_hypothesis_candidate, build_method_design, build_complete_experiment_plan
     if (not isinstance(payload, Mapping)
             or set(payload) != {'hypothesis', 'method', 'experiment', 'responses', 'reason'}):
@@ -156,13 +165,30 @@ def revise_linked_design(*, candidate, method, experiment, payload, issues):
     fields = {'hypothesis': _HYPOTHESIS_MODEL_FIELDS, 'method': _METHOD_MODEL_FIELDS,
               'experiment': _EXPERIMENT_MODEL_FIELDS}
     changed = []
+    replacements = {}
     for name, keys in fields.items():
         replacement = payload[name]
         if replacement is not None:
-            if not isinstance(replacement, Mapping) or set(replacement) != keys:
+            if not isinstance(replacement, Mapping):
                 raise ArtifactValidationError(f'Linked revision {name} scientific fields differ.')
-            if dict(replacement) != {k: base[name][k] for k in keys}:
+            expected = keys
+            # Omitted optional fields retain their bound values. Required
+            # scientific fields and unknown fields remain strict.
+            if name == 'experiment':
+                required = keys - _EXPERIMENT_MODEL_OPTIONAL_FIELDS
+                if set(replacement) not in {required, expected}:
+                    raise ArtifactValidationError(f'Linked revision {name} scientific fields differ.')
+                normalized = dict(replacement)
+                for optional in _EXPERIMENT_MODEL_OPTIONAL_FIELDS:
+                    if optional not in normalized and optional in base[name]:
+                        normalized[optional] = base[name][optional]
+            else:
+                if set(replacement) != expected:
+                    raise ArtifactValidationError(f'Linked revision {name} scientific fields differ.')
+                normalized = dict(replacement)
+            if normalized != {k: base[name][k] for k in keys if k in base[name]}:
                 changed.append(name)
+            replacements[name] = normalized
     if not changed:
         raise ArtifactValidationError('Linked revision has no scientific changes.')
     responses = payload['responses']
@@ -172,19 +198,19 @@ def revise_linked_design(*, candidate, method, experiment, payload, issues):
     revised = dict(base)
     if 'hypothesis' in changed:
         body = {k:v for k,v in candidate.items() if k not in {'candidate_id', 'schema_version'}}
-        body.update(payload['hypothesis'])
+        body.update(replacements['hypothesis'])
         body.update(revision=candidate['revision'] + 1, parent_candidate_id=candidate['candidate_id'],
                     trigger_reason='issue_bound_revision', status='revised')
         revised['hypothesis'] = build_hypothesis_candidate(**body)
     if 'method' in changed or 'hypothesis' in changed:
         body = {k:v for k,v in method.items() if k not in {'method_id', 'schema_version'}}
         if 'method' in changed:
-            body.update(payload['method'])
+            body.update(replacements['method'])
         body['candidate_sha256'] = canonical_sha256(revised['hypothesis'])
         revised['method'] = build_method_design(**body)
     body = {k:v for k,v in experiment.items() if k not in {'plan_id', 'schema_version'}}
     if 'experiment' in changed:
-        body.update(payload['experiment'])
+        body.update(replacements['experiment'])
     body.update(candidate_sha256=canonical_sha256(revised['hypothesis']),
                 method_sha256=canonical_sha256(revised['method']))
     revised['experiment'] = build_complete_experiment_plan(**body)

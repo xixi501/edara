@@ -417,6 +417,12 @@ def run_pytest(
             "TMPDIR": str(session.os_temp),
         }
     )
+    # Always exercise the checkout under test.  A globally installed E-DARA
+    # package can otherwise shadow ``src/edara`` and make a green or red test
+    # result describe a different source tree.
+    source_root = str(repo_root / "src")
+    existing_pythonpath = environment.get("PYTHONPATH", "")
+    environment["PYTHONPATH"] = source_root + (os.pathsep + existing_pythonpath if existing_pythonpath else "")
     command = [
         sys.executable,
         "-m",

@@ -15,11 +15,14 @@ from .skill_contracts import canonical_sha256
 REQUEST_SCHEMA = 'edara.subject-api-request/v1'
 REQUEST_SCHEMA_V2 = 'edara.subject-api-request/v2'
 REQUEST_SCHEMA_V3 = 'edara.subject-api-request/v3'
+REQUEST_SCHEMA_V4 = 'edara.subject-api-request/v4'
 RESPONSE_SCHEMA = 'edara.subject-api-response/v1'
 SUBJECT_API_CAPABILITY = 'experiment.subject_api.run'
 SUBJECT_RUNTIME_SCHEMA = 'edara.subject-api-runtime/v1'
 SUBJECT_CATALOG_SCHEMA = 'edara.subject-api-catalog/v1'
 SUBJECT_EXPERIMENT_SCHEMA = 'edara.subject-api-experiment/v1'
+SUBJECT_PROTOCOL_INDEPENDENT = 'independent'
+SUBJECT_PROTOCOL_ROUND_ROBIN = 'round_robin'
 
 
 class SubjectModelPort(Protocol):
@@ -127,24 +130,78 @@ def subject_api_ports(value):
 
 def validate_subject_experiment(value):
     """Validate the frozen model-under-test section of an execution card."""
-    fields = {
-        'schema_version', 'port', 'prompt_template', 'materials', 'conditions',
+    common_fields = {
+        'schema_version', 'prompt_template', 'materials', 'conditions',
         'random_parameters', 'repetitions', 'metrics', 'stop_conditions',
+    }
+    allowed_fields = common_fields | {
+        'port', 'analysis_plan', 'protocol', 'agents', 'rounds',
     }
     if (
         not isinstance(value, Mapping)
-        or set(value) != fields
+        or not common_fields.issubset(value)
+        or not set(value).issubset(allowed_fields)
         or value['schema_version'] != SUBJECT_EXPERIMENT_SCHEMA
     ):
         raise ArtifactValidationError('Subject API experiment fields differ.')
-    port = value['port']
-    if (
-        not isinstance(port, str)
-        or not port
-        or len(port) > 64
-        or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in port)
-    ):
-        raise ArtifactValidationError('Subject API experiment port is invalid.')
+    protocol = value.get('protocol', SUBJECT_PROTOCOL_INDEPENDENT)
+    if protocol not in {SUBJECT_PROTOCOL_INDEPENDENT, SUBJECT_PROTOCOL_ROUND_ROBIN}:
+        raise ArtifactValidationError('Subject API experiment protocol is invalid.')
+    if protocol == SUBJECT_PROTOCOL_INDEPENDENT:
+        if 'port' not in value or set(value) & {'agents', 'rounds'}:
+            raise ArtifactValidationError('Independent subject API experiment fields differ.')
+        port = value['port']
+        if (
+            not isinstance(port, str)
+            or not port
+            or len(port) > 64
+            or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in port)
+        ):
+            raise ArtifactValidationError('Subject API experiment port is invalid.')
+        normalized_agents = None
+        rounds = None
+    else:
+        if 'port' in value or 'agents' not in value or 'rounds' not in value:
+            raise ArtifactValidationError('Round-robin subject API experiment fields differ.')
+        port = None
+        agents = value['agents']
+        if not isinstance(agents, list) or not agents or len(agents) > 16:
+            raise ArtifactValidationError('Subject API experiment agents are invalid.')
+        normalized_agents = []
+        seen_agents = set()
+        for agent in agents:
+            if (
+                not isinstance(agent, Mapping)
+                or set(agent) != {'agent_id', 'port', 'role_prompt'}
+            ):
+                raise ArtifactValidationError('Subject API experiment agent fields differ.')
+            agent_id = agent['agent_id']
+            agent_port = agent['port']
+            role_prompt = agent['role_prompt']
+            if (
+                not isinstance(agent_id, str)
+                or not agent_id
+                or len(agent_id) > 64
+                or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in agent_id)
+                or agent_id in seen_agents
+                or not isinstance(agent_port, str)
+                or not agent_port
+                or len(agent_port) > 64
+                or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in agent_port)
+                or not isinstance(role_prompt, str)
+                or not role_prompt.strip()
+                or len(role_prompt) > 200_000
+            ):
+                raise ArtifactValidationError('Subject API experiment agent is invalid.')
+            seen_agents.add(agent_id)
+            normalized_agents.append({
+                'agent_id': agent_id,
+                'port': agent_port,
+                'role_prompt': role_prompt,
+            })
+        rounds = value['rounds']
+        if isinstance(rounds, bool) or not isinstance(rounds, int) or not 1 <= rounds <= 16:
+            raise ArtifactValidationError('Subject API experiment rounds are invalid.')
     prompt = value['prompt_template']
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 200_000:
         raise ArtifactValidationError('Subject API experiment prompt is invalid.')
@@ -202,6 +259,20 @@ def validate_subject_experiment(value):
     repetitions = value['repetitions']
     if isinstance(repetitions, bool) or not isinstance(repetitions, int) or not 1 <= repetitions <= 64:
         raise ArtifactValidationError('Subject API experiment repetitions are invalid.')
+    analysis_plan = value.get('analysis_plan', [])
+    if not isinstance(analysis_plan, list) or len(analysis_plan) > 64:
+        raise ArtifactValidationError('Subject API analysis plan is invalid.')
+    normalized_analysis = []
+    seen_analysis = set()
+    for item in analysis_plan:
+        if (not isinstance(item, Mapping)
+                or set(item) != {'metric', 'json_field', 'reduction', 'unit'}
+                or any(not isinstance(item[k], str) or not item[k].strip() for k in item)
+                or item['reduction'] not in {'mean', 'count'}
+                or item['metric'] in seen_analysis):
+            raise ArtifactValidationError('Subject API analysis definition is invalid.')
+        seen_analysis.add(item['metric'])
+        normalized_analysis.append(dict(item))
     for name in ('metrics', 'stop_conditions'):
         items = value[name]
         if (
@@ -214,7 +285,10 @@ def validate_subject_experiment(value):
             raise ArtifactValidationError(f'Subject API experiment {name} are invalid.')
     return {
         'schema_version': SUBJECT_EXPERIMENT_SCHEMA,
-        'port': port,
+        **( {'port': port} if port is not None else {} ),
+        **( {'protocol': protocol} if 'protocol' in value else {} ),
+        **( {'agents': normalized_agents, 'rounds': rounds}
+            if protocol == SUBJECT_PROTOCOL_ROUND_ROBIN else {} ),
         'prompt_template': prompt,
         'materials': list(materials),
         'conditions': normalized_conditions,
@@ -227,6 +301,7 @@ def validate_subject_experiment(value):
         'repetitions': repetitions,
         'metrics': list(value['metrics']),
         'stop_conditions': list(value['stop_conditions']),
+        **({'analysis_plan': normalized_analysis} if 'analysis_plan' in value else {}),
     }
 
 
@@ -368,10 +443,14 @@ def validate_request(value):
         fields.add('port')
     if isinstance(value, Mapping) and value.get('schema_version') == REQUEST_SCHEMA_V3:
         fields |= {'port', 'execution_card_sha256', 'condition_id', 'replicate'}
+    if isinstance(value, Mapping) and value.get('schema_version') == REQUEST_SCHEMA_V4:
+        fields |= {'port', 'execution_card_sha256', 'condition_id', 'replicate',
+                   'agent_id', 'round'}
     if (
         not isinstance(value, Mapping)
         or set(value) != fields
-        or value['schema_version'] not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2, REQUEST_SCHEMA_V3}
+        or value['schema_version'] not in {
+            REQUEST_SCHEMA, REQUEST_SCHEMA_V2, REQUEST_SCHEMA_V3, REQUEST_SCHEMA_V4}
     ):
         raise ArtifactValidationError('Subject API request fields differ.')
     from .store_v2 import StateRef
@@ -380,14 +459,14 @@ def validate_request(value):
         raise ArtifactValidationError('Subject API request identity is invalid.')
     if not isinstance(value['model'], str) or not value['model'].strip() or len(value['model']) > 128:
         raise ArtifactValidationError('Subject API model is invalid.')
-    if value['schema_version'] in {REQUEST_SCHEMA_V2, REQUEST_SCHEMA_V3} and (
+    if value['schema_version'] in {REQUEST_SCHEMA_V2, REQUEST_SCHEMA_V3, REQUEST_SCHEMA_V4} and (
         not isinstance(value['port'], str)
         or not value['port'].strip()
         or len(value['port']) > 64
         or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in value['port'])
     ):
         raise ArtifactValidationError('Subject API catalog port is invalid.')
-    if value['schema_version'] == REQUEST_SCHEMA_V3:
+    if value['schema_version'] in {REQUEST_SCHEMA_V3, REQUEST_SCHEMA_V4}:
         if (
             not isinstance(value['execution_card_sha256'], str)
             or len(value['execution_card_sha256']) != 64
@@ -400,6 +479,18 @@ def validate_request(value):
             or value['replicate'] < 0
         ):
             raise ArtifactValidationError('Subject API experiment request binding is invalid.')
+    if value['schema_version'] == REQUEST_SCHEMA_V4:
+        agent_id = value['agent_id']
+        if (
+            not isinstance(agent_id, str)
+            or not agent_id
+            or len(agent_id) > 64
+            or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in agent_id)
+            or isinstance(value['round'], bool)
+            or not isinstance(value['round'], int)
+            or value['round'] < 0
+        ):
+            raise ArtifactValidationError('Subject API round-robin request binding is invalid.')
     messages = value['messages']
     if not isinstance(messages, list) or not messages or len(messages) > 64:
         raise ArtifactValidationError('Subject API messages are invalid.')
@@ -421,13 +512,20 @@ def validate_request(value):
 
 
 def build_request(*, source_state_ref, model, messages, parameters, purpose, port=None,
-                  execution_card_sha256=None, condition_id=None, replicate=None):
+                  execution_card_sha256=None, condition_id=None, replicate=None,
+                  agent_id=None, round=None):
     bound = (execution_card_sha256, condition_id, replicate)
     if any(item is not None for item in bound) and not all(item is not None for item in bound):
         raise ArtifactValidationError('Subject API experiment request binding must be complete.')
-    schema = REQUEST_SCHEMA_V3 if all(item is not None for item in bound) else (
+    round_bound = (agent_id, round)
+    if any(item is not None for item in round_bound) and not all(item is not None for item in round_bound):
+        raise ArtifactValidationError('Subject API round-robin request binding must be complete.')
+    if any(item is not None for item in round_bound) and not all(item is not None for item in bound):
+        raise ArtifactValidationError('Subject API round-robin request requires experiment binding.')
+    schema = REQUEST_SCHEMA_V4 if any(item is not None for item in round_bound) else (
+        REQUEST_SCHEMA_V3 if all(item is not None for item in bound) else (
         REQUEST_SCHEMA_V2 if port is not None else REQUEST_SCHEMA
-    )
+    ))
     body = dict(
         schema_version=schema,
         source_state_ref=source_state_ref,
@@ -440,6 +538,10 @@ def build_request(*, source_state_ref, model, messages, parameters, purpose, por
             'execution_card_sha256': execution_card_sha256,
             'condition_id': condition_id,
             'replicate': replicate,
+        }),
+        **({} if agent_id is None else {
+            'agent_id': agent_id,
+            'round': round,
         }),
     )
     return validate_request({**body, 'request_id': 'subject-request-' + canonical_sha256(body)})

@@ -62,12 +62,23 @@ def choices(context, *, after_shortlist=False):
         return []
     topic = topics[-1]
     offered = []
+    existing_ids = set(nodes)
+    proposed_ids = set()
 
     def add(capability, dependencies, explanation, *, index=None):
         node = research_node(capability, dependencies, {'discovery_revision': plan['revision'], 'index': index})
         node['node_id'] = node['node_id'].replace('node-', 'node-discovery-', 1)
         if index is not None:
             node['node_id'] += f'-q{index}'
+        # A completed query plan remains in the active plan as history.  A
+        # later Policy-selected revision must get a fresh node identity;
+        # otherwise the reducer treats the selection as a no-op.
+        base_id = node['node_id']
+        suffix = 1
+        while node['node_id'] in existing_ids or node['node_id'] in proposed_ids:
+            node['node_id'] = f'{base_id}-r{suffix}'
+            suffix += 1
+        proposed_ids.add(node['node_id'])
         fields = {k: node[k] for k in ('node_id', 'capability_id', 'dependencies', 'state')}
         action = dict(action_type='propose_plan_delta', capability_id=capability,
                       plan_node_id=node['node_id'], description=explanation + '\n<node>\n'
@@ -85,16 +96,41 @@ def choices(context, *, after_shortlist=False):
             continue
         if n['capability_id'] == SEARCH_CAPABILITY:
             receipt = context.workspace.read_json(outputs[k]['search_receipt_sha256'])
-            statuses = {str(item['status']) for item in receipt['provider_attempts']}
+            attempts = receipt['provider_attempts']
+            statuses = {str(item['status']) for item in attempts}
             provider_retry_pending = provider_retry_pending or bool(statuses & {'unavailable', 'failed'})
-            zero_result_feedback = zero_result_feedback or 'zero_results' in statuses
+            # A provider returning successfully with zero records is a real
+            # query result, even when the adapter records the provider-level
+            # status as ``ok``.  Keep it distinct from an unavailable or
+            # rate-limited provider: only the former is evidence for query
+            # revision.  In a mixed receipt this makes revision available as
+            # an optional Policy route while retry/fallback remains available.
+            zero_result_feedback = zero_result_feedback or any(
+                str(item['status']) == 'zero_results'
+                or (str(item['status']) in {'ok', 'completed'}
+                    and int(item.get('result_count', item.get('returned_count', 0))) == 0)
+                or str(item.get('reason_code', '')).lower() in {
+                    'zero_results', 'no_results', 'provider_zero_results'
+                }
+                for item in attempts
+            )
+            # Older provider receipts may omit the per-provider count.  If a
+            # provider completed successfully and the whole receipt has no
+            # candidates, that successful leg is still a confirmed empty
+            # result; a concurrent failed/rate-limited leg remains retryable.
+            if not receipt.get('candidates') and any(
+                    str(item['status']) in {'ok', 'completed', 'zero_results'}
+                    for item in attempts):
+                zero_result_feedback = True
             feedback.append({'node_id': k, 'query': receipt['query_text'],
                              'providers': receipt['provider_attempts'],
                              'titles': [c['title'] for c in receipt['candidates']]})
         elif n['capability_id'] == SCREEN_CAPABILITY:
             feedback.append({'node_id': k, 'review': context.workspace.read_json(outputs[k]['review_sha256'])})
-    if not provider_retry_pending:
+    if not provider_retry_pending or zero_result_feedback:
         add(QUERY_PLAN_CAPABILITY, [topic], 'Plan or revise executable queries for your current information need. '
+            'Only completed zero-result searches are evidence for query revision; '
+            'an unavailable provider has not evaluated the query. '
             'Explain what should change in research_intent. Committed retrieval feedback: '
             + json.dumps(feedback, ensure_ascii=True, separators=(',', ':')))
 
@@ -116,6 +152,13 @@ def choices(context, *, after_shortlist=False):
                 receipts = [context.workspace.read_json(outputs[k]['search_receipt_sha256']) for k in previous]
                 statuses = {str(p['status']) for r in receipts for p in r['provider_attempts']}
                 if 'completed' in statuses or ('zero_results' in statuses and not ({'unavailable', 'failed'} & statuses)):
+                    continue
+                # A mixed provider fault is retryable, but retrying the same
+                # content-identical receipt indefinitely only burns network
+                # budget.  After two attempts, leave the choice to Policy:
+                # wait/retry through an explicitly selected route, revise the
+                # query after a completed zero-result, or switch materials.
+                if len({outputs[k]['search_receipt_sha256'] for k in previous}) <= 1 and len(previous) >= 3:
                     continue
             explanation = ('Retry the same query after the provider backoff, then use the other enabled '
                            'providers if the current provider remains unavailable: '

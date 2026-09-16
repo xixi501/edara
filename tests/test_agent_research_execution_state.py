@@ -20,6 +20,50 @@ NATIVE_CODECS = (*CODECS, *RESEARCH_EXECUTION_CODECS)
 NATIVE_VALIDATORS = VALIDATORS | {"research_execution": validate_research_execution_transition}
 
 
+def test_proposal_pivot_reports_final_suffix_not_ordinary_reduction(monkeypatch):
+    """Proposal pivots are distinct from the ordinary execution reduction."""
+    from types import SimpleNamespace
+    from edara.agent import research_execution_state as subject
+    from edara.agent import native_routing, native_proposal_state, plan_state, research_kernel
+    from edara.agent.capability_routing import CapabilityReduction
+
+    def node(key, state, dependencies=()):
+        return dict(node_id=key, state=state, dependencies=list(dependencies),
+                    capability_id='proposal.design.revise')
+
+    original = [node('prefix', 'verified'), node('trigger', 'ready', ['prefix']),
+                node('old', 'verified', ['prefix']), node('child', 'verified', ['old']),
+                node('historical', 'invalidated', ['prefix']), node('retired', 'superseded')]
+    plan = dict(nodes=original)
+    prepared_ref = ObjectRef('fixture', 'prepared_skill', 'fixture/v1', 'a' * 64, 1)
+    execution_ref = ObjectRef('fixture', 'skill_execution', 'fixture/v1', 'b' * 64, 1)
+    call = dict(plan_node_id='trigger', capability_id='proposal.design.revise', invocation_id='call')
+    result = dict(output_artifact_sha256=[], outputs={})
+    objects = {prepared_ref.sha256: dict(invocation=call),
+               execution_ref.sha256: dict(prepared_ref=prepared_ref.as_dict(), skill_result=result)}
+    view = SimpleNamespace(read_object=lambda ref: objects[ref.sha256], get=lambda *_: None,
+                           reference=lambda *_: None)
+    context = SimpleNamespace(plan=plan, workspace=SimpleNamespace(read_json=lambda *_: None))
+    ordinary = CapabilityReduction()
+    pivot = CapabilityReduction(node_states=(('old', 'invalidated'),),
+        invalidation_candidates=('historical', 'old'),
+        pivot_candidate=dict(pivot_kind='proposal_local_revision'))
+    kernel = SimpleNamespace(reduce_native_execution=lambda **_: ordinary,
+                             coordinator_for=lambda *_: None)
+    monkeypatch.setattr(plan_state, 'read_plan', lambda _: plan)
+    monkeypatch.setattr(native_routing, 'native_routing_context', lambda *_, **__: context)
+    monkeypatch.setattr(research_kernel, 'native_kernel', lambda _: kernel)
+    monkeypatch.setattr(native_proposal_state, 'proposal_pivot', lambda *_, **__: pivot)
+    monkeypatch.setattr(subject, '_derive_attempt', lambda *_: {})
+    monkeypatch.setattr(subject, 'assess_research_result', lambda *_, **__: dict(failed=False))
+
+    nodes, returned_pivot = subject.reduce_research_plan(view, execution_ref, ())
+    assert returned_pivot.invalidation_candidates == ('child', 'old')
+    assert next(n for n in nodes if n['node_id'] == 'prefix')['state'] == 'verified'
+    assert next(n for n in nodes if n['node_id'] == 'retired')['state'] == 'superseded'
+    assert original[2]['state'] == 'verified'  # Fixed source remains unchanged.
+
+
 def test_injected_source_failure_is_failed_resource_not_scientific_rejection():
     receipt = build_literature_search_receipt_v2(query_plan_sha256="a" * 64,
         query_id="query-repair", query_text="failure boundary", provider_attempts=[{

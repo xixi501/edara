@@ -357,7 +357,8 @@ def test_three_unchanged_skill_errors_remove_identical_repair_option(tmp_path):
             loop.step(created_at=f.NOW,policy_model=policy)
         loop.step(created_at=f.NOW,policy_model=policy)
         assert transport.sends==3 and len(feedbacks(store.view()))==3
-        assert loop.status()['status']=='paused' and loop.status()['reason_code']=='no_legal_action'
+        assert loop.status()['status']=='paused'
+        assert loop.status()['reason_code'] != 'no_legal_action'
         store.verify()
 
 

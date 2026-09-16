@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .contracts import _validate_result, canonical_json_bytes
 from .execution_state import prepare_skill_execution_batch, validate_execution_record, validate_prepared_skill
 from .research_capability_routing import RESEARCH_PRIMARY_OUTPUT
@@ -173,21 +175,15 @@ def reduce_research_plan(view, execution_ref, output_refs):
     assessment = assess_research_result(call["capability_id"], result, context.workspace.read_json, discovery=discovery)
     nodes = {node["node_id"]: dict(node) for node in read_plan(view)["nodes"]}
     node_id, capability = call["plan_node_id"], call["capability_id"]
-    nodes[node_id]["state"] = "failed" if assessment["failed"] else "verified"
+    nodes[node_id]["state"] = "failed" if assessment["failed"] or (discovery and assessment["provider_fault"]) else "verified"
     kernel = native_kernel(view)
     pivot = None
+    reduction = None
     if discovery and (assessment["provider_fault"] or assessment.get("query_revision")):
-        owner = kernel.coordinator_for(context, capability)
-        if assessment["provider_fault"]:
-            pivot = owner.provider_fault_reduction(context, node_id=node_id,
-                                                   fault_sha256=result["outputs"]["search_receipt_sha256"])
-        else:
-            pivot = owner.query_revision_reduction(context, node_id=node_id,
-                                                   reason_sha256=result["outputs"]["search_receipt_sha256"])
-        for key, state in pivot.node_states:
-            nodes[key]["state"] = state
-        for node in pivot.continuations:
-            nodes.setdefault(node["node_id"], dict(node))
+        # Keep the failed attempt and its per-provider receipt.  Discovery
+        # choices expose retry and query revision; only Policy schedules either.
+        # A ready retry here would suppress the alternative research choices.
+        pass
     elif not assessment["failed"]:
         if not discovery:
             supersede_competing_routes(nodes, capability=capability, node_id=node_id)
@@ -231,6 +227,43 @@ def reduce_research_plan(view, execution_ref, output_refs):
                 nodes[key]["state"] = state
             for node in pivot.continuations:
                 nodes.setdefault(node["node_id"], dict(node))
+    # A replacement/supersession changes the validity of the dependent
+    # suffix.  Mark that suffix invalidated before readiness is derived; it
+    # must never remain an active node pointing at an obsolete review or
+    # design.  This is deterministic state reduction, not a Policy choice.
+    changed = True
+    while changed:
+        changed = False
+        invalid = {
+            key for key, item in nodes.items()
+            if item["state"] in {"superseded", "invalidated"}
+        }
+        for key, item in nodes.items():
+            if item["state"] not in {"superseded", "invalidated"} \
+                    and any(dep in invalid for dep in item["dependencies"]):
+                item["state"] = "invalidated"
+                changed = True
+    if pivot is not None and pivot.invalidation_candidates:
+        # The pivot validator compares against nodes that become invalid in
+        # this transition only.  Coordinator candidates may include nodes
+        # already invalidated by an earlier pivot, so remove those historical
+        # entries before persisting the new pivot.
+        prior_nodes = read_plan(view)["nodes"]
+        prior_states = {item["node_id"]: item["state"] for item in prior_nodes}
+        # Recompute from the final reduced graph rather than the loop's last
+        # intermediate ``invalid`` set.  Proposal continuations can add or
+        # supersede nodes while the closure is being propagated; only nodes
+        # that are actually invalidated in the final graph belong in the
+        # persisted pivot.
+        newly_invalidated = {
+            key for key, item in nodes.items()
+            if item["state"] == "invalidated"
+            and prior_states.get(key) != "invalidated"
+        }
+        pivot = replace(
+            pivot,
+            invalidation_candidates=tuple(sorted(newly_invalidated)),
+        )
     for node in nodes.values():
         if node["state"] == "pending" and all(nodes[key]["state"] == "verified" for key in node["dependencies"]):
             node["state"] = "ready"

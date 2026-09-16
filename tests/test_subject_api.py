@@ -320,7 +320,8 @@ def test_catalog_request_freezes_named_port_identity():
     assert request['port'] == 'second'
 
 
-def test_subject_batch_skill_records_raw_responses_and_result_artifacts(tmp_path):
+@pytest.mark.parametrize('with_analysis', [False, True])
+def test_subject_batch_skill_records_raw_responses_and_result_artifacts(tmp_path, with_analysis):
     text = "Run a frozen subject API experiment."
     topic = build_research_topic_input(
         topic="Subject experiment", intent="Observe model judgments",
@@ -381,6 +382,11 @@ def test_subject_batch_skill_records_raw_responses_and_result_artifacts(tmp_path
                 'stop_conditions': fields['stop_conditions'],
             },
         )
+        if with_analysis:
+            fields['subject_api']['analysis_plan'] = [{
+                'metric': 'risk_score', 'json_field': 'risk_score',
+                'reduction': 'mean', 'unit': 'probability',
+            }]
         plan = build_complete_experiment_plan(
             candidate_sha256='a' * 64, method_sha256='b' * 64, **fields,
         )
@@ -401,6 +407,144 @@ def test_subject_batch_skill_records_raw_responses_and_result_artifacts(tmp_path
         assert result['status'] == 'completed'
         result_object = workspace.read_json(result['outputs']['experiment_result_sha256'])
         assert result_object['execution_card_sha256'] == card_ref['sha256']
-        assert len(result_object['measurements']) == 6
-        assert all(item['metric'] in fields['metrics'] for item in result_object['measurements'])
+        # The batch harness must not promote model-reported numbers to formal
+        # measurements.  Raw responses remain available for reviewed analysis.
+        if with_analysis:
+            assert len(result_object['measurements']) == 2
+            assert {item['value'] for item in result_object['measurements']} == {0.25}
+            assert {item['source_file'] for item in result_object['measurements']} == {
+                'subject-api/coverage.json#single', 'subject-api/coverage.json#discussion',
+            }
+        else:
+            assert result_object['measurements'] == []
+        attempt = None
+        for ref in result['output_artifact_sha256']:
+            try:
+                candidate = workspace.read_json(ref)
+            except Exception:
+                continue
+            if candidate.get('schema_version') == 'edara.experiment-attempt/v1':
+                attempt = candidate
+                break
+        assert attempt is not None
+        assert any(item['path'] == 'subject-api/coverage.json' for item in attempt['output_files'])
         assert len(result['output_artifact_sha256']) > 4
+
+
+def test_subject_round_robin_records_agents_rounds_transcript_and_coverage(tmp_path):
+    from proposal_fixture import _complete_experiment_payload
+
+    text = "Run a frozen round-robin subject experiment."
+    topic = build_research_topic_input(
+        topic="Round-robin experiment", intent="Observe discussion turns",
+        source_id="subject-round-robin-fixture",
+        source_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        source_text=text,
+    )
+    with _store(tmp_path) as store:
+        topic_ref = store.put_object("research_artifact", topic)
+        head = store.commit(store.head(), CommitBatch((StateUpdate("inputs", "topic", topic_ref),)))
+        workspace = ResearchWorkspaceV2(store, input_refs=[topic_ref])
+        fields = dict(_complete_experiment_payload())
+        fields.update(
+            repetitions=1,
+            metrics=['risk_score'],
+            measurements=[{
+                'metric': 'risk_score',
+                'definition': 'Mean bounded risk response over saved discussion turns.',
+                'inputs': ['raw subject responses'],
+                'aggregation': 'mean over all saved agent-round observations per condition',
+                'interpretation': 'Descriptive result requiring independent review.',
+            }],
+            execution_target='subject_api',
+            subject_api={
+                'schema_version': 'edara.subject-api-experiment/v1',
+                'protocol': 'round_robin',
+                'prompt_template': 'Discuss the bounded risk case.',
+                'materials': ['A bounded non-gambling risk case.'],
+                'conditions': [{'condition_id': 'discussion', 'instruction': 'Revise after critique.'}],
+                'agents': [
+                    {'agent_id': 'analyst', 'port': 'subject-a', 'role_prompt': 'Estimate the risk.'},
+                    {'agent_id': 'critic', 'port': 'subject-b', 'role_prompt': 'Critique the estimate.'},
+                ],
+                'rounds': 2,
+                'random_parameters': {
+                    'temperature': 0, 'max_tokens': 128,
+                    'json_mode': True, 'request_options': {},
+                },
+                'repetitions': 1,
+                'metrics': ['risk_score'],
+                'stop_conditions': fields['stop_conditions'],
+                'analysis_plan': [{
+                    'metric': 'risk_score', 'json_field': 'risk_score',
+                    'reduction': 'mean', 'unit': 'probability',
+                }],
+            },
+        )
+        card = compile_complete_execution_card(
+            candidate_sha256='a' * 64, method_sha256='b' * 64,
+            evidence_view_sha256='c' * 64,
+            experiment_plan=build_complete_experiment_plan(
+                candidate_sha256='a' * 64, method_sha256='b' * 64, **fields,
+            ),
+        )
+        card_ref = workspace.write_json(card)
+
+        class Catalog:
+            identities = {
+                'subject-a': {
+                    'adapter_id': 'fixture-a', 'model_id': 'model-a',
+                    'provider_endpoint_id': 'fixture',
+                },
+                'subject-b': {
+                    'adapter_id': 'fixture-b', 'model_id': 'model-b',
+                    'provider_endpoint_id': 'fixture',
+                },
+            }
+
+            def __init__(self):
+                self.calls = []
+
+            def identity_for(self, port_name):
+                return dict(self.identities[port_name])
+
+            def invoke(self, *, request_id, model, messages, parameters, port_name=None):
+                self.calls.append((port_name, model, messages))
+                return (b'{"risk_score": 0.25}', {
+                    'input_tokens': 3, 'output_tokens': 2,
+                    'cost_microusd': 1, 'model_calls': 1,
+                }, {'receipt_id': 'fixture-' + port_name, 'status': 'completed'})
+
+        port = Catalog()
+        skill = SubjectAPIBatchExperimentSkill(workspace, port)
+        result = skill.execute(build_skill_invocation(
+            skill_spec=skill.skill_spec,
+            source_state_ref=head.as_dict(),
+            plan_node_id='subject-round-robin',
+            granted_permissions=skill.skill_spec['required_permissions'],
+            inputs={'execution_card_sha256': card_ref['sha256']},
+            created_at='2026-09-15T00:00:00Z',
+        ))
+        assert result['status'] == 'completed'
+        assert len(port.calls) == 4
+        assert [call[0] for call in port.calls] == [
+            'subject-a', 'subject-b', 'subject-a', 'subject-b',
+        ]
+        assert 'transcript' in port.calls[2][2][1]['content']
+        result_object = workspace.read_json(result['outputs']['experiment_result_sha256'])
+        assert len(result_object['measurements']) == 1
+        coverage = None
+        request_versions = []
+        for ref in result['output_artifact_sha256']:
+            try:
+                candidate = workspace.read_json(ref)
+            except Exception:
+                continue
+            if candidate.get('schema_version') == 'edara.subject-api-response-coverage/v1':
+                coverage = candidate
+            if candidate.get('schema_version', '').startswith('edara.subject-api-request/'):
+                request_versions.append(candidate['schema_version'])
+        assert coverage['protocol'] == 'round_robin'
+        assert coverage['expected_count'] == coverage['observed_count'] == 4
+        assert coverage['complete'] is True
+        assert request_versions == ['edara.subject-api-request/v4'] * 4

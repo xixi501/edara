@@ -6801,8 +6801,11 @@
           "tests/test_subject_api.py::test_named_subject_catalog_requires_independent_ledgers_and_dispatches_port",
           "tests/test_subject_api.py::test_catalog_request_freezes_named_port_identity",
           "tests/test_subject_api.py::test_subject_batch_skill_records_raw_responses_and_result_artifacts",
+          "tests/test_subject_api.py::test_subject_round_robin_records_agents_rounds_transcript_and_coverage",
+          "tests/test_subject_api_analysis.py::test_round_robin_coverage_requires_every_agent_round",
           "tests/test_agent_proposal_routing.py::test_subject_api_execution_card_routes_to_subject_run_and_result_review",
-          "tests/test_agent_discovery_planning.py::test_query_revision_binding_accepts_current_retrieval_failure"
+          "tests/test_agent_discovery_planning.py::test_query_revision_binding_accepts_current_retrieval_failure",
+          "tests/test_agent_research_context.py::test_large_equivalent_json_request_uses_lossless_structured_compaction"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -6885,7 +6888,7 @@
           "P24-X6"
         ]
       },
-      "expected_behavior": "\u539f\u59cb topic \u53ef\u901a\u8fc7 `research` \u4e3b\u5165\u53e3\u542f\u52a8\u65b0\u7814\u7a76\uff1b\u7528\u6237 URL \u4f5c\u4e3a\u672a\u6838\u9a8c\u7ebf\u7d22\u8fdb\u5165 Topic Frame\u3001Policy \u548c\u67e5\u8be2\u89c4\u5212\uff1b\u5ba1\u8ba1\u3001\u79d1\u5b66\u4e0e\u4e0a\u4e0b\u6587\u4e09\u4efd Store \u5206\u79bb\u4e14\u53ef\u91cd\u5efa\uff1b`legacy` \u4e0e\u65e7 basis \u7eed\u63a5\u4ecd\u517c\u5bb9\u3002",
+      "expected_behavior": "\u539f\u59cb topic \u53ef\u901a\u8fc7 `research` \u4e3b\u5165\u53e3\u542f\u52a8\u65b0\u7814\u7a76\uff1b\u7528\u6237 URL \u4f5c\u4e3a\u672a\u6838\u9a8c\u7ebf\u7d22\u8fdb\u5165 Topic Frame\u3001Policy \u548c\u67e5\u8be2\u89c4\u5212\uff1b\u5ba1\u8ba1\u3001\u79d1\u5b66\u4e0e\u4e0a\u4e0b\u6587\u4e09\u4efd Store \u5206\u79bb\u4e14\u53ef\u91cd\u5efa\uff1b`legacy` \u4e0e\u65e7 basis \u7eed\u63a5\u4ecd\u517c\u5bb9\u3002 \u6df7\u5408\u68c0\u7d22\u7ed3\u679c\u6309\u63d0\u4f9b\u65b9\u5206\u522b\u8fdb\u5165 Policy\uff1a\u5df2\u5b8c\u6210\u7684\u96f6\u7ed3\u679c\u5141\u8bb8\u4fee\u8ba2\uff0c\u9650\u6d41\u4fdd\u7559\u539f\u67e5\u8be2\u91cd\u8bd5\uff1b\u53d1\u73b0\u6545\u969c\u540e\u4e0d\u81ea\u52a8\u6dfb\u52a0\u5f85\u6267\u884c\u7684\u641c\u7d22\u8282\u70b9\u3002\u88ab\u6d4b API \u539f\u59cb\u54cd\u5e94\u4e0d\u5192\u5145\u72ec\u7acb\u8ba1\u7b97\u6216\u591a\u8f6e\u8ba8\u8bba\u4ea7\u7269\u3002",
       "feature_id": "P24-X8",
       "implementation": {
         "boundary": "\u53ea\u5728\u65b0\u4e3b\u8def\u5f84\u6536\u655b\u6d3b\u52a8\u5951\u7ea6\uff1b\u7528\u6237\u53c2\u8003\u662f\u5f85\u6838\u9a8c\u7ebf\u7d22\u3002\u88ab\u6d4b API \u9884\u7b97\u72ec\u7acb\uff0c\u51ed\u636e\u53ea\u7531\u53ef\u4fe1 Harness \u4f7f\u7528\u3002",
@@ -6919,6 +6922,7 @@
           "src/edara/agent/turn_state.py",
           "src/edara/agent/native_proposal_state.py",
           "src/edara/agent/subject_api.py",
+          "src/edara/agent/subject_api_analysis.py",
           "src/edara/agent/subject_api_skills.py",
           "src/edara/agent/proposal_contracts.py",
           "src/edara/agent/proposal_skills.py",
@@ -6928,13 +6932,16 @@
           "src/edara/agent/paper_phase.py",
           "runtime/p24-x8-live-config-risk-v3.json",
           "tests/test_subject_api.py",
+          "tests/test_subject_api_analysis.py",
+          "tests/test_agent_research_context.py",
           "tests/test_agent_proposal_routing.py",
           "tests/test_agent_discovery_planning.py",
           "tests/test_projection_store.py",
           "tests/test_agent_cli.py",
           "evaluation/manifests/agent-skill-inventory-v1.json",
           "src/edara/agent/research_capability_routing.py",
-          "src/edara/agent/proposal_kernel.py"
+          "src/edara/agent/proposal_kernel.py",
+          "src/edara/agent/research_execution_state.py"
         ]
       },
       "non_goals": [

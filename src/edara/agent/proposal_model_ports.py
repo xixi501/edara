@@ -183,10 +183,16 @@ def _experiment_contract():
         "subject_api": (
             "optional object required when execution_target=subject_api: exactly "
             "{schema_version, port, prompt_template, materials, conditions, random_parameters, "
-            "repetitions, metrics, stop_conditions}; port must be one listed in subject_api_catalog; "
+            "repetitions, metrics, stop_conditions, analysis_plan}; port must be one listed in subject_api_catalog; "
+            "schema_version must be exactly edara.subject-api-experiment/v1; "
             "conditions are unique {condition_id, instruction} objects; random_parameters is exactly "
-            "{temperature, max_tokens, json_mode, request_options}; metrics and stop_conditions must match "
-            "the top-level plan fields."
+            "{temperature, max_tokens, json_mode, request_options} with json_mode=true; "
+            "metrics and stop_conditions must match the top-level plan fields. "
+            "analysis_plan is a list of optional objects {metric, json_field, reduction, unit}; "
+            "reduction is mean or count and is used only for deterministic aggregation of saved raw responses."
+            " protocol is optional and defaults to independent. For round_robin, omit port and provide "
+            "agents as unique {agent_id, port, role_prompt} objects plus rounds (1..16); each agent port "
+            "must exist in subject_api_catalog."
         ),
     }
 

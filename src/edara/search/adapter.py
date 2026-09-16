@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 
 import urllib.request
+import email.utils
 
 from dataclasses import dataclass, field
 
@@ -66,19 +67,43 @@ def _safe_error_category(error: Exception) -> str:
         return "timeout"
     return "provider_error"
 
+
+def _retry_after_seconds(error: urllib.error.HTTPError, *, default: float) -> float:
+    """Return a bounded provider cooldown from Retry-After.
+
+    Providers may return either seconds or an HTTP date.  A malformed or
+    missing header falls back to the caller's exponential delay.  The bound
+    keeps one search request from sleeping indefinitely; the resulting
+    rate-limited state is still persisted in the receipt for a later run.
+    """
+    raw = error.headers.get("Retry-After", "") if error.headers else ""
+    seconds: float | None = None
+    try:
+        if raw.strip():
+            seconds = float(raw.strip())
+    except (TypeError, ValueError):
+        seconds = None
+    if seconds is None and raw:
+        try:
+            seconds = max(0.0, email.utils.parsedate_to_datetime(raw).timestamp() - time.time())
+        except (TypeError, ValueError, OverflowError):
+            seconds = None
+    if seconds is None:
+        seconds = default
+    return max(0.0, min(float(seconds), 120.0))
+
 _rate_lock = threading.Lock()
 
 _shared_last_request = 0.0
+# Kept as a compatibility/reset hook for existing callers and fixtures.  New
+# scheduling state lives on each SearchAdapter instance below.
+_provider_next_request: dict[str, float] = {}
 
 _provider_call_locks = {
     # Stage 0 checks its circuit while holding this lock, then delegates to
     # provider methods that also hold it.
     "openalex": threading.RLock(),
 }
-
-_provider_schedule_lock = threading.Lock()
-
-_provider_next_request: dict[str, float] = {}
 
 @dataclass
 class SearchPaper:
@@ -341,6 +366,11 @@ class SearchAdapter:
         self.stage0_openalex_supplement = stage0_openalex_supplement
         self.arxiv_pdf_max_bytes = arxiv_pdf_max_bytes
         self._last_request = 0.0
+        # Scheduling is local to one adapter/run.  Cross-run cooldowns are
+        # represented by the persisted network journal; a process-global
+        # clock would leak test/run state into unrelated research runs.
+        self._provider_schedule_lock = threading.Lock()
+        self._provider_next_request: dict[str, float] = {}
         self._stage0_trace = threading.local()
         self._degraded_providers: set[str] = set()
         self._degraded_provider_lock = threading.Lock()
@@ -432,20 +462,19 @@ class SearchAdapter:
 
     def _provider_rate_limit(self, provider: str) -> None:
         delay = self.rate_limit_delay
-        with _provider_schedule_lock:
+        with self._provider_schedule_lock:
             now = time.monotonic()
-            reserved = max(now, _provider_next_request.get(provider, now))
-            _provider_next_request[provider] = reserved + delay
+            reserved = max(now, self._provider_next_request.get(provider, now))
+            self._provider_next_request[provider] = reserved + delay
         wait = reserved - now
         if wait > 0:
             time.sleep(wait)
 
-    @staticmethod
-    def _provider_cooldown(provider: str, seconds: float) -> None:
-        with _provider_schedule_lock:
+    def _provider_cooldown(self, provider: str, seconds: float) -> None:
+        with self._provider_schedule_lock:
             ready = time.monotonic() + seconds
-            _provider_next_request[provider] = max(
-                ready, _provider_next_request.get(provider, ready)
+            self._provider_next_request[provider] = max(
+                ready, self._provider_next_request.get(provider, ready)
             )
 
     def stage0_search_trace(self) -> dict[str, object]:
@@ -1163,6 +1192,7 @@ class SearchAdapter:
         if self._policy_enforced:
             self.network_policy.require_live(NetworkOperation.LITERATURE_FETCH)
         last_err = None
+        last_rate_limit: urllib.error.HTTPError | None = None
         for attempt in range(retries):
             try:
                 self._provider_rate_limit(provider)
@@ -1179,9 +1209,13 @@ class SearchAdapter:
                     data = json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as e:
                 if e.code == 429:  # Rate limited
-                    wait = 10 * (attempt + 1)
+                    wait = _retry_after_seconds(e, default=10 * (attempt + 1))
+                    last_rate_limit = e
+                    last_err = "rate_limited"
                     logger.warning("Rate limited, waiting %ds...", wait)
                     self._provider_cooldown(provider, wait)
+                    if attempt == retries - 1:
+                        break
                     continue
                 if e.code == 404:
                     return {}
@@ -1209,9 +1243,14 @@ class SearchAdapter:
                 self._write_cached_payload(provider, operation, url, {"body": data})
                 return data
 
-        raise SearchAPIError(
+        failure = SearchAPIError(
             f"{provider} request failed: {last_err or 'provider_error'}"
         )
+        if last_rate_limit is not None:
+            failure.category = "rate_limited"
+            failure.http_status = 429
+            failure.retry_after = last_rate_limit.headers.get("Retry-After")
+        raise failure
 
 def _to_search_keywords(text: str) -> str:
     """Return provider-safe terms already present in the input.

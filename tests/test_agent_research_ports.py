@@ -22,6 +22,8 @@ from edara.errors import SearchAPIError
 
 from edara.search.adapter import SearchPaper
 
+from edara.search.openalex_fulltext import OpenAlexOaPdfError
+
 class _SearchAdapter:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
@@ -498,3 +500,23 @@ def test_live_fulltext_reads_only_run_mounted_local_pdf(tmp_path: Path) -> None:
         "media_type": "application/pdf",
         "license": "CC-BY-4.0",
     }
+
+
+def test_live_fulltext_normalizes_openalex_provider_error() -> None:
+    class _OpenAlex403Adapter(_SearchAdapter):
+        def fetch_openalex_oa_pdf(self, locator: str, *, max_bytes: int):
+            raise OpenAlexOaPdfError("provider_error")
+
+    acquisition = LiveFullTextAcquisition(_OpenAlex403Adapter(), Path("."))
+    with pytest.raises(SearchAPIError) as raised:
+        acquisition.fetch(
+            candidate={"candidate_id": "paper-openalex"},
+            route={
+                "provider": "openalex",
+                "location_type": "openalex_oa_pdf",
+                "locator": "https://oa.example/paper.pdf",
+                "license": "CC-BY-4.0",
+            },
+            max_bytes=1024,
+        )
+    assert raised.value.category == "provider_error"

@@ -5,9 +5,11 @@ import control_fixture as f
 from edara.agent.native_loop import NativeResearchLoop
 from edara.agent.research_context import NativeResearchContext, validate_native_context_transition
 from edara.agent.research_memory import (MEMORY_CODEC, CAPSULE_V2_CODEC, MemoryQuery, ResearchMemoryIndex,
-    build_memory_item, validate_memory_transition)
+    MemoryResult, build_context_capsule, build_memory_item, context_query,
+    validate_memory_transition)
 from edara.agent.research_memory_sources import material_catalog, synchronize_memory, text_fields, validate_native_memory_transition
-from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateUpdate, StateStoreError
+from edara.agent.contracts import canonical_json_bytes
+from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, StateRef, StateUpdate, StateStoreError
 from edara.agent.task_state import read_task_root
 
 
@@ -151,6 +153,64 @@ def resume_context_run(path):
             return {'status':status['status'],'reviewer_sends':transport.sends,
                     'usage':model_budget_usage(store.view()),'audit':store.verify()['verdict']}
         finally:context.close()
+
+
+def test_large_equivalent_json_request_uses_lossless_structured_compaction():
+    from edara.agent.research_context import request_token_upper_bound
+
+    state_ref = StateRef('run-fixture', 1, 'a' * 64)
+    query = MemoryQuery(
+        state_ref=state_ref,
+        role='proposer',
+        research_scope='scope-fixture',
+        text='large proposal revision',
+    )
+    result = MemoryResult(query, 'a' * 64, (), 'lexical_baseline')
+    document = {
+        'operation': 'revise',
+        'instruction': 'Preserve every scientific field.',
+        'payload': {
+            'experiment': {
+                'claim': ('bounded mechanism "quoted" evidence\n' * 300),
+                'limitations': ['no deployment claim\n' * 40],
+            },
+        },
+    }
+    # Equivalent JSON with noncanonical whitespace. The old exact-string
+    # check refused to compact this form even though every field is intact.
+    request_prompt = json.dumps(document, ensure_ascii=False, indent=4)
+    normal_body = {
+        'query': request_prompt,
+        'sources': [],
+        'source_columns': ['source_index', 'source_group', 'field', 'text', 'required'],
+    }
+    structured_body = {
+        'query': document,
+        'sources': [],
+        'source_columns': ['source_index', 'source_group', 'field', 'text', 'required'],
+    }
+    from edara.agent.store_v2 import canonical_bytes
+    normal_tokens = request_token_upper_bound([
+        {'role': 'system', 'content': 'Review the proposal.'},
+        {'role': 'user', 'content': canonical_bytes(normal_body).decode()},
+    ])
+    structured_tokens = request_token_upper_bound([
+        {'role': 'system', 'content': 'Review the proposal.'},
+        {'role': 'user', 'content': canonical_json_bytes(structured_body).decode().strip()},
+    ])
+    assert structured_tokens < normal_tokens
+    capsule = build_context_capsule(
+        result,
+        instructions='Review the proposal.',
+        model_identity={'adapter_id': 'fixture', 'model_id': 'fixture'},
+        count_tokens=request_token_upper_bound,
+        tokenizer_identity={'algorithm': 'utf8-bytes-plus-framing/v1'},
+        request_token_limit=(structured_tokens + normal_tokens) // 2,
+        request_prompt=request_prompt,
+        compact_request=True,
+    )
+    assert capsule['schema_version'] == 'edara.agent-context-capsule/v3'
+    assert json.loads(context_query(capsule)) == document
 
 
 def test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):

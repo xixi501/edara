@@ -50,13 +50,44 @@ def test_linked_revision_can_change_algorithm_inputs_and_procedures_together():
     _, base, payload = materials()
     payload['method'] = {k:deepcopy(base['method'][k]) for k in _METHOD_MODEL_FIELDS}
     payload['method']['inputs'] = ['Quantized state and declared calibration statistics; no online full-precision answer.']
-    payload['experiment'] = {k:deepcopy(base['experiment'][k]) for k in _EXPERIMENT_MODEL_FIELDS}
+    payload['experiment'] = {k:deepcopy(base['experiment'][k]) for k in _EXPERIMENT_MODEL_FIELDS if k in base['experiment']}
     payload['experiment']['claim'] = 'A local synthetic mechanism diagnostic with limited interpretation.'
     record, revised = revise_linked_design(candidate=base['candidate'], method=base['method'],
         experiment=base['experiment'], payload=payload, issues=[{'issue_id':'original-issue'}])
     assert set(record['changes']) == {'hypothesis','method','experiment'}
     assert revised['method']['inputs'] == payload['method']['inputs']
     assert revised['experiment']['claim'] == payload['experiment']['claim']
+
+
+def test_linked_revision_preserves_unchanged_optional_subject_api_fields():
+    _, base, payload = materials()
+    # Subject API routing is bound to the base experiment.  A revision of a
+    # scientific field may omit these optional routing fields, but cannot lose
+    # them or require the proposer to echo a large nested object.
+    base['experiment']['execution_target'] = 'subject_api'
+    base['experiment']['subject_api'] = {
+        'schema_version': 'edara.subject-api-experiment/v1',
+        'port': 'fixture-model', 'prompt_template': '{{prompt}}',
+        'materials': ['fixture material'],
+        'conditions': [{'condition_id': 'baseline', 'instruction': 'Answer.'}],
+        'random_parameters': {
+            'temperature': 0, 'max_tokens': 32, 'json_mode': True,
+            'request_options': {},
+        },
+        'repetitions': base['experiment']['repetitions'],
+        'metrics': base['experiment']['metrics'],
+        'stop_conditions': base['experiment']['stop_conditions'],
+    }
+    payload['experiment'] = {k: deepcopy(base['experiment'][k])
+        for k in _EXPERIMENT_MODEL_FIELDS if k not in {'execution_target', 'subject_api'}}
+    payload['experiment']['claim'] = 'A revised local mechanism diagnostic.'
+    original_payload = deepcopy(payload)
+    record, revised = revise_linked_design(candidate=base['candidate'], method=base['method'],
+        experiment=base['experiment'], payload=payload, issues=[{'issue_id':'original-issue'}])
+    assert 'experiment' in record['changes']
+    assert revised['experiment']['execution_target'] == 'subject_api'
+    assert revised['experiment']['subject_api'] == base['experiment']['subject_api']
+    assert payload == original_payload
 
 
 def test_complete_method_formula_survives_linked_revision_and_binding():
@@ -120,7 +151,7 @@ def test_invalid_whole_revision_cannot_create_partial_current_design(fault):
     elif fault == 'wrong_issue':
         payload['responses'][0]['issue_id'] = 'new-unreviewed-issue'
     elif fault == 'invalid_experiment':
-        payload['experiment'] = {k:deepcopy(base['experiment'][k]) for k in _EXPERIMENT_MODEL_FIELDS}
+        payload['experiment'] = {k:deepcopy(base['experiment'][k]) for k in _EXPERIMENT_MODEL_FIELDS if k in base['experiment']}
         payload['experiment']['procedures'] = []
     else:
         payload['hypothesis'] = None

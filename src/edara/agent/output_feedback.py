@@ -406,11 +406,31 @@ def repair_choices(context):
     nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
     choices = []
     for value in feedbacks(view):
-        if not feedback_applicable(view, value, nodes) or same_failure_count(view,value)>=3:
+        if not feedback_applicable(view, value, nodes):
             continue
         invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
         original = nodes.get(invocation['plan_node_id'])
         if original is None or original['state']!='failed':
+            continue
+        repeated = same_failure_count(view, value) >= 3
+        if repeated:
+            # Same-error retries are deliberately exhausted, but the failed
+            # turn must still leave Policy with a legal route.  Expose a
+            # typed pause so Policy can change strategy, revise the design,
+            # or wait for an external condition instead of falling into
+            # NativeResearchLoop's generic no_legal_action state.
+            choices.append(dict(
+                action_type='pause',
+                capability_id=value['capability_id'],
+                plan_node_id=invocation['plan_node_id'],
+                description=(
+                    'The same model/output error has occurred three times; '
+                    '原样重试已禁止。暂停并要求 Policy 选择改研究路线、修订设计或等待外部条件。 '
+                    'Errors: ' + json.dumps(value['errors'], ensure_ascii=True)
+                    + '\n<node>\n' + canonical_json_bytes(original).decode().strip()
+                    + '\n</node>'
+                ),
+            ))
             continue
         if not all(nodes[k]['state']=='verified' for k in original['dependencies']):
             continue

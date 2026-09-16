@@ -481,7 +481,13 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
             document = json.loads(request_prompt)
         except ValueError:
             document = None
-        if isinstance(document, dict) and document and canonical_json_bytes(document).decode().strip() == request_prompt:
+        # The prompt may have been serialized by a model port with harmless
+        # whitespace or key-order differences.  Re-rendering any valid object
+        # canonically is lossless: it changes representation only, while
+        # retaining every scientific field.  Requiring byte-for-byte equality
+        # here made the automatic compactor miss precisely the large proposal
+        # revisions that benefit most from removing JSON escaping overhead.
+        if isinstance(document, dict) and document:
             query, structured_query = document, True
     if {hit.memory_id for hit in required} != set(result.query.required_ids) or not fits(required):
         raise ContextBudgetExceeded("Required evidence and instructions exceed the context budget.")

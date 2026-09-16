@@ -29,17 +29,21 @@ from .subject_api import (
     REQUEST_SCHEMA as SUBJECT_API_REQUEST_SCHEMA,
     REQUEST_SCHEMA_V2 as SUBJECT_API_REQUEST_SCHEMA_V2,
     REQUEST_SCHEMA_V3 as SUBJECT_API_REQUEST_SCHEMA_V3,
+    REQUEST_SCHEMA_V4 as SUBJECT_API_REQUEST_SCHEMA_V4,
     RESPONSE_SCHEMA as SUBJECT_API_RESPONSE_SCHEMA,
     validate_request as validate_subject_api_request,
     validate_response as validate_subject_api_response,
 )
+from .subject_api_analysis import COVERAGE_SCHEMA, validate_response_coverage
 
 RESEARCH_VALIDATORS = {
     DESIGN_REQUEST_SCHEMA: validate_design_request,
     SUBJECT_API_REQUEST_SCHEMA: validate_subject_api_request,
     SUBJECT_API_REQUEST_SCHEMA_V2: validate_subject_api_request,
     SUBJECT_API_REQUEST_SCHEMA_V3: validate_subject_api_request,
+    SUBJECT_API_REQUEST_SCHEMA_V4: validate_subject_api_request,
     SUBJECT_API_RESPONSE_SCHEMA: validate_subject_api_response,
+    COVERAGE_SCHEMA: validate_response_coverage,
     REPAIR_SCHEMA: validate_request,
     READING_SCHEMA: validate_reading_selection,
     ATOM_REQUEST_SCHEMA: validate_atomization_request,

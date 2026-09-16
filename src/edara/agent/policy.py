@@ -687,7 +687,8 @@ for example literature.search. Do not emit decision_type, selected_action_id, ad
 For a Skill with catalogue entries choose material_ids belonging to that capability. For literature.search
 and literature.screen choose exactly one material_id. For literature.identity.merge choose a nonempty subset.
 For other catalogue-backed Skills choose a compatible nonempty subset. Provide research_intent with only
-question, evidence_goals, priorities, strategy, uncertainties.
+question, evidence_goals, priorities, strategy, uncertainties. Keep question and each list item short
+(one sentence, at most 240 characters); do not quote JSON, include newlines, or repeat the policy view.
 For an already bound Skill without catalogue entries, use material_ids [] and research_intent null.
 The system derives the action type, dependencies, plan node and intent identity. Do not emit intent_id or its schema_version.
 Adapt intent within the objective; strategy is breadth_first, mechanism_first, or boundary_first.
@@ -702,6 +703,7 @@ For an EvidenceGap, choose whether to search for a new source, reinspect an avai
 or replace the current focus with another independently accepted atom. Do not claim the gap is closed;
 the relation Reviewer and deterministic coverage check decide that after the selected Skill runs.
 reason_code is a concise lowercase snake_case identifier. Do not output Markdown or reasoning outside JSON.
+Keep the complete response compact (preferably under 1200 characters) so it remains valid JSON.
 <policy_view>
 {policy_view_json}
 </policy_view>

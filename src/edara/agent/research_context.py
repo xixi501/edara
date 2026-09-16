@@ -71,6 +71,24 @@ def evidence_query_input(view, *, role, invocation_id):
     return (atom_ref, focus_ref), evidence_query_messages(focus, atom_set)
 
 
+def evidence_statement_direct_refs(view, *, role, invocation_id):
+    """Return inputs already rendered in the statement proposer prompt."""
+
+    if role != 'proposer' or invocation_id is None:
+        return set()
+    prepared = view.get('skill_invocations', invocation_id)
+    if prepared is None or prepared['invocation']['capability_id'] != 'evidence.statement.extract':
+        return set()
+    inputs = prepared['invocation']['inputs']
+    refs = set()
+    for field in ('atom_set_sha256', 'evidence_plan_sha256'):
+        ref = view.reference('research_artifacts', str(inputs[field]))
+        if ref is None:
+            raise StateStoreError('Evidence statement input lacks its committed source.')
+        refs.add(ref.sha256)
+    return refs
+
+
 def bound_model_input(view, *, role, invocation_id):
     """Return a model prompt whose complete scientific input is already explicit."""
     review = atom_review_input(view, role=role, invocation_id=invocation_id)
@@ -134,8 +152,14 @@ def context_sources(view, *, role, invocation_id=None):
             if role != 'scientific_reviewer':
                 required.add(evidence['artifact']['sha256'])
     direct = bound_model_input(view, role=role, invocation_id=invocation_id)
-    if direct is not None:
-        direct_refs = {ref.sha256 for ref in direct[0]}
+    direct_refs = (
+        {ref.sha256 for ref in direct[0]}
+        if direct is not None
+        else evidence_statement_direct_refs(
+            view, role=role, invocation_id=invocation_id
+        )
+    )
+    if direct is not None or direct_refs:
         if any(sha in catalog and sha not in active for sha in direct_refs):
             raise StateStoreError('Source-bound model input is inactive or outside the role scope.')
         # The request carries the complete source-bound projection. Do not

@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 80,
-    "test_record_count": 556
+    "test_record_count": 557
   },
   "tests": [
     {
@@ -3143,7 +3143,7 @@
         "P24-P5-W18"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "6b40c1f069c6ffca8dcaedef56d0cbd6739bbb765673fb5f2617a0950c42b87d",
+      "file_sha256": "19117cb6acc6b59389569712b2cea6842cb3e6a37b6b064be48de549fb054d79",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3154,12 +3154,26 @@
     },
     {
       "current_file_path": "tests/test_agent_research_context.py",
+      "current_pytest_node_id": "tests/test_agent_research_context.py::test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "19117cb6acc6b59389569712b2cea6842cb3e6a37b6b064be48de549fb054d79",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "c86bc37489cb4292b88558537528cd29f657d66cd3275db195c38701703d5538",
+      "stable_test_id": "test-766d0ba6b0ab5cad9b4d",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_research_context.py",
       "current_pytest_node_id": "tests/test_agent_research_context.py::test_large_equivalent_json_request_uses_lossless_structured_compaction",
       "feature_registry_feature_ids": [
         "P24-X8"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "6b40c1f069c6ffca8dcaedef56d0cbd6739bbb765673fb5f2617a0950c42b87d",
+      "file_sha256": "19117cb6acc6b59389569712b2cea6842cb3e6a37b6b064be48de549fb054d79",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3175,7 +3189,7 @@
         "P24-P4-W2"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "6b40c1f069c6ffca8dcaedef56d0cbd6739bbb765673fb5f2617a0950c42b87d",
+      "file_sha256": "19117cb6acc6b59389569712b2cea6842cb3e6a37b6b064be48de549fb054d79",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3192,7 +3206,7 @@
         "P24-P5-W11"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "6b40c1f069c6ffca8dcaedef56d0cbd6739bbb765673fb5f2617a0950c42b87d",
+      "file_sha256": "19117cb6acc6b59389569712b2cea6842cb3e6a37b6b064be48de549fb054d79",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3208,7 +3222,7 @@
         "P24-P4-W2"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "6b40c1f069c6ffca8dcaedef56d0cbd6739bbb765673fb5f2617a0950c42b87d",
+      "file_sha256": "19117cb6acc6b59389569712b2cea6842cb3e6a37b6b064be48de549fb054d79",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3224,7 +3238,7 @@
         "P24-P4-W2"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "6b40c1f069c6ffca8dcaedef56d0cbd6739bbb765673fb5f2617a0950c42b87d",
+      "file_sha256": "19117cb6acc6b59389569712b2cea6842cb3e6a37b6b064be48de549fb054d79",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3240,7 +3254,7 @@
         "P24-P4-W2"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "6b40c1f069c6ffca8dcaedef56d0cbd6739bbb765673fb5f2617a0950c42b87d",
+      "file_sha256": "19117cb6acc6b59389569712b2cea6842cb3e6a37b6b064be48de549fb054d79",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -3256,7 +3270,7 @@
         "P24-P4-W2"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "6b40c1f069c6ffca8dcaedef56d0cbd6739bbb765673fb5f2617a0950c42b87d",
+      "file_sha256": "19117cb6acc6b59389569712b2cea6842cb3e6a37b6b064be48de549fb054d79",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],

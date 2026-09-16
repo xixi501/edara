@@ -263,6 +263,75 @@ def test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):
             context.close()
 
 
+def test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):
+    import evidence_fixture as e
+    from edara.agent.research_context import (
+        context_sources,
+        evidence_statement_direct_refs,
+    )
+    from edara.agent.research_memory import CAPSULE_V2_CODEC, MEMORY_CODEC
+    from edara.agent.research_memory_sources import validate_native_memory_transition
+
+    codecs = {(c.kind, c.schema): c for c in (*e.CODECS, MEMORY_CODEC, CAPSULE_V2_CODEC)}
+    validators = e.VALIDATORS | {
+        'memory': validate_memory_transition,
+        'native_memory': validate_native_memory_transition,
+        'native_context': validate_native_context_transition,
+    }
+    with AgentStateStoreV2.create(
+        tmp_path / 'run',
+        codecs=tuple(codecs.values()),
+        validators=validators,
+        source_manifest={'fixture': 'source-bound evidence statement context'},
+    ) as store:
+        registry, reviewer, _ = e.setup(store, initialize=True)
+        for _ in range(80):
+            skill, call, prepared = e.next_invocation(store, registry)
+            if call['capability_id'] == 'evidence.statement.extract':
+                break
+            e.execute(store, skill, call, prepared, reviewer)
+        else:
+            raise AssertionError('Synthetic prefix did not prepare evidence statement extraction.')
+
+        direct_refs = evidence_statement_direct_refs(
+            store.view(), role='proposer', invocation_id=call['invocation_id']
+        )
+        assert len(direct_refs) == 2
+        allowed, required = context_sources(
+            store.view(), role='proposer', invocation_id=call['invocation_id']
+        )
+        assert required.isdisjoint(direct_refs)
+        assert allowed.isdisjoint(direct_refs)
+
+        context = NativeResearchContext(
+            encoder=None,
+            chunk_spans=lambda text: [(0, min(len(text), 100))],
+            mode='lexical_baseline',
+        )
+        context.bind_execution(call['invocation_id'])
+        try:
+            context.synchronize(store)
+            index = ResearchMemoryIndex(
+                store.view(),
+                role='proposer',
+                research_scope=read_task_root(store.view())['task_id'],
+                encoder=None,
+                mode='lexical_baseline',
+                source_sha256s=allowed,
+            )
+            try:
+                required_ids = [
+                    key
+                    for key in index.ids
+                    if index.items[key][0]['source_ref']['sha256'] in required
+                ]
+            finally:
+                index.close()
+            assert len(required_ids) <= 80
+        finally:
+            context.close()
+
+
 def test_recovery_reuses_captured_native_context_in_new_process(tmp_path):
     from pathlib import Path
     import subprocess,sys

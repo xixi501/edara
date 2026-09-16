@@ -7,6 +7,7 @@ import os
 from contextlib import ExitStack
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from pathlib import Path
+from typing import Mapping
 
 from edara.artifacts import atomic_write_bytes, atomic_write_json
 from edara.llm.budget import LLMBudgetLedger, LLMBudgetError, POLICY_SCHEMA_VERSION, policy_sha256, validate_budget_receipt
@@ -346,6 +347,25 @@ def amend_unused_judge_model(binding, *, price, expected_receipt_sha256, reason)
         return amendment
     finally:
         handle.close()
+
+
+def policy_extends(frozen, current):
+    """Allow only monotonic campaign limits on the same pricing identities."""
+    if frozen == current:
+        return True
+    if (
+        not isinstance(frozen, Mapping)
+        or not isinstance(current, Mapping)
+        or frozen.get('schema_version') != current.get('schema_version')
+        or frozen.get('currency') != current.get('currency')
+    ):
+        return False
+    if any(
+        int(current.get(field, 0)) < int(frozen.get(field, 0))
+        for field in ('max_calls', 'max_cost_microusd', 'max_total_tokens')
+    ):
+        return False
+    return frozen.get('pricing') == current.get('pricing')
 
 
 def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_receipt_sha256, reason,

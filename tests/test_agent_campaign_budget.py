@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 from edara.agent.campaign_budget import CampaignLedger, create_campaign
+from edara.agent.campaign_budget import policy_extends
 from edara.agent.store_v2 import StateStoreError
 from edara.llm.budget import LLMBudgetError
 
@@ -132,6 +133,41 @@ def test_campaign_single_writer_missing_ledger_and_exact_ceiling(tmp_path):
     (tmp_path/'campaign'/'research.json').unlink()
     with pytest.raises(StateStoreError,match='cannot reset'):
         CampaignLedger(dict(binding,bucket='research'),scope_id='run-A')
+
+
+def test_campaign_policy_extension_is_monotonic_only():
+    frozen = {
+        'schema_version': 'edara.llm-budget-policy/v2',
+        'currency': 'USD',
+        'max_calls': 10,
+        'max_cost_microusd': 100,
+        'max_total_tokens': 1000,
+        'pricing': [{
+            'base_url': 'https://provider.test',
+            'model': 'model',
+            'response_model_aliases': ['model'],
+            'input_microusd_per_million_tokens': 1,
+            'output_microusd_per_million_tokens': 2,
+            'source_checked_on': '2026-09-01',
+            'source_url': 'https://provider.test/pricing',
+        }],
+    }
+    expanded = {
+        **frozen,
+        'max_calls': 20,
+        'max_cost_microusd': 200,
+        'max_total_tokens': 2000,
+    }
+    assert policy_extends(frozen, expanded)
+    assert not policy_extends(frozen, {**expanded, 'max_calls': 5})
+    changed_price = {
+        **expanded,
+        'pricing': [{
+            **frozen['pricing'][0],
+            'input_microusd_per_million_tokens': 2,
+        }],
+    }
+    assert not policy_extends(frozen, changed_price)
 
 
 def test_campaign_buckets_run_in_parallel_but_keep_writers_and_maintenance_exclusive(tmp_path):

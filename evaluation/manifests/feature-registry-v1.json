@@ -6809,6 +6809,7 @@
           "tests/test_projection_store.py::test_context_compression_plan_preserves_required_and_omission_records",
           "tests/test_subject_api.py::test_named_subject_catalog_requires_independent_ledgers_and_dispatches_port",
           "tests/test_subject_api.py::test_extend_subject_api_ledger_preserves_old_receipt",
+          "tests/test_agent_campaign_budget.py::test_campaign_policy_extension_is_monotonic_only",
           "tests/test_subject_api.py::test_catalog_request_freezes_named_port_identity",
           "tests/test_subject_api.py::test_subject_batch_skill_records_raw_responses_and_result_artifacts",
           "tests/test_subject_api.py::test_subject_round_robin_records_agents_rounds_transcript_and_coverage",

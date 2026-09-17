@@ -184,9 +184,20 @@ def build_live_ports(store, workspace, config, context):
         proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
             review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix),
             resource_summary=resource_summary)
-        binding = NativeEvidenceBindSkill(workspace) if target == 'proposal-prefix' else NativeExplorationBindSkill(workspace)
         if target == 'exploratory-experiment':
-            skills.append(NativeResearchMaterialsBindSkill(workspace))
+            legacy_materials = (
+                store.view().reference('exploration_basis', 'current') is not None
+                or store.view().reference('experiment_inputs', 'current') is not None
+            )
+            binding = (
+                NativeExplorationBindSkill(workspace)
+                if legacy_materials
+                else NativeEvidenceBindSkill(workspace)
+            )
+            if legacy_materials:
+                skills.append(NativeResearchMaterialsBindSkill(workspace))
+        else:
+            binding = NativeEvidenceBindSkill(workspace)
         skills.extend([binding,*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer,
             joint_review=config['schema_version'] in JOINT_SCHEMAS,
             grouped=config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'},

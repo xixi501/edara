@@ -225,7 +225,10 @@ def validate_control_transition(view, batch):
             if record['status'] != 'running' or record['reason_code'] != 'initialized' or record['turn_id'] is not None:
                 raise StateStoreError("Initial control must start the frozen task.")
         elif record['status'] == 'running':
-            gate = (old['status'] == 'running' and config['target'] == 'proposal-prefix'
+            gate = (old['status'] == 'running' and config['target'] in {
+                        'proposal-prefix',
+                        'exploratory-experiment',
+                    }
                     and record['completion_ref'] is not None and record['reason_code'] == 'evidence_gate_passed')
             from .connection_recovery import connection_status
             interrupted = (old['status']=='running' and record['reason_code']=='resumed'

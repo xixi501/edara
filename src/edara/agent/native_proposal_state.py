@@ -164,6 +164,8 @@ def derive_native_evidence_view(view, completion_ref, *, source_state_ref=None):
 
 def evidence_gate_nodes(view, completion_ref, *, completion=None):
     from .research_evidence_skills import EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY
+    from .run_control import control_config
+    from .research_design import CAPABILITY as RESEARCH_BIND_CAPABILITY
     nodes = [dict(n) for n in read_plan(view)['nodes']]
     node_by_id = {node['node_id']: node for node in nodes}
     completion_ref = (
@@ -190,7 +192,18 @@ def evidence_gate_nodes(view, completion_ref, *, completion=None):
     if node_by_id[coverage_node]['state'] not in {'invalidated', 'superseded'}:
         dependencies.add(coverage_node)
     dependencies = sorted(dependencies)
-    node = research_node(EVIDENCE_BIND_CAPABILITY, dependencies,
+    target = control_config(view)['target']
+    if target == 'proposal-prefix':
+        capability = EVIDENCE_BIND_CAPABILITY
+    elif (
+        target == 'exploratory-experiment'
+        and view.reference('exploration_basis', 'current') is None
+        and view.reference('experiment_inputs', 'current') is None
+    ):
+        capability = RESEARCH_BIND_CAPABILITY
+    else:
+        capability = EVIDENCE_BIND_CAPABILITY
+    node = research_node(capability, dependencies,
                          {'completion_ref': completion_ref.as_dict()}, state='ready')
     if any(n['node_id'] == node['node_id'] for n in nodes):
         raise StateStoreError('W11 gate was already consumed.')
@@ -375,6 +388,7 @@ def derive_proposal_completion(view):
 
 def target_completion(view):
     from .run_control import control_config, derive_completion
+    from .experiment_skills import EXPERIMENT_CAPABILITIES
     from .proposal_skills import PROPOSAL_CAPABILITIES
     target = control_config(view)['target']
     if target == 'exploratory-experiment':
@@ -384,13 +398,16 @@ def target_completion(view):
             if node['state'] not in {'invalidated', 'superseded'}
         ]
         if not any(
-            node['capability_id'] in PROPOSAL_CAPABILITIES
+            node['capability_id'] in EXPERIMENT_CAPABILITIES
             for node in active
         ):
             return derive_completion(view)
         return derive_experiment_completion(view)
-    if target == 'proposal-prefix' and any(n['state'] not in {'invalidated','superseded'}
-            and n['capability_id'] in PROPOSAL_CAPABILITIES for n in read_plan(view)['nodes']):
+    if target == 'proposal-prefix' and any(
+        n['state'] not in {'invalidated', 'superseded'}
+        and n['capability_id'] in PROPOSAL_CAPABILITIES
+        for n in read_plan(view)['nodes']
+    ):
         return derive_proposal_completion(view)
     return derive_completion(view)
 

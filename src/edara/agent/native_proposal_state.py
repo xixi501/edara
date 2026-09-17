@@ -378,6 +378,16 @@ def target_completion(view):
     from .proposal_skills import PROPOSAL_CAPABILITIES
     target = control_config(view)['target']
     if target == 'exploratory-experiment':
+        active = [
+            node
+            for node in read_plan(view)['nodes']
+            if node['state'] not in {'invalidated', 'superseded'}
+        ]
+        if not any(
+            node['capability_id'] in PROPOSAL_CAPABILITIES
+            for node in active
+        ):
+            return derive_completion(view)
         return derive_experiment_completion(view)
     if target == 'proposal-prefix' and any(n['state'] not in {'invalidated','superseded'}
             and n['capability_id'] in PROPOSAL_CAPABILITIES for n in read_plan(view)['nodes']):

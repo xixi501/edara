@@ -45,7 +45,8 @@ _ABSOLUTE_PATH = re.compile(
 _CREDENTIAL = re.compile(
     r"(?i)(?:authorization\s*:\s*bearer\s+\S+|bearer\s+\S{8,}|"
     r"(?:api[_ -]?key|access[_ -]?token|password|credential|secret)"
-    r"\s*(?::|=|\bis\b)\s*\S+|sk-(?:proj-)?[a-z0-9_-]{8,})"
+    r"\s*(?::|=|\bis\b)\s*\S+|"
+    r"(?<![a-z0-9])sk-(?:proj-)?[a-z0-9_-]{8,})"
 )
 
 

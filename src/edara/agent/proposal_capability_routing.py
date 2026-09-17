@@ -941,12 +941,30 @@ class ProposalDesignCoordinator:
             inputs = {"basis_sha256": reference.sha256}
         elif capability_id == PROBLEM_ANCHOR_CAPABILITY:
             bind = dependency(EVIDENCE_BIND_CAPABILITY, EXPLORATION_BIND_CAPABILITY, RESEARCH_BIND_CAPABILITY)
+            if bind["skill_invocation"]["capability_id"] in {EXPLORATION_BIND_CAPABILITY, RESEARCH_BIND_CAPABILITY}:
+                scope_sha = output(bind, "scope_sha256")
+            else:
+                try:
+                    scope_sha = self.latest_execution_output(
+                        store,
+                        [("research.topic.frame", "scope_sha256")],
+                        plan=plan,
+                    )
+                except ArtifactValidationError:
+                    scopes = [
+                        ref.sha256
+                        for _, ref in context.store.view.references("research_artifacts")
+                        if ref.object_schema in {
+                            "edara.research-scope/v1",
+                            "edara.research-scope/v2",
+                        }
+                    ]
+                    if len(scopes) != 1:
+                        raise
+                    scope_sha = scopes[0]
             inputs = {
                 "evidence_view_sha256": output(bind, "evidence_view_sha256"),
-                "scope_sha256": (output(bind, "scope_sha256")
-                    if bind["skill_invocation"]["capability_id"] in {EXPLORATION_BIND_CAPABILITY, RESEARCH_BIND_CAPABILITY}
-                    else self.latest_execution_output(
-                        store, [("research.topic.frame", "scope_sha256")], plan=plan)),
+                "scope_sha256": scope_sha,
             }
         elif capability_id == HYPOTHESIS_COMPOSE_CAPABILITY:
             anchor = dependency(PROBLEM_ANCHOR_CAPABILITY)

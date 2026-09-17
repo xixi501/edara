@@ -332,11 +332,7 @@ class ProposalModelProposer(_ProposalModelPort):
                 'Keep source status and distinguish paper methods from your proposed variants. Supply computable '
                 'formulas or pseudocode, initialization, update order and baseline differences. Explain each response; '
                 'do not declare reviewer issues resolved or generate IDs, hashes, versions or review status. '
-                'A smaller experiment must have correspondingly narrower claims and interpretation conditions. '
-                'If an issue is experiment_unidentifiable, delete the ill-defined secondary branch instead of '
-                'inventing another ambiguous statistic; freeze one primary endpoint and one paired test. '
-                'If an issue is resource_acquisition_required, preserve the exact resource block and leave dependent '
-                'steps resources_pending rather than replacing the model or silently changing the design.')
+                'A smaller experiment must have correspondingly narrower claims and interpretation conditions.')
 
 
 class ProposalModelReviewer(_ProposalModelPort):

@@ -258,6 +258,13 @@ def revise_linked_design(*, candidate, method, experiment, payload, issues):
     body = {k:v for k,v in experiment.items() if k not in {'plan_id', 'schema_version'}}
     if 'experiment' in changed:
         body.update(replacements['experiment'])
+    if body.get('execution_target') == 'subject_api' and isinstance(body.get('subject_api'), dict):
+        body['subject_api'] = {
+            **body['subject_api'],
+            'metrics': list(body.get('metrics', [])),
+            'repetitions': body.get('repetitions'),
+            'stop_conditions': list(body.get('stop_conditions', [])),
+        }
     body.update(candidate_sha256=canonical_sha256(revised['hypothesis']),
                 method_sha256=canonical_sha256(revised['method']))
     revised['experiment'] = build_complete_experiment_plan(**body)

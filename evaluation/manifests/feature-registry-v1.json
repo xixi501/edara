@@ -6810,6 +6810,7 @@
           "tests/test_agent_proposal_contracts.py::test_inconclusive_native_view_can_use_a_boundary_without_active_evidence",
           "tests/test_agent_output_feedback.py::test_repeated_repair_option_remains_a_pause_in_parameterized_menu",
           "tests/test_exploration_linked_design.py::test_linked_revision_projection_bounds_long_unchanged_fields",
+          "tests/test_exploration_linked_design.py::test_linked_revision_syncs_subject_api_measurement_fields",
           "tests/test_projection_store.py::test_projection_sync_is_audit_bound_and_separates_science_from_context",
           "tests/test_projection_store.py::test_projection_staleness_and_rebuild_are_explicit",
           "tests/test_projection_store.py::test_context_auxiliary_records_never_enter_science_projection",

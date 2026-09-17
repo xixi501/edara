@@ -94,6 +94,52 @@ def test_linked_revision_preserves_unchanged_optional_subject_api_fields():
     assert payload == original_payload
 
 
+def test_linked_revision_syncs_subject_api_measurement_fields():
+    _, base, payload = materials()
+    base['experiment']['execution_target'] = 'subject_api'
+    base['experiment']['subject_api'] = {
+        'schema_version': 'edara.subject-api-experiment/v1',
+        'port': 'fixture-model',
+        'prompt_template': '{{prompt}}',
+        'materials': ['fixture material'],
+        'conditions': [{'condition_id': 'baseline', 'instruction': 'Answer.'}],
+        'random_parameters': {
+            'temperature': 0,
+            'max_tokens': 32,
+            'json_mode': True,
+            'request_options': {},
+        },
+        'repetitions': base['experiment']['repetitions'],
+        'metrics': base['experiment']['metrics'],
+        'stop_conditions': base['experiment']['stop_conditions'],
+    }
+    payload['experiment'] = {
+        'metrics': ['new_metric'],
+        'measurements': [
+            {
+                **base['experiment']['measurements'][0],
+                'metric': 'new_metric',
+            }
+        ],
+        'repetitions': base['experiment']['repetitions'] + 1,
+        'stop_conditions': ['stop after the new diagnostic'],
+    }
+    _, revised = revise_linked_design(
+        candidate=base['candidate'],
+        method=base['method'],
+        experiment=base['experiment'],
+        payload=payload,
+        issues=[{'issue_id': 'original-issue'}],
+    )
+    assert revised['experiment']['subject_api']['metrics'] == ['new_metric']
+    assert revised['experiment']['subject_api']['repetitions'] == (
+        base['experiment']['repetitions'] + 1
+    )
+    assert revised['experiment']['subject_api']['stop_conditions'] == [
+        'stop after the new diagnostic'
+    ]
+
+
 def test_complete_method_formula_survives_linked_revision_and_binding():
     _, base, payload = materials()
     payload['method'] = {k:deepcopy(base['method'][k]) for k in _METHOD_MODEL_FIELDS}

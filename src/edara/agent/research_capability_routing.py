@@ -760,6 +760,26 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 output_name=output,
             )
 
+        def scope_sha256() -> str:
+            try:
+                return str(
+                    latest_output(
+                        store, TOPIC_FRAME_CAPABILITY, "scope_sha256"
+                    )
+                )
+            except ArtifactValidationError:
+                scopes = [
+                    reference.sha256
+                    for _, reference in context.store.view.references(
+                        "research_artifacts"
+                    )
+                    if reference.object_schema
+                    in {"edara.research-scope/v1", "edara.research-scope/v2"}
+                ]
+                if not scopes:
+                    raise
+                return scopes[-1]
+
         if capability_id == TOPIC_FRAME_CAPABILITY:
             topic_capsule = None
             for item in task_root["initial_input_capsules"]:
@@ -798,7 +818,7 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                         revision_source = str(failed_fulltext['skill_result']['outputs']['fulltext_index_sha256'])
                 from .evidence_planning import current_gap_sha256
                 gap_sha256 = current_gap_sha256(context)
-                return dict(scope_sha256=dependency(TOPIC_FRAME_CAPABILITY, 'scope_sha256'),
+                return dict(scope_sha256=scope_sha256(),
                     revision=len(plans)+1,
                     parent_plan_sha256=ZERO_SHA256 if not plans else plans[-1]['skill_result']['outputs']['query_plan_sha256'],
                     evidence_gap_sha256=gap_sha256 or ZERO_SHA256,
@@ -821,9 +841,7 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                     "revision": int(parent["revision"]) + 1,
                     "revision_source_sha256": ZERO_SHA256,
                     "scope_sha256": str(
-                        latest_output(
-                            store, TOPIC_FRAME_CAPABILITY, "scope_sha256"
-                        )
+                        scope_sha256()
                     ),
                 }
             history = execution_history(store)
@@ -869,9 +887,7 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                     break
             return {
                 "discovery_request_sha256": ZERO_SHA256,
-                "scope_sha256": str(
-                    latest_output(store, TOPIC_FRAME_CAPABILITY, "scope_sha256")
-                ),
+                "scope_sha256": scope_sha256(),
                 "revision": len(prior_plans) + 1,
                 "parent_plan_sha256": (
                     ZERO_SHA256

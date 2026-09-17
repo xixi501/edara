@@ -809,6 +809,21 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 plans = [e for e in execution_history(store) if e['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
                          and e['skill_result']['status'] == 'completed' and e['skill_result']['outputs']['query_count'] > 0]
                 revision_source = request.sha256 if plans else ZERO_SHA256
+                from .research_checkpoint import checkpoint_output
+                parent_plan_sha256 = (
+                    ZERO_SHA256
+                    if plans
+                    else checkpoint_output(
+                        store.view,
+                        capability_id=QUERY_PLAN_CAPABILITY,
+                        name="query_plan_sha256",
+                    )
+                    or ZERO_SHA256
+                )
+                if plans:
+                    parent_plan_sha256 = str(
+                        plans[-1]["skill_result"]["outputs"]["query_plan_sha256"]
+                    )
                 if not active_discovery(context.plan):
                     failed_fulltext = next((e for e in reversed(execution_history(store))
                         if e['skill_invocation']['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY
@@ -818,9 +833,16 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                         revision_source = str(failed_fulltext['skill_result']['outputs']['fulltext_index_sha256'])
                 from .evidence_planning import current_gap_sha256
                 gap_sha256 = current_gap_sha256(context)
+                if parent_plan_sha256 == ZERO_SHA256:
+                    revision = 1
+                else:
+                    parent_plan = validate_literature_query_plan_v2(
+                        _workspace_read_json(context, parent_plan_sha256)
+                    )
+                    revision = int(parent_plan["revision"]) + 1
                 return dict(scope_sha256=scope_sha256(),
-                    revision=len(plans)+1,
-                    parent_plan_sha256=ZERO_SHA256 if not plans else plans[-1]['skill_result']['outputs']['query_plan_sha256'],
+                    revision=revision,
+                    parent_plan_sha256=parent_plan_sha256,
                     evidence_gap_sha256=gap_sha256 or ZERO_SHA256,
                     revision_source_sha256=revision_source,
                     prior_model_failure_sha256=ZERO_SHA256, discovery_request_sha256=request.sha256)

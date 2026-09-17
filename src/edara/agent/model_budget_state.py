@@ -124,8 +124,7 @@ def effective_request_input_limit(
         - sum(int(total["input_tokens"]) for total in totals.values()),
     )
     available = min(role_remaining, global_remaining)
-    configured = int(limits["request_input_token_bound"])
-    return min(max(configured, available), ceiling)
+    return min(available, ceiling)
 
 
 def repair_parameters(view, parameters, *, role, feedback=None):

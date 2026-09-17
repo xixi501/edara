@@ -172,31 +172,18 @@ def revise_linked_design(*, candidate, method, experiment, payload, issues):
             if not isinstance(replacement, Mapping):
                 raise ArtifactValidationError(f'Linked revision {name} scientific fields differ.')
             expected = keys
-            # Omitted optional fields retain their bound values. Required
-            # scientific fields and unknown fields remain strict.
-            if name == 'experiment':
-                required = keys - _EXPERIMENT_MODEL_OPTIONAL_FIELDS
-                provided = set(replacement)
-                if provided not in {required, expected}:
-                    raise ArtifactValidationError(
-                        f'Linked revision {name} scientific fields differ; '
-                        f'missing={sorted(required - provided)} '
-                        f'extra={sorted(provided - expected)}.'
-                    )
-                normalized = dict(replacement)
-                for optional in _EXPERIMENT_MODEL_OPTIONAL_FIELDS:
-                    if optional not in normalized and optional in base[name]:
-                        normalized[optional] = base[name][optional]
-            else:
-                provided = set(replacement)
-                if provided != expected:
-                    raise ArtifactValidationError(
-                        f'Linked revision {name} scientific fields differ; '
-                        f'missing={sorted(expected - provided)} '
-                        f'extra={sorted(provided - expected)}.'
-                    )
-                normalized = dict(replacement)
-            if normalized != {k: base[name][k] for k in keys if k in base[name]}:
+            # A linked revision may return only the scientific fields it
+            # actually changes. Merge them onto the frozen base body so a
+            # partial but valid revision is not rejected as malformed.
+            provided = set(replacement)
+            if not provided or provided - expected:
+                raise ArtifactValidationError(
+                    f'Linked revision {name} scientific fields differ; '
+                    f'extra={sorted(provided - expected)}.'
+                )
+            original = {k: base[name][k] for k in keys if k in base[name]}
+            normalized = {**original, **dict(replacement)}
+            if normalized != original:
                 changed.append(name)
             replacements[name] = normalized
     if not changed:

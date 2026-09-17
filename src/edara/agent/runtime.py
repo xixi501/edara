@@ -57,7 +57,7 @@ def _requeue_source_update_failure(store, *, source_update_ref):
     """Re-open one invalid model-output node after an explicit source update."""
     from .plan_state import prepare_plan_updates, read_plan
     from .research_capability_routing import research_node
-    from .run_control import run_status
+    from .run_control import control_batch, run_status
 
     status = run_status(store.view(), fast=True)
     if (
@@ -72,17 +72,20 @@ def _requeue_source_update_failure(store, *, source_update_ref):
         for node in plan["nodes"]
     ):
         return None
+    nodes = {node["node_id"]: node for node in plan["nodes"]}
     failed = None
     for _, reference in store.view().references("action_attempts"):
         attempt = store.read_object(reference)
+        failed_node = nodes.get(str(attempt["plan_node_id"]))
         if (
             attempt["result"]["state"] == "rejected"
             and attempt["result"]["reason_code"] == "model_output_invalid"
+            and failed_node is not None
+            and failed_node["state"] == "failed"
         ):
             failed = attempt
     if failed is None:
         return None
-    nodes = {node["node_id"]: node for node in plan["nodes"]}
     failed_node = nodes.get(str(failed["plan_node_id"]))
     if failed_node is None or failed_node["state"] != "failed":
         return None
@@ -104,9 +107,18 @@ def _requeue_source_update_failure(store, *, source_update_ref):
         nodes=[*plan["nodes"], retry],
         created_at=now(),
     )
+    control = control_batch(
+        store,
+        status="running",
+        reason_code="resumed",
+        created_at=now(),
+    )
     store.commit(
         store.head(),
-        CommitBatch(updates, reason="source_update_retry_queued"),
+        CommitBatch(
+            (*control.updates, *updates),
+            reason="source_update_retry_queued",
+        ),
     )
     return retry["node_id"]
 

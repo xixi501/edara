@@ -69,6 +69,56 @@ def linked_repair_inputs(inputs, previous):
     return projected
 
 
+def _compact_revision_value(value: object) -> object:
+    """Bound a model-input projection without changing the authoritative body."""
+    if isinstance(value, str):
+        if len(value) <= 4000:
+            return value
+        return {
+            "type": "string",
+            "length": len(value),
+            "sha256": canonical_sha256(value),
+            "head": value[:2000],
+            "tail": value[-2000:],
+            "truncated": True,
+        }
+    if isinstance(value, list):
+        if len(value) <= 24:
+            return [_compact_revision_value(item) for item in value]
+        return {
+            "type": "list",
+            "length": len(value),
+            "sha256": canonical_sha256(value),
+            "head": [_compact_revision_value(item) for item in value[:8]],
+            "tail": [_compact_revision_value(item) for item in value[-8:]],
+            "truncated": True,
+        }
+    if isinstance(value, Mapping):
+        return {
+            str(key): _compact_revision_value(item)
+            for key, item in value.items()
+        }
+    return value
+
+
+def linked_revision_projection(
+    *,
+    candidate: Mapping[str, object],
+    method: Mapping[str, object],
+    experiment: Mapping[str, object],
+    issues,
+    strategy,
+) -> dict[str, object]:
+    """Give the model the issue surface plus bounded previews of long bodies."""
+    return {
+        "candidate": _compact_revision_value(candidate),
+        "method": _compact_revision_value(method),
+        "experiment": _compact_revision_value(experiment),
+        "issues": list(issues),
+        "strategy": strategy,
+    }
+
+
 def native_policy_messages(state, policy_view):
     from .policy import policy_messages
     from .contracts import canonical_json_bytes
@@ -311,7 +361,13 @@ def validate_linked_execution(view, execution, batch):
         raise StateStoreError('Linked revision belongs to another model role.')
     prompt = json.loads(context_query(request).split('\n<output_correction>\n',1)[0])
     strategy = {0:'narrow_hypothesis',1:'revise_method',2:'revise_experiment'}[inputs['strategy_code']]
-    expected_inputs = dict(**originals, issues=issues, strategy=strategy)
+    expected_inputs = linked_revision_projection(
+        candidate=originals['candidate'],
+        method=originals['method'],
+        experiment=originals['experiment'],
+        issues=issues,
+        strategy=strategy,
+    )
     from .output_feedback import repair_feedback, previous_output
     feedback = repair_feedback(view, call)
     if feedback is not None and feedback['field'] is None:

@@ -109,9 +109,12 @@ def format_capsule(view, *, role, system, prompt, identity):
     scope = read_task_root(view)['task_id']
     query = MemoryQuery(view.state_ref, role, scope, 'Repair saved response format.')
     result = MemoryResult(query, digest(dict(format_only=True)), (), 'lexical_baseline')
+    from .model_budget_state import effective_request_input_limit
+    limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
     return build_context_capsule(result, instructions=system, model_identity=identity,
         count_tokens=request_token_upper_bound, tokenizer_identity={'algorithm':'utf8-bytes-plus-framing/v1'},
-        request_token_limit=read_model_authorization(view)['roles'][role]['request_input_token_bound'],
+        request_token_limit=limit,
+        request_token_fallback_limit=effective_request_input_limit(view, role),
         request_prompt=prompt, compact_request=True)
 
 

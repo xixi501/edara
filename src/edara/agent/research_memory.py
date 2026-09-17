@@ -428,6 +428,7 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
                           count_tokens: Callable[[Sequence[Mapping[str, str]]], int],
                           tokenizer_identity: Mapping[str, object],
                           token_limit: int = 6000, request_token_limit: int | None = None,
+                          request_token_fallback_limit: int | None = None,
                           request_prompt: str | None = None,
                           compact_request: bool = False) -> dict[str, object]:
     if type(token_limit) is not int or token_limit <= 0 or token_limit > 6000:
@@ -475,6 +476,11 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
 
     if request_token_limit is not None and (type(request_token_limit) is not int or request_token_limit <= 0):
         raise StateStoreError('Request context budget must be positive.')
+    if request_token_fallback_limit is not None and (
+        type(request_token_fallback_limit) is not int
+        or request_token_fallback_limit <= 0
+    ):
+        raise StateStoreError('Fallback request context budget must be positive.')
 
     required = [hit for hit in result.hits if hit.required]
     retrieval_limit = max(token_limit, retrieval_tokens(required))
@@ -496,6 +502,13 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
         # revisions that benefit most from removing JSON escaping overhead.
         if isinstance(document, dict) and document:
             query, structured_query = document, True
+    if (
+        not fits(required)
+        and request_token_fallback_limit is not None
+        and request_token_limit is not None
+        and request_token_fallback_limit > request_token_limit
+    ):
+        request_token_limit = request_token_fallback_limit
     if {hit.memory_id for hit in required} != set(result.query.required_ids) or not fits(required):
         raise ContextBudgetExceeded("Required evidence and instructions exceed the context budget.")
     selected.extend(required)

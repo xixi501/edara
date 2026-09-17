@@ -269,10 +269,13 @@ class NativeResearchContext:
         result = index.query(MemoryQuery(view.state_ref, role, scope, query_text, required, limit=80))
         scoped = MemoryResult(result.query, result.index_sha256,
             tuple(hit for hit in result.hits if hit.source_ref.sha256 in allowed), result.retrieval_mode)
+        from .model_budget_state import effective_request_input_limit
         limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
+        fallback = effective_request_input_limit(view, role)
         capsule = build_context_capsule(scoped, instructions=system, model_identity=identity,
             count_tokens=request_token_upper_bound, tokenizer_identity={'algorithm':'utf8-bytes-plus-framing/v1'},
-            request_token_limit=limit, request_prompt=prompt, compact_request=True)
+            request_token_limit=limit, request_token_fallback_limit=fallback,
+            request_prompt=prompt, compact_request=True)
         if self.context_projection is not None:
             self.context_projection.record_compression(
                 view.state_ref,
@@ -402,11 +405,13 @@ def validate_native_context_transition(view, batch):
                 row for row in retrieval if row[4]
             ]}).decode()}])
         expected_retrieval_limit = max(6000, required_retrieval)
-        limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
+        from .model_budget_state import effective_request_input_limit
+        configured = read_model_authorization(view)['roles'][role]['request_input_token_bound']
+        allowed_limits = {configured, effective_request_input_limit(view, role)}
         if (capsule.get('schema_version') not in {'edara.agent-context-capsule/v2','edara.agent-context-capsule/v3'}
                 or capsule.get('retrieval_token_count') != retrieval_count
                 or capsule.get('retrieval_token_limit') != expected_retrieval_limit
-                or capsule['token_limit'] != limit):
+                or capsule['token_limit'] not in allowed_limits):
             raise StateStoreError('Native context budgets differ from their frozen accounting.')
         if (capsule['tokenizer_identity'] != {'algorithm':'utf8-bytes-plus-framing/v1'}
                 or capsule['token_count'] != request_token_upper_bound(capsule['messages'])):

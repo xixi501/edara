@@ -3,7 +3,11 @@ import json
 
 import pytest
 
-from edara.agent.exploration_design import revise_linked_design, validate_linked_revision
+from edara.agent.exploration_design import (
+    linked_revision_projection,
+    revise_linked_design,
+    validate_linked_revision,
+)
 from edara.agent.proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
 from edara.agent.skill_contracts import canonical_sha256
 from edara.errors import ArtifactValidationError
@@ -104,6 +108,22 @@ def test_complete_method_formula_survives_linked_revision_and_binding():
     with pytest.raises(ArtifactValidationError, match='MethodDesign formalism'):
         revise_linked_design(candidate=base['candidate'], method=base['method'],
             experiment=base['experiment'], payload=payload, issues=[{'issue_id':'original-issue'}])
+
+
+def test_linked_revision_projection_bounds_long_unchanged_fields():
+    _, base, _ = materials()
+    method = dict(base['method'])
+    method['formalism'] = 'step ' * 20000
+    projection = linked_revision_projection(
+        candidate=base['candidate'],
+        method=method,
+        experiment=base['experiment'],
+        issues=[{'issue_id': 'original-issue'}],
+        strategy='revise_method',
+    )
+    assert projection['method']['formalism']['truncated'] is True
+    assert projection['method']['formalism']['length'] == len(method['formalism'])
+    assert len(json.dumps(projection)) < len(json.dumps(method))
 
 
 @pytest.mark.parametrize('replacement', ['complete', 'null', 'incomplete'])

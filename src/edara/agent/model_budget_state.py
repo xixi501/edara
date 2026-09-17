@@ -101,6 +101,33 @@ def model_budget_usage(view: StateReadView, authorization=None):
     return totals
 
 
+def effective_request_input_limit(
+    view: StateReadView,
+    role: str,
+    *,
+    ceiling: int = 1_000_000,
+) -> int:
+    """Maximum request input already covered by the role's remaining budget."""
+    root = read_task_root(view)
+    authorization = read_model_authorization(view, root)
+    limits = authorization["roles"].get(role)
+    if limits is None:
+        raise StateStoreError("Model role is not authorized.")
+    totals = model_budget_usage(view, authorization)
+    role_remaining = max(
+        0,
+        int(limits["max_input_tokens"]) - int(totals[role]["input_tokens"]),
+    )
+    global_remaining = max(
+        0,
+        int(root["hard_budget"]["max_input_tokens"])
+        - sum(int(total["input_tokens"]) for total in totals.values()),
+    )
+    available = min(role_remaining, global_remaining)
+    configured = int(limits["request_input_token_bound"])
+    return min(max(configured, available), ceiling)
+
+
 def repair_parameters(view, parameters, *, role, feedback=None):
     """Increase only a new, selected repair of a confirmed truncated response.
 
@@ -182,16 +209,22 @@ def validate_model_budget_transition(view: StateReadView, batch: CommitBatch) ->
         if limits is None or request["model_identity"] != limits["identity"]:
             raise StateStoreError("Model request differs from its authorized role identity.")
         output_bound = request["parameters"]["max_tokens"]
-        if (context["token_count"] > limits["request_input_token_bound"]
+        request_input_limit = limits["request_input_token_bound"]
+        if context["token_count"] > request_input_limit:
+            request_input_limit = effective_request_input_limit(view, context["role"])
+        if (context["token_count"] > request_input_limit
                 or output_bound > limits["request_output_token_bound"]):
             raise ModelBudgetExceeded("Model request exceeds its frozen token reservation.")
         totals = model_budget_usage(view, authorization)
         role_total = totals[context["role"]]
         if call["phase"] == "committed" and call["usage"] is not None:
-            if (call["usage"]["input_tokens"] > limits["request_input_token_bound"]
+            committed_input_limit = limits["request_input_token_bound"]
+            if call["usage"]["input_tokens"] > committed_input_limit:
+                committed_input_limit = effective_request_input_limit(view, context["role"])
+            if (call["usage"]["input_tokens"] > committed_input_limit
                     or call["usage"]["output_tokens"] > output_bound):
                 raise ModelBudgetExceeded("Model response exceeded its request token reservation.")
-        reserved = ({"calls": 1, "input_tokens": limits["request_input_token_bound"], "output_tokens": output_bound}
+        reserved = ({"calls": 1, "input_tokens": request_input_limit, "output_tokens": output_bound}
                     if call["phase"] == "prepared" else {"calls": 0, "input_tokens": 0, "output_tokens": 0})
         for field, extra in reserved.items():
             if role_total[field] + extra > limits["max_" + field]:

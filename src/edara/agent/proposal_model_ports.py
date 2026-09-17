@@ -311,6 +311,14 @@ class ProposalModelProposer(_ProposalModelPort):
         ), "operations")
 
     def revise_linked(self, *, candidate, method, experiment, issues, strategy):
+        from .exploration_design import linked_revision_projection
+        inputs = linked_revision_projection(
+            candidate=candidate,
+            method=method,
+            experiment=experiment,
+            issues=issues,
+            strategy=strategy,
+        )
         return self._call(system=_PROPOSER_SYSTEM, operation='revise_linked_design',
             contract={
                 'hypothesis': {'nullable': True, **_field_contract(_HYPOTHESIS_MODEL_FIELDS, string_lists=('assumptions','unknowns'))},
@@ -318,7 +326,7 @@ class ProposalModelProposer(_ProposalModelPort):
                 'experiment': {'nullable': True, **_experiment_contract()},
                 'responses': 'list of {issue_id, response}; address every supplied original issue',
                 'reason': 'specific reason for the linked changes'},
-            inputs=dict(candidate=candidate, method=method, experiment=experiment, issues=issues, strategy=strategy),
+            inputs=inputs,
             instruction='Return the complete scientific body of every changed artifact and null for unchanged bodies. '
                 'Change related claims, algorithms, procedures and decision rules together where the review requires it. '
                 'Keep source status and distinguish paper methods from your proposed variants. Supply computable '

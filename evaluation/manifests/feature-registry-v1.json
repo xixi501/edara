@@ -6805,8 +6805,9 @@
           "tests/test_agent_research_progress.py::test_repeated_query_plan_cycles_are_stagnation_even_with_active_evidence",
           "tests/test_agent_research_progress.py::test_ready_rebuild_or_active_evidence_is_not_stagnation",
           "tests/test_agent_turn_state.py::test_policy_material_compatibility_ignores_only_removed_capability",
-          "tests/test_agent_completion_checks.py::test_open_questions_require_an_independent_active_evidence_base",
+          "tests/test_agent_completion_checks.py::test_open_questions_require_an_independent_reviewed_relation_base",
           "tests/test_agent_evidence_planning.py::test_open_gap_can_project_an_inconclusive_evidence_prefix",
+          "tests/test_agent_proposal_contracts.py::test_inconclusive_native_view_can_use_a_boundary_without_active_evidence",
           "tests/test_projection_store.py::test_projection_sync_is_audit_bound_and_separates_science_from_context",
           "tests/test_projection_store.py::test_projection_staleness_and_rebuild_are_explicit",
           "tests/test_projection_store.py::test_context_auxiliary_records_never_enter_science_projection",
@@ -6987,7 +6988,8 @@
           "src/edara/agent/run_control.py",
           "src/edara/agent/research_evidence_contracts.py",
           "tests/test_agent_completion_checks.py",
-          "tests/test_agent_evidence_planning.py"
+          "tests/test_agent_evidence_planning.py",
+          "tests/test_agent_proposal_contracts.py"
         ]
       },
       "non_goals": [

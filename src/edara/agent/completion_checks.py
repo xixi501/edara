@@ -72,9 +72,21 @@ def evaluate_evidence_state(view, *, graph_ref, coverage_ref, evaluator_identity
     evidence = read_evidence(view)
     required = set(graph["accepted_relation_sha256"])
     available = {e["artifact"]["sha256"] for e in evidence}
-    relations = [validate_evidence_relation(view.read_object(ObjectRef.parse(e["artifact"])))
-                 for e in evidence if e["artifact"]["sha256"] in required]
-    independent = bool(relations) and all(r["reviewer_identity"] == reviewer for r in relations)
+    relation_refs = {
+        ref.sha256: ref
+        for _, ref in view.references("research_artifacts")
+    }
+    relations = [
+        validate_evidence_relation(view.read_object(relation_refs[sha]))
+        for sha in graph["accepted_relation_sha256"]
+        if sha in relation_refs
+    ]
+    if len(relations) != len(graph["accepted_relation_sha256"]):
+        raise StateStoreError("EvidenceGraph relations are not current research artifacts.")
+    independent = bool(relations) and all(
+        relation["reviewer_identity"] == reviewer
+        for relation in relations
+    )
     evidence_base = (
         coverage["graph_sha256"] == graph_ref.sha256
         and bool(relations)
@@ -176,10 +188,10 @@ def evaluate_evidence_materials(*, graph, coverage, evidence, attempts, read_jso
         coverage["graph_sha256"] == _hash(graph)
         and independent
         and bool(relations)
-        and valid
     )
     accepted = (
         evidence_base
+        and valid
         and not coverage["open_gap_sha256"]
         and all(item["complete"] for item in coverage["items"])
     )

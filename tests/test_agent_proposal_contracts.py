@@ -4,9 +4,10 @@ import pytest
 
 from edara.agent.contracts import EVIDENCE_SCHEMA, canonical_json_bytes
 
-from edara.agent.proposal_contracts import build_agent_proposal_package, build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_minimum_experiment_plan, build_problem_anchor, build_hypothesis_semantic_fingerprint, build_proposal_design_review_binding, build_proposal_evidence_view, build_proposal_issue, build_proposal_issue_from_finding, build_proposal_issue_ledger, build_proposal_obligation_state, build_proposal_prefix_verdict, build_proposal_revision, compile_diagnostic_execution_card, evaluate_proposal_prefix, validate_hypothesis_review, validate_proposal_evidence_binding, validate_proposal_evidence_membership, validate_proposal_evidence_source_bindings, validate_proposal_issue_ledger
+from edara.agent.proposal_contracts import build_agent_proposal_package, build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_minimum_experiment_plan, build_native_proposal_evidence_view, build_problem_anchor, build_hypothesis_semantic_fingerprint, build_proposal_design_review_binding, build_proposal_evidence_view, build_proposal_issue, build_proposal_issue_from_finding, build_proposal_issue_ledger, build_proposal_obligation_state, build_proposal_prefix_verdict, build_proposal_revision, compile_diagnostic_execution_card, evaluate_proposal_prefix, validate_hypothesis_review, validate_proposal_evidence_binding, validate_proposal_evidence_membership, validate_proposal_evidence_source_bindings, validate_proposal_issue_ledger
 
 from edara.agent.research_evidence_contracts import build_evidence_prefix_verdict, build_evidence_relation, build_evidence_statement
+from edara.agent.store_v2 import ObjectRef, StateRef
 
 from edara.errors import ArtifactValidationError
 
@@ -462,6 +463,44 @@ def test_proposal_evidence_view_is_derived_from_accepted_w11_sources() -> None:
                 }
             ],
         )
+
+
+def test_inconclusive_native_view_can_use_a_boundary_without_active_evidence() -> None:
+    state = StateRef("run-test", 1, "a" * 64)
+    completion = ObjectRef(
+        "run-test",
+        "completion",
+        "edara.agent-completion/v1",
+        "b" * 64,
+        1,
+    )
+    prefix = build_evidence_prefix_verdict(
+        graph_sha256="5" * 64,
+        coverage_sha256="6" * 64,
+        reviewer_independent=True,
+        status="accepted_with_open_questions",
+        reason_code="evidence_prefix_verified_with_open_questions",
+    )
+    view = build_native_proposal_evidence_view(
+        source_state_ref=state.as_dict(),
+        completion_ref=completion.as_dict(),
+        evidence_prefix_verdict=prefix,
+        evidence_sources=[],
+        open_questions=["The missing relation remains unresolved."],
+        limitations=["No current active Evidence can support a claim."],
+    )
+    assert view["schema_version"] == "edara.proposal-evidence-view/v4"
+    assert view["evidence_status"] == "inconclusive"
+    assert view["evidence"] == []
+
+    with pytest.raises(ArtifactValidationError, match="explicit boundary"):
+        build_native_proposal_evidence_view(
+            source_state_ref=state.as_dict(),
+            completion_ref=completion.as_dict(),
+            evidence_prefix_verdict=prefix,
+            evidence_sources=[],
+        )
+
 
 def test_public_issue_mapping_rejects_reviewer_authored_classification() -> None:
     finding = {

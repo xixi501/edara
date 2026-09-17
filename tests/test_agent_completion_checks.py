@@ -37,7 +37,7 @@ def test_material_checks_preserve_acceptance_rejection_and_independence():
         evaluate_evidence_materials(**args)
 
 
-def test_open_questions_require_an_independent_active_evidence_base():
+def test_open_questions_require_an_independent_reviewed_relation_base():
     _, bundle, args = materials()
     coverage = build_evidence_coverage(
         graph_sha256=bundle["graph_ref"]["sha256"],
@@ -57,7 +57,7 @@ def test_open_questions_require_an_independent_active_evidence_base():
     without_evidence = evaluate_evidence_materials(
         **(args | {"coverage": coverage, "evidence": []})
     )
-    assert without_evidence["status"] == "rejected"
+    assert without_evidence["status"] == "accepted_with_open_questions"
 
 
 def test_current_sources_are_exact_and_reject_changed_bytes():

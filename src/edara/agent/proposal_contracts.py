@@ -329,7 +329,7 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
     }:
         raise ArtifactValidationError("ProposalEvidenceView schema is unsupported.")
     if not isinstance(raw["evidence"], list) or (
-        not exploratory and not raw["evidence"]
+        not exploratory and not open_questions and not raw["evidence"]
     ):
         raise ArtifactValidationError("ProposalEvidenceView requires active Evidence.")
     if open_questions:
@@ -575,7 +575,14 @@ def build_native_proposal_evidence_view(*, source_state_ref, completion_ref,
         raise ArtifactValidationError('Native Proposal requires an accepted Evidence prefix.')
     if prefix['reviewer_independent'] is not True:
         raise ArtifactValidationError('Native Proposal requires an independent Evidence prefix.')
-    sources = _validated_evidence_sources(evidence_sources)
+    if inconclusive and not (open_questions or limitations):
+        raise ArtifactValidationError(
+            'Inconclusive Proposal Evidence requires an explicit boundary.'
+        )
+    sources = _validated_evidence_sources(
+        evidence_sources,
+        allow_empty=inconclusive,
+    )
     if any(item['evidence'].get('schema_version') != 'edara.agent-evidence/v2' for item in sources):
         raise ArtifactValidationError('Native Proposal cannot consume historical v1 Evidence.')
     body = dict(schema_version=PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA if inconclusive

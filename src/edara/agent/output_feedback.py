@@ -429,17 +429,36 @@ def repair_choices(context):
     from .research_progress import query_plan_cycle_stagnated
     view = context.store.view
     nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
+
+    def current_failed_node(capability):
+        candidates = [
+            node
+            for node in nodes.values()
+            if node['capability_id'] == capability
+            and node['state'] == 'failed'
+            and all(nodes[d]['state'] == 'verified' for d in node['dependencies'])
+        ]
+        return (
+            max(candidates, key=lambda node: str(node['node_id']))
+            if candidates
+            else None
+        )
+
     choices = []
     for value in feedbacks(view):
+        invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
+        original = nodes.get(invocation['plan_node_id'])
         if not feedback_applicable(view, value, nodes):
-            continue
+            if original is None or original['state'] not in {'superseded', 'invalidated'}:
+                continue
+            original = current_failed_node(value['capability_id'])
+            if original is None:
+                continue
         if (
             value['capability_id'] == 'literature.query.plan'
             and query_plan_cycle_stagnated(view)
         ):
             continue
-        invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
-        original = nodes.get(invocation['plan_node_id'])
         if original is None or original['state']!='failed':
             continue
         repeated = same_failure_count(view, value) >= 3

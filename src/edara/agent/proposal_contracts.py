@@ -35,6 +35,8 @@ COMPLETE_EXPERIMENT_PLAN_SCHEMA = "edara.minimum-experiment-plan/v2"
 
 
 PROPOSAL_ISSUE_LEDGER_SCHEMA = "edara.proposal-issue-ledger/v1"
+PROPOSAL_REVIEW_BUDGET_SCHEMA = "edara.proposal-review-budget/v1"
+PROPOSAL_ADJUDICATION_SCHEMA = "edara.proposal-adjudication/v1"
 
 
 PROPOSAL_REVISION_SCHEMA = "edara.proposal-revision/v1"
@@ -198,6 +200,22 @@ def _identifier(value: object, context: str) -> str:
 def _sha(value: object, context: str) -> str:
     if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
         raise ArtifactValidationError(f"{context} is invalid.")
+    return value
+
+
+def _bounded_integer(
+    value: object,
+    context: str,
+    *,
+    minimum: int | None = None,
+    maximum: int | None = None,
+) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ArtifactValidationError(f"{context} must be an integer.")
+    if minimum is not None and value < minimum:
+        raise ArtifactValidationError(f"{context} is below its minimum.")
+    if maximum is not None and value > maximum:
+        raise ArtifactValidationError(f"{context} is above its maximum.")
     return value
 
 
@@ -1535,6 +1553,236 @@ def build_proposal_issue_ledger(**fields: object) -> dict[str, object]:
     }
     return validate_proposal_issue_ledger(
         {"ledger_id": _derived("proposal-ledger", body), **body}
+    )
+
+
+def validate_proposal_review_budget(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "candidate_sha256",
+            "design_review_round",
+            "hypothesis_review_sha256",
+            "issue_delta",
+            "issue_fingerprints",
+            "ledger_sha256",
+            "new_issue_count",
+            "open_issue_count",
+            "previous_budget_sha256",
+            "previous_open_issue_count",
+            "resolved_issue_count",
+            "review_budget_id",
+            "reviewer_receipt_sha256",
+            "revision_budget_exhausted",
+            "schema_version",
+        },
+        "ProposalReviewBudget",
+    )
+    if raw["schema_version"] != PROPOSAL_REVIEW_BUDGET_SCHEMA:
+        raise ArtifactValidationError("ProposalReviewBudget schema is unsupported.")
+    previous = _sha(
+        raw["previous_budget_sha256"], "ProposalReviewBudget previous budget"
+    )
+    round_number = _bounded_integer(
+        raw["design_review_round"],
+        "ProposalReviewBudget design review round",
+        minimum=1,
+        maximum=16,
+    )
+    if previous == ZERO_SHA256 and round_number != 1:
+        raise ArtifactValidationError(
+            "ProposalReviewBudget first review must be round one."
+        )
+    if previous != ZERO_SHA256 and round_number == 1:
+        raise ArtifactValidationError(
+            "ProposalReviewBudget successor cannot restart at round one."
+        )
+    previous_open = _bounded_integer(
+        raw["previous_open_issue_count"],
+        "ProposalReviewBudget previous open issue count",
+        minimum=0,
+        maximum=64,
+    )
+    open_count = _bounded_integer(
+        raw["open_issue_count"],
+        "ProposalReviewBudget open issue count",
+        minimum=0,
+        maximum=64,
+    )
+    resolved_count = _bounded_integer(
+        raw["resolved_issue_count"],
+        "ProposalReviewBudget resolved issue count",
+        minimum=0,
+        maximum=64,
+    )
+    new_count = _bounded_integer(
+        raw["new_issue_count"],
+        "ProposalReviewBudget new issue count",
+        minimum=0,
+        maximum=64,
+    )
+    delta = _bounded_integer(
+        raw["issue_delta"],
+        "ProposalReviewBudget issue delta",
+        minimum=-64,
+        maximum=64,
+    )
+    if delta != open_count - previous_open:
+        raise ArtifactValidationError("ProposalReviewBudget issue delta is invalid.")
+    if previous == ZERO_SHA256 and previous_open != 0:
+        raise ArtifactValidationError(
+            "ProposalReviewBudget first review cannot have prior open issues."
+        )
+    if not isinstance(raw["revision_budget_exhausted"], bool):
+        raise ArtifactValidationError(
+            "ProposalReviewBudget exhaustion flag must be boolean."
+        )
+    if not isinstance(raw["issue_fingerprints"], list):
+        raise ArtifactValidationError(
+            "ProposalReviewBudget issue fingerprints must be a list."
+        )
+    fingerprints = sorted(
+        {
+            _sha(item, "ProposalReviewBudget issue fingerprint")
+            for item in raw["issue_fingerprints"]
+        }
+    )
+    normalized = {
+        "schema_version": PROPOSAL_REVIEW_BUDGET_SCHEMA,
+        "review_budget_id": _identifier(
+            raw["review_budget_id"], "ProposalReviewBudget ID"
+        ),
+        "previous_budget_sha256": previous,
+        "candidate_sha256": _sha(
+            raw["candidate_sha256"], "ProposalReviewBudget candidate"
+        ),
+        "hypothesis_review_sha256": _sha(
+            raw["hypothesis_review_sha256"],
+            "ProposalReviewBudget hypothesis review",
+        ),
+        "design_review_round": round_number,
+        "ledger_sha256": _sha(raw["ledger_sha256"], "ProposalReviewBudget ledger"),
+        "reviewer_receipt_sha256": _nonzero_sha(
+            raw["reviewer_receipt_sha256"],
+            "ProposalReviewBudget reviewer receipt",
+        ),
+        "issue_fingerprints": fingerprints,
+        "previous_open_issue_count": previous_open,
+        "open_issue_count": open_count,
+        "resolved_issue_count": resolved_count,
+        "new_issue_count": new_count,
+        "issue_delta": delta,
+        "revision_budget_exhausted": raw["revision_budget_exhausted"],
+    }
+    return _content_bound(
+        normalized,
+        id_field="review_budget_id",
+        prefix="proposal-review-budget",
+    )
+
+
+def build_proposal_review_budget(**fields: object) -> dict[str, object]:
+    body = {"schema_version": PROPOSAL_REVIEW_BUDGET_SCHEMA, **fields}
+    return validate_proposal_review_budget(
+        {"review_budget_id": _derived("proposal-review-budget", body), **body}
+    )
+
+
+def validate_proposal_adjudication(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "adjudication_id",
+            "candidate_sha256",
+            "decision",
+            "diagnostic_experiment_sha256",
+            "experiment_plan_sha256",
+            "issue_fingerprints",
+            "ledger_sha256",
+            "limitations",
+            "method_sha256",
+            "reason_code",
+            "review_budget_sha256",
+            "reviewer_identity",
+            "reviewer_receipt_sha256",
+            "schema_version",
+        },
+        "ProposalAdjudication",
+    )
+    if raw["schema_version"] != PROPOSAL_ADJUDICATION_SCHEMA:
+        raise ArtifactValidationError("ProposalAdjudication schema is unsupported.")
+    decision = str(raw["decision"])
+    if decision not in {"accept_limited", "resource_pending", "stop_to_paper", "hard_block"}:
+        raise ArtifactValidationError("ProposalAdjudication decision is invalid.")
+    diagnostic = _sha(
+        raw["diagnostic_experiment_sha256"],
+        "ProposalAdjudication diagnostic experiment",
+    )
+    if decision in {"accept_limited", "resource_pending"} and diagnostic == ZERO_SHA256:
+        raise ArtifactValidationError(
+            "ProposalAdjudication execution route requires a diagnostic experiment."
+        )
+    if decision in {"stop_to_paper", "hard_block"} and diagnostic != ZERO_SHA256:
+        raise ArtifactValidationError(
+            "ProposalAdjudication terminal route cannot bind an execution experiment."
+        )
+    fingerprints = sorted(
+        {
+            _sha(item, "ProposalAdjudication issue fingerprint")
+            for item in raw["issue_fingerprints"]
+        }
+    )
+    limitations = _texts(
+        raw["limitations"],
+        "ProposalAdjudication limitations",
+        allow_empty=decision in {"stop_to_paper", "hard_block"},
+        maximum=64,
+    )
+    reason = str(raw["reason_code"])
+    normalized = {
+        "schema_version": PROPOSAL_ADJUDICATION_SCHEMA,
+        "adjudication_id": _identifier(
+            raw["adjudication_id"], "ProposalAdjudication ID"
+        ),
+        "candidate_sha256": _sha(
+            raw["candidate_sha256"], "ProposalAdjudication candidate"
+        ),
+        "method_sha256": _sha(
+            raw["method_sha256"], "ProposalAdjudication method"
+        ),
+        "experiment_plan_sha256": _sha(
+            raw["experiment_plan_sha256"], "ProposalAdjudication experiment"
+        ),
+        "diagnostic_experiment_sha256": diagnostic,
+        "ledger_sha256": _sha(
+            raw["ledger_sha256"], "ProposalAdjudication ledger"
+        ),
+        "review_budget_sha256": _nonzero_sha(
+            raw["review_budget_sha256"], "ProposalAdjudication review budget"
+        ),
+        "decision": decision,
+        "reason_code": _identifier(reason, "ProposalAdjudication reason"),
+        "issue_fingerprints": fingerprints,
+        "limitations": limitations,
+        "reviewer_identity": _identity(
+            raw["reviewer_identity"], "ProposalAdjudication reviewer identity"
+        ),
+        "reviewer_receipt_sha256": _nonzero_sha(
+            raw["reviewer_receipt_sha256"],
+            "ProposalAdjudication reviewer receipt",
+        ),
+    }
+    return _content_bound(
+        normalized,
+        id_field="adjudication_id",
+        prefix="proposal-adjudication",
+    )
+
+
+def build_proposal_adjudication(**fields: object) -> dict[str, object]:
+    body = {"schema_version": PROPOSAL_ADJUDICATION_SCHEMA, **fields}
+    return validate_proposal_adjudication(
+        {"adjudication_id": _derived("proposal-adjudication", body), **body}
     )
 
 

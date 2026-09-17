@@ -9,7 +9,12 @@ from edara.agent.store_v2 import CommitBatch, StateUpdate
 from edara.agent.task_state import initialize_task, read_task_root
 import test_agent_task_state
 from test_agent_task_state import create, payload, NOW
-from proposal_fixture import MemoryWorkspace, _w11_source_bundle, SOURCE_SNAPSHOT
+from proposal_fixture import (
+    MemoryWorkspace,
+    REVIEWER_IDENTITY,
+    SOURCE_SNAPSHOT,
+    _w11_source_bundle,
+)
 
 
 def node(name, capability, dependencies=(), state="pending"):
@@ -270,3 +275,115 @@ def test_subject_api_execution_card_routes_to_subject_run_and_result_review(tmp_
         assert [item["capability_id"] for item in reduced.continuations] == [
             "experiment.subject_api.run"
         ]
+
+
+@pytest.mark.parametrize(
+    "decision,expected_capability,diagnostic_sha",
+    [
+        ("accept_limited", "proposal.execution_card.compile", "b" * 64),
+        ("stop_to_paper", "paper.compose", "0" * 64),
+    ],
+)
+def test_proposal_adjudication_routes_only_the_frozen_decision(
+    tmp_path, decision, expected_capability, diagnostic_sha
+):
+    from edara.agent.contracts import canonical_json_bytes
+    from edara.agent.experiment_cycle import EXPERIMENT_CODECS
+    from edara.agent.native_proposal_state import PROPOSAL_CODECS
+    from edara.agent.proposal_contracts import build_proposal_adjudication
+    from edara.agent.proposal_skills import PROPOSAL_ADJUDICATE_CAPABILITY
+    from edara.agent.runtime_config import template
+    from edara.agent.store_v2 import AgentStateStoreV2, StateUpdate
+    from edara.agent.task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
+
+    with AgentStateStoreV2.create(
+        tmp_path / decision,
+        codecs=(*test_agent_task_state.CODECS, *PROPOSAL_CODECS, *EXPERIMENT_CODECS),
+        validators=test_agent_task_state.VALIDATORS,
+        source_manifest={"fixture": "proposal adjudication route"},
+    ) as store:
+        task = payload(store)
+        config = template(
+            "exploratory-experiment",
+            joint_review=True,
+            coding_container=True,
+            grouped_measurements=True,
+            repairable_measurements=True,
+            separated_qualification=True,
+            continuous_research=True,
+            paper_phase=True,
+        )
+        config["network"]["mode"] = "offline"
+        config["memory"]["mode"] = "lexical_baseline"
+        config["experiment"]["resource_root"] = str(tmp_path / "resources")
+        config["paper"]["tectonic_executable"] = str(tmp_path / "tectonic.exe")
+        task["config_capsule"] = store.put_blob(
+            "run_capsule", CAPSULE_SCHEMA, canonical_json_bytes(config)
+        ).as_dict()
+        task["allowed_capabilities"] = sorted({
+            "agent.plan.extend",
+            PROPOSAL_ADJUDICATE_CAPABILITY,
+            expected_capability,
+        })
+        initialize_task(store, task)
+        adjudication = build_proposal_adjudication(
+            candidate_sha256="a" * 64,
+            method_sha256="c" * 64,
+            experiment_plan_sha256="d" * 64,
+            diagnostic_experiment_sha256=diagnostic_sha,
+            ledger_sha256="e" * 64,
+            review_budget_sha256="f" * 64,
+            decision=decision,
+            reason_code="bounded_proposal_route",
+            issue_fingerprints=["1" * 64],
+            limitations=(
+                ["The directional hypothesis remains unresolved."]
+                if decision == "accept_limited"
+                else []
+            ),
+            reviewer_identity=REVIEWER_IDENTITY,
+            reviewer_receipt_sha256="2" * 64,
+        )
+        adjudication_ref = store.put_object("research_artifact", adjudication)
+        store.commit(
+            store.head(),
+            CommitBatch((
+                StateUpdate(
+                    "research_artifacts",
+                    adjudication_ref.sha256,
+                    adjudication_ref,
+                ),
+            )),
+        )
+        plan_id = "plan-" + read_task_root(store.view())["task_id"].removeprefix(
+            "task-"
+        )
+        store.commit(
+            store.head(),
+            CommitBatch(prepare_plan_updates(
+                store,
+                expected_head=store.head(),
+                plan_id=plan_id,
+                nodes=[node("adjudicate", PROPOSAL_ADJUDICATE_CAPABILITY, state="ready")],
+                created_at=NOW,
+            )),
+        )
+        context = native_routing_context(store.view())
+        reduced = ProposalDesignCoordinator(context).reduce_execution(
+            context,
+            {
+                "skill_invocation": {
+                    "capability_id": PROPOSAL_ADJUDICATE_CAPABILITY,
+                    "plan_node_id": "adjudicate",
+                },
+                "skill_result": {
+                    "outputs": {
+                        "adjudication_sha256": adjudication_ref.sha256,
+                        "diagnostic_experiment_sha256": diagnostic_sha,
+                    },
+                },
+            },
+        )
+        assert [
+            item["capability_id"] for item in reduced.continuations
+        ] == [expected_capability]

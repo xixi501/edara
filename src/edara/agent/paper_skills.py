@@ -113,6 +113,7 @@ class PaperComposeSkill(_ProposalSkill):
             skill_version="v1",
             capability_id=PAPER_COMPOSE_CAPABILITY,
             input_schema={
+                "adjudication_sha256": "sha256",
                 "feedback_decision_sha256": "sha256",
                 "previous_manuscript_sha256": "sha256",
                 "paper_review_sha256": "sha256",
@@ -136,12 +137,23 @@ class PaperComposeSkill(_ProposalSkill):
         review_sha = str(inputs["paper_review_sha256"])
         materials_sha = str(inputs["paper_materials_sha256"])
         if previous_sha == ZERO_SHA256:
-            from .experiment_feedback import validate_feedback_decision
-            decision = validate_feedback_decision(
-                self.workspace.read_json(str(inputs["feedback_decision_sha256"]))
-            )
-            if decision["action"] != "stop":
-                raise ArtifactValidationError("Paper composition requires an explicit research stop.")
+            adjudication_sha = str(inputs["adjudication_sha256"])
+            if adjudication_sha == ZERO_SHA256:
+                from .experiment_feedback import validate_feedback_decision
+                decision = validate_feedback_decision(
+                    self.workspace.read_json(str(inputs["feedback_decision_sha256"]))
+                )
+                if decision["action"] != "stop":
+                    raise ArtifactValidationError("Paper composition requires an explicit research stop.")
+            else:
+                from .proposal_contracts import validate_proposal_adjudication
+                adjudication = validate_proposal_adjudication(
+                    self.workspace.read_json(adjudication_sha)
+                )
+                if adjudication["decision"] != "stop_to_paper":
+                    raise ArtifactValidationError(
+                        "Paper composition adjudication route is invalid."
+                    )
             from .runtime_export import export_payload
             payload = export_payload(
                 self.workspace.store,

@@ -40,6 +40,8 @@ PROPOSAL_VALIDATORS = {
     contracts.MINIMUM_EXPERIMENT_PLAN_SCHEMA: contracts.validate_minimum_experiment_plan,
     contracts.COMPLETE_EXPERIMENT_PLAN_SCHEMA: contracts.validate_complete_experiment_plan,
     contracts.PROPOSAL_ISSUE_LEDGER_SCHEMA: contracts.validate_proposal_issue_ledger,
+    contracts.PROPOSAL_REVIEW_BUDGET_SCHEMA: contracts.validate_proposal_review_budget,
+    contracts.PROPOSAL_ADJUDICATION_SCHEMA: contracts.validate_proposal_adjudication,
     contracts.PROPOSAL_REVISION_SCHEMA: contracts.validate_proposal_revision,
     contracts.DIAGNOSTIC_EXECUTION_CARD_SCHEMA: contracts.validate_diagnostic_execution_card,
     contracts.COMPLETE_EXECUTION_CARD_SCHEMA: contracts.validate_complete_execution_card,
@@ -178,12 +180,16 @@ def evidence_gate_nodes(view, completion_ref, *, completion=None):
     source_nodes = {graph_sha: set(), coverage_sha: set()}
     for _, attempt_ref in view.references('action_attempts'):
         attempt = view.read_object(attempt_ref)
+        plan_node_id = attempt['plan_node_id']
+        plan_node = node_by_id.get(plan_node_id)
+        if plan_node is None or plan_node['state'] in {'invalidated', 'superseded'}:
+            continue
         outputs = {
             ObjectRef.parse(reference).sha256
             for reference in attempt['output_artifacts']
         }
         for sha in source_nodes.keys() & outputs:
-            source_nodes[sha].add(attempt['plan_node_id'])
+            source_nodes[sha].add(plan_node_id)
     if len(source_nodes[graph_sha]) != 1 or len(source_nodes[coverage_sha]) != 1:
         raise StateStoreError('Proposal gate needs its active graph and coverage nodes.')
     dependencies = set(source_nodes[graph_sha])

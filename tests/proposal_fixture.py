@@ -193,6 +193,13 @@ class FakeReviewer:
             "verdict": "accepted",
             "issues": [],
         }
+        self.adjudication_payload: dict[str, object] = {
+            "decision": "accept_limited",
+            "reason_code": "bounded_diagnostic_after_review_limit",
+            "limitations": [
+                "The remaining issues restrict the experiment to a diagnostic claim."
+            ],
+        }
         self.design_findings: list[dict[str, object]] = []
         self.design_calls = 0
         self.receipt_identity = dict(self.identity)
@@ -222,6 +229,13 @@ class FakeReviewer:
         return (
             deepcopy(self.design_findings),
             self._receipt("review_design"),
+            deepcopy(self.usage),
+        )
+
+    def adjudicate(self, **_kwargs):
+        return (
+            deepcopy(self.adjudication_payload),
+            self._receipt("adjudicate"),
             deepcopy(self.usage),
         )
 

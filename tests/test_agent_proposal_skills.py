@@ -2,9 +2,9 @@ from typing import Mapping
 
 import pytest
 
-from edara.agent.proposal_contracts import build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_proposal_issue_ledger, compile_complete_execution_card, validate_agent_proposal_package, validate_hypothesis_review, validate_hypothesis_set, validate_proposal_issue_ledger
+from edara.agent.proposal_contracts import build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_proposal_issue_ledger, compile_complete_execution_card, validate_agent_proposal_package, validate_hypothesis_review, validate_hypothesis_set, validate_proposal_adjudication, validate_proposal_issue_ledger, validate_proposal_review_budget
 
-from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY, DESIGN_REVISE_CAPABILITY, EXECUTION_CARD_CAPABILITY, HYPOTHESIS_COMPOSE_CAPABILITY, HYPOTHESIS_REVIEW_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY, METHOD_DESIGN_CAPABILITY, PACKAGE_PROJECT_CAPABILITY, PROPOSAL_CAPABILITIES, PROPOSAL_EXECUTION_MODES, ProposalDesignCapabilityPack, extend_registry_with_proposal
+from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY, DESIGN_REVISE_CAPABILITY, EXECUTION_CARD_CAPABILITY, HYPOTHESIS_COMPOSE_CAPABILITY, HYPOTHESIS_REVIEW_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY, METHOD_DESIGN_CAPABILITY, PACKAGE_PROJECT_CAPABILITY, PROPOSAL_ADJUDICATE_CAPABILITY, PROPOSAL_CAPABILITIES, PROPOSAL_EXECUTION_MODES, ProposalDesignCapabilityPack, extend_registry_with_proposal
 
 from edara.agent.research_contracts import build_research_model_call
 
@@ -29,6 +29,33 @@ USAGE = {
 
 def _invoke(skill, inputs: Mapping[str, object], *, source: str = SOURCE_SNAPSHOT):
     return _execute(skill, inputs, source=source)["outputs"]
+
+
+def _design_review_inputs(artifacts: Mapping[str, object]) -> dict[str, object]:
+    return {
+        "candidate_sha256": artifacts["candidate_sha"],
+        "method_sha256": artifacts["method_sha"],
+        "experiment_plan_sha256": artifacts["experiment_sha"],
+        "evidence_view_sha256": artifacts["view_sha"],
+        "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
+        "previous_review_budget_sha256": "0" * 64,
+    }
+
+
+def _review_design_twice(registry, artifacts):
+    first = _invoke(
+        registry.resolve(DESIGN_REVIEW_CAPABILITY),
+        _design_review_inputs(artifacts),
+    )
+    second_inputs = _design_review_inputs(artifacts)
+    second_inputs["previous_review_budget_sha256"] = first[
+        "review_budget_sha256"
+    ]
+    second = _invoke(
+        registry.resolve(DESIGN_REVIEW_CAPABILITY),
+        second_inputs,
+    )
+    return first, second
 
 
 def test_scientific_implementation_review_can_redesign_the_experiment() -> None:
@@ -329,12 +356,7 @@ def test_reviewer_receipts_are_bound_and_co_referenced() -> None:
 
     design_result = _execute(
         registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "experiment_plan_sha256": artifacts["experiment_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-        },
+        _design_review_inputs(artifacts),
     )
     ledger = validate_proposal_issue_ledger(
         workspace.read_json(design_result["outputs"]["ledger_sha256"])
@@ -461,12 +483,7 @@ def test_reviewer_findings_are_mapped_by_code_and_ledger_binds_roles() -> None:
     skill = _registry(workspace, reviewer=reviewer).resolve(DESIGN_REVIEW_CAPABILITY)
     outputs = _invoke(
         skill,
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "experiment_plan_sha256": artifacts["experiment_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-        },
+        _design_review_inputs(artifacts),
     )
     ledger = validate_proposal_issue_ledger(
         workspace.read_json(outputs["ledger_sha256"])
@@ -487,13 +504,101 @@ def test_reviewer_findings_are_mapped_by_code_and_ledger_binds_roles() -> None:
     with pytest.raises(ArtifactValidationError, match="finding fields are invalid"):
         _invoke(
             skill,
+            _design_review_inputs(artifacts),
+        )
+
+
+def test_review_budget_is_persistent_and_adjudication_uses_independent_model() -> None:
+    workspace = MemoryWorkspace()
+    artifacts = _base_artifacts(workspace)
+    reviewer = FakeReviewer()
+    reviewer.design_findings = [
+        {
+            "rule_id": "method_error",
+            "evidence_ids": ["evidence-fixture"],
+            "message": "The intervention location is ambiguous.",
+        }
+    ]
+    registry = _registry(workspace, reviewer=reviewer)
+
+    first, second = _review_design_twice(registry, artifacts)
+    first_budget = validate_proposal_review_budget(
+        workspace.read_json(first["review_budget_sha256"])
+    )
+    second_budget = validate_proposal_review_budget(
+        workspace.read_json(second["review_budget_sha256"])
+    )
+    assert first_budget["design_review_round"] == 1
+    assert first_budget["revision_budget_exhausted"] is False
+    assert first_budget["new_issue_count"] == 1
+    assert first_budget["issue_delta"] == 1
+    assert second_budget["design_review_round"] == 2
+    assert second_budget["revision_budget_exhausted"] is True
+    assert second_budget["new_issue_count"] == 0
+    assert second_budget["resolved_issue_count"] == 0
+    assert second_budget["issue_delta"] == 0
+    assert second_budget["issue_fingerprints"] == first_budget[
+        "issue_fingerprints"
+    ]
+
+    adjudicated = _invoke(
+        registry.resolve(PROPOSAL_ADJUDICATE_CAPABILITY),
+        {
+            "candidate_sha256": artifacts["candidate_sha"],
+            "method_sha256": artifacts["method_sha"],
+            "experiment_plan_sha256": artifacts["experiment_sha"],
+            "evidence_view_sha256": artifacts["view_sha"],
+            "ledger_sha256": second["ledger_sha256"],
+            "review_budget_sha256": second["review_budget_sha256"],
+        },
+    )
+    adjudication = validate_proposal_adjudication(
+        workspace.read_json(adjudicated["adjudication_sha256"])
+    )
+    assert adjudication["decision"] == "accept_limited"
+    assert adjudication["review_budget_sha256"] == second[
+        "review_budget_sha256"
+    ]
+    assert workspace.read_json(adjudication["reviewer_receipt_sha256"])[
+        "role"
+    ] == "research_reviewer"
+    diagnostic = workspace.read_json(
+        adjudicated["diagnostic_experiment_sha256"]
+    )
+    assert diagnostic["claim"].startswith(
+        "This is a bounded execution diagnostic."
+    )
+
+
+def test_adjudicator_cannot_downgrade_hard_blocker() -> None:
+    workspace = MemoryWorkspace()
+    artifacts = _base_artifacts(workspace)
+    reviewer = FakeReviewer()
+    reviewer.design_findings = [
+        {
+            "rule_id": "hard_blocker",
+            "evidence_ids": [],
+            "message": "The claim cannot be tested with the available sources.",
+        }
+    ]
+    registry = _registry(workspace, reviewer=reviewer)
+    _, second = _review_design_twice(registry, artifacts)
+
+    with pytest.raises(
+        ArtifactValidationError, match="cannot downgrade a hard blocker"
+    ):
+        _invoke(
+            registry.resolve(PROPOSAL_ADJUDICATE_CAPABILITY),
             {
                 "candidate_sha256": artifacts["candidate_sha"],
                 "method_sha256": artifacts["method_sha"],
                 "experiment_plan_sha256": artifacts["experiment_sha"],
                 "evidence_view_sha256": artifacts["view_sha"],
+                "ledger_sha256": second["ledger_sha256"],
+                "review_budget_sha256": second["review_budget_sha256"],
             },
         )
+
 
 def test_cross_artifact_drift_stops_before_review_and_card_compile() -> None:
     workspace = MemoryWorkspace()
@@ -514,12 +619,22 @@ def test_cross_artifact_drift_stops_before_review_and_card_compile() -> None:
         "method_sha256": foreign_sha,
         "experiment_plan_sha256": artifacts["experiment_sha"],
         "evidence_view_sha256": artifacts["view_sha"],
+        "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
+        "previous_review_budget_sha256": "0" * 64,
     }
     with pytest.raises(ArtifactValidationError, match="another hypothesis"):
         _invoke(registry.resolve(DESIGN_REVIEW_CAPABILITY), common)
     assert reviewer.design_calls == 0
     with pytest.raises(ArtifactValidationError, match="another hypothesis"):
-        _invoke(registry.resolve(EXECUTION_CARD_CAPABILITY), common)
+        _invoke(
+            registry.resolve(EXECUTION_CARD_CAPABILITY),
+            {
+                "candidate_sha256": artifacts["candidate_sha"],
+                "method_sha256": foreign_sha,
+                "experiment_plan_sha256": artifacts["experiment_sha"],
+                "evidence_view_sha256": artifacts["view_sha"],
+            },
+        )
 
 def test_sparse_revision_preserves_unowned_state_and_keeps_issues_open() -> None:
     workspace = MemoryWorkspace()
@@ -542,12 +657,7 @@ def test_sparse_revision_preserves_unowned_state_and_keeps_issues_open() -> None
     registry = _registry(workspace, proposer=proposer, reviewer=reviewer)
     reviewed = _invoke(
         registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "experiment_plan_sha256": artifacts["experiment_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-        },
+        _design_review_inputs(artifacts),
     )
     revised = _invoke(
         registry.resolve(DESIGN_REVISE_CAPABILITY),
@@ -659,12 +769,7 @@ def test_design_revision_handles_owned_issue_without_claiming_evidence_gap_close
     registry = _registry(workspace, proposer=proposer, reviewer=reviewer)
     reviewed = _invoke(
         registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "experiment_plan_sha256": artifacts["experiment_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-        },
+        _design_review_inputs(artifacts),
     )
 
     revised = _invoke(
@@ -695,12 +800,7 @@ def test_package_requires_accepted_hypothesis_and_fresh_clean_design_review() ->
     registry = _registry(workspace, reviewer=reviewer)
     reviewed = _invoke(
         registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "experiment_plan_sha256": artifacts["experiment_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-        },
+        _design_review_inputs(artifacts),
     )
     card = _invoke(
         registry.resolve(EXECUTION_CARD_CAPABILITY),
@@ -767,12 +867,7 @@ def test_package_requires_accepted_hypothesis_and_fresh_clean_design_review() ->
     ]
     open_review = _invoke(
         registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "experiment_plan_sha256": artifacts["experiment_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-        },
+        _design_review_inputs(artifacts),
     )
     with pytest.raises(ArtifactValidationError, match="clean independently reviewed"):
         _invoke(

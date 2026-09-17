@@ -14,6 +14,8 @@
 
 完整执行卡现在可以冻结 `subject_api` 实验：端口 catalog、条件、prompt、材料、随机参数、重复次数、指标和停止条件先进入独立设计复核。`independent` 由 Harness 按 condition × replicate 实际调用；`round_robin` 按冻结 agent 顺序和 rounds 逐轮调用，每轮原始请求、响应、usage 和 receipt 都进入审计 Store，前序响应只从已保存字节形成后续 transcript。模型自报数字不能直接成为测量；`analysis_plan` 只对已保存响应做确定性聚合，随后仍须独立结果复核。执行失败或不确定响应不能被改写成科学负结果。
 
+Proposal 设计评审受持久化 review budget 约束：每轮独立 Reviewer 保存候选、ledger、issue 指纹、开放问题数量及净变化，第二轮仍有实质问题时不再继续无界 narrow/method/experiment 修订，而由独立 Reviewer 做一次有界裁决。裁决只能选择受限执行、资源待备、停止进入论文或硬阻塞；模型决定路线，Harness 继续校验 Evidence、资源、预算、reviewer receipt 和 issue 类别。裁决为受限执行时生成只验证可执行性和可复核测量的 diagnostic experiment，不得把它写成原方向假设的支持证据。
+
 ### 参考线索的处理边界
 
 用户给出的链接只是研究入口。系统会记录 URL、类型、备注和未核验状态，作为 Policy 可选择的检索与全文核查线索；只有现有来源适配器取得原文、版本身份和独立评审后，才能进入正式研究依据。无法映射到现有适配器的博客、项目或本地材料必须作为待处理线索报告给 Policy，不得伪装成已获取来源。不会为了迎合参考文献预设假设、实验步骤或预期结论。

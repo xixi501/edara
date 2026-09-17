@@ -7,7 +7,7 @@ from typing import Mapping, Protocol, Sequence
 from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
 from .experiment_resources import RESOURCE_PREPARE_CAPABILITY, prepare_experiment_resources
-from .proposal_contracts import PROPOSAL_HYPOTHESIS_REVIEW_RULES, ZERO_SHA256, build_agent_proposal_package, build_complete_experiment_plan, build_hypothesis_semantic_fingerprint, build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_minimum_experiment_plan, build_problem_anchor, build_proposal_design_review_binding, build_proposal_issue, build_proposal_issue_from_finding, build_proposal_issue_ledger, build_proposal_revision, compile_complete_execution_card, compile_diagnostic_execution_card, validate_execution_card, validate_experiment_plan, validate_hypothesis_candidate, validate_hypothesis_review, validate_hypothesis_set, validate_method_design, validate_problem_anchor, validate_proposal_evidence_binding, validate_proposal_evidence_membership, validate_proposal_evidence_view, validate_proposal_issue_ledger, validate_proposal_role_identities
+from .proposal_contracts import PROPOSAL_HYPOTHESIS_REVIEW_RULES, ZERO_SHA256, COMPLETE_EXPERIMENT_PLAN_SCHEMA, build_agent_proposal_package, build_complete_experiment_plan, build_hypothesis_semantic_fingerprint, build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_minimum_experiment_plan, build_problem_anchor, build_proposal_adjudication, build_proposal_design_review_binding, build_proposal_issue, build_proposal_issue_from_finding, build_proposal_issue_ledger, build_proposal_review_budget, build_proposal_revision, compile_complete_execution_card, compile_diagnostic_execution_card, validate_execution_card, validate_experiment_plan, validate_hypothesis_candidate, validate_hypothesis_review, validate_hypothesis_set, validate_method_design, validate_problem_anchor, validate_proposal_evidence_binding, validate_proposal_evidence_membership, validate_proposal_evidence_view, validate_proposal_issue_ledger, validate_proposal_review_budget, validate_proposal_role_identities
 from .research_contracts import validate_research_model_call, validate_research_scope
 from .research_evidence_skills import ResearchWorkspace
 from .skill import SkillPort, SkillRegistry
@@ -41,6 +41,9 @@ DESIGN_REVIEW_CAPABILITY = "proposal.design.review"
 
 
 DESIGN_REVISE_CAPABILITY = "proposal.design.revise"
+
+
+PROPOSAL_ADJUDICATE_CAPABILITY = "proposal.adjudicate"
 
 
 EXECUTION_CARD_CAPABILITY = "proposal.execution_card.compile"
@@ -175,9 +178,30 @@ class ProposalReviewerPort(Protocol):
         evidence_view: Mapping[str, object],
     ) -> tuple[Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]]: ...
 
+    def adjudicate(
+        self,
+        *,
+        candidate: Mapping[str, object],
+        method: Mapping[str, object],
+        experiment: Mapping[str, object],
+        evidence_view: Mapping[str, object],
+        ledger: Mapping[str, object],
+        review_budget: Mapping[str, object],
+    ) -> tuple[Mapping[str, object], Mapping[str, object] | None, Mapping[str, int]]: ...
+
 
 def _digest(value: object) -> str:
     return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+
+
+def _proposal_issue_fingerprint(issue: Mapping[str, object]) -> str:
+    return _digest(
+        {
+            "failure_class": issue["failure_class"],
+            "rule_id": issue["rule_id"],
+            "target_paths": issue["target_paths"],
+        }
+    )
 
 
 _IDENTITY_FIELDS = {"adapter_id", "model_id", "provider_endpoint_id"}
@@ -1258,8 +1282,20 @@ class ProposalDesignReviewSkill(_ProposalSkill):
             skill_id="skill.proposal.design-review",
             skill_version="v1",
             capability_id=DESIGN_REVIEW_CAPABILITY,
-            input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256", "experiment_plan_sha256": "sha256", "method_sha256": "sha256"},
-            output_schema={"accepted": "boolean", "issue_count": "integer", "ledger_sha256": "sha256"},
+            input_schema={
+                "candidate_sha256": "sha256",
+                "evidence_view_sha256": "sha256",
+                "experiment_plan_sha256": "sha256",
+                "hypothesis_review_sha256": "sha256",
+                "method_sha256": "sha256",
+                "previous_review_budget_sha256": "sha256",
+            },
+            output_schema={
+                "accepted": "boolean",
+                "issue_count": "integer",
+                "ledger_sha256": "sha256",
+                "review_budget_sha256": "sha256",
+            },
             required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
             evidence_requirement="independent_evaluator",
             failure_classes=["budget_exhausted", "gate_rejected", "harness_failure", "plan_error", "resource_unavailable"],
@@ -1316,8 +1352,65 @@ class ProposalDesignReviewSkill(_ProposalSkill):
         ledger = validate_generated(getattr(self.reviewer, "model", None), validate_review_output)
         issues = ledger["issues"]
         reference = self.workspace.write_json(ledger)
-        artifacts = [str(reference["sha256"]), receipt_sha]
-        return self._complete(call, reason="proposal_design_independently_reviewed", outputs={"accepted": not issues, "issue_count": len(issues), "ledger_sha256": reference["sha256"]}, artifacts=artifacts, usage=usage, outcome="positive" if not issues else "inconclusive")
+        previous_budget_sha = str(call["inputs"]["previous_review_budget_sha256"])
+        if previous_budget_sha == ZERO_SHA256:
+            previous_round = 0
+            previous_fingerprints: set[str] = set()
+            previous_open = 0
+        else:
+            previous_budget = validate_proposal_review_budget(
+                self.workspace.read_json(previous_budget_sha)
+            )
+            previous_round = int(previous_budget["design_review_round"])
+            previous_fingerprints = set(previous_budget["issue_fingerprints"])
+            previous_open = int(previous_budget["open_issue_count"])
+        open_issues = [item for item in issues if item["status"] == "open"]
+        fingerprints = {
+            _proposal_issue_fingerprint(item) for item in open_issues
+        }
+        round_number = previous_round + 1
+        resolved_count = len(previous_fingerprints - fingerprints)
+        new_count = len(fingerprints - previous_fingerprints)
+        revision_budget_exhausted = round_number >= 2 and any(
+            item["required_action"] != "request_evidence"
+            for item in open_issues
+        )
+        review_budget = build_proposal_review_budget(
+            previous_budget_sha256=previous_budget_sha,
+            candidate_sha256=_digest(candidate),
+            hypothesis_review_sha256=str(
+                call["inputs"]["hypothesis_review_sha256"]
+            ),
+            design_review_round=round_number,
+            ledger_sha256=_digest(ledger),
+            reviewer_receipt_sha256=receipt_sha,
+            issue_fingerprints=sorted(fingerprints),
+            previous_open_issue_count=previous_open,
+            open_issue_count=len(open_issues),
+            resolved_issue_count=resolved_count,
+            new_issue_count=new_count,
+            issue_delta=len(open_issues) - previous_open,
+            revision_budget_exhausted=revision_budget_exhausted,
+        )
+        budget_reference = self.workspace.write_json(review_budget)
+        artifacts = [
+            str(reference["sha256"]),
+            str(budget_reference["sha256"]),
+            receipt_sha,
+        ]
+        return self._complete(
+            call,
+            reason="proposal_design_independently_reviewed",
+            outputs={
+                "accepted": not issues,
+                "issue_count": len(issues),
+                "ledger_sha256": reference["sha256"],
+                "review_budget_sha256": budget_reference["sha256"],
+            },
+            artifacts=artifacts,
+            usage=usage,
+            outcome="positive" if not issues else "inconclusive",
+        )
 
 
 def _replace_top_level(document: dict[str, object], path: str, value: object, prefix: str) -> None:
@@ -1592,6 +1685,235 @@ class ExecutionCardCompileSkill(_ProposalSkill):
         return self._complete(call, reason="diagnostic_execution_card_compiled", outputs={"execution_card_sha256": reference["sha256"]}, artifacts=[str(reference["sha256"])])
 
 
+class ProposalAdjudicateSkill(_ProposalSkill):
+    """Bound the scientific revision cycle and freeze a diagnostic route."""
+
+    def __init__(
+        self,
+        workspace: ResearchWorkspace,
+        reviewer: ProposalReviewerPort,
+        proposer_identity: Mapping[str, object],
+    ) -> None:
+        super().__init__(workspace)
+        self.reviewer = reviewer
+        self.proposer_identity, self.reviewer_identity = _independent_identities(
+            proposer_identity, reviewer.identity
+        )
+        if self._bind_model_port(reviewer, role="reviewer") != self.reviewer_identity:
+            raise ArtifactValidationError("Proposal reviewer identity drifted.")
+        self._spec = build_skill_spec(
+            skill_id="skill.proposal.adjudicate",
+            skill_version="v1",
+            capability_id=PROPOSAL_ADJUDICATE_CAPABILITY,
+            input_schema={
+                "candidate_sha256": "sha256",
+                "evidence_view_sha256": "sha256",
+                "experiment_plan_sha256": "sha256",
+                "ledger_sha256": "sha256",
+                "method_sha256": "sha256",
+                "review_budget_sha256": "sha256",
+            },
+            output_schema={
+                "adjudication_sha256": "sha256",
+                "diagnostic_experiment_sha256": "sha256",
+            },
+            required_permissions=[
+                "filesystem_read",
+                "filesystem_write",
+                "model_calls",
+            ],
+            evidence_requirement="independent_evaluator",
+            failure_classes=[
+                "budget_exhausted",
+                "gate_rejected",
+                "harness_failure",
+                "plan_error",
+                "resource_unavailable",
+            ],
+            idempotency="content_hash",
+            compensation_action=None,
+        )
+
+    def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
+        call = self._call(invocation)
+        candidate_sha = str(call["inputs"]["candidate_sha256"])
+        method_sha = str(call["inputs"]["method_sha256"])
+        experiment_sha = str(call["inputs"]["experiment_plan_sha256"])
+        ledger_sha = str(call["inputs"]["ledger_sha256"])
+        budget_sha = str(call["inputs"]["review_budget_sha256"])
+        evidence_sha = str(call["inputs"]["evidence_view_sha256"])
+        candidate = validate_hypothesis_candidate(self.workspace.read_json(candidate_sha))
+        method = validate_method_design(self.workspace.read_json(method_sha))
+        experiment = validate_experiment_plan(self.workspace.read_json(experiment_sha))
+        ledger = validate_proposal_issue_ledger(self.workspace.read_json(ledger_sha))
+        budget = validate_proposal_review_budget(self.workspace.read_json(budget_sha))
+        view = validate_proposal_evidence_view(self.workspace.read_json(evidence_sha))
+        _validate_design_chain(
+            candidate=candidate,
+            method=method,
+            experiment=experiment,
+            evidence_view=view,
+        )
+        if (
+            ledger["candidate_sha256"] != _digest(candidate)
+            or budget["ledger_sha256"] != _digest(ledger)
+            or budget["candidate_sha256"] != _digest(candidate)
+        ):
+            raise ArtifactValidationError(
+                "Proposal adjudication review budget is stale or cross-bound."
+            )
+        if budget["revision_budget_exhausted"] is not True:
+            raise ArtifactValidationError(
+                "Proposal adjudication requires the exhausted review budget."
+            )
+        identities = validate_proposal_role_identities(
+            proposer_identity=self.proposer_identity,
+            reviewer_identity=self.reviewer_identity,
+        )
+        if (
+            ledger["proposer_identity"] != identities["proposer"]
+            or ledger["reviewer_identity"] != identities["reviewer"]
+            or budget["reviewer_receipt_sha256"]
+            != ledger["reviewer_receipt_sha256"]
+        ):
+            raise ArtifactValidationError(
+                "Proposal adjudication reviewer role binding differs."
+            )
+        _validate_bound_reviewer_receipt(
+            self.workspace,
+            ledger["reviewer_receipt_sha256"],
+            identities["reviewer"],
+        )
+        if (
+            _model_identity(self.reviewer.identity, "Proposal reviewer identity")
+            != self.reviewer_identity
+        ):
+            raise ArtifactValidationError("Proposal reviewer identity drifted.")
+        payload, receipt, usage = self.reviewer.adjudicate(
+            candidate=candidate,
+            method=method,
+            experiment=experiment,
+            evidence_view=view,
+            ledger=ledger,
+            review_budget=budget,
+        )
+        receipt_sha, usage = self._write_model_receipt(receipt, usage)
+        from .output_feedback import validate_generated
+
+        payload = validate_generated(
+            getattr(self.reviewer, "model", None),
+            lambda: _exact_model_payload(
+                payload,
+                fields=frozenset({"decision", "limitations", "reason_code"}),
+                context="Proposal adjudicator output",
+            ),
+        )
+        decision = str(payload["decision"])
+        if decision not in {
+            "accept_limited",
+            "resource_pending",
+            "stop_to_paper",
+            "hard_block",
+        }:
+            raise ArtifactValidationError(
+                "Proposal adjudicator decision is invalid."
+            )
+        issues = [item for item in ledger["issues"] if item["status"] == "open"]
+        classes = {str(item["failure_class"]) for item in issues}
+        if not issues and decision != "accept_limited":
+            raise ArtifactValidationError(
+                "Proposal adjudicator cannot block a review without open issues."
+            )
+        if "hard_blocker" in classes and decision != "hard_block":
+            raise ArtifactValidationError(
+                "Proposal adjudicator cannot downgrade a hard blocker."
+            )
+        if classes and classes <= {"acquisition_required"} and decision != "resource_pending":
+            raise ArtifactValidationError(
+                "Proposal adjudicator must preserve an acquisition-only block."
+            )
+        if decision == "resource_pending" and classes - {"acquisition_required"}:
+            raise ArtifactValidationError(
+                "Proposal adjudicator cannot route substantive issues as resources."
+            )
+        if decision == "hard_block" and "hard_blocker" not in classes:
+            raise ArtifactValidationError(
+                "Proposal adjudicator requires a reviewed hard blocker."
+            )
+        fingerprints = sorted(_proposal_issue_fingerprint(item) for item in issues)
+        if decision == "accept_limited":
+            body = {
+                key: value
+                for key, value in experiment.items()
+                if key not in {"plan_id", "schema_version"}
+            }
+            body.update(
+                claim=(
+                    "This is a bounded execution diagnostic. It records whether the "
+                    "frozen procedure runs and produces independently recomputable "
+                    "measurements; it does not test the original directional hypothesis."
+                ),
+                success_rule=(
+                    "Valid execution requires all frozen conditions and replicates to "
+                    "complete and the independent recomputation to match the raw "
+                    "measurements within the frozen tolerance."
+                ),
+                failure_interpretation=(
+                    "Execution is invalid if required outputs, raw responses, coverage "
+                    "or independent recomputation are missing. This is not a scientific "
+                    "falsification of the original hypothesis."
+                ),
+            )
+            if experiment["schema_version"] == COMPLETE_EXPERIMENT_PLAN_SCHEMA:
+                body["inconclusive_interpretation"] = (
+                    "The original mechanism and directional hypothesis remain unresolved; "
+                    "any observed difference is exploratory and cannot support a claim."
+                )
+            diagnostic = (
+                build_complete_experiment_plan(**body)
+                if experiment["schema_version"] == COMPLETE_EXPERIMENT_PLAN_SCHEMA
+                else build_minimum_experiment_plan(**body)
+            )
+        elif decision == "resource_pending":
+            diagnostic = experiment
+        else:
+            diagnostic = None
+        diagnostic_sha = (
+            ZERO_SHA256
+            if diagnostic is None
+            else str(self.workspace.write_json(diagnostic)["sha256"])
+        )
+        adjudication = build_proposal_adjudication(
+            candidate_sha256=_digest(candidate),
+            method_sha256=_digest(method),
+            experiment_plan_sha256=_digest(experiment),
+            diagnostic_experiment_sha256=diagnostic_sha,
+            ledger_sha256=_digest(ledger),
+            review_budget_sha256=budget_sha,
+            decision=decision,
+            reason_code=str(payload["reason_code"]),
+            issue_fingerprints=fingerprints,
+            limitations=payload["limitations"],
+            reviewer_identity=self.reviewer_identity,
+            reviewer_receipt_sha256=receipt_sha,
+        )
+        adjudication_ref = self.workspace.write_json(adjudication)
+        artifacts = [str(adjudication_ref["sha256"]), receipt_sha]
+        if diagnostic_sha != ZERO_SHA256:
+            artifacts.append(diagnostic_sha)
+        return self._complete(
+            call,
+            reason="proposal_adjudicated",
+            outputs={
+                "adjudication_sha256": adjudication_ref["sha256"],
+                "diagnostic_experiment_sha256": diagnostic_sha,
+            },
+            artifacts=artifacts,
+            usage=usage,
+            outcome="positive" if decision != "hard_block" else "negative",
+        )
+
+
 class ExperimentResourcePrepareSkill(_ProposalSkill):
     """Resolve and acquire the assets declared by one complete execution card."""
 
@@ -1789,6 +2111,9 @@ class ProposalDesignCapabilityPack:
                 self.workspace, self.reviewer, self.proposer.identity
             ),
             ProposalDesignReviseSkill(self.workspace, self.proposer, joint_review=self.joint_review),
+            ProposalAdjudicateSkill(
+                self.workspace, self.reviewer, self.proposer.identity
+            ),
             ExecutionCardCompileSkill(self.workspace),
             ProposalPackageProjectSkill(self.workspace, joint_review=self.joint_review),
         )
@@ -1861,6 +2186,7 @@ PROPOSAL_CAPABILITIES = (
     EXPERIMENT_DESIGN_CAPABILITY,
     DESIGN_REVIEW_CAPABILITY,
     DESIGN_REVISE_CAPABILITY,
+    PROPOSAL_ADJUDICATE_CAPABILITY,
     EXECUTION_CARD_CAPABILITY,
     PACKAGE_PROJECT_CAPABILITY,
 )
@@ -1878,6 +2204,7 @@ PROPOSAL_EXECUTION_MODES = {
     EXPERIMENT_DESIGN_CAPABILITY: "policy_choice",
     DESIGN_REVIEW_CAPABILITY: "reviewer_gate",
     DESIGN_REVISE_CAPABILITY: "policy_choice",
+    PROPOSAL_ADJUDICATE_CAPABILITY: "kernel_auto",
     EXECUTION_CARD_CAPABILITY: "kernel_auto",
     PACKAGE_PROJECT_CAPABILITY: "kernel_auto",
     RESOURCE_PREPARE_CAPABILITY: "policy_choice",

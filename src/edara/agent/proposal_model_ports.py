@@ -396,6 +396,54 @@ class ProposalModelReviewer(_ProposalModelPort):
                          "when no blocking issue is supported; resource absence belongs to the acquisition rule."),
         ), "issues")
 
+    def adjudicate(
+        self,
+        *,
+        candidate,
+        method,
+        experiment,
+        evidence_view,
+        ledger,
+        review_budget,
+    ):
+        return self._call(
+            system=_REVIEWER_SYSTEM,
+            operation="adjudicate_proposal",
+            contract={
+                "exact_fields": ["decision", "reason_code", "limitations"],
+                "decision": (
+                    "accept_limited, resource_pending, stop_to_paper or hard_block"
+                ),
+                "reason_code": "identifier",
+                "limitations": (
+                    "nonempty list for accept_limited/resource_pending; "
+                    "the unresolved scientific boundaries or resource gaps"
+                ),
+            },
+            inputs={
+                "candidate": candidate,
+                "method": method,
+                "experiment": experiment,
+                "evidence_view": proposal_review_evidence_view(
+                    evidence_view, design=True
+                ),
+                "ledger": ledger,
+                "review_budget": review_budget,
+            },
+            instruction=(
+                "Choose exactly one bounded continuation after the Proposal review "
+                "budget is exhausted. Use accept_limited only when the frozen design "
+                "can produce a valid diagnostic without supporting the original "
+                "directional claim. Use resource_pending only when every remaining "
+                "issue is a concrete missing resource. Use stop_to_paper when the "
+                "remaining uncertainty must be reported without executing a fabricated "
+                "claim. Use hard_block only for a reviewed hard blocker. Do not change "
+                "Evidence, remove issues, invent resources, or convert uncertainty into "
+                "supporting evidence. State the exact limitations that must propagate "
+                "to the experiment and paper."
+            ),
+        )
+
 
 _EXPERIMENT_IMPLEMENTATION_REVIEW_SYSTEM = (
     "You are E-DARA's independent experiment implementation reviewer. Return exactly one JSON object "

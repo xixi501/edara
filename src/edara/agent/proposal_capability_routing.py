@@ -22,8 +22,10 @@ from .proposal_contracts import (
     validate_hypothesis_set,
     validate_method_design,
     validate_experiment_plan,
+    validate_proposal_adjudication,
     validate_proposal_evidence_view,
     validate_proposal_issue_ledger,
+    validate_proposal_review_budget,
     validate_proposal_revision,
 )
 from .proposal_skills import (
@@ -39,6 +41,7 @@ from .proposal_skills import (
     HYPOTHESIS_SELECT_CAPABILITY,
     METHOD_DESIGN_CAPABILITY,
     PACKAGE_PROJECT_CAPABILITY,
+    PROPOSAL_ADJUDICATE_CAPABILITY,
     PROBLEM_ANCHOR_CAPABILITY,
     PROPOSAL_CAPABILITIES,
     PROPOSAL_EXECUTION_MODES,
@@ -130,6 +133,7 @@ PROPOSAL_PRIMARY_OUTPUT = {
     EXPERIMENT_DESIGN_CAPABILITY: "experiment_plan_sha256",
     DESIGN_REVIEW_CAPABILITY: "ledger_sha256",
     DESIGN_REVISE_CAPABILITY: "revision_sha256",
+    PROPOSAL_ADJUDICATE_CAPABILITY: "adjudication_sha256",
     EXECUTION_CARD_CAPABILITY: "execution_card_sha256",
     PACKAGE_PROJECT_CAPABILITY: "proposal_package_sha256",
     RESOURCE_PREPARE_CAPABILITY: "preparation_sha256",
@@ -182,6 +186,7 @@ _OBLIGATION_KIND = {
     SUBJECT_API_CAPABILITY: "model_under_test_observed",
     DESIGN_REVIEW_CAPABILITY: "proposal_review_complete",
     DESIGN_REVISE_CAPABILITY: "blocking_issues_resolved",
+    PROPOSAL_ADJUDICATE_CAPABILITY: "blocking_issues_resolved",
     EXECUTION_CARD_CAPABILITY: "diagnostic_handoff_verified",
     PACKAGE_PROJECT_CAPABILITY: "diagnostic_handoff_verified",
 }
@@ -1103,6 +1108,20 @@ class ProposalDesignCoordinator:
                 **({'definition_review_sha256':definition_review_sha} if self.separated else {}),
             }
         elif capability_id == DESIGN_REVIEW_CAPABILITY:
+            try:
+                previous_review_budget_sha = self.latest_execution_output(
+                    store,
+                    [(DESIGN_REVIEW_CAPABILITY, "review_budget_sha256")],
+                )
+            except ArtifactValidationError:
+                previous_review_budget_sha = ZERO_SHA256
+            try:
+                hypothesis_review_sha = self.latest_execution_output(
+                    store,
+                    [(HYPOTHESIS_REVIEW_CAPABILITY, "review_sha256")],
+                )
+            except ArtifactValidationError:
+                hypothesis_review_sha = ZERO_SHA256
             if node_id.startswith(REVISION_CONTINUATION_PREFIX):
                 revised = self.bound_revision_artifacts(
                     head=context.head, plan=plan, node=node
@@ -1121,7 +1140,9 @@ class ProposalDesignCoordinator:
                 "candidate_sha256": candidate_sha,
                 "evidence_view_sha256": view_sha,
                 "experiment_plan_sha256": experiment_sha,
+                "hypothesis_review_sha256": hypothesis_review_sha,
                 "method_sha256": method_sha,
+                "previous_review_budget_sha256": previous_review_budget_sha,
             }
         elif capability_id == DESIGN_REVISE_CAPABILITY:
             review = dependency(DESIGN_REVIEW_CAPABILITY)
@@ -1137,16 +1158,82 @@ class ProposalDesignCoordinator:
                     0 if "narrow" in node_id else (1 if "method" in node_id else 2)
                 ),
             }
-        elif capability_id == EXECUTION_CARD_CAPABILITY:
+        elif capability_id == PROPOSAL_ADJUDICATE_CAPABILITY:
             review = dependency(DESIGN_REVIEW_CAPABILITY)
             inputs = {
-                "candidate_sha256": input_value(review, "candidate_sha256"),
-                "evidence_view_sha256": input_value(review, "evidence_view_sha256"),
-                "experiment_plan_sha256": input_value(
-                    review, "experiment_plan_sha256"
+                "candidate_sha256": self.latest_execution_output(
+                    store,
+                    [
+                        (HYPOTHESIS_SELECT_CAPABILITY, "selected_candidate_sha256"),
+                        (HYPOTHESIS_COMPOSE_CAPABILITY, "candidate_sha256"),
+                        (HYPOTHESIS_RIVAL_CAPABILITY, "candidate_sha256"),
+                    ],
+                    plan=plan,
                 ),
-                "method_sha256": input_value(review, "method_sha256"),
+                "method_sha256": self.latest_execution_output(
+                    store, [(METHOD_DESIGN_CAPABILITY, "method_sha256")], plan=plan
+                ),
+                "experiment_plan_sha256": self.latest_execution_output(
+                    store,
+                    [(EXPERIMENT_DESIGN_CAPABILITY, "experiment_plan_sha256")],
+                    plan=plan,
+                ),
+                "ledger_sha256": output(review, "ledger_sha256"),
+                "review_budget_sha256": output(
+                    review, "review_budget_sha256"
+                ),
+                "evidence_view_sha256": self.latest_execution_output(
+                    store,
+                    [
+                        (EVIDENCE_BIND_CAPABILITY, "evidence_view_sha256"),
+                        (EXPLORATION_BIND_CAPABILITY, "evidence_view_sha256"),
+                        (RESEARCH_BIND_CAPABILITY, "evidence_view_sha256"),
+                    ],
+                    plan=plan,
+                ),
             }
+        elif capability_id == EXECUTION_CARD_CAPABILITY:
+            try:
+                review = dependency(DESIGN_REVIEW_CAPABILITY)
+            except ArtifactValidationError:
+                adjudication = dependency(PROPOSAL_ADJUDICATE_CAPABILITY)
+                inputs = {
+                    "candidate_sha256": self.latest_execution_output(
+                        store,
+                        [
+                            (HYPOTHESIS_SELECT_CAPABILITY, "selected_candidate_sha256"),
+                            (HYPOTHESIS_COMPOSE_CAPABILITY, "candidate_sha256"),
+                            (HYPOTHESIS_RIVAL_CAPABILITY, "candidate_sha256"),
+                        ],
+                        plan=plan,
+                    ),
+                    "evidence_view_sha256": self.latest_execution_output(
+                        store,
+                        [
+                            (EVIDENCE_BIND_CAPABILITY, "evidence_view_sha256"),
+                            (EXPLORATION_BIND_CAPABILITY, "evidence_view_sha256"),
+                            (RESEARCH_BIND_CAPABILITY, "evidence_view_sha256"),
+                        ],
+                        plan=plan,
+                    ),
+                    "experiment_plan_sha256": output(
+                        adjudication, "diagnostic_experiment_sha256"
+                    ),
+                    "method_sha256": self.latest_execution_output(
+                        store,
+                        [(METHOD_DESIGN_CAPABILITY, "method_sha256")],
+                        plan=plan,
+                    ),
+                }
+            else:
+                inputs = {
+                    "candidate_sha256": input_value(review, "candidate_sha256"),
+                    "evidence_view_sha256": input_value(review, "evidence_view_sha256"),
+                    "experiment_plan_sha256": input_value(
+                        review, "experiment_plan_sha256"
+                    ),
+                    "method_sha256": input_value(review, "method_sha256"),
+                }
         elif capability_id == SUBJECT_API_CAPABILITY:
             card = dependency(EXECUTION_CARD_CAPABILITY)
             inputs = {
@@ -1279,19 +1366,36 @@ class ProposalDesignCoordinator:
                    for parent in plan["nodes"] if parent["node_id"] in node["dependencies"]):
                 review = dependency(PAPER_REVIEW_CAPABILITY)
                 inputs = {
+                    "adjudication_sha256": ZERO_SHA256,
                     "feedback_decision_sha256": ZERO_SHA256,
                     "previous_manuscript_sha256": input_value(review, "manuscript_sha256"),
                     "paper_review_sha256": output(review, "paper_review_sha256"),
                     "paper_materials_sha256": input_value(review, "paper_materials_sha256"),
                 }
             else:
-                feedback = dependency(*FEEDBACK_ACTIONS)
-                inputs = {
-                    "feedback_decision_sha256": output(feedback, "feedback_decision_sha256"),
-                    "previous_manuscript_sha256": ZERO_SHA256,
-                    "paper_review_sha256": ZERO_SHA256,
-                    "paper_materials_sha256": ZERO_SHA256,
-                }
+                try:
+                    feedback = dependency(*FEEDBACK_ACTIONS)
+                except ArtifactValidationError:
+                    adjudication = dependency(PROPOSAL_ADJUDICATE_CAPABILITY)
+                    inputs = {
+                        "adjudication_sha256": output(
+                            adjudication, "adjudication_sha256"
+                        ),
+                        "feedback_decision_sha256": ZERO_SHA256,
+                        "previous_manuscript_sha256": ZERO_SHA256,
+                        "paper_review_sha256": ZERO_SHA256,
+                        "paper_materials_sha256": ZERO_SHA256,
+                    }
+                else:
+                    inputs = {
+                        "adjudication_sha256": ZERO_SHA256,
+                        "feedback_decision_sha256": output(
+                            feedback, "feedback_decision_sha256"
+                        ),
+                        "previous_manuscript_sha256": ZERO_SHA256,
+                        "paper_review_sha256": ZERO_SHA256,
+                        "paper_materials_sha256": ZERO_SHA256,
+                    }
         elif capability_id == PAPER_REVIEW_CAPABILITY:
             compose = dependency(PAPER_COMPOSE_CAPABILITY)
             inputs = {
@@ -2032,56 +2136,96 @@ class ProposalDesignCoordinator:
                 observations.append(gap)
                 install_recovery(gap_sha)
             if ledger["issues"]:
+                review_budget = validate_proposal_review_budget(
+                    self.workspace.read_json(str(outputs["review_budget_sha256"]))
+                )
                 classes = {
                     str(item["failure_class"])
                     for item in ledger["issues"]
                     if item["required_action"] != "request_evidence"
                 }
-                strategies = []
-                if "overclaim" in classes:
-                    strategies.append("narrow")
-                if "method_error" in classes:
-                    strategies.append("method")
-                if "experiment_unidentifiable" in classes:
-                    strategies.append("experiment")
-                if self.joint_review and not strategies and classes - {"acquisition_required"}:
-                    # A design defect may still permit a changed local design.
-                    strategies.append('experiment')
-                for strategy in strategies:
+                if (
+                    review_budget["revision_budget_exhausted"]
+                    and classes - {"acquisition_required"}
+                ):
                     add(
-                        DESIGN_REVISE_CAPABILITY,
-                        [node_id],
-                        {
-                            "ledger_sha256": outputs["ledger_sha256"],
-                            "strategy": strategy,
-                        },
-                        state="ready",
-                        prefix=f"node-proposal-revise-{strategy}-",
-                    )
-                if "acquisition_required" in classes:
-                    add(
-                        EXECUTION_CARD_CAPABILITY,
+                        PROPOSAL_ADJUDICATE_CAPABILITY,
                         [node_id],
                         outputs,
                         state="ready",
-                        prefix="node-proposal-resource-card-",
+                        prefix="node-proposal-adjudicate-",
                     )
-                if "hard_blocker" in classes:
-                    add(
-                        DESIGN_REVISE_CAPABILITY,
-                        [node_id],
-                        {"ledger_sha256": outputs["ledger_sha256"]},
-                        state="ready",
-                        prefix=HARD_BLOCK_PREFIX,
-                    )
-                if not strategies and not classes.intersection(
-                    {"acquisition_required", "hard_blocker"}
-                ) and not gaps:
-                    raise ArtifactValidationError(
-                        "Proposal review has no honest continuation."
-                    )
+                else:
+                    strategies = []
+                    if "overclaim" in classes:
+                        strategies.append("narrow")
+                    if "method_error" in classes:
+                        strategies.append("method")
+                    if "experiment_unidentifiable" in classes:
+                        strategies.append("experiment")
+                    if self.joint_review and not strategies and classes - {"acquisition_required"}:
+                        # A design defect may still permit a changed local design.
+                        strategies.append("experiment")
+                    for strategy in strategies:
+                        add(
+                            DESIGN_REVISE_CAPABILITY,
+                            [node_id],
+                            {
+                                "ledger_sha256": outputs["ledger_sha256"],
+                                "strategy": strategy,
+                            },
+                            state="ready",
+                            prefix=f"node-proposal-revise-{strategy}-",
+                        )
+                    if "acquisition_required" in classes:
+                        add(
+                            EXECUTION_CARD_CAPABILITY,
+                            [node_id],
+                            outputs,
+                            state="ready",
+                            prefix="node-proposal-resource-card-",
+                        )
+                    if "hard_blocker" in classes:
+                        add(
+                            DESIGN_REVISE_CAPABILITY,
+                            [node_id],
+                            {"ledger_sha256": outputs["ledger_sha256"]},
+                            state="ready",
+                            prefix=HARD_BLOCK_PREFIX,
+                        )
+                    if not strategies and not classes.intersection(
+                        {"acquisition_required", "hard_blocker"}
+                    ) and not gaps:
+                        raise ArtifactValidationError(
+                            "Proposal review has no honest continuation."
+                        )
             else:
                 add(EXECUTION_CARD_CAPABILITY, [node_id], outputs)
+        elif capability_id == PROPOSAL_ADJUDICATE_CAPABILITY:
+            adjudication = validate_proposal_adjudication(
+                self.workspace.read_json(str(outputs["adjudication_sha256"]))
+            )
+            decision = str(adjudication["decision"])
+            if decision in {"accept_limited", "resource_pending"}:
+                add(
+                    EXECUTION_CARD_CAPABILITY,
+                    [node_id],
+                    outputs,
+                    state="ready",
+                    prefix="node-proposal-adjudicated-card-",
+                )
+            elif decision == "stop_to_paper":
+                if not self.paper_phase:
+                    raise ArtifactValidationError(
+                        "Adjudicated paper route requires the frozen paper phase."
+                    )
+                add(
+                    PAPER_COMPOSE_CAPABILITY,
+                    [node_id],
+                    outputs,
+                    state="ready",
+                    prefix="node-proposal-stop-to-paper-",
+                )
         elif capability_id == EXECUTION_CARD_CAPABILITY:
             from .proposal_contracts import validate_complete_execution_card
             card = validate_complete_execution_card(

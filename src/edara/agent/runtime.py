@@ -53,6 +53,64 @@ def package_sources():
             for p in sorted(root.rglob('*.py'))}
 
 
+def _requeue_source_update_failure(store, *, source_update_ref):
+    """Re-open one invalid model-output node after an explicit source update."""
+    from .plan_state import prepare_plan_updates, read_plan
+    from .research_capability_routing import research_node
+    from .run_control import run_status
+
+    status = run_status(store.view(), fast=True)
+    if (
+        status["status"] != "paused"
+        or status["reason_code"]
+        not in {"no_legal_action", "model_output_stagnation"}
+    ):
+        return None
+    plan = read_plan(store.view())
+    if plan is None or any(
+        node["state"] in {"ready", "pending", "running"}
+        for node in plan["nodes"]
+    ):
+        return None
+    failed = None
+    for _, reference in store.view().references("action_attempts"):
+        attempt = store.read_object(reference)
+        if (
+            attempt["result"]["state"] == "rejected"
+            and attempt["result"]["reason_code"] == "model_output_invalid"
+        ):
+            failed = attempt
+    if failed is None:
+        return None
+    nodes = {node["node_id"]: node for node in plan["nodes"]}
+    failed_node = nodes.get(str(failed["plan_node_id"]))
+    if failed_node is None or failed_node["state"] != "failed":
+        return None
+    retry = research_node(
+        str(failed_node["capability_id"]),
+        list(failed_node["dependencies"]),
+        {
+            "source_update_retry_from": failed_node["node_id"],
+            "source_update_ref": source_update_ref.sha256,
+        },
+        state="ready",
+    )
+    if retry["node_id"] in nodes:
+        return retry["node_id"]
+    updates = prepare_plan_updates(
+        store,
+        expected_head=store.head(),
+        plan_id=plan["plan_id"],
+        nodes=[*plan["nodes"], retry],
+        created_at=now(),
+    )
+    store.commit(
+        store.head(),
+        CommitBatch(updates, reason="source_update_retry_queued"),
+    )
+    return retry["node_id"]
+
+
 def local_directory(value, *, must_exist=True):
     if not isinstance(value,(str,Path)) or not Path(value).is_absolute():
         raise StateStoreError('Runtime resource and output locations must be explicit absolute paths.')
@@ -616,6 +674,10 @@ def resume_run(
             store.commit(
                 store.head(),
                 CommitBatch((), (record_ref,), reason='source_update_authorized'),
+            )
+            _requeue_source_update_failure(
+                store,
+                source_update_ref=record_ref,
             )
         runtime.loop.resume(created_at=now(), verify=False)
         return runtime

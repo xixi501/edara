@@ -873,11 +873,38 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 if item["skill_invocation"]["capability_id"] == QUERY_PLAN_CAPABILITY
                 and item["skill_result"]["status"] == "completed"
             ]
-            if prior_plans:
-                gap, revision_source = query_plan_revision_sources(history)
+            from .research_checkpoint import checkpoint_output
+            parent_plan_sha256 = (
+                str(
+                    prior_plans[-1]["skill_result"]["outputs"][
+                        "query_plan_sha256"
+                    ]
+                )
+                if prior_plans
+                else checkpoint_output(
+                    store.view,
+                    capability_id=QUERY_PLAN_CAPABILITY,
+                    name="query_plan_sha256",
+                )
+                or ZERO_SHA256
+            )
+            if parent_plan_sha256 != ZERO_SHA256:
+                try:
+                    gap, revision_source = query_plan_revision_sources(history)
+                except ArtifactValidationError:
+                    parent_plan_sha256 = ZERO_SHA256
+                    gap = ZERO_SHA256
+                    revision_source = ZERO_SHA256
             else:
                 gap = ZERO_SHA256
                 revision_source = ZERO_SHA256
+            if parent_plan_sha256 != ZERO_SHA256:
+                parent_plan = validate_literature_query_plan_v2(
+                    _workspace_read_json(context, parent_plan_sha256)
+                )
+                revision = int(parent_plan["revision"]) + 1
+            else:
+                revision = 1
             prior_model_failure = ZERO_SHA256
             for reference in reversed(head["records"]["action_attempts"]):
                 attempt = store.read_object(reference, expected_kind="action_attempt")
@@ -910,16 +937,8 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
             return {
                 "discovery_request_sha256": ZERO_SHA256,
                 "scope_sha256": scope_sha256(),
-                "revision": len(prior_plans) + 1,
-                "parent_plan_sha256": (
-                    ZERO_SHA256
-                    if not prior_plans
-                    else str(
-                        prior_plans[-1]["skill_result"]["outputs"][
-                            "query_plan_sha256"
-                        ]
-                    )
-                ),
+                "revision": revision,
+                "parent_plan_sha256": parent_plan_sha256,
                 "prior_model_failure_sha256": prior_model_failure,
                 "evidence_gap_sha256": gap,
                 "revision_source_sha256": revision_source,

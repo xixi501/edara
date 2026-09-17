@@ -32,7 +32,7 @@
   "schema_version": "edara.test-catalog/v1",
   "summary": {
     "test_file_count": 82,
-    "test_record_count": 590
+    "test_record_count": 591
   },
   "tests": [
     {
@@ -1162,7 +1162,7 @@
         "P24-P5-W7"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ac9488f848613bc139d03209c5b6e88631534d5bf585735a05fbf308c2cfff2c",
+      "file_sha256": "1bfed7acbfb6d87691904ad5daafb88782cbf2f64fcfa8b41c07389995097c82",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1178,7 +1178,7 @@
         "P24-X8"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ac9488f848613bc139d03209c5b6e88631534d5bf585735a05fbf308c2cfff2c",
+      "file_sha256": "1bfed7acbfb6d87691904ad5daafb88782cbf2f64fcfa8b41c07389995097c82",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1194,7 +1194,7 @@
         "P24-P5-W7"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ac9488f848613bc139d03209c5b6e88631534d5bf585735a05fbf308c2cfff2c",
+      "file_sha256": "1bfed7acbfb6d87691904ad5daafb88782cbf2f64fcfa8b41c07389995097c82",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1210,7 +1210,7 @@
         "P24-P5-W7"
       ],
       "feature_registry_referenced": true,
-      "file_sha256": "ac9488f848613bc139d03209c5b6e88631534d5bf585735a05fbf308c2cfff2c",
+      "file_sha256": "1bfed7acbfb6d87691904ad5daafb88782cbf2f64fcfa8b41c07389995097c82",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -1224,13 +1224,27 @@
       "current_pytest_node_id": "tests/test_agent_evidence_planning.py::test_projected_design_waits_for_closed_reviewed_evidence_chain",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "ac9488f848613bc139d03209c5b6e88631534d5bf585735a05fbf308c2cfff2c",
+      "file_sha256": "1bfed7acbfb6d87691904ad5daafb88782cbf2f64fcfa8b41c07389995097c82",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
       "owner": "component_owner",
       "source_sha256": "2b12032a3a635cc04eab3ac651b564ac5a1388da08249a3d73b7964925d62c49",
       "stable_test_id": "test-cb61d0dff7ef2410855c",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_evidence_planning.py",
+      "current_pytest_node_id": "tests/test_agent_evidence_planning.py::test_runtime_evidence_gap_routes_without_a_reconstructed_focus_node",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "1bfed7acbfb6d87691904ad5daafb88782cbf2f64fcfa8b41c07389995097c82",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "1f8701b4d79a8b9de5c74220725642394493436877c5dbae9479d38b5612ba9e",
+      "stable_test_id": "test-9f01ca48e9036fb71d1c",
       "suite": "unit"
     },
     {

@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import control_fixture as fixture
+from types import SimpleNamespace
 
 from edara.agent.evidence_planning import current_gap_sha256
 from edara.agent.native_routing import native_routing_context
 from edara.agent.plan_state import read_plan
+from edara.agent.research_capability_routing import EvidenceGraphCoordinator
 from edara.agent.research_evidence_skills import (
     ATOM_FOCUS_CAPABILITY,
     EVIDENCE_COVERAGE_CAPABILITY,
@@ -15,6 +17,33 @@ from edara.agent.research_evidence_skills import (
 )
 from edara.agent.turn_state import pending_turn
 from test_agent_discovery_planning import advance
+
+
+def test_runtime_evidence_gap_routes_without_a_reconstructed_focus_node():
+    context = SimpleNamespace(
+        plan={
+            "nodes": [
+                {
+                    "node_id": "coverage",
+                    "capability_id": EVIDENCE_COVERAGE_CAPABILITY,
+                    "dependencies": [],
+                    "state": "verified",
+                }
+            ]
+        },
+        store=SimpleNamespace(
+            view=SimpleNamespace(get=lambda collection, key: {"status": "running"})
+        ),
+    )
+    reduction = EvidenceGraphCoordinator().evidence_gap_reduction(
+        context,
+        node_id="coverage",
+        gap_sha256="a" * 64,
+    )
+    assert reduction.node_states == (("coverage", "invalidated"),)
+    assert reduction.invalidation_candidates == ("coverage",)
+    assert reduction.pivot_candidate["pivot_kind"] == "evidence_gap"
+    assert reduction.continuations == ()
 
 
 def _reach_gap(loop, policy, reviewer):

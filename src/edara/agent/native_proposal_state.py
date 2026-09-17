@@ -180,16 +180,20 @@ def evidence_gate_nodes(view, completion_ref, *, completion=None):
     source_nodes = {graph_sha: set(), coverage_sha: set()}
     for _, attempt_ref in view.references('action_attempts'):
         attempt = view.read_object(attempt_ref)
-        plan_node_id = attempt['plan_node_id']
-        plan_node = node_by_id.get(plan_node_id)
-        if plan_node is None or plan_node['state'] in {'invalidated', 'superseded'}:
-            continue
         outputs = {
             ObjectRef.parse(reference).sha256
             for reference in attempt['output_artifacts']
         }
         for sha in source_nodes.keys() & outputs:
-            source_nodes[sha].add(plan_node_id)
+            source_nodes[sha].add(attempt['plan_node_id'])
+    for sha, candidates in source_nodes.items():
+        active = {
+            node_id
+            for node_id in candidates
+            if node_id in node_by_id
+            and node_by_id[node_id]['state'] not in {'invalidated', 'superseded'}
+        }
+        source_nodes[sha] = active or candidates
     if len(source_nodes[graph_sha]) != 1 or len(source_nodes[coverage_sha]) != 1:
         raise StateStoreError('Proposal gate needs its active graph and coverage nodes.')
     dependencies = set(source_nodes[graph_sha])

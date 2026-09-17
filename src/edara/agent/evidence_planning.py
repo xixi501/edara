@@ -90,25 +90,33 @@ def choices(context):
         for key, node in active.items()
         if node["capability_id"] == ATOM_FOCUS_CAPABILITY
     ]
-    if not focus_nodes:
-        return []
-    focus_node = focus_nodes[-1]
+    focus_node = focus_nodes[-1] if focus_nodes else None
+    if focus_node is not None:
+        focus_sha = outputs[focus_node]["focus_portfolio_sha256"]
+    else:
+        from .research_checkpoint import checkpoint_output
+
+        focus_sha = checkpoint_output(
+            context.store.view,
+            capability_id=ATOM_FOCUS_CAPABILITY,
+            name="focus_portfolio_sha256",
+        )
+        if focus_sha is None:
+            return []
     evidence_query_nodes = [
         key
         for key, node in active.items()
         if node["capability_id"] == EVIDENCE_QUERY_CAPABILITY
     ]
-    if not evidence_query_nodes:
-        return []
-    evidence_query_node = evidence_query_nodes[-1]
+    evidence_query_node = (
+        evidence_query_nodes[-1] if evidence_query_nodes else None
+    )
     topic_nodes = [
         key
         for key, node in active.items()
         if node["capability_id"] == TOPIC_FRAME_CAPABILITY
     ]
-    if not topic_nodes:
-        return []
-    topic_node = topic_nodes[-1]
+    topic_node = topic_nodes[-1] if topic_nodes else None
     offered = []
 
     def add(capability, dependencies, description, materials):
@@ -156,7 +164,7 @@ def choices(context):
     if not query_plan_cycle_stagnated(context.store.view):
         add(
             QUERY_PLAN_CAPABILITY,
-            [topic_node, focus_node],
+            [node for node in (topic_node, focus_node) if node is not None],
             "Search for new literature that directly addresses this reviewed coverage gap: "
             + compact_gap,
             ["gap:" + gap_sha],
@@ -167,15 +175,13 @@ def choices(context):
         parsed_sha = outputs[key]["parsed_index_sha256"]
         add(
             EVIDENCE_STATEMENT_CAPABILITY,
-            [key, evidence_query_node],
+            [node for node in (key, evidence_query_node) if node is not None],
             "Reinspect this already parsed source collection and revise source-bound statements for the gap: "
             + compact_gap,
             ["gap:" + gap_sha, "parsed:" + parsed_sha],
         )
 
-    current_focus = context.workspace.read_json(
-        outputs[focus_node]["focus_portfolio_sha256"]
-    )
+    current_focus = context.workspace.read_json(str(focus_sha))
     current_atoms = set(current_focus["core"] + current_focus["supporting"])
     for key, node in active.items():
         if node["capability_id"] != ATOM_REVIEW_CAPABILITY:

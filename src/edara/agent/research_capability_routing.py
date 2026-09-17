@@ -1295,21 +1295,9 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
         """Return Stage 2 gap routes to the owning discovery/full-text capabilities."""
 
         nodes = {str(item["node_id"]): dict(item) for item in context.plan["nodes"]}
-        focus = next(
-            item
-            for item in nodes.values()
-            if item["capability_id"] == ATOM_FOCUS_CAPABILITY
-        )
-        query = research_node(
-            QUERY_PLAN_CAPABILITY,
-            [str(focus["node_id"])],
-            {"gap": gap_sha256, "strategy": "targeted_search"},
-            state="ready",
-        )
-        node_states: list[tuple[str, str]] = [(node_id, "invalidated")]
         if context.store.view.get("run_control", "current") is not None:
             return CapabilityReduction(
-                node_states=tuple(node_states),
+                node_states=((node_id, "invalidated"),),
                 invalidation_candidates=(node_id,),
                 pivot_candidate={
                     "pivot_kind": "evidence_gap",
@@ -1317,6 +1305,25 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                     "resolution_reason_code": "policy_evidence_route_required",
                 },
             )
+        focus = next(
+            (
+                item
+                for item in nodes.values()
+                if item["capability_id"] == ATOM_FOCUS_CAPABILITY
+            ),
+            None,
+        )
+        if focus is None:
+            raise ArtifactValidationError(
+                "Legacy evidence-gap routing requires an atom focus node."
+            )
+        query = research_node(
+            QUERY_PLAN_CAPABILITY,
+            [str(focus["node_id"])],
+            {"gap": gap_sha256, "strategy": "targeted_search"},
+            state="ready",
+        )
+        node_states: list[tuple[str, str]] = [(node_id, "invalidated")]
         continuations: list[Mapping[str, object]] = []
         existing_query = nodes.get(str(query["node_id"]))
         if existing_query is None:
@@ -1381,9 +1388,31 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
             )
 
         if capability_id == EVIDENCE_QUERY_CAPABILITY:
-            focus_sha256 = str(
-                dependency(ATOM_FOCUS_CAPABILITY, "focus_portfolio_sha256")
+            focus_dependency = next(
+                (
+                    candidate
+                    for candidate in context.plan["nodes"]
+                    if candidate["node_id"] in node["dependencies"]
+                    and candidate["capability_id"] == ATOM_FOCUS_CAPABILITY
+                ),
+                None,
             )
+            if focus_dependency is None:
+                from .research_checkpoint import checkpoint_output
+
+                focus_sha256 = checkpoint_output(
+                    store,
+                    capability_id=ATOM_FOCUS_CAPABILITY,
+                    name="focus_portfolio_sha256",
+                )
+                if focus_sha256 is None:
+                    raise ArtifactValidationError(
+                        "Evidence query plan lacks a focused atom portfolio."
+                    )
+            else:
+                focus_sha256 = str(
+                    dependency(ATOM_FOCUS_CAPABILITY, "focus_portfolio_sha256")
+                )
             from .research_evidence_contracts import validate_atom_focus_portfolio
             focus = validate_atom_focus_portfolio(
                 _workspace_read_json(context, focus_sha256)

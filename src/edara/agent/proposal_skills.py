@@ -1028,6 +1028,7 @@ class MethodDesignSkill(_ProposalSkill):
         )
         if self.joint_review:
             if (view['schema_version'] not in {
+                    'edara.proposal-evidence-view/v2',
                     'edara.proposal-evidence-view/v3',
                     'edara.proposal-evidence-view/v4',
                 }

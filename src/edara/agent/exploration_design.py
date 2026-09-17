@@ -299,6 +299,7 @@ def project_joint_package(skill, call):
     view = read('evidence_view_sha256', c.validate_proposal_evidence_view)
     ledger = read('design_ledger_sha256', c.validate_proposal_issue_ledger)
     if view['schema_version'] not in {
+        c.PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
         c.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA,
         c.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA,
     }:

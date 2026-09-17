@@ -127,10 +127,20 @@ def completion_materials(view):
     for _, ref in view.references('action_attempts'):
         attempt = view.read_object(ref)
         node = nodes[attempt['plan_node_id']]
-        if node['state'] != 'verified' or attempt['result']['state'] != 'completed':
-            continue
         capability = attempt['action_type']
         if capability not in {EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY}:
+            continue
+        gap_coverage = (
+            capability == EVIDENCE_COVERAGE_CAPABILITY
+            and attempt['result']['state'] == 'rejected'
+            and attempt['result']['reason_code']
+            == 'evidence_coverage_gap_requires_plan_revision'
+        )
+        if node['state'] != 'verified' and not (
+            gap_coverage and node['state'] == 'invalidated'
+        ):
+            continue
+        if attempt['result']['state'] != 'completed' and not gap_coverage:
             continue
         execution = view.read_object(ObjectRef.parse(attempt['source_execution']))
         outputs = execution['skill_result']['outputs']
@@ -139,10 +149,20 @@ def completion_materials(view):
         candidates = [ObjectRef.parse(r) for r in attempt['output_artifacts'] if r['sha256'] == sha]
         if len(candidates) != 1:
             raise StateStoreError("Completion output lacks its committed artifact.")
-        results.setdefault(capability, []).append(candidates[0])
-    if any(len(results.get(cap, [])) != 1 for cap in (EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY)):
-        raise StateStoreError("Completion requires one unambiguous active graph and coverage.")
-    return results[EVIDENCE_GRAPH_CAPABILITY][0], results[EVIDENCE_COVERAGE_CAPABILITY][0]
+        results.setdefault(capability, []).append(
+            (
+                str(attempt['created_at']),
+                str(attempt['attempt_id']),
+                candidates[0],
+            )
+        )
+    if len(results.get(EVIDENCE_GRAPH_CAPABILITY, [])) != 1:
+        raise StateStoreError("Completion requires one active graph.")
+    if not results.get(EVIDENCE_COVERAGE_CAPABILITY):
+        raise StateStoreError("Completion requires active EvidenceCoverage.")
+    graph = results[EVIDENCE_GRAPH_CAPABILITY][0][2]
+    coverage = sorted(results[EVIDENCE_COVERAGE_CAPABILITY])[-1][2]
+    return graph, coverage
 
 
 def derive_completion(view):
@@ -176,7 +196,9 @@ def control_batch(store, *, status, reason_code, created_at, turn_id=None, compl
             from .native_proposal_state import evidence_gate_nodes
             from .plan_state import prepare_plan_updates
             updates.extend(prepare_plan_updates(store, expected_head=view.state_ref,
-                plan_id=read_plan(view)['plan_id'], nodes=evidence_gate_nodes(view, completion_ref), created_at=created_at))
+                plan_id=read_plan(view)['plan_id'],
+                nodes=evidence_gate_nodes(view, completion_ref, completion=completion),
+                created_at=created_at))
     return CommitBatch(tuple(updates), reason=reason_code, terminal=status == 'completed')
 
 
@@ -240,7 +262,11 @@ def validate_control_transition(view, batch):
                 from .native_proposal_state import evidence_gate_nodes
                 nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
                 nodes.update({u.key:view.read_object(u.value)['node'] for u in batch.updates if u.collection == 'plan_nodes'})
-                if [nodes[k] for k in sorted(nodes)] != evidence_gate_nodes(view, ref):
+                if [nodes[k] for k in sorted(nodes)] != evidence_gate_nodes(
+                    view,
+                    ref,
+                    completion=expected,
+                ):
                     raise StateStoreError('Non-terminal W11 gate has an unexpected Proposal continuation.')
         elif completions or record['status'] == 'completed':
             raise StateStoreError("Completion must be independently checked and atomically recorded.")

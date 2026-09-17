@@ -293,7 +293,10 @@ def _validate_candidate_evidence(
         candidate,
         evidence_view,
         context="Proposal candidate",
-        allow_empty=evidence_view.get("schema_version") == "edara.proposal-evidence-view/v3",
+        allow_empty=evidence_view.get("schema_version") in {
+            "edara.proposal-evidence-view/v3",
+            "edara.proposal-evidence-view/v4",
+        },
     )
 
 
@@ -544,6 +547,8 @@ class ProblemAnchorSkill(_ProposalSkill):
                 (
                     "Produce one source-bound exploratory falsifiable hypothesis"
                     if view["schema_version"] == "edara.proposal-evidence-view/v3"
+                    else "Produce one evidence-bound falsifiable hypothesis with explicit open questions"
+                    if view["schema_version"] == "edara.proposal-evidence-view/v4"
                     else "Produce one evidence-bound falsifiable hypothesis"
                 ),
                 "Compile one development-only diagnostic execution card",
@@ -731,7 +736,10 @@ class HypothesisReviseSkill(_ProposalSkill):
             or candidate_set["evidence_view_sha256"] != _digest(view)
         ):
             raise ArtifactValidationError("Hypothesis revision inputs are stale or cross-bound.")
-        exploratory = view['schema_version'] == 'edara.proposal-evidence-view/v3'
+        exploratory = view['schema_version'] in {
+            'edara.proposal-evidence-view/v3',
+            'edara.proposal-evidence-view/v4',
+        }
         revisable = [
             item for item in review["issues"]
             if exploratory or item["failure_class"] not in {"evidence_gap", "hard_blocker"}
@@ -1019,7 +1027,10 @@ class MethodDesignSkill(_ProposalSkill):
             self.workspace.read_json(str(call["inputs"]["hypothesis_set_sha256"]))
         )
         if self.joint_review:
-            if (view['schema_version'] != 'edara.proposal-evidence-view/v3'
+            if (view['schema_version'] not in {
+                    'edara.proposal-evidence-view/v3',
+                    'edara.proposal-evidence-view/v4',
+                }
                     or candidate['status'] != 'selected'
                     or hypothesis_set['selected_candidate_id'] != candidate['candidate_id']
                     or hypothesis_set['evidence_view_sha256'] != _digest(view)):

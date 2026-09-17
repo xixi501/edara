@@ -5,6 +5,7 @@ from edara.agent.completion_checks import (
     evaluate_evidence_materials, current_proposal_sources, validate_review_causality,
     unrecorded_accepted_relations,
 )
+from edara.agent.research_evidence_contracts import build_evidence_coverage
 from edara.agent.store_v2 import StateRef
 from proposal_fixture import MemoryWorkspace, _w11_source_bundle, _digest, REVIEWER_IDENTITY, SOURCE_SNAPSHOT
 
@@ -34,6 +35,29 @@ def test_material_checks_preserve_acceptance_rejection_and_independence():
     args["task_root"]["policy_identity"] = REVIEWER_IDENTITY
     with pytest.raises(ArtifactValidationError, match="independent"):
         evaluate_evidence_materials(**args)
+
+
+def test_open_questions_require_an_independent_active_evidence_base():
+    _, bundle, args = materials()
+    coverage = build_evidence_coverage(
+        graph_sha256=bundle["graph_ref"]["sha256"],
+        items=[
+            {
+                "atom_id": "atom-fixture",
+                "required_relations": ["conflict_failure", "direct_validation"],
+                "accepted_relations": ["supports"],
+                "complete": False,
+            }
+        ],
+        open_gap_sha256=[],
+    )
+    verdict = evaluate_evidence_materials(**(args | {"coverage": coverage}))
+    assert verdict["status"] == "accepted_with_open_questions"
+    assert verdict["reason_code"] == "evidence_prefix_verified_with_open_questions"
+    without_evidence = evaluate_evidence_materials(
+        **(args | {"coverage": coverage, "evidence": []})
+    )
+    assert without_evidence["status"] == "rejected"
 
 
 def test_current_sources_are_exact_and_reject_changed_bytes():

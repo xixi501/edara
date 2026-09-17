@@ -15,6 +15,7 @@ PROBLEM_ANCHOR_SCHEMA = "edara.problem-anchor/v1"
 PROPOSAL_EVIDENCE_VIEW_SCHEMA = "edara.proposal-evidence-view/v1"
 PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA = "edara.proposal-evidence-view/v2"
 PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA = "edara.proposal-evidence-view/v3"
+PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA = "edara.proposal-evidence-view/v4"
 
 
 HYPOTHESIS_CANDIDATE_SCHEMA = "edara.hypothesis-candidate/v1"
@@ -300,10 +301,16 @@ def _review_rule(value: object, context: str) -> tuple[str, Mapping[str, object]
 
 
 def validate_proposal_evidence_view(value: object) -> dict[str, object]:
-    native = isinstance(value, dict) and value.get('schema_version') == PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA
+    native = isinstance(value, dict) and value.get('schema_version') in {
+        PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
+        PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA,
+    }
+    open_questions = isinstance(value, dict) and value.get('schema_version') == PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA
     exploratory = isinstance(value, dict) and value.get('schema_version') == PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA
     state_fields = ({'source_state_ref', 'completion_ref'} if native else
                     ({'source_state_ref', 'basis_sha256', 'materials'} if exploratory else {'source_snapshot_sha256'}))
+    if open_questions:
+        state_fields |= {'evidence_status', 'open_questions', 'limitations'}
     raw = _exact(
         value,
         {
@@ -314,10 +321,32 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
         } | state_fields,
         "ProposalEvidenceView",
     )
-    if raw["schema_version"] not in {PROPOSAL_EVIDENCE_VIEW_SCHEMA, PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA, PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA}:
+    if raw["schema_version"] not in {
+        PROPOSAL_EVIDENCE_VIEW_SCHEMA,
+        PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
+        PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA,
+        PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA,
+    }:
         raise ArtifactValidationError("ProposalEvidenceView schema is unsupported.")
-    if not isinstance(raw["evidence"], list) or (not exploratory and not raw["evidence"]):
+    if not isinstance(raw["evidence"], list) or (
+        not exploratory and not raw["evidence"]
+    ):
         raise ArtifactValidationError("ProposalEvidenceView requires active Evidence.")
+    if open_questions:
+        if raw.get('evidence_status') != 'inconclusive':
+            raise ArtifactValidationError('ProposalEvidenceView evidence status is invalid.')
+        for field in ('open_questions', 'limitations'):
+            values = raw.get(field)
+            if not isinstance(values, list) or any(
+                not isinstance(item, str) or not item.strip() for item in values
+            ):
+                raise ArtifactValidationError(
+                    f'ProposalEvidenceView {field} is invalid.'
+                )
+        if not (raw['open_questions'] or raw['limitations']):
+            raise ArtifactValidationError(
+                'Inconclusive Proposal Evidence requires an explicit boundary.'
+            )
     evidence = []
     for item in raw["evidence"]:
         row = _exact(
@@ -410,6 +439,12 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
         if completion.run_id != state.run_id or completion.kind != 'completion':
             raise ArtifactValidationError('Native Proposal view lacks its own run completion.')
         normalized.update(source_state_ref=state.as_dict(), completion_ref=completion.as_dict())
+        if open_questions:
+            normalized.update(
+                evidence_status=raw['evidence_status'],
+                open_questions=list(raw['open_questions']),
+                limitations=list(raw['limitations']),
+            )
     elif exploratory:
         from .store_v2 import StateRef
         state = StateRef.parse(raw['source_state_ref'])
@@ -484,8 +519,12 @@ def build_proposal_evidence_entry(
     return entry
 
 
-def _validated_evidence_sources(value: object) -> list[Mapping[str, object]]:
-    if not isinstance(value, list) or not value:
+def _validated_evidence_sources(
+    value: object,
+    *,
+    allow_empty: bool = False,
+) -> list[Mapping[str, object]]:
+    if not isinstance(value, list) or (not value and not allow_empty):
         raise ArtifactValidationError("Proposal Evidence sources must be a non-empty list.")
     return [
         _exact(item, {"evidence", "relation", "statement"}, "Proposal Evidence source")
@@ -527,19 +566,30 @@ def build_proposal_evidence_view(
 
 
 def build_native_proposal_evidence_view(*, source_state_ref, completion_ref,
-                                        evidence_prefix_verdict, evidence_sources):
+                                        evidence_prefix_verdict, evidence_sources,
+                                        open_questions=(), limitations=()):
     """Project native source references; eligibility is checked by the fixed-view gate."""
     prefix = validate_evidence_prefix_verdict(evidence_prefix_verdict)
-    if prefix['status'] != 'accepted' or prefix['reviewer_independent'] is not True:
-        raise ArtifactValidationError('Native Proposal requires an accepted independent Evidence prefix.')
+    inconclusive = prefix['status'] == 'accepted_with_open_questions'
+    if prefix['status'] not in {'accepted', 'accepted_with_open_questions'}:
+        raise ArtifactValidationError('Native Proposal requires an accepted Evidence prefix.')
+    if prefix['reviewer_independent'] is not True:
+        raise ArtifactValidationError('Native Proposal requires an independent Evidence prefix.')
     sources = _validated_evidence_sources(evidence_sources)
     if any(item['evidence'].get('schema_version') != 'edara.agent-evidence/v2' for item in sources):
         raise ArtifactValidationError('Native Proposal cannot consume historical v1 Evidence.')
-    body = dict(schema_version=PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
+    body = dict(schema_version=PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA if inconclusive
+                else PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
                 source_state_ref=source_state_ref, completion_ref=completion_ref,
                 evidence_prefix_verdict_sha256=_digest(prefix),
                 evidence=sorted((build_proposal_evidence_entry(**item) for item in sources),
                                 key=lambda item: item['evidence_id']))
+    if inconclusive:
+        body.update(
+            evidence_status='inconclusive',
+            open_questions=list(open_questions),
+            limitations=list(limitations),
+        )
     return validate_proposal_evidence_view({'evidence_view_id': _derived('proposal-evidence', body), **body})
 
 
@@ -1515,7 +1565,13 @@ def build_proposal_design_review_binding(
 
     candidate_sha256 = _digest(normalized_candidate)
     method_sha256 = _digest(normalized_method)
-    exploratory = view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA
+    exploratory = (
+        view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA
+        or (
+            view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA
+            and view.get("evidence_status") == "inconclusive"
+        )
+    )
     validate_proposal_evidence_binding(
         normalized_candidate, view, context="Proposal review hypothesis", allow_empty=exploratory
     )
@@ -1904,9 +1960,15 @@ def validate_proposal_evidence_source_bindings(
 
     view = validate_proposal_evidence_view(evidence_view)
     sources = dict(evidence_prefix_verdict=evidence_prefix_verdict, evidence_sources=evidence_sources)
-    if view['schema_version'] == PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA:
+    if view['schema_version'] in {
+        PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
+        PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA,
+    }:
         expected = build_native_proposal_evidence_view(source_state_ref=view['source_state_ref'],
-            completion_ref=view['completion_ref'], **sources)
+            completion_ref=view['completion_ref'],
+            open_questions=view.get('open_questions', ()),
+            limitations=view.get('limitations', ()),
+            **sources)
     else:
         expected = build_proposal_evidence_view(source_snapshot_sha256=str(view['source_snapshot_sha256']), **sources)
     if view != expected:
@@ -2083,7 +2145,13 @@ def evaluate_proposal_prefix(
     )
     if candidates["evidence_view_sha256"] != evidence_sha256:
         raise ArtifactValidationError("HypothesisSet Evidence view is cross-bound.")
-    exploratory = view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA
+    exploratory = (
+        view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA
+        or (
+            view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA
+            and view.get("evidence_status") == "inconclusive"
+        )
+    )
     validate_proposal_evidence_binding(selected, view, context="Selected hypothesis", allow_empty=exploratory)
     validate_proposal_evidence_binding(
         normalized_method, view, context="MethodDesign", allow_empty=exploratory

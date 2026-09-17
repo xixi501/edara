@@ -15,7 +15,10 @@ from .research_evidence_contracts import (
     validate_evidence_graph, validate_evidence_relation, validate_evidence_statement,
     validate_research_artifact_collection,
 )
-from .research_evidence_skills import EVIDENCE_RELATION_CAPABILITY
+from .research_evidence_skills import (
+    EVIDENCE_COVERAGE_CAPABILITY,
+    EVIDENCE_RELATION_CAPABILITY,
+)
 from .store_v2 import StateRef
 import hashlib
 
@@ -38,8 +41,32 @@ def evaluate_evidence_state(view, *, graph_ref, coverage_ref, evaluator_identity
     nodes = {n["node_id"]: n for n in read_plan(view)["nodes"]}
     attempts = [view.read_object(ref) for _, ref in view.references("action_attempts")]
     for ref in (graph_ref, coverage_ref):
-        owners = [a for a in attempts if ref.as_dict() in a["output_artifacts"]
-                  and nodes[a["plan_node_id"]]["state"] == "verified" and a["result"]["state"] == "completed"]
+        owners = [
+            attempt
+            for attempt in attempts
+            if ref.as_dict() in attempt["output_artifacts"]
+            and (
+                nodes[attempt["plan_node_id"]]["state"] == "verified"
+                or (
+                    ref == coverage_ref
+                    and attempt["action_type"] == EVIDENCE_COVERAGE_CAPABILITY
+                    and attempt["result"]["state"] == "rejected"
+                    and attempt["result"]["reason_code"]
+                    == "evidence_coverage_gap_requires_plan_revision"
+                    and nodes[attempt["plan_node_id"]]["state"] == "invalidated"
+                )
+            )
+            and (
+                attempt["result"]["state"] == "completed"
+                or (
+                    ref == coverage_ref
+                    and attempt["action_type"] == EVIDENCE_COVERAGE_CAPABILITY
+                    and attempt["result"]["state"] == "rejected"
+                    and attempt["result"]["reason_code"]
+                    == "evidence_coverage_gap_requires_plan_revision"
+                )
+            )
+        ]
         if not owners:
             raise StateStoreError("Evidence completion material has no active completed source attempt.")
     evidence = read_evidence(view)
@@ -48,12 +75,37 @@ def evaluate_evidence_state(view, *, graph_ref, coverage_ref, evaluator_identity
     relations = [validate_evidence_relation(view.read_object(ObjectRef.parse(e["artifact"])))
                  for e in evidence if e["artifact"]["sha256"] in required]
     independent = bool(relations) and all(r["reviewer_identity"] == reviewer for r in relations)
-    accepted = (bool(required) and required <= available and independent
-                and coverage["graph_sha256"] == graph_ref.sha256 and not coverage["open_gap_sha256"]
+    evidence_base = (
+        coverage["graph_sha256"] == graph_ref.sha256
+        and bool(relations)
+        and independent
+    )
+    accepted = (evidence_base and bool(required) and required <= available
+                and not coverage["open_gap_sha256"]
                 and all(item["complete"] for item in coverage["items"]))
+    open_questions = bool(
+        evidence_base
+        and (
+            coverage["open_gap_sha256"]
+            or any(not item["complete"] for item in coverage["items"])
+        )
+    )
+    status = (
+        "accepted"
+        if accepted
+        else "accepted_with_open_questions"
+        if open_questions
+        else "rejected"
+    )
     return build_evidence_prefix_verdict(graph_sha256=graph_ref.sha256, coverage_sha256=coverage_ref.sha256,
-        reviewer_independent=independent, status="accepted" if accepted else "rejected",
-        reason_code="evidence_prefix_verified" if accepted else "evidence_prefix_requirements_failed")
+        reviewer_independent=independent, status=status,
+        reason_code=(
+            "evidence_prefix_verified"
+            if accepted
+            else "evidence_prefix_verified_with_open_questions"
+            if status == "accepted_with_open_questions"
+            else "evidence_prefix_requirements_failed"
+        ))
 
 
 def _hash(value):
@@ -120,13 +172,41 @@ def evaluate_evidence_materials(*, graph, coverage, evidence, attempts, read_jso
         for item in evidence
     )
     independent = all(item["reviewer_identity"] == scientific_reviewer_identity for item in relations)
-    accepted = (coverage["graph_sha256"] == _hash(graph) and not coverage["open_gap_sha256"]
-                and all(item["complete"] for item in coverage["items"])
-                and independent and bool(relations) and valid)
+    evidence_base = (
+        coverage["graph_sha256"] == _hash(graph)
+        and independent
+        and bool(relations)
+        and valid
+    )
+    accepted = (
+        evidence_base
+        and not coverage["open_gap_sha256"]
+        and all(item["complete"] for item in coverage["items"])
+    )
+    open_questions = bool(
+        evidence_base
+        and (
+            coverage["open_gap_sha256"]
+            or any(not item["complete"] for item in coverage["items"])
+        )
+    )
     return build_evidence_prefix_verdict(
         graph_sha256=_hash(graph), coverage_sha256=_hash(coverage),
-        reviewer_independent=independent, status="accepted" if accepted else "rejected",
-        reason_code="evidence_prefix_verified" if accepted else "evidence_prefix_requirements_failed")
+        reviewer_independent=independent,
+        status=(
+            "accepted"
+            if accepted
+            else "accepted_with_open_questions"
+            if open_questions
+            else "rejected"
+        ),
+        reason_code=(
+            "evidence_prefix_verified"
+            if accepted
+            else "evidence_prefix_verified_with_open_questions"
+            if open_questions
+            else "evidence_prefix_requirements_failed"
+        ))
 
 
 def current_proposal_sources(*, evidence_view, active_evidence, read_json):

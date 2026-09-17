@@ -30,6 +30,7 @@ PROPOSAL_VALIDATORS = {
     PACKAGE_SCHEMA: validate_joint_package,
     contracts.PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA: contracts.validate_proposal_evidence_view,
     contracts.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA: contracts.validate_proposal_evidence_view,
+    contracts.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA: contracts.validate_proposal_evidence_view,
     EXPLORATION_BASIS_SCHEMA: validate_exploration_basis,
     contracts.PROBLEM_ANCHOR_SCHEMA: contracts.validate_problem_anchor,
     contracts.HYPOTHESIS_CANDIDATE_SCHEMA: contracts.validate_hypothesis_candidate,
@@ -122,19 +123,73 @@ def derive_native_evidence_view(view, completion_ref, *, source_state_ref=None):
     if ({k:v for k,v in completion.items() if k != 'source_state_ref'} !=
             {k:v for k,v in expected.items() if k != 'source_state_ref'}):
         raise StateStoreError('W11 gate no longer covers the current complete Evidence set.')
+    open_questions = ()
+    limitations = ()
+    if completion['verdict']['status'] == 'accepted_with_open_questions':
+        coverage = view.read_object(ObjectRef.parse(completion['coverage_ref']))
+        gaps = [
+            view.read_object(ObjectRef.parse(gap_ref))
+            for gap_ref in coverage['open_gap_sha256']
+        ]
+        open_questions = tuple(
+            f"{gap['required_relation']}: {gap['description']}"
+            for gap in gaps
+        )
+        limitations = tuple(
+            f"Unresolved relation {gap['required_relation']} for {gap['atom_id']}"
+            for gap in gaps
+        )
+        if not open_questions:
+            issues = [
+                item['atom_id']
+                for item in coverage['items']
+                if not item['complete']
+            ]
+            open_questions = tuple(
+                f"Coverage remains incomplete for {atom_id}"
+                for atom_id in issues
+            )
+            limitations = tuple(
+                f"Unresolved coverage for {atom_id}"
+                for atom_id in issues
+            )
     return contracts.build_native_proposal_evidence_view(
         source_state_ref=view.state_ref.as_dict() if source_state_ref is None else source_state_ref,
         completion_ref=ref.as_dict(), evidence_prefix_verdict=completion['verdict'],
-        evidence_sources=evidence_sources(view))
+        evidence_sources=evidence_sources(view),
+        open_questions=open_questions,
+        limitations=limitations,
+    )
 
 
-def evidence_gate_nodes(view, completion_ref):
+def evidence_gate_nodes(view, completion_ref, *, completion=None):
     from .research_evidence_skills import EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY
     nodes = [dict(n) for n in read_plan(view)['nodes']]
-    dependencies = sorted(n['node_id'] for n in nodes if n['state'] == 'verified' and
-                          n['capability_id'] in {EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY})
-    if len(dependencies) != 2:
+    node_by_id = {node['node_id']: node for node in nodes}
+    completion_ref = (
+        completion_ref
+        if isinstance(completion_ref, ObjectRef)
+        else ObjectRef.parse(completion_ref)
+    )
+    completion = view.read_object(completion_ref) if completion is None else completion
+    graph_sha = ObjectRef.parse(completion['graph_ref']).sha256
+    coverage_sha = ObjectRef.parse(completion['coverage_ref']).sha256
+    source_nodes = {graph_sha: set(), coverage_sha: set()}
+    for _, attempt_ref in view.references('action_attempts'):
+        attempt = view.read_object(attempt_ref)
+        outputs = {
+            ObjectRef.parse(reference).sha256
+            for reference in attempt['output_artifacts']
+        }
+        for sha in source_nodes.keys() & outputs:
+            source_nodes[sha].add(attempt['plan_node_id'])
+    if len(source_nodes[graph_sha]) != 1 or len(source_nodes[coverage_sha]) != 1:
         raise StateStoreError('Proposal gate needs its active graph and coverage nodes.')
+    dependencies = set(source_nodes[graph_sha])
+    coverage_node = next(iter(source_nodes[coverage_sha]))
+    if node_by_id[coverage_node]['state'] not in {'invalidated', 'superseded'}:
+        dependencies.add(coverage_node)
+    dependencies = sorted(dependencies)
     node = research_node(EVIDENCE_BIND_CAPABILITY, dependencies,
                          {'completion_ref': completion_ref.as_dict()}, state='ready')
     if any(n['node_id'] == node['node_id'] for n in nodes):
@@ -201,7 +256,8 @@ def validate_native_proposal_transition(view, batch):
     executions = [u for u in batch.updates if u.collection == 'executions']
     native_views = [u for u in batch.updates if u.collection == 'research_artifacts'
                     and u.value.object_schema in {contracts.PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
-                                                  contracts.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA}]
+                                                  contracts.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA,
+                                                  contracts.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA}]
     if native_views and not executions:
         raise StateStoreError('Native Proposal Evidence cannot bypass its binding execution.')
     from .experiment_cycle import ISOLATED_IMPLEMENTATION_SCHEMA, ISOLATED_ATTEMPT_SCHEMA, ISOLATED_RESULT_SCHEMA
@@ -336,8 +392,13 @@ def completion_status(completion, target):
         return 'completed'
     if completion['schema_version'] == COMPLETION_SCHEMA:
         return 'completed' if completion['verdict']['status'] == 'ready_for_diagnostic' else 'paused'
-    if completion['verdict']['status'] != 'accepted':
+    if completion['verdict']['status'] not in {
+        'accepted',
+        'accepted_with_open_questions',
+    }:
         return 'paused'
+    if completion['verdict']['status'] == 'accepted_with_open_questions':
+        return 'completed' if target == 'evidence-prefix' else 'running'
     return 'completed' if target == 'evidence-prefix' else 'running'
 
 

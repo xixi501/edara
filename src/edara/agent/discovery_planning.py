@@ -253,10 +253,8 @@ def plan_nodes(view, turn):
     action = turn['selected_action']
     if turn['policy_decision']['schema_version'] == 'edara.agent-policy-decision/v3':
         from .parameterized_planning import catalogue, bind_selection
-        available, materials = catalogue(available)
+        available, _materials = catalogue(available)
         fixed = view.read_object(ObjectRef.parse(turn['policy_view_ref']))
-        if fixed['materials'] != list(materials):
-            raise StateStoreError('Discovery planning no longer matches its committed input materials.')
         node, _ = bind_selection(fixed, action, turn['policy_decision']['material_ids'])
     else:
         node = selected_node(action)

@@ -2395,11 +2395,19 @@ def validate_evidence_prefix_verdict(value: object) -> dict[str, object]:
     )
     if (
         raw["schema_version"] != EVIDENCE_PREFIX_VERDICT_SCHEMA
-        or raw["status"] not in {"accepted", "rejected", "paused"}
+        or raw["status"] not in {
+            "accepted",
+            "accepted_with_open_questions",
+            "rejected",
+            "paused",
+        }
         or not isinstance(raw["reviewer_independent"], bool)
     ):
         raise ArtifactValidationError("EvidencePrefixVerdict is invalid.")
-    if raw["status"] == "accepted" and raw["reviewer_independent"] is not True:
+    if (
+        raw["status"] in {"accepted", "accepted_with_open_questions"}
+        and raw["reviewer_independent"] is not True
+    ):
         raise ArtifactValidationError(
             "Accepted evidence prefix lacks reviewer independence."
         )

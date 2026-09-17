@@ -251,7 +251,10 @@ def project_joint_package(skill, call):
     card = read('execution_card_sha256', c.validate_execution_card)
     view = read('evidence_view_sha256', c.validate_proposal_evidence_view)
     ledger = read('design_ledger_sha256', c.validate_proposal_issue_ledger)
-    if view['schema_version'] != c.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA:
+    if view['schema_version'] not in {
+        c.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA,
+        c.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA,
+    }:
         raise ArtifactValidationError('Joint package is restricted to exploratory material.')
     _validate_design_chain(candidate=candidate, method=method, experiment=experiment, evidence_view=view)
     c.validate_proposal_role_identities(proposer_identity=ledger['proposer_identity'],

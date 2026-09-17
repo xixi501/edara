@@ -253,7 +253,10 @@ class ProposalModelProposer(_ProposalModelPort):
                 ("Revise the complete rejected hypothesis to address the independent review, including related "
                  "fields needed to keep the scientific claim consistent. A review target path identifies a "
                  "problem, not a field-edit whitelist. The revised candidate needs independent review. "
-                 if evidence_view['schema_version'] == 'edara.proposal-evidence-view/v3' else
+                 if evidence_view['schema_version'] in {
+                     'edara.proposal-evidence-view/v3',
+                     'edara.proposal-evidence-view/v4',
+                 } else
                  "Revise the rejected hypothesis only where the independent review permits. ") +
                 "Narrow scope, clarify conditions, or correct attribution while preserving "
                 "the supplied evidence status. Return the complete revised hypothesis fields; "

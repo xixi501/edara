@@ -94,6 +94,32 @@ def test_gap_returns_to_policy_with_material_bound_routes(tmp_path):
         assert store.verify()["verdict"] == "passed"
 
 
+def test_open_gap_can_project_an_inconclusive_evidence_prefix(tmp_path):
+    from edara.agent.native_proposal_state import evidence_gate_nodes
+    from edara.agent.proposal_skills import EVIDENCE_BIND_CAPABILITY
+    from edara.agent.run_control import derive_completion
+
+    with fixture.open_store(tmp_path, create=True) as store:
+        loop, policy, _transport, reviewer, _ = fixture.setup(store, initialize=True)
+        _reach_gap(loop, policy, reviewer)
+        completion = derive_completion(store.view())
+        assert completion["verdict"]["status"] == "accepted_with_open_questions"
+        assert completion["verdict"]["reviewer_independent"] is True
+        assert completion["verdict"]["reason_code"] == (
+            "evidence_prefix_verified_with_open_questions"
+        )
+        completion_ref = store.put_object("completion", completion)
+        gate_nodes = evidence_gate_nodes(
+            store.view(),
+            completion_ref,
+            completion=completion,
+        )
+        assert any(
+            node["capability_id"] == EVIDENCE_BIND_CAPABILITY
+            for node in gate_nodes
+        )
+
+
 def test_projected_design_waits_for_closed_reviewed_evidence_chain(
     tmp_path, monkeypatch
 ):

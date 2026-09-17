@@ -216,11 +216,12 @@ class ResearchEvidenceAgentKernel:
             feedback = view.get('output_feedback', request['feedback_id'])
             from .output_feedback import feedback_applicable
             if not feedback_applicable(view, feedback, selected_repair_node=plan_node_id):
-                raise ArtifactValidationError('Repair inputs have been resolved or superseded in the current branch.')
-            original = view.read_object(ObjectRef.parse(feedback['prepared_ref']))['invocation']
-            if original['capability_id'] != capability_id:
-                raise ArtifactValidationError('Repair capability differs from its original attempt.')
-            return PreparedSkillInvocation(inputs=original['inputs'])
+                request = None
+            else:
+                original = view.read_object(ObjectRef.parse(feedback['prepared_ref']))['invocation']
+                if original['capability_id'] != capability_id:
+                    raise ArtifactValidationError('Repair capability differs from its original attempt.')
+                return PreparedSkillInvocation(inputs=original['inputs'])
         owner = self.coordinator_for(context, capability_id)
         return PreparedSkillInvocation(inputs=owner.prepare_invocation(context, ready[0]))
 

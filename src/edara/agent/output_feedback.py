@@ -446,6 +446,8 @@ def repair_choices(context):
 
     choices = []
     for value in feedbacks(view):
+        if value.get('prepared_ref') is None:
+            continue
         invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
         original = nodes.get(invocation['plan_node_id'])
         if not feedback_applicable(view, value, nodes):

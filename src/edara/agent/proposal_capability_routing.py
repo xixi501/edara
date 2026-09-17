@@ -2044,8 +2044,8 @@ class ProposalDesignCoordinator:
                     strategies.append("method")
                 if "experiment_unidentifiable" in classes:
                     strategies.append("experiment")
-                if self.joint_review and not strategies:
-                    # Missing resources and hard design issues also permit a changed local design.
+                if self.joint_review and not strategies and classes - {"acquisition_required"}:
+                    # A design defect may still permit a changed local design.
                     strategies.append('experiment')
                 for strategy in strategies:
                     add(
@@ -2060,11 +2060,11 @@ class ProposalDesignCoordinator:
                     )
                 if "acquisition_required" in classes:
                     add(
-                        FULLTEXT_ACQUIRE_CAPABILITY,
+                        EXECUTION_CARD_CAPABILITY,
                         [node_id],
-                        {"ledger_sha256": outputs["ledger_sha256"]},
+                        outputs,
                         state="ready",
-                        prefix=ACQUIRE_PREFIX,
+                        prefix="node-proposal-resource-card-",
                     )
                 if "hard_blocker" in classes:
                     add(

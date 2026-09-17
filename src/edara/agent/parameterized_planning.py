@@ -13,6 +13,20 @@ def catalogue(options):
     from .discovery_planning import selected_node
     entries, capabilities = {}, {}
     for option in options:
+        if option.get('action_type') == 'pause':
+            capabilities['pause:' + digest({
+                'capability_id': option['capability_id'],
+                'plan_node_id': option['plan_node_id'],
+                'description': option['description'],
+            })] = {
+                'action_type': 'pause',
+                'capability_id': option['capability_id'],
+                'plan_node_id': option['plan_node_id'],
+                'description': option['description'].split(
+                    '\n<node>\n', 1
+                )[0],
+            }
+            continue
         node = selected_node(option)
         capability = option['capability_id']
         text = option['description'].split('\n<node>\n', 1)[0]

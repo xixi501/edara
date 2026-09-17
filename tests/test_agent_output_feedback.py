@@ -398,6 +398,47 @@ def test_three_unchanged_skill_errors_remove_identical_repair_option(tmp_path):
         store.verify()
 
 
+def test_repeated_repair_option_remains_a_pause_in_parameterized_menu():
+    from edara.agent.parameterized_planning import catalogue
+    option = dict(
+        action_type="pause",
+        capability_id="agent.control.pause",
+        plan_node_id="failed",
+        description=(
+            "The same model/output error has occurred three times."
+            "\n<node>\n{\"node_id\":\"failed\"}\n</node>"
+        ),
+    )
+    actions, materials = catalogue([option])
+    assert len(actions) == 1
+    assert actions[0]["action_type"] == "pause"
+    assert actions[0]["plan_node_id"] == "failed"
+    assert materials == ()
+
+
+def test_same_failure_count_ignores_failures_before_the_latest_resume(monkeypatch):
+    from types import SimpleNamespace
+    from edara.agent import output_feedback as module
+    values = [
+        dict(
+            semantic_key="same-materials",
+            capability_id="proposal.design.revise",
+            source_state_ref=dict(sequence=index),
+            errors={"response": "same shape error"},
+        )
+        for index in (1, 2, 3)
+    ]
+    control = {
+        "status": "running",
+        "source_state_ref": {"sequence": 2},
+    }
+    view = SimpleNamespace(
+        get=lambda collection, key: control if (collection, key) == ("run_control", "current") else None
+    )
+    monkeypatch.setattr(module, "feedbacks", lambda _: values)
+    assert module.same_failure_count(view, values[-1]) == 1
+
+
 @pytest.mark.parametrize('source', ['measurement_plan_sha256','previous_review_sha256','failure_checker_sha256'])
 def test_current_feedback_excludes_superseded_plan_but_keeps_history(monkeypatch, source):
     from types import SimpleNamespace

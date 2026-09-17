@@ -101,6 +101,10 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 or any(type(value) is not int or value < 0 for value in remaining_budget.values())
                 or remaining_budget["steps"] == 0):
             raise StateStoreError("Native selection requires remaining step budget.")
+        from .output_feedback import repeated_failure
+        if repeated_failure(view) is not None:
+            self.pause(created_at=created_at, reason_code="model_output_stagnation")
+            return None
         plan = read_plan(view)
         if plan is None:
             raise StateStoreError("Initialize the native research plan before selecting work.")
@@ -421,6 +425,9 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             return state
         if self._uncertain_delivery() is not None:
             return self.pause(created_at=created_at, reason_code=self._uncertain_delivery())
+        from .output_feedback import repeated_failure
+        if repeated_failure(self.store.view()) is not None:
+            return self.pause(created_at=created_at, reason_code="model_output_stagnation")
         turn = pending_turn(self.store.view())
         if turn is None:
             if self.research_context is not None and not (policy_model and policy_model.pending_view()):

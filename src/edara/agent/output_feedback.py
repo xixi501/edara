@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from functools import wraps
 from edara.errors import ArtifactValidationError
 from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError, StateUpdate, digest
@@ -116,14 +117,37 @@ def same_failure_count(view, value):
     # Diagnostic wording and the new turn identity cannot reset stagnation.
     signature = sorted(value['errors'].items())
     part = failure_part(view, value)
+    control = view.get('run_control', 'current') if hasattr(view, 'get') else None
+    floor = (
+        int(control['source_state_ref']['sequence'])
+        if control is not None
+        and control.get('status') == 'running'
+        and isinstance(control.get('source_state_ref'), Mapping)
+        else 0
+    )
     count = 0
     for item in sorted(feedbacks(view), key=lambda f:f['source_state_ref']['sequence'], reverse=True):
+        if int(item['source_state_ref']['sequence']) <= floor:
+            break
         if item['semantic_key'] != value['semantic_key'] or failure_part(view, item) != part:
             continue
         if sorted(item['errors'].items()) != signature:
             break
         count += 1
     return count
+
+
+def repeated_failure(view):
+    """Return the latest unresolved repeated output failure, if any."""
+    values = sorted(
+        feedbacks(view),
+        key=lambda value: value["source_state_ref"]["sequence"],
+        reverse=True,
+    )
+    for value in values:
+        if same_failure_count(view, value) >= 3:
+            return value
+    return None
 
 
 def failure_part(view, feedback):
@@ -427,7 +451,7 @@ def repair_choices(context):
             # NativeResearchLoop's generic no_legal_action state.
             choices.append(dict(
                 action_type='pause',
-                capability_id=value['capability_id'],
+                capability_id='agent.control.pause',
                 plan_node_id=invocation['plan_node_id'],
                 description=(
                     'The same model/output error has occurred three times; '

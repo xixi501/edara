@@ -5394,14 +5394,24 @@
       "feature_id": "P24-X10",
       "implementation": {
         "boundary": "New same-source runs only; preserve original materials, failures, reviewer verdicts and budgets. Engineering acceptance ends at joint experimental design review. Prefix preflight requires research resources and campaign binding, not experiment Docker or PDF compilation; template intent follows the selected target. Windows run creation rejects non-ASCII paths before state creation or paid calls because the isolated Docling worker stages native files beneath the run directory.",
-        "commits": [],
+        "commits": [
+          "565e89f831156da8af03d6e4d42fa79134a8e20c"
+        ],
         "paths": [
-          "src/edara/agent/runtime.py",
-          "src/edara/agent/store_v2.py",
           "src/edara/agent/cli.py",
+          "src/edara/agent/cooperative_pause.py",
+          "src/edara/agent/model_recovery.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/output_feedback.py",
           "src/edara/agent/research_context.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_history.py",
+          "src/edara/agent/research_impact.py",
           "src/edara/agent/research_memory.py",
-          "src/edara/agent/native_loop.py"
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_revision.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/store_v2.py"
         ]
       },
       "non_goals": [
@@ -5410,16 +5420,26 @@
         "Skill methodology optimization before engineering acceptance"
       ],
       "problem": "Full-state mirrors block authoritative reads and recovery; derived memories enlarge history; revision and failure rules are fragmented.",
-      "result": null,
+      "result": {
+        "bound_commit": "565e89f831156da8af03d6e4d42fa79134a8e20c",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x10-engineering-acceptance-v1.json",
+        "schema_version": "edara.engineering-acceptance/v1",
+        "sha256": "fee88de328e11802a49fb093010cd5a9835c463078c14b160f44daa23c3260c5",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "565e89f831156da8af03d6e4d42fa79134a8e20c"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Single authoritative research state, revision history and derived memory"
     },
     {
@@ -7218,7 +7238,9 @@
       "feature_id": "P24-X9",
       "implementation": {
         "boundary": "New API research runs only. Preserve scientific gates and historical evidence; no cross-version resume or general training pipeline.",
-        "commits": [],
+        "commits": [
+          "565e89f831156da8af03d6e4d42fa79134a8e20c"
+        ],
         "paths": [
           "src/edara/agent/runtime.py",
           "src/edara/agent/subject_api.py",
@@ -7241,7 +7263,9 @@
       "problem": "Duplicated routing and version fallbacks obstruct the research path; provider response and batch recovery contracts are inconsistent; API analysis and paper consumers depend on the old coding pipeline.",
       "result": null,
       "rollback": {
-        "commits": [],
+        "commits": [
+          "565e89f831156da8af03d6e4d42fa79134a8e20c"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },

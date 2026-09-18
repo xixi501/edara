@@ -8,7 +8,6 @@ from .json_objects import _parse_canonical_json
 from .research_autonomy import derive_research_obligation_state
 from .research_evidence_contracts import RESEARCH_MODEL_FAILURE_SCHEMA, validate_candidate_review_v2, validate_evidence_gap, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_research_artifact_collection
 from .research_evidence_skills import ATOM_EXTRACT_CAPABILITY, ATOM_FOCUS_CAPABILITY, ATOM_PLAN_CAPABILITY, ATOM_REVIEW_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY, EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_QUERY_CAPABILITY, EVIDENCE_RELATION_CAPABILITY, EVIDENCE_STATEMENT_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, IDENTITY_MERGE_CAPABILITY, PASSAGE_RANK_CAPABILITY, PDF_PARSE_CAPABILITY, QUERY_PLAN_CAPABILITY, SCREEN_CAPABILITY, SEARCH_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY, TOPIC_FRAME_CAPABILITY, ZERO_SHA256, validate_research_topic_input
-from .subject_api_skills import CAPABILITY as SUBJECT_API_CAPABILITY
 from .skill_contracts import canonical_sha256
 from .store_v2 import ObjectRef, StateReadView
 from .native_routing import NativeRoutingState
@@ -54,7 +53,6 @@ RESEARCH_CAPABILITIES = frozenset(
     DISCOVERY_CAPABILITIES
     | FULLTEXT_ATOMIZATION_CAPABILITIES
     | EVIDENCE_GRAPH_CAPABILITIES
-    | {SUBJECT_API_CAPABILITY}
 )
 
 
@@ -77,7 +75,6 @@ RESEARCH_PRIMARY_OUTPUT = {
     EVIDENCE_RELATION_CAPABILITY: "relation_index_sha256",
     EVIDENCE_GRAPH_CAPABILITY: "evidence_graph_sha256",
     EVIDENCE_COVERAGE_CAPABILITY: "coverage_sha256",
-    SUBJECT_API_CAPABILITY: "response_sha256",
 }
 
 
@@ -94,7 +91,6 @@ _EXECUTION_MODES = {
     ATOM_FOCUS_CAPABILITY: "kernel_auto",
     EVIDENCE_STATEMENT_CAPABILITY: "kernel_auto",
     EVIDENCE_GRAPH_CAPABILITY: "kernel_auto",
-    SUBJECT_API_CAPABILITY: "policy_choice",
 }
 
 
@@ -177,14 +173,6 @@ def latest_output(
             break
         if invocation["capability_id"] == capability_id:
             result = item["skill_result"]["outputs"].get(name)
-    if result is None and before_node is None:
-        from .research_checkpoint import checkpoint_output
-
-        result = checkpoint_output(
-            store.view if isinstance(store, NativeRoutingState) else store,
-            capability_id=capability_id,
-            name=name,
-        )
     if result is None:
         raise ArtifactValidationError(
             f"No completed {capability_id} output {name} exists."
@@ -761,24 +749,7 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
             )
 
         def scope_sha256() -> str:
-            try:
-                return str(
-                    latest_output(
-                        store, TOPIC_FRAME_CAPABILITY, "scope_sha256"
-                    )
-                )
-            except ArtifactValidationError:
-                scopes = [
-                    reference.sha256
-                    for _, reference in context.store.view.references(
-                        "research_artifacts"
-                    )
-                    if reference.object_schema
-                    in {"edara.research-scope/v1", "edara.research-scope/v2"}
-                ]
-                if not scopes:
-                    raise
-                return scopes[-1]
+            return str(latest_output(store, TOPIC_FRAME_CAPABILITY, "scope_sha256"))
 
         if capability_id == TOPIC_FRAME_CAPABILITY:
             topic_capsule = None
@@ -809,21 +780,10 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 plans = [e for e in execution_history(store) if e['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
                          and e['skill_result']['status'] == 'completed' and e['skill_result']['outputs']['query_count'] > 0]
                 revision_source = request.sha256 if plans else ZERO_SHA256
-                from .research_checkpoint import checkpoint_output
                 parent_plan_sha256 = (
-                    ZERO_SHA256
-                    if plans
-                    else checkpoint_output(
-                        store.view,
-                        capability_id=QUERY_PLAN_CAPABILITY,
-                        name="query_plan_sha256",
-                    )
-                    or ZERO_SHA256
+                    str(plans[-1]["skill_result"]["outputs"]["query_plan_sha256"])
+                    if plans else ZERO_SHA256
                 )
-                if plans:
-                    parent_plan_sha256 = str(
-                        plans[-1]["skill_result"]["outputs"]["query_plan_sha256"]
-                    )
                 if not active_discovery(context.plan):
                     failed_fulltext = next((e for e in reversed(execution_history(store))
                         if e['skill_invocation']['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY
@@ -833,8 +793,17 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                         revision_source = str(failed_fulltext['skill_result']['outputs']['fulltext_index_sha256'])
                 from .evidence_planning import current_gap_sha256
                 gap_sha256 = current_gap_sha256(context)
+                if node_id.startswith(_PROPOSAL_REQUEST_EVIDENCE_PREFIX):
+                    from .native_proposal_state import proposal_gap_reference
+                    gap_sha256 = proposal_gap_reference(store.view, node_id).sha256
+                # A gap is the scientific revision source; the Policy request
+                # remains separately bound as discovery_request_sha256.
+                if gap_sha256 is not None:
+                    revision_source = ZERO_SHA256
                 if parent_plan_sha256 == ZERO_SHA256:
                     revision = 1
+                    gap_sha256 = None
+                    revision_source = ZERO_SHA256
                 else:
                     parent_plan = validate_literature_query_plan_v2(
                         _workspace_read_json(context, parent_plan_sha256)
@@ -873,7 +842,6 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 if item["skill_invocation"]["capability_id"] == QUERY_PLAN_CAPABILITY
                 and item["skill_result"]["status"] == "completed"
             ]
-            from .research_checkpoint import checkpoint_output
             parent_plan_sha256 = (
                 str(
                     prior_plans[-1]["skill_result"]["outputs"][
@@ -881,12 +849,7 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                     ]
                 )
                 if prior_plans
-                else checkpoint_output(
-                    store.view,
-                    capability_id=QUERY_PLAN_CAPABILITY,
-                    name="query_plan_sha256",
-                )
-                or ZERO_SHA256
+                else ZERO_SHA256
             )
             if parent_plan_sha256 != ZERO_SHA256:
                 try:
@@ -1276,29 +1239,6 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
         raise ArtifactValidationError("Full-text capability is unsupported.")
 
 
-class SubjectAPICoordinator(_ResearchCoordinatorBase):
-    """Route an explicitly prepared model-under-test request.
-
-    The request is written by the Harness and bound to the plan node.  This
-    coordinator never invents prompts, selects credentials, or falls back to a
-    research role; it only exposes a ready request to the injected Subject API
-    Skill and preserves its response as an observation.
-    """
-
-    coordinator_id = "subject-api-coordinator-v1"
-    capability_ids = frozenset({SUBJECT_API_CAPABILITY})
-
-    def prepare_invocation(self, context, node):
-        self._node_and_dependencies(context, SUBJECT_API_CAPABILITY)
-        store = _validated_store(context)
-        request = store.view.reference("subject_api_requests", str(node["node_id"]))
-        if request is None:
-            raise ArtifactValidationError(
-                "Subject API node lacks its Harness-bound request."
-            )
-        return {"request_sha256": request.sha256}
-
-
 class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
     coordinator_id = "evidence-graph-coordinator-v1"
     capability_ids = EVIDENCE_GRAPH_CAPABILITIES
@@ -1445,31 +1385,9 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
             )
 
         if capability_id == EVIDENCE_QUERY_CAPABILITY:
-            focus_dependency = next(
-                (
-                    candidate
-                    for candidate in context.plan["nodes"]
-                    if candidate["node_id"] in node["dependencies"]
-                    and candidate["capability_id"] == ATOM_FOCUS_CAPABILITY
-                ),
-                None,
+            focus_sha256 = str(
+                dependency(ATOM_FOCUS_CAPABILITY, "focus_portfolio_sha256")
             )
-            if focus_dependency is None:
-                from .research_checkpoint import checkpoint_output
-
-                focus_sha256 = checkpoint_output(
-                    store,
-                    capability_id=ATOM_FOCUS_CAPABILITY,
-                    name="focus_portfolio_sha256",
-                )
-                if focus_sha256 is None:
-                    raise ArtifactValidationError(
-                        "Evidence query plan lacks a focused atom portfolio."
-                    )
-            else:
-                focus_sha256 = str(
-                    dependency(ATOM_FOCUS_CAPABILITY, "focus_portfolio_sha256")
-                )
             from .research_evidence_contracts import validate_atom_focus_portfolio
             focus = validate_atom_focus_portfolio(
                 _workspace_read_json(context, focus_sha256)
@@ -1630,7 +1548,6 @@ def build_research_coordinator_registry() -> CapabilityCoordinatorRegistry:
             LiteratureDiscoveryCoordinator(),
             FullTextAtomizationCoordinator(),
             EvidenceGraphCoordinator(),
-            SubjectAPICoordinator(),
         ),
         expected_capabilities=sorted(RESEARCH_CAPABILITIES),
     )

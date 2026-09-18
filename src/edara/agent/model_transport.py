@@ -186,36 +186,17 @@ class JournalModelTransport:
                 raise StateStoreError("Billing ledger differs from the frozen task budget.")
 
     def obtain(self, call_id: str) -> tuple[str, dict[str, int] | None]:
-        from .model_recovery import latest_call, replacement, wait_for_call, policy, validate_transition
+        from .model_recovery import latest_call, wait_for_call, transfer
         from .call_journal import CallOutcomeUnknown
-        from edara.errors import LLMError
-        enabled = validate_transition in self.journal.store._validators.values()
-        while True:
-            call = latest_call(self.journal.store.view(), call_id)
-            self.last_call_id = call['call_id']
-            if call['phase'] == 'dispatched':
-                if not enabled or policy(self.journal.store.view()) is None:
-                    raise CallOutcomeUnknown('Provider outcome is unknown; automatic replacement is not enabled.')
-                self.last_call_id = replacement(self.journal, self.last_call_id)
-                call = self.journal.record(self.last_call_id)
-            if call['phase'] == 'prepared' and call.get('retry') is not None:
-                from .model_recovery import transfer
-                view = self.journal.store.view()
-                transfer(view, view.read_object(ObjectRef.parse(call['retry']['interruption_ref'])))
-            wait_for_call(call)
-            try:
-                return self._obtain_once(self.last_call_id)
-            except LLMError:
-                view = self.journal.store.view()
-                if (not enabled or self.journal.record(self.last_call_id)['phase'] != 'dispatched' or policy(view) is None
-                        or view.reference('model_interruptions', self.last_call_id) is None):
-                    raise
-                # Replacement is a separately reserved call; a failed/unknown
-                # predecessor is never marked received or consumed.
-                try:
-                    self.last_call_id = replacement(self.journal, self.last_call_id)
-                except CallOutcomeUnknown:
-                    raise
+        call = latest_call(self.journal.store.view(), call_id)
+        self.last_call_id = call['call_id']
+        if call['phase'] == 'dispatched':
+            raise CallOutcomeUnknown('Provider outcome is unknown; explicit replacement is required.')
+        if call['phase'] == 'prepared' and call.get('retry') is not None:
+            view = self.journal.store.view()
+            transfer(view, view.read_object(ObjectRef.parse(call['retry']['interruption_ref'])))
+        wait_for_call(call)
+        return self._obtain_once(self.last_call_id)
 
     def _obtain_once(self, call_id: str) -> tuple[str, dict[str, int] | None]:
         record = self.journal.record(call_id)
@@ -233,7 +214,6 @@ class JournalModelTransport:
             from .campaign_budget import CampaignLedger
             if isinstance(self.ledger,CampaignLedger):
                 self.ledger.bind_request(call_id,record['request_ref']['sha256'])
-                self.ledger.protect_native_followup(self.journal.store,request)
             self.client._require_api_key()
             if not native:
                 request = self.journal.dispatch(call_id)
@@ -358,8 +338,6 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.compositions = []
         self.last_payload = None
         self.reuses = []
-        self._format_operation = None
-        self.format_calls = []
 
     def accepts_response_model(self, model):
         if model == self.transport.identity['model_id']:
@@ -387,24 +365,18 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.compositions = []
         self.last_payload = None
         self.reuses = []
-        self._format_operation = None
-        self.format_calls = []
 
     def call(self, *, system: str, prompt: str):
-        from .output_format import enabled, call
-        if enabled(self.transport.journal.store.view(), self._operation_prefix):
-            return call(self, system=system, prompt=prompt)
-        return self._call_once(system=system, prompt=prompt)
-
-    def _call_once(self, *, system: str, prompt: str):
         if self._operation_prefix is None:
             raise StateStoreError("Research model lacks its bound Skill invocation.")
-        operation = self._format_operation or f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
+        operation = f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
         journal = self.transport.journal
         from .output_feedback import repair_feedback
         view = journal.store.view()
         prepared = view.get('skill_invocations', self._operation_prefix)
-        feedback = None if prepared is None or self._format_operation else repair_feedback(view, prepared['invocation'])
+        from .research_revision import revision_system
+        system = revision_system(view, self._operation_prefix, system, role=self.role)
+        feedback = None if prepared is None else repair_feedback(view, prepared['invocation'])
         if feedback is not None:
             from .output_composition import reuse_output
             reused = reuse_output(view,feedback,role=self.role,ordinal=self._ordinal,
@@ -420,7 +392,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 return payload,dict(receipt),dict(self.last_usage)
             failed = view.get('model_calls',feedback['call_ids'][-1])
             request = view.read_object(ObjectRef.parse(failed['request_ref']))
-            if request['operation_id'].split(':model:',1)[1].replace(':format:',':') != f'{self.role}:{self._ordinal}':
+            if request['operation_id'].split(':model:',1)[1] != f'{self.role}:{self._ordinal}':
                 feedback = None
         if feedback is not None:
             request = view.get('repair_requests', prepared['invocation']['plan_node_id'])
@@ -429,9 +401,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                                                previous=previous_output(view, feedback))
         existing = journal.find_operation(operation)
         if existing is None:
-            from .output_format import format_capsule
-            factory = format_capsule if self._format_operation else self.context_factory
-            context = factory(journal.store.view(), role=self.role, system=system,
+            context = self.context_factory(journal.store.view(), role=self.role, system=system,
                                            prompt=prompt, identity=self.transport.identity)
         else:
             request = journal.store.read_object(ObjectRef.parse(existing["request_ref"]))
@@ -492,8 +462,6 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.call_ids.append(call_id)
         self.receipts.append(receipt)
         self.usages.append(dict(self.last_usage))
-        if self._format_operation:
-            self.format_calls.append((dict(receipt),dict(self.last_usage)))
         self._ordinal += 1
         if output_error is not None:
             from .output_feedback import ModelOutputError

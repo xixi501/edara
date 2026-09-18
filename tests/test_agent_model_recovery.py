@@ -11,6 +11,7 @@ from edara.agent.run_control import CONFIG_SCHEMA, control_batch
 from edara.agent.model_budget_state import model_budget_usage, ModelBudgetExceeded
 from edara.llm.budget import LLMBudgetLedger
 from edara.llm.client import LLMClient
+from edara.errors import LLMError
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +29,7 @@ def setup(path, monkeypatch, *, extra_config=None):
     monkeypatch.setattr(c, 'VALIDATORS', validators)
     config = dict(control=dict(schema_version=CONFIG_SCHEMA, target='evidence-prefix',
         limits=dict(max_steps=96, max_executor_calls=88, max_network_requests=120, max_download_bytes=10000)),
-        model_call_recovery=recovery.DEFAULT_POLICY)
+        model_call_recovery=recovery.DEFAULT_POLICY, billing_policy=c.model._policy())
     config.update(extra_config or {})
     original = c.model.create
     monkeypatch.setattr(c.model, 'create', lambda path: original(path, config=config))
@@ -55,6 +56,19 @@ def setup(path, monkeypatch, *, extra_config=None):
     return store, ledger, call, now
 
 
+def interrupt_and_replace(store, ledger, call, now):
+    with pytest.raises(LLMError):
+        c.transport(store, ledger).obtain(call)
+    assert recovery.latest_call(store.view(), call)['phase'] == 'dispatched'
+    before = len(ledger.receipt()['attempts'])
+    with pytest.raises(CallOutcomeUnknown):
+        c.transport(store, ledger).obtain(call)
+    assert len(ledger.receipt()['attempts']) == before
+    return recovery.recover_unknown_dispatch(store, call,
+        reason='fixture explicitly authorizes one replacement',
+        expected_state_sha256=store.head().sha256, clock=lambda: now[0], created_at=c.NOW)
+
+
 def test_campaign_replacement_reservation_survives_interruption_before_send(tmp_path, monkeypatch):
     from test_agent_campaign_budget import campaign
     from edara.agent.campaign_budget import CampaignLedger, campaign_policy
@@ -75,6 +89,7 @@ def test_campaign_replacement_reservation_survives_interruption_before_send(tmp_
     monkeypatch.setattr(ModelCallJournal, 'dispatch', interrupt)
     run_id = store.run_id
     with store, CampaignLedger(binding, scope_id=run_id) as ledger:
+        interrupt_and_replace(store, ledger, call, now)
         with pytest.raises(KeyboardInterrupt): c.transport(store,ledger).obtain(call)
         before = ledger.receipt()
         assert len(before['attempts']) == 2
@@ -95,6 +110,7 @@ def test_ended_transfer_replaced_with_same_input_separate_charge_and_reused_resu
     state = c.sockets(monkeypatch, failure)
     with store:
         transport = c.transport(store, ledger)
+        interrupt_and_replace(store, ledger, call, now)
         value = transport.obtain(call)
         replacement = transport.last_call_id
         assert replacement != call and state['connects'] == 2 and now[0] == 1005
@@ -143,7 +159,11 @@ def test_exhaustion_survives_reopen_and_does_not_create_fourth_request(tmp_path,
     store, ledger, call, now = setup(tmp_path, monkeypatch)
     state = c.sockets(monkeypatch, 'body')
     with store:
-        with pytest.raises(CallOutcomeUnknown): c.transport(store, ledger).obtain(call)
+        first = interrupt_and_replace(store, ledger, call, now)
+        second = interrupt_and_replace(store, ledger, first, now)
+        with pytest.raises(LLMError): c.transport(store, ledger).obtain(second)
+        with pytest.raises(CallOutcomeUnknown):
+            recovery.replacement(ModelCallJournal(store), second, reason='explicit fixture replacement')
         assert state['connects'] == 3 and now[0] == 1035
         assert len(ledger.receipt()['attempts']) == 3
         assert len(store.view().references('model_interruptions')) == 3
@@ -161,6 +181,7 @@ def test_reopen_in_backoff_keeps_request_and_deadline(tmp_path, monkeypatch):
         if row.get('retry'): raise KeyboardInterrupt()
     monkeypatch.setattr(recovery, 'wait_for_call', interrupt)
     with store:
+        interrupt_and_replace(store, ledger, call, now)
         with pytest.raises(KeyboardInterrupt): c.transport(store, ledger).obtain(call)
         last = recovery.latest_call(store.view(), call)
         assert last['phase'] == 'prepared' and last['retry']['not_before'] == 1005
@@ -206,6 +227,9 @@ def test_explicit_unknown_dispatch_recovery_creates_one_bounded_replacement(tmp_
         assert replacement != call
         assert ModelCallJournal(store).record(call)['phase'] == 'dispatched'
         assert recovery.latest_call(store.view(), call)['call_id'] == replacement
+        authorization = store.view().get('model_replacement_authorizations', replacement)
+        assert authorization['reason'] == 'operator authorized one replacement after process interruption'
+        assert authorization['replacement_call_id'] == replacement
         diagnostic = recovery.transfer(
             store.view(),
             store.view().get('model_interruptions', call),
@@ -255,6 +279,14 @@ def test_terminal_stream_error_preserves_bytes_and_reuses_bounded_replacement(tm
         return runner
     with store:
         transport = streaming_transport(store)
+        with pytest.raises(LLMError):
+            transport.obtain(call)
+        with pytest.raises(CallOutcomeUnknown):
+            transport.obtain(call)
+        assert state['connects'] == 1
+        recovery.recover_unknown_dispatch(store, call,
+            reason='explicit replacement after captured stream failure',
+            expected_state_sha256=store.head().sha256, clock=lambda: now[0], created_at=c.NOW)
         value = transport.obtain(call)
         assert json.loads(value[0]) == {'answer':'fixture'}
         assert state['connects'] == 2 and now[0] == 1005
@@ -295,6 +327,7 @@ def test_tampered_interruption_bytes_rejected_before_replacement(tmp_path, monke
         if row.get('retry'): raise KeyboardInterrupt()
     monkeypatch.setattr(recovery, 'wait_for_call', interrupt)
     with store:
+        interrupt_and_replace(store, ledger, call, now)
         with pytest.raises(KeyboardInterrupt): c.transport(store, ledger).obtain(call)
         row = store.view().get('model_interruptions', call)
         from edara.agent.store_v2 import ObjectRef
@@ -309,28 +342,34 @@ def test_tampered_interruption_bytes_rejected_before_replacement(tmp_path, monke
         assert len(ledger.receipt()['attempts']) == 1
 
 
-def test_joint_research_recovery_consumes_only_replacements_and_finishes_feedback(tmp_path, monkeypatch):
+def test_joint_research_recovery_consumes_only_replacements_and_finishes_paper(tmp_path, monkeypatch, request):
     import base64
     import hashlib
-    import test_agent_exploratory_experiment as flow
+    import api_research_fixture as flow
     import native_proposal_fixture as n
     import control_fixture
     from edara.agent.store_v2 import ObjectRef
-    original_template = flow.template
-    def configured(*args, **kwargs):
-        return original_template(*args, **kwargs) | {'model_call_recovery': recovery.DEFAULT_POLICY}
-    monkeypatch.setattr(flow, 'template', configured)
+    from edara.agent.contracts import canonical_json_bytes
+    from edara.agent.task_state import CAPSULE_SCHEMA
+    from edara.agent.research_memory import context_query
+    original_initialize = flow.initialize_task
+    def configured(store, root):
+        config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
+        config['model_call_recovery'] = recovery.DEFAULT_POLICY
+        root['config_capsule'] = store.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_json_bytes(config)).as_dict()
+        return original_initialize(store, root)
+    monkeypatch.setattr(flow, 'initialize_task', configured)
     interrupted = set()
+    targets = {'policy', 'review_design', 'revise_linked_design',
+               'review_primary_analysis_code', 'review_scientific_results'}
     def wrapper(original):
         def obtain(self, key):
             current = self.journal.latest(key)
             key = current['call_id']
             request = self.journal.store.read_object(ObjectRef.parse(current['request_ref']))
             operation = request['operation_id']
-            label = 'policy' if operation.startswith('policy:') else json.loads(
-                self.journal.store.read_object(ObjectRef.parse(request['context_ref']))['messages'][1]['content'])['query']
+            label = 'policy' if operation.startswith('policy:') else context_query(request)
             if label != 'policy': label = json.loads(label.split('\n<output_correction>',1)[0])['operation']
-            targets = {'policy','review_design','revise_linked_design','review_experiment_implementation','review_experiment_result'}
             if current['phase'] == 'prepared' and label in targets and label not in interrupted:
                 interrupted.add(label)
                 self.journal.dispatch(key)
@@ -338,10 +377,18 @@ def test_joint_research_recovery_consumes_only_replacements_and_finishes_feedbac
                     status='interrupted',model_request_write_started=True,phase='body',http_status=200,
                     errors=[{'type':'ConnectionResetError','errno':10054}],partial_response_base64=base64.b64encode(b'partial').decode(),
                     received_bytes=7,received_sha256=hashlib.sha256(b'partial').hexdigest()),clock=lambda:0)
-                key = recovery.replacement(self.journal,key)
+                key = recovery.recover_unknown_dispatch(self.journal.store, key,
+                    reason='explicit fixture replacement for the interrupted operation')
             return original(self,key)
         return obtain
     monkeypatch.setattr(n.ProposalTransport,'obtain',wrapper(n.ProposalTransport.obtain))
     monkeypatch.setattr(control_fixture.PolicyTransport,'obtain',wrapper(control_fixture.PolicyTransport.obtain))
-    flow.test_exploratory_materials_reach_one_reviewed_feedback_round(tmp_path,True,True,False)
-    assert interrupted == {'policy','review_design','revise_linked_design','review_experiment_implementation','review_experiment_result'}
+    compiler, _ = flow.fake_compiler(monkeypatch, tmp_path)
+    with flow.open_store(tmp_path / 'run') as store:
+        loop, policy, subject, _ = flow.setup(store, compiler, revise=True)
+        request.addfinalizer(loop.research_context.close)
+        status = loop.run(clock=lambda: flow.NOW, policy_model=policy)
+        assert status['status'] == 'completed', status
+        assert interrupted == targets
+        assert len(subject.calls) == 2
+        assert store.verify()['verdict'] == 'passed'

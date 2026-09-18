@@ -80,6 +80,22 @@ def bind_selection(view, action, ids):
         raise ArtifactValidationError('Selected material is unavailable for this Skill in the fixed view.')
     selected = [available[key] for key in sorted(ids)]
     capability = action['capability_id']
+    revisions = [m for m in selected if any(v.startswith('revision:') for v in m['binding']['material_ids'])]
+    if revisions:
+        if len(selected) != 1 or len(revisions[0]['binding']['material_ids']) != 1:
+            raise ArtifactValidationError('Revision selects one request and its producing inputs.')
+        binding = revisions[0]['binding']
+        node_id = 'node-' + binding['material_ids'][0].removeprefix('revision:')
+        return dict(node_id=node_id, capability_id=capability, dependencies=binding['dependencies'], state='pending'), binding['material_ids']
+    proposal = [m for m in selected if any(v.startswith('proposal:') for v in m['binding']['material_ids'])]
+    if proposal:
+        if len(selected) != 1 or len(proposal[0]['binding']['material_ids']) != 1:
+            raise ArtifactValidationError('A Proposal choice selects one reviewed alternative.')
+        binding = proposal[0]['binding']
+        node_id = binding['material_ids'][0].removeprefix('proposal:')
+        if not node_id.startswith('node-proposal-'):
+            raise ArtifactValidationError('Proposal material does not identify a reviewed action.')
+        return dict(node_id=node_id, capability_id=capability, dependencies=binding['dependencies'], state='pending'), binding['material_ids']
     repair = [m for m in selected if any(v.startswith('repair:') for v in m['binding']['material_ids'])]
     if repair:
         if len(selected) != 1 or len(repair[0]['binding']['material_ids']) != 1:
@@ -100,7 +116,10 @@ def bind_selection(view, action, ids):
     supplement = any(value.startswith('gap:') for value in materials)
     atom = capability in {'literature.fulltext.acquire','literature.passage.rank','literature.atom.plan','literature.atom.focus','literature.pdf.parse'}
     node = research_node(capability, dependencies, dict(source_state_ref=view['source_state_ref'], material_ids=sorted(ids)))
-    prefix = ('node-evidence-supplement-' if supplement else
+    human_supplement = any(value.startswith('supplement:') for value in materials)
+    if human_supplement and (capability != 'literature.query.plan' or len(materials) != 1):
+        raise ArtifactValidationError('Human supplementation starts with one request and a query plan.')
+    prefix = ('node-human-supplement-' if human_supplement else 'node-evidence-supplement-' if supplement else
               'node-atomization-' if atom else 'node-discovery-')
     node['node_id'] = node['node_id'].replace('node-', prefix, 1)
     if capability == 'literature.search':

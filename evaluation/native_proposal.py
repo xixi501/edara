@@ -14,18 +14,16 @@ def build_packet(store):
         return dict(schema_version='edara.native-proposal-evaluation-packet/v1',status='unavailable',
             reason_code='proposal_incomplete',state_ref=view.state_ref.as_dict())
     completion = view.read_object(ObjectRef.parse(control['completion_ref']))
-    if completion['schema_version'] != COMPLETION_SCHEMA:
+    if (completion['schema_version'] != COMPLETION_SCHEMA
+            or completion['verdict'] != 'proposal_design_completed'):
         return dict(schema_version='edara.native-proposal-evaluation-packet/v1',status='unavailable',
             reason_code='evidence_prefix_only',state_ref=view.state_ref.as_dict())
     expected = derive_proposal_completion(view)
     if {k:v for k,v in completion.items() if k!='source_state_ref'} != {k:v for k,v in expected.items() if k!='source_state_ref'}:
         raise StateStoreError('Evaluation requires the current independently verified Proposal.')
-    package = view.read_object(ObjectRef.parse(completion['package_ref']))
-    # Include the actual formal method and experiment alongside the existing
-    # deterministic projection; no evaluator writes missing research content.
     scientific = {name:view.read_object(ObjectRef.parse(completion['material_refs'][name]))
-                  for name in ('problem_anchor','hypothesis_set','method','experiment_plan','evidence_view')}
-    proposal = package['projection']+'\n\n'+json.dumps(scientific,ensure_ascii=False,sort_keys=True,indent=2)
+                  for name in ('candidate','method','experiment_plan','evidence_view')}
+    proposal = json.dumps(scientific,ensure_ascii=False,sort_keys=True,indent=2)
     titles = {}
     for _,ref in view.references('research_artifacts'):
         if ref.object_schema.startswith('edara.paper-candidate-set/'):
@@ -35,7 +33,7 @@ def build_packet(store):
                     titles.setdefault(key,item['title'])
     return dict(schema_version='edara.native-proposal-evaluation-packet/v1',status='ready',
         state_ref=view.state_ref.as_dict(),completion_ref=control['completion_ref'],
-        package_ref=completion['package_ref'],material_refs=completion['material_refs'],
+        material_refs=completion['material_refs'],
         proposal=proposal,proposal_sha256=hashlib.sha256(proposal.encode()).hexdigest(),
         retrieved_titles=[titles[k] for k in sorted(titles)],
         independent_quality_status='not_run',experiment_status='not_run')

@@ -16,8 +16,6 @@ from .proposal_capability_routing import (
 )
 from .proposal_skills import (PROPOSAL_CAPABILITIES, EVIDENCE_BIND_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY,
     DESIGN_REVIEW_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY, DESIGN_REVISE_CAPABILITY)
-from .research_capability_routing import SUBJECT_API_CAPABILITY
-EVIDENCE_PREFIX_VERIFY_CAPABILITY = "evidence.prefix.verify"
 
 class ProposalAgentKernel(ResearchEvidenceAgentKernel):
     kernel_id = "proposal-design-agent-kernel-v2"
@@ -39,13 +37,21 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
 
     def prepare_native_invocation(self, *, view, capability_id, plan_node_id):
         prepared = super().prepare_native_invocation(view=view,capability_id=capability_id,plan_node_id=plan_node_id)
+        if capability_id in self.proposal_coordinator.capability_ids:
+            from .native_routing import native_routing_context
+            context = native_routing_context(view)
+            node = next(n for n in context.plan['nodes'] if n['node_id'] == plan_node_id)
+            if ProposalDesignCoordinator(context).scientific_rejection_exhausted(
+                    context, node, inputs=prepared.inputs):
+                raise ArtifactValidationError('Scientific review rejected these unchanged inputs three times.')
         from .research_evidence_skills import EVIDENCE_STATEMENT_CAPABILITY
         if capability_id == EVIDENCE_STATEMENT_CAPABILITY:
             from .native_proposal_state import proposal_gap_reference
             from .kernel_types import PreparedSkillInvocation
             gap = proposal_gap_reference(view,plan_node_id)
             return PreparedSkillInvocation(inputs={**prepared.inputs,
-                'evidence_gap_sha256':'0'*64 if gap is None else gap.sha256})
+                'evidence_gap_sha256':prepared.inputs.get('evidence_gap_sha256','0'*64)
+                if gap is None else gap.sha256})
         return prepared
 
     @staticmethod
@@ -69,52 +75,24 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         )
 
     def prepare_turn(self, *, plan: Mapping[str, object]) -> PreparedAgentTurn:
+        revision = self.prepare_revision_turn(plan)
+        if revision is not None:
+            return revision
+        from .research_revision import supplementing
+        if supplementing(self.context.store.view):
+            return super().prepare_turn(plan=plan)
         self.proposal_coordinator._validate_context(self.context)
         if plan != self.context.plan:
             raise ArtifactValidationError("Proposal turn plan differs from its fixed view.")
         active = _active_nodes(plan)
         from .output_feedback import repair_choices
         repairs = repair_choices(self.context)
+        review_choices = self.proposal_coordinator.joint_review_choices(self.context)
         materials = None
         repair_actions = []
-        if repairs:
+        if repairs or review_choices:
             from .parameterized_planning import catalogue
-            repair_actions, materials = catalogue(repairs)
-        verification = [
-            item
-            for item in active
-            if item["capability_id"] == EVIDENCE_PREFIX_VERIFY_CAPABILITY
-        ]
-        ready_verification = [
-            item for item in verification if item["state"] == "ready"
-        ]
-        if ready_verification:
-            if len(ready_verification) != 1:
-                raise ArtifactValidationError(
-                    "Evidence-prefix verification gate is ambiguous."
-                )
-            selected = ready_verification[0]
-            obligation_sha = canonical_sha256(
-                {
-                    "capability_id": EVIDENCE_PREFIX_VERIFY_CAPABILITY,
-                    "plan_id": plan["plan_id"],
-                    "plan_node_id": selected["node_id"],
-                    "revision": plan["revision"],
-                }
-            )
-            return PreparedAgentTurn(
-                plan_node=dict(selected),
-                legal_actions=(),
-                auto_action={
-                    "action_type": "execute_skill",
-                    "capability_id": EVIDENCE_PREFIX_VERIFY_CAPABILITY,
-                    "plan_node_id": selected["node_id"],
-                    "description": "Run the sealed non-terminal W11 prefix evaluator gate.",
-                },
-                auto_rule_id="evidence-prefix-evaluator-gate-v1",
-                obligation_state_sha256=obligation_sha,
-                obligation_state={"obligations": []},
-            )
+            repair_actions, materials = catalogue([*repairs, *review_choices])
         proposal = [item for item in active
                     if item["capability_id"] in self.proposal_coordinator.capability_ids]
         if not proposal:
@@ -123,23 +101,6 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             self.proposal_coordinator.prepare_actions(
                 self.context
             )
-        )
-        # A Harness-bound subject call is a research action that may follow a
-        # Proposal result.  Keep it in the same Policy menu even while other
-        # Proposal nodes remain active; the request itself is still validated
-        # and owned by the research coordinator.
-        subject_nodes = [item for item in active
-                         if item['state'] == 'ready'
-                         and item['capability_id'] == SUBJECT_API_CAPABILITY]
-        drafts.extend(
-            CapabilityActionDraft(
-                action_type='execute_skill',
-                capability_id=SUBJECT_API_CAPABILITY,
-                plan_node_id=str(item['node_id']),
-                description='Execute the explicitly Harness-bound model-under-test request.',
-                execution_mode='policy_choice',
-            )
-            for item in subject_nodes
         )
         nodes = {str(item["node_id"]): item for item in plan["nodes"]}
         obligation_sha = self._obligation_sha(plan)
@@ -173,24 +134,28 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             actions.append(
                 {"action_id": self._proposal_legal_id(action), **action}
             )
-        can_finish = not drafts and active and all(item["state"] == "verified" for item in active)
+        can_finish = not drafts and not review_choices and active and all(item["state"] == "verified" for item in active)
+        from .research_revision import pending_requests
+        can_finish = can_finish and not pending_requests(self.context.store.view)
         if can_finish:
             from .run_control import control_config
-            from .experiment_skills import FEEDBACK_ACTIONS
-            if control_config(self.context.store.view)["target"] == "exploratory-experiment":
-                # A completed resource check can still report missing resources.
-                # Exploration ends after the result-driven action, not the Proposal.
-                can_finish = any(item["capability_id"] in FEEDBACK_ACTIONS for item in active)
-                from .research_cycle import continuous_research, can_finish_research
-                if continuous_research(self.context.store.view):
-                    can_finish = can_finish and can_finish_research(self.context.store.view, plan=plan)
+            if control_config(self.context.store.view)['target'] == 'proposal-prefix':
+                from .native_proposal_state import derive_proposal_completion
+                from .store_v2 import StateStoreError
+                try:
+                    derive_proposal_completion(self.context.store.view)
+                except (ArtifactValidationError, StateStoreError):
+                    can_finish = False
+            else:
+                from .research_cycle import can_finish_research
+                can_finish = can_finish_research(self.context.store.view, plan=plan)
         if can_finish:
             selected = sorted(proposal, key=lambda item: str(item["node_id"]))[-1]
             finish = {
                 "action_type": "propose_finish",
                 "capability_id": "agent.completion.review",
                 "plan_node_id": selected["node_id"],
-                "description": "Request deterministic independent verification of the Proposal prefix.",
+                "description": "Verify the committed materials required by the task target.",
             }
             actions.append(
                 {"action_id": self._proposal_legal_id(finish), **finish}

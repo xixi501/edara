@@ -107,11 +107,11 @@ def repeats_completed_passage_request(view, policy_view, decision):
     return expected in _completed_passage_bindings(native_routing_context(view))
 
 
-def choices(context):
+def choices(context, *, supplement=False):
     from .research_capability_routing import research_node, outputs_by_node
     from .discovery_planning import choices as discovery_choices
     plan = context.plan
-    if not active_atomization(plan) or any(n['state'] in {'ready', 'pending'} for n in plan['nodes']):
+    if (not active_atomization(plan) and not supplement) or any(n['state'] in {'ready', 'pending'} for n in plan['nodes']):
         return []
     outputs = outputs_by_node(context.store)
     completed_passages = _completed_passage_bindings(context)

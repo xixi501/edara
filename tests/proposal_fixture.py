@@ -11,7 +11,7 @@ from edara.agent.research_contracts import build_research_model_call
 from edara.agent.research_evidence_contracts import build_evidence_coverage, build_evidence_graph, build_evidence_prefix_verdict, build_evidence_relation, build_evidence_statement, build_research_artifact_collection
 from edara.agent.skill import SkillRegistry
 from edara.agent.skill_contracts import build_skill_invocation
-from edara.agent.store_v2 import StateRef
+from edara.agent.store_v2 import ObjectRef, StateRef
 
 CREATED_AT = "2026-09-04T00:00:00Z"
 
@@ -86,7 +86,7 @@ class FakeProposer:
     identity = PROPOSER_IDENTITY
 
     def __init__(self) -> None:
-        self.operations: list[dict[str, object]] = []
+        self.linked_payload = None
         self.hypothesis_extra: dict[str, object] = {}
         self.method_extra: dict[str, object] = {}
         self.experiment_extra: dict[str, object] = {}
@@ -140,17 +140,6 @@ class FakeProposer:
             deepcopy(self.usage),
         )
 
-    def revise_hypothesis(self, *, candidate, **_kwargs):
-        payload = {
-            key: deepcopy(candidate[key])
-            for key in (
-                "assumptions", "falsification_rule", "intervention", "mechanism",
-                "observable_prediction", "rival_explanation", "scope", "unknowns",
-            )
-        }
-        payload["scope"] = "One development-only synthetic mechanism check under fixed compute."
-        return payload, self._receipt("revise_hypothesis"), deepcopy(self.usage)
-
     def design_method(self, **_kwargs):
         payload = {
             "mechanism": "Apply a fixed residual correction.",
@@ -177,29 +166,23 @@ class FakeProposer:
             deepcopy(self.usage),
         )
 
-    def revise(self, **_kwargs):
-        return (
-            deepcopy(self.operations),
-            self._receipt("revise"),
-            deepcopy(self.usage),
-        )
+    def revise_linked(self, *, candidate, method, issues, **_kwargs):
+        from edara.agent.proposal_skills import _METHOD_MODEL_FIELDS
+        payload = self.linked_payload
+        if payload is None:
+            revised_method = {key: deepcopy(method[key]) for key in _METHOD_MODEL_FIELDS}
+            revised_method["formalism"] += "; initialize x from the frozen input before each run."
+            payload = dict(hypothesis=None, method=revised_method, experiment=None,
+                responses=[dict(issue_id=item["issue_id"], response="Initialize the declared method explicitly.")
+                           for item in issues],
+                reason="Resolve the independent review with an explicit initialization rule.")
+        return deepcopy(payload), self._receipt("revise_linked"), deepcopy(self.usage)
 
 
 class FakeReviewer:
     identity = REVIEWER_IDENTITY
 
     def __init__(self) -> None:
-        self.hypothesis_payload: dict[str, object] = {
-            "verdict": "accepted",
-            "issues": [],
-        }
-        self.adjudication_payload: dict[str, object] = {
-            "decision": "accept_limited",
-            "reason_code": "bounded_diagnostic_after_review_limit",
-            "limitations": [
-                "The remaining issues restrict the experiment to a diagnostic claim."
-            ],
-        }
         self.design_findings: list[dict[str, object]] = []
         self.design_calls = 0
         self.receipt_identity = dict(self.identity)
@@ -217,13 +200,6 @@ class FakeReviewer:
             self.receipt_identity, role=self.receipt_role, label=label
         )
 
-    def review_hypothesis(self, **_kwargs):
-        return (
-            deepcopy(self.hypothesis_payload),
-            self._receipt("review_hypothesis"),
-            deepcopy(self.usage),
-        )
-
     def review_design(self, **_kwargs):
         self.design_calls += 1
         return (
@@ -231,14 +207,6 @@ class FakeReviewer:
             self._receipt("review_design"),
             deepcopy(self.usage),
         )
-
-    def adjudicate(self, **_kwargs):
-        return (
-            deepcopy(self.adjudication_payload),
-            self._receipt("adjudicate"),
-            deepcopy(self.usage),
-        )
-
 
 def _experiment_payload() -> dict[str, object]:
     """Frozen v1 payload used by the T1 migration semantic fixture."""
@@ -264,6 +232,18 @@ def _experiment_payload() -> dict[str, object]:
 
 def _complete_experiment_payload() -> dict[str, object]:
     return {
+        "analysis_plan": {
+            "schema_version": "edara.api-analysis-plan/v1",
+            "question": "Does correction lower development error under equal compute?",
+            "unit_of_analysis": "Paired development observations within each seed.",
+            "metrics": "Mean absolute prediction error by condition and seed.",
+            "comparisons": "Average baseline minus correction error over the declared seeds.",
+            "uncertainty": "Report each seed difference; no population inference from three seeds.",
+            "missing_data_rule": "Any missing paired observation makes the comparison unavailable.",
+            "critical_quantities": [{"key": "paired_error_reduction",
+                "definition": "Mean baseline minus correction absolute error.", "unit": "error",
+                "absolute_tolerance": 1e-12, "relative_tolerance": 1e-12}],
+        },
         "experiment_kind": "exploratory",
         "research_question": "Does a fixed residual correction reduce development-set error under equal compute?",
         "non_goals": ["Do not estimate final-test performance."],
@@ -325,6 +305,8 @@ def _complete_experiment_payload() -> dict[str, object]:
 
 
 def _execute(skill, inputs: Mapping[str, object], *, source: str = SOURCE_SNAPSHOT):
+    if skill.skill_spec['capability_id'] == 'proposal.design.review':
+        inputs = {'research_review_sha256': '0' * 64, **inputs}
     invocation = build_skill_invocation(
         skill_spec=skill.skill_spec,
         source_state_ref=StateRef("proposal-fixture", 1, source).as_dict(),
@@ -589,6 +571,49 @@ def _complete_base_artifacts(workspace: MemoryWorkspace) -> dict[str, object]:
     )
     experiment_sha = workspace.write_json(experiment)["sha256"]
     return {**values, "experiment": experiment, "experiment_sha": experiment_sha}
+
+
+def _joint_base_artifacts(workspace: MemoryWorkspace) -> dict[str, object]:
+    from edara.agent.proposal_contracts import validate_proposal_evidence_view
+    values = _complete_base_artifacts(workspace)
+    old_view = values["view"]
+    evidence = []
+    for item in old_view["evidence"]:
+        refs = {
+            name: ObjectRef("proposal-fixture", kind, schema, item[digest], 1).as_dict()
+            for name, kind, schema, digest in (
+                ("evidence_ref", "evidence", "edara.agent-evidence/v2", "evidence_sha256"),
+                ("artifact_ref", "research_artifact", "edara.evidence-relation/v1", "artifact_sha256"),
+                ("statement_ref", "research_artifact", "edara.evidence-statement/v1", "statement_sha256"),
+            )
+        }
+        evidence.append(dict(item, **refs))
+    body = dict(schema_version="edara.proposal-evidence-view/v4",
+        source_state_ref=StateRef("proposal-fixture", 1, SOURCE_SNAPSHOT).as_dict(),
+        completion_ref=ObjectRef("proposal-fixture", "completion", "edara.agent-completion/v2", "c" * 64, 1).as_dict(),
+        evidence_prefix_verdict_sha256=old_view["evidence_prefix_verdict_sha256"],
+        evidence_status="established", evidence=evidence, open_questions=[], limitations=[])
+    values["view"] = validate_proposal_evidence_view(
+        dict(body, evidence_view_id="proposal-evidence-" + _digest(body)))
+    view_sha = _digest(values["view"])
+    for name, builder, id_field in (
+        ("candidate", build_hypothesis_candidate, "candidate_id"),
+        ("anchor", build_problem_anchor, "anchor_id"),
+    ):
+        body = {key: value for key, value in values[name].items() if key not in {"schema_version", id_field}}
+        body["evidence_view_sha256"] = view_sha
+        values[name] = builder(**body)
+    body = {key: value for key, value in values["method"].items() if key not in {"schema_version", "method_id"}}
+    body.update(candidate_sha256=_digest(values["candidate"]), evidence_view_sha256=view_sha)
+    values["method"] = build_method_design(**body)
+    values["experiment"] = build_complete_experiment_plan(
+        candidate_sha256=_digest(values["candidate"]), method_sha256=_digest(values["method"]),
+        **_complete_experiment_payload())
+    values["hypothesis_set"] = build_hypothesis_set(evidence_view_sha256=view_sha,
+        candidates=[values["candidate"]], selected_candidate_id=values["candidate"]["candidate_id"])
+    for name in ("view", "candidate", "anchor", "method", "experiment", "hypothesis_set"):
+        values[name + "_sha"] = workspace.write_json(values[name])["sha256"]
+    return values
 
 
 def _registry(workspace: MemoryWorkspace, proposer=None, reviewer=None) -> SkillRegistry:

@@ -51,8 +51,8 @@ def main(argv=None):
             search=registry.resolve('literature.search')
             search.search_port=SourceAccessFailure(search.search_port,store,directory/'source-fault.json',declaration_sha256)
         elif args.scenario=='D':
-            from edara.agent.proposal_skills import HYPOTHESIS_REVIEW_CAPABILITY
-            reviewer=registry.resolve(HYPOTHESIS_REVIEW_CAPABILITY).reviewer
+            from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY
+            reviewer=registry.resolve(DESIGN_REVIEW_CAPABILITY).reviewer
             reviewer.model=SourceChallenge(reviewer.model,store,directory)
         else:
             interruptions.bind_store(store)

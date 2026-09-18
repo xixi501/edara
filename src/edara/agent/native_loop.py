@@ -24,7 +24,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
     """
 
     def __init__(self, store, *, registry, model_ports=(), network_transport=None,
-                 research_context=None, projection_coordinator=None):
+                 research_context=None):
         required = (validate_task_transition, validate_plan_transition, validate_execution_transition,
                     validate_research_execution_transition, validate_turn_transition, validate_call_transition, validate_evidence_transition)
         if any(validator not in store._validators.values() for validator in required):
@@ -35,7 +35,6 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         self.model_ports = tuple(model_ports)
         self.network_transport = network_transport
         self.research_context = research_context
-        self.projection_coordinator = projection_coordinator
         if store.view().get('run_control', 'current') is not None:
             from .run_control import control_config
             from .native_proposal_state import validate_native_proposal_transition, PROPOSAL_CODECS
@@ -44,44 +43,24 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                         store._codecs.get((codec.kind, codec.schema)) != codec for codec in PROPOSAL_CODECS)):
                     raise StateStoreError('Native Proposal lacks its frozen codecs and domain validator.')
         if research_context is not None:
-            from .research_memory_sources import validate_native_memory_transition
+            from .research_memory import CAPSULE_V4_CODEC, validate_context_transition
             from .research_context import validate_native_context_transition
-            if any(v not in store._validators.values() for v in
-                   (validate_native_memory_transition, validate_native_context_transition)):
-                raise StateStoreError('Native memory lacks its source and context validators.')
+            if (any(v not in store._validators.values() for v in
+                    (validate_context_transition, validate_native_context_transition))
+                    or store._codecs.get((CAPSULE_V4_CODEC.kind, CAPSULE_V4_CODEC.schema)) != CAPSULE_V4_CODEC):
+                raise StateStoreError('Native retrieval lacks its source-bound context codec and validators.')
 
     @property
     def kernel(self):
         return native_kernel(self.store.view())
 
-    def initialize_plan(self, *, created_at, checkpoint=None):
+    def initialize_plan(self, *, created_at):
         view = self.store.view()
         if read_plan(view) is not None:
             raise StateStoreError("Native research initialization requires an absent plan.")
         root = read_task_root(view)
-        from .run_control import control_config
-        target = control_config(view)['target']
-        if checkpoint is not None:
-            from .research_checkpoint import checkpoint_plan_node
-
-            frame = checkpoint_plan_node(checkpoint)
-        elif target == 'exploratory-experiment':
-            from .exploration_basis import EXPLORATION_BIND_CAPABILITY
-            from .research_capability_routing import research_node
-            adopted = view.reference('experiment_inputs', 'current')
-            reference = adopted or view.reference('exploration_basis', 'current')
-            if reference is None:
-                # New research starts from the captured topic. Explicit basis
-                # and reviewed-input imports remain available for historical
-                # continuation, but are not a prerequisite for a new topic.
-                frame = minimum_research_evidence_nodes()[0]
-                frame["state"] = "ready"
-            else:
-                frame = research_node('experiment.design.adopt' if adopted is not None else EXPLORATION_BIND_CAPABILITY, [],
-                                      {('input_bundle_sha256' if adopted is not None else 'basis_sha256'): reference.sha256}, state='ready')
-        else:
-            frame = minimum_research_evidence_nodes()[0]
-            frame["state"] = "ready"
+        frame = minimum_research_evidence_nodes()[0]
+        frame["state"] = "ready"
         updates = prepare_plan_updates(self.store, expected_head=view.state_ref,
             plan_id="plan-" + root["task_id"].removeprefix("task-"), nodes=[frame], created_at=created_at)
         return self.store.commit(view.state_ref, CommitBatch(updates, reason="research_plan_initialized"))
@@ -101,68 +80,13 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 or any(type(value) is not int or value < 0 for value in remaining_budget.values())
                 or remaining_budget["steps"] == 0):
             raise StateStoreError("Native selection requires remaining step budget.")
-        from .output_feedback import repeated_failure
-        if repeated_failure(view) is not None:
-            self.pause(created_at=created_at, reason_code="model_output_stagnation")
-            return None
         plan = read_plan(view)
         if plan is None:
             raise StateStoreError("Initialize the native research plan before selecting work.")
         prepared = self.kernel.prepare_turn(plan=plan)
-        from .research_progress import strategy_stagnated
-
-        if strategy_stagnated(view):
-            from .research_evidence_skills import QUERY_PLAN_CAPABILITY
-
-            stale = [
-                node for node in plan['nodes']
-                if node['state'] in {'ready', 'pending'}
-                and node['capability_id'] == QUERY_PLAN_CAPABILITY
-            ]
-            if stale:
-                stale_ids = {node['node_id'] for node in stale}
-                nodes = [
-                    {**node, 'state': 'invalidated'} if node['node_id'] in stale_ids else node
-                    for node in plan['nodes']
-                ]
-                self.store.commit(
-                    view.state_ref,
-                    CommitBatch(
-                        prepare_plan_updates(
-                            self.store,
-                            expected_head=view.state_ref,
-                            plan_id=plan['plan_id'],
-                            nodes=nodes,
-                            created_at=created_at,
-                        ),
-                        reason='stagnation_query_plan_retired',
-                    ),
-                )
-                view = self.store.view()
-                plan = read_plan(view)
-                prepared = self.kernel.prepare_turn(plan=plan)
-                if prepared.auto_action is None and not prepared.legal_actions:
-                    self.pause(
-                        created_at=created_at,
-                        reason_code='policy_strategy_stagnation',
-                    )
-                    return None
-            else:
-                non_pause = [
-                    action for action in prepared.legal_actions
-                    if action.get('capability_id') != QUERY_PLAN_CAPABILITY
-                    and action.get('action_type') != 'pause'
-                ]
-                auto = prepared.auto_action
-                if (
-                    not non_pause
-                    and (auto is None or auto.get('capability_id') == QUERY_PLAN_CAPABILITY)
-                ):
-                    self.pause(
-                        created_at=created_at,
-                        reason_code='policy_strategy_stagnation',
-                    )
-                    return None
+        if prepared.auto_action is None and all(a['action_type'] == 'pause' for a in prepared.legal_actions):
+            self.pause(created_at=created_at, reason_code='no_legal_action')
+            return None
         if prepared.auto_action is not None:
             batch = prepare_turn_batch(self.store, source_state_ref=view.state_ref, created_at=created_at,
                 selected_action=prepared.auto_action, auto_rule_id=prepared.auto_rule_id)
@@ -190,6 +114,11 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 return None
             try:
                 decision = policy_model.decide(policy_view)
+                from .output_feedback import exhausted_selection
+                if exhausted_selection(view, policy_view, decision):
+                    raise ModelOutputError('This operation failed three times with these fixed inputs.',
+                        errors={'selection': 'Choose different materials, change the research question or strategy, '
+                                            'select another legal capability, or pause.'})
                 from .atomization_planning import repeats_completed_passage_request
                 if repeats_completed_passage_request(view, policy_view, decision):
                     raise ModelOutputError(
@@ -245,26 +174,39 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         if self.network_transport is not None:
             self.network_transport.bind_execution(invocation['invocation_id'])
         feedback_updates, diagnostic_refs = (), ()
+        from .research_memory import ContextBudgetExceeded
         try:
-            from .output_feedback import exhausted_feedback
+            from .output_feedback import exhausted_feedback, exhausted_operation
             blocked = exhausted_feedback(self.store.view(), invocation)
-            if blocked is None:
+            failed_operation = exhausted_operation(self.store.view(), invocation)
+            if blocked is None and failed_operation is None:
                 result = skill.execute(invocation)
             else:
                 from .skill_contracts import build_skill_result
-                diagnostic_refs = (self.store.view().reference('output_feedback', blocked['feedback_id']),)
+                diagnostic_refs = (failed_operation if failed_operation is not None else
+                                   self.store.view().reference('output_feedback', blocked['feedback_id']),)
                 result = build_skill_result(skill_spec=skill.skill_spec, invocation=invocation,
                     status='failed', outcome='not_assessed', failure_class='plan_error',
                     reason_code='unchanged_input_exhausted_choose_other_materials_or_strategy', outputs={},
                     output_artifact_sha256=[], usage=dict(cost_microusd=0,model_calls=0,network_requests=0,executor_calls=1),
                     created_at=created_at)
-        except ArtifactValidationError as error:
+        except ContextBudgetExceeded:
+            from .skill_contracts import build_skill_result
+            diagnostic_refs = tuple(self.store.put_object('research_artifact', receipt)
+                                    for model in self.model_ports for receipt in model.receipts)
+            usages = [usage for model in self.model_ports for usage in model.usages]
+            usage = {key: sum(item[key] for item in usages)
+                     for key in ('cost_microusd', 'model_calls', 'network_requests')}
+            usage['executor_calls'] = 1
+            result = build_skill_result(skill_spec=skill.skill_spec, invocation=invocation,
+                status='failed', outcome='not_assessed', failure_class='plan_error',
+                reason_code='required_context_exceeds_budget', outputs={}, output_artifact_sha256=[],
+                usage=usage, created_at=created_at)
+        except ModelOutputError as error:
             from .skill_contracts import build_skill_result
             models = [m for m in self.model_ports if m.call_ids]
             if not models:
                 raise
-            if not isinstance(error, ModelOutputError):
-                error = ModelOutputError(str(error))
             receipts = [r for m in models for r in m.receipts]
             diagnostic_refs = tuple(self.store.put_object('research_artifact', r) for r in receipts)
             usages = [u for m in models for u in m.usages]
@@ -282,19 +224,6 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             diagnostic_refs = (*diagnostic_refs, update.value)
         source = self.store.head()
         from .store_v2 import StateUpdate
-        formats = [pair for model in self.model_ports for pair in getattr(model,'format_calls',())]
-        if formats and not feedback_updates:
-            from .skill_contracts import build_skill_result
-            refs = tuple(self.store.put_object('research_artifact',receipt) for receipt,_ in formats)
-            usage = dict(result['usage'])
-            for key in ('cost_microusd','model_calls','network_requests'):
-                usage[key] += sum(item[key] for _,item in formats)
-            result = build_skill_result(skill_spec=skill.skill_spec,invocation=invocation,
-                status=result['status'],outcome=result['outcome'],failure_class=result['failure_class'],
-                reason_code=result['reason_code'],outputs=result['outputs'],
-                output_artifact_sha256=[*result['output_artifact_sha256'],*(ref.sha256 for ref in refs)],
-                usage=usage,created_at=result['created_at'])
-            diagnostic_refs = (*diagnostic_refs,*refs)
         compositions = tuple(ref for m in self.model_ports for ref in getattr(m,'compositions',()))
         reuses = tuple(ref for m in self.model_ports for ref in getattr(m,'reuses',()))
         diagnostic_refs = (*diagnostic_refs,*compositions,*reuses)
@@ -331,11 +260,11 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .run_control import run_status
         return run_status(self.store.view(), fast=fast)
 
-    def pause(self, *, created_at, reason_code='user_paused'):
+    def pause(self, *, created_at, reason_code='user_paused', diagnostic=None):
         from .run_control import control_batch
         if self.status()['status'] == 'running':
             self.store.commit(self.store.head(), control_batch(self.store, status='paused',
-                reason_code=reason_code, created_at=created_at))
+                reason_code=reason_code, created_at=created_at, diagnostic=diagnostic))
         return self.status()
 
     def resume(self, *, created_at, verify=True):
@@ -350,7 +279,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         return self.status()
 
     def step(self, *, created_at, policy_model=None):
-        from .codex_coding import CodingUnavailable
+        from .cooperative_pause import PauseRequested
         from .connection_recovery import ConnectionUnavailable
         from .model_budget_state import ModelBudgetExceeded
         from .network_state import NetworkBudgetExceeded
@@ -361,8 +290,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .paper_skills import PaperCompileUnavailable
         try:
             result = self._step(created_at=created_at, policy_model=policy_model)
-        except CodingUnavailable as error:
-            return self._finish(self.pause(created_at=created_at, reason_code=error.reason_code), created_at)
+        except PauseRequested:
+            return self._finish(self.pause(created_at=created_at, reason_code='user_paused'), created_at)
         except ExecutorUnavailable as error:
             return self._finish(self.pause(created_at=created_at, reason_code=error.reason_code), created_at)
         except PaperCompileUnavailable:
@@ -397,13 +326,6 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         return self._finish(result, created_at)
 
     def _finish(self, result, created_at):
-        if self.projection_coordinator is None:
-            return result
-        try:
-            self.projection_coordinator.sync()
-        except StateStoreError:
-            if result['status'] == 'running':
-                return self.pause(created_at=created_at, reason_code='projection_pending')
         return result
 
     def _uncertain_delivery(self):
@@ -425,18 +347,12 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             return state
         if self._uncertain_delivery() is not None:
             return self.pause(created_at=created_at, reason_code=self._uncertain_delivery())
-        from .output_feedback import repeated_failure
-        if repeated_failure(self.store.view()) is not None:
-            return self.pause(created_at=created_at, reason_code="model_output_stagnation")
         turn = pending_turn(self.store.view())
         if turn is None:
             if self.research_context is not None and not (policy_model and policy_model.pending_view()):
                 self.research_context.synchronize(self.store)
             if state['remaining']['steps'] == 0:
                 return self.pause(created_at=created_at, reason_code='step_budget_exhausted')
-            prepared = self.kernel.prepare_turn(plan=read_plan(self.store.view()))
-            if prepared.auto_action is None and all(a['action_type'] == 'pause' for a in prepared.legal_actions):
-                return self.pause(created_at=created_at, reason_code='no_legal_action')
             turn = self.select_next(created_at=created_at, policy_model=policy_model)
             if turn is None:
                 return self.status()
@@ -446,10 +362,6 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                     and self.store.view().reference('turn_invocations', turn['turn_id']) is None):
                 return self.pause(created_at=created_at, reason_code='executor_budget_exhausted')
             self.execute_pending(created_at=created_at)
-            if turn['selected_action']['capability_id'] in {'experiment.run.local','experiment.result.verify'}:
-                from .experiment_export import export_new_formal_result
-                outcome = self.store.view().reference('turn_outcomes',turn['turn_id'])
-                export_new_formal_result(self.store,self.store.read_object(outcome))
         elif action == 'pause':
             self.store.commit(self.store.head(), control_batch(self.store, status='paused',
                 reason_code='policy_paused', created_at=created_at, turn_id=turn['turn_id']))

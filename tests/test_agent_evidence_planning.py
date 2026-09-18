@@ -149,7 +149,7 @@ def test_open_gap_can_project_an_inconclusive_evidence_prefix(tmp_path):
         )
 
 
-def test_projected_design_waits_for_closed_reviewed_evidence_chain(
+def test_projected_design_waits_for_independently_reviewed_evidence_chain(
     tmp_path, monkeypatch
 ):
     import edara.agent.run_control as run_control
@@ -274,4 +274,42 @@ def test_policy_selected_search_binds_the_current_gap_without_scheduling_other_r
             plan_node_id=ready[0]["node_id"],
         ).inputs
         assert inputs["evidence_gap_sha256"] == gap_sha
+        assert inputs['revision_source_sha256'] == '0' * 64
+        # Executing the selection used to fail after paying for valid queries.
+        loop.step(created_at=fixture.NOW, policy_model=policy)
+        assert next(n for n in read_plan(store.view())['nodes'] if n['node_id'] == ready[0]['node_id'])['state'] == 'verified'
         assert store.verify()["verdict"] == "passed"
+
+
+def test_policy_admits_open_questions_through_the_native_loop(tmp_path):
+    import native_proposal_fixture as proposal
+    from edara.agent.discovery_planning import current_intent
+    from edara.agent.native_policy import NativePolicyModel
+    from edara.agent.research_autonomy import build_research_plan_intent
+    from edara.agent.proposal_skills import EVIDENCE_BIND_CAPABILITY
+
+    with proposal.open_store(tmp_path, create=True) as store:
+        loop, _, _ = proposal.setup(store, initialize=True)
+        transport = fixture.PolicyTransport(store)
+        policy = NativePolicyModel(transport, context_factory=fixture.context_factory, parameters={
+            'max_tokens':1024, 'temperature':0, 'json_mode':True,
+            'request_options':{}, 'response_format_json':True})
+        reviewer = loop.registry.resolve('evidence.relation.review').reviewer
+        _reach_gap(loop, policy, reviewer)
+        intent = build_research_plan_intent(question='Test a bounded mechanism with explicit uncertain limits',
+            evidence_goals=['The reviewed direct validation supports a small diagnostic experiment'],
+            priorities=['Estimate the effect within the observed source scope'],
+            strategy='boundary_first', uncertainties=['Boundary-condition evidence is incomplete'])
+        transport.choose_action = lambda view, default: next(a for a in view['legal_actions'] if a['action_type'] == 'propose_finish')
+        transport.decision_transform = lambda view, selected, decision: {
+            **decision, 'research_intent':{k:v for k,v in intent.items() if k not in {'schema_version','intent_id'}}}
+        state = loop.step(created_at=fixture.NOW, policy_model=policy)
+        assert state['status'] == 'running'
+        completion = store.view().get('run_control', 'current')['completion_ref']
+        from edara.agent.store_v2 import ObjectRef
+        assert store.view().read_object(ObjectRef.parse(completion))['verdict']['status'] == 'accepted_with_open_questions'
+        assert current_intent(store.view()) == intent
+        assert any(n['capability_id'] == EVIDENCE_BIND_CAPABILITY and n['state'] == 'ready' for n in read_plan(store.view())['nodes'])
+        loop.step(created_at=fixture.NOW, policy_model=policy)
+        assert any(n['capability_id'] == EVIDENCE_BIND_CAPABILITY and n['state'] == 'verified' for n in read_plan(store.view())['nodes'])
+        assert store.verify()['verdict'] == 'passed'

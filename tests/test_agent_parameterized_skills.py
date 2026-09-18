@@ -113,7 +113,7 @@ def test_parameterized_prompt_and_changed_material_mapping_are_rejected(tmp_path
         assert selection['research_intent']==annotation
         with pytest.raises(ArtifactValidationError,match='cannot select materials'):
             validate_policy_decision_v2(dict(selection,material_ids=['invented']),view=initial_view)
-        with pytest.raises(ArtifactValidationError,match='Only a plan_delta'):
+        with pytest.raises(ArtifactValidationError,match='Only planning or evidence admission'):
             validate_policy_decision_v2(dict({k:v for k,v in initial['policy_decision'].items() if k!='add_nodes'},research_intent=annotation),view=initial_view)
         loop.step(created_at=f.NOW,policy_model=policy)
         turn=loop.select_next(created_at=f.NOW,policy_model=policy)

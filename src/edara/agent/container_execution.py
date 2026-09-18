@@ -1,8 +1,4 @@
-"""Harness-owned execution of one frozen Python experiment in Docker.
-
-No model-supplied Docker options or shell commands are accepted here. The same
-operation protocol serves diagnostic trials and reviewed formal experiments.
-"""
+"""Harness-owned, offline execution of frozen Python analysis in Docker."""
 from __future__ import annotations
 
 import hashlib
@@ -11,14 +7,27 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+from datetime import datetime, timezone
 from typing import Mapping
 
 from .contracts import canonical_json_bytes
-from .experiment_cycle import _d_directory, _now
 from .store_v2 import StateStoreError, _checked_path
 
 
 OPERATION_SCHEMA = 'edara.container-operation/v1'
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+
+
+def _d_directory(path, *, create=False):
+    root = _checked_path(Path(path))
+    if not root.is_absolute() or (os.name == 'nt' and root.drive.casefold() != 'd:'):
+        raise StateStoreError('Analysis requires an explicit D-drive directory.')
+    if create:
+        root.mkdir(parents=True, exist_ok=True)
+    return root
 
 
 class ExecutorUnavailable(StateStoreError):
@@ -99,10 +108,6 @@ class DockerExperimentExecutor:
                 raise StateStoreError('Docker operation failed: ' + detail)
         return result
 
-    def _profile(self, directories):
-        """The formal executor has no authentication mount or network access."""
-        return None
-
     def _inspect(self, name):
         result = self._docker('container', 'inspect', name, check=False)
         if result.returncode:
@@ -130,9 +135,9 @@ class DockerExperimentExecutor:
         if kind not in {'trial', 'formal', 'verification'} or not operation_id:
             raise StateStoreError('Container requires an explicit trial/formal/verification operation identity.')
         entrypoint = relative_file(entrypoint)
-        if not entrypoint.endswith('.py') or not isinstance(arguments, list) or any(
-                not isinstance(arg, str) or '\x00' in arg for arg in arguments):
-            raise StateStoreError('Only a fixed Python entrypoint and string program arguments are supported.')
+        if (entrypoint != 'analyze.py' or arguments != [
+                '--input', '/inputs/manifest.json', '--output', '/outputs/result.json']):
+            raise StateStoreError('Analysis requires the fixed analyze.py input/output interface.')
         source = _d_directory(source_directory)
         inputs = _d_directory(input_directory)
         root = _d_directory(operation_directory, create=True)
@@ -149,9 +154,6 @@ class DockerExperimentExecutor:
             arguments=arguments, context=self.prefix[-1], cpus=self.cpus,
             memory_bytes=self.memory_bytes, pids_limit=self.pids_limit,
             timeout_seconds=self.timeout_seconds)
-        profile = self._profile((source, inputs, root))
-        if profile is not None:
-            binding['execution_profile'] = profile
         digest = hashlib.sha256(canonical_json_bytes(binding)).hexdigest()
         journal = root / 'operation.json'
         if journal.exists():
@@ -184,8 +186,6 @@ class DockerExperimentExecutor:
                 raise StateStoreError('Previously created container is missing; do not repeat the experiment.')
             mounts = [(source, '/code', True), (inputs, '/inputs', True),
                       (outputs, '/outputs', False), (temporary, '/tmp', False)]
-            if profile is not None:
-                mounts.append((Path(profile['subscription_directory']), '/subscription', False))
             mount_args = []
             for local, target, readonly in mounts:
                 if ',' in str(local):
@@ -194,7 +194,7 @@ class DockerExperimentExecutor:
             self._docker('container', 'create', '--name', record['container_name'],
                 '--label', 'edara.operation=' + digest, '--pull', 'never', '--restart', 'no',
                 '--user', '65532:65532', '--read-only', '--network',
-                profile['network'] if profile is not None else 'none', '--cap-drop', 'ALL',
+                'none', '--cap-drop', 'ALL',
                 '--security-opt', 'no-new-privileges:true', '--cpus', str(self.cpus),
                 '--memory', str(self.memory_bytes), '--memory-swap', str(self.memory_bytes),
                 '--pids-limit', str(self.pids_limit), '--workdir', '/outputs',

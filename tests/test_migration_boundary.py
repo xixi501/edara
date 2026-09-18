@@ -124,11 +124,11 @@ def test_external_baseline_cannot_silently_change():
 def test_docs_describe_components_and_unfinished_integration():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
-    assert "`exploratory-experiment` 目标允许" in readme
-    assert "Codex CLI 按卡片实现本机 Python 实验" in readme
-    assert "原生来源 Evidence 随研究执行提交" in architecture
-    assert "W11 独立完成事务重新核对固定状态" in architecture
-    assert "统一入口由 `cli.py` 和 `runtime.py` 装配" in architecture
+    assert "实验和论文不作为第一阶段工程验收的必要条件" in readme
+    assert "不支持旧实验导入、训练实验或跨源码续跑" in readme
+    assert "唯一权威" in architecture
+    assert "完整审计" in architecture
+    assert "Policy" in architecture and "Kernel" in architecture and "Coordinator" in architecture
     security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
     assert "canonical controller" not in security
     assert "127.0.0.1:5000" not in security

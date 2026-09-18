@@ -1024,7 +1024,7 @@
           "tests/test_migration_completeness.py::test_coordinator_and_material_checkers_do_not_execute_or_persist",
           "tests/test_agent_skill_registry.py::test_four_packs_match_registered_specs_and_owners_without_legacy_binding",
           "tests/test_agent_completion_checks.py::test_review_causality_requires_one_native_sibling_and_active_lineage",
-          "tests/test_agent_proposal_routing.py::test_revision_preserves_exact_prefix_without_writing",
+          "tests/test_joint_proposal_control.py::test_analysis_only_revision_reuses_original_collection",
           "tests/test_migration_boundary.py::test_static_agent_imports_have_no_legacy_dependency",
           "tests/test_migration_boundary.py::test_migration_source_map_matches_current_files"
         ],
@@ -1321,7 +1321,7 @@
           "tests/test_agent_research_memory.py::test_chinese_fts_relation_expansion_and_rebuild_are_deterministic",
           "tests/test_agent_research_memory.py::test_context_preserves_required_sources_and_exact_messages",
           "tests/test_agent_research_memory.py::test_required_evidence_can_exceed_the_optional_result_bound",
-          "tests/test_agent_research_memory.py::test_required_evidence_can_exceed_the_retrieval_token_bound",
+          "tests/test_agent_research_memory.py::test_required_evidence_cannot_expand_the_retrieval_token_bound",
           "tests/test_agent_research_memory.py::test_context_rejects_relabelled_quote_even_with_recomputed_capsule_hash",
           "tests/test_agent_research_memory.py::test_corrupt_or_missing_index_requires_explicit_rebuild",
           "tests/test_agent_research_memory.py::test_invalidated_memory_is_historical_and_cannot_be_reactivated",
@@ -1791,7 +1791,7 @@
       "expected_behavior": "\u539f\u751f\u8bc1\u636e\u89c6\u56fe\u3001Stage 3 \u539f\u5b50\u6267\u884c\u548c\u5c40\u90e8\u8865\u8bc1",
       "feature_id": "P24-P4-W3",
       "implementation": {
-        "boundary": "\u539f\u751f\u8bc1\u636e\u89c6\u56fe\u3001Stage 3 \u539f\u5b50\u6267\u884c\u548c\u5c40\u90e8\u8865\u8bc1\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
+        "boundary": "\u539f\u751f\u8bc1\u636e\u89c6\u56fe\u3001Stage 3 \u539f\u5b50\u6267\u884c\u548c\u5c40\u90e8\u8865\u8bc1\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002 Layered proposal reviews retired in P24-X9; original acceptance remains bound to its source commit. Joint design review is registered under P24-X9/X10.",
         "commits": [
           "0b953da0db7fb5fcfa848ef5a7c41afcb24c4b8f"
         ],
@@ -1840,7 +1840,7 @@
         "stage-3",
         "cross-stage"
       ],
-      "status": "accepted",
+      "status": "retired",
       "title": "\u539f\u751f Proposal \u4e0e\u8865\u8bc1\u56de\u8def"
     },
     {
@@ -1921,7 +1921,6 @@
           "src/edara/llm/budget.py",
           "tests/runtime_fixture.py",
           "tests/test_agent_cli.py",
-          "tests/test_agent_research_progress.py",
           "tests/test_agent_model_transport.py",
           "tests/test_native_evaluation.py",
           "tools/export_native_evaluation.py"
@@ -4965,7 +4964,7 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/test_agent_proposal_model_ports.py::test_invalid_list_envelopes_preserve_receipt_without_retry",
+          "tests/test_agent_proposal_model_ports.py::test_invalid_review_envelope_preserves_receipt_without_retry",
           "tests/test_agent_proposal_model_ports.py::test_model_ports_flow_through_existing_skills_and_reviewer_rejection",
           "tests/test_agent_proposal_model_ports.py::test_model_ports_preserve_inputs_and_metered_results"
         ],
@@ -5255,9 +5254,10 @@
       "expected_behavior": "Produce an independently reviewed, version-bound execution card that fully specifies the current experiment for coding, then use a registered Skill to reuse or acquire its declared public resources and report only unresolved materials.",
       "feature_id": "P24-X1",
       "implementation": {
-        "boundary": "Complete experiment-design and execution-card v2 contracts, deterministic compilation, reviewer checks and an injectable D-drive resource preparation Skill. No dependency installation, generated-code execution, experiment run, scientific result interpretation or old-card rewrite.",
+        "boundary": "Complete experiment-design and execution-card v2 contracts, deterministic compilation, reviewer checks and an injectable D-drive resource preparation Skill. No dependency installation, generated-code execution, experiment run, scientific result interpretation or old-card rewrite. Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
-          "10fd66a3407de1322fad40f84551f0d2c71b61ac"
+          "10fd66a3407de1322fad40f84551f0d2c71b61ac",
+          "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
         "paths": [
           "README.md",
@@ -5306,8 +5306,121 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "accepted",
+      "status": "retired",
       "title": "\u5b8c\u6574\u5b9e\u9a8c\u6267\u884c\u5361\u4e0e\u81ea\u52a8\u8d44\u6e90\u51c6\u5907"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_cli.py::test_cli_full_native_run_readonly_history_export_and_rebuild",
+          "tests/test_agent_cli.py::test_runtime_resume_preserves_task_and_configuration",
+          "tests/test_agent_research_context.py::test_derived_sources_are_incremental_and_never_commit_memory",
+          "tests/test_agent_research_context.py::test_derived_vectors_survive_reopen_without_reencoding",
+          "tests/test_agent_research_context.py::test_derived_source_refresh_rolls_back_partial_chunks",
+          "tests/test_agent_research_context.py::test_derived_relations_retire_incrementally_and_match_rebuild",
+          "tests/test_api_research_loop.py::test_two_topics_complete_joint_design_without_experiments",
+          "tests/test_agent_output_feedback.py::test_failed_query_repair_limit_preserves_other_legal_research_actions",
+          "tests/test_agent_output_feedback.py::test_context_overflow_limit_leaves_alternative_policy_action",
+          "tests/test_agent_research_ports.py::test_statement_qualifiers_normalize_without_losing_content",
+          "tests/test_agent_research_ports.py::test_statement_qualifier_shape_error_is_model_output_error",
+          "tests/test_agent_research_ports.py::test_evidence_content_contract_still_rejects_duplicate_qualifiers",
+          "tests/test_agent_research_ports.py::test_statement_source_binding_failure_is_not_model_output_error",
+          "tests/test_evidence_output_recovery.py::test_received_evidence_recovers_without_indexes_or_resend",
+          "tests/test_agent_cli.py::test_cli_pauses_unhandled_engineering_failure",
+          "tests/test_agent_output_feedback.py::test_program_error_after_model_call_preserves_response_without_paid_repair",
+          "tests/test_agent_research_memory.py::test_corrupt_or_missing_index_requires_explicit_rebuild",
+          "tests/test_research_history.py::test_reports_are_fixed_readonly_and_exclude_uncommitted_objects",
+          "tests/test_research_history.py::test_history_cli_never_creates_model_ports",
+          "tests/test_research_revision.py::test_completed_research_revision_runs_through_policy_and_preserves_history",
+          "tests/test_research_revision.py::test_human_revision_supplements_evidence_before_rebinding_design",
+          "tests/test_state_store_benchmark.py::test_research_benchmark_measures_incremental_reads_and_full_audit"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain bound to their frozen runtime; no migration."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.engineering_stability",
+            "metric_id": "engineering_stability",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "6c8283972c25474128ff01e987a8430202f83bf0",
+        "dirty": true,
+        "dirty_patch_sha256": "67cc2e116900e9982286bb8256a823517e5ba8302a79d5e6abc96385467536ef",
+        "input_bundle_sha256": "99a0ad7b03d13202c421969543ca48c73e4355bc16cbc261e2716ba0bf8563b3",
+        "inputs": [
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "77d6f86d920805317e61dc0f3a2f0bc5589a9b2d3cb6ceae6688899a75396208"
+          },
+          {
+            "path": "src/edara/agent/store_v2.py",
+            "sha256": "ec1a03035bb776b9368f822329b05c21cc32414ac2801a9fe9bcee7cc9863b0d"
+          },
+          {
+            "path": "src/edara/agent/research_context.py",
+            "sha256": "94851b4710e03b023b26672650ae06e9c56f7dc88abe7f56a3a1cf71927e4716"
+          }
+        ],
+        "observation": "Inputs bind HEAD; dirty_patch_sha256 binds git diff --binary HEAD before X10. Initial working runtime/context hashes: 4df8716f8cf9624788c65e63b5c5038f73db34d15bc20859b8e98410f92febd5 / b686412ef7fa3569cec98080c6183103383759f828558205d5e9bbfab0554dbc. Existing edits and untracked user materials are preserved; prior test collection is not acceptance."
+      },
+      "consumers": [
+        "Research CLI, Policy, Kernel, model contexts and run recovery"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X9"
+        ]
+      },
+      "expected_behavior": "New runs have one authoritative Store, read-only historical inspection, explicit local revisions including after completion, collection-member and execution-lineage dependency impact, bounded source-bound contexts, independently rebuildable retrieval indexes and persistent engineering failure diagnostics in run-control v2. Skill context overflow preserves received responses and usage before returning control to Policy. Three failures of the same operation, implementation and normalized inputs restrict that operation, preserving alternatives. Human Proposal revisions may select supplemental discovery through the same Policy; new coverage retires dependent evidence views before fresh admission, and supplementation alone cannot resolve the revision request. Completion selects coverage bound to the active graph in StateRef sequence order. Derived index format changes require explicit rebuild; no native memory synchronization writes remain in authoritative history. Fixed-source growth benchmarks disclose incremental indexing and full audit costs separately from Policy acceptance.",
+      "feature_id": "P24-X10",
+      "implementation": {
+        "boundary": "New same-source runs only; preserve original materials, failures, reviewer verdicts and budgets. Engineering acceptance ends at joint experimental design review. Prefix preflight requires research resources and campaign binding, not experiment Docker or PDF compilation; template intent follows the selected target. Windows run creation rejects non-ASCII paths before state creation or paid calls because the isolated Docling worker stages native files beneath the run directory.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/store_v2.py",
+          "src/edara/agent/cli.py",
+          "src/edara/agent/research_context.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/native_loop.py"
+        ]
+      },
+      "non_goals": [
+        "Cross-source resume or historical run migration",
+        "Parallel research routes or a second workflow engine",
+        "Skill methodology optimization before engineering acceptance"
+      ],
+      "problem": "Full-state mirrors block authoritative reads and recovery; derived memories enlarge history; revision and failure rules are fragmented.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Single authoritative research state, revision history and derived memory"
     },
     {
       "acceptance": {
@@ -5411,8 +5524,10 @@
       "expected_behavior": "Import a bounded set of reviewed research materials without elevating their status, design one interpretable exploratory experiment, prepare resources, have the fixed Codex CLI profile implement it, independently review scientific fidelity, execute the frozen implementation locally, review measured results, and let Policy select one recorded follow-up action.",
       "feature_id": "P24-X2",
       "implementation": {
-        "boundary": "Additive exploratory target, source-basis contract, Codex CLI adapter, implementation and result review Skills, local formal execution, feedback choice, and native completion. No W11 rewrite, paid Codex API fallback, remote compute, distributed execution, experiment-result Evidence promotion, or forced second experiment.",
-        "commits": [],
+        "boundary": "Additive exploratory target, source-basis contract, Codex CLI adapter, implementation and result review Skills, local formal execution, feedback choice, and native completion. No W11 rewrite, paid Codex API fallback, remote compute, distributed execution, experiment-result Evidence promotion, or forced second experiment. Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "commits": [
+          "6c8283972c25474128ff01e987a8430202f83bf0"
+        ],
         "paths": [
           "README.md",
           "configs/exploratory-experiment.json",
@@ -5461,7 +5576,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "retired",
       "title": "Codex \u7f16\u7801\u3001\u9996\u6b21\u5b9e\u9a8c\u4e0e\u7814\u7a76\u53cd\u9988"
     },
     {
@@ -5570,7 +5685,7 @@
       "expected_behavior": "\u88ab\u62d2\u7edd\u7684\u5047\u8bbe\u53ef\u5728\u65b9\u6cd5\u8bbe\u8ba1\u524d\u4fee\u8ba2\u6216\u6362\u7528\u7ade\u4e89\u5047\u8bbe\uff1b\u5b9e\u73b0\u8bc4\u5ba1\u4e0e\u5b9e\u9a8c\u7ed3\u679c\u53cd\u9988\u5206\u522b\u5efa\u7acb\u53d7\u95ee\u9898\u7ea6\u675f\u7684\u5de5\u7a0b\u4fee\u590d\u3001\u5b9e\u9a8c\u91cd\u8bbe\u8ba1\u3001\u8865\u8bc1\u3001\u6269\u5927\u5b9e\u9a8c\u6216\u505c\u6b62\u4efb\u52a1\uff0c\u5e76\u4fdd\u7559\u539f\u54cd\u5e94\u3001\u8bc4\u5ba1\u3001\u7ed3\u679c\u548c\u7d2f\u8ba1\u7528\u91cf\u3002",
       "feature_id": "P24-X3",
       "implementation": {
-        "boundary": "\u6269\u5c55\u65e2\u6709 Proposal \u4e0e\u5b9e\u9a8c Capability Pack\u3001\u8f93\u51fa\u53cd\u9988\u548c\u539f\u751f\u5f52\u7ea6\uff1b\u4e0d\u589e\u52a0\u63a7\u5236\u5668\u3001\u4e0d\u8fc1\u79fb\u65e7 run\u3001\u4e0d\u628a\u5f00\u653e\u8865\u8bc1\u8bf7\u6c42\u5199\u6210\u5df2\u53d6\u5f97 Evidence\u3002",
+        "boundary": "\u6269\u5c55\u65e2\u6709 Proposal \u4e0e\u5b9e\u9a8c Capability Pack\u3001\u8f93\u51fa\u53cd\u9988\u548c\u539f\u751f\u5f52\u7ea6\uff1b\u4e0d\u589e\u52a0\u63a7\u5236\u5668\u3001\u4e0d\u8fc1\u79fb\u65e7 run\u3001\u4e0d\u628a\u5f00\u653e\u8865\u8bc1\u8bf7\u6c42\u5199\u6210\u5df2\u53d6\u5f97 Evidence\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "71206e6d4d22bd227f57e060abb31080aadbfbc1",
           "6a01f0926756679561b5618e1d0854ea937c4700",
@@ -5578,7 +5693,8 @@
           "3906ea3f966c191b03901f557283561d54c2d8e3",
           "5201078ea8887d3e5f79727eef51cbeb3fdf819c",
           "2632b31e81bf0bf07f3cd8ba5c475a4dcd71eed5",
-          "d55651afca4b41f61d1e08a71acee27ee8844b7c"
+          "d55651afca4b41f61d1e08a71acee27ee8844b7c",
+          "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
         "paths": [
           "README.md",
@@ -5634,7 +5750,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "retired",
       "title": "\u7814\u7a76\u4fee\u8ba2\u4e0e\u5b9e\u9a8c\u53cd\u9988\u6267\u884c"
     },
     {
@@ -5786,8 +5902,10 @@
       "expected_behavior": "\u8d44\u6e90\u7ea6\u675f\u8fdb\u5165\u5c40\u90e8\u7814\u7a76\u8bbe\u8ba1\uff1b\u8054\u5408\u8bc4\u5ba1\u4e0e\u5173\u8054\u4fee\u8ba2\u8d2f\u901a\uff1bCodex \u5206\u56de\u5408\u4ea4\u63a5\uff0c\u7531 Harness \u9694\u79bb\u6267\u884c\uff1b\u539f\u59cb\u7ed3\u679c\u4e0e\u72ec\u7acb\u590d\u7b97\u5148\u4f5c\u4e3a X4-A \u4ea4\u4ed8\uff0c\u7ed3\u679c\u9a71\u52a8\u52a8\u4f5c\u53e6\u4f5c X4-B \u9a8c\u6536\u3002",
       "feature_id": "P24-X4",
       "implementation": {
-        "boundary": "\u590d\u7528\u539f\u751f\u63a2\u7d22\u5165\u53e3\u3001Skills\u3001\u63d0\u4ea4\u53ca\u8c03\u7528\u8d26\u672c\uff1b\u65b0\u5951\u7ea6\u4e0d\u4f2a\u9020\u65e7\u5047\u8bbe\u63a5\u53d7\u8bb0\u5f55\uff0c\u4e0d\u65b0\u589e\u7814\u7a76\u63a7\u5236\u5668\u3002 \u65b0\u8fd0\u884c\u53ef\u663e\u5f0f\u6388\u6743 DeepSeek \u8fd4\u56de\u540d\u4e34\u65f6\u4f8b\u5916\uff1b\u8bf7\u6c42\u4e0e\u8fd4\u56de\u8eab\u4efd\u5206\u522b\u4fdd\u7559\uff0c\u6309\u539f\u8d39\u7387\u4f30\u7b97\u5355\u5217\uff0c\u65e7\u8d26\u672c\u7b56\u7565\u548c\u5386\u53f2\u8c03\u7528\u4e0d\u6539\u5199\u3002 \u8d44\u6e90\u51c6\u5907 v2 \u7ed1\u5b9a\u51bb\u7ed3\u5bb9\u5668\u7684\u5df2\u63a2\u6d4b\u4f9d\u8d56\uff1b\u8d44\u6e90\u7f3a\u9879\u4f5c\u4e3a\u5b9e\u9a8c\u4fee\u8ba2\u8f93\u5165\u4ea4\u56de Policy\uff0c\u4e0d\u4f2a\u9020\u6587\u4ef6\u6216\u79d1\u5b66\u8bc4\u5ba1\u3002 \u65b9\u6cd5\u516c\u5f0f\u5141\u8bb8\u5b8c\u6574\u957f\u6587\u672c\uff1b\u5173\u8054\u8bbe\u8ba1\u683c\u5f0f\u4fee\u590d\u53ea\u643a\u5e26\u4e00\u6b21\u5b8c\u6574\u5f85\u4fee\u5019\u9009\uff0c\u4fdd\u7559\u539f\u8bbe\u8ba1\u8eab\u4efd\u3001\u6765\u6e90\u7ed1\u5b9a\u4e0e\u8bc4\u5ba1\u95ee\u9898\uff0c\u63d0\u4ea4\u6309\u539f\u6750\u6599\u91cd\u65b0\u6821\u9a8c\uff0c\u4e0d\u63d0\u5347\u79d1\u5b66\u8bc4\u5ba1\u72b6\u6001\u3002 \u7814\u7a76 campaign \u53ef\u663e\u5f0f\u6269\u5145\u975e\u91d1\u989d\u8c03\u7528\u4e0e token \u4e0a\u9650\uff1b\u4fdd\u7559\u539f\u59cb\u8d26\u672c\u5feb\u7167\u3001\u5168\u90e8\u5386\u53f2\u5c1d\u8bd5\u3001\u539f\u8d39\u7387\u548c\u4eba\u6c11\u5e01\u603b\u989d\uff0c\u65b0\u8fd0\u884c\u51bb\u7ed3\u751f\u6548\u7b56\u7565\uff0c\u6682\u505c\u539f\u56e0\u533a\u5206\u91d1\u989d\u4e0e\u975e\u91d1\u989d\u3002 \u7f16\u7801\u5bb9\u5668\u53ef\u663e\u5f0f\u51bb\u7ed3\u4e0d\u542b\u51ed\u636e\u7684 HTTPS \u4ee3\u7406\u5730\u5740\uff1b\u4ec5\u4f20\u5165 Codex \u5ba2\u6237\u7aef\uff0c\u6b63\u5f0f\u5b9e\u9a8c\u7ee7\u7eed\u7981\u7f51\uff0c\u4e0d\u7ee7\u627f\u5bbf\u4e3b\u4ee3\u7406\u6216\u6539\u5199\u65e7\u8fd0\u884c\u3002 \u65b0\u8bf7\u6c42\u8d85\u51fa\u672c\u5730\u8f93\u5165\u4e0a\u754c\u65f6\uff0c\u5148\u5c1d\u8bd5\u65e0\u635f\u7684\u7ed3\u6784\u5316 JSON \u4e0a\u4e0b\u6587\u8868\u793a\uff1b\u4fdd\u7559\u5168\u90e8\u79d1\u5b66\u5b57\u6bb5\u3001\u6765\u6e90\u4e0e\u539f\u8bf7\u6c42\u7684\u7cbe\u786e\u8fd8\u539f\uff0c\u4f7f\u7528\u72ec\u7acb ContextCapsule v3\uff0c\u4e0d\u6539\u5199\u65e7\u8bf7\u6c42\u6216\u589e\u52a0\u8d39\u7528\u4e0a\u9650\u3002\u65e0\u6cd5\u5bb9\u7eb3\u5fc5\u8981\u5185\u5bb9\u65f6\u4ecd\u660e\u786e\u8bb0\u5f55\u9650\u5236\uff1b\u6a21\u578b\u6458\u8981\u4e0e\u4efb\u52a1\u5206\u6279\u53e6\u884c\u63a5\u7ebf\u3002 \u7528\u6237\u660e\u786e\u8ffd\u52a0\u7814\u7a76\u8d39\u7528\u65f6\uff0c\u6cbf\u7528\u540c\u4e00 campaign \u7684\u7248\u672c\u5316\u4e0a\u9650\u8c03\u6574\u4e0e\u539f receipt \u5feb\u7167\uff1b\u589e\u52a0\u6388\u6743\u603b\u989d\uff0c\u4e0d\u4fee\u6539\u8d39\u7387\u3001\u5386\u53f2\u5c1d\u8bd5\u6216 Judge \u989d\u5ea6\u3002\u8c03\u6574\u8981\u6c42\u8fd0\u884c\u5199\u9501\u5df2\u91ca\u653e\uff0c\u65b0\u8fd0\u884c\u7ed1\u5b9a\u65b0\u7b56\u7565\u3002 \u672c\u8f6e\u65b0\u589e\u663e\u5f0f\u542f\u7528\u7684\u6a21\u578b\u901a\u4fe1\u4e2d\u65ad\u6062\u590d\uff1a\u53ea\u5bf9\u5df2\u786e\u8ba4\u8fde\u63a5\u7ed3\u675f\u7684\u4e0d\u5b8c\u6574\u751f\u6210\u54cd\u5e94\u5efa\u7acb\u6709\u9650\u5173\u8054\u65b0\u8c03\u7528\uff0c\u590d\u7528\u539f\u8f93\u5165\uff0c\u4fdd\u7559\u65e7\u4e0d\u786e\u5b9a\u9884\u7559\uff1b\u4ec5\u6210\u529f\u8c03\u7528\u8fdb\u5165\u79d1\u5b66\u63d0\u4ea4\uff0c\u4e0d\u6269\u5c55\u5230\u5b9e\u9a8c\u6267\u884c\u6216\u79d1\u5b66\u62d2\u7edd\u3002",
-        "commits": [],
+        "boundary": "\u590d\u7528\u539f\u751f\u63a2\u7d22\u5165\u53e3\u3001Skills\u3001\u63d0\u4ea4\u53ca\u8c03\u7528\u8d26\u672c\uff1b\u65b0\u5951\u7ea6\u4e0d\u4f2a\u9020\u65e7\u5047\u8bbe\u63a5\u53d7\u8bb0\u5f55\uff0c\u4e0d\u65b0\u589e\u7814\u7a76\u63a7\u5236\u5668\u3002 \u65b0\u8fd0\u884c\u53ef\u663e\u5f0f\u6388\u6743 DeepSeek \u8fd4\u56de\u540d\u4e34\u65f6\u4f8b\u5916\uff1b\u8bf7\u6c42\u4e0e\u8fd4\u56de\u8eab\u4efd\u5206\u522b\u4fdd\u7559\uff0c\u6309\u539f\u8d39\u7387\u4f30\u7b97\u5355\u5217\uff0c\u65e7\u8d26\u672c\u7b56\u7565\u548c\u5386\u53f2\u8c03\u7528\u4e0d\u6539\u5199\u3002 \u8d44\u6e90\u51c6\u5907 v2 \u7ed1\u5b9a\u51bb\u7ed3\u5bb9\u5668\u7684\u5df2\u63a2\u6d4b\u4f9d\u8d56\uff1b\u8d44\u6e90\u7f3a\u9879\u4f5c\u4e3a\u5b9e\u9a8c\u4fee\u8ba2\u8f93\u5165\u4ea4\u56de Policy\uff0c\u4e0d\u4f2a\u9020\u6587\u4ef6\u6216\u79d1\u5b66\u8bc4\u5ba1\u3002 \u65b9\u6cd5\u516c\u5f0f\u5141\u8bb8\u5b8c\u6574\u957f\u6587\u672c\uff1b\u5173\u8054\u8bbe\u8ba1\u683c\u5f0f\u4fee\u590d\u53ea\u643a\u5e26\u4e00\u6b21\u5b8c\u6574\u5f85\u4fee\u5019\u9009\uff0c\u4fdd\u7559\u539f\u8bbe\u8ba1\u8eab\u4efd\u3001\u6765\u6e90\u7ed1\u5b9a\u4e0e\u8bc4\u5ba1\u95ee\u9898\uff0c\u63d0\u4ea4\u6309\u539f\u6750\u6599\u91cd\u65b0\u6821\u9a8c\uff0c\u4e0d\u63d0\u5347\u79d1\u5b66\u8bc4\u5ba1\u72b6\u6001\u3002 \u7814\u7a76 campaign \u53ef\u663e\u5f0f\u6269\u5145\u975e\u91d1\u989d\u8c03\u7528\u4e0e token \u4e0a\u9650\uff1b\u4fdd\u7559\u539f\u59cb\u8d26\u672c\u5feb\u7167\u3001\u5168\u90e8\u5386\u53f2\u5c1d\u8bd5\u3001\u539f\u8d39\u7387\u548c\u4eba\u6c11\u5e01\u603b\u989d\uff0c\u65b0\u8fd0\u884c\u51bb\u7ed3\u751f\u6548\u7b56\u7565\uff0c\u6682\u505c\u539f\u56e0\u533a\u5206\u91d1\u989d\u4e0e\u975e\u91d1\u989d\u3002 \u7f16\u7801\u5bb9\u5668\u53ef\u663e\u5f0f\u51bb\u7ed3\u4e0d\u542b\u51ed\u636e\u7684 HTTPS \u4ee3\u7406\u5730\u5740\uff1b\u4ec5\u4f20\u5165 Codex \u5ba2\u6237\u7aef\uff0c\u6b63\u5f0f\u5b9e\u9a8c\u7ee7\u7eed\u7981\u7f51\uff0c\u4e0d\u7ee7\u627f\u5bbf\u4e3b\u4ee3\u7406\u6216\u6539\u5199\u65e7\u8fd0\u884c\u3002 \u65b0\u8bf7\u6c42\u8d85\u51fa\u672c\u5730\u8f93\u5165\u4e0a\u754c\u65f6\uff0c\u5148\u5c1d\u8bd5\u65e0\u635f\u7684\u7ed3\u6784\u5316 JSON \u4e0a\u4e0b\u6587\u8868\u793a\uff1b\u4fdd\u7559\u5168\u90e8\u79d1\u5b66\u5b57\u6bb5\u3001\u6765\u6e90\u4e0e\u539f\u8bf7\u6c42\u7684\u7cbe\u786e\u8fd8\u539f\uff0c\u4f7f\u7528\u72ec\u7acb ContextCapsule v3\uff0c\u4e0d\u6539\u5199\u65e7\u8bf7\u6c42\u6216\u589e\u52a0\u8d39\u7528\u4e0a\u9650\u3002\u65e0\u6cd5\u5bb9\u7eb3\u5fc5\u8981\u5185\u5bb9\u65f6\u4ecd\u660e\u786e\u8bb0\u5f55\u9650\u5236\uff1b\u6a21\u578b\u6458\u8981\u4e0e\u4efb\u52a1\u5206\u6279\u53e6\u884c\u63a5\u7ebf\u3002 \u7528\u6237\u660e\u786e\u8ffd\u52a0\u7814\u7a76\u8d39\u7528\u65f6\uff0c\u6cbf\u7528\u540c\u4e00 campaign \u7684\u7248\u672c\u5316\u4e0a\u9650\u8c03\u6574\u4e0e\u539f receipt \u5feb\u7167\uff1b\u589e\u52a0\u6388\u6743\u603b\u989d\uff0c\u4e0d\u4fee\u6539\u8d39\u7387\u3001\u5386\u53f2\u5c1d\u8bd5\u6216 Judge \u989d\u5ea6\u3002\u8c03\u6574\u8981\u6c42\u8fd0\u884c\u5199\u9501\u5df2\u91ca\u653e\uff0c\u65b0\u8fd0\u884c\u7ed1\u5b9a\u65b0\u7b56\u7565\u3002 \u672c\u8f6e\u65b0\u589e\u663e\u5f0f\u542f\u7528\u7684\u6a21\u578b\u901a\u4fe1\u4e2d\u65ad\u6062\u590d\uff1a\u53ea\u5bf9\u5df2\u786e\u8ba4\u8fde\u63a5\u7ed3\u675f\u7684\u4e0d\u5b8c\u6574\u751f\u6210\u54cd\u5e94\u5efa\u7acb\u6709\u9650\u5173\u8054\u65b0\u8c03\u7528\uff0c\u590d\u7528\u539f\u8f93\u5165\uff0c\u4fdd\u7559\u65e7\u4e0d\u786e\u5b9a\u9884\u7559\uff1b\u4ec5\u6210\u529f\u8c03\u7528\u8fdb\u5165\u79d1\u5b66\u63d0\u4ea4\uff0c\u4e0d\u6269\u5c55\u5230\u5b9e\u9a8c\u6267\u884c\u6216\u79d1\u5b66\u62d2\u7edd\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "commits": [
+          "6c8283972c25474128ff01e987a8430202f83bf0"
+        ],
         "paths": [
           "docs/plan.md",
           "src/edara/agent/call_journal.py",
@@ -5839,7 +5957,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "retired",
       "title": "\u9996\u4efd\u771f\u5b9e\u5b9e\u9a8c\u4ea7\u7269\u4e0e\u7ed3\u679c\u9a71\u52a8\u884c\u52a8"
     },
     {
@@ -5960,7 +6078,7 @@
       "expected_behavior": "\u91c7\u7528\u6765\u6e90\u5b8c\u6574\u7684\u5df2\u8bc4\u5ba1\u8bbe\u8ba1\uff0c\u8865\u5145\u8ba1\u91cf\u8ba1\u5212\uff1b\u5b8c\u6574\u4fdd\u5b58\u5206\u7ec4\u7ed3\u679c\uff0c\u5728\u9694\u79bb\u73af\u5883\u72ec\u7acb\u590d\u6838\u5173\u952e\u8ba1\u7b97\uff0c\u4ea4\u4ed8\u9996\u6b21\u5b9e\u9a8c\u4e0e\u72ec\u7acb\u89e3\u91ca\u3002",
       "feature_id": "P24-X5",
       "implementation": {
-        "boundary": "\u590d\u7528\u539f\u751f Skills\u3001\u56fa\u5b9a\u89c6\u56fe\u3001\u4e8b\u52a1\u548c\u5bb9\u5668\u6267\u884c\uff1b\u5206\u7ec4\u7ed3\u679c\u4f7f\u7528\u72ec\u7acb\u7248\u672c\uff1b\u5ba1\u8ba1\u4e0d\u6267\u884c\u751f\u6210\u811a\u672c\u3002 \u672c\u8f6e\u8865\u9f50\u5206\u6bb5\u72ec\u7acb\u8ba1\u91cf\u8bc4\u5ba1\u53ca\u5173\u952e\u6837\u4f8b\u8986\u76d6\uff1b\u622a\u65ad\u4fee\u8ba2\u5728\u51bb\u7ed3\u4e0a\u9650\u5185\u81ea\u52a8\u8c03\u6574\u8f93\u51fa\u989d\u5ea6\uff0c\u5386\u53f2\u8bf7\u6c42\u4fdd\u6301\u4e0d\u53d8\u3002",
+        "boundary": "\u590d\u7528\u539f\u751f Skills\u3001\u56fa\u5b9a\u89c6\u56fe\u3001\u4e8b\u52a1\u548c\u5bb9\u5668\u6267\u884c\uff1b\u5206\u7ec4\u7ed3\u679c\u4f7f\u7528\u72ec\u7acb\u7248\u672c\uff1b\u5ba1\u8ba1\u4e0d\u6267\u884c\u751f\u6210\u811a\u672c\u3002 \u672c\u8f6e\u8865\u9f50\u5206\u6bb5\u72ec\u7acb\u8ba1\u91cf\u8bc4\u5ba1\u53ca\u5173\u952e\u6837\u4f8b\u8986\u76d6\uff1b\u622a\u65ad\u4fee\u8ba2\u5728\u51bb\u7ed3\u4e0a\u9650\u5185\u81ea\u52a8\u8c03\u6574\u8f93\u51fa\u989d\u5ea6\uff0c\u5386\u53f2\u8bf7\u6c42\u4fdd\u6301\u4e0d\u53d8\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "fcd1ba284f4bcbfeac925efba61c6bcbf17afd0c",
           "7b94185be414a940f9bdbae08cade2a0df123ed8",
@@ -5970,7 +6088,8 @@
           "db905e7b546ba4656bfffd217ac3b6125109e3d0",
           "d51793b7760b1da1dd140d12ee63e309a388e81f",
           "06ef59ae4401ed6fff074813e21417401b84b61a",
-          "5a5ea78e1dbb43d07a1828969c09afe44c9a1b54"
+          "5a5ea78e1dbb43d07a1828969c09afe44c9a1b54",
+          "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
         "paths": [
           "docs/plan.md",
@@ -6036,7 +6155,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "retired",
       "title": "\u5206\u7ec4\u5b9e\u9a8c\u7ed3\u679c\u4e0e\u5173\u952e\u8ba1\u7b97\u72ec\u7acb\u590d\u6838"
     },
     {
@@ -6143,8 +6262,10 @@
       "expected_behavior": "Policy \u9009\u62e9\u811a\u672c\u4fee\u590d\u3001\u6848\u4f8b\u91cd\u5ba1\u6216\u8ba1\u91cf\u4fee\u8ba2\uff1b\u5148\u7f16\u7801\u8bd5\u8dd1\uff0c\u8054\u5408\u5b9e\u73b0\u8bc4\u5ba1\u540e\u6b63\u5f0f\u6267\u884c\u3001\u590d\u6838\u5e76\u72ec\u7acb\u89e3\u91ca\u3002",
       "feature_id": "P24-X5-W1",
       "implementation": {
-        "boundary": "\u590d\u7528\u539f\u751f\u63a7\u5236\u3001\u4e8b\u52a1\u548c\u5bb9\u5668\uff1b\u8ba1\u91cf\u4e0e\u590d\u6838\u65b0\u7248\u672c\uff0c\u6b63\u5f0f\u8d44\u683c\u7ee7\u7eed\u72ec\u7acb\u68c0\u67e5\u3002",
-        "commits": [],
+        "boundary": "\u590d\u7528\u539f\u751f\u63a7\u5236\u3001\u4e8b\u52a1\u548c\u5bb9\u5668\uff1b\u8ba1\u91cf\u4e0e\u590d\u6838\u65b0\u7248\u672c\uff0c\u6b63\u5f0f\u8d44\u683c\u7ee7\u7eed\u72ec\u7acb\u68c0\u67e5\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "commits": [
+          "6c8283972c25474128ff01e987a8430202f83bf0"
+        ],
         "paths": [
           "docs/ARCHITECTURE.md",
           "docs/OPERATIONS.md",
@@ -6183,7 +6304,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "retired",
       "title": "\u590d\u6838\u7ea0\u9519\u4e0e\u63d0\u524d\u7f16\u7801\u8bd5\u8dd1"
     },
     {
@@ -6278,9 +6399,10 @@
       "expected_behavior": "\u590d\u7528\u56fa\u5b9a\u5df2\u5ba1\u8bbe\u8ba1\u4e0e\u8ba1\u91cf\uff0c\u51bb\u7ed3\u673a\u68b0\u5b57\u6bb5\uff1b\u540c\u4e00\u7f16\u7801\u64cd\u4f5c\u5931\u8d25\u540e\u4fdd\u7559\u8bb0\u5f55\u5e76\u5c40\u90e8\u7ee7\u7eed\uff0c\u4e0d\u91cd\u590d\u8bbe\u8ba1\u8bc4\u5ba1\u6216\u8bd5\u8dd1\u3002",
       "feature_id": "P24-X5-W2",
       "implementation": {
-        "boundary": "\u73b0\u6709\u6750\u6599\u91c7\u7528\u3001\u7f16\u7801\u56de\u5408\u548c\u539f\u751f\u6267\u884c\u8def\u5f84\uff1b\u4e0d\u8fc1\u79fb\u65e7\u63a7\u5236\u72b6\u6001\uff0c\u4e0d\u964d\u4f4e\u6b63\u5f0f\u8d44\u683c\u3002",
+        "boundary": "\u73b0\u6709\u6750\u6599\u91c7\u7528\u3001\u7f16\u7801\u56de\u5408\u548c\u539f\u751f\u6267\u884c\u8def\u5f84\uff1b\u4e0d\u8fc1\u79fb\u65e7\u63a7\u5236\u72b6\u6001\uff0c\u4e0d\u964d\u4f4e\u6b63\u5f0f\u8d44\u683c\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
-          "358018eeea4d30a5ecddcbef90d05fa37a4b7feb"
+          "358018eeea4d30a5ecddcbef90d05fa37a4b7feb",
+          "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
         "paths": [
           "README.md",
@@ -6332,7 +6454,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "accepted",
+      "status": "retired",
       "title": "\u7f16\u7801\u5c40\u90e8\u7eed\u63a5\u4e0e\u51bb\u7ed3\u4ea4\u63a5\u6a21\u677f"
     },
     {
@@ -6400,9 +6522,10 @@
       "expected_behavior": "\u4fdd\u7559\u539f\u91c7\u7528\u8bc1\u660e\u53ca\u5404\u6b21\u72ec\u7acb\u91cd\u5ba1\u3001\u5931\u8d25\u6765\u6e90\u548c\u4ee3\u7801\u8349\u7a3f\uff1b\u65b0 run \u590d\u7528\u63a5\u53d7\u7684\u8ba1\u91cf\uff0c\u4e0d\u590d\u7528\u65e7\u63a7\u5236\u72b6\u6001\u6216\u6b63\u5f0f\u8d44\u683c\u3002",
       "feature_id": "P24-X5-W3",
       "implementation": {
-        "boundary": "\u73b0\u6709\u6750\u6599\u91c7\u7528\u3001\u7f16\u7801\u56de\u5408\u548c\u539f\u751f\u6267\u884c\u8def\u5f84\uff1b\u4e0d\u8fc1\u79fb\u65e7\u63a7\u5236\u72b6\u6001\uff0c\u4e0d\u964d\u4f4e\u6b63\u5f0f\u8d44\u683c\u3002",
+        "boundary": "\u73b0\u6709\u6750\u6599\u91c7\u7528\u3001\u7f16\u7801\u56de\u5408\u548c\u539f\u751f\u6267\u884c\u8def\u5f84\uff1b\u4e0d\u8fc1\u79fb\u65e7\u63a7\u5236\u72b6\u6001\uff0c\u4e0d\u964d\u4f4e\u6b63\u5f0f\u8d44\u683c\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
-          "8f7ddc7730687f3246d6498af930834a0b007601"
+          "8f7ddc7730687f3246d6498af930834a0b007601",
+          "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
         "paths": [
           "docs/ARCHITECTURE.md",
@@ -6441,7 +6564,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "accepted",
+      "status": "retired",
       "title": "\u5df2\u91cd\u5ba1\u8ba1\u91cf\u4e0e\u8fde\u7eed\u91c7\u7528\u6765\u6e90\u590d\u7528"
     },
     {
@@ -6517,8 +6640,10 @@
       "expected_behavior": "\u5b8c\u6574\u79d1\u5b66\u6750\u6599\u6309\u6765\u6e90\u53bb\u91cd\u3001\u5fc5\u8981\u65f6\u5206\u6279\u8bc4\u5ba1\uff1b\u91c7\u7528\u6765\u6e90\u4fdd\u7559\u539f\u8bc4\u5ba1\u548c\u8349\u7a3f\u8eab\u4efd\uff0c\u6b63\u5f0f\u6570\u636e\u3001\u590d\u6838\u53ca\u89e3\u91ca\u5206\u522b\u4ea4\u4ed8\u3002 \u8ba1\u91cf\u89c4\u5212 Skill v5 \u5c06\u65e0\u5185\u5bb9\u53d8\u5316\u7684\u4fee\u8ba2\u4f5c\u4e3a\u53ef\u5904\u7406\u53cd\u9988\uff0c\u4fdd\u7559\u539f\u8ba1\u5212\u3001\u8bc4\u5ba1\u548c\u4ee3\u7801\uff1bPolicy \u7ee7\u7eed\u9009\u62e9\u6848\u4f8b\u91cd\u5ba1\u3001\u811a\u672c\u4fee\u590d\u6216\u5b9e\u9645\u5b9a\u4e49\u4fee\u8ba2\u3002 \u91cd\u590d\u91c7\u7528\u8bb0\u5f55\u7ed1\u5b9a\u76f8\u540c\u79d1\u5b66\u6620\u5c04\u548c\u539f\u8bc4\u5ba1\u65f6\uff0c\u4e0d\u56e0\u65b0\u6765\u6e90\u8eab\u4efd\u653e\u884c\u65e0\u5185\u5bb9\u53d8\u5316\u7684\u4fee\u8ba2\uff1b\u65e7 v4 \u4fdd\u7559\u539f\u9a8c\u6536\u8bed\u4e49\u3002",
       "feature_id": "P24-X5-W4",
       "implementation": {
-        "boundary": "\u4ec5\u5f53\u524d\u5b9e\u9a8c\u5fc5\u7ecf\u63a5\u53e3\u548c\u72ec\u7acb\u8bc4\u4ef7\uff1b\u4e0d\u4fee\u6539\u79d1\u5b66 Gate\u3001\u5386\u53f2\u8fd0\u884c\u6216 SQLite \u7ed3\u6784\u3002",
-        "commits": [],
+        "boundary": "\u4ec5\u5f53\u524d\u5b9e\u9a8c\u5fc5\u7ecf\u63a5\u53e3\u548c\u72ec\u7acb\u8bc4\u4ef7\uff1b\u4e0d\u4fee\u6539\u79d1\u5b66 Gate\u3001\u5386\u53f2\u8fd0\u884c\u6216 SQLite \u7ed3\u6784\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "commits": [
+          "6c8283972c25474128ff01e987a8430202f83bf0"
+        ],
         "paths": [
           "src/edara/agent/experiment_review_context.py",
           "src/edara/agent/experiment_skills.py",
@@ -6551,7 +6676,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "retired",
       "title": "\u5b9e\u9a8c\u8bc4\u5ba1\u4e0a\u4e0b\u6587\u4e0e\u9996\u8f6e\u5b9e\u9a8c\u95ed\u73af"
     },
     {
@@ -6628,8 +6753,10 @@
       "expected_behavior": "\u72ec\u7acb\u5b9a\u4e49\u4e0e\u4ee3\u7801\u68c0\u67e5\u53d6\u5f97\u91c7\u96c6\u8d44\u683c\uff1b\u6848\u4f8b\u53ca checker \u72ec\u7acb\u51c6\u5907\u548c\u590d\u6838\uff1b\u5f53\u524d\u95ee\u9898\u5c40\u90e8\u4fee\u590d\uff0c\u5df2\u6709\u6570\u636e\u4fdd\u7559\uff0c\u91c7\u96c6\u3001\u6570\u503c\u590d\u6838\u4e0e\u79d1\u5b66\u89e3\u91ca\u5206\u522b\u62a5\u544a\u3002",
       "feature_id": "P24-X6",
       "implementation": {
-        "boundary": "\u73b0\u6709\u63a7\u5236\u4e0e\u5b58\u50a8\u4e0a\u7684\u7248\u672c\u5316\u8d44\u683c\u3001\u5c40\u90e8\u7ea0\u9519\uff1b\u4e0d\u4fee\u6539 SQLite\uff0c\u4e0d\u8fdb\u5165 X4-B\u3002",
-        "commits": [],
+        "boundary": "\u73b0\u6709\u63a7\u5236\u4e0e\u5b58\u50a8\u4e0a\u7684\u7248\u672c\u5316\u8d44\u683c\u3001\u5c40\u90e8\u7ea0\u9519\uff1b\u4e0d\u4fee\u6539 SQLite\uff0c\u4e0d\u8fdb\u5165 X4-B\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "commits": [
+          "6c8283972c25474128ff01e987a8430202f83bf0"
+        ],
         "paths": [
           "src/edara/agent/output_feedback.py",
           "src/edara/agent/proposal_kernel.py",
@@ -6661,7 +6788,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "retired",
       "title": "\u5b9e\u9a8c\u91c7\u96c6\u4e0e\u7ed3\u8bba\u8d44\u683c\u5206\u79bb\u53ca\u5c40\u90e8\u7ea0\u9519"
     },
     {
@@ -6746,8 +6873,10 @@
       "expected_behavior": "Policy \u9009\u62e9\u5e76\u6267\u884c\u540e\u7eed\u7814\u7a76\u52a8\u4f5c\uff0c\u4fdd\u7559\u539f\u59cb\u7ed3\u679c\uff1b\u660e\u786e\u505c\u6b62\u540e\u5bfc\u51fa\u6709\u6765\u6e90\u7684\u7814\u7a76\u4e0e\u8bba\u6587\u6750\u6599\u3002",
       "feature_id": "P24-X7",
       "implementation": {
-        "boundary": "\u590d\u7528\u73b0\u6709 Kernel\u3001Loop\u3001Store \u548c\u80fd\u529b\u6ce8\u518c\uff1b\u4e0d\u66ff Policy \u9009\u62e9\u79d1\u7814\u8def\u7ebf\u3002 Proposal \u62a5\u544a\u8d44\u6e90\u7f3a\u9879\u548c\u7528\u6237\u63d0\u4f9b\u6307\u5f15\uff1b\u540c\u4e00 run \u8d44\u6e90\u91cd\u68c0\u5fc5\u987b\u4fdd\u7559\u8bbe\u8ba1\u4e0e\u5386\u53f2\u51c6\u5907\u8bb0\u5f55\uff0c\u672a\u5b8c\u6210\u63a5\u7ebf\u4e0d\u5f97\u5ba3\u79f0\u901a\u8fc7\u3002",
-        "commits": [],
+        "boundary": "\u590d\u7528\u73b0\u6709 Kernel\u3001Loop\u3001Store \u548c\u80fd\u529b\u6ce8\u518c\uff1b\u4e0d\u66ff Policy \u9009\u62e9\u79d1\u7814\u8def\u7ebf\u3002 Proposal \u62a5\u544a\u8d44\u6e90\u7f3a\u9879\u548c\u7528\u6237\u63d0\u4f9b\u6307\u5f15\uff1b\u540c\u4e00 run \u8d44\u6e90\u91cd\u68c0\u5fc5\u987b\u4fdd\u7559\u8bbe\u8ba1\u4e0e\u5386\u53f2\u51c6\u5907\u8bb0\u5f55\uff0c\u672a\u5b8c\u6210\u63a5\u7ebf\u4e0d\u5f97\u5ba3\u79f0\u901a\u8fc7\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "commits": [
+          "6c8283972c25474128ff01e987a8430202f83bf0"
+        ],
         "paths": [
           "src/edara/agent/proposal_kernel.py",
           "src/edara/agent/codex_container.py",
@@ -6787,7 +6916,7 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "retired",
       "title": "\u7ed3\u679c\u9a71\u52a8\u8fde\u7eed\u7814\u7a76\u4e0e\u6709\u6765\u6e90\u7684\u8bba\u6587\u4ea4\u4ed8"
     },
     {
@@ -6829,9 +6958,9 @@
           "tests/test_agent_research_ports.py::test_live_fulltext_blocks_unapproved_publisher_hosts",
           "tests/test_agent_research_context.py::test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval",
           "tests/test_agent_research_memory.py::test_required_evidence_can_exceed_the_optional_result_bound",
-          "tests/test_agent_research_memory.py::test_required_evidence_can_exceed_the_retrieval_token_bound",
+          "tests/test_agent_research_memory.py::test_required_evidence_cannot_expand_the_retrieval_token_bound",
           "tests/test_agent_research_context.py::test_query_planning_does_not_expand_indirect_evidence_into_context",
-          "tests/test_agent_output_feedback.py::test_skill_domain_validation_after_model_call_becomes_repairable_feedback",
+          "tests/test_agent_output_feedback.py::test_program_error_after_model_call_preserves_response_without_paid_repair",
           "tests/test_agent_checkpoint.py::test_checkpoint_resumes_new_run_at_evidence_statement",
           "tests/test_agent_checkpoint.py::test_relation_review_direct_refs_are_removed_from_retrieval_scope",
           "tests/test_agent_checkpoint.py::test_relation_checkpoint_roundtrips_binary_sources_and_resumes",
@@ -6923,12 +7052,13 @@
       "expected_behavior": "\u539f\u59cb topic \u53ef\u901a\u8fc7 `research` \u4e3b\u5165\u53e3\u542f\u52a8\u65b0\u7814\u7a76\uff1b\u7528\u6237 URL \u4f5c\u4e3a\u672a\u6838\u9a8c\u7ebf\u7d22\u8fdb\u5165 Topic Frame\u3001Policy \u548c\u67e5\u8be2\u89c4\u5212\uff1b\u5ba1\u8ba1\u3001\u79d1\u5b66\u4e0e\u4e0a\u4e0b\u6587\u4e09\u4efd Store \u5206\u79bb\u4e14\u53ef\u91cd\u5efa\uff1b`legacy` \u4e0e\u65e7 basis \u7eed\u63a5\u4ecd\u517c\u5bb9\u3002 \u6df7\u5408\u68c0\u7d22\u7ed3\u679c\u6309\u63d0\u4f9b\u65b9\u5206\u522b\u8fdb\u5165 Policy\uff1a\u5df2\u5b8c\u6210\u7684\u96f6\u7ed3\u679c\u5141\u8bb8\u4fee\u8ba2\uff0c\u9650\u6d41\u4fdd\u7559\u539f\u67e5\u8be2\u91cd\u8bd5\uff1b\u53d1\u73b0\u6545\u969c\u540e\u4e0d\u81ea\u52a8\u6dfb\u52a0\u5f85\u6267\u884c\u7684\u641c\u7d22\u8282\u70b9\u3002 Evidence \u57fa\u7840\u5b58\u5728\u4f46 coverage gap \u672a\u95ed\u5408\u65f6\uff0cPolicy \u53ef\u5728\u6709\u754c\u8865\u8bc1\u8017\u5c3d\u6216\u505c\u6ede\u4fdd\u62a4\u540e\u751f\u6210 v4 inconclusive view\uff1b\u7f3a\u53e3\u53ea\u80fd\u4f5c\u4e3a\u5f00\u653e\u95ee\u9898\u3001\u9650\u5236\u6216 claim \u7981\u6b62\u8303\u56f4\uff0c\u4e0d\u80fd\u5347\u4e3a\u652f\u6301\u6027\u7ed3\u8bba\u3002\u88ab\u6d4b API \u539f\u59cb\u54cd\u5e94\u4e0d\u5192\u5145\u72ec\u7acb\u8ba1\u7b97\u6216\u591a\u8f6e\u8ba8\u8bba\u4ea7\u7269\u3002",
       "feature_id": "P24-X8",
       "implementation": {
-        "boundary": "\u53ea\u5728\u65b0\u4e3b\u8def\u5f84\u6536\u655b\u6d3b\u52a8\u5951\u7ea6\uff1b\u7528\u6237\u53c2\u8003\u662f\u5f85\u6838\u9a8c\u7ebf\u7d22\u3002\u88ab\u6d4b API \u9884\u7b97\u72ec\u7acb\uff0c\u51ed\u636e\u53ea\u7531\u53ef\u4fe1 Harness \u4f7f\u7528\u3002",
+        "boundary": "\u53ea\u5728\u65b0\u4e3b\u8def\u5f84\u6536\u655b\u6d3b\u52a8\u5951\u7ea6\uff1b\u7528\u6237\u53c2\u8003\u662f\u5f85\u6838\u9a8c\u7ebf\u7d22\u3002\u88ab\u6d4b API \u9884\u7b97\u72ec\u7acb\uff0c\u51ed\u636e\u53ea\u7531\u53ef\u4fe1 Harness \u4f7f\u7528\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "b01965f6dcf9673cc417b02734e4a8be0eceab0c",
           "fce12ddb58aa8a1b4ff5e5d316cfde832ab27c32",
           "7320fcc2f99bc86dafebb0527b7433df9e9ef7ce",
-          "130d652231b89835841d311d81525ea30f8b1607"
+          "130d652231b89835841d311d81525ea30f8b1607",
+          "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
         "paths": [
           "docs/ARCHITECTURE.md",
@@ -6971,7 +7101,6 @@
           "src/edara/agent/policy.py",
           "src/edara/agent/output_format.py",
           "src/edara/agent/paper_phase.py",
-          "runtime/p24-x8-live-config-risk-v3.json",
           "tests/test_subject_api.py",
           "tests/test_subject_api_analysis.py",
           "tests/test_agent_research_context.py",
@@ -7016,8 +7145,111 @@
         "stage-4",
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "retired",
       "title": "\u539f\u59cb\u8bfe\u9898\u3001\u7528\u6237\u53c2\u8003\u4e0e\u53ef\u4fe1\u8f7b\u91cf\u7814\u7a76\u8bba\u6587\u95ed\u73af"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_subject_api.py::test_collection_preserves_provider_bytes_content_and_all_sample_dimensions",
+          "tests/test_agent_evidence_planning.py::test_open_gap_can_project_an_inconclusive_evidence_prefix",
+          "tests/test_paper_phase.py::test_paper_materials_and_manuscript_bind_existing_results",
+          "tests/test_api_analysis.py::test_reviewed_analysis_revision_reuses_only_unchanged_collection",
+          "tests/test_joint_proposal_control.py::test_analysis_only_revision_reuses_original_collection",
+          "tests/test_api_research_loop.py::test_native_policy_runs_from_topic_to_verified_analysis_and_paper",
+          "tests/test_api_research_loop.py::test_scientific_refusal_revises_analysis_without_repeating_collection"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs remain under their frozen runtime; new contracts use new runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.api_research_closed_loop",
+            "metric_id": "api_research_closed_loop",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "6c8283972c25474128ff01e987a8430202f83bf0",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "a9bc49c9b9026d5e6d9dd5f1982c7691c78e644a03c12e03a40d1a31a56823ec",
+        "inputs": [
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "77d6f86d920805317e61dc0f3a2f0bc5589a9b2d3cb6ceae6688899a75396208"
+          },
+          {
+            "path": "src/edara/agent/subject_api.py",
+            "sha256": "fde5fccef5ca53a9f6f0677e93a25588f8d28e41bdc775b6ae3192cfbfe52b4e"
+          },
+          {
+            "path": "src/edara/agent/research_kernel.py",
+            "sha256": "5f2a6b9d36968d0e86ec8ac8776f25bfbef6a76f9268a5237453226176afad49"
+          }
+        ],
+        "observation": "Clean tracked baseline; existing untracked user documents and exports are preserved."
+      },
+      "consumers": [
+        "Native research CLI, Policy, Skills, analysis and paper export"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X8"
+        ]
+      },
+      "expected_behavior": "One API research contract supports Policy-selected local revisions, open-question admission, joint design review, durable subject calls, offline Python analysis, independent key-result verification and evidence-bound papers.",
+      "feature_id": "P24-X9",
+      "implementation": {
+        "boundary": "New API research runs only. Preserve scientific gates and historical evidence; no cross-version resume or general training pipeline.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/subject_api.py",
+          "src/edara/agent/subject_api_skills.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/api_analysis.py",
+          "src/edara/agent/api_analysis_skills.py",
+          "src/edara/agent/paper_phase.py",
+          "src/edara/agent/paper_skills.py",
+          "tests/test_api_analysis.py",
+          "tests/test_api_research_loop.py",
+          "tests/test_joint_proposal_control.py"
+        ]
+      },
+      "non_goals": [
+        "General training and arbitrary experiment control code.",
+        "Historical run migration or fabricated scientific acceptance."
+      ],
+      "problem": "Duplicated routing and version fallbacks obstruct the research path; provider response and batch recovery contracts are inconsistent; API analysis and paper consumers depend on the old coding pipeline.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Unified API research and independently verified paper loop"
     }
   ],
   "registry_id": "edara-public-features",

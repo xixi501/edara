@@ -60,9 +60,12 @@ def test_initial_source_fault_recovers_without_an_atom_and_preserves_prefix(tmp_
                 assert all(p['status']=='unavailable' for p in source['provider_attempts'])
                 assert not source['candidates']
                 failed = [ref for _,ref in store.view().references('action_attempts')
-                          if store.read_object(ref)['result']['reason_code']=='search_providers_unavailable']
+                              if store.read_object(ref)['result']['reason_code']=='search_provider_unavailable_requires_retry']
                 assert len(failed)==1
                 failure = store.read_object(failed[0])
+                assert failure['result']['state'] == 'failed'
+                assert failure['result']['failure_class'] == 'resource_unavailable'
+                assert failure['result']['outcome'] == 'not_assessed'
                 before=loop.status()['usage']
                 retained = {key:ref for key,ref in store.view().references('plan_nodes')
                             if store.read_object(ref)['node']['state']=='verified'}
@@ -116,7 +119,7 @@ def test_source_challenge_is_bound_and_does_not_prescribe_the_review(tmp_path):
             self.request = json.loads(request['prompt'])
             return {'verdict':'accepted','issues':[]}, {'independent':True}, {}
     model = Reviewer()
-    prompt = json.dumps(dict(operation='review_hypothesis', review_history=[], inputs={
+    prompt = json.dumps(dict(operation='review_design', review_history=[], inputs={
         'candidate':{'hypothesis':'Synthetic bounded hypothesis'},
         'evidence_view':{'evidence':[{'evidence_id':'source-1',
                                     'source_quote':'Only a linear, contractive system was measured.'}]}}))
@@ -147,7 +150,7 @@ def test_source_challenge_is_bound_and_does_not_prescribe_the_review(tmp_path):
 
 
 def test_source_challenge_runs_through_native_journal_and_completion(tmp_path):
-    from edara.agent.proposal_skills import HYPOTHESIS_REVIEW_CAPABILITY
+    from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY
     class Stopped(BaseException):
         pass
     def stop(code):
@@ -157,7 +160,7 @@ def test_source_challenge_runs_through_native_journal_and_completion(tmp_path):
     for initial in (True, False):
         with f.open_store(tmp_path/'run',create=initial) as store:
             loop,policy,_=f.setup(store,initialize=initial)
-            reviewer=loop.registry.resolve(HYPOTHESIS_REVIEW_CAPABILITY).reviewer
+            reviewer=loop.registry.resolve(DESIGN_REVIEW_CAPABILITY).reviewer
             reviewer.model=SourceChallenge(reviewer.model,store,receipts,exit_process=stop)
             if initial:
                 with pytest.raises(Stopped):

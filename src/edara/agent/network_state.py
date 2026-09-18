@@ -62,7 +62,8 @@ def validate_network_transition(view, batch):
                 if (preparation is None or view.reference('executions', row['invocation_id']) is not None
                         or 'network' not in preparation['invocation']['granted_permissions']):
                     raise StateStoreError('The active Skill lacks its explicit network permission.')
-            limits, usage = control_config(view)['limits'], network_usage(view)
+            from .run_control import run_usage
+            limits, usage = control_config(view)['limits'], run_usage(view)
             pending = [view.read_object(u.value) for u in batch.updates if u.collection == 'network_operations'
                        and view.reference('network_operations',u.key) is None]
             if (usage['network_requests'] + len(pending) > limits['max_network_requests']
@@ -140,6 +141,8 @@ class NetworkTransport:
         return _MeteredResponse(response, self.journal, key, max_bytes)
 
     def _prepare(self, url, byte_limit):
+        from .cooperative_pause import check_pause
+        check_pause()
         view = self.journal.store.view()
         pending = [view.read_object(ref) for _, ref in view.references('network_operations')
                    if view.read_object(ref)['phase'] == 'prepared']

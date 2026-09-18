@@ -107,13 +107,15 @@ def effective_request_input_limit(
     *,
     ceiling: int = 1_000_000,
 ) -> int:
-    """Maximum request input already covered by the role's remaining budget."""
+    """Remaining authorization, capped by the frozen per-request limit."""
     root = read_task_root(view)
     authorization = read_model_authorization(view, root)
     limits = authorization["roles"].get(role)
     if limits is None:
         raise StateStoreError("Model role is not authorized.")
     totals = model_budget_usage(view, authorization)
+    from .run_control import subject_budget_usage
+    subjects = subject_budget_usage(view)
     role_remaining = max(
         0,
         int(limits["max_input_tokens"]) - int(totals[role]["input_tokens"]),
@@ -121,10 +123,10 @@ def effective_request_input_limit(
     global_remaining = max(
         0,
         int(root["hard_budget"]["max_input_tokens"])
-        - sum(int(total["input_tokens"]) for total in totals.values()),
+        - sum(int(total["input_tokens"]) for total in totals.values()) - subjects['input_tokens'],
     )
     available = min(role_remaining, global_remaining)
-    return min(available, ceiling)
+    return min(available, ceiling, limits['request_input_token_bound'])
 
 
 def repair_parameters(view, parameters, *, role, feedback=None):
@@ -151,10 +153,12 @@ def repair_parameters(view, parameters, *, role, feedback=None):
     authorization = read_model_authorization(view)
     limits = authorization['roles'][role]
     usage = model_budget_usage(view,authorization)
+    from .run_control import subject_budget_usage
+    subjects = subject_budget_usage(view)
     root = read_task_root(view)
     ceiling = min(limits['request_output_token_bound'],
         limits['max_output_tokens']-usage[role]['output_tokens'],
-        root['hard_budget']['max_output_tokens']-sum(u['output_tokens'] for u in usage.values()))
+        root['hard_budget']['max_output_tokens']-sum(u['output_tokens'] for u in usage.values())-subjects['output_tokens'])
     desired = max(parameters['max_tokens'],request['parameters']['max_tokens']*2)
     if ceiling > parameters['max_tokens']:
         result['max_tokens'] = min(desired,ceiling)
@@ -165,7 +169,7 @@ def affordable_parameters(transport, context, operation, parameters, *, default_
     """Cap an optional increase before preparing its immutable request.
 
     The normal ledger still reserves and settles the actual call. This read only
-    computes whether extra output can fit without consuming protected followups.
+    computes whether extra output can fit in the remaining budget.
     """
     if parameters['max_tokens'] <= default_limit:
         return parameters
@@ -173,8 +177,6 @@ def affordable_parameters(transport, context, operation, parameters, *, default_
     if ledger is None:
         return parameters
     client = transport.client
-    if hasattr(ledger,'protect_native_followup'):
-        ledger.protect_native_followup(transport.journal.store,dict(operation_id=operation))
     receipt = ledger.receipt()
     price = ledger._pricing(client.base_url,client.model)
     from edara.llm.budget import _priced_microusd
@@ -183,7 +185,6 @@ def affordable_parameters(transport, context, operation, parameters, *, default_
     input_bound = max(len(json.dumps(payload,ensure_ascii=True).encode())+1024,
                       client.billing_prompt_token_upper_bound or 0)
     available = (receipt['policy']['max_cost_microusd']-receipt['totals']['charged_cost_microusd']
-        -getattr(ledger,'_future_call_minimum',0)
         -_priced_microusd(input_bound,price['input_microusd_per_million_tokens']))
     rate = price['output_microusd_per_million_tokens']
     ceiling = parameters['max_tokens'] if rate==0 else max(0,available*1000000//rate)
@@ -209,17 +210,15 @@ def validate_model_budget_transition(view: StateReadView, batch: CommitBatch) ->
             raise StateStoreError("Model request differs from its authorized role identity.")
         output_bound = request["parameters"]["max_tokens"]
         request_input_limit = limits["request_input_token_bound"]
-        if context["token_count"] > request_input_limit:
-            request_input_limit = effective_request_input_limit(view, context["role"])
         if (context["token_count"] > request_input_limit
                 or output_bound > limits["request_output_token_bound"]):
             raise ModelBudgetExceeded("Model request exceeds its frozen token reservation.")
         totals = model_budget_usage(view, authorization)
+        from .run_control import subject_budget_usage
+        subjects = subject_budget_usage(view)
         role_total = totals[context["role"]]
         if call["phase"] == "committed" and call["usage"] is not None:
             committed_input_limit = limits["request_input_token_bound"]
-            if call["usage"]["input_tokens"] > committed_input_limit:
-                committed_input_limit = effective_request_input_limit(view, context["role"])
             if (call["usage"]["input_tokens"] > committed_input_limit
                     or call["usage"]["output_tokens"] > output_bound):
                 raise ModelBudgetExceeded("Model response exceeded its request token reservation.")
@@ -229,5 +228,5 @@ def validate_model_budget_transition(view: StateReadView, batch: CommitBatch) ->
             if role_total[field] + extra > limits["max_" + field]:
                 raise ModelBudgetExceeded(f"Model role {field} budget is exhausted.")
             global_limit = "max_model_calls" if field == "calls" else "max_" + field
-            if sum(total[field] for total in totals.values()) + extra > root["hard_budget"][global_limit]:
+            if subjects[field] + sum(total[field] for total in totals.values()) + extra > root["hard_budget"][global_limit]:
                 raise ModelBudgetExceeded(f"Task model {field} budget is exhausted.")

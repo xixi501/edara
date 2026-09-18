@@ -412,9 +412,16 @@ def test_statement_candidate_identity_is_derived_from_selected_chunk() -> None:
     "qualifiers,expected",
     [
         ("condition: test-time", ["condition: test-time"]),
+        (["condition: test-time", "condition: test-time", "bounded"],
+         ["condition: test-time", "bounded"]),
         (
             {"condition": "test-time", "limitation_notes": "bounded setting"},
             ["condition: test-time", "limitation_notes: bounded setting"],
+        ),
+        ({"a": "b: c", "a: b": "c"}, ["a: b: c"]),
+        (
+            [{"condition": "bounded setting"}, {"condition": "bounded setting"}],
+            ["condition: bounded setting"],
         ),
         (
             ["test-time", {"condition": "bounded setting"}],
@@ -461,6 +468,85 @@ def test_statement_qualifiers_normalize_without_losing_content(
     )
 
     assert proposals[0]["qualifiers"] == expected
+
+
+@pytest.mark.parametrize("invalid", [
+    {"qualifiers": [{"condition": {"nested": "unsupported"}}]},
+    {"qualifiers": ["x" * 2049]},
+    {"qualifiers": ["bounded\u0000invalid"]},
+    {"statement": "x" * 1201},
+    {"statement": "bounded\u0000invalid"},
+    {"statement": {"invalid": "shape"}},
+    {"source_index": True},
+    {"source_index": 1},
+    {"unexpected": "field"},
+])
+def test_statement_qualifier_shape_error_is_model_output_error(invalid) -> None:
+    from edara.agent.output_feedback import ModelOutputError
+
+    class _Model:
+        call_ids = ["saved-call"]
+
+        def call(self, **_kwargs):
+            return (
+                {
+                    "statements": [
+                        {
+                            "source_index": 0,
+                            "statement": "Correction reduces diffusion error.",
+                            "qualifiers": ["bounded"],
+                            **invalid,
+                        }
+                    ]
+                },
+                None,
+                {"cost_microusd": 0, "model_calls": 1, "network_requests": 1},
+            )
+
+    with pytest.raises(ModelOutputError) as captured:
+        DeepSeekEvidenceProposer(_Model()).extract_statements(
+            evidence_plan={"needs": []},
+            atom_set={"atoms": []},
+            parsed_papers=[],
+            chunk_indexes=[
+                {
+                    "candidate_id": "paper-a",
+                    "chunks": [
+                        {
+                            "chunk_id": "chunk-a",
+                            "text": "Test-time correction reduces accumulated diffusion error.",
+                            "char_start": 0,
+                        }
+                    ],
+                }
+            ],
+        )
+    assert set(captured.value.errors) == {"statements.0"}
+
+
+def test_evidence_content_contract_still_rejects_duplicate_qualifiers():
+    from edara.agent.research_evidence_contracts import validate_evidence_statement_content
+    with pytest.raises(ArtifactValidationError, match="duplicates"):
+        validate_evidence_statement_content("Bounded observation.", ["bounded", "bounded"])
+
+
+def test_statement_source_binding_failure_is_not_model_output_error(monkeypatch):
+    from types import SimpleNamespace
+    from edara.agent import research_model_ports
+    model = SimpleNamespace(call_ids=['saved-call'], call=lambda **kwargs: (
+        {'statements': [{'source_index': 0, 'statement': 'Bounded observation.',
+                         'qualifiers': ['bounded']}]}, None, {}))
+
+    def broken_binding(*args):
+        raise ArtifactValidationError('Source binding invariant failed.')
+
+    monkeypatch.setattr(research_model_ports, '_source_span_for_statement', broken_binding)
+    with pytest.raises(ArtifactValidationError, match='Source binding') as captured:
+        DeepSeekEvidenceProposer(model).extract_statements(
+            evidence_plan={'needs': []}, atom_set={'atoms': []}, parsed_papers=[],
+            chunk_indexes=[{'candidate_id': 'source-a', 'chunks': [
+                {'chunk_id': 'chunk-a', 'text': 'Bounded observation.', 'char_start': 0}]}])
+    assert type(captured.value) is ArtifactValidationError
 
 
 def test_evidence_gap_query_revision_accepts_two_bounded_queries() -> None:

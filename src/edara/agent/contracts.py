@@ -294,10 +294,10 @@ def validate_plan_nodes(values: object, *, authority: str = "agent") -> list[dic
             if dependency not in by_id:
                 raise ArtifactValidationError("PlanGraph dependency is missing.")
             if (
-                node["state"] not in {"superseded", "invalidated"}
+                node["state"] not in {"superseded", "invalidated", "verified"}
                 and by_id[dependency]["state"] in {"superseded", "invalidated"}
             ):
-                raise ArtifactValidationError("Active PlanGraph node depends on invalid work.")
+                raise ArtifactValidationError("Unexecuted PlanGraph node depends on invalid work.")
     visiting: set[str] = set()
     visited: set[str] = set()
 

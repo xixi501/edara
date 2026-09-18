@@ -1,11 +1,8 @@
 param(
     [ValidateSet('run','resume')][string]$Mode = 'resume',
     [Parameter(Mandatory=$true)][string]$RunDir,
-    [string]$Target,
     [string]$Topic,
     [string]$Config,
-    [string]$Basis,
-    [string]$ExperimentInput,
     [string]$ResourceRoot = 'D:\E-DARA-local\resources'
 )
 
@@ -23,12 +20,10 @@ if ($preflight.status -ne 'ready') {
     exit 2
 }
 
-$args = @('-m','edara.agent.cli',$Mode,'--run-dir',$RunDir)
+$args = @('-m','edara.agent.cli','research',$Mode,'--run-dir',$RunDir)
 if ($Mode -eq 'run') {
-    if (-not $Target -or -not $Topic -or -not $Config) { throw 'run requires -Target, -Topic and -Config.' }
-    $args += @('--target',$Target,'--topic',$Topic,'--config',$Config)
-    if ($Basis) { $args += @('--basis',$Basis) }
-    if ($ExperimentInput) { $args += @('--experiment-input',$ExperimentInput) }
+    if (-not $Topic -or -not $Config) { throw 'run requires -Topic and -Config.' }
+    $args += @('--topic',$Topic,'--config',$Config)
 }
 & $python @args
 exit $LASTEXITCODE

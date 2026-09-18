@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from functools import wraps
 from edara.errors import ArtifactValidationError
 from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError, StateUpdate, digest
 
@@ -20,26 +19,10 @@ class ModelOutputError(ArtifactValidationError):
         self.candidate_source_call_id = candidate_source_call_id
 
 
-def output_boundary(method):
-    """Only model-port output validation becomes correctable feedback."""
-    @wraps(method)
-    def invoke(self, *args, **kwargs):
-        before = len(getattr(self.model, 'call_ids', []))
-        try:
-            return method(self, *args, **kwargs)
-        except ModelOutputError:
-            raise
-        except ArtifactValidationError as error:
-            if len(getattr(self.model, 'call_ids', [])) <= before:
-                raise
-            raise ModelOutputError(str(error)) from error
-    return invoke
-
-
 def validate_items(model, field, rows, validator, *, raw_rows=None, required_count=None):
     """Keep raw valid items; only explicit candidate checks are repairable."""
     if not isinstance(rows,list):
-        raise ArtifactValidationError(f'{field} must be a list.')
+        raise ModelOutputError(f'{field} must be a list.')
     raw_rows = rows if raw_rows is None else raw_rows
     if len(rows)!=len(raw_rows):
         raise StateStoreError('Candidate transformation changed the item positions.')
@@ -48,11 +31,13 @@ def validate_items(model, field, rows, validator, *, raw_rows=None, required_cou
         try:
             outputs.append(validator(item))
             accepted[str(index)] = raw_rows[index]
+        except StateStoreError:
+            raise
         except ArtifactValidationError as error:
             errors[f'{field}.{index}'] = str(error)
     if required_count is not None:
         if len(rows)>required_count:
-            raise ArtifactValidationError(f'{field} contains more items than the requested input set.')
+            raise ModelOutputError(f'{field} contains more items than the requested input set.')
         for index in range(len(rows),required_count):
             errors[f'{field}.{index}'] = 'Missing item: cover one remaining identity from the original inputs.'
     if errors:
@@ -66,6 +51,8 @@ def validate_generated(model, validator, **fields):
     """Validate one just-generated contract, after its inputs were checked."""
     try:
         return validator(**fields)
+    except StateStoreError:
+        raise
     except ArtifactValidationError as error:
         if not getattr(model,'call_ids',[]):
             raise
@@ -115,58 +102,7 @@ def feedbacks(view):
 
 def same_failure_count(view, value):
     # Diagnostic wording and the new turn identity cannot reset stagnation.
-    signature = sorted(value['errors'].items())
-    part = failure_part(view, value)
-    control = view.get('run_control', 'current') if hasattr(view, 'get') else None
-    floor = (
-        int(control['source_state_ref']['sequence'])
-        if control is not None
-        and control.get('status') == 'running'
-        and isinstance(control.get('source_state_ref'), Mapping)
-        else 0
-    )
-    count = 0
-    for item in sorted(feedbacks(view), key=lambda f:f['source_state_ref']['sequence'], reverse=True):
-        if int(item['source_state_ref']['sequence']) <= floor:
-            break
-        if item['semantic_key'] != value['semantic_key'] or failure_part(view, item) != part:
-            continue
-        if sorted(item['errors'].items()) != signature:
-            break
-        count += 1
-    return count
-
-
-def repeated_failure(view):
-    """Return the latest unresolved repeated output failure, if any."""
-    values = sorted(
-        feedbacks(view),
-        key=lambda value: value["source_state_ref"]["sequence"],
-        reverse=True,
-    )
-    for value in values:
-        if same_failure_count(view, value) >= 3:
-            return value
-    return None
-
-
-def failure_part(view, feedback):
-    """A frozen calculation part is a distinct input, not new repair wording."""
-    if feedback['capability_id'] != 'experiment.measurement.review':
-        return None
-    from .research_memory import context_query
-    call = view.get('model_calls', feedback['candidate_source_call_id'])
-    request = view.read_object(ObjectRef.parse(call['request_ref']))
-    query = json.loads(context_query(request).split('\n<output_correction>\n', 1)[0])
-    from .output_format import is_format_operation
-    # Older fixtures and historical calls may not carry the optional operation
-    # label.  Missing metadata is not evidence of a format repair; retain the
-    # frozen input identity instead of turning an audit read into a crash.
-    if is_format_operation(request.get('operation_id', '')):
-        call=view.get('model_calls',query['original_call_id'])
-        request=view.read_object(ObjectRef.parse(call['request_ref']))
-        query=json.loads(context_query(request).split('\n<output_correction>\n',1)[0])
-    return query.get('review_part')
+    return sum(item['semantic_key'] == value['semantic_key'] for item in feedbacks(view))
 
 
 def repair_feedback(view, invocation):
@@ -235,7 +171,7 @@ def corrected_output_prompt(prompt, feedback, repair, role, *, previous=None):
     return prompt
 
 
-def research_failure_key(view, capability, role, inputs):
+def research_failure_key(view, capability, role, inputs, *, skill_spec_sha256, invocation_id=None):
     """Bind research inputs, not the request envelope, quota or repair wording."""
     def material(sha):
         ref = view.reference('research_artifacts', sha) if isinstance(sha, str) else None
@@ -258,6 +194,10 @@ def research_failure_key(view, capability, role, inputs):
     ignored = request_keys | {'prior_model_failure_sha256','revision_source_sha256','revision',
                               'remaining_cost_microusd','remaining_model_calls','remaining_tokens'}
     bound = {k:material(v) for k,v in inputs.items() if k not in ignored}
+    from .research_revision import invocation_request
+    revision = invocation_request(view, invocation_id) if invocation_id else None
+    if revision is not None:
+        bound['human_revision'] = {k:revision[k] for k in ('target_ref', 'instructions')}
     for key in sorted(request_keys & inputs.keys()):
         ref = view.reference('research_artifacts', inputs[key])
         if ref is None:
@@ -267,8 +207,10 @@ def research_failure_key(view, capability, role, inputs):
         request = view.read_object(ref)
         bound[key] = dict(material_ids=sorted(request.get('material_ids',[])),
             source_materials={k:[material(s) for s in sorted(v)] for k,v in request.get('source_materials',{}).items()},
-            strategy=request['research_intent']['strategy'])
-    return digest(dict(identity_version=2, capability=capability, role=role, inputs=bound))
+            research_intent={k:v for k,v in request['research_intent'].items()
+                             if k not in {'intent_id', 'schema_version'}})
+    return digest(dict(identity_version=4, capability=capability, role=role, inputs=bound,
+                       skill_spec_sha256=skill_spec_sha256))
 
 
 def exhausted_feedback(view, invocation):
@@ -279,13 +221,82 @@ def exhausted_feedback(view, invocation):
             continue
         role = value['role']
         if role not in keys:
-            keys[role] = research_failure_key(view, invocation['capability_id'], role, invocation['inputs'])
+            keys[role] = research_failure_key(view, invocation['capability_id'], role, invocation['inputs'],
+                                             skill_spec_sha256=invocation['skill_spec_sha256'],
+                                             invocation_id=invocation['invocation_id'])
         if value['semantic_key'] == keys[role]:
             if same_failure_count(view,value) >= 3:
                 return value
             # Only the latest problem for a role defines a consecutive streak.
             keys[role] = None
     return None
+
+
+def exhausted_operation(view, invocation, *, history=None):
+    """Count actual failed executions with fixed implementation and input versions."""
+    from .execution_state import read_skill_executions
+    history = read_skill_executions(view) if history is None else history
+    def key(call):
+        return research_failure_key(view, call['capability_id'], 'operation', call['inputs'],
+            skill_spec_sha256=call['skill_spec_sha256'], invocation_id=call['invocation_id'])
+    identity = key(invocation)
+    count = 0
+    for execution in reversed(history):
+        call, result = execution['skill_invocation'], execution['skill_result']
+        if call['capability_id'] != invocation['capability_id'] or key(call) != identity:
+            continue
+        if result['status'] == 'completed':
+            return None
+        if result['reason_code'] not in {'model_output_invalid', 'required_context_exceeds_budget'}:
+            continue
+        count += 1
+        if count >= 3:
+            return view.reference('executions', call['invocation_id'])
+    return None
+
+
+def exhausted_selection(view, policy_view, decision):
+    """Reject a repeated fixed selection before it creates another execution node.
+
+    Parameterized capabilities keep their other material combinations available.
+    Actual bound-input checks still guard execution, including automatic Skills.
+    """
+    if decision.get('decision_type') != 'plan_delta' or not decision.get('material_ids'):
+        return False
+    from .parameterized_planning import bind_selection
+    from .execution_state import read_skill_executions
+    def binding(fixed, choice):
+        action = next(a for a in fixed['legal_actions'] if a['action_id'] == choice['selected_action_id'])
+        node, materials = bind_selection(fixed, action, choice['material_ids'])
+        return dict(capability=action['capability_id'], dependencies=sorted(node['dependencies']),
+                    materials=sorted(materials),
+                    query_index=node['node_id'].rsplit('-q', 1)[-1] if action['capability_id'] == 'literature.search' else None,
+                    intent={k:v for k,v in choice['research_intent'].items()
+                            if k not in {'intent_id', 'schema_version'}})
+    selected = binding(policy_view, decision)
+    history = read_skill_executions(view)
+    for execution in reversed(history):
+        call, result = execution['skill_invocation'], execution['skill_result']
+        if (call['capability_id'] != selected['capability'] or result['status'] != 'failed'
+                or result['reason_code'] not in {'model_output_invalid', 'required_context_exceeds_budget'}):
+            continue
+        if exhausted_operation(view, call, history=history) is None:
+            continue
+        for field in ('discovery_request_sha256', 'atomization_request_sha256'):
+            if field not in call['inputs']:
+                continue
+            ref = view.reference('research_artifacts', call['inputs'][field])
+            if ref is None:
+                continue
+            request = view.read_object(ref)
+            turn = view.read_object(ObjectRef.parse(request['turn_ref']))
+            prior = turn['policy_decision']
+            if not prior.get('material_ids'):
+                continue
+            fixed = view.read_object(ObjectRef.parse(turn['policy_view_ref']))
+            if binding(fixed, prior) == selected:
+                return True
+    return False
 
 
 def prepare_feedback(store, error, *, role, capability, created_at, call_ids,
@@ -295,7 +306,9 @@ def prepare_feedback(store, error, *, role, capability, created_at, call_ids,
     if prepared_ref is not None:
         invocation = view.read_object(prepared_ref)['invocation']
         previous = repair_feedback(view, invocation)
-        key = research_failure_key(view, capability, role, invocation['inputs'])
+        key = research_failure_key(view, capability, role, invocation['inputs'],
+                                   skill_spec_sha256=invocation['skill_spec_sha256'],
+                                   invocation_id=invocation['invocation_id'])
     else:
         # The plan/materials define a Policy problem, not the advancing journal head.
         key = digest({'role':role,'plan':policy_view['plan_node'],
@@ -391,14 +404,6 @@ def feedback_applicable(view, value, nodes=None, *, selected_repair_node=None):
             nodes[d]['state'] != 'verified' for d in node['dependencies']):
         return False
     inputs = original['inputs']
-    previous_plan = inputs.get('measurement_plan_sha256')
-    for key in ('failure_checker_sha256', 'previous_review_sha256', 'previous_definition_review_sha256',
-                'definition_review_sha256','implementation_sha256','checker_sha256','experiment_result_sha256'):
-        source = inputs.get(key)
-        if previous_plan is None and source and source != '0' * 64:
-            material = view.get('research_artifacts', source)
-            if material is not None:
-                previous_plan = material.get('measurement_plan_sha256')
     for execution in read_skill_executions(view):
         call, result = execution['skill_invocation'], execution['skill_result']
         current = nodes.get(call['plan_node_id'])
@@ -407,42 +412,14 @@ def feedback_applicable(view, value, nodes=None, *, selected_repair_node=None):
             continue
         if call['capability_id'] == original['capability_id'] and call['inputs'] == inputs:
             return False
-        for predecessor, output_key, bound_keys in (
-                ('previous_review_sha256','measurement_review_sha256',('measurement_review_sha256','previous_review_sha256')),
-                ('previous_checker_sha256','checker_sha256',('checker_sha256','failure_checker_sha256','previous_checker_sha256'))):
-            previous=call['inputs'].get(predecessor)
-            if previous and previous!='0'*64 and result['outputs'].get(output_key) and any(inputs.get(k)==previous for k in bound_keys):
-                return False
-        new_plan = result['outputs'].get('measurement_plan_sha256')
-        if previous_plan and new_plan and previous_plan != new_plan:
-            old = view.get('research_artifacts', previous_plan)
-            new = view.get('research_artifacts', new_plan)
-            if old is not None and new is not None and all(old[k] == new[k] for k in (
-                    'execution_card_sha256', 'method_sha256', 'experiment_plan_sha256')):
-                return False
     return True
 
 
 def repair_choices(context):
     from .plan_state import read_plan
     from .contracts import canonical_json_bytes
-    from .research_progress import query_plan_cycle_stagnated
     view = context.store.view
     nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
-
-    def current_failed_node(capability):
-        candidates = [
-            node
-            for node in nodes.values()
-            if node['capability_id'] == capability
-            and node['state'] == 'failed'
-            and all(nodes[d]['state'] == 'verified' for d in node['dependencies'])
-        ]
-        return (
-            max(candidates, key=lambda node: str(node['node_id']))
-            if candidates
-            else None
-        )
 
     choices = []
     for value in feedbacks(view):
@@ -451,37 +428,11 @@ def repair_choices(context):
         invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
         original = nodes.get(invocation['plan_node_id'])
         if not feedback_applicable(view, value, nodes):
-            if original is None or original['state'] not in {'superseded', 'invalidated'}:
-                continue
-            original = current_failed_node(value['capability_id'])
-            if original is None:
-                continue
-        if (
-            value['capability_id'] == 'literature.query.plan'
-            and query_plan_cycle_stagnated(view)
-        ):
             continue
         if original is None or original['state']!='failed':
             continue
         repeated = same_failure_count(view, value) >= 3
         if repeated:
-            # Same-error retries are deliberately exhausted, but the failed
-            # turn must still leave Policy with a legal route.  Expose a
-            # typed pause so Policy can change strategy, revise the design,
-            # or wait for an external condition instead of falling into
-            # NativeResearchLoop's generic no_legal_action state.
-            choices.append(dict(
-                action_type='pause',
-                capability_id='agent.control.pause',
-                plan_node_id=invocation['plan_node_id'],
-                description=(
-                    'The same model/output error has occurred three times; '
-                    '原样重试已禁止。暂停并要求 Policy 选择改研究路线、修订设计或等待外部条件。 '
-                    'Errors: ' + json.dumps(value['errors'], ensure_ascii=True)
-                    + '\n<node>\n' + canonical_json_bytes(original).decode().strip()
-                    + '\n</node>'
-                ),
-            ))
             continue
         if not all(nodes[k]['state']=='verified' for k in original['dependencies']):
             continue

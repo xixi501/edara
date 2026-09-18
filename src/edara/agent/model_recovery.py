@@ -7,12 +7,13 @@ import json
 import math
 import time
 from datetime import datetime, timezone
-from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateStoreError, StateUpdate, canonical_bytes
+from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateRef, StateStoreError, StateUpdate, canonical_bytes
 
 POLICY_SCHEMA = 'edara.agent-model-recovery-policy/v1'
 SCHEMA = 'edara.agent-model-interruption/v1'
 TRANSFER_SCHEMA = 'edara.agent-model-transfer-bytes/v1'
 CALL_SCHEMA = 'edara.agent-model-call/v2'
+AUTHORIZATION_SCHEMA = 'edara.agent-model-replacement-authorization/v1'
 DEFAULT_POLICY = dict(schema_version=POLICY_SCHEMA, retry_delays_seconds=[5, 30])
 
 
@@ -51,7 +52,21 @@ def validate_interruption(value):
     return value
 
 
-CODECS = (ObjectCodec('model_interruption', SCHEMA, validate_interruption),
+def validate_authorization(value):
+    if (not isinstance(value, dict) or set(value) != {
+            'schema_version', 'source_state_ref', 'previous_ref', 'replacement_call_id', 'reason'}
+            or value['schema_version'] != AUTHORIZATION_SCHEMA
+            or not isinstance(value['reason'], str) or not value['reason'].strip()
+            or not isinstance(value['replacement_call_id'], str) or not value['replacement_call_id']):
+        raise StateStoreError('Replacement requires an explicit, recorded authorization.')
+    StateRef.parse(value['source_state_ref'])
+    if ObjectRef.parse(value['previous_ref']).kind != 'model_call':
+        raise StateStoreError('Replacement authorization lacks its original call.')
+    return value
+
+
+CODECS = (ObjectCodec('model_replacement_authorization', AUTHORIZATION_SCHEMA, validate_authorization),
+          ObjectCodec('model_interruption', SCHEMA, validate_interruption),
           ObjectCodec('model_transfer', TRANSFER_SCHEMA, lambda value: value, 'bytes'))
 
 
@@ -93,6 +108,21 @@ def retryable(value):
 
 
 def validate_transition(view, batch):
+    authorizations = {u.key: u.value for u in batch.updates if u.collection == 'model_replacement_authorizations'}
+    replacements = {u.key: view.read_object(u.value) for u in batch.updates
+                    if u.collection == 'model_calls' and view.reference('model_calls', u.key) is None
+                    and view.read_object(u.value)['schema_version'] == CALL_SCHEMA}
+    if set(authorizations) != set(replacements):
+        raise StateStoreError('Replacement authorization and call must be committed together.')
+    for key, ref in authorizations.items():
+        row = validate_authorization(view.read_object(ref))
+        if (ref.kind != 'model_replacement_authorization'
+                or view.reference('model_replacement_authorizations', key) is not None
+                or row['source_state_ref'] != view.state_ref.as_dict()
+                or row['replacement_call_id'] != key
+                or row['previous_ref'] != replacements[key]['retry']['previous_ref']
+                or ref.as_dict() != replacements[key]['retry']['authorization_ref']):
+            raise StateStoreError('Replacement authorization differs from its new call.')
     observations = {u.key: u for u in batch.updates if u.collection == 'model_interruptions'}
     transfers = {u.key: u for u in batch.updates if u.collection == 'model_transfers'}
     if set(observations) != set(transfers):
@@ -182,8 +212,8 @@ def recover_unknown_dispatch(
         view = store.view()
     else:
         diagnostic = transfer(view, view.read_object(interruption_ref))
-        if diagnostic['status'] != 'unknown':
-            raise StateStoreError('Unknown dispatch recovery cannot replace a non-unknown interruption.')
+        if not retryable(diagnostic):
+            raise StateStoreError('Explicit replacement requires an unresolved eligible transfer.')
 
     from .run_control import control_batch, run_status
     if run_status(view, fast=True)['status'] == 'paused':
@@ -201,7 +231,7 @@ def recover_unknown_dispatch(
     current = latest_call(view, call_id)
     if current['call_id'] != call_id:
         return current['call_id']
-    return replacement(ModelCallJournal(store), call_id)
+    return replacement(ModelCallJournal(store), call_id, reason=reason)
 
 
 def active_calls(view):
@@ -226,6 +256,11 @@ def latest_call(view, identifier):
 def validate_retry(view, value):
     from .call_journal import _call_id
     retry = value['retry']
+    authorization = validate_authorization(view.read_object(ObjectRef.parse(retry['authorization_ref'])))
+    if (authorization['source_state_ref'] != view.state_ref.as_dict()
+            or authorization['previous_ref'] != retry['previous_ref']
+            or authorization['replacement_call_id'] != value['call_id']):
+        raise StateStoreError('Replacement does not bind its explicit authorization.')
     previous_ref = ObjectRef.parse(retry['previous_ref'])
     previous = view.read_object(previous_ref)
     index = previous.get('retry', {}).get('index', 0) + 1
@@ -249,7 +284,7 @@ def validate_retry(view, value):
         raise StateStoreError('Model replacement identity or preparation state differs.')
 
 
-def replacement(journal, identifier):
+def replacement(journal, identifier, *, reason):
     from .call_journal import CallOutcomeUnknown, _call_id
     store = journal.store
     if validate_transition not in store._validators.values():
@@ -263,15 +298,20 @@ def replacement(journal, identifier):
         raise CallOutcomeUnknown('No eligible interruption or remaining model replacement allowance.')
     row = view.read_object(ref)
     if not retryable(transfer(view, row)):
-        raise CallOutcomeUnknown('Model interruption is not eligible for automatic replacement.')
+        raise CallOutcomeUnknown('Model interruption is not eligible for explicit replacement.')
     request = view.read_object(ObjectRef.parse(old['request_ref']))
     key = _call_id(store.run_id, request['operation_id'] + ':transfer-retry:' + str(index))
+    authorization = store.put_object('model_replacement_authorization', dict(
+        schema_version=AUTHORIZATION_SCHEMA, source_state_ref=view.state_ref.as_dict(),
+        previous_ref=view.reference('model_calls', old['call_id']).as_dict(),
+        replacement_call_id=key, reason=reason))
     value = dict(schema_version=CALL_SCHEMA, call_id=key, prepared_state_ref=view.state_ref.as_dict(),
         request_ref=old['request_ref'], phase='prepared', response_ref=None, usage=None, science_updates=[],
         retry=dict(previous_ref=view.reference('model_calls', old['call_id']).as_dict(),
-            interruption_ref=ref.as_dict(), index=index,
+            interruption_ref=ref.as_dict(), authorization_ref=authorization.as_dict(), index=index,
             not_before=row['ended_at'] + configured['retry_delays_seconds'][index - 1]))
     store.commit(view.state_ref, CommitBatch((
+        StateUpdate('model_replacement_authorizations', key, authorization),
         StateUpdate('model_calls', key, store.put_object('model_call', value)),
         StateUpdate('model_requests', key, ObjectRef.parse(old['request_ref']))), reason='model_call_replacement_prepared'))
     return key
@@ -281,6 +321,8 @@ def wait_for_call(call, *, clock=time.time, sleep=time.sleep):
     deadline = call.get('retry', {}).get('not_before')
     if call['phase'] == 'prepared' and deadline is not None:
         while clock() < deadline:
+            from .cooperative_pause import check_pause
+            check_pause()
             sleep(min(1, deadline - clock()))
 
 

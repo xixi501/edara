@@ -1,4 +1,4 @@
-"""Versioned joint-design rules for new exploratory runs."""
+"""Joint-design rules and linked revisions for API research."""
 from __future__ import annotations
 
 import json
@@ -15,30 +15,9 @@ REVISION_SCHEMA = 'edara.proposal-linked-revision/v2'
 PACKAGE_SCHEMA = 'edara.agent-proposal-package/v2'
 
 
-def joint_exploration(view):
-    config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-    return (config.get('schema_version') in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}
-            and config.get('control', {}).get('target') == 'exploratory-experiment')
-
-
 def frozen_resources(view):
     config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
     return config.get('exploration', {}).get('resource_summary')
-
-
-def grouped_experiment(view):
-    config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-    return config.get('schema_version') in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}
-
-
-def repairable_measurements(view):
-    config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-    return config.get('schema_version') in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}
-
-
-def separated_qualification(view):
-    config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-    return config.get('schema_version') in {'edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}
 
 
 def linked_repair_inputs(inputs, previous):
@@ -141,29 +120,6 @@ def native_policy_messages(state, policy_view):
         prompt += ('\n<user_reference_leads>\n' + canonical_json_bytes(leads).decode()
                    + '\n</user_reference_leads>\nTreat these as unverified leads: choose whether to investigate them, '
                      'but do not cite or promote them to evidence without an independent source receipt and review.\n')
-    if joint_exploration(state) and any(a['capability_id'].startswith('experiment.feedback.') for a in policy_view['legal_actions']):
-        from .experiment_feedback import feedback_materials
-        prompt += ('\nFor an experiment.feedback.* choice, wrap the normal selection in exactly '
-            '{"schema_version":"edara.agent-research-action/v1","selection":<normal selection>,"action_parameters":'
-            '{"reason":"your actual result-based reason","target_problem":"specific issue",'
-            '"next_objective":"concrete objective or null for stop","parameters":{"scope":"specific requested change or stopping limit"},'
-            '"finding_indices":[0]}}. Select the relevant zero-based findings, not automatically the first. '
-            'Do not change the selection schema for other actions.\n<experiment_feedback_materials>\n'
-            +canonical_json_bytes(feedback_materials(state,policy_view)).decode()+'\n</experiment_feedback_materials>\n')
-    from .experiment_resources import RESOURCE_PREPARATION_SCHEMA, ENVIRONMENT_RESOURCE_SCHEMA
-    pending = [state.read_object(ref) for _, ref in state.references('research_artifacts')
-               if ref.object_schema in {RESOURCE_PREPARATION_SCHEMA, ENVIRONMENT_RESOURCE_SCHEMA}]
-    if pending:
-        latest = max(pending, key=lambda r: r['source_state_ref']['sequence'])
-        if latest['status'] == 'resources_pending':
-            prompt += ('\n<resource_preparation_feedback>\n' + canonical_json_bytes(latest).decode()
-                       + '\n</resource_preparation_feedback>\nReport the missing resources from the execution card, '
-                         'their identity/version, purpose, known acquisition source, provision and verification steps. '
-                         'Keep unknown facts unknown. User-provided resources may justify pausing and then choosing '
-                         'experiment.resource.prepare to recheck the same card. Do not repeatedly recheck unchanged '
-                         'missing resources. Redesign is an alternative only when justified within the current research '
-                         'scope, not a requirement caused by a temporary shortage. Do not claim unavailable resources '
-                         'are ready or silently substitute a synthetic experiment.\n')
     return system, prompt
 
 

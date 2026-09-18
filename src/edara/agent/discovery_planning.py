@@ -32,15 +32,49 @@ def validate_discovery_request(value):
 def current_intent(view):
     requests = [view.read_object(r) for collection in ('discovery_requests', 'atomization_requests', 'repair_requests', 'research_design_requests')
                 for _, r in view.references(collection)]
+    requests.extend(dict(source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent'])
+        for _, ref in view.references('turn_decisions')
+        if (turn := view.read_object(ref)).get('policy_decision') is not None
+        and turn['policy_decision'].get('research_intent') is not None)
     return (default_research_plan_intent() if not requests else
             max(requests, key=lambda r:r['source_state_ref']['sequence'])['research_intent'])
 
 
 def active_discovery(plan):
-    """The first verified shortlist hands control to existing Stage 1 rules."""
+    """A verified shortlist or supplemental evidence check finishes discovery."""
+    recovery = proposal_recovery_nodes(plan)
+    if recovery:
+        from .research_evidence_skills import EVIDENCE_COVERAGE_CAPABILITY
+        return not any(n['node_id'] in recovery and n['capability_id'] in {
+                           SHORTLIST_VERIFY_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY}
+                       and n['state'] == 'verified' for n in plan['nodes'])
     return not any(n['capability_id'] == SHORTLIST_VERIFY_CAPABILITY and n['state'] == 'verified'
                    for n in plan['nodes']) and not any(
-        n['capability_id'].startswith('proposal.') for n in plan['nodes'])
+        n['capability_id'].startswith('proposal.') and n['state'] not in {'invalidated','superseded'}
+        for n in plan['nodes'])
+
+
+def proposal_recovery_nodes(plan):
+    """Current supplemental search branch, preserving the original atom focus."""
+    active = [n for n in plan['nodes'] if n['state'] not in {'invalidated','superseded'}]
+    def descendants(roots):
+        while True:
+            expanded = roots | {n['node_id'] for n in active if roots.intersection(n['dependencies'])}
+            if expanded == roots:
+                return roots
+            roots = expanded
+
+    human = descendants({n['node_id'] for n in active if n['node_id'].startswith('node-human-supplement-')})
+    if any(n['capability_id'].startswith('proposal.') for n in active):
+        if not human or any(n['node_id'] in human and n['capability_id'].startswith('proposal.') for n in active):
+            return set()
+    recovery = descendants({n['node_id'] for n in active if n['capability_id'] == QUERY_PLAN_CAPABILITY
+        and (n['node_id'].startswith(('node-proposal-request-evidence-', 'node-evidence-supplement-'))
+             or n['node_id'] in human)})
+    queries = {n['node_id'] for n in active if n['node_id'] in recovery
+               and n['capability_id'] == QUERY_PLAN_CAPABILITY}
+    current = {query for query in queries if not (descendants({query}) - {query}) & queries}
+    return descendants(current)
 
 
 def query_plan_revision_available(history):
@@ -75,6 +109,7 @@ def choices(context, *, after_shortlist=False):
         return []
     outputs = outputs_by_node(reader)
     active = {k: n for k, n in nodes.items() if n['state'] == 'verified'}
+    recovery = proposal_recovery_nodes(plan)
     topics = [k for k, n in active.items() if n['capability_id'] == TOPIC_FRAME_CAPABILITY]
     if not topics:
         return []
@@ -145,14 +180,12 @@ def choices(context, *, after_shortlist=False):
                              'titles': [c['title'] for c in receipt['candidates']]})
         elif n['capability_id'] == SCREEN_CAPABILITY:
             feedback.append({'node_id': k, 'review': context.workspace.read_json(outputs[k]['review_sha256'])})
-    from .research_progress import query_plan_cycle_stagnated
-
     if (
-        not query_plan_cycle_stagnated(reader.view)
-        and query_plan_revision_available(execution_history(reader))
+        query_plan_revision_available(execution_history(reader))
         and (not provider_retry_pending or zero_result_feedback)
     ):
-        add(QUERY_PLAN_CAPABILITY, [topic], 'Plan or revise executable queries for your current information need. '
+        lineage = sorted(k for k in recovery if nodes[k]['capability_id'] == QUERY_PLAN_CAPABILITY)
+        add(QUERY_PLAN_CAPABILITY, [topic, *lineage], 'Plan or revise executable queries for your current information need. '
             'Only completed zero-result searches are evidence for query revision; '
             'an unavailable provider has not evaluated the query. '
             'Explain what should change in research_intent. Committed retrieval feedback: '
@@ -191,6 +224,7 @@ def choices(context, *, after_shortlist=False):
                 + json.dumps(query, ensure_ascii=True, separators=(',', ':')), index=index)
 
     sources = [k for k, n in active.items() if n['capability_id'] in {SEARCH_CAPABILITY, IDENTITY_MERGE_CAPABILITY}
+               and (not recovery or k in recovery)
                and outputs[k].get('candidate_count', 0) > 0]
 
     for key in sources:
@@ -203,7 +237,7 @@ def choices(context, *, after_shortlist=False):
             add(SCREEN_CAPABILITY, [key], 'Request independent relevance review of these candidates: '
                 + json.dumps([c['title'] for c in candidates['candidates']], ensure_ascii=True))
     for key, node in active.items():
-        if (node['capability_id'] == SCREEN_CAPABILITY
+        if ((not recovery or key in recovery) and node['capability_id'] == SCREEN_CAPABILITY
                 and any(i['verdict'] in {'accepted','support_only'} for i in context.workspace.read_json(outputs[key]['review_sha256'])['items'])
                 and not any(n['capability_id'] == SHORTLIST_VERIFY_CAPABILITY and key in n['dependencies']
                             and n['state'] == 'verified' for n in nodes.values())):
@@ -238,22 +272,12 @@ def _retire_plan_nodes(
 
 def plan_nodes(view, turn):
     from .plan_state import read_plan
-    from .native_routing import native_routing_context
-    from .research_kernel import ResearchEvidenceAgentKernel
     plan = read_plan(view)
-    from .atomization_planning import active_atomization, choices as atom_choices, CAPABILITIES as ATOM_CAPABILITIES
-    from .evidence_planning import active_supplementation, choices as evidence_choices, CAPABILITIES as EVIDENCE_CAPABILITIES
-    context = native_routing_context(view)
-    available = (evidence_choices(context) if active_supplementation(context) else
-                 atom_choices(context) if active_atomization(plan) else choices(context))
-    from .output_feedback import repair_choices
-    available += repair_choices(context)
-    from .research_design import choices as design_choices
-    available += design_choices(context)
+    from .atomization_planning import CAPABILITIES as ATOM_CAPABILITIES
+    from .evidence_planning import CAPABILITIES as EVIDENCE_CAPABILITIES
     action = turn['selected_action']
     if turn['policy_decision']['schema_version'] == 'edara.agent-policy-decision/v3':
-        from .parameterized_planning import catalogue, bind_selection
-        available, _materials = catalogue(available)
+        from .parameterized_planning import bind_selection
         fixed = view.read_object(ObjectRef.parse(turn['policy_view_ref']))
         node, _ = bind_selection(fixed, action, turn['policy_decision']['material_ids'])
     else:
@@ -296,11 +320,10 @@ def prepare_discovery_batch(store, turn, *, created_at):
     nodes = plan_nodes(view, turn)
     updates = list(prepare_plan_updates(store, expected_head=view.state_ref, plan_id=read_plan(view)['plan_id'],
                                       nodes=nodes, created_at=created_at))
-    collection, key, request = selected_request(view, turn)
-    ref = store.put_object('research_artifact', request)
-    updates.extend((StateUpdate(collection, key, ref),
-                    StateUpdate('research_artifacts', ref.sha256, ref),
-                    StateUpdate('turn_outcomes', turn['turn_id'], updates[0].value)))
+    for collection, key, request in selected_requests(view, turn):
+        ref = store.put_object('research_artifact', request)
+        updates.extend((StateUpdate(collection, key, ref), StateUpdate('research_artifacts', ref.sha256, ref)))
+    updates.append(StateUpdate('turn_outcomes', turn['turn_id'], updates[0].value))
     batch = CommitBatch(tuple(updates), reason='discovery_capability_selected')
     from .evidence_state import prepare_evidence_updates
 
@@ -308,11 +331,30 @@ def prepare_discovery_batch(store, turn, *, created_at):
     return CommitBatch(tuple(updates), reason=batch.reason)
 
 
+def selected_requests(view, turn):
+    requests = [selected_request(view, turn)]
+    node_id = turn['policy_decision']['add_nodes'][0]['node_id']
+    if node_id.startswith('node-human-supplement-'):
+        from .parameterized_planning import turn_materials
+        from .research_revision import SELECTION_SCHEMA, validate_selection
+        body = requests[0][2]
+        requests.append(('revision_selections', node_id, validate_selection({**body,
+            'schema_version': SELECTION_SCHEMA, 'purpose': 'supplement',
+            'request_id': turn_materials(view, turn)[0].removeprefix('supplement:')})))
+    return requests
+
+
 def selected_request(view, turn):
     body = dict(turn_ref=view.reference('turn_decisions', turn['turn_id']).as_dict(),
                 source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent'])
     action = turn['selected_action']
     node_id = turn['policy_decision']['add_nodes'][0]['node_id']
+    if node_id.startswith('node-revision-'):
+        from .parameterized_planning import turn_materials
+        from .research_revision import SELECTION_SCHEMA, validate_selection
+        request_id = turn_materials(view, turn)[0].removeprefix('revision:')
+        return 'revision_selections', node_id, validate_selection(dict(
+            schema_version=SELECTION_SCHEMA, request_id=request_id, purpose='revise', **body))
     from .research_design import CAPABILITY as DESIGN_BIND, REQUEST_SCHEMA as DESIGN_REQUEST, validate_request as validate_design_request
     if action['capability_id'] == DESIGN_BIND:
         from .parameterized_planning import turn_materials

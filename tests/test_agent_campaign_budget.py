@@ -17,8 +17,7 @@ def test_output_growth_fits_money_without_creating_reservations(tmp_path):
     from edara.llm.budget import LLMBudgetLedger
     from budget_fixture import _policy, BASE_URL, MODEL
     ledger=LLMBudgetLedger(_policy(max_cost=4000),tmp_path/'budget.json')
-    ledger._future_call_minimum=500
-    client=SimpleNamespace(base_url=BASE_URL,model=MODEL,billing_prompt_token_upper_bound=1000,
+    client=SimpleNamespace(base_url=BASE_URL,model=MODEL,billing_prompt_token_upper_bound=1200,
         _build_payload=lambda *args,**kwargs:{'messages':args[0],'max_tokens':kwargs['max_tokens']})
     transport=SimpleNamespace(ledger=ledger,client=client)
     before=ledger.receipt()
@@ -49,36 +48,6 @@ def reserve(ledger,request='one',tokens=100):
         input_token_upper_bound=tokens,output_token_limit=tokens)
 
 
-def test_followup_floor_is_not_a_charge_or_an_extra_reservation(tmp_path):
-    binding = campaign(tmp_path/'campaign')
-    with CampaignLedger(dict(binding,bucket='research'),scope_id='run-X4') as ledger:
-        ledger.bind_request('design','a'*64)
-        before = ledger.receipt()
-        ledger._future_call_minimum = before['policy']['max_cost_microusd']
-        with pytest.raises(LLMBudgetError,match='protected'):
-            ledger.reserve(base_url='https://api.deepseek.com',model='deepseek-v4-flash',
-                input_token_upper_bound=100,output_token_limit=100)
-        assert ledger.receipt()==before
-        ledger.bind_request('implementation-review','b'*64)
-        ledger._future_call_minimum = 100
-        ledger.reserve(base_url='https://api.deepseek.com',model='deepseek-v4-flash',
-            input_token_upper_bound=100,output_token_limit=100)
-        assert ledger.receipt()['totals']['attempted_calls']==1
-        assert len(ledger.receipt()['attempts'])==1
-
-
-def test_new_feedback_round_does_not_reuse_previous_review_protection():
-    from edara.agent.campaign_budget import _current_experiment_round
-    from edara.agent.store_v2 import StateRef
-    def event(capability, sequence):
-        return dict(skill_invocation=dict(capability_id=capability,
-            source_state_ref=StateRef('run-test',sequence,'a'*64).as_dict()))
-    old = [event('experiment.implementation.review',10),event('experiment.result.review',20)]
-    assert _current_experiment_round(old)==old
-    revised = old+[event('experiment.feedback.revise_proposal',30)]
-    assert _current_experiment_round(revised)==[]
-    current = event('experiment.implementation.review',40)
-    assert _current_experiment_round(revised+[current])==[current]
 
 
 def test_campaign_preserves_unknown_cost_and_separates_judge(tmp_path):
@@ -588,76 +557,3 @@ def test_aggregate_budget_errors_identify_exhausted_dimension(tmp_path,limit):
     with pytest.raises(LLMBudgetError) as error:
         ledger.reserve(**kwargs)
     assert error.value.code == 'budget_exhausted' and error.value.limit == limit
-
-def test_partitioned_review_protection_tracks_bound_remaining_calls(monkeypatch):
-    from types import SimpleNamespace
-    from edara.agent.campaign_budget import _implementation_review_calls
-    from edara.agent import experiment_review_context as review_context
-    captured = []
-    def inputs(call, read, read_blob):
-        captured.append(call['inputs'])
-        return call['inputs']
-    monkeypatch.setattr(review_context, 'implementation_review_inputs', inputs)
-    monkeypatch.setattr(review_context, 'implementation_review_parts', lambda value: [dict()] * 4)
-    implementation = dict(execution_card_sha256='card', experiment_plan_sha256='plan', method_sha256='method')
-    view = SimpleNamespace(reference=lambda collection, digest: digest,
-                           read_object=lambda ref: implementation, read_blob=lambda ref: b'')
-    active = dict(skill_spec=dict(skill_version='v3'),
-                  invocation=dict(capability_id='experiment.implementation.review',
-                                  inputs=dict(implementation_sha256='code', checker_sha256='checker')))
-    assert _implementation_review_calls(view, {}, [], active, 'inv:model:scientific_reviewer:0') == 3
-    assert _implementation_review_calls(view, {}, [], active, 'inv:model:scientific_reviewer:2') == 1
-    assert _implementation_review_calls(view, {}, [], active, 'inv:model:scientific_reviewer:3') == 0
-    active['skill_spec']['skill_version'] = 'v2'
-    assert _implementation_review_calls(view, {}, [], active, 'inv:model:scientific_reviewer:0') == 0
-    history = [dict(skill_invocation=dict(plan_node_id=node), skill_result=dict(outputs=output))
-               for node, output in [('code-node',dict(implementation_sha256='code')),
-                                    ('checker-node',dict(checker_sha256='checker'))]]
-    plan = dict(review=dict(capability_id='experiment.implementation.review', state='ready',
-                            dependencies=['code-node','checker-node']))
-    assert _implementation_review_calls(view, plan, history, None, 'policy:next') == 4
-    assert captured[-1] == dict(implementation, implementation_sha256='code', checker_sha256='checker')
-    # Checker-only re-review finds its unchanged code through explicit ancestry.
-    plan['review']['dependencies'] = ['checker-node']
-    plan['checker-node'] = dict(capability_id='experiment.checker.generate',state='verified',dependencies=['code-node'])
-    assert _implementation_review_calls(view, plan, history, None, 'policy:recheck') == 4
-    assert _implementation_review_calls(view, {}, [], None, 'policy:early') == 1
-
-
-
-def test_partitioned_result_protection_keeps_synthesis_and_uses_frozen_groups(monkeypatch):
-    from types import SimpleNamespace
-    from edara.agent.campaign_budget import _result_review_calls
-    from edara.agent import experiment_review_context as context
-    captured = []
-    values = {'measurement': dict(execution_card_sha256='card'), 'card': dict(design='fixed'),
-              'raw-result': dict(execution_card_sha256='card'),
-              'verified-result': dict(execution_card_sha256='card')}
-    view = SimpleNamespace(reference=lambda collection, digest: digest if digest in values else None,
-                           read_object=lambda ref: values[ref], read_blob=lambda ref: b'')
-    def inputs(call, read, blob):
-        captured.append(call['inputs'])
-        return read(call['inputs']['experiment_result_sha256'])
-    monkeypatch.setattr(context, 'result_review_inputs', inputs)
-    monkeypatch.setattr(context, 'result_review_parts', lambda value: [dict()] * 4)
-    def estimate(plan, card):
-        assert plan == values['measurement'] and card == values['card']
-        return 7
-    monkeypatch.setattr(context, 'result_review_call_bound', estimate)
-    active = dict(skill_spec=dict(skill_version='v2'),
-                  invocation=dict(capability_id='experiment.result.review',
-                                  inputs=dict(experiment_result_sha256='verified-result')))
-    assert _result_review_calls(view, [], active, 'inv:model:scientific_reviewer:0') == 4
-    assert _result_review_calls(view, [], active, 'inv:model:scientific_reviewer:3') == 1
-    assert _result_review_calls(view, [], active, 'inv:model:scientific_reviewer:4') == 0
-    active['skill_spec']['skill_version'] = 'v1'
-    assert _result_review_calls(view, [], active, 'inv:model:scientific_reviewer:0') == 0
-    history = [dict(skill_result=dict(outputs=dict(measurement_plan_sha256='measurement')))]
-    assert _result_review_calls(view, history, None, 'policy:before-data') == 7
-    history += [dict(skill_result=dict(outputs=dict(experiment_result_sha256=key)))
-                for key in ('raw-result', 'verified-result')]
-    assert _result_review_calls(view, history, None, 'policy:after-verification') == 5
-    assert captured[-1]['experiment_result_sha256'] == 'verified-result'
-    assert _result_review_calls(view, [], None, 'policy:before-plan') == 1
-    monkeypatch.setattr(context, 'result_review_parts', lambda value: [dict()])
-    assert _result_review_calls(view, history, None, 'policy:small-result') == 1

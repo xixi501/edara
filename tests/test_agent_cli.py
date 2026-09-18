@@ -27,7 +27,7 @@ def test_cli_full_native_run_readonly_history_export_and_rebuild(tmp_path,monkey
     monkeypatch.setattr(runtime,'build_live_ports',f.build_ports)
     topic,config = inputs(tmp_path)
     root = tmp_path/'run'
-    assert cli.main(['run','--target','proposal-prefix','--topic',str(topic),'--config',str(config),'--run-dir',str(root)])==0
+    assert cli.main(['research','run','--topic',str(topic),'--config',str(config),'--run-dir',str(root)])==0
     result = json.loads(capsys.readouterr().out)
     assert result['status']=='completed'
     with runtime.open_store(root) as store:
@@ -39,17 +39,32 @@ def test_cli_full_native_run_readonly_history_export_and_rebuild(tmp_path,monkey
     monkeypatch.setattr(runtime,'build_live_ports',forbidden)
     monkeypatch.setattr(runtime,'create_context',forbidden)
     for command in [['status'],['audit','--state-ref',json.dumps(source)],['export','--output',str(tmp_path/'export')]]:
-        assert cli.main([*command,'--run-dir',str(root)])==0
+        assert cli.main(['research',*command,'--run-dir',str(root)])==0
         capsys.readouterr()
     exported = json.loads((tmp_path/'export/agent-export.json').read_bytes())
     assert exported['completeness']=='completed'
-    assert exported['completion']['verdict']['status']=='ready_for_diagnostic'
+    assert exported['completion']['verdict']=='proposal_design_completed'
     assert all('source_snapshot_sha256' not in json.dumps(item) for item in exported['materials'])
     assert (tmp_path/'export/agent-export.html').is_file()
     monkeypatch.setattr(runtime,'create_context',create_context)
     assert cli.main(['rebuild-index','--run-dir',str(root),'--role','policy'])==0
     index = json.loads(capsys.readouterr().out)
     assert index['mode']==json.loads(config.read_bytes())['memory']['mode'] and Path(index['path']).is_file()
+    index_path = Path(index['path'])
+    index_bytes = index_path.read_bytes()
+    assert cli.main(['rebuild-index','--run-dir',str(root),'--state-ref',json.dumps(source)])==0
+    historical_index = json.loads(capsys.readouterr().out)
+    assert historical_index['temporary'] and historical_index['path'] is None
+    assert historical_index['state_ref'] == source
+    assert index_path.read_bytes() == index_bytes
+    index_path.write_bytes(b'broken disposable index')
+    assert cli.main(['research','audit','--run-dir',str(root)])==0
+    capsys.readouterr()
+    assert cli.main(['rebuild-index','--run-dir',str(root)])==0
+    assert json.loads(capsys.readouterr().out)['index_sha256'] == index['index_sha256']
+    index_path.unlink()
+    assert cli.main(['research','audit','--run-dir',str(root)])==0
+    capsys.readouterr()
     with runtime.open_store(root) as store:
         assert store.head()==head
         assert export_payload(store)['state_ref']==exported['state_ref']
@@ -71,7 +86,7 @@ def test_runtime_resume_preserves_task_and_configuration(tmp_path):
         task_ref = task.store.view().reference('task','root')
         calls=dict(task.store.view().references('model_calls'))
     code='import sys;from edara.agent import cli,runtime;import runtime_fixture;runtime.build_live_ports=runtime_fixture.build_ports;sys.exit(cli.main(sys.argv[1:]))'
-    result=subprocess.run([sys.executable,'-c',code,'resume','--run-dir',str(root)],
+    result=subprocess.run([sys.executable,'-c',code,'research','resume','--run-dir',str(root)],
         cwd=Path(__file__).parent,capture_output=True,text=True)
     assert result.returncode==0,(result.stdout,result.stderr)
     assert json.loads(result.stdout)['status']=='completed'
@@ -83,6 +98,27 @@ def test_runtime_resume_preserves_task_and_configuration(tmp_path):
     (root/'inputs/topic.md').write_text('changed',encoding='utf-8')
     with pytest.raises(StateStoreError,match='Captured original topic'):
         runtime.open_store(root)
+
+
+def test_windows_non_ascii_run_rejected_before_state_or_calls(tmp_path,monkeypatch,capsys):
+    from types import SimpleNamespace
+
+    topic,config = inputs(tmp_path,'evidence-prefix')
+    root = tmp_path/'run-\u4e2d\u6587'
+    monkeypatch.setattr(runtime,'sys',SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(runtime,'local_directory',lambda *args,**kwargs:root)
+
+    def forbidden(*args,**kwargs):
+        raise AssertionError('Invalid parser paths must fail before runtime assembly.')
+
+    monkeypatch.setattr(runtime,'create_context',forbidden)
+    assert cli.main([
+        'research','run','--topic',str(topic),'--config',str(config),'--run-dir',str(root),
+    ]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result['error_type'] == 'StateStoreError'
+    assert 'ASCII' in result['message']
+    assert not root.exists()
 
 
 def test_cli_pauses_unhandled_engineering_failure(tmp_path,monkeypatch,capsys):
@@ -111,9 +147,17 @@ def test_cli_pauses_unhandled_engineering_failure(tmp_path,monkeypatch,capsys):
         from edara.agent.run_control import run_status
 
         assert run_status(store.view())['reason_code'] == 'engineering_failure'
+        assert run_status(store.view())['engineering_failure'] == result['engineering_failure']
+        paused = store.head()
+    with runtime.open_store(root, writable=True) as store:
+        from edara.agent.run_control import control_batch
+        store.commit(store.head(), control_batch(store, status='running', reason_code='resumed',
+                                                created_at=runtime.now()))
+        assert 'engineering_failure' not in run_status(store.view())
+        assert run_status(store.view(paused))['engineering_failure'] == result['engineering_failure']
 
 
-def test_resume_allow_source_update_records_audit_and_continues(tmp_path,monkeypatch):
+def test_resume_requires_original_frozen_source(tmp_path,monkeypatch):
     topic,config = inputs(tmp_path,'evidence-prefix')
     config_value = json.loads(config.read_text(encoding='utf-8'))
     root = tmp_path/'source-update'
@@ -124,7 +168,8 @@ def test_resume_allow_source_update_records_audit_and_continues(tmp_path,monkeyp
         target='evidence-prefix',
         ports_builder=f.build_ports,
     ) as task:
-        task.loop.pause(created_at=runtime.now(),reason_code='engineering_failure')
+        task.loop.pause(created_at=runtime.now(),reason_code='engineering_failure',
+                        diagnostic={'error_type': 'RuntimeError', 'message': 'fixture interruption'})
 
     original = runtime.package_sources()
     changed = dict(original)
@@ -133,30 +178,8 @@ def test_resume_allow_source_update_records_audit_and_continues(tmp_path,monkeyp
     with pytest.raises(StateStoreError,match='frozen package source'):
         runtime.resume_run(root,ports_builder=f.build_ports)
 
-    task = runtime.resume_run(
-        root,
-        ports_builder=f.build_ports,
-        allow_source_update=True,
-    )
-    try:
-        assert task.loop.status()['status'] == 'running'
-        rows = task.store._connection.execute(
-            "SELECT payload FROM events"
-        ).fetchall()
-        rows = [
-            row for row in rows
-            if json.loads(row[0])['reason'] == 'source_update_authorized'
-        ]
-        assert len(rows) == 1
-        event = json.loads(rows[0][0])
-        assert len(event['audit_refs']) == 1
-        record = json.loads(task.store.read_blob(
-            runtime.ObjectRef.parse(event['audit_refs'][0])
-        ))
-        assert record['schema_version'] == 'edara.agent-source-update/v1'
-        assert record['current_source_manifest']['package_sources'] == changed
-    finally:
-        task.close()
+    with pytest.raises(StateStoreError,match='frozen package source'):
+        runtime.open_store(root)
 
 
 def test_runtime_captures_explicit_reference_leads_without_legacy_basis(tmp_path):
@@ -180,8 +203,6 @@ def test_exploratory_topic_can_start_without_legacy_basis(tmp_path):
     topic = tmp_path / 'topic.md'
     topic.write_text('# Risk aggregation\nStart from the captured topic.\n', encoding='utf-8')
     config = f.configuration('exploratory-experiment')
-    config['experiment']['python_executable'] = str(Path(__file__).parents[1] / '.venv' / 'Scripts' / 'python.exe')
-    config['experiment']['resource_root'] = str(tmp_path / 'resources')
     root = tmp_path / 'run'
     with runtime.create_run(root, topic_path=topic, config=config,
                             target='exploratory-experiment', ports_builder=f.build_ports) as task:
@@ -191,9 +212,9 @@ def test_exploratory_topic_can_start_without_legacy_basis(tmp_path):
         assert task.store.view().reference('exploration_basis', 'current') is None
 
 
-def test_research_entry_uses_three_stores_and_exposes_projection_status(tmp_path, monkeypatch, capsys):
+def test_research_entry_uses_one_store_and_reads_fixed_history(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(runtime, 'build_live_ports', f.build_ports)
-    topic, config = inputs(tmp_path)
+    topic, config = inputs(tmp_path, 'evidence-prefix')
     root = tmp_path / 'research-run'
     assert cli.main([
         'research', 'run',
@@ -203,19 +224,27 @@ def test_research_entry_uses_three_stores_and_exposes_projection_status(tmp_path
     ]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result['status'] == 'completed'
-    assert result['projections']['current'] is True
-    assert (root / 'control/science/v1/science.sqlite3').is_file()
-    assert (root / 'control/context/v1/context.sqlite3').is_file()
-
-    assert cli.main(['projection-status', '--run-dir', str(root)]) == 0
-    projection = json.loads(capsys.readouterr().out)
-    assert projection['current'] is True
-    assert projection['audit_sequence'] == result['state_ref']['sequence']
+    assert 'projections' not in result
+    assert not (root / 'control/science').exists()
+    assert not (root / 'control/context').exists()
+    with runtime.open_store(root) as store:
+        source = store.view().get('run_control', 'current')['source_state_ref']
+        from edara.agent.run_control import run_status
+        from edara.agent.store_v2 import StateRef
+        expected = run_status(store.view(StateRef.parse(source)), fast=True)
+    assert cli.main(['research', 'status', '--run-dir', str(root),
+                     '--state-ref', json.dumps(source)]) == 0
+    historical = json.loads(capsys.readouterr().out)
+    assert historical['state_ref'] == source
+    assert historical['status'] == expected['status'] != 'completed'
+    assert 'usage' not in historical
+    assert 'current_campaign_budget' not in historical
+    assert 'full_audit_not_run' in historical['integrity_scope']
 
     assert cli.main(['research', 'status', '--run-dir', str(root)]) == 0
     status = json.loads(capsys.readouterr().out)
     assert status['status'] == 'completed'
-    assert status['projections']['current'] is True
+    assert 'projections' not in status
 
 
 def test_runtime_configuration_refuses_implicit_live_or_budget_expansion():

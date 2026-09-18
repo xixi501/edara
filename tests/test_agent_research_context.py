@@ -4,12 +4,11 @@ import pytest
 import control_fixture as f
 from edara.agent.native_loop import NativeResearchLoop
 from edara.agent.research_context import NativeResearchContext, validate_native_context_transition
-from edara.agent.research_memory import (MEMORY_CODEC, CAPSULE_V2_CODEC, MemoryQuery, ResearchMemoryIndex,
-    MemoryResult, build_context_capsule, build_memory_item, context_query,
-    validate_memory_transition)
-from edara.agent.research_memory_sources import material_catalog, synchronize_memory, text_fields, validate_native_memory_transition
+from edara.agent.research_memory import (CAPSULE_V2_CODEC, CAPSULE_V4_CODEC, MemoryQuery, ResearchMemoryIndex,
+    MemoryResult, build_context_capsule, build_memory_item, context_query)
+from edara.agent.research_memory_sources import DerivedMemorySources, material_catalog, native_source_text, text_fields
 from edara.agent.contracts import canonical_json_bytes
-from edara.agent.store_v2 import AgentStateStoreV2, CommitBatch, ObjectRef, StateRef, StateUpdate, StateStoreError
+from edara.agent.store_v2 import AgentStateStoreV2, ObjectRef, StateRef, StateStoreError
 from edara.agent.task_state import read_task_root
 
 
@@ -17,10 +16,243 @@ def spans(text):
     return [(0,len(text))]
 
 
+def test_derived_sources_are_incremental_and_never_commit_memory(tmp_path, monkeypatch):
+    from edara.agent.research_memory_sources import DerivedMemorySources
+    from edara.agent.store_v2 import StateReadView
+
+    with create(tmp_path/'run') as store:
+        old_loop, policy, _, reviewer, _ = f.setup(store, initialize=True)
+        context = NativeResearchContext(encoder=None, chunk_spans=spans, mode='lexical_baseline')
+        loop = NativeResearchLoop(store, registry=old_loop.registry, model_ports=(reviewer.model,), research_context=context)
+        policy.context_factory = context
+        reviewer.model.context_factory = context
+        sources = DerivedMemorySources(tmp_path/'index.sqlite3')
+        try:
+            before = store.head()
+            assert sources.synchronize(store.view(), chunk_spans=spans) > 0
+            assert store.head() == before
+            assert list(store.view().references('memories')) == []
+            original = StateReadView.read_object
+            reads = []
+            def record(view, ref):
+                reads.append(ref.sha256)
+                return original(view, ref)
+            monkeypatch.setattr(StateReadView, 'read_object', record)
+            assert sources.synchronize(store.view(), chunk_spans=spans) == 0
+            assert reads == []
+            topic_ids = {ref.sha256 for _, ref in store.view().references('inputs')}
+            for _ in range(5):
+                assert loop.step(created_at=f.NOW, policy_model=policy)['status'] == 'running'
+                if list(store.view().references('executions')):
+                    break
+            assert list(store.view().references('executions'))
+            current = store.head()
+            reads.clear()
+            assert sources.synchronize(store.view(), chunk_spans=spans) > 0
+            assert not topic_ids.intersection(reads)
+            assert store.head() == current
+            assert list(store.view().references('memories')) == []
+            rebuilt = DerivedMemorySources()
+            try:
+                rebuilt.synchronize(store.view(), chunk_spans=spans)
+                assert rebuilt.catalog() == sources.catalog()
+                assert rebuilt.records(role='policy', source_sha256s=set(rebuilt.catalog())) == sources.records(
+                    role='policy', source_sha256s=set(sources.catalog()))
+            finally:
+                rebuilt.close()
+        finally:
+            sources.close()
+            context.close()
+
+
+def test_derived_vectors_survive_reopen_without_reencoding(tmp_path):
+    from edara.agent.research_memory_sources import DerivedMemorySources
+    from test_agent_research_memory import FixtureEncoder
+
+    with create(tmp_path/'run') as store:
+        f.setup(store, initialize=True)
+        encoder = FixtureEncoder()
+        path = tmp_path/'index.sqlite3'
+        scope = read_task_root(store.view())['task_id']
+        expected = None
+        for role in ('policy', 'proposer'):
+            sources = DerivedMemorySources(path)
+            try:
+                sources.synchronize(store.view(), chunk_spans=spans)
+                index = ResearchMemoryIndex.from_sources(store.view(), sources, role=role,
+                    research_scope=scope, encoder=encoder, mode='hybrid', source_sha256s=set(sources.catalog()))
+                index.query(MemoryQuery(store.head(), role, scope, 'fixed question', (), limit=10))
+                if expected is None:
+                    expected = list(encoder.seen)
+                    assert expected and len(expected) == len(set(expected))
+                else:
+                    assert encoder.seen == expected
+                index._encode_cached(['same fragment', 'same fragment'])
+                if role == 'policy':
+                    expected.append('same fragment')
+                assert encoder.seen == expected
+            finally:
+                sources.close()
+
+
+def test_derived_relations_retire_incrementally_and_match_rebuild(tmp_path):
+    import evidence_fixture as e
+    from edara.agent.research_memory_sources import DerivedMemorySources
+    with e.open_store(tmp_path/'run', create=True) as store:
+        registry, reviewer, _ = e.setup(store, initialize=True)
+        e.execute(store, *e.until_review(store, registry, reviewer), reviewer)
+        e.second_branch(store, registry, reviewer)
+        sources = DerivedMemorySources(tmp_path/'index.sqlite3')
+        rebuilt = DerivedMemorySources()
+        historical = DerivedMemorySources()
+        def snapshot(index):
+            return {key: json.loads(raw) for key, raw in index.connection.execute(
+                'SELECT memory_id,payload FROM chunks')}
+        try:
+            sources.synchronize(store.view(), chunk_spans=spans)
+            before = store.head()
+            original = snapshot(sources)
+            original_links = {key for key, in sources.connection.execute('SELECT evidence_id FROM evidence_links')}
+            assert any(item['relations'] for item in original.values())
+            e.retire_first_branch(store, registry, reviewer)
+            sources.synchronize(store.view(), chunk_spans=spans)
+            current = snapshot(sources)
+            from edara.agent.evidence_state import read_evidence
+            current_links = {key for key, in sources.connection.execute('SELECT evidence_id FROM evidence_links')}
+            assert original_links - current_links
+            assert current_links == {row['evidence_id'] for row in read_evidence(store.view())}
+            assert any(item['relations'] for item in current.values())
+            rebuilt.synchronize(store.view(), chunk_spans=spans)
+            assert snapshot(rebuilt) == current
+            assert rebuilt.catalog() == sources.catalog()
+            historical.synchronize(store.view(before), chunk_spans=spans)
+            assert snapshot(historical) == original
+            assert not store.view().references('memories')
+            assert store.verify()['verdict'] == 'passed'
+        finally:
+            sources.close()
+            rebuilt.close()
+            historical.close()
+
+
+def test_scoped_index_reads_do_not_decode_unrelated_fragments(tmp_path):
+    from edara.agent.research_memory_sources import DerivedMemorySources
+    with create(tmp_path/'run') as store:
+        f.setup(store, initialize=True)
+        sources = DerivedMemorySources()
+        try:
+            sources.synchronize(store.view(), chunk_spans=spans)
+            scope = set(sources.catalog())
+            expected = sources.records(role='policy', source_sha256s=scope)
+            assert expected
+            with sources.connection:
+                sources.connection.execute('INSERT INTO chunks VALUES (?,?,?,?)',
+                    ('unrelated-fragment', 'f'*64, b'unreadable unrelated payload', 'unrelated text'))
+            assert sources.records(role='policy', source_sha256s=scope) == expected
+            assert sources.records(role='policy', source_sha256s=set()) == {}
+        finally:
+            sources.close()
+
+
+def test_derived_source_refresh_rolls_back_partial_chunks(tmp_path):
+    from edara.agent.research_memory_sources import DerivedMemorySources
+
+    with create(tmp_path/'run') as store:
+        f.setup(store, initialize=True)
+        before = store.head()
+        sources = DerivedMemorySources(tmp_path/'index.sqlite3')
+        def interrupted(text):
+            yield (0, len(text))
+            raise RuntimeError('interrupted index write')
+        try:
+            with pytest.raises(RuntimeError, match='interrupted index write'):
+                sources.synchronize(store.view(), chunk_spans=interrupted)
+            assert sources.state_ref is None and sources.catalog() == {}
+            assert sources.synchronize(store.view(), chunk_spans=spans) > 0
+            assert sources.state_ref == before == store.head()
+        finally:
+            sources.close()
+
+
+@pytest.mark.parametrize('version', [0, 99])
+def test_derived_index_format_requires_explicit_rebuild(tmp_path, version):
+    import sqlite3
+    from edara.agent.research_memory_sources import DerivedMemorySources
+
+    path = tmp_path/'index.sqlite3'
+    with sqlite3.connect(path) as connection:
+        connection.execute('CREATE TABLE original(value TEXT)')
+        connection.execute("INSERT INTO original VALUES ('preserved')")
+        connection.execute('PRAGMA user_version=' + str(version))
+    with pytest.raises(StateStoreError, match='rebuild-index'):
+        DerivedMemorySources(path)
+    with sqlite3.connect(path) as connection:
+        assert connection.execute('SELECT value FROM original').fetchall() == [('preserved',)]
+        assert connection.execute('PRAGMA user_version').fetchone()[0] == version
+
+
+def test_historical_context_preserves_current_index_and_avoids_future_materials(tmp_path):
+    with create(tmp_path/'run') as store:
+        old_loop, policy, _, reviewer, _ = f.setup(store, initialize=True)
+        context = NativeResearchContext(encoder=None, chunk_spans=spans, mode='lexical_baseline')
+        loop = NativeResearchLoop(store, registry=old_loop.registry, model_ports=(reviewer.model,), research_context=context)
+        policy.context_factory = context
+        reviewer.model.context_factory = context
+        old = store.head()
+        try:
+            for _ in range(5):
+                loop.step(created_at=f.NOW, policy_model=policy)
+                if store.view().references('executions'):
+                    break
+            assert store.view().references('executions')
+            context.synchronize(store)
+            current = context.sources.state_ref
+            records = context.sources.records(role='policy', source_sha256s=set(context.sources.catalog()))
+            capsule = context(store.view(old), role='policy', system='Select the next research action.',
+                              prompt='Review the topic.', identity=f.POLICY_IDENTITY)
+            assert capsule['state_ref'] == old.as_dict()
+            assert {ref['sha256'] for ref in capsule['source_refs']} <= {
+                ref.sha256 for _, ref in store.view(old).references('inputs')}
+            assert context.sources.state_ref == current == store.head()
+            assert records == context.sources.records(role='policy', source_sha256s=set(context.sources.catalog()))
+        finally:
+            context.close()
+
+
+def test_relation_review_direct_refs_are_removed_from_retrieval_scope():
+    from types import SimpleNamespace
+    from edara.agent.research_context import evidence_relation_direct_refs
+    from edara.agent.research_evidence_contracts import build_research_artifact_collection
+
+    fields = {
+        "atom_set_sha256": "a" * 64,
+        "evidence_plan_sha256": "b" * 64,
+        "statement_index_sha256": "c" * 64,
+    }
+    statement_item = "d" * 64
+    statement_index = build_research_artifact_collection(
+        collection_kind="evidence_statements",
+        source_sha256="e" * 64,
+        items=[statement_item],
+    )
+    view = SimpleNamespace(
+        get=lambda collection, key: {
+            "invocation": {
+                "capability_id": "evidence.relation.review",
+                "inputs": fields,
+            }
+        },
+        reference=lambda collection, key: SimpleNamespace(sha256=key),
+        read_object=lambda _: statement_index,
+    )
+    assert evidence_relation_direct_refs(
+        view, role="scientific_reviewer", invocation_id="invocation",
+    ) == set(fields.values()) | {statement_item}
+
+
 def create(path, *, reopen=False):
-    codecs = { (c.kind,c.schema):c for c in (*f.CODECS,MEMORY_CODEC,CAPSULE_V2_CODEC)}
+    codecs = { (c.kind,c.schema):c for c in (*f.CODECS,CAPSULE_V2_CODEC)}
     kwargs=dict(codecs=tuple(codecs.values()),validators=f.VALIDATORS | {
-        'memory':validate_memory_transition,'native_memory':validate_native_memory_transition,
         'native_context':validate_native_context_transition})
     if reopen:return AgentStateStoreV2.open(path,writable=True,**kwargs)
     return AgentStateStoreV2.create(path,**kwargs,source_manifest={'fixture':'T5 native source scopes'})
@@ -40,7 +272,7 @@ def test_native_research_sources_enter_captured_policy_request(tmp_path):
             assert transport.sends
             contexts=[store.read_object(ref) for _,ref in store.view().references('contexts')]
             capsule=next(c for c in contexts if c['role']=='policy')
-            assert capsule['schema_version']=='edara.agent-context-capsule/v2'
+            assert capsule['schema_version']=='edara.agent-context-capsule/v4'
             assert capsule['source_refs'] and capsule['required_ids']
             assert capsule['research_scope']==read_task_root(store.view())['task_id']
             assert json.loads(capsule['messages'][1]['content'])['sources']
@@ -61,7 +293,6 @@ def test_source_labels_cannot_grant_native_reviewer_access(tmp_path):
                 assert loop.step(created_at=f.NOW,policy_model=policy)['status']=='running'
         finally:context.close()
 
-        synchronize_memory(store,chunk_spans=spans)
         view=store.view();catalog=material_catalog(view)
         ref=next(ref for ref,_,roles in catalog.values() if 'scientific_reviewer' not in roles
                  and list(text_fields(view.read_object(ref))))
@@ -69,12 +300,15 @@ def test_source_labels_cannot_grant_native_reviewer_access(tmp_path):
         item=build_memory_item(source_ref=ref,text_field=field,source_text=text,start=0,end=len(text),
             roles=['scientific_reviewer'],research_scope=read_task_root(view)['task_id'])
         with pytest.raises(StateStoreError,match='permissions|validity'):
-            store.commit(store.head(),CommitBatch((StateUpdate('memories',item['memory_id'],store.put_object('research_memory',item)),)))
-        index=ResearchMemoryIndex(store.view(),role='scientific_reviewer',research_scope=read_task_root(view)['task_id'],
-                                  encoder=None,mode='lexical_baseline')
+            native_source_text(view,item,catalog=catalog)
+        sources=DerivedMemorySources()
         try:
+            sources.synchronize(view,chunk_spans=spans)
+            index=ResearchMemoryIndex.from_sources(view,sources,role='scientific_reviewer',
+                research_scope=read_task_root(view)['task_id'],encoder=None,mode='lexical_baseline',
+                source_sha256s=set(sources.catalog()))
             assert ref.sha256 not in {row[0]['source_ref']['sha256'] for row in index.items.values()}
-        finally:index.close()
+        finally:sources.close()
         try:
             assert loop.run(clock=lambda:f.NOW,policy_model=policy)['status']=='completed'
             assert store.verify()['verdict']=='passed'
@@ -84,34 +318,28 @@ def test_source_labels_cannot_grant_native_reviewer_access(tmp_path):
 def test_native_memory_retirement_preserves_historical_sources(tmp_path):
     import evidence_fixture as e
     from edara.agent.evidence_state import read_evidence
-    codecs={(c.kind,c.schema):c for c in (*e.CODECS,MEMORY_CODEC)}
-    with AgentStateStoreV2.create(tmp_path/'run',codecs=tuple(codecs.values()),validators=e.VALIDATORS | {
-            'memory':validate_memory_transition,'native_memory':validate_native_memory_transition},
-            source_manifest={'fixture':'fixed T3 dependency branches with native memory'}) as store:
+    with e.open_store(tmp_path/'run',create=True) as store:
         registry,reviewer,_=e.setup(store,initialize=True)
         e.execute(store,*e.until_review(store,registry,reviewer),reviewer)
         e.second_branch(store,registry,reviewer)
-        synchronize_memory(store,chunk_spans=spans)
         before=store.head()
         e.retire_first_branch(store,registry,reviewer)
-        # A stale derived memory cannot remain current even before rebuilding.
         scope=read_task_root(store.view())['task_id']
         def source_ids(view):
-            index=ResearchMemoryIndex(view,role='proposer',research_scope=scope,encoder=None,mode='lexical_baseline')
-            try:return set(index.ids)
-            finally:index.close()
+            sources=DerivedMemorySources()
+            try:
+                sources.synchronize(view,chunk_spans=spans)
+                index=ResearchMemoryIndex.from_sources(view,sources,role='proposer',research_scope=scope,
+                    encoder=None,mode='lexical_baseline',source_sha256s=set(sources.catalog()))
+                return set(index.ids)
+            finally:sources.close()
         old_ids=source_ids(store.view(before))
         current_ids=source_ids(store.view())
         assert old_ids-current_ids and old_ids & current_ids
-        synchronize_memory(store,chunk_spans=spans)
         assert source_ids(store.view(before))==old_ids
         assert old_ids-source_ids(store.view())
         assert read_evidence(store.view())
-        item=next(store.read_object(ref) for _,ref in store.view().references('memories')
-                  if store.read_object(ref)['status']=='active' and store.read_object(ref)['relations'])
-        item['relations']=[]
-        with pytest.raises(StateStoreError,match='relationships'):
-            store.commit(store.head(),CommitBatch((StateUpdate('memories',item['memory_id'],store.put_object('research_memory',item)),)))
+        assert not store.view().references('memories')
         assert store.verify()['verdict']=='passed'
 
 
@@ -124,7 +352,7 @@ def test_native_context_cannot_omit_required_sources(tmp_path):
         try:
             context.synchronize(store)
             capsule=context(store.view(),role='policy',system='Review the original topic.',prompt='topic',identity=f.POLICY_IDENTITY)
-            capsule['source_refs']=[];capsule['required_ids']=[]
+            capsule['source_refs']=[];capsule['required_ids']=[];capsule['fragments']=[]
             content=json.loads(capsule['messages'][1]['content']);content['sources']=[]
             from edara.agent.store_v2 import canonical_bytes
             capsule['messages'][1]['content']=canonical_bytes(content).decode()
@@ -136,6 +364,62 @@ def test_native_context_cannot_omit_required_sources(tmp_path):
 
 def policy_parameters():
     return {'max_tokens':128,'temperature':0,'json_mode':True,'request_options':{},'response_format_json':True}
+
+
+def test_native_context_rejects_partial_mandatory_source_before_send(tmp_path):
+    from edara.agent.call_journal import ModelCallJournal
+
+    with create(tmp_path/'run') as store:
+        f.setup(store, initialize=True)
+        context = NativeResearchContext(encoder=None, chunk_spans=lambda text: [(0, 1)], mode='lexical_baseline')
+        try:
+            context.synchronize(store)
+            capsule = context(store.view(), role='policy', system='Review the topic.',
+                              prompt='topic', identity=f.POLICY_IDENTITY)
+            assert capsule['required_ids'] and capsule['source_refs']
+            before = store.head()
+            with pytest.raises(StateStoreError, match='omits mandatory source text'):
+                ModelCallJournal(store).prepare('policy:partial-source', capsule, parameters=policy_parameters())
+            assert store.head() == before
+            assert not store.view().references('model_calls')
+        finally:
+            context.close()
+
+
+@pytest.mark.parametrize('omitted', [False, True])
+def test_native_context_checks_scope_of_selected_and_omitted_fragments(tmp_path, monkeypatch, omitted):
+    from edara.agent.call_journal import ModelCallJournal
+    from edara.agent.store_v2 import digest
+    from edara.agent.research_memory import SOURCE_COLUMNS
+    from edara.agent.research_context import request_token_upper_bound
+    import edara.agent.research_context as module
+    from edara.agent.store_v2 import canonical_bytes
+
+    with create(tmp_path/'run') as store:
+        f.setup(store, initialize=True)
+        context = NativeResearchContext(encoder=None, chunk_spans=spans, mode='lexical_baseline')
+        try:
+            context.synchronize(store)
+            capsule = context(store.view(), role='policy', system='Review the topic.',
+                              prompt='topic', identity=f.POLICY_IDENTITY)
+            if omitted:
+                capsule['omitted_fragments'] = capsule['fragments']
+                capsule['omitted_ids'] = [item['memory_id'] for item in capsule['fragments']]
+                capsule['fragments'], capsule['source_refs'], capsule['required_ids'] = [], [], []
+                content = json.loads(capsule['messages'][1]['content'])
+                content['sources'] = []
+                capsule['messages'][1]['content'] = canonical_bytes(content).decode()
+                capsule['token_count'] = request_token_upper_bound(capsule['messages'])
+                capsule['retrieval_token_count'] = request_token_upper_bound([dict(role='user', content=canonical_bytes(
+                    dict(source_columns=SOURCE_COLUMNS, sources=[])).decode())])
+                capsule['capsule_sha256'] = digest({k:v for k,v in capsule.items() if k != 'capsule_sha256'})
+            monkeypatch.setattr(module, 'context_sources', lambda *args, **kwargs: (set(), set()))
+            before = store.head()
+            with pytest.raises(StateStoreError, match='current action source scope'):
+                ModelCallJournal(store).prepare('policy:wrong-scope', capsule, parameters=policy_parameters())
+            assert store.head() == before
+        finally:
+            context.close()
 
 
 def resume_context_run(path):
@@ -263,14 +547,6 @@ def test_query_planning_does_not_expand_indirect_evidence_into_context(monkeypat
     assert atom_set.sha256 not in required
     assert statement.sha256 not in required
     assert atom_set.sha256 in allowed
-    _, legacy_required = research_context.context_sources(
-        View(),
-        role='proposer',
-        invocation_id=invocation_id,
-        bounded_query_plan=False,
-    )
-    assert atom_set.sha256 in legacy_required
-    assert statement.sha256 in legacy_required
 
 
 def test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):
@@ -278,15 +554,11 @@ def test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):
     from edara.agent.call_journal import ModelCallJournal
     from edara.agent.model_budget_state import read_model_authorization
     from edara.agent.research_context import evidence_query_input
-    from edara.agent.research_memory import CAPSULE_V2_CODEC, MEMORY_CODEC
-    from edara.agent.research_memory_sources import validate_native_memory_transition
     from edara.agent.research_evidence_contracts import validate_atom_focus_portfolio, validate_technical_atom_set
     from edara.agent.research_context import validate_native_context_transition
 
-    codecs = { (c.kind, c.schema): c for c in (*e.CODECS, MEMORY_CODEC, CAPSULE_V2_CODEC) }
+    codecs = { (c.kind, c.schema): c for c in (*e.CODECS, CAPSULE_V2_CODEC, CAPSULE_V4_CODEC) }
     validators = e.VALIDATORS | {
-        'memory': validate_memory_transition,
-        'native_memory': validate_native_memory_transition,
         'native_context': validate_native_context_transition,
     }
     with e.AgentStateStoreV2.create(tmp_path / 'run', codecs=tuple(codecs.values()), validators=validators,
@@ -299,7 +571,7 @@ def test_evidence_query_direct_inputs_are_not_duplicated_in_retrieval(tmp_path):
             e.execute(store, skill, call, prepared, reviewer)
         else:
             raise AssertionError('Synthetic prefix did not prepare an evidence query.')
-        context = NativeResearchContext(encoder=None, chunk_spans=lambda text: [(0, min(len(text), 100))], mode='lexical_baseline')
+        context = NativeResearchContext(encoder=None, chunk_spans=spans, mode='lexical_baseline')
         context.bind_execution(call['invocation_id'])
         try:
             context.synchronize(store)
@@ -329,13 +601,9 @@ def test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval(tmp_pa
         context_sources,
         evidence_statement_direct_refs,
     )
-    from edara.agent.research_memory import CAPSULE_V2_CODEC, MEMORY_CODEC
-    from edara.agent.research_memory_sources import validate_native_memory_transition
 
-    codecs = {(c.kind, c.schema): c for c in (*e.CODECS, MEMORY_CODEC, CAPSULE_V2_CODEC)}
+    codecs = {(c.kind, c.schema): c for c in (*e.CODECS, CAPSULE_V2_CODEC, CAPSULE_V4_CODEC)}
     validators = e.VALIDATORS | {
-        'memory': validate_memory_transition,
-        'native_memory': validate_native_memory_transition,
         'native_context': validate_native_context_transition,
     }
     with AgentStateStoreV2.create(
@@ -371,8 +639,8 @@ def test_evidence_statement_direct_inputs_are_not_duplicated_in_retrieval(tmp_pa
         context.bind_execution(call['invocation_id'])
         try:
             context.synchronize(store)
-            index = ResearchMemoryIndex(
-                store.view(),
+            index = ResearchMemoryIndex.from_sources(
+                store.view(), context.sources,
                 role='proposer',
                 research_scope=read_task_root(store.view())['task_id'],
                 encoder=None,
@@ -409,6 +677,9 @@ def test_recovery_reuses_captured_native_context_in_new_process(tmp_path):
             original=[ref.as_dict() for _,ref in store.view().references('contexts')
                       if store.read_object(ref)['role']=='scientific_reviewer']
         finally:context.close()
+    index = root/'control'/'agent'/'v2'/'indexes'/'research.sqlite3'
+    assert index.is_file()
+    index.unlink()
     script='import sys,json;sys.path.insert(0,sys.argv[1]);from test_agent_research_context import resume_context_run;print(json.dumps(resume_context_run(sys.argv[2])))'
     process=subprocess.run([sys.executable,'-c',script,str(Path(__file__).parent),str(root)],capture_output=True,text=True,check=True)
     result=json.loads(process.stdout)

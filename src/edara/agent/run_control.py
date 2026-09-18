@@ -10,7 +10,7 @@ from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateRef, StateStoreE
 from .task_state import read_task_root
 
 CONFIG_SCHEMA = "edara.agent-control-config/v1"
-CONTROL_SCHEMA = "edara.agent-run-control/v1"
+CONTROL_SCHEMA = "edara.agent-run-control/v2"
 COMPLETION_SCHEMA = "edara.agent-completion/v1"
 LIMITS = ("max_steps", "max_executor_calls", "max_network_requests", "max_download_bytes")
 
@@ -32,13 +32,22 @@ def control_config(view):
 
 def validate_control(value):
     fields = {"schema_version", "control_id", "source_state_ref", "previous_ref", "created_at",
-              "status", "reason_code", "turn_id", "completion_ref"}
+              "status", "reason_code", "turn_id", "completion_ref", "diagnostic"}
     if not isinstance(value, dict) or set(value) != fields or value['schema_version'] != CONTROL_SCHEMA:
         raise StateStoreError("Run control fields differ.")
     StateRef.parse(value['source_state_ref'])
     _created_at(value['created_at'], 'Control creation time')
     if value['status'] not in {"running", "paused", "completed"} or not value['reason_code']:
         raise StateStoreError("Run control status or reason is invalid.")
+    diagnostic = value['diagnostic']
+    if value['reason_code'] == 'engineering_failure':
+        if (value['status'] != 'paused' or not isinstance(diagnostic, dict)
+                or set(diagnostic) != {'error_type', 'message'}
+                or not isinstance(diagnostic['error_type'], str) or not diagnostic['error_type']
+                or not isinstance(diagnostic['message'], str)):
+            raise StateStoreError('Engineering pause requires its error diagnosis.')
+    elif diagnostic is not None:
+        raise StateStoreError('Error diagnosis must belong to an engineering pause.')
     for field in ('previous_ref', 'completion_ref'):
         if value[field] is not None:
             ObjectRef.parse(value[field])
@@ -65,10 +74,55 @@ CONTROL_CODECS = (ObjectCodec('run_control', CONTROL_SCHEMA, validate_control, '
 def run_usage(view):
     from .network_state import network_usage
     models = model_budget_usage(view) if read_task_root(view)['permission_ceiling']['model_calls'] else {}
+    subjects = subject_budget_usage(view)
+    network = network_usage(view)
+    network['network_requests'] += subjects['calls']
     return {'steps': len(view.references('turn_decisions')),
             'executor_calls': len(view.references('skill_invocations')),
-            **network_usage(view),
-            **{key: sum(row[key] for row in models.values()) for key in ('calls', 'input_tokens', 'output_tokens')}}
+            **network,
+            **{key: subjects[key] + sum(row[key] for row in models.values())
+               for key in ('calls', 'input_tokens', 'output_tokens')}}
+
+
+def subject_request_reservation(view, request):
+    from edara.llm.budget import _priced_microusd
+    from .subject_api import subject_api_ports
+    root = read_task_root(view)
+    config = json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
+    ports = dict(subject_api_ports(config['subject_api']))
+    setting = ports.get(request['port'])
+    if setting is None or setting['identity'] != request['model_identity']:
+        raise StateStoreError('Subject request differs from its frozen port identity.')
+    output_tokens = request['parameters']['max_tokens']
+    if output_tokens > setting['limits']['request_output_token_bound']:
+        from .model_budget_state import ModelBudgetExceeded
+        raise ModelBudgetExceeded('Subject request exceeds its output token reservation.')
+    input_tokens = setting['limits']['request_input_token_bound']
+    price = next(p for p in setting['billing_policy']['pricing']
+                 if p['model'] == request['model_identity']['model_id'] and p['base_url'] == setting['base_url'])
+    cost = _priced_microusd(input_tokens, price['input_microusd_per_million_tokens'])
+    cost += _priced_microusd(output_tokens, price['output_microusd_per_million_tokens'])
+    return dict(calls=1, input_tokens=input_tokens, output_tokens=output_tokens, cost_microusd=cost)
+
+
+def subject_budget_usage(view):
+    """Count stable requests once; unresolved delivery retains its reservation."""
+    total = dict(calls=0, input_tokens=0, output_tokens=0, cost_microusd=0)
+    for _, ref in view.references('subject_calls'):
+        call = view.read_object(ref)
+        response = (None if call['response_ref'] is None
+                    else view.read_object(ObjectRef.parse(call['response_ref'])))
+        if response is not None and response['usage'] is not None and response['status'] != 'uncertain':
+            usage = dict(response['usage'])
+            usage['calls'] = usage.pop('model_calls')
+        else:
+            usage = subject_request_reservation(view, view.read_object(ObjectRef.parse(call['request_ref'])))
+            if response is not None and response['usage'] is not None:
+                for key in usage:
+                    usage[key] = max(usage[key], response['usage']['model_calls' if key == 'calls' else key])
+        for key in total:
+            total[key] += usage[key]
+    return total
 
 
 def remaining_budget(view):
@@ -90,10 +144,10 @@ def run_model_cost(view):
     root=read_task_root(view)
     config=json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
     policy=config.get('billing_policy')
+    total=subject_budget_usage(view)['cost_microusd']
     if policy is None:
-        return 0
+        return total
     authorization=read_model_authorization(view,root)
-    total=0
     for _,ref in view.references('model_calls'):
         call=view.read_object(ref)
         request=view.read_object(ObjectRef.parse(call['request_ref']))
@@ -114,6 +168,8 @@ def run_status(view, *, fast=False):
             'reason_code': None if record is None else record['reason_code'],
             'connections': connection_status(view),
             'model_recoveries': recovery_status(view)}
+    if record is not None and record['diagnostic'] is not None:
+        result['engineering_failure'] = record['diagnostic']
     if not fast:
         result.update(usage=run_usage(view), remaining=remaining_budget(view))
     return result
@@ -151,8 +207,7 @@ def completion_materials(view):
             raise StateStoreError("Completion output lacks its committed artifact.")
         results.setdefault(capability, []).append(
             (
-                str(attempt['created_at']),
-                str(attempt['attempt_id']),
+                StateRef.parse(attempt['source_state_ref']).sequence,
                 candidates[0],
             )
         )
@@ -160,8 +215,12 @@ def completion_materials(view):
         raise StateStoreError("Completion requires one active graph.")
     if not results.get(EVIDENCE_COVERAGE_CAPABILITY):
         raise StateStoreError("Completion requires active EvidenceCoverage.")
-    graph = results[EVIDENCE_GRAPH_CAPABILITY][0][2]
-    coverage = sorted(results[EVIDENCE_COVERAGE_CAPABILITY])[-1][2]
+    graph = results[EVIDENCE_GRAPH_CAPABILITY][0][1]
+    matching = [(sequence, ref) for sequence, ref in results[EVIDENCE_COVERAGE_CAPABILITY]
+                if view.read_object(ref)['graph_sha256'] == graph.sha256]
+    if not matching:
+        raise StateStoreError('Completion requires EvidenceCoverage for the active graph.')
+    coverage = max(matching, key=lambda item: item[0])[1]
     return graph, coverage
 
 
@@ -177,14 +236,14 @@ def derive_completion(view):
             'evaluator_identity': evaluator, 'verdict': verdict}
 
 
-def control_batch(store, *, status, reason_code, created_at, turn_id=None, completion=None):
+def control_batch(store, *, status, reason_code, created_at, turn_id=None, completion=None, diagnostic=None):
     view = store.view()
     previous = view.reference('run_control', 'current')
     completion_ref = None if completion is None else store.put_object('completion', completion)
     body = dict(schema_version=CONTROL_SCHEMA, source_state_ref=view.state_ref.as_dict(),
                 previous_ref=None if previous is None else previous.as_dict(), created_at=created_at,
                 status=status, reason_code=reason_code, turn_id=turn_id,
-                completion_ref=None if completion_ref is None else completion_ref.as_dict())
+                completion_ref=None if completion_ref is None else completion_ref.as_dict(), diagnostic=diagnostic)
     record = validate_control(body | {'control_id': 'control-' + digest(body)})
     ref = store.put_object('run_control', record)
     updates = [StateUpdate('run_control', 'current', ref), StateUpdate('control_events', record['control_id'], ref)]
@@ -199,7 +258,7 @@ def control_batch(store, *, status, reason_code, created_at, turn_id=None, compl
                 plan_id=read_plan(view)['plan_id'],
                 nodes=evidence_gate_nodes(view, completion_ref, completion=completion),
                 created_at=created_at))
-    return CommitBatch(tuple(updates), reason=reason_code, terminal=status == 'completed')
+    return CommitBatch(tuple(updates), reason=reason_code)
 
 
 def validate_control_transition(view, batch):
@@ -211,6 +270,9 @@ def validate_control_transition(view, batch):
     controls = [u for u in batch.updates if u.collection == 'run_control']
     events = [u for u in batch.updates if u.collection == 'control_events']
     completions = [u for u in batch.updates if u.collection == 'completions']
+    revision = any(u.collection == 'revision_requests' for u in batch.updates)
+    if old is not None and old['status'] == 'completed' and not revision:
+        raise StateStoreError('Completed research only accepts an explicit revision request.')
     if controls:
         if len(controls) != 1 or controls[0].key != 'current' or controls[0].value.kind != 'run_control':
             raise StateStoreError("Control update has an invalid collection binding.")
@@ -235,6 +297,9 @@ def validate_control_transition(view, batch):
                 and record['turn_id'] is None and record['completion_ref'] is None and bool(connection_status(view)))
             if not gate and not interrupted and (old['status'] != 'paused' or record['reason_code'] != 'resumed' or record['turn_id'] is not None):
                 raise StateStoreError("Resume requires a paused run or an interrupted unsent connection.")
+        elif revision and record['status'] == 'paused' and record['reason_code'] == 'revision_requested':
+            if old['status'] not in {'paused', 'completed'}:
+                raise StateStoreError('Revision requires a durable pause or completion.')
         elif old['status'] != 'running':
             raise StateStoreError("Only a running task can pause or finish.")
         turn = pending_turn(view)
@@ -249,6 +314,9 @@ def validate_control_transition(view, batch):
             if action == 'pause' and (record['status'] != 'paused' or completions):
                 raise StateStoreError("Pause cannot claim scientific completion.")
         if record['completion_ref'] is not None:
+            from .research_revision import pending_requests
+            if record['status'] == 'completed' and pending_requests(view):
+                raise StateStoreError('Unresolved human revisions prevent completion.')
             ref = ObjectRef.parse(record['completion_ref'])
             if (len(completions) != 1 or completions[0].value != ref or completions[0].key != ref.sha256
                     or turn is None or turn['selected_action']['action_type'] != 'propose_finish'
@@ -273,11 +341,31 @@ def validate_control_transition(view, batch):
                     raise StateStoreError('Non-terminal W11 gate has an unexpected Proposal continuation.')
         elif completions or record['status'] == 'completed':
             raise StateStoreError("Completion must be independently checked and atomically recorded.")
-        if batch.terminal != (record['status'] == 'completed'):
-            raise StateStoreError("Terminal flag differs from independently checked completion.")
+        if batch.terminal:
+            raise StateStoreError('Scientific completion does not seal the research history.')
     elif events or completions or batch.terminal:
         raise StateStoreError("Control events and completion cannot bypass the control transaction.")
     for update in batch.updates:
+        if update.collection == 'subject_calls' and view.reference('subject_calls', update.key) is None:
+            if old is None or old['status'] != 'running':
+                raise StateStoreError('Only an initialized running task may request a subject model.')
+            root = read_task_root(view)
+            if not root['permission_ceiling'].get('subject_api'):
+                raise StateStoreError('Subject model calls are not authorized for this task.')
+            call = view.read_object(update.value)
+            request = view.read_object(ObjectRef.parse(call['request_ref']))
+            reserved = subject_request_reservation(view, request)
+            used = run_usage(view)
+            from .model_budget_state import ModelBudgetExceeded
+            for field in ('calls', 'input_tokens', 'output_tokens'):
+                limit = 'max_model_calls' if field == 'calls' else 'max_' + field
+                if used[field] + reserved[field] > root['hard_budget'][limit]:
+                    raise ModelBudgetExceeded('Task subject ' + field + ' budget is exhausted.')
+            if run_model_cost(view) + reserved['cost_microusd'] > root['hard_budget']['max_cost_microusd']:
+                raise ModelBudgetExceeded('Task subject monetary budget is exhausted.')
+            if used['network_requests'] + 1 > config['limits']['max_network_requests']:
+                from .network_state import NetworkBudgetExceeded
+                raise NetworkBudgetExceeded('Subject network request budget is exhausted.')
         if update.collection == 'plan':
             if view.read_object(update.value)['revision'] > read_task_root(view)['hard_budget']['max_plan_deltas']:
                 raise StateStoreError('Run plan revision budget is exhausted.')
@@ -285,9 +373,28 @@ def validate_control_transition(view, batch):
             used = run_usage(view)
             if any(used[k] > config['limits']['max_' + k] for k in ('network_requests', 'download_bytes')):
                 raise StateStoreError('Network usage exceeded the frozen run budget.')
-        if update.collection == 'model_calls' and view.read_object(update.value)['phase'] == 'prepared':
-            if old is None or old['status'] != 'running':
+        if update.collection == 'model_calls':
+            call = view.read_object(update.value)
+            if call['phase'] == 'prepared' and (old is None or old['status'] != 'running'):
                 raise StateStoreError('Only an initialized running task may request a model.')
+            if call['phase'] in {'prepared', 'committed'}:
+                from .model_budget_state import ModelBudgetExceeded, read_model_authorization
+                from edara.llm.budget import _priced_microusd
+                root = read_task_root(view)
+                total_cost = run_model_cost(view)
+                if call['phase'] == 'prepared':
+                    request = view.read_object(ObjectRef.parse(call['request_ref']))
+                    context = view.read_object(ObjectRef.parse(request['context_ref']))
+                    limits = read_model_authorization(view, root)['roles'][context['role']]
+                    if limits['billing_mode'] == 'priced':
+                        frozen = json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
+                        price = next(p for p in frozen['billing_policy']['pricing']
+                                     if p['model'] == request['model_identity']['model_id'] and p['base_url'] == limits['base_url'])
+                        input_bound = limits['request_input_token_bound']
+                        total_cost += _priced_microusd(input_bound, price['input_microusd_per_million_tokens'])
+                        total_cost += _priced_microusd(request['parameters']['max_tokens'], price['output_microusd_per_million_tokens'])
+                if total_cost > root['hard_budget']['max_cost_microusd']:
+                    raise ModelBudgetExceeded('Task model monetary budget is exhausted.')
         if update.collection in {'turn_decisions', 'skill_invocations'}:
             if old is None or old['status'] != 'running':
                 raise StateStoreError("Only an initialized running task may schedule work.")

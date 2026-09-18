@@ -83,3 +83,37 @@ def test_model_roles_identity_and_request_bounds_are_frozen(tmp_path):
         with pytest.raises(StateStoreError, match="independent"):
             validate_model_authorization(bad)
         assert store.view().references("model_calls") == ()
+
+
+def test_spare_total_budget_cannot_expand_request_authorization(tmp_path):
+    from edara.agent.model_budget_state import effective_request_input_limit
+    from edara.agent.store_v2 import digest
+
+    with create(tmp_path) as store:
+        initialize(store, input_tokens=10000)
+        assert effective_request_input_limit(store.view(), 'proposer') == 500
+        context = capsule(store)
+        context.update(token_count=501, token_limit=1000)
+        context['capsule_sha256'] = digest({k:v for k,v in context.items() if k != 'capsule_sha256'})
+        journal = ModelCallJournal(store)
+        head = store.head()
+        with pytest.raises(StateStoreError, match='frozen token reservation'):
+            journal.prepare('oversized', context, parameters={'max_tokens':20})
+        assert store.head() == head
+        assert not store.view().references('model_calls')
+
+
+def test_response_over_request_limit_is_preserved_even_with_spare_budget(tmp_path):
+    with create(tmp_path) as store:
+        initialize(store, input_tokens=10000)
+        journal = ModelCallJournal(store)
+        call = journal.prepare('overrun', capsule(store), parameters={'max_tokens':20})
+        journal.dispatch(call)
+        journal.save_response(call, b'provider overrun',
+                              usage={'input_tokens':501, 'output_tokens':10, 'total_tokens':511})
+        source = store.view().references('inputs')[0][1]
+        with pytest.raises(StateStoreError, match='exceeded its request'):
+            journal.commit_science(call, [StateUpdate('research_artifacts', 'fixture', source)])
+        assert journal.record(call)['phase'] == 'received'
+        assert journal.saved_response(call)[0] == b'provider overrun'
+        assert store.verify()['verdict'] == 'passed'

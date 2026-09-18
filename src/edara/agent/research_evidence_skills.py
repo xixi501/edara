@@ -394,12 +394,23 @@ class QueryPlanV2Skill(_EvidenceSkill):
         gap_sha = str(inputs["evidence_gap_sha256"])
         revision_source_sha = str(inputs["revision_source_sha256"])
         prior_failure_sha = str(inputs["prior_model_failure_sha256"])
+        if (revision == 1) != (parent_sha == ZERO_SHA256):
+            raise ArtifactValidationError("Query revision and parent differ before model invocation.")
+        if revision == 1 and (gap_sha != ZERO_SHA256 or revision_source_sha != ZERO_SHA256):
+            raise ArtifactValidationError("Initial query plan cannot bind a revision source.")
+        if revision > 1 and ((gap_sha == ZERO_SHA256) == (revision_source_sha == ZERO_SHA256)):
+            raise ArtifactValidationError("A query revision must bind exactly one revision source before model invocation.")
         parent = (
             None
             if parent_sha == ZERO_SHA256
             else validate_literature_query_plan_v2(self.workspace.read_json(parent_sha))
         )
         gap = None if gap_sha == ZERO_SHA256 else self.workspace.read_json(gap_sha)
+        if gap is not None:
+            from .research_evidence_contracts import validate_evidence_gap
+            validate_evidence_gap(gap)
+        if parent is not None and (parent['scope_sha256'] != scope_sha or revision != parent['revision'] + 1):
+            raise ArtifactValidationError("Query revision does not follow its scope and parent.")
         revision_source = (
             None
             if revision_source_sha == ZERO_SHA256

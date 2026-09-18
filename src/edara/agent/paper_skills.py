@@ -1,7 +1,6 @@
 """Model-authored and independently reviewed evidence-bound paper Skills."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import subprocess
@@ -11,12 +10,11 @@ from typing import Mapping
 
 from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
-from .experiment_cycle import _content_id
 from .paper_phase import (
     MANUSCRIPT_SECTIONS,
     PAPER_EXPORT_SCHEMA,
     PAPER_MANUSCRIPT_SCHEMA,
-    PAPER_MATERIALS_SCHEMA,
+    PAPER_ANALYSIS_INPUTS,
     PAPER_REVIEW_SCHEMA,
     build_claim_manifest,
     build_paper_materials,
@@ -27,13 +25,13 @@ from .paper_phase import (
     validate_paper_manuscript,
     validate_paper_materials,
     validate_paper_review,
+    _content_id,
 )
 from .proposal_contracts import ZERO_SHA256
 from .proposal_skills import _ProposalSkill
-from .skill import SkillPort, SkillRegistry
+from .skill import SkillPort
 from .skill_contracts import build_skill_spec
 from .store_v2 import StateRef, StateStoreError
-from .task_state import read_task_root
 
 PAPER_COMPOSE_CAPABILITY = "paper.compose"
 PAPER_REVIEW_CAPABILITY = "paper.review"
@@ -63,6 +61,8 @@ class PaperModelPort:
             "or refuted claim must bind committed result/review hashes. Use source IDs from the "
             "provided source index. Do not invent citations, results, numerical values or general "
             "deployment claims. Put unsupported generalization in limitations."
+            " When collection_card and execution_card contain different analysis plans, explicitly "
+            "describe the post-collection revision and its implications; do not call it preregistered."
         )
         prompt = canonical_json_bytes({
             "operation": "compose_paper",
@@ -84,7 +84,10 @@ class PaperModelPort:
             "object matching the output contract. Check every claim against the supplied fixed "
             "materials, including numeric identity, citation IDs, support/refutation direction, "
             "scope, and limitations. Reject unsupported or overclaimed text. Do not rewrite the "
-            "paper and do not use information outside the supplied materials."
+            "paper and do not use information outside the supplied materials. Mark issues that "
+            "require new data, a changed method or a changed analysis as scientific_revision; "
+            "return rejected for these so Policy can revise the research. Use revision_required "
+            "only when the writing can be corrected using these exact materials."
         )
         prompt = canonical_json_bytes({
             "operation": "review_paper",
@@ -94,7 +97,7 @@ class PaperModelPort:
                 "issues": ["kind", "claim_id", "message", "evidence_sha256"],
                 "issue_kinds": ["unsupported_claim", "numeric_mismatch",
                                 "citation_mismatch", "overclaim", "missing_limitation",
-                                "structure", "other"],
+                                "structure", "scientific_revision", "other"],
             },
             "manuscript": manuscript,
             "materials": materials,
@@ -113,8 +116,7 @@ class PaperComposeSkill(_ProposalSkill):
             skill_version="v1",
             capability_id=PAPER_COMPOSE_CAPABILITY,
             input_schema={
-                "adjudication_sha256": "sha256",
-                "feedback_decision_sha256": "sha256",
+                **{key: "sha256" for key in PAPER_ANALYSIS_INPUTS},
                 "previous_manuscript_sha256": "sha256",
                 "paper_review_sha256": "sha256",
                 "paper_materials_sha256": "sha256",
@@ -137,28 +139,13 @@ class PaperComposeSkill(_ProposalSkill):
         review_sha = str(inputs["paper_review_sha256"])
         materials_sha = str(inputs["paper_materials_sha256"])
         if previous_sha == ZERO_SHA256:
-            adjudication_sha = str(inputs["adjudication_sha256"])
-            if adjudication_sha == ZERO_SHA256:
-                from .experiment_feedback import validate_feedback_decision
-                decision = validate_feedback_decision(
-                    self.workspace.read_json(str(inputs["feedback_decision_sha256"]))
-                )
-                if decision["action"] != "stop":
-                    raise ArtifactValidationError("Paper composition requires an explicit research stop.")
-            else:
-                from .proposal_contracts import validate_proposal_adjudication
-                adjudication = validate_proposal_adjudication(
-                    self.workspace.read_json(adjudication_sha)
-                )
-                if adjudication["decision"] != "stop_to_paper":
-                    raise ArtifactValidationError(
-                        "Paper composition adjudication route is invalid."
-                    )
-            from .runtime_export import export_payload
-            payload = export_payload(
-                self.workspace.store,
-                reference=StateRef.parse(call["source_state_ref"]),
-            )
+            if review_sha != ZERO_SHA256 or materials_sha != ZERO_SHA256:
+                raise ArtifactValidationError("Initial paper composition cannot carry revision materials.")
+            view = self.workspace.store.view(StateRef.parse(call["source_state_ref"]))
+            payload = dict(state_ref=view.state_ref.as_dict(),
+                paper_inputs={key: inputs[key] for key in PAPER_ANALYSIS_INPUTS},
+                materials=[dict(ref=ref.as_dict(), value=view.read_object(ref))
+                    for _, ref in view.references("research_artifacts") if ref.kind == "research_artifact"])
             materials = build_paper_materials(payload)
             materials_ref = self.workspace.write_json(materials)
             previous_manuscript = None
@@ -168,9 +155,14 @@ class PaperComposeSkill(_ProposalSkill):
                 self.workspace.read_json(previous_sha)
             )
             review = validate_paper_review(self.workspace.read_json(review_sha))
-            if review["verdict"] == "accepted":
-                raise ArtifactValidationError("Accepted paper does not need recomposition.")
+            if review["verdict"] != "revision_required":
+                raise ArtifactValidationError("Paper recomposition requires a writing-only revision review.")
             materials = validate_paper_materials(self.workspace.read_json(materials_sha))
+            if (previous_manuscript["materials_sha256"] != materials_sha
+                    or review["materials_sha256"] != materials_sha
+                    or review["manuscript_sha256"] != previous_sha
+                    or any(materials["bindings"][key] != inputs[key] for key in PAPER_ANALYSIS_INPUTS)):
+                raise ArtifactValidationError("Writing revision must preserve its reviewed research materials.")
             materials_ref = {"sha256": materials_sha}
         payload, receipt, usage = self.paper_model_port.compose(
             materials=materials,
@@ -229,7 +221,8 @@ class PaperReviewSkill(_ProposalSkill):
             skill_version="v1",
             capability_id=PAPER_REVIEW_CAPABILITY,
             input_schema={"manuscript_sha256": "sha256", "paper_materials_sha256": "sha256"},
-            output_schema={"paper_review_sha256": "sha256", "accepted": "boolean"},
+            output_schema={"paper_review_sha256": "sha256", "accepted": "boolean",
+                           "requires_research_revision": "boolean"},
             required_permissions=["filesystem_read", "filesystem_write"],
             evidence_requirement="independent_evaluator",
             failure_classes=["gate_rejected", "harness_failure", "plan_error"],
@@ -276,7 +269,10 @@ class PaperReviewSkill(_ProposalSkill):
                 "evidence_sha256": [],
             })
         verdict = str(payload["verdict"])
-        if issues:
+        requires_research_revision = any(issue["kind"] == "scientific_revision" for issue in issues)
+        if requires_research_revision:
+            verdict = "rejected"
+        elif issues and verdict != "rejected":
             verdict = "revision_required"
         receipt_sha, normalized_usage = self._write_model_receipt(receipt, usage)
         body = dict(source_state_ref=StateRef.parse(call["source_state_ref"]).as_dict(),
@@ -294,7 +290,8 @@ class PaperReviewSkill(_ProposalSkill):
         review_ref = self.workspace.write_json(review)
         return self._complete(call, reason="paper_independently_reviewed",
             outputs={"paper_review_sha256": review_ref["sha256"],
-                     "accepted": verdict == "accepted"},
+                     "accepted": verdict == "accepted",
+                     "requires_research_revision": requires_research_revision},
             artifacts=[review_ref["sha256"], receipt_sha],
             usage=normalized_usage, outcome="positive" if verdict == "accepted" else "inconclusive")
 
@@ -333,7 +330,11 @@ class PaperExportSkill(_ProposalSkill):
         review = validate_paper_review(
             self.workspace.read_json(str(call["inputs"]["paper_review_sha256"]))
         )
-        if review["verdict"] != "accepted" or review["manuscript_sha256"] != call["inputs"]["manuscript_sha256"]:
+        if (review["verdict"] != "accepted" or review["manuscript_sha256"] != call["inputs"]["manuscript_sha256"]
+                or review["materials_sha256"] != call["inputs"]["paper_materials_sha256"]
+                or manuscript["materials_sha256"] != call["inputs"]["paper_materials_sha256"]
+                or set(review["checked_claim_ids"]) != {claim["claim_id"] for claim in manuscript["claims"]}
+                or paper_evidence_issues(manuscript, materials)):
             raise ArtifactValidationError("Paper export requires its accepted independent review.")
         config = paper_runtime_config(self.workspace.store.view(StateRef.parse(call["source_state_ref"])))
         compiler = Path(config["tectonic_executable"])
@@ -345,9 +346,9 @@ class PaperExportSkill(_ProposalSkill):
         root.mkdir(parents=True, exist_ok=True)
         latex, bib = manuscript_tex(manuscript, materials["sources"])
         manifest = json.dumps(build_claim_manifest(manuscript), ensure_ascii=False, indent=2)
-        (root / "paper.tex").write_text(latex, encoding="utf-8")
-        (root / "references.bib").write_text(bib, encoding="utf-8")
-        (root / "claim-evidence.json").write_text(manifest, encoding="utf-8")
+        (root / "paper.tex").write_bytes(latex.encode("utf-8"))
+        (root / "references.bib").write_bytes(bib.encode("utf-8"))
+        (root / "claim-evidence.json").write_bytes(manifest.encode("utf-8"))
         cache = compiler.parent / "cache"
         cache.mkdir(parents=True, exist_ok=True)
         environment = dict(os.environ, TECTONIC_CACHE_DIR=str(cache))

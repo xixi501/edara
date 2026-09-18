@@ -217,6 +217,10 @@ class StateReadView:
         _key(collection)
         return tuple((key, ref) for (group, key), ref in sorted(self.__state.items()) if group == collection)
 
+    def changed_keys(self, from_ref: StateRef, collections: Sequence[str]) -> tuple[tuple[str, str], ...]:
+        """Committed changes ending at this fixed view, never at a later head."""
+        return self.__store.changed_keys(from_ref, self.state_ref, collections)
+
     def read_object(self, reference: ObjectRef) -> dict[str, object]:
         if reference not in self.__allowed:
             raise StateStoreError("Object is outside this view's fixed read scope.")
@@ -557,6 +561,30 @@ class AgentStateStoreV2:
         if row is None or row[0] is None:
             raise StateStoreError("State has no genesis event.")
         return self._event(row[0])[0]
+
+    def history(self, reference: StateRef | None = None) -> tuple[dict[str, object], ...]:
+        """Return committed events up to a fixed state, never staged objects."""
+        reference = self.view(reference).state_ref
+        return tuple({'state_ref': ref.as_dict(), **event}
+                     for ref, event in (self._event(sequence)
+                                        for sequence in range(reference.sequence + 1)))
+
+    def changed_keys(self, from_ref: StateRef, to_ref: StateRef,
+                     collections: Sequence[str]) -> tuple[tuple[str, str], ...]:
+        """Keys touched in (from_ref, to_ref], including a change back to old bytes."""
+        self.view(from_ref)
+        self.view(to_ref)
+        if from_ref.sequence > to_ref.sequence:
+            raise StateStoreError('Change interval must advance through one run.')
+        groups = tuple(sorted({_key(group) for group in collections}))
+        if not groups:
+            return ()
+        placeholders = ','.join('?' for _ in groups)
+        rows = self._connection.execute(
+            'SELECT DISTINCT collection,item_key FROM state_versions '
+            'WHERE sequence>? AND sequence<=? AND collection IN (' + placeholders + ') '
+            'ORDER BY collection,item_key', (from_ref.sequence, to_ref.sequence, *groups)).fetchall()
+        return tuple((str(group), str(key)) for group, key in rows)
 
     def _object_ref_from_row(self, row: Sequence[object]) -> ObjectRef:
         return ObjectRef(self.run_id, str(row[3]), str(row[4]), str(row[2]), int(row[5]))

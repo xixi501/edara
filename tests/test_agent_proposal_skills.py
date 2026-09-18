@@ -2,23 +2,21 @@ from typing import Mapping
 
 import pytest
 
-from edara.agent.proposal_contracts import build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_proposal_issue_ledger, compile_complete_execution_card, validate_agent_proposal_package, validate_hypothesis_review, validate_hypothesis_set, validate_proposal_adjudication, validate_proposal_issue_ledger, validate_proposal_review_budget
+from edara.agent.proposal_contracts import (
+    build_hypothesis_candidate, build_hypothesis_set, build_method_design,
+    validate_hypothesis_set, validate_proposal_issue_ledger,
+)
+from edara.agent.exploration_design import validate_joint_package
 
-from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY, DESIGN_REVISE_CAPABILITY, EXECUTION_CARD_CAPABILITY, HYPOTHESIS_COMPOSE_CAPABILITY, HYPOTHESIS_REVIEW_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY, METHOD_DESIGN_CAPABILITY, PACKAGE_PROJECT_CAPABILITY, PROPOSAL_ADJUDICATE_CAPABILITY, PROPOSAL_CAPABILITIES, PROPOSAL_EXECUTION_MODES, ProposalDesignCapabilityPack, extend_registry_with_proposal
+from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY, DESIGN_REVISE_CAPABILITY, EXECUTION_CARD_CAPABILITY, HYPOTHESIS_COMPOSE_CAPABILITY, HYPOTHESIS_RIVAL_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY, METHOD_DESIGN_CAPABILITY, PACKAGE_PROJECT_CAPABILITY, PROPOSAL_CAPABILITIES, PROPOSAL_EXECUTION_MODES, ProposalDesignCapabilityPack, extend_registry_with_proposal
 
 from edara.agent.research_contracts import build_research_model_call
 
 from edara.agent.skill import FakeSkillAdapter, SkillRegistry
 
-from edara.agent.skill_contracts import canonical_sha256
-
-from edara.agent.store_v2 import StateRef
-
-from edara.agent.experiment_cycle import IMPLEMENTATION_REVIEW_SCHEMA, validate_implementation_review
-
 from edara.errors import ArtifactValidationError
 
-from proposal_fixture import FakeProposer, FakeReviewer, MemoryWorkspace, PROPOSER_IDENTITY, REVIEWER_IDENTITY, SOURCE_SNAPSHOT, _base_artifacts, _complete_base_artifacts, _digest, _execute, _model_receipt, _registry
+from proposal_fixture import FakeProposer, FakeReviewer, MemoryWorkspace, PROPOSER_IDENTITY, REVIEWER_IDENTITY, SOURCE_SNAPSHOT, _joint_base_artifacts, _digest, _execute, _model_receipt, _registry
 
 USAGE = {
     "cost_microusd": 0,
@@ -37,82 +35,8 @@ def _design_review_inputs(artifacts: Mapping[str, object]) -> dict[str, object]:
         "method_sha256": artifacts["method_sha"],
         "experiment_plan_sha256": artifacts["experiment_sha"],
         "evidence_view_sha256": artifacts["view_sha"],
-        "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
-        "previous_review_budget_sha256": "0" * 64,
     }
 
-
-def _review_design_twice(registry, artifacts):
-    first = _invoke(
-        registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        _design_review_inputs(artifacts),
-    )
-    second_inputs = _design_review_inputs(artifacts)
-    second_inputs["previous_review_budget_sha256"] = first[
-        "review_budget_sha256"
-    ]
-    second = _invoke(
-        registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        second_inputs,
-    )
-    return first, second
-
-
-def test_scientific_implementation_review_can_redesign_the_experiment() -> None:
-    workspace = MemoryWorkspace()
-    artifacts = _complete_base_artifacts(workspace)
-    card = compile_complete_execution_card(
-        candidate_sha256=artifacts["candidate_sha"],
-        method_sha256=artifacts["method_sha"],
-        evidence_view_sha256=artifacts["view_sha"],
-        experiment_plan=artifacts["experiment"],
-    )
-    card_sha = workspace.write_json(card)["sha256"]
-    body = {
-        "schema_version": IMPLEMENTATION_REVIEW_SCHEMA,
-        "source_state_ref": StateRef("proposal-fixture", 1, SOURCE_SNAPSHOT).as_dict(),
-        "implementation_sha256": "8" * 64,
-        "execution_card_sha256": card_sha,
-        "reviewer_identity": REVIEWER_IDENTITY,
-        "reviewer_receipt_sha256": "9" * 64,
-        "verdict": "revision_required",
-        "issues": [{
-            "code": "comparator_mismatch",
-            "message": "The implemented comparator changes the scientific contrast.",
-            "scientific_change": True,
-            "paths": ["experiment.py"],
-        }],
-        "created_at": "2026-09-09T00:00:00Z",
-    }
-    review = validate_implementation_review({
-        **body,
-        "review_id": "implementation-review-" + canonical_sha256(body),
-    })
-    review_sha = workspace.write_json(review)["sha256"]
-
-    class CapturingProposer(FakeProposer):
-        feedback = None
-
-        def design_experiment(self, **kwargs):
-            self.feedback = kwargs["feedback"]
-            return super().design_experiment(**kwargs)
-
-    proposer = CapturingProposer()
-    outputs = _invoke(
-        _registry(workspace, proposer=proposer).resolve(
-            "proposal.experiment.minimum.design"
-        ),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "feedback_decision_sha256": "0" * 64,
-            "implementation_review_sha256": review_sha,
-        },
-    )
-    assert outputs["experiment_plan_sha256"]
-    assert proposer.feedback["source"] == "implementation_review"
-    assert proposer.feedback["implementation_review_sha256"] == review_sha
 
 def test_registry_extension_is_public_and_rejects_non_independent_roles() -> None:
     workspace = MemoryWorkspace()
@@ -135,7 +59,7 @@ def test_registry_extension_is_public_and_rejects_non_independent_roles() -> Non
 
 def test_rival_hypothesis_preserves_candidate_lineage() -> None:
     workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
+    artifacts = _joint_base_artifacts(workspace)
     registry = _registry(workspace)
     first = _invoke(
         registry.resolve(HYPOTHESIS_COMPOSE_CAPABILITY),
@@ -178,9 +102,9 @@ def test_rival_hypothesis_preserves_candidate_lineage() -> None:
     assert selected_child["parent_candidate_id"] == child["candidate_id"]
     assert selected_child["derivation"] == child["derivation"]
 
-def test_hypothesis_selection_precedes_review_and_persists_role_bindings() -> None:
+def test_hypothesis_selection_precedes_method_design() -> None:
     workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
+    artifacts = _joint_base_artifacts(workspace)
     draft = build_hypothesis_candidate(
         **{
             key: value
@@ -235,21 +159,17 @@ def test_hypothesis_selection_precedes_review_and_persists_role_bindings() -> No
             },
         )
 
-    reviewed = _invoke(
-        registry.resolve(HYPOTHESIS_REVIEW_CAPABILITY),
-        {
-            "candidate_sha256": selected["selected_candidate_sha256"],
-            "evidence_view_sha256": artifacts["view_sha"],
-        },
-    )
-    review = validate_hypothesis_review(workspace.read_json(reviewed["review_sha256"]))
-    assert review["proposer_identity"] == PROPOSER_IDENTITY
-    assert review["reviewer_identity"] == REVIEWER_IDENTITY
-    assert review["verdict"] == "accepted"
+    designed = _invoke(registry.resolve(METHOD_DESIGN_CAPABILITY), {
+        "candidate_sha256": selected["selected_candidate_sha256"],
+        "evidence_view_sha256": artifacts["view_sha"],
+        "hypothesis_set_sha256": selected["selected_hypothesis_set_sha256"],
+    })
+    assert workspace.read_json(designed["method_sha256"])["candidate_sha256"] == selected["selected_candidate_sha256"]
+
 
 def test_model_receipts_must_match_bound_port_role_and_identity() -> None:
     workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
+    artifacts = _joint_base_artifacts(workspace)
 
     proposer = FakeProposer()
     proposer.receipt_identity = {
@@ -262,7 +182,6 @@ def test_model_receipts_must_match_bound_port_role_and_identity() -> None:
             {
                 "candidate_sha256": artifacts["candidate_sha"],
                 "evidence_view_sha256": artifacts["view_sha"],
-                "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
                 "hypothesis_set_sha256": artifacts["hypothesis_set_sha"],
             },
         )
@@ -294,7 +213,6 @@ def test_model_receipts_must_match_bound_port_role_and_identity() -> None:
             {
                 "candidate_sha256": artifacts["candidate_sha"],
                 "evidence_view_sha256": artifacts["view_sha"],
-                "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
                 "hypothesis_set_sha256": artifacts["hypothesis_set_sha"],
             },
         )
@@ -319,7 +237,6 @@ def test_model_receipts_must_match_bound_port_role_and_identity() -> None:
         {
             "candidate_sha256": artifacts["candidate_sha"],
             "evidence_view_sha256": artifacts["view_sha"],
-            "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
             "hypothesis_set_sha256": artifacts["hypothesis_set_sha"],
         },
     )
@@ -335,25 +252,8 @@ def test_model_receipts_must_match_bound_port_role_and_identity() -> None:
 
 def test_reviewer_receipts_are_bound_and_co_referenced() -> None:
     workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
+    artifacts = _joint_base_artifacts(workspace)
     registry = _registry(workspace)
-    hypothesis_result = _execute(
-        registry.resolve(HYPOTHESIS_REVIEW_CAPABILITY),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-        },
-    )
-    review = validate_hypothesis_review(
-        workspace.read_json(hypothesis_result["outputs"]["review_sha256"])
-    )
-    assert review["reviewer_receipt_sha256"] in hypothesis_result[
-        "output_artifact_sha256"
-    ]
-    assert workspace.read_json(review["reviewer_receipt_sha256"])[
-        "role"
-    ] == "research_reviewer"
-
     design_result = _execute(
         registry.resolve(DESIGN_REVIEW_CAPABILITY),
         _design_review_inputs(artifacts),
@@ -370,7 +270,7 @@ def test_reviewer_receipts_are_bound_and_co_referenced() -> None:
 
 def test_model_payloads_reject_unknown_reserved_and_wrong_typed_fields() -> None:
     workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
+    artifacts = _joint_base_artifacts(workspace)
 
     proposer = FakeProposer()
     proposer.hypothesis_extra = {"candidate_id": "forged-candidate"}
@@ -394,7 +294,6 @@ def test_model_payloads_reject_unknown_reserved_and_wrong_typed_fields() -> None
             {
                 "candidate_sha256": artifacts["candidate_sha"],
                 "evidence_view_sha256": artifacts["view_sha"],
-                "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
                 "hypothesis_set_sha256": artifacts["hypothesis_set_sha"],
             },
         )
@@ -410,8 +309,6 @@ def test_model_payloads_reject_unknown_reserved_and_wrong_typed_fields() -> None
                 "candidate_sha256": artifacts["candidate_sha"],
                 "evidence_view_sha256": artifacts["view_sha"],
                 "method_sha256": artifacts["method_sha"],
-                "feedback_decision_sha256": "0" * 64,
-                "implementation_review_sha256": "0" * 64,
             },
         )
 
@@ -423,36 +320,15 @@ def test_model_payloads_reject_unknown_reserved_and_wrong_typed_fields() -> None
             {
                 "candidate_sha256": artifacts["candidate_sha"],
                 "evidence_view_sha256": artifacts["view_sha"],
-                "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
                 "hypothesis_set_sha256": artifacts["hypothesis_set_sha"],
-            },
-        )
-
-    reviewer = FakeReviewer()
-    reviewer.hypothesis_payload["candidate_id"] = "forged-candidate"
-    with pytest.raises(ArtifactValidationError, match="reviewer output is invalid"):
-        _invoke(
-            _registry(workspace, reviewer=reviewer).resolve(
-                HYPOTHESIS_REVIEW_CAPABILITY
-            ),
-            {
-                "candidate_sha256": artifacts["candidate_sha"],
-                "evidence_view_sha256": artifacts["view_sha"],
             },
         )
 
     reviewer = FakeReviewer()
     reviewer.receipt_role = "research_proposer"
     with pytest.raises(ArtifactValidationError, match="receipt identity differs"):
-        _invoke(
-            _registry(workspace, reviewer=reviewer).resolve(
-                HYPOTHESIS_REVIEW_CAPABILITY
-            ),
-            {
-                "candidate_sha256": artifacts["candidate_sha"],
-                "evidence_view_sha256": artifacts["view_sha"],
-            },
-        )
+        _invoke(_registry(workspace, reviewer=reviewer).resolve(DESIGN_REVIEW_CAPABILITY),
+                _design_review_inputs(artifacts))
 
     proposer = FakeProposer()
     skill = _registry(workspace, proposer=proposer).resolve(
@@ -471,7 +347,7 @@ def test_model_payloads_reject_unknown_reserved_and_wrong_typed_fields() -> None
 
 def test_reviewer_findings_are_mapped_by_code_and_ledger_binds_roles() -> None:
     workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
+    artifacts = _joint_base_artifacts(workspace)
     reviewer = FakeReviewer()
     reviewer.design_findings = [
         {
@@ -508,101 +384,9 @@ def test_reviewer_findings_are_mapped_by_code_and_ledger_binds_roles() -> None:
         )
 
 
-def test_review_budget_is_persistent_and_adjudication_uses_independent_model() -> None:
-    workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
-    reviewer = FakeReviewer()
-    reviewer.design_findings = [
-        {
-            "rule_id": "method_error",
-            "evidence_ids": ["evidence-fixture"],
-            "message": "The intervention location is ambiguous.",
-        }
-    ]
-    registry = _registry(workspace, reviewer=reviewer)
-
-    first, second = _review_design_twice(registry, artifacts)
-    first_budget = validate_proposal_review_budget(
-        workspace.read_json(first["review_budget_sha256"])
-    )
-    second_budget = validate_proposal_review_budget(
-        workspace.read_json(second["review_budget_sha256"])
-    )
-    assert first_budget["design_review_round"] == 1
-    assert first_budget["revision_budget_exhausted"] is False
-    assert first_budget["new_issue_count"] == 1
-    assert first_budget["issue_delta"] == 1
-    assert second_budget["design_review_round"] == 2
-    assert second_budget["revision_budget_exhausted"] is True
-    assert second_budget["new_issue_count"] == 0
-    assert second_budget["resolved_issue_count"] == 0
-    assert second_budget["issue_delta"] == 0
-    assert second_budget["issue_fingerprints"] == first_budget[
-        "issue_fingerprints"
-    ]
-
-    adjudicated = _invoke(
-        registry.resolve(PROPOSAL_ADJUDICATE_CAPABILITY),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "experiment_plan_sha256": artifacts["experiment_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-            "ledger_sha256": second["ledger_sha256"],
-            "review_budget_sha256": second["review_budget_sha256"],
-        },
-    )
-    adjudication = validate_proposal_adjudication(
-        workspace.read_json(adjudicated["adjudication_sha256"])
-    )
-    assert adjudication["decision"] == "accept_limited"
-    assert adjudication["review_budget_sha256"] == second[
-        "review_budget_sha256"
-    ]
-    assert workspace.read_json(adjudication["reviewer_receipt_sha256"])[
-        "role"
-    ] == "research_reviewer"
-    diagnostic = workspace.read_json(
-        adjudicated["diagnostic_experiment_sha256"]
-    )
-    assert diagnostic["claim"].startswith(
-        "This is a bounded execution diagnostic."
-    )
-
-
-def test_adjudicator_cannot_downgrade_hard_blocker() -> None:
-    workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
-    reviewer = FakeReviewer()
-    reviewer.design_findings = [
-        {
-            "rule_id": "hard_blocker",
-            "evidence_ids": [],
-            "message": "The claim cannot be tested with the available sources.",
-        }
-    ]
-    registry = _registry(workspace, reviewer=reviewer)
-    _, second = _review_design_twice(registry, artifacts)
-
-    with pytest.raises(
-        ArtifactValidationError, match="cannot downgrade a hard blocker"
-    ):
-        _invoke(
-            registry.resolve(PROPOSAL_ADJUDICATE_CAPABILITY),
-            {
-                "candidate_sha256": artifacts["candidate_sha"],
-                "method_sha256": artifacts["method_sha"],
-                "experiment_plan_sha256": artifacts["experiment_sha"],
-                "evidence_view_sha256": artifacts["view_sha"],
-                "ledger_sha256": second["ledger_sha256"],
-                "review_budget_sha256": second["review_budget_sha256"],
-            },
-        )
-
-
 def test_cross_artifact_drift_stops_before_review_and_card_compile() -> None:
     workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
+    artifacts = _joint_base_artifacts(workspace)
     reviewer = FakeReviewer()
     foreign_method = build_method_design(
         **{
@@ -619,8 +403,6 @@ def test_cross_artifact_drift_stops_before_review_and_card_compile() -> None:
         "method_sha256": foreign_sha,
         "experiment_plan_sha256": artifacts["experiment_sha"],
         "evidence_view_sha256": artifacts["view_sha"],
-        "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
-        "previous_review_budget_sha256": "0" * 64,
     }
     with pytest.raises(ArtifactValidationError, match="another hypothesis"):
         _invoke(registry.resolve(DESIGN_REVIEW_CAPABILITY), common)
@@ -636,255 +418,86 @@ def test_cross_artifact_drift_stops_before_review_and_card_compile() -> None:
             },
         )
 
-def test_sparse_revision_preserves_unowned_state_and_keeps_issues_open() -> None:
+def test_package_requires_fresh_clean_joint_review() -> None:
     workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
-    proposer = FakeProposer()
-    proposer.operations = [
-        {
-            "path": "/method/intervention_location",
-            "value": "At every third inference step.",
-        }
-    ]
-    reviewer = FakeReviewer()
-    reviewer.design_findings = [
-        {
-            "rule_id": "method_error",
-            "evidence_ids": ["evidence-fixture"],
-            "message": "The intervention location is ambiguous.",
-        }
-    ]
-    registry = _registry(workspace, proposer=proposer, reviewer=reviewer)
-    reviewed = _invoke(
-        registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        _design_review_inputs(artifacts),
-    )
-    revised = _invoke(
-        registry.resolve(DESIGN_REVISE_CAPABILITY),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "experiment_plan_sha256": artifacts["experiment_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-            "ledger_sha256": reviewed["ledger_sha256"],
-            "strategy_code": 1,
-        },
-    )
-    assert revised["revised_candidate_sha256"] == artifacts["candidate_sha"]
-    revised_method = workspace.read_json(revised["revised_method_sha256"])
-    assert revised_method["evidence_ids"] == artifacts["method"]["evidence_ids"]
-    assert revised_method["evidence_view_sha256"] == artifacts["method"]["evidence_view_sha256"]
-    pending = validate_proposal_issue_ledger(
-        workspace.read_json(revised["ledger_sha256"])
-    )
-    assert pending["proposer_identity"] == PROPOSER_IDENTITY
-    assert pending["reviewer_identity"] == REVIEWER_IDENTITY
-    assert {item["status"] for item in pending["issues"]} == {"open"}
-
-    proposer.operations = [
-        {"path": "/method/evidence_ids", "value": ["invented-evidence"]}
-    ]
-    with pytest.raises(ArtifactValidationError, match="issue-owned surface"):
-        _invoke(
-            registry.resolve(DESIGN_REVISE_CAPABILITY),
-            {
-                "candidate_sha256": artifacts["candidate_sha"],
-                "method_sha256": artifacts["method_sha"],
-                "experiment_plan_sha256": artifacts["experiment_sha"],
-                "evidence_view_sha256": artifacts["view_sha"],
-                "ledger_sha256": reviewed["ledger_sha256"],
-                "strategy_code": 1,
-            },
-        )
-
-    proposer.operations = [
-        {
-            "path": "/method/intervention_location",
-            "value": "At every third inference step.",
-            "candidate_sha256": artifacts["candidate_sha"],
-        }
-    ]
-    with pytest.raises(ArtifactValidationError, match="operation fields are invalid"):
-        _invoke(
-            registry.resolve(DESIGN_REVISE_CAPABILITY),
-            {
-                "candidate_sha256": artifacts["candidate_sha"],
-                "method_sha256": artifacts["method_sha"],
-                "experiment_plan_sha256": artifacts["experiment_sha"],
-                "evidence_view_sha256": artifacts["view_sha"],
-                "ledger_sha256": reviewed["ledger_sha256"],
-                "strategy_code": 1,
-            },
-        )
-
-    original_ledger = validate_proposal_issue_ledger(
-        workspace.read_json(reviewed["ledger_sha256"])
-    )
-    stale_ledger = build_proposal_issue_ledger(
-        candidate_sha256=original_ledger["candidate_sha256"],
-        review_sha256="f" * 64,
-        proposer_identity=original_ledger["proposer_identity"],
-        reviewer_identity=original_ledger["reviewer_identity"],
-        reviewer_receipt_sha256=original_ledger["reviewer_receipt_sha256"],
-        issues=original_ledger["issues"],
-    )
-    stale_ledger_sha = workspace.write_json(stale_ledger)["sha256"]
-    with pytest.raises(ArtifactValidationError, match="stale or cross-bound"):
-        _invoke(
-            registry.resolve(DESIGN_REVISE_CAPABILITY),
-            {
-                "candidate_sha256": artifacts["candidate_sha"],
-                "method_sha256": artifacts["method_sha"],
-                "experiment_plan_sha256": artifacts["experiment_sha"],
-                "evidence_view_sha256": artifacts["view_sha"],
-                "ledger_sha256": stale_ledger_sha,
-                "strategy_code": 1,
-            },
-        )
-
-
-def test_design_revision_handles_owned_issue_without_claiming_evidence_gap_closed() -> None:
-    workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
-    proposer = FakeProposer()
-    proposer.operations = [
-        {
-            "path": "/experiment/success_rule",
-            "value": "Accept only when the paired development error is lower under identical controls.",
-        }
-    ]
-    reviewer = FakeReviewer()
-    reviewer.design_findings = [
-        {
-            "rule_id": "method_evidence_gap",
-            "evidence_ids": ["evidence-fixture"],
-            "message": "The online estimator still needs direct supporting evidence.",
-        },
-        {
-            "rule_id": "experiment_unidentifiable",
-            "evidence_ids": [],
-            "message": "The experiment decision rule is not yet identifiable.",
-        },
-    ]
-    registry = _registry(workspace, proposer=proposer, reviewer=reviewer)
-    reviewed = _invoke(
-        registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        _design_review_inputs(artifacts),
-    )
-
-    revised = _invoke(
-        registry.resolve(DESIGN_REVISE_CAPABILITY),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "experiment_plan_sha256": artifacts["experiment_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-            "ledger_sha256": reviewed["ledger_sha256"],
-            "strategy_code": 2,
-        },
-    )
-
-    pending = validate_proposal_issue_ledger(workspace.read_json(revised["ledger_sha256"]))
-    assert {item["required_action"] for item in pending["issues"]} == {
-        "request_evidence",
-        "revise",
-    }
-    assert {item["status"] for item in pending["issues"]} == {"open"}
-    revised_experiment = workspace.read_json(revised["revised_experiment_sha256"])
-    assert revised_experiment["success_rule"].startswith("Accept only when")
-
-def test_package_requires_accepted_hypothesis_and_fresh_clean_design_review() -> None:
-    workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
+    artifacts = _joint_base_artifacts(workspace)
     reviewer = FakeReviewer()
     registry = _registry(workspace, reviewer=reviewer)
-    reviewed = _invoke(
-        registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        _design_review_inputs(artifacts),
-    )
-    card = _invoke(
-        registry.resolve(EXECUTION_CARD_CAPABILITY),
-        {
-            "candidate_sha256": artifacts["candidate_sha"],
-            "method_sha256": artifacts["method_sha"],
-            "experiment_plan_sha256": artifacts["experiment_sha"],
-            "evidence_view_sha256": artifacts["view_sha"],
-        },
-    )
-    package_inputs = {
-        "anchor_sha256": artifacts["anchor_sha"],
-        "candidate_sha256": artifacts["candidate_sha"],
-        "design_ledger_sha256": reviewed["ledger_sha256"],
-        "evidence_view_sha256": artifacts["view_sha"],
-        "execution_card_sha256": card["execution_card_sha256"],
-        "experiment_plan_sha256": artifacts["experiment_sha"],
-        "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
-        "hypothesis_set_sha256": artifacts["hypothesis_set_sha"],
-        "method_sha256": artifacts["method_sha"],
-    }
+    inputs = _design_review_inputs(artifacts)
+    reviewed = _invoke(registry.resolve(DESIGN_REVIEW_CAPABILITY), inputs)
+    card = _invoke(registry.resolve(EXECUTION_CARD_CAPABILITY), inputs)
+    package_inputs = dict(inputs, anchor_sha256=artifacts["anchor_sha"],
+        design_ledger_sha256=reviewed["ledger_sha256"],
+        execution_card_sha256=card["execution_card_sha256"])
     packaged = _invoke(registry.resolve(PACKAGE_PROJECT_CAPABILITY), package_inputs)
-    package = validate_agent_proposal_package(
-        workspace.read_json(packaged["proposal_package_sha256"])
-    )
-    assert package["hypothesis_review_sha256"] == artifacts["hypothesis_review_sha"]
+    package = validate_joint_package(workspace.read_json(packaged["proposal_package_sha256"]))
     assert package["design_ledger_sha256"] == reviewed["ledger_sha256"]
+    reviewer.design_findings = [{
+        "rule_id": "experiment_unidentifiable", "evidence_ids": [],
+        "message": "The comparator is not uniquely identified.",
+    }]
+    open_review = _invoke(registry.resolve(DESIGN_REVIEW_CAPABILITY), inputs)
+    with pytest.raises(ArtifactValidationError, match="clean review"):
+        _invoke(registry.resolve(PACKAGE_PROJECT_CAPABILITY),
+                dict(package_inputs, design_ledger_sha256=open_review["ledger_sha256"]))
+    foreign = build_method_design(**{
+        key: value for key, value in artifacts["method"].items()
+        if key not in {"method_id", "schema_version", "formalism"}
+    }, formalism="A different scientific method.")
+    with pytest.raises(ArtifactValidationError, match="another method"):
+        _invoke(registry.resolve(PACKAGE_PROJECT_CAPABILITY),
+                dict(package_inputs, method_sha256=workspace.write_json(foreign)["sha256"]))
 
-    rejected_review = build_hypothesis_review(
-        candidate_sha256=_digest(artifacts["candidate"]),
-        evidence_view_sha256=_digest(artifacts["view"]),
-        proposer_identity=PROPOSER_IDENTITY,
-        reviewer_identity=REVIEWER_IDENTITY,
-        reviewer_receipt_sha256=artifacts["hypothesis_review"][
-            "reviewer_receipt_sha256"
-        ],
-        verdict="revision_required",
-        issues=[
-            {
-                "rule_id": "hypothesis_overclaim",
-                "failure_class": "overclaim",
-                "target_paths": [
-                    "/hypothesis/observable_prediction",
-                    "/hypothesis/scope",
-                ],
-                "evidence_ids": [],
-                "message": "The scope is too broad.",
-            }
-        ],
-    )
-    rejected_sha = workspace.write_json(rejected_review)["sha256"]
-    with pytest.raises(ArtifactValidationError, match="accepted selected hypothesis"):
-        _invoke(
-            registry.resolve(PACKAGE_PROJECT_CAPABILITY),
-            {**package_inputs, "hypothesis_review_sha256": rejected_sha},
-        )
 
-    reviewer.design_findings = [
-        {
-            "rule_id": "experiment_unidentifiable",
-            "evidence_ids": [],
-            "message": "The comparator is not uniquely identified.",
-        }
-    ]
-    open_review = _invoke(
-        registry.resolve(DESIGN_REVIEW_CAPABILITY),
-        _design_review_inputs(artifacts),
-    )
-    with pytest.raises(ArtifactValidationError, match="clean independently reviewed"):
-        _invoke(
-            registry.resolve(PACKAGE_PROJECT_CAPABILITY),
-            {**package_inputs, "design_ledger_sha256": open_review["ledger_sha256"]},
-        )
-
-def test_method_design_requires_selected_accepted_hypothesis() -> None:
+def test_linked_revision_preserves_original_issues_until_fresh_review() -> None:
     workspace = MemoryWorkspace()
-    artifacts = _base_artifacts(workspace)
+    artifacts = _joint_base_artifacts(workspace)
+    proposer, reviewer = FakeProposer(), FakeReviewer()
+    reviewer.design_findings = [
+        {"rule_id": "method_error", "evidence_ids": ["evidence-fixture"],
+         "message": "The initialization is unspecified."},
+        {"rule_id": "hypothesis_evidence_gap", "evidence_ids": [],
+         "message": "The cited evidence does not distinguish rival mechanisms."},
+    ]
+    registry = _registry(workspace, proposer=proposer, reviewer=reviewer)
+    reviewed = _invoke(registry.resolve(DESIGN_REVIEW_CAPABILITY), _design_review_inputs(artifacts))
+    original_ledger = workspace.read_json(reviewed["ledger_sha256"])
+    original_candidate = workspace.read_json(artifacts["candidate_sha"])
+    original_method = workspace.read_json(artifacts["method_sha"])
+    inputs = dict(_design_review_inputs(artifacts),
+                  ledger_sha256=reviewed["ledger_sha256"], strategy_code=1)
+    revised = _invoke(registry.resolve(DESIGN_REVISE_CAPABILITY), inputs)
+    assert revised["ledger_sha256"] == reviewed["ledger_sha256"]
+    assert workspace.read_json(revised["ledger_sha256"]) == original_ledger
+    assert all(item["status"] == "open" for item in original_ledger["issues"])
+    assert workspace.read_json(artifacts["candidate_sha"]) == original_candidate
+    assert workspace.read_json(artifacts["method_sha"]) == original_method
+    assert revised["revised_candidate_sha256"] == artifacts["candidate_sha"]
+    assert revised["revised_method_sha256"] != artifacts["method_sha"]
+    experiment = workspace.read_json(revised["revised_experiment_sha256"])
+    assert experiment["method_sha256"] == revised["revised_method_sha256"]
+    revision = workspace.read_json(revised["revision_sha256"])
+    assert {item["issue_id"] for item in revision["responses"]} == {
+        item["issue_id"] for item in original_ledger["issues"]
+    }
+    with pytest.raises(ArtifactValidationError, match="stale or cross-bound"):
+        _invoke(registry.resolve(DESIGN_REVISE_CAPABILITY), dict(inputs,
+            method_sha256=revised["revised_method_sha256"],
+            experiment_plan_sha256=revised["revised_experiment_sha256"]))
+    repeated = _invoke(registry.resolve(DESIGN_REVIEW_CAPABILITY), _design_review_inputs(artifacts))
+    assert not repeated["accepted"]
+    assert repeated["issue_count"] == len(original_ledger["issues"])
+
+
+def test_method_design_requires_selected_hypothesis() -> None:
+    workspace = MemoryWorkspace()
+    artifacts = _joint_base_artifacts(workspace)
     registry = _registry(workspace)
     outputs = _invoke(
         registry.resolve(METHOD_DESIGN_CAPABILITY),
         {
             "candidate_sha256": artifacts["candidate_sha"],
             "evidence_view_sha256": artifacts["view_sha"],
-            "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
             "hypothesis_set_sha256": artifacts["hypothesis_set_sha"],
         },
     )
@@ -906,13 +519,12 @@ def test_method_design_requires_selected_accepted_hypothesis() -> None:
             selected_candidate_id=None,
         )
     )["sha256"]
-    with pytest.raises(ArtifactValidationError, match="selected, accepted"):
+    with pytest.raises(ArtifactValidationError, match="selected candidate"):
         _invoke(
             registry.resolve(METHOD_DESIGN_CAPABILITY),
             {
                 "candidate_sha256": draft_sha,
                 "evidence_view_sha256": artifacts["view_sha"],
-                "hypothesis_review_sha256": artifacts["hypothesis_review_sha"],
                 "hypothesis_set_sha256": draft_set_sha,
             },
         )

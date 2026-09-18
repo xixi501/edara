@@ -68,22 +68,14 @@ def test_linked_revision_preserves_unchanged_optional_subject_api_fields():
     # Subject API routing is bound to the base experiment.  A revision of a
     # scientific field may omit these optional routing fields, but cannot lose
     # them or require the proposer to echo a large nested object.
+    from test_subject_api import _collection_plan
     base['experiment']['execution_target'] = 'subject_api'
-    base['experiment']['subject_api'] = {
-        'schema_version': 'edara.subject-api-experiment/v1',
-        'port': 'fixture-model', 'prompt_template': '{{prompt}}',
-        'materials': ['fixture material'],
-        'conditions': [{'condition_id': 'baseline', 'instruction': 'Answer.'}],
-        'random_parameters': {
-            'temperature': 0, 'max_tokens': 32, 'json_mode': True,
-            'request_options': {},
-        },
-        'repetitions': base['experiment']['repetitions'],
-        'metrics': base['experiment']['metrics'],
-        'stop_conditions': base['experiment']['stop_conditions'],
-    }
+    base['experiment']['subject_api'] = _collection_plan(**{
+        key: deepcopy(base['experiment'][key])
+        for key in ('metrics', 'repetitions', 'stop_conditions')})
     payload['experiment'] = {k: deepcopy(base['experiment'][k])
-        for k in _EXPERIMENT_MODEL_FIELDS if k not in {'execution_target', 'subject_api'}}
+        for k in _EXPERIMENT_MODEL_FIELDS
+        if k in base['experiment'] and k not in {'execution_target', 'subject_api'}}
     payload['experiment']['claim'] = 'A revised local mechanism diagnostic.'
     original_payload = deepcopy(payload)
     record, revised = revise_linked_design(candidate=base['candidate'], method=base['method'],
@@ -96,23 +88,11 @@ def test_linked_revision_preserves_unchanged_optional_subject_api_fields():
 
 def test_linked_revision_syncs_subject_api_measurement_fields():
     _, base, payload = materials()
+    from test_subject_api import _collection_plan
     base['experiment']['execution_target'] = 'subject_api'
-    base['experiment']['subject_api'] = {
-        'schema_version': 'edara.subject-api-experiment/v1',
-        'port': 'fixture-model',
-        'prompt_template': '{{prompt}}',
-        'materials': ['fixture material'],
-        'conditions': [{'condition_id': 'baseline', 'instruction': 'Answer.'}],
-        'random_parameters': {
-            'temperature': 0,
-            'max_tokens': 32,
-            'json_mode': True,
-            'request_options': {},
-        },
-        'repetitions': base['experiment']['repetitions'],
-        'metrics': base['experiment']['metrics'],
-        'stop_conditions': base['experiment']['stop_conditions'],
-    }
+    base['experiment']['subject_api'] = _collection_plan(**{
+        key: deepcopy(base['experiment'][key])
+        for key in ('metrics', 'repetitions', 'stop_conditions')})
     payload['experiment'] = {
         'metrics': ['new_metric'],
         'measurements': [

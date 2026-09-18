@@ -99,6 +99,8 @@ schema_version, decision_type, selected_action_id, reason_code, add_nodes,
 research_intent. schema_version is edara.agent-policy-decision/v2, add_nodes is
 [], and research_intent is null. decision_type maps execute_skill to
 execute_action, pause to pause, and propose_finish to propose_finish.
+For propose_finish, provide research_intent when entering Proposal with open
+questions: describe the evidence basis, bounded research question and remaining gaps.
 For action_type propose_plan_delta, decision_type MUST be plan_delta.
 
 The response schema is ALWAYS exactly "edara.agent-policy-decision/v2". Never
@@ -570,9 +572,6 @@ def validate_policy_decision(
 def validate_policy_decision_v2(
     value: object, *, view: Mapping[str, object]
 ) -> dict[str, object]:
-    from .experiment_feedback import ACTION_SCHEMA, DECISION_SCHEMA, validate_action
-    if isinstance(value,Mapping) and value.get('schema_version') in {ACTION_SCHEMA,DECISION_SCHEMA}:
-        return validate_action(value,view=view)
     if isinstance(value, Mapping) and value.get('schema_version') in {POLICY_DECISION_V3_SCHEMA, SKILL_SELECTION_SCHEMA}:
         return validate_parameterized_decision(value, view=view)
     if view.get('schema_version') == POLICY_VIEW_V4_SCHEMA:
@@ -603,7 +602,7 @@ def validate_policy_decision_v2(
         view=policy_view,
     )
     intent = payload["research_intent"]
-    if base["decision_type"] == "plan_delta":
+    if base["decision_type"] == "plan_delta" or (base["decision_type"] == "propose_finish" and intent is not None):
         if not isinstance(intent, Mapping) or set(intent) != {
             "evidence_goals",
             "intent_id",
@@ -631,7 +630,7 @@ def validate_policy_decision_v2(
         intent = rebuilt_intent
     elif intent is not None:
         raise ArtifactValidationError(
-            "Only a plan_delta PolicyDecision may submit research intent."
+            "Only planning or evidence admission may submit research intent."
         )
     return {
         **base,
@@ -657,7 +656,7 @@ def validate_parameterized_decision(value, *, view):
             decision_type=next(k for k,v in _DECISION_ACTION_TYPE.items() if v == action['action_type']),
             selected_action_id=action['action_id'],reason_code=selection['reason_code'],
             material_ids=selection['material_ids'],
-            research_intent=selection['research_intent'] if action['action_type'] == 'propose_plan_delta' else None)
+            research_intent=selection['research_intent'] if action['action_type'] in {'propose_plan_delta', 'propose_finish'} else None)
     else:
         # The persisted normalized decision retains its internal action type.
         raw = _exact(value, {'schema_version','decision_type','selected_action_id','reason_code','material_ids','research_intent'}, 'Parameterized decision')
@@ -674,6 +673,11 @@ def validate_parameterized_decision(value, *, view):
         if raw['material_ids'] != []:
             raise ArtifactValidationError('Non-planning decisions cannot select materials.')
         additions = []
+        intent = raw['research_intent']
+        if raw['decision_type'] == 'propose_finish' and isinstance(intent, Mapping) and set(intent) == {'question','evidence_goals','priorities','strategy','uncertainties'}:
+            raw = dict(raw, research_intent=build_research_plan_intent(**intent))
+        if raw['decision_type'] == 'propose_finish' and selected['action_id'] == 'agent.proposal.admit' and raw['research_intent'] is None:
+            raise ArtifactValidationError('Evidence admission requires its basis, bounded question and remaining uncertainties in research_intent.')
     base = validate_policy_decision_v2({k:v for k,v in raw.items() if k != 'material_ids'} |
         {'schema_version':POLICY_DECISION_V2_SCHEMA,'add_nodes':additions},
         view={k:v for k,v in fixed.items() if k != 'materials'} | {'schema_version':POLICY_VIEW_V3_SCHEMA})
@@ -691,6 +695,8 @@ For other catalogue-backed Skills choose a compatible nonempty subset. Provide r
 question, evidence_goals, priorities, strategy, uncertainties. Keep question and each list item short
 (one sentence, at most 240 characters); do not quote JSON, include newlines, or repeat the policy view.
 For an already bound Skill without catalogue entries, use material_ids [] and research_intent null.
+For agent.completion.review entering Proposal, use material_ids [] and provide research_intent:
+evidence_goals states the available evidence basis, question bounds the proposed work, and uncertainties lists open gaps.
 The system derives the action type, dependencies, plan node and intent identity. Do not emit intent_id or its schema_version.
 Adapt intent within the objective; strategy is breadth_first, mechanism_first, or boundary_first.
 To pause, choose capability_id agent.control.pause, material_ids [], research_intent null.

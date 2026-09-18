@@ -2015,6 +2015,14 @@ def build_evidence_query_plan(**fields: object) -> dict[str, object]:
     )
 
 
+def validate_evidence_statement_content(statement: object, qualifiers: object) -> dict[str, object]:
+    """Validate model-authored fields separately from program-bound provenance."""
+    return {
+        "statement": _text(statement, "EvidenceStatement statement", limit=1200),
+        "qualifiers": _texts(qualifiers, "EvidenceStatement qualifiers", normalize=True),
+    }
+
+
 def validate_evidence_statement(value: object) -> dict[str, object]:
     raw = _exact(
         value,
@@ -2056,10 +2064,7 @@ def validate_evidence_statement(value: object) -> dict[str, object]:
         "document_text_sha256": _sha(
             raw["document_text_sha256"], "EvidenceStatement document"
         ),
-        "statement": _text(raw["statement"], "EvidenceStatement statement", limit=1200),
-        "qualifiers": _texts(
-            raw["qualifiers"], "EvidenceStatement qualifiers", normalize=True
-        ),
+        **validate_evidence_statement_content(raw["statement"], raw["qualifiers"]),
         "exact_quote": quote,
         "quote_sha256": quote_sha,
         "char_start": start,

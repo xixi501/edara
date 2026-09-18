@@ -32,7 +32,8 @@ def test_proposal_pivot_reports_final_suffix_not_ordinary_reduction(monkeypatch)
                     capability_id='proposal.design.revise')
 
     original = [node('prefix', 'verified'), node('trigger', 'ready', ['prefix']),
-                node('old', 'verified', ['prefix']), node('child', 'verified', ['old']),
+                node('old', 'verified', ['prefix']), node('child', 'pending', ['old']),
+                node('completed', 'verified', ['old']),
                 node('historical', 'invalidated', ['prefix']), node('retired', 'superseded')]
     plan = dict(nodes=original)
     prepared_ref = ObjectRef('fixture', 'prepared_skill', 'fixture/v1', 'a' * 64, 1)
@@ -56,11 +57,14 @@ def test_proposal_pivot_reports_final_suffix_not_ordinary_reduction(monkeypatch)
     monkeypatch.setattr(native_proposal_state, 'proposal_pivot', lambda *_, **__: pivot)
     monkeypatch.setattr(subject, '_derive_attempt', lambda *_: {})
     monkeypatch.setattr(subject, 'assess_research_result', lambda *_, **__: dict(failed=False))
+    from edara.agent import research_revision
+    monkeypatch.setattr(research_revision, 'derive_outcome', lambda *_: None)
 
     nodes, returned_pivot = subject.reduce_research_plan(view, execution_ref, ())
     assert returned_pivot.invalidation_candidates == ('child', 'old')
     assert next(n for n in nodes if n['node_id'] == 'prefix')['state'] == 'verified'
     assert next(n for n in nodes if n['node_id'] == 'retired')['state'] == 'superseded'
+    assert next(n for n in nodes if n['node_id'] == 'completed')['state'] == 'verified'
     assert original[2]['state'] == 'verified'  # Fixed source remains unchanged.
 
 

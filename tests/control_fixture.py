@@ -11,14 +11,14 @@ from edara.agent.native_loop import NativeResearchLoop
 from edara.agent.native_policy import NativePolicyModel, POLICY_PROMPT_BYTES
 from edara.agent.network_state import NETWORK_CODEC, validate_network_transition
 from edara.agent.run_control import CONTROL_CODECS, CONFIG_SCHEMA, validate_control_transition
-from edara.agent.research_memory import ResearchMemoryIndex, MemoryQuery, build_context_capsule, CAPSULE_V2_CODEC
+from edara.agent.research_memory import ResearchMemoryIndex, MemoryQuery, build_context_capsule, CAPSULE_V2_CODEC, CAPSULE_V4_CODEC
 from edara.agent.store_v2 import AgentStateStoreV2, ObjectRef
 from edara.agent.task_state import initialize_task, CAPSULE_SCHEMA
 from edara.agent.turn_state import TURN_CODECS, validate_turn_transition
 
 NOW = f.NOW
 POLICY_IDENTITY = {'adapter_id':'offline-policy', 'model_id':'offline-policy', 'provider_endpoint_id':'offline'}
-CODECS = (*f.CODECS, *TURN_CODECS, *CONTROL_CODECS, NETWORK_CODEC, CAPSULE_V2_CODEC)
+CODECS = (*f.CODECS, *TURN_CODECS, *CONTROL_CODECS, NETWORK_CODEC, CAPSULE_V2_CODEC, CAPSULE_V4_CODEC)
 VALIDATORS = f.VALIDATORS | {'turn':validate_turn_transition, 'control':validate_control_transition,
                            'network':validate_network_transition}
 
@@ -90,6 +90,9 @@ class PolicyTransport:
                 priorities = [EVIDENCE_STATEMENT_CAPABILITY, ATOM_FOCUS_CAPABILITY, ATOM_PLAN_CAPABILITY, PASSAGE_RANK_CAPABILITY,
                               PDF_PARSE_CAPABILITY, FULLTEXT_ACQUIRE_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY, SCREEN_CAPABILITY, SEARCH_CAPABILITY,
                               IDENTITY_MERGE_CAPABILITY, QUERY_PLAN_CAPABILITY]
+                direct_revisions = [a for a in planning if a['plan_node_id'].startswith('node-revision-')]
+                if direct_revisions:
+                    planning = direct_revisions
                 from edara.agent.discovery_planning import selected_node
                 from edara.agent.atomization_planning import selected_materials
                 selected = min(planning, key=lambda a: ((priorities.index(a['capability_id'])
@@ -110,6 +113,8 @@ class PolicyTransport:
             if decision_type == 'plan_delta':
                 from edara.agent.discovery_planning import selected_node
                 decision.update(add_nodes=[selected_node(selected)], research_intent=self.intent_override or view['research_intent'])
+            if selected['action_id'] == 'agent.proposal.admit':
+                decision['research_intent'] = self.intent_override or view['research_intent']
             if 'materials' in view:
                 decision.pop('add_nodes')
                 if decision['research_intent'] is not None:

@@ -1,17 +1,20 @@
 """Continuous research rules selected by the run's frozen configuration."""
 import json
-import hashlib
 from datetime import datetime, timezone
 from collections.abc import Mapping
 
 from edara.errors import ArtifactValidationError
-from .contracts import canonical_json_bytes
-from .experiment_cycle import _content_id
+from .skill_contracts import canonical_sha256
+from .api_analysis import validate_review
 from .store_v2 import ObjectRef, StateStoreError
 from .task_state import read_task_root
 
 CONFIG_SCHEMA = 'edara.research-cycle-config/v1'
 CYCLE_SCHEMA = 'edara.research-cycle/v1'
+
+
+def _content_id(prefix, body):
+    return prefix + '-' + canonical_sha256(body)
 
 
 def _sha(value, label):
@@ -26,14 +29,15 @@ def _utc(value):
 
 
 def validate_cycle_record(value):
-    fields = {'schema_version','cycle_id','source_state_ref','parent_result_sha256',
+    fields = {'schema_version','cycle_id','source_state_ref','parent_primary_execution_sha256',
+              'parent_result_review_sha256',
               'parent_execution_card_sha256','action','reason','next_objective',
               'preserved_prefix','invalidated_suffix','execution_status','paper_status','created_at'}
     if not isinstance(value, Mapping) or set(value) != fields or value['schema_version'] != CYCLE_SCHEMA:
         raise ArtifactValidationError('Research cycle record fields are invalid.')
     from .store_v2 import StateRef
     StateRef.parse(value['source_state_ref'])
-    for key in ('parent_result_sha256','parent_execution_card_sha256'):
+    for key in ('parent_primary_execution_sha256','parent_result_review_sha256','parent_execution_card_sha256'):
         _sha(value[key], key)
     if value['action'] not in {'repair','revise_proposal','supplement_evidence','expand_experiment','stop'}:
         raise ArtifactValidationError('Research cycle action is invalid.')
@@ -54,11 +58,13 @@ def validate_cycle_record(value):
 
 def build_cycle_record(*, source_state_ref, result_review, action, reason, next_objective,
                        preserved_prefix=(), invalidated_suffix=(), created_at=None):
-    """Record a feedback round without changing the parent experiment."""
-    result_sha = result_review.get('result_sha256')
-    card_sha = result_review.get('execution_card_sha256')
+    """Bind a Policy revision to the reviewed analysis without changing it."""
+    result_review = validate_review(result_review)
+    result_sha = result_review['primary_execution_sha256']
+    card_sha = result_review['execution_card_sha256']
     body = dict(schema_version=CYCLE_SCHEMA, source_state_ref=dict(source_state_ref),
-        parent_result_sha256=_sha(result_sha, 'parent result'),
+        parent_primary_execution_sha256=_sha(result_sha, 'parent analysis'),
+        parent_result_review_sha256=canonical_sha256(result_review),
         parent_execution_card_sha256=_sha(card_sha, 'parent execution card'), action=action,
         reason=reason, next_objective=next_objective,
         preserved_prefix=list(preserved_prefix), invalidated_suffix=list(invalidated_suffix),
@@ -84,23 +90,25 @@ def continuous_research(view):
     return True
 
 
-def latest_feedback(view, *, plan):
+def can_finish_research(view, *, plan):
+    """Check the active analysis or paper output before Policy proposes finish."""
     from .execution_state import read_skill_executions
-    from .experiment_skills import FEEDBACK_ACTIONS
+    from .paper_phase import paper_configured, validate_paper_export
     verified = {node['node_id'] for node in plan['nodes'] if node['state'] == 'verified'}
-    decisions = [execution for execution in read_skill_executions(view)
-                 if execution['skill_invocation']['capability_id'] in FEEDBACK_ACTIONS
+    capability = 'paper.export' if paper_configured(view) else 'analysis.result.review'
+    completed = [execution for execution in read_skill_executions(view)
+                 if execution['skill_invocation']['capability_id'] == capability
                  and execution['skill_invocation']['plan_node_id'] in verified
                  and execution['skill_result']['status'] == 'completed']
-    if not decisions:
-        return None
-    sha = decisions[-1]['skill_result']['outputs']['feedback_decision_sha256']
+    if not completed:
+        return False
+    output = completed[-1]['skill_result']['outputs']
+    sha = output['paper_export_sha256' if capability == 'paper.export' else 'result_review_sha256']
     ref = view.reference('research_artifacts', sha)
     if ref is None:
-        raise StateStoreError('Research continuation lacks its committed feedback.')
-    return view.read_object(ref)
-
-
-def can_finish_research(view, *, plan):
-    decision = latest_feedback(view, plan=plan)
-    return decision is not None and decision['action'] == 'stop'
+        raise StateStoreError('Research completion lacks its committed output.')
+    value = view.read_object(ref)
+    if capability == 'paper.export':
+        validate_paper_export(value)
+        return True
+    return validate_review(value)['scientifically_valid']

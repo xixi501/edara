@@ -17,19 +17,16 @@ _PROBE_CODE = (
     "print(json.dumps({"
     "'python':sys.version.split()[0],"
     "'numpy':m.version('numpy'),"
-    "'torch':m.version('torch') if importlib.util.find_spec('torch') else None,"
-    "'diffusers':m.version('diffusers') if importlib.util.find_spec('diffusers') else None,"
-    "'safetensors':m.version('safetensors') if importlib.util.find_spec('safetensors') else None,"
-    "'pillow':m.version('Pillow') if importlib.util.find_spec('PIL') else None"
+    "'scipy':m.version('scipy') if importlib.util.find_spec('scipy') else None"
     "},sort_keys=True))"
 )
 
 
 def probe_experiment_image(config: Mapping[str, object]) -> dict[str, object]:
-    exploration = config.get("exploration")
-    if not isinstance(exploration, Mapping):
-        raise ValueError("Experiment image probe requires an exploration configuration.")
-    container = exploration.get("container")
+    analysis = config.get("analysis")
+    if not isinstance(analysis, Mapping):
+        raise ValueError("Experiment image probe requires an analysis configuration.")
+    container = analysis.get("container")
     if not isinstance(container, Mapping):
         raise ValueError("Experiment image probe requires a frozen container.")
     image = container.get("image")
@@ -78,22 +75,10 @@ def probe_experiment_image(config: Mapping[str, object]) -> dict[str, object]:
     except json.JSONDecodeError as error:
         raise ValueError("Experiment image probe returned invalid JSON.") from error
     if not isinstance(versions, dict) or set(versions) != {
-            "python", "numpy", "torch", "diffusers", "safetensors", "pillow"}:
+            "python", "numpy", "scipy"}:
         raise ValueError("Experiment image probe fields differ.")
-    summary = exploration.get("resource_summary")
-    expected = summary.get("experiment_container") if isinstance(summary, Mapping) else None
-    if not isinstance(expected, Mapping):
-        raise ValueError("Experiment image probe lacks its expected resource summary.")
-    expected_versions = {
-        "python": expected.get("python"),
-        "numpy": expected.get("numpy"),
-        "torch": expected.get("torch"),
-        "diffusers": expected.get("diffusers"),
-        "safetensors": expected.get("safetensors"),
-        "pillow": expected.get("pillow"),
-    }
-    if versions != expected_versions:
-        raise ValueError("Experiment image versions differ from the frozen resource summary.")
+    if any(not isinstance(version, str) or not version for version in versions.values()):
+        raise ValueError("Analysis image requires Python, numpy and scipy.")
     return {"schema_version": EXPERIMENT_PROBE_SCHEMA, "image": image, "versions": versions}
 
 

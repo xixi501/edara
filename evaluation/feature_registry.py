@@ -276,6 +276,8 @@ def _validate_feature(value: object, index: int) -> Mapping[str, object]:
     )
     for commit in commits:
         _commit(commit, f"{label}.implementation.commits")
+    if feature["status"] == "retired" and not commits:
+        raise FeatureRegistryError(f"{label} retired status requires a historical source commit")
     paths = _strings(implementation["paths"], f"{label}.implementation.paths")
     for path in paths:
         _relative_path(path, f"{label}.implementation.paths")
@@ -474,6 +476,17 @@ def _verify_repository_references(
         if feature["feature_id"] not in external_ids
     ]
     git_files = _git_file_bytes_batch(root, baseline_objects) if baseline_objects else {}
+    retired_objects = []
+    for feature in registry["features"]:
+        if feature["status"] == "retired":
+            commits = feature["implementation"]["commits"]
+            if not commits:
+                raise FeatureRegistryError("Retired feature lacks its historical source commit")
+            paths = [*feature["implementation"]["paths"],
+                     *(node.split("::", 1)[0] for node in feature["acceptance"]["fixed_tests"])]
+            retired_objects.extend((commits[-1], path) for path in paths)
+    if retired_objects:
+        _git_file_bytes_batch(root, retired_objects)
 
     for feature in registry["features"]:
         feature_id = feature["feature_id"]
@@ -487,12 +500,16 @@ def _verify_repository_references(
                     f"{feature_id} baseline input SHA-256 mismatch: {item['path']}"
                 )
         for path in feature["implementation"]["paths"]:
+            if feature['status'] == 'retired':
+                continue
             if not (root / path).is_file():
                 raise FeatureRegistryError(
                     f"{feature_id} implementation path does not exist: {path}"
                 )
         for node in feature["acceptance"]["fixed_tests"]:
             path = node.split("::", 1)[0]
+            if feature['status'] == 'retired':
+                continue
             if not (root / path).is_file():
                 raise FeatureRegistryError(
                     f"{feature_id} fixed test does not exist: {path}"

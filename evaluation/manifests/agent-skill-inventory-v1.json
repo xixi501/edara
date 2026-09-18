@@ -50,7 +50,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -108,7 +108,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -161,7 +161,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -210,7 +210,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -265,7 +265,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -320,7 +320,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -375,7 +375,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -426,7 +426,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -478,7 +478,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -538,7 +538,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -590,7 +590,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -643,7 +643,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -694,7 +694,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -747,7 +747,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -801,7 +801,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -856,7 +856,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -908,7 +908,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -961,7 +961,7 @@
         "tests/test_agent_turn_state.py",
         "tests/test_local_pdf.py"
       ],
-      "integration": "native single-step pack; T3 Evidence/T4 full completion not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -1005,7 +1005,7 @@
         "tests/test_agent_proposal_skills.py",
         "tests/test_agent_skill_registry.py"
       ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -1055,7 +1055,7 @@
         "tests/test_agent_proposal_skills.py",
         "tests/test_agent_skill_registry.py"
       ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -1105,7 +1105,7 @@
         "tests/test_agent_proposal_skills.py",
         "tests/test_agent_skill_registry.py"
       ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -1151,108 +1151,7 @@
         "tests/test_agent_proposal_skills.py",
         "tests/test_agent_skill_registry.py"
       ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
-      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
-    },
-    {
-      "capability_id": "proposal.hypothesis.review",
-      "stage": 3,
-      "pack": "ProposalDesignCapabilityPack",
-      "coordinator": "ProposalDesignCoordinator",
-      "implementation": "src/edara/agent/proposal_skills.py",
-      "class": "HypothesisReviewSkill",
-      "spec": {
-        "schema_version": "edara.agent-skill-spec/v1",
-        "skill_id": "skill.proposal.hypothesis-review",
-        "skill_version": "v1",
-        "capability_id": "proposal.hypothesis.review",
-        "input_schema": {
-          "candidate_sha256": "sha256",
-          "evidence_view_sha256": "sha256"
-        },
-        "output_schema": {
-          "accepted": "boolean",
-          "issue_count": "integer",
-          "review_sha256": "sha256"
-        },
-        "required_permissions": [
-          "filesystem_read",
-          "filesystem_write",
-          "model_calls"
-        ],
-        "evidence_requirement": "independent_evaluator",
-        "failure_classes": [
-          "budget_exhausted",
-          "gate_rejected",
-          "harness_failure",
-          "plan_error",
-          "resource_unavailable"
-        ],
-        "idempotency": "content_hash",
-        "compensation_action": null,
-        "skill_spec_id": "skill-spec-3f70894b0d51e0e8d48a546f6baf20a82bcca7a68ec9f6e84bc8c68f7c4794fa"
-      },
-      "execution_mode": "reviewer_gate",
-      "model_role": "scientific_reviewer",
-      "executor_kind": "model_port",
-      "tests": [
-        "tests/proposal_fixture.py",
-        "tests/test_agent_proposal_model_ports.py",
-        "tests/test_agent_proposal_skills.py",
-        "tests/test_agent_skill_registry.py"
-      ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
-      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
-    },
-    {
-      "capability_id": "proposal.hypothesis.revise",
-      "stage": 3,
-      "pack": "ProposalDesignCapabilityPack",
-      "coordinator": "ProposalDesignCoordinator",
-      "implementation": "src/edara/agent/proposal_skills.py",
-      "class": "HypothesisReviseSkill",
-      "spec": {
-        "schema_version": "edara.agent-skill-spec/v1",
-        "skill_id": "skill.proposal.hypothesis-revise",
-        "skill_version": "v1",
-        "capability_id": "proposal.hypothesis.revise",
-        "input_schema": {
-          "candidate_sha256": "sha256",
-          "evidence_view_sha256": "sha256",
-          "hypothesis_review_sha256": "sha256",
-          "hypothesis_set_sha256": "sha256"
-        },
-        "output_schema": {
-          "candidate_count": "integer",
-          "candidate_sha256": "sha256",
-          "hypothesis_set_sha256": "sha256"
-        },
-        "required_permissions": [
-          "filesystem_read",
-          "filesystem_write",
-          "model_calls"
-        ],
-        "evidence_requirement": "independent_evaluator",
-        "failure_classes": [
-          "budget_exhausted",
-          "harness_failure",
-          "plan_error",
-          "resource_unavailable"
-        ],
-        "idempotency": "content_hash",
-        "compensation_action": null,
-        "skill_spec_id": "skill-spec-53ccdb3b575ce7782eb594bdf6101e7bcb67d2f0f7e45db84c624bc41db733f1"
-      },
-      "execution_mode": "policy_choice",
-      "model_role": "proposer",
-      "executor_kind": "model_port",
-      "tests": [
-        "tests/proposal_fixture.py",
-        "tests/test_agent_proposal_model_ports.py",
-        "tests/test_agent_proposal_skills.py",
-        "tests/test_agent_skill_registry.py"
-      ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -1265,12 +1164,11 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.proposal.method-design",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "proposal.method.design",
         "input_schema": {
           "candidate_sha256": "sha256",
           "evidence_view_sha256": "sha256",
-          "hypothesis_review_sha256": "sha256",
           "hypothesis_set_sha256": "sha256"
         },
         "output_schema": {
@@ -1290,7 +1188,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": null,
-        "skill_spec_id": "skill-spec-dfa679d146948fd3cf6fdbea6e5de2abd2611227339560d803dfd214b447bacb"
+        "skill_spec_id": "skill-spec-2b3f7d1e9a55fecc2750eacd5809ba96a045d163c81868b017ffd13392a29ec0"
       },
       "execution_mode": "policy_choice",
       "model_role": "proposer",
@@ -1301,7 +1199,7 @@
         "tests/test_agent_proposal_skills.py",
         "tests/test_agent_skill_registry.py"
       ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -1314,13 +1212,11 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.proposal.minimum-experiment",
-        "skill_version": "v2",
+        "skill_version": "v6",
         "capability_id": "proposal.experiment.minimum.design",
         "input_schema": {
           "candidate_sha256": "sha256",
           "evidence_view_sha256": "sha256",
-          "feedback_decision_sha256": "sha256",
-          "implementation_review_sha256": "sha256",
           "method_sha256": "sha256"
         },
         "output_schema": {
@@ -1340,7 +1236,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": null,
-        "skill_spec_id": "skill-spec-eada1718b883ffff4b4eb89af10258aff64cc1729426a00729dc994047f30e99"
+        "skill_spec_id": "skill-spec-82304e78631bbb17ba472b8da1f164e1554accf690348f01ed163ca61e0d379f"
       },
       "execution_mode": "policy_choice",
       "model_role": "proposer",
@@ -1351,7 +1247,7 @@
         "tests/test_agent_proposal_skills.py",
         "tests/test_agent_skill_registry.py"
       ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -1370,7 +1266,8 @@
           "candidate_sha256": "sha256",
           "evidence_view_sha256": "sha256",
           "experiment_plan_sha256": "sha256",
-          "method_sha256": "sha256"
+          "method_sha256": "sha256",
+          "research_review_sha256": "sha256"
         },
         "output_schema": {
           "accepted": "boolean",
@@ -1392,7 +1289,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": null,
-        "skill_spec_id": "skill-spec-427ae57f99a33b88b97e1d7614f6fccf1eea5e5b79ae5798a0327b3f4f25c6f5"
+        "skill_spec_id": "skill-spec-c9ec3c1220fc85aee4c9ebab6894482aa9374b031b9c2beede3761bb1272e395"
       },
       "execution_mode": "reviewer_gate",
       "model_role": "scientific_reviewer",
@@ -1403,7 +1300,7 @@
         "tests/test_agent_proposal_skills.py",
         "tests/test_agent_skill_registry.py"
       ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -1416,7 +1313,7 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.proposal.design-revise",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "proposal.design.revise",
         "input_schema": {
           "candidate_sha256": "sha256",
@@ -1447,7 +1344,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": null,
-        "skill_spec_id": "skill-spec-eb991d0577c1fe6d25f9a7471e64563de4e1a7f0452e3a3ac3c38ebff4b8c0a2"
+        "skill_spec_id": "skill-spec-8170959280ef4961d5bb74bc7510cbd52fcbce957d2e30650cff2e837cb03af8"
       },
       "execution_mode": "policy_choice",
       "model_role": "proposer",
@@ -1458,7 +1355,7 @@
         "tests/test_agent_proposal_skills.py",
         "tests/test_agent_skill_registry.py"
       ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -1505,7 +1402,7 @@
         "tests/test_agent_proposal_skills.py",
         "tests/test_agent_skill_registry.py"
       ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     },
     {
@@ -1518,7 +1415,7 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.proposal.package-project",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "proposal.package.project",
         "input_schema": {
           "anchor_sha256": "sha256",
@@ -1527,8 +1424,6 @@
           "evidence_view_sha256": "sha256",
           "execution_card_sha256": "sha256",
           "experiment_plan_sha256": "sha256",
-          "hypothesis_review_sha256": "sha256",
-          "hypothesis_set_sha256": "sha256",
           "method_sha256": "sha256"
         },
         "output_schema": {
@@ -1546,7 +1441,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": null,
-        "skill_spec_id": "skill-spec-22d030c18f6793bedb874d6dd368997269498ef0f8a72a81f78349db670c9795"
+        "skill_spec_id": "skill-spec-df27179188d12185519632a024c2b0269f64ba72a93ae2b3b6699f07b5d36890"
       },
       "execution_mode": "kernel_auto",
       "model_role": null,
@@ -1557,15 +1452,15 @@
         "tests/test_agent_proposal_skills.py",
         "tests/test_agent_skill_registry.py"
       ],
-      "integration": "Python Skill and model port; T6 native EvidenceView and execution not assembled",
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
       "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
     }
   ],
   "excluded_entrypoints": [
     {
       "capability_id": "proposal.evidence.bind",
-      "reason": "v1 snapshot reader excluded; T3/T6 native binding required"
+      "reason": "Native evidence admission binds authoritative StateStore records outside these four packs; legacy snapshot binding is removed."
     }
   ],
-  "last_updated_feature_id": "P24-P5-W5"
+  "last_updated_feature_id": "P24-X10"
 }

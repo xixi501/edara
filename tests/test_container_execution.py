@@ -56,14 +56,15 @@ def setup(tmp_path, **options):
     source, inputs, operation = [tmp_path / p for p in ('code', 'inputs', 'operation')]
     source.mkdir()
     inputs.mkdir()
-    (source / 'experiment.py').write_text('print("experiment")')
+    (source / 'analyze.py').write_text('print("analysis")')
     docker = Docker(operation / 'outputs', **options)
     executor = DockerExperimentExecutor(executable=Path('docker'), context='desktop-linux',
         image='sha256:' + 'a' * 64, cpus=2, memory_bytes=1024**3, pids_limit=64,
         timeout_seconds=5, run_command=docker)
     args = dict(operation_directory=operation, operation_id='test-operation',
         source_directory=source, source_files=file_manifest(source), input_directory=inputs,
-        entrypoint='experiment.py', arguments=['--sample-count', '1'], kind='formal', card_sha256='b' * 64)
+        entrypoint='analyze.py', arguments=['--input', '/inputs/manifest.json', '--output', '/outputs/result.json'],
+        kind='formal', card_sha256='b' * 64)
     return executor, docker, args
 
 
@@ -74,7 +75,7 @@ def test_container_outputs_are_separate_and_preserved(tmp_path):
     for value in ('--read-only', '--network', '--cap-drop', '--user', '--pids-limit'):
         assert value in create
     assert create[create.index('--network') + 1] == 'none'
-    assert create[-4:] == ['-I', '/code/experiment.py', '--sample-count', '1']
+    assert create[-6:] == ['-I', '/code/analyze.py', '--input', '/inputs/manifest.json', '--output', '/outputs/result.json']
     assert all('/var/run/docker.sock' not in a for a in create)
     assert record['state'] == 'removed'
     assert record['result']['source_unchanged']

@@ -36,7 +36,7 @@ def test_current_completeness_binding_and_destinations():
             assert hashlib.sha256(recorded_bytes(target["path"])).hexdigest() == target["sha256"]
         for test in row["tests"]:
             assert recorded_bytes(test)
-    skills = json.loads((ROOT / "evaluation/manifests/agent-skill-inventory-v1.json").read_text(encoding="utf8"))
+    skills = json.loads(recorded_bytes("evaluation/manifests/agent-skill-inventory-v1.json"))
     capabilities = {row["capability_id"] for row in skills["skills"]}
     for row in manifest["items"]:
         assert set(row.get("capability_mapping", [])) <= capabilities, row["id"]
@@ -57,11 +57,11 @@ def test_design_authorities_and_method_attribution_are_local_and_complete():
     authorities = {row["change_kind"]: row["document"] for row in docset["change_authorities"]}
     assert authorities["future_agent_evolution_plan"] == "docs/plan.md"
     architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf8")
-    for expected in ("Coordinator", "ContextCapsule", "T3", "T4", "T5", "T6", "T7", "尚未", "来源 Evidence"):
+    for expected in ("Coordinator", "context capsule v4", "唯一权威", "StateRef", "完整审计", "联合评审"):
         assert expected in architecture
     plan = (ROOT / "docs/plan.md").read_text(encoding="utf8")
-    assert plan.index("| T2 补充") < plan.index("| T3")
-    for marker in ("V1.1", "V2", "V3", "worker", "W13/W14"):
+    assert plan.index("固定 branch") < plan.index("删除独立科学、上下文镜像")
+    for marker in ("P24-X10", "revision preview/apply", "增量", "验收后用冻结案例", "不支持跨源码续跑"):
         assert marker in plan
     methods = json.loads((ROOT / "evaluation/manifests/p24-external-skill-sources-v1.json").read_text(encoding="utf8"))
     assert all(row["adoption_mode"] == "method_only" and row["excluded_methods"] and row["license"] for row in methods["sources"])

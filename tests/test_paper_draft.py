@@ -1,55 +1,36 @@
+import json
+
+import pytest
+
 from edara.agent.paper_draft import build_claim_evidence_manifest, export_latex_bundle
+from edara.agent.paper_phase import build_paper_materials
+from edara.errors import ArtifactValidationError
+from test_paper_phase import _manuscript, _paper_payload
 
 
-def test_paper_manifest_uses_only_committed_result_materials():
-    package = {
-        "state_ref": {"run_id": "r", "revision": 1, "head_sha256": "a" * 64},
-        "materials": [
-            {"ref": {"sha256": "result"}, "value": {
-                "schema_version": "edara.experiment-result/v3",
-                "execution_card_sha256": "card",
-            }},
-            {"ref": {"sha256": "card"}, "value": {
-                "research_question": "What does this local test measure?",
-                "non_goals": ["No general claim"],
-            }},
-            {"ref": {"sha256": "review"}, "value": {
-                "schema_version": "edara.experiment-result-review/v1",
-                "result_sha256": "result", "verdict": "inconclusive",
-            }},
-        ],
-    }
+def _package():
+    materials = build_paper_materials(_paper_payload())
+    return dict(materials=materials, manuscript=_manuscript(materials,
+        evidence=[materials['bindings']['primary_execution_sha256']]))
+
+
+def test_manifest_preserves_reviewed_claim_and_analysis_reference():
+    package = _package()
     manifest = build_claim_evidence_manifest(package)
-    assert manifest["scientific_validity"] == "not_established"
-    assert manifest["claims"] == [{
-        "claim": "What does this local test measure?",
-        "status": "inconclusive", "evidence": ["result"],
-        "limitations": ["No general claim"],
-    }]
-    assert manifest["references"] == [{"ref": "result", "kind": "experiment_result",
-                                        "schema_version": "edara.experiment-result/v3"}]
+    assert manifest['claims'][0]['claim'] == package['manuscript']['claims'][0]['text']
+    assert manifest['claims'][0]['evidence_sha256'] == [package['materials']['bindings']['primary_execution_sha256']]
 
 
-def test_paper_manifest_does_not_invent_claim_without_bound_card_or_result():
-    package = {"state_ref": {"run_id": "r", "revision": 1, "head_sha256": "a" * 64},
-               "materials": [{"ref": {"sha256": "result"}, "value": {
-                   "schema_version": "edara.experiment-result/v3",
-                   "execution_card_sha256": "missing"}}]}
-    manifest = build_claim_evidence_manifest(package)
-    assert manifest["claims"] == []
-    assert manifest["references"] == []
+def test_source_export_rejects_old_unbound_package():
+    with pytest.raises(ArtifactValidationError, match='manuscript and materials'):
+        build_claim_evidence_manifest(dict(result_ref='result', question='Unbound claim'))
 
 
-def test_latex_bundle_preserves_bound_claim_and_scope(tmp_path):
-    package = {
-        "state_ref": {"run_id": "r", "revision": 1, "head_sha256": "a" * 64},
-        "question": "Does the local mechanism change the measured error?",
-        "result_ref": "result-ref",
-        "scientific_interpretation": {"verdict": "inconclusive"},
-        "non_goals": ["No general model claim"],
-    }
-    root = export_latex_bundle(package, tmp_path / "paper")
-    manifest = __import__("json").loads((root / "claim-evidence.json").read_text(encoding="utf-8"))
-    assert manifest["claims"][0]["evidence"] == ["result-ref"]
-    assert "inconclusive" in (root / "paper.tex").read_text(encoding="utf-8")
-    assert (root / "references.bib").is_file()
+def test_latex_bundle_preserves_citations_and_claim_manifest(tmp_path):
+    package = _package()
+    root = export_latex_bundle(package, tmp_path/'paper')
+    assert json.loads((root/'claim-evidence.json').read_text()) == build_claim_evidence_manifest(package)
+    assert r'\cite{source1}' in (root/'paper.tex').read_text()
+    assert 'Prior work' in (root/'references.bib').read_text()
+    with pytest.raises(Exception, match='empty destination'):
+        export_latex_bundle(package, root)

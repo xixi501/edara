@@ -103,7 +103,7 @@ class NativePolicyModel:
         from edara.errors import ArtifactValidationError
         from .output_feedback import ModelOutputError
         try:
-            from .experiment_feedback import validate_native_selection
-            return validate_native_selection(journal.store.view(),response,view=view)
+            from .policy import validate_policy_decision_v2
+            return validate_policy_decision_v2(response, view=view)
         except ArtifactValidationError as error:
             raise ModelOutputError(str(error)) from error

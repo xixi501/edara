@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 from . import proposal_contracts as contracts
-from .experiment_resources import RESOURCE_PREPARATION_SCHEMA, ENVIRONMENT_RESOURCE_SCHEMA, validate_resource_preparation
-from .exploration_basis import EXPLORATION_BASIS_SCHEMA, validate_exploration_basis
 from .evidence_state import read_evidence
 from .plan_state import read_plan
 from .proposal_skills import EVIDENCE_BIND_CAPABILITY, _ProposalSkill
@@ -11,13 +9,12 @@ from .research_capability_routing import research_node
 from .skill_contracts import build_skill_spec
 from .research_memory import context_query
 from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError
-from .exploration_design import REVISION_SCHEMA, PACKAGE_SCHEMA, validate_linked_revision, validate_joint_package
+from .exploration_design import REVISION_SCHEMA, validate_linked_revision
 from .paper_phase import (
     PAPER_EXPORT_SCHEMA,
     PAPER_MANUSCRIPT_SCHEMA,
     PAPER_MATERIALS_SCHEMA,
     PAPER_REVIEW_SCHEMA,
-    paper_configured,
     validate_paper_export,
     validate_paper_manuscript,
     validate_paper_materials,
@@ -27,27 +24,14 @@ from .paper_skills import PAPER_EXPORT_CAPABILITY
 
 PROPOSAL_VALIDATORS = {
     REVISION_SCHEMA: validate_linked_revision,
-    PACKAGE_SCHEMA: validate_joint_package,
-    contracts.PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA: contracts.validate_proposal_evidence_view,
-    contracts.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA: contracts.validate_proposal_evidence_view,
     contracts.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA: contracts.validate_proposal_evidence_view,
-    EXPLORATION_BASIS_SCHEMA: validate_exploration_basis,
     contracts.PROBLEM_ANCHOR_SCHEMA: contracts.validate_problem_anchor,
     contracts.HYPOTHESIS_CANDIDATE_SCHEMA: contracts.validate_hypothesis_candidate,
     contracts.HYPOTHESIS_SET_SCHEMA: contracts.validate_hypothesis_set,
-    contracts.HYPOTHESIS_REVIEW_SCHEMA: contracts.validate_hypothesis_review,
     contracts.METHOD_DESIGN_SCHEMA: contracts.validate_method_design,
-    contracts.MINIMUM_EXPERIMENT_PLAN_SCHEMA: contracts.validate_minimum_experiment_plan,
     contracts.COMPLETE_EXPERIMENT_PLAN_SCHEMA: contracts.validate_complete_experiment_plan,
     contracts.PROPOSAL_ISSUE_LEDGER_SCHEMA: contracts.validate_proposal_issue_ledger,
-    contracts.PROPOSAL_REVIEW_BUDGET_SCHEMA: contracts.validate_proposal_review_budget,
-    contracts.PROPOSAL_ADJUDICATION_SCHEMA: contracts.validate_proposal_adjudication,
-    contracts.PROPOSAL_REVISION_SCHEMA: contracts.validate_proposal_revision,
-    contracts.DIAGNOSTIC_EXECUTION_CARD_SCHEMA: contracts.validate_diagnostic_execution_card,
     contracts.COMPLETE_EXECUTION_CARD_SCHEMA: contracts.validate_complete_execution_card,
-    contracts.AGENT_PROPOSAL_PACKAGE_SCHEMA: contracts.validate_agent_proposal_package,
-    RESOURCE_PREPARATION_SCHEMA: validate_resource_preparation,
-    ENVIRONMENT_RESOURCE_SCHEMA: validate_resource_preparation,
     PAPER_MATERIALS_SCHEMA: validate_paper_materials,
     PAPER_MANUSCRIPT_SCHEMA: validate_paper_manuscript,
     PAPER_REVIEW_SCHEMA: validate_paper_review,
@@ -55,59 +39,27 @@ PROPOSAL_VALIDATORS = {
 }
 PROPOSAL_CODECS = tuple(ObjectCodec('research_artifact', schema, validator, 'artifact_json')
                         for schema, validator in sorted(PROPOSAL_VALIDATORS.items()))
-COMPLETION_SCHEMA = 'edara.agent-proposal-completion/v1'
-EXPERIMENT_COMPLETION_SCHEMA = 'edara.agent-experiment-completion/v1'
-EXPERIMENT_COMPLETION_V2_SCHEMA = 'edara.agent-experiment-completion/v2'
-
+COMPLETION_SCHEMA = 'edara.api-research-completion/v1'
 
 def validate_proposal_completion(value):
-    if (not isinstance(value, dict) or set(value) != {'schema_version','source_state_ref','material_refs',
-            'package_ref','evaluator_identity','verdict'} or value['schema_version'] != COMPLETION_SCHEMA):
-        raise StateStoreError('Native Proposal completion fields differ.')
+    if (not isinstance(value,dict) or set(value) != {'schema_version','source_state_ref','material_refs','verdict'}
+            or value['schema_version'] != COMPLETION_SCHEMA):
+        raise StateStoreError('API research completion fields differ.')
     StateRef.parse(value['source_state_ref'])
-    for ref in [value['package_ref'], *value['material_refs'].values()]:
-        ObjectRef.parse(ref)
-    contracts.validate_proposal_prefix_verdict(value['verdict'])
+    expected = ({'execution_card','evidence_view','candidate','method','experiment_plan','issue_ledger'}
+        if value['verdict'] == 'proposal_design_completed' else
+        {'execution_card','collection','analysis_plan','primary_execution','independent_execution',
+         'verification','result_review','paper_export'})
+    if set(value['material_refs']) != expected:
+        raise StateStoreError('API research completion material bindings differ.')
+    for reference in value['material_refs'].values():
+        if ObjectRef.parse(reference).kind != 'research_artifact':
+            raise StateStoreError('API research completion requires research artifacts.')
+    if value['verdict'] not in {'proposal_design_completed','paper_delivery_completed'}:
+        raise StateStoreError('API research completion requires reviewed design or paper delivery.')
     return value
-
 
 PROPOSAL_CODECS += (ObjectCodec('completion', COMPLETION_SCHEMA, validate_proposal_completion, 'artifact_json'),)
-
-
-def validate_experiment_completion(value):
-    if (not isinstance(value, dict) or set(value) != {'schema_version','source_state_ref',
-            'feedback_decision_ref','result_review_ref','experiment_result_ref','verdict'}
-            or value['schema_version'] != EXPERIMENT_COMPLETION_SCHEMA):
-        raise StateStoreError('Exploratory experiment completion fields differ.')
-    StateRef.parse(value['source_state_ref'])
-    for name in ('feedback_decision_ref','result_review_ref','experiment_result_ref'):
-        ObjectRef.parse(value[name])
-    if value['verdict'] not in {'feedback_round_completed'}:
-        raise StateStoreError('Exploratory experiment completion verdict is invalid.')
-    return value
-
-
-PROPOSAL_CODECS += (ObjectCodec('completion', EXPERIMENT_COMPLETION_SCHEMA,
-                                validate_experiment_completion, 'artifact_json'),)
-
-
-def validate_experiment_completion_v2(value):
-    if (not isinstance(value, dict) or set(value) != {'schema_version','source_state_ref',
-            'feedback_decision_ref','result_review_ref','experiment_result_ref',
-            'paper_export_ref','verdict'}
-            or value['schema_version'] != EXPERIMENT_COMPLETION_V2_SCHEMA):
-        raise StateStoreError('Paper-bound experiment completion fields differ.')
-    StateRef.parse(value['source_state_ref'])
-    for name in ('feedback_decision_ref','result_review_ref','experiment_result_ref','paper_export_ref'):
-        ObjectRef.parse(value[name])
-    if value['verdict'] not in {'paper_delivery_completed'}:
-        raise StateStoreError('Paper-bound completion verdict is invalid.')
-    return value
-
-
-PROPOSAL_CODECS += (ObjectCodec('completion', EXPERIMENT_COMPLETION_V2_SCHEMA,
-                                validate_experiment_completion_v2, 'artifact_json'),)
-
 
 def evidence_sources(view):
     return [dict(evidence=item, relation=view.read_object(ObjectRef.parse(item['artifact'])),
@@ -130,8 +82,8 @@ def derive_native_evidence_view(view, completion_ref, *, source_state_ref=None):
     if completion['verdict']['status'] == 'accepted_with_open_questions':
         coverage = view.read_object(ObjectRef.parse(completion['coverage_ref']))
         gaps = [
-            view.read_object(ObjectRef.parse(gap_ref))
-            for gap_ref in coverage['open_gap_sha256']
+            view.read_object(view.reference('research_artifacts', gap_sha))
+            for gap_sha in coverage['open_gap_sha256']
         ]
         open_questions = tuple(
             f"{gap['required_relation']}: {gap['description']}"
@@ -166,7 +118,6 @@ def derive_native_evidence_view(view, completion_ref, *, source_state_ref=None):
 
 def evidence_gate_nodes(view, completion_ref, *, completion=None):
     from .research_evidence_skills import EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY
-    from .run_control import control_config
     nodes = [dict(n) for n in read_plan(view)['nodes']]
     node_by_id = {node['node_id']: node for node in nodes}
     completion_ref = (
@@ -201,12 +152,7 @@ def evidence_gate_nodes(view, completion_ref, *, completion=None):
     if node_by_id[coverage_node]['state'] not in {'invalidated', 'superseded'}:
         dependencies.add(coverage_node)
     dependencies = sorted(dependencies)
-    target = control_config(view)['target']
-    if target == 'proposal-prefix':
-        capability = EVIDENCE_BIND_CAPABILITY
-    else:
-        capability = EVIDENCE_BIND_CAPABILITY
-    node = research_node(capability, dependencies,
+    node = research_node(EVIDENCE_BIND_CAPABILITY, dependencies,
                          {'completion_ref': completion_ref.as_dict()}, state='ready')
     if any(n['node_id'] == node['node_id'] for n in nodes):
         raise StateStoreError('W11 gate was already consumed.')
@@ -246,7 +192,7 @@ class NativeEvidenceBindSkill(_ProposalSkill):
 def validate_native_proposal_transition(view, batch):
     """Recompute binding outputs; unreviewed or partial Evidence cannot enter Proposal."""
     import json
-    from .proposal_skills import HYPOTHESIS_REVIEW_CAPABILITY, DESIGN_REVIEW_CAPABILITY
+    from .proposal_skills import DESIGN_REVIEW_CAPABILITY
     for update in batch.updates:
         if update.collection == 'skill_invocations':
             from .research_kernel import native_kernel
@@ -260,7 +206,7 @@ def validate_native_proposal_transition(view, batch):
         request = view.read_object(update.value)
         invocation_id = request['operation_id'].split(':model:',1)[0]
         prepared = view.get('skill_invocations',invocation_id)
-        if prepared is None or prepared['invocation']['capability_id'] not in {HYPOTHESIS_REVIEW_CAPABILITY,DESIGN_REVIEW_CAPABILITY}:
+        if prepared is None or prepared['invocation']['capability_id'] != DESIGN_REVIEW_CAPABILITY:
             continue
         query = context_query(request)
         prompt = json.loads(query.split('\n<output_correction>\n',1)[0])
@@ -271,17 +217,9 @@ def validate_native_proposal_transition(view, batch):
             raise StateStoreError('Proposal review history differs from its issue-bound revision sources.')
     executions = [u for u in batch.updates if u.collection == 'executions']
     native_views = [u for u in batch.updates if u.collection == 'research_artifacts'
-                    and u.value.object_schema in {contracts.PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
-                                                  contracts.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA,
-                                                  contracts.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA}]
+                    and u.value.object_schema == contracts.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA]
     if native_views and not executions:
         raise StateStoreError('Native Proposal Evidence cannot bypass its binding execution.')
-    from .experiment_cycle import ISOLATED_IMPLEMENTATION_SCHEMA, ISOLATED_ATTEMPT_SCHEMA, ISOLATED_RESULT_SCHEMA
-    from .experiment_feedback import FEEDBACK_SCHEMA
-    if not executions and any(u.collection == 'research_artifacts' and u.value.object_schema in {
-            ISOLATED_IMPLEMENTATION_SCHEMA, ISOLATED_ATTEMPT_SCHEMA, ISOLATED_RESULT_SCHEMA, FEEDBACK_SCHEMA}
-            for u in batch.updates):
-        raise StateStoreError('Isolated experiment artifacts require their native research execution.')
     for update in executions:
         execution = view.read_object(update.value)
         prepared = view.read_object(ObjectRef.parse(execution['prepared_ref']))
@@ -290,47 +228,20 @@ def validate_native_proposal_transition(view, batch):
         validate_proposal_review_response(view, execution, batch)
         from .exploration_design import validate_linked_execution
         validate_linked_execution(view, execution, batch)
-        from .experiment_resources import validate_environment_execution
-        validate_environment_execution(view, execution, batch)
-        from .isolated_experiment import validate_native_isolated_execution
-        validate_native_isolated_execution(view, execution, batch)
         from .skill_contracts import canonical_sha256
         expected_artifacts = set(execution['skill_result']['output_artifact_sha256']) | {
             canonical_sha256(item) for item in proposal_observations(view, update.value, batch.audit_refs)}
         actual_artifacts = [u.key for u in batch.updates if u.collection == 'research_artifacts']
         if set(actual_artifacts) != expected_artifacts or len(actual_artifacts) != len(expected_artifacts):
             raise StateStoreError('Research artifacts differ from Skill outputs and coordinator observations.')
-        from .exploration_basis import EXPLORATION_BIND_CAPABILITY, build_exploration_view
-        from .research_design import CAPABILITY as RESEARCH_BIND_CAPABILITY, derive_binding
-        if call['capability_id'] == RESEARCH_BIND_CAPABILITY:
-            basis, bound, scope = derive_binding(view, call)
-            for key, value in (('basis_sha256', basis), ('evidence_view_sha256', bound), ('scope_sha256', scope)):
-                sha = execution['skill_result']['outputs'][key]
-                matches = [u for u in batch.updates if u.collection == 'research_artifacts' and u.key == sha]
-                if len(matches) != 1 or view.read_object(matches[0].value) != value:
-                    raise StateStoreError('Research design binding differs from its Policy-selected native sources.')
-            continue
-        if call['capability_id'] == 'experiment.design.adopt':
-            # The dedicated validator rebuilds the complete adopted view and
-            # design from captured input; no old control/completion is imported.
-            from .experiment_input import validate_adoption_transition
-            validate_adoption_transition(view, batch)
-            continue
-        if call['capability_id'] not in {EVIDENCE_BIND_CAPABILITY, EXPLORATION_BIND_CAPABILITY}:
+        if call['capability_id'] != EVIDENCE_BIND_CAPABILITY:
             if native_views:
                 raise StateStoreError('Only native Evidence binding may produce a Proposal view.')
             continue
-        if call['capability_id'] == EVIDENCE_BIND_CAPABILITY:
-            ref = view.reference('completions', call['inputs']['completion_sha256'])
-            if ref is None:
-                raise StateStoreError('Proposal execution lacks a committed gate.')
-            expected = derive_native_evidence_view(view, ref.as_dict(), source_state_ref=call['source_state_ref'])
-        else:
-            basis_ref = view.reference('exploration_basis', 'current')
-            if basis_ref is None or basis_ref.sha256 != call['inputs']['basis_sha256']:
-                raise StateStoreError('Exploration binding lacks its frozen basis.')
-            expected = build_exploration_view(basis=view.read_object(basis_ref),
-                                              source_state_ref=call['source_state_ref'])
+        ref = view.reference('completions', call['inputs']['completion_sha256'])
+        if ref is None:
+            raise StateStoreError('Proposal execution lacks a committed gate.')
+        expected = derive_native_evidence_view(view, ref.as_dict(), source_state_ref=call['source_state_ref'])
         sha = execution['skill_result']['outputs']['evidence_view_sha256']
         outputs = [u for u in batch.updates if u.collection == 'research_artifacts' and u.key == sha]
         if len(outputs) != 1 or view.read_object(outputs[0].value) != expected:
@@ -340,182 +251,119 @@ def validate_native_proposal_transition(view, batch):
 def derive_proposal_completion(view):
     from .completion_checks import validate_review_causality
     from .execution_state import read_skill_executions
-    from .proposal_skills import PACKAGE_PROJECT_CAPABILITY, HYPOTHESIS_REVIEW_CAPABILITY, DESIGN_REVIEW_CAPABILITY
+    from .proposal_skills import DESIGN_REVIEW_CAPABILITY, EXECUTION_CARD_CAPABILITY
     from .research_workspace_v2 import ResearchArtifactReadView
-    from .task_state import read_task_root
-    from .store_v2 import digest
     plan = read_plan(view)
-    nodes = {n['node_id']:n for n in plan['nodes']}
-    executions = read_skill_executions(view)
-    packages = [e for e in executions if e['skill_invocation']['capability_id'] == PACKAGE_PROJECT_CAPABILITY
-                and nodes[e['skill_invocation']['plan_node_id']]['state'] == 'verified']
-    if len(packages) != 1:
-        raise StateStoreError('Proposal completion requires one verified native package execution.')
-    execution = packages[0]
-    package_ref = view.reference('research_artifacts', execution['skill_result']['outputs']['proposal_package_sha256'])
-    package = view.read_object(package_ref)
+    nodes = {node['node_id']:node for node in plan['nodes']}
+    executions = [entry for entry in read_skill_executions(view)
+        if nodes[entry['skill_invocation']['plan_node_id']]['state'] == 'verified'
+        and entry['skill_result']['status'] == 'completed']
+    cards = [entry for entry in executions if entry['skill_invocation']['capability_id'] == EXECUTION_CARD_CAPABILITY]
+    if not cards:
+        raise StateStoreError('Proposal completion requires its reviewed execution card.')
+    source = cards[-1]
+    dependencies = nodes[source['skill_invocation']['plan_node_id']]['dependencies']
+    reviews = [entry for entry in executions
+        if entry['skill_invocation']['plan_node_id'] in dependencies
+        and entry['skill_invocation']['capability_id'] == DESIGN_REVIEW_CAPABILITY]
+    if len(reviews) != 1:
+        raise StateStoreError('Proposal card requires one active joint design review.')
+    review = reviews[0]
+    hashes = {key:source['skill_invocation']['inputs'][key + '_sha256']
+              for key in ('evidence_view','candidate','method','experiment_plan')}
+    hashes.update(execution_card=source['skill_result']['outputs']['execution_card_sha256'],
+                  issue_ledger=review['skill_result']['outputs']['ledger_sha256'])
+    refs = {key:view.reference('research_artifacts',sha) for key,sha in hashes.items()}
+    if any(ref is None for ref in refs.values()):
+        raise StateStoreError('Proposal completion lacks its committed design materials.')
     workspace = ResearchArtifactReadView(view)
-    fields = {'problem_anchor':'anchor_sha256','evidence_view':'evidence_view_sha256',
-              'hypothesis_review':'hypothesis_review_sha256','method':'method_sha256',
-              'experiment_plan':'experiment_plan_sha256','diagnostic_card':'diagnostic_card_sha256',
-              'issue_ledger':'design_ledger_sha256'}
-    refs = {name:view.reference('research_artifacts',package[field]) for name,field in fields.items()}
-    refs['hypothesis_set'] = view.reference('research_artifacts',execution['skill_invocation']['inputs']['hypothesis_set_sha256'])
-    materials = {name:view.read_object(ref) for name,ref in refs.items()}
-    evidence_view = materials['evidence_view']
-    expected = derive_native_evidence_view(view, evidence_view['completion_ref'],
-                                           source_state_ref=evidence_view['source_state_ref'])
-    if evidence_view != expected:
-        raise StateStoreError('Proposal package uses stale or incomplete Evidence.')
-    attempts = [view.read_object(ref) for _,ref in view.references('action_attempts')]
-    for name,capability,output in [('hypothesis_review',HYPOTHESIS_REVIEW_CAPABILITY,'review_sha256'),
-                                   ('issue_ledger',DESIGN_REVIEW_CAPABILITY,'ledger_sha256')]:
-        review = materials[name]
-        validate_review_causality(plan=plan, executions=executions, attempts=attempts, review=review,
-            review_sha256=refs[name].sha256, receipt=workspace.read_json(review['reviewer_receipt_sha256']),
-            capability=capability, output_name=output)
-    bindings = {'problem_anchor_bound':'problem_anchor','hypothesis_available':'hypothesis_set',
-        'hypothesis_selected':'hypothesis_set','hypothesis_reviewed':'hypothesis_review','method_evidence_bound':'method',
-        'minimum_experiment_falsifiable':'experiment_plan','proposal_review_complete':'issue_ledger',
-        'blocking_issues_resolved':'issue_ledger','diagnostic_handoff_verified':'diagnostic_card'}
-    obligation_state = contracts.build_proposal_obligation_state(satisfied={k:refs[v].sha256 for k,v in bindings.items()})
-    evaluator = read_task_root(view)['reviewer_identity']
-    prefix = view.read_object(ObjectRef.parse(evidence_view['completion_ref']))['verdict']
-    verdict = contracts.evaluate_proposal_prefix(package=package, **materials,
-        evidence_prefix_verdict=prefix, evidence_sources=evidence_sources(view),
-        obligation_state=obligation_state, evaluator_identity=evaluator)
-    return dict(schema_version=COMPLETION_SCHEMA, source_state_ref=view.state_ref.as_dict(),
-                package_ref=package_ref.as_dict(), material_refs={k:v.as_dict() for k,v in refs.items()},
-                evaluator_identity=evaluator, verdict=verdict)
+    ledger = contracts.validate_proposal_issue_ledger(workspace.read_json(hashes['issue_ledger']))
+    if (any(issue['status'] == 'open' for issue in ledger['issues'])
+            or any(review['skill_invocation']['inputs'].get(key + '_sha256') != hashes[key]
+                   for key in ('evidence_view','candidate','method','experiment_plan'))):
+        raise StateStoreError('Proposal completion requires the reviewed unchanged design without open issues.')
+    card = contracts.validate_complete_execution_card(workspace.read_json(hashes['execution_card']))
+    if any(card[key + '_sha256'] != hashes[key] for key in ('evidence_view','candidate','method','experiment_plan')):
+        raise StateStoreError('Proposal execution card differs from its reviewed design.')
+    evidence_view = workspace.read_json(hashes['evidence_view'])
+    if evidence_view != derive_native_evidence_view(view,evidence_view['completion_ref'],
+                                                   source_state_ref=evidence_view['source_state_ref']):
+        raise StateStoreError('Proposal completion uses stale evidence.')
+    validate_review_causality(plan=plan, executions=executions,
+        attempts=[view.read_object(ref) for _,ref in view.references('action_attempts')],
+        review=ledger, review_sha256=hashes['issue_ledger'],
+        receipt=workspace.read_json(ledger['reviewer_receipt_sha256']),
+        capability=DESIGN_REVIEW_CAPABILITY, output_name='ledger_sha256')
+    return validate_proposal_completion(dict(schema_version=COMPLETION_SCHEMA,
+        source_state_ref=view.state_ref.as_dict(),material_refs={key:ref.as_dict() for key,ref in refs.items()},
+        verdict='proposal_design_completed'))
 
 
 def target_completion(view):
     from .run_control import control_config, derive_completion
-    from .experiment_skills import EXPERIMENT_CAPABILITIES
-    from .proposal_skills import PROPOSAL_CAPABILITIES
-    target = control_config(view)['target']
-    if target == 'exploratory-experiment':
-        active = [
-            node
-            for node in read_plan(view)['nodes']
-            if node['state'] not in {'invalidated', 'superseded'}
-        ]
-        if any(
-            node['capability_id'] in EXPERIMENT_CAPABILITIES
-            for node in active
-        ):
-            return derive_experiment_completion(view)
-        if any(
-            node['capability_id'] in PROPOSAL_CAPABILITIES
-            for node in active
-        ):
-            return derive_proposal_completion(view)
-        return derive_completion(view)
-    if target == 'proposal-prefix' and any(
-        n['state'] not in {'invalidated', 'superseded'}
-        and n['capability_id'] in PROPOSAL_CAPABILITIES
-        for n in read_plan(view)['nodes']
-    ):
-        return derive_proposal_completion(view)
+    from .proposal_capability_routing import PROPOSAL_CAPABILITIES
+    if any(n['state'] not in {'invalidated','superseded'} and n['capability_id'] in PROPOSAL_CAPABILITIES
+           for n in read_plan(view)['nodes']):
+        return (derive_proposal_completion(view) if control_config(view)['target'] == 'proposal-prefix'
+                else derive_experiment_completion(view))
     return derive_completion(view)
 
 
 def completion_status(completion, target):
-    if completion['schema_version'] == EXPERIMENT_COMPLETION_V2_SCHEMA:
-        return 'completed'
-    if completion['schema_version'] == EXPERIMENT_COMPLETION_SCHEMA:
-        return 'completed'
     if completion['schema_version'] == COMPLETION_SCHEMA:
-        return 'completed' if completion['verdict']['status'] == 'ready_for_diagnostic' else 'paused'
-    if completion['verdict']['status'] not in {
-        'accepted',
-        'accepted_with_open_questions',
-    }:
+        if completion['verdict'] == 'proposal_design_completed':
+            return 'completed' if target == 'proposal-prefix' else 'running'
+        return 'completed'
+    status = completion['verdict']['status']
+    if status not in {'accepted','accepted_with_open_questions'}:
         return 'paused'
-    if completion['verdict']['status'] == 'accepted_with_open_questions':
-        return 'completed' if target == 'evidence-prefix' else 'running'
     return 'completed' if target == 'evidence-prefix' else 'running'
 
 
 def derive_experiment_completion(view):
-    from .experiment_skills import FEEDBACK_ACTIONS, RESULT_REVIEW_CAPABILITY, EXPERIMENT_RUN_CAPABILITY
-    from .measurement_skills import VERIFY_CAPABILITY
     from .execution_state import read_skill_executions
-    plan = read_plan(view)
-    nodes = {item['node_id']: item for item in plan['nodes']}
-    executions = [item for item in read_skill_executions(view)
-                  if nodes[item['skill_invocation']['plan_node_id']]['state'] == 'verified']
-    decisions = [item for item in executions if item['skill_invocation']['capability_id'] in FEEDBACK_ACTIONS]
-    if not decisions:
-        raise StateStoreError('Exploratory completion requires a Policy-selected feedback action.')
-    decision = decisions[-1]
-    from .research_cycle import continuous_research, can_finish_research
-    if continuous_research(view) and not can_finish_research(view, plan=plan):
-        raise StateStoreError('Continuous research completes only after a committed Policy stop.')
-    decision_node = nodes[decision['skill_invocation']['plan_node_id']]
-    if len(decision_node['dependencies']) != 1:
-        raise StateStoreError('Exploratory feedback does not bind one result review.')
-    review_node_id = str(decision_node['dependencies'][0])
-    decision_ref = view.reference('research_artifacts',
-        decision['skill_result']['outputs']['feedback_decision_sha256'])
-    review_execution = next((item for item in executions
-        if item['skill_invocation']['capability_id'] == RESULT_REVIEW_CAPABILITY
-        and item['skill_invocation']['plan_node_id'] == review_node_id), None)
-    review_node = nodes.get(review_node_id)
-    run_node_id = (str(review_node['dependencies'][0])
-                   if review_node is not None and len(review_node['dependencies']) == 1 else None)
-    run_execution = next((item for item in executions
-        if item['skill_invocation']['capability_id'] in {EXPERIMENT_RUN_CAPABILITY, VERIFY_CAPABILITY}
-        and item['skill_invocation']['plan_node_id'] == run_node_id), None)
-    if decision_ref is None or review_execution is None or run_execution is None:
-        raise StateStoreError('Exploratory completion lacks its result chain.')
-    from .experiment_feedback import require_executed_followup
-    require_executed_followup(view.read_object(decision_ref), decision_node['node_id'], nodes, executions)
-    review_ref = view.reference('research_artifacts',
-        review_execution['skill_result']['outputs']['result_review_sha256'])
-    result_ref = view.reference('research_artifacts',
-        run_execution['skill_result']['outputs']['experiment_result_sha256'])
-    if review_ref is None or result_ref is None:
-        raise StateStoreError('Exploratory completion result chain is unavailable.')
-    if view.read_object(review_ref)['result_sha256'] != result_ref.sha256:
-        raise StateStoreError('Exploratory completion review refers to a different result.')
-    if paper_configured(view):
-        exports = [item for item in executions
-                   if item['skill_invocation']['capability_id'] == PAPER_EXPORT_CAPABILITY
-                   and item['skill_result']['status'] == 'completed']
-        if not exports:
-            raise StateStoreError('Continuous paper delivery requires a committed PDF export.')
-        export_execution = exports[-1]
-        export_ref = view.reference('research_artifacts',
-            export_execution['skill_result']['outputs']['paper_export_sha256'])
-        if export_ref is None:
-            raise StateStoreError('Paper export completion lacks its committed export record.')
-        export = validate_paper_export(view.read_object(export_ref))
-        manuscript_ref = view.reference('research_artifacts', export['manuscript_sha256'])
-        review_ref = view.reference('research_artifacts', export['review_sha256'])
-        materials_ref = view.reference('research_artifacts', export['materials_sha256'])
-        if manuscript_ref is None or review_ref is None or materials_ref is None:
-            raise StateStoreError('Paper export completion lacks its fixed source materials.')
-        manuscript = validate_paper_manuscript(view.read_object(manuscript_ref))
-        review = validate_paper_review(view.read_object(review_ref))
-        materials = validate_paper_materials(view.read_object(materials_ref))
-        if (review['verdict'] != 'accepted'
-                or review['manuscript_sha256'] != manuscript_ref.sha256
-                or manuscript['materials_sha256'] != materials_ref.sha256
-                or export['source_state_ref'] != view.state_ref.as_dict()):
-            raise StateStoreError('Paper export is not bound to its accepted fixed state.')
-        return validate_experiment_completion_v2(dict(
-            schema_version=EXPERIMENT_COMPLETION_V2_SCHEMA,
-            source_state_ref=view.state_ref.as_dict(),
-            feedback_decision_ref=decision_ref.as_dict(),
-            result_review_ref=review_ref.as_dict(),
-            experiment_result_ref=result_ref.as_dict(),
-            paper_export_ref=export_ref.as_dict(),
-            verdict='paper_delivery_completed'))
-    return validate_experiment_completion(dict(schema_version=EXPERIMENT_COMPLETION_SCHEMA,
-        source_state_ref=view.state_ref.as_dict(), feedback_decision_ref=decision_ref.as_dict(),
-        result_review_ref=review_ref.as_dict(), experiment_result_ref=result_ref.as_dict(),
-        verdict='feedback_round_completed'))
+    from .api_analysis import validate_review, validate_verification
+    from .api_analysis_skills import RESULT_REVIEW, verified_inputs
+    from .research_workspace_v2 import ResearchArtifactReadView
+    nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
+    executions = [e for e in read_skill_executions(view)
+        if nodes[e['skill_invocation']['plan_node_id']]['state'] == 'verified'
+        and e['skill_result']['status'] == 'completed']
+    reviews = [e for e in executions if e['skill_invocation']['capability_id'] == RESULT_REVIEW]
+    exports = [e for e in executions if e['skill_invocation']['capability_id'] == PAPER_EXPORT_CAPABILITY]
+    if not reviews or not exports:
+        raise StateStoreError('API research completion requires independent results and an accepted PDF export.')
+    workspace = ResearchArtifactReadView(view)
+    review_sha = reviews[-1]['skill_result']['outputs']['result_review_sha256']
+    review = validate_review(workspace.read_json(review_sha))
+    if not review['scientifically_valid']:
+        raise StateStoreError('A rejected result cannot complete the research.')
+    verification = validate_verification(workspace.read_json(review['verification_sha256']))
+    _, _, _, comparison = verified_inputs(workspace,{**review,
+        'independent_execution_sha256':verification['independent_execution_sha256']})
+    if not verification['passed'] or comparison != {k:verification[k] for k in ('passed','checks')}:
+        raise StateStoreError('Completion requires reproducible agreement of the frozen analyses.')
+    export_sha = exports[-1]['skill_result']['outputs']['paper_export_sha256']
+    export = validate_paper_export(workspace.read_json(export_sha))
+    paper_review = validate_paper_review(workspace.read_json(export['review_sha256']))
+    manuscript = validate_paper_manuscript(workspace.read_json(export['manuscript_sha256']))
+    materials = validate_paper_materials(workspace.read_json(export['materials_sha256']))
+    if (paper_review['verdict'] != 'accepted'
+            or paper_review['manuscript_sha256'] != export['manuscript_sha256']
+            or manuscript['materials_sha256'] != export['materials_sha256']
+            or materials['bindings']['result_review_sha256'] != review_sha
+            or materials['bindings']['verification_sha256'] != review['verification_sha256']):
+        raise StateStoreError('Paper export differs from its accepted frozen analysis materials.')
+    hashes = {key:review[key + '_sha256'] for key in
+              ('execution_card','collection','analysis_plan','primary_execution','verification')}
+    hashes.update(independent_execution=verification['independent_execution_sha256'],
+                  result_review=review_sha,paper_export=export_sha)
+    references = {key:view.reference('research_artifacts',sha) for key,sha in hashes.items()}
+    if any(ref is None for ref in references.values()):
+        raise StateStoreError('API completion lacks its committed artifacts.')
+    return validate_proposal_completion(dict(schema_version=COMPLETION_SCHEMA,
+        source_state_ref=view.state_ref.as_dict(),material_refs={k:v.as_dict() for k,v in references.items()},
+        verdict='paper_delivery_completed'))
 
 
 def proposal_observations(view, execution_ref, output_refs):
@@ -546,8 +394,7 @@ def proposal_pivot(context, *, call, result, attempt_sha256):
     if capability == DESIGN_REVISE_CAPABILITY:
         revision = contracts.validate_proposal_revision(context.workspace.read_json(result['outputs']['revision_sha256']))
         return owner.revision_reduction(context,node_id=node_id,attempt_sha256=attempt_sha256,
-            namespaces=(set(revision['changes']) if revision['schema_version'] == REVISION_SCHEMA else
-                        {operation['path'].split('/')[1] for operation in revision['operations']}))
+            namespaces=set(revision['changes']))
     if node_id.startswith(REQUEST_EVIDENCE_PREFIX):
         reduction = owner.recovery_query_reduction(context,node_id=node_id,attempt_sha256=attempt_sha256,
                                                    query_plan_sha256=result['outputs']['query_plan_sha256'])
@@ -567,11 +414,35 @@ def proposal_pivot(context, *, call, result, attempt_sha256):
 def proposal_review_history(view, invocation_id):
     """Exact prior issues and changes for a re-review; no researcher self-verdict."""
     from .proposal_capability_routing import REVISION_CONTINUATION_PREFIX
-    from .proposal_skills import HYPOTHESIS_REVIEW_CAPABILITY, DESIGN_REVIEW_CAPABILITY
+    from .proposal_skills import DESIGN_REVIEW_CAPABILITY
+    from .api_analysis_skills import RESULT_REVIEW
+    from .paper_skills import PAPER_REVIEW_CAPABILITY
+    from .execution_state import read_skill_executions
     prepared = view.get('skill_invocations',invocation_id)
-    if prepared is None or prepared['invocation']['capability_id'] not in {HYPOTHESIS_REVIEW_CAPABILITY,DESIGN_REVIEW_CAPABILITY}:
+    if prepared is None or prepared['invocation']['capability_id'] != DESIGN_REVIEW_CAPABILITY:
         return []
     nodes = {n['node_id']:n for n in read_plan(view)['nodes']}
+    selected = nodes[prepared['invocation']['plan_node_id']]
+    for execution in reversed(read_skill_executions(view)):
+        call = execution['skill_invocation']
+        if call['plan_node_id'] not in selected['dependencies']:
+            continue
+        field = {RESULT_REVIEW:'result_review_sha256', PAPER_REVIEW_CAPABILITY:'paper_review_sha256'}.get(call['capability_id'])
+        if field is not None:
+            ref = view.reference('research_artifacts', execution['skill_result']['outputs'][field])
+            if ref is None:
+                raise StateStoreError('Scientific design re-review lacks its source review.')
+            review = view.read_object(ref)
+            material_keys = (('analysis_plan', 'primary_execution', 'verification')
+                if call['capability_id'] == RESULT_REVIEW else ('manuscript', 'materials'))
+            materials = {}
+            for key in material_keys:
+                material_ref = view.reference('research_artifacts', review[key + '_sha256'])
+                if material_ref is None:
+                    raise StateStoreError('Scientific design re-review lacks its rejected materials.')
+                materials[key] = dict(reference=material_ref.as_dict(), value=view.read_object(material_ref))
+            return [dict(kind='scientific_result_revision', review_ref=ref.as_dict(),
+                         source_review=review, original_issues=review['issues'], materials=materials)]
     frontier, seen = [prepared['invocation']['plan_node_id']], set()
     attempts = {ref.sha256:ref for _,ref in view.references('action_attempts')}
     while frontier:
@@ -592,9 +463,8 @@ def proposal_review_history(view, invocation_id):
                 ledger,revision = view.read_object(ledger_ref),view.read_object(revision_ref)
                 return [dict(kind='issue_bound_revision',source_attempt_ref=ref.as_dict(),
                     issue_ledger_ref=ledger_ref.as_dict(),revision_ref=revision_ref.as_dict(),
-                    original_issues=ledger['issues'],changes=(dict(changed_artifacts=revision['changes'],
-                        responses=revision['responses'], reason=revision['reason'])
-                        if revision['schema_version'] == REVISION_SCHEMA else revision['operations']))]
+                    original_issues=ledger['issues'],changes=dict(changed_artifacts=revision['changes'],
+                        responses=revision['responses'], reason=revision['reason']))]
             next_layer.extend(nodes[node_id]['dependencies'])
         frontier = next_layer
     # A new EvidenceView after an actual W11 return carries the original gap,

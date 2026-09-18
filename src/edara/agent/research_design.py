@@ -98,18 +98,17 @@ def material_options(view):
 
 
 def _projected_evidence_chain_ready(context):
-    """Require one current, gap-free reviewed evidence chain for new runs."""
+    """Require current independently reviewed evidence, allowing explicit gaps."""
 
     if context.store.view.get('run_control', 'current') is None:
         return True
-    from .evidence_planning import current_gap_sha256
-    from .run_control import completion_materials
+    from .run_control import derive_completion
 
     try:
-        completion_materials(context.store.view)
+        completion = derive_completion(context.store.view)
     except StateStoreError:
         return False
-    return current_gap_sha256(context) is None
+    return completion['verdict']['status'] in {'accepted', 'accepted_with_open_questions'}
 
 
 def choices(context):
@@ -119,8 +118,6 @@ def choices(context):
     view, plan = context.store.view, context.plan
     if (CAPABILITY not in context.task_root['allowed_capabilities']
             or control_config(view)['target'] != 'exploratory-experiment'
-            or view.reference('exploration_basis', 'current') is not None
-            or view.reference('experiment_inputs', 'current') is not None
             or any(n['state'] in {'ready', 'pending'} for n in plan['nodes'])
             or any(n['capability_id'].startswith('proposal.') and n['state'] not in {'superseded', 'invalidated'}
                    for n in plan['nodes'])):
@@ -139,6 +136,8 @@ def choices(context):
         material = option['material']
         description = (
             'Use the current independently reviewed evidence chain to draft a research design. '
+            'In research_intent, state the evidence basis, remaining uncertainties, and bounded research question. '
+            'Open evidence gaps remain limitations for the joint design review. '
             if projected else
             'Use selected current materials to draft a research design. '
             'Full W11 coverage is not required; preserve source status and limitations. '

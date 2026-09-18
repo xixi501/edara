@@ -30,6 +30,12 @@ def _latest_gap(context):
     for execution in reversed(execution_history(context.store)):
         call = execution["skill_invocation"]
         result = execution["skill_result"]
+        if (call['plan_node_id'].startswith('node-proposal-request-evidence-')
+                and result['status'] == 'completed'
+                and any(n['node_id'] == call['plan_node_id'] and n['state'] == 'verified'
+                        for n in context.plan['nodes'])):
+            gap_sha = call['inputs']['evidence_gap_sha256']
+            return gap_sha, validate_evidence_gap(context.workspace.read_json(gap_sha))
         if (
             call["capability_id"] == EVIDENCE_COVERAGE_CAPABILITY
             and result["status"] == "completed"
@@ -73,6 +79,18 @@ def choices(context):
     if not active_supplementation(context):
         return []
     from .research_capability_routing import outputs_by_node, research_node
+    from .discovery_planning import proposal_recovery_nodes, active_discovery, choices as discovery_choices
+    from .research_evidence_skills import FULLTEXT_ACQUIRE_CAPABILITY
+
+    recovery = proposal_recovery_nodes(context.plan)
+    recovery_choices = []
+    if recovery:
+        if active_discovery(context.plan):
+            recovery_choices = discovery_choices(context, after_shortlist=True)
+        else:
+            from .atomization_planning import choices as atomization_choices
+            recovery_choices = [choice for choice in atomization_choices(context, supplement=True)
+                                if choice['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY]
 
     plan = context.plan
     outputs = outputs_by_node(context.store)
@@ -91,18 +109,9 @@ def choices(context):
         if node["capability_id"] == ATOM_FOCUS_CAPABILITY
     ]
     focus_node = focus_nodes[-1] if focus_nodes else None
-    if focus_node is not None:
-        focus_sha = outputs[focus_node]["focus_portfolio_sha256"]
-    else:
-        from .research_checkpoint import checkpoint_output
-
-        focus_sha = checkpoint_output(
-            context.store.view,
-            capability_id=ATOM_FOCUS_CAPABILITY,
-            name="focus_portfolio_sha256",
-        )
-        if focus_sha is None:
-            return []
+    if focus_node is None:
+        return []
+    focus_sha = outputs[focus_node]["focus_portfolio_sha256"]
     evidence_query_nodes = [
         key
         for key, node in active.items()
@@ -117,7 +126,7 @@ def choices(context):
         if node["capability_id"] == TOPIC_FRAME_CAPABILITY
     ]
     topic_node = topic_nodes[-1] if topic_nodes else None
-    offered = []
+    offered = recovery_choices
 
     def add(capability, dependencies, description, materials):
         node = research_node(
@@ -159,23 +168,22 @@ def choices(context):
         ensure_ascii=True,
         separators=(",", ":"),
     )
-    from .research_progress import query_plan_cycle_stagnated
-
-    if not query_plan_cycle_stagnated(context.store.view):
-        add(
-            QUERY_PLAN_CAPABILITY,
-            [node for node in (topic_node, focus_node) if node is not None],
-            "Search for new literature that directly addresses this reviewed coverage gap: "
-            + compact_gap,
-            ["gap:" + gap_sha],
-        )
+    add(
+        QUERY_PLAN_CAPABILITY,
+        sorted({node for node in (topic_node, focus_node) if node is not None}
+               | {key for key in recovery if nodes[key]['capability_id'] == QUERY_PLAN_CAPABILITY}),
+        "Search for new literature that directly addresses this reviewed coverage gap: "
+        + compact_gap,
+        ["gap:" + gap_sha],
+    )
     for key, node in active.items():
         if node["capability_id"] != PDF_PARSE_CAPABILITY:
             continue
         parsed_sha = outputs[key]["parsed_index_sha256"]
         add(
             EVIDENCE_STATEMENT_CAPABILITY,
-            [node for node in (key, evidence_query_node) if node is not None],
+            sorted({node for node in (key, evidence_query_node) if node is not None}
+                   | {item for item in recovery if nodes[item]['capability_id'] == QUERY_PLAN_CAPABILITY}),
             "Reinspect this already parsed source collection and revise source-bound statements for the gap: "
             + compact_gap,
             ["gap:" + gap_sha, "parsed:" + parsed_sha],

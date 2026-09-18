@@ -6,7 +6,7 @@ import json
 from .model_budget_state import read_model_authorization
 from .research_memory import (ContextBudgetExceeded, MemoryQuery, MemoryResult, ResearchMemoryIndex,
                              build_context_capsule)
-from .research_memory_sources import material_catalog, synchronize_memory
+from .research_memory_sources import DerivedMemorySources, material_catalog, text_fields
 from .research_memory import context_query
 from .store_v2 import ObjectRef, StateStoreError, canonical_bytes
 from .task_state import read_task_root
@@ -121,9 +121,12 @@ def evidence_relation_direct_refs(view, *, role, invocation_id):
 def bound_model_input(view, *, role, invocation_id):
     """Return a model prompt whose complete scientific input is already explicit."""
     review = atom_review_input(view, role=role, invocation_id=invocation_id)
-    if review is not None:
-        return (review[0],), review[1]
-    return evidence_query_input(view, role=role, invocation_id=invocation_id)
+    bound = ((review[0],), review[1]) if review is not None else evidence_query_input(
+        view, role=role, invocation_id=invocation_id)
+    if bound is not None:
+        from .research_revision import revision_system
+        return bound[0], dict(bound[1], system=revision_system(view, invocation_id, bound[1]['system'], role=role))
+    return None
 
 
 def validate_atom_review_input(binding, *, system, prompt):
@@ -136,14 +139,14 @@ def validate_bound_model_input(binding, *, system, prompt):
         raise StateStoreError('source-bound input prompt differs from its complete input.')
 
 
-def context_sources(view, *, role, invocation_id=None, bounded_query_plan=True):
+def context_sources(view, *, role, invocation_id=None, catalog=None):
     """Reviewer retrieval follows this invocation, never the whole run history."""
     prepared = view.get('skill_invocations', invocation_id) if invocation_id else None
-    if role == 'proposer' and prepared is not None and prepared['invocation']['capability_id'] == 'experiment.checker.generate':
-        # The checker receives only the domain-validated design prompt. Research
-        # memory, candidate code, golden answers and formal results are excluded.
+    if role != 'policy' and prepared is not None and prepared['invocation']['capability_id'].startswith('analysis.'):
+        # Analysis prompts carry their frozen inputs. Independent recomputation
+        # must never retrieve the primary implementation or its answers.
         return set(), set()
-    catalog = material_catalog(view)
+    catalog = material_catalog(view) if catalog is None else catalog
     active = {sha for sha, (_, status, roles) in catalog.items() if status == 'active' and role in roles}
     inputs = {ref.sha256 for _, ref in view.references('inputs')}
     required = set(inputs)
@@ -161,8 +164,7 @@ def context_sources(view, *, role, invocation_id=None, bounded_query_plan=True):
         # the whole evidence graph back into retrieval and can exceed the
         # request budget without adding any planner input.
         if not (
-            bounded_query_plan
-            and role == 'proposer'
+            role == 'proposer'
             and prepared['invocation']['capability_id'] == 'literature.query.plan'
         ):
             while pending:
@@ -181,10 +183,10 @@ def context_sources(view, *, role, invocation_id=None, bounded_query_plan=True):
     # Support, counterevidence and boundaries for the selected atom remain
     # mandatory together. A newer relation cannot overwrite a conflict.
     from .evidence_state import read_evidence
-    for evidence in read_evidence(view):
+    for evidence in read_evidence(view) if role != 'policy' else ():
         bindings = evidence['bindings']
         atom_sha = bindings['atom_set']['sha256']
-        if role == 'policy' or atom_sha in required:
+        if atom_sha in required:
             required.add(bindings['statement']['sha256'])
             required.add(atom_sha)
             if role != 'scientific_reviewer':
@@ -203,8 +205,10 @@ def context_sources(view, *, role, invocation_id=None, bounded_query_plan=True):
         )
     )
     if direct is not None or direct_refs:
-        if any(sha in catalog and sha not in active for sha in direct_refs):
-            raise StateStoreError('Source-bound model input is inactive or outside the role scope.')
+        # Direct Skill bindings authorize their explicit prompt projection;
+        # retrieval roles govern additional fragments, not these inputs.
+        if any(sha not in catalog or catalog[sha][1] != 'active' for sha in direct_refs):
+            raise StateStoreError('Source-bound model input is unavailable or inactive.')
         # The request carries the complete source-bound projection. Do not
         # duplicate its fields in retrieval memory.
         required -= direct_refs
@@ -226,34 +230,42 @@ class NativeResearchContext:
             raise StateStoreError('Native hybrid memory requires its frozen local encoder.')
         self.encoder, self.chunk_spans, self.mode = encoder, chunk_spans, mode
         self.invocation_id = None
-        self.indexes = {}
-        self.context_projection = None
-
-    def bind_projection(self, projection):
-        self.context_projection = projection
+        self.sources = None
 
     def bind_execution(self, invocation_id):
         self.invocation_id = invocation_id
 
     def synchronize(self, store):
-        return synchronize_memory(store, chunk_spans=self.chunk_spans)
+        if self.sources is None:
+            self.sources = DerivedMemorySources(store.root / 'indexes' / 'research.sqlite3')
+        return self.sources.synchronize(store.view(), chunk_spans=self.chunk_spans)
 
     def close(self):
-        for index in self.indexes.values():
-            index.close()
-        self.indexes.clear()
+        if self.sources is not None:
+            self.sources.close()
+            self.sources = None
 
     def __call__(self, view, *, role, system, prompt, identity):
         validate_bound_model_input(bound_model_input(view, role=role, invocation_id=self.invocation_id),
                                    system=system, prompt=prompt)
         scope = read_task_root(view)['task_id']
-        allowed, required_sources = context_sources(view, role=role, invocation_id=self.invocation_id)
-        previous = self.indexes.get(role)
-        index = ResearchMemoryIndex(view, role=role, research_scope=scope, encoder=self.encoder,
-                                    mode=self.mode, previous=previous, source_sha256s=allowed)
-        if previous is not None:
-            previous.close()
-        self.indexes[role] = index
+        if self.sources is None:
+            self.sources = DerivedMemorySources()
+        historical = (self.sources.state_ref is not None
+                      and self.sources.state_ref.sequence > view.state_ref.sequence)
+        sources = DerivedMemorySources() if historical else self.sources
+        try:
+            sources.synchronize(view, chunk_spans=self.chunk_spans)
+            return self._capture(view, sources, role=role, scope=scope, system=system, prompt=prompt, identity=identity)
+        finally:
+            if historical:
+                sources.close()
+
+    def _capture(self, view, sources, *, role, scope, system, prompt, identity):
+        allowed, required_sources = context_sources(view, role=role, invocation_id=self.invocation_id,
+                                                    catalog=sources.catalog())
+        index = ResearchMemoryIndex.from_sources(view, sources, role=role, research_scope=scope,
+            encoder=self.encoder, mode=self.mode, source_sha256s=allowed)
         required = tuple(key for key in index.ids if index.items[key][0]['source_ref']['sha256'] in required_sources)
         represented = {index.items[key][0]['source_ref']['sha256'] for key in required}
         if represented != required_sources:
@@ -269,69 +281,12 @@ class NativeResearchContext:
         result = index.query(MemoryQuery(view.state_ref, role, scope, query_text, required, limit=80))
         scoped = MemoryResult(result.query, result.index_sha256,
             tuple(hit for hit in result.hits if hit.source_ref.sha256 in allowed), result.retrieval_mode)
-        from .model_budget_state import effective_request_input_limit
         limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
-        fallback = effective_request_input_limit(view, role)
         capsule = build_context_capsule(scoped, instructions=system, model_identity=identity,
             count_tokens=request_token_upper_bound, tokenizer_identity={'algorithm':'utf8-bytes-plus-framing/v1'},
-            request_token_limit=limit, request_token_fallback_limit=fallback,
-            request_prompt=prompt, compact_request=True)
-        if self.context_projection is not None:
-            self.context_projection.record_compression(
-                view.state_ref,
-                key=capsule['capsule_sha256'],
-                plan=context_compression_plan(capsule),
-            )
+            request_token_limit=limit,
+            request_prompt=prompt, compact_request=True, capture_sources=True)
         return capsule
-
-
-def context_compression_plan(capsule):
-    """Describe the exact lossless retrieval projection sent to a model.
-
-    This is an audit/context record, not Evidence. Required sources are never
-    represented as removed, and optional omissions remain explicit.
-    """
-    message = json.loads(capsule['messages'][1]['content'])
-    rows = message.get('sources', [])
-    grouped = {}
-    for row in rows:
-        if not isinstance(row, list) or len(row) < 5:
-            continue
-        source_index, source_group, field, text, required = row[:5]
-        key = str(source_group)
-        item = grouped.setdefault(key, {
-            'source_index': source_index,
-            'source_group': source_group,
-            'fields': [],
-            'excerpt_chars': 0,
-            'required': bool(required),
-        })
-        item['fields'].append(str(field))
-        item['excerpt_chars'] += len(str(text))
-        item['required'] = item['required'] or bool(required)
-    reasons = []
-    if capsule.get('omitted_ids'):
-        reasons.append('optional_sources_omitted_by_request_budget')
-    if message.get('source_columns'):
-        reasons.append('lossless_structured_source_rows')
-    if not reasons:
-        reasons.append('within_request_budget')
-    return {
-        'schema_version': 'edara.context-compression/v1',
-        'capsule_sha256': capsule['capsule_sha256'],
-        'role': capsule['role'],
-        'state_ref': capsule['state_ref'],
-        'index_sha256': capsule['index_sha256'],
-        'layer': 'lossless_structured',
-        'required_ids': list(capsule.get('required_ids', ())),
-        'omitted_ids': list(capsule.get('omitted_ids', ())),
-        'source_groups': [grouped[key] for key in sorted(grouped)],
-        'reasons': reasons,
-        'summary': {
-            'method': 'source_grouped_lossless_excerpt_manifest',
-            'note': 'Context-only plan; source text remains authoritative and is not Evidence by itself.',
-        },
-    }
 
 
 def validate_native_context_transition(view, batch):
@@ -343,75 +298,52 @@ def validate_native_context_transition(view, batch):
         role = capsule['role']
         invocation = request['operation_id'].split(':model:', 1)[0] if role != 'policy' else None
         import json
-        from .output_format import validate_request as validate_format_request
-        formatting = validate_format_request(view,request)
-        direct = None if formatting else bound_model_input(view, role=role, invocation_id=invocation)
+        direct = bound_model_input(view, role=role, invocation_id=invocation)
         if direct is not None:
             if request['operation_id'] != invocation + ':model:' + role + ':0':
                 raise StateStoreError('Source-bound model input belongs to its single captured model operation.')
         validate_bound_model_input(direct, system=capsule['messages'][0]['content'],
                                    prompt=context_query(capsule))
-        allowed, required_sources = (set(),set()) if formatting else context_sources(view, role=role, invocation_id=invocation)
-        _, legacy_required_sources = (
-            (set(), set())
-            if formatting
-            else context_sources(
-                view,
-                role=role,
-                invocation_id=invocation,
-                bounded_query_plan=False,
-            )
-        )
-        items = [view.read_object(ObjectRef.parse(ref)) for ref in capsule['source_refs']]
-        if any(item['source_ref']['sha256'] not in allowed for item in items):
+        allowed, required_sources = context_sources(view, role=role, invocation_id=invocation)
+        from .research_memory import CAPSULE_V4_SCHEMA
+        if capsule['schema_version'] != CAPSULE_V4_SCHEMA:
+            raise StateStoreError('Native requests require direct source capture.')
+        items = capsule['fragments']
+        if any(item['source_ref']['sha256'] not in allowed
+               for item in (*items, *capsule['omitted_fragments'])):
             raise StateStoreError('Captured context exceeds the current action source scope.')
 
-        def required_memory_ids(sources):
-            return {
-                key
-                for key, ref in view.references('memories')
-                if (item := view.read_object(ref))['status'] == 'active'
-                and role in item['roles']
-                and item['source_ref']['sha256'] in sources
-            }
-
-        required_options = (
-            (required_memory_ids(required_sources), required_sources),
-            (required_memory_ids(legacy_required_sources), legacy_required_sources),
-        )
-        matching = next(
-            (
-                (required, sources)
-                for required, sources in required_options
-                if required == set(capsule['required_ids'])
-            ),
-            None,
-        )
-        if matching is None:
+        required = {item['memory_id'] for item in items if item['source_ref']['sha256'] in required_sources}
+        if required != set(capsule['required_ids']):
             raise StateStoreError('Captured context omits mandatory research evidence.')
-        required, accepted_sources = matching
         if {
             item['source_ref']['sha256']
             for item in items
             if item['memory_id'] in required
-        } != accepted_sources:
+        } != required_sources:
             raise StateStoreError('Captured context lacks the complete required source set.')
+        # Required evidence must cover every permitted text field, independent
+        # of the current splitter, encoder, or existence of a retrieval index.
+        for sha in required_sources:
+            fragments = [item for item in items if item['source_ref']['sha256'] == sha]
+            source = view.read_object(ObjectRef.parse(fragments[0]['source_ref']))
+            for pointer, text in text_fields(source):
+                end = 0
+                for item in sorted((item for item in fragments if item['text_field'] == pointer), key=lambda item: item['start']):
+                    if item['start'] > end and text[end:item['start']].strip():
+                        break
+                    end = max(end, item['end'])
+                if text[end:].strip():
+                    raise StateStoreError('Captured context omits mandatory source text.')
         retrieval = json.loads(capsule['messages'][1]['content'])['sources']
         from .research_memory import SOURCE_COLUMNS
         retrieval_count = request_token_upper_bound([{'role':'user','content':canonical_bytes(
             {'source_columns':SOURCE_COLUMNS,'sources':retrieval}).decode()}])
-        required_retrieval = request_token_upper_bound([{'role':'user','content':canonical_bytes(
-            {'source_columns':SOURCE_COLUMNS,'sources':[
-                row for row in retrieval if row[4]
-            ]}).decode()}])
-        expected_retrieval_limit = max(6000, required_retrieval)
-        from .model_budget_state import effective_request_input_limit
         configured = read_model_authorization(view)['roles'][role]['request_input_token_bound']
-        allowed_limits = {configured, effective_request_input_limit(view, role)}
-        if (capsule.get('schema_version') not in {'edara.agent-context-capsule/v2','edara.agent-context-capsule/v3'}
+        if (capsule.get('schema_version') != CAPSULE_V4_SCHEMA
                 or capsule.get('retrieval_token_count') != retrieval_count
-                or capsule.get('retrieval_token_limit') != expected_retrieval_limit
-                or capsule['token_limit'] not in allowed_limits):
+                or capsule.get('retrieval_token_limit') != min(6000, configured)
+                or capsule['token_limit'] != configured):
             raise StateStoreError('Native context budgets differ from their frozen accounting.')
         if (capsule['tokenizer_identity'] != {'algorithm':'utf8-bytes-plus-framing/v1'}
                 or capsule['token_count'] != request_token_upper_bound(capsule['messages'])):

@@ -127,40 +127,82 @@ def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypat
         store.verify()
 
 
-def test_skill_domain_validation_after_model_call_becomes_repairable_feedback(tmp_path, monkeypatch):
+@pytest.mark.parametrize('after_response', [False, True])
+def test_context_overflow_commits_failed_operation_and_received_usage(tmp_path, monkeypatch, after_response):
+    from edara.agent.execution_state import read_skill_executions
+    from edara.agent.research_memory import ContextBudgetExceeded
+
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, _, _, _ = setup(store, initialize=True)
+        skill = loop.registry.resolve(TOPIC_FRAME_CAPABILITY)
+        transport = attach_proposer(store, loop, [json.dumps(SCOPE)])
+        original = skill.execute
+
+        def overflow(invocation):
+            if after_response:
+                original(invocation)
+            raise ContextBudgetExceeded('Required evidence exceeds the next request bound.')
+
+        monkeypatch.setattr(skill, 'execute', overflow)
+        status = loop.step(created_at=f.NOW, policy_model=policy)
+        assert status['status'] == 'running'
+        assert pending_turn(store.view()) is None
+        assert not feedbacks(store.view())
+        failed = read_skill_executions(store.view())[-1]['skill_result']
+        assert failed['status'] == 'failed'
+        assert failed['reason_code'] == 'required_context_exceeds_budget'
+        assert failed['outputs'] == {} and failed['output_artifact_sha256'] == []
+        assert failed['usage']['model_calls'] == int(after_response)
+        assert transport.sends == int(after_response)
+        assert all(store.read_object(ref)['phase'] == 'committed'
+                   for _, ref in store.view().references('model_calls'))
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_program_error_after_model_call_preserves_response_without_paid_repair(tmp_path, monkeypatch):
     from edara.errors import ArtifactValidationError
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,_,_,_ = setup(store,initialize=True)
         skill = loop.registry.resolve(TOPIC_FRAME_CAPABILITY)
-        transport = attach_proposer(store,loop,[json.dumps(SCOPE),json.dumps(SCOPE)])
+        transport = attach_proposer(store,loop,[json.dumps(SCOPE)])
         original = skill.execute
         attempts = {'count':0}
 
         def execute(invocation):
             attempts['count'] += 1
+            result = original(invocation)
             if attempts['count'] == 1:
-                skill.proposer.model.call(
-                    system='Synthetic output before cross-item validation.',
-                    prompt=json.dumps({'query':'synthetic'}),
-                )
-                raise ArtifactValidationError('Cross-item domain validation failed.')
-            return original(invocation)
+                raise ArtifactValidationError('Program invariant failed after output validation.')
+            return result
 
         monkeypatch.setattr(skill, 'execute', execute)
-        loop.step(created_at=f.NOW,policy_model=policy)
-        values = feedbacks(store.view())
-        assert len(values) == 1
-        assert values[0]['role'] == 'proposer'
-        assert values[0]['errors'] == {'response':'Cross-item domain validation failed.'}
-
-        repair_transport = Transport(store,f.POLICY_IDENTITY,[choose_repair])
-        policy = NativePolicyModel(repair_transport,context_factory=f.context_factory,parameters=PARAMETERS)
-        loop.step(created_at=f.NOW,policy_model=policy)
+        with pytest.raises(ArtifactValidationError, match='Program invariant'):
+            loop.step(created_at=f.NOW,policy_model=policy)
+        assert not feedbacks(store.view())
+        assert pending_turn(store.view()) is not None
+        assert any(store.read_object(ref)['phase'] == 'received'
+                   for _, ref in store.view().references('model_calls'))
         loop.step(created_at=f.NOW,policy_model=policy)
         attempts = [store.read_object(ref) for _,ref in store.view().references('action_attempts')]
-        assert {item['result']['state'] for item in attempts} == {'rejected','completed'}
-        assert transport.sends == 2
+        assert {item['result']['state'] for item in attempts} == {'completed'}
+        assert not feedbacks(store.view())
+        assert transport.sends == 1
         store.verify()
+
+
+@pytest.mark.parametrize('boundary', ['items', 'generated'])
+def test_candidate_validation_never_converts_store_failure_to_model_feedback(boundary):
+    from types import SimpleNamespace
+    from edara.agent.output_feedback import validate_generated, validate_items
+    from edara.agent.store_v2 import StateStoreError
+    model = SimpleNamespace(call_ids=['saved-response'])
+    def invalid_store(*args):
+        raise StateStoreError('Committed source is unavailable.')
+    with pytest.raises(StateStoreError, match='Committed source'):
+        if boundary == 'items':
+            validate_items(model, 'items', [{}], invalid_store)
+        else:
+            validate_generated(model, invalid_store)
 
 
 def test_policy_invalid_output_returns_feedback_and_stops_unchanged_third(tmp_path):
@@ -361,25 +403,49 @@ def test_known_bad_response_is_consumed_but_never_a_scientific_result(tmp_path,c
         store.verify()
 
 
-@pytest.mark.parametrize('parts,expected', [(['a','b','c'],1), (['a','a','a'],3), ([None,None,None],3)])
-def test_split_calculation_failures_count_only_the_same_frozen_part(parts,expected,monkeypatch):
-    import hashlib
+@pytest.mark.parametrize('keys,expected', [(['a','b','c'],1), (['a','a','a'],3)])
+def test_failures_count_only_the_same_operation_and_frozen_inputs(keys,expected,monkeypatch):
     from types import SimpleNamespace
     from edara.agent import output_feedback as module
-    values=[];objects={};calls={}
-    for index,part in enumerate(parts):
-        query={} if part is None else {'review_part':part}
-        # New request identity, budget and correction wording are not new inputs.
-        prompt=json.dumps(query)+'\n<output_correction>\n'+json.dumps({'attempt':index})
-        request={'messages':[{}, {'content':json.dumps({'query':prompt})}], 'parameters':{'max_tokens':20*(index+1)}}
-        raw=canonical_json_bytes(request);sha=hashlib.sha256(raw).hexdigest()
-        ref=ObjectRef('run','model_request','edara.model-request/v1',sha,len(raw))
-        objects[sha]=request;calls[str(index)]={'request_ref':ref.as_dict()}
-        values.append({'semantic_key':'same-materials','capability_id':'experiment.measurement.review',
-            'candidate_source_call_id':str(index),'source_state_ref':{'sequence':index},'errors':{'response':'same dimension error'}})
-    view=SimpleNamespace(get=lambda collection,key:calls[key],read_object=lambda ref:objects[ref.sha256])
+    values=[]
+    for index,key in enumerate(keys):
+        values.append({'semantic_key':key,'capability_id':'analysis.primary.generate',
+            'candidate_source_call_id':str(index),'source_state_ref':{'sequence':index},'errors':{'response':f'different error {index}'}})
+    view=SimpleNamespace()
     monkeypatch.setattr(module,'feedbacks',lambda view:values)
     assert module.same_failure_count(view,values[-1])==expected
+
+
+def test_failure_identity_changes_with_skill_implementation_and_input_version():
+    from types import SimpleNamespace
+    from edara.agent.output_feedback import research_failure_key
+    view = SimpleNamespace(reference=lambda *_: None)
+    def key(version, source):
+        return research_failure_key(view, 'analysis.primary.generate', 'proposer',
+            {'analysis_plan_sha256': source}, skill_spec_sha256=version)
+    assert key('a' * 64, 'b' * 64) != key('c' * 64, 'b' * 64)
+    assert key('a' * 64, 'b' * 64) != key('a' * 64, 'd' * 64)
+
+
+def test_failure_identity_preserves_changes_to_research_question():
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from edara.agent.output_feedback import research_failure_key
+    request = dict(material_ids=['paper-a'], source_materials={}, research_intent=dict(
+        strategy='boundary_first', question='Which boundary is supported?',
+        evidence_goals=['Find a bound'], priorities=['Counterevidence'], uncertainties=['Population']))
+    view = SimpleNamespace(reference=lambda collection, key: request if key == 'a'*64 else None,
+                           read_object=lambda value: value)
+    def key():
+        return research_failure_key(view, 'literature.query.plan', 'proposer',
+            {'discovery_request_sha256': 'a'*64}, skill_spec_sha256='b'*64)
+    original = key()
+    for field, value in deepcopy(request['research_intent']).items():
+        request['research_intent'][field] = value + ' changed' if isinstance(value, str) else [*value, 'changed']
+        assert key() != original, field
+        request['research_intent'][field] = value
+    request['turn_ref'] = 'another-turn'
+    assert key() == original
 
 
 def test_three_unchanged_skill_errors_remove_identical_repair_option(tmp_path):
@@ -394,8 +460,126 @@ def test_three_unchanged_skill_errors_remove_identical_repair_option(tmp_path):
         loop.step(created_at=f.NOW,policy_model=policy)
         assert transport.sends==3 and len(feedbacks(store.view()))==3
         assert loop.status()['status']=='paused'
-        assert loop.status()['reason_code'] != 'no_legal_action'
+        assert loop.status()['reason_code'] == 'no_legal_action'
         store.verify()
+
+
+@pytest.mark.parametrize('reason', ['model_output_invalid', 'required_context_exceeds_budget'])
+def test_operation_limit_tracks_inputs_implementation_and_success(reason):
+    from types import SimpleNamespace
+    from edara.agent.output_feedback import exhausted_operation
+    view = SimpleNamespace(reference=lambda collection, key: key if collection == 'executions' else None,
+                           get=lambda *_: None)
+    invocation = dict(invocation_id='next', capability_id='analysis.primary.generate',
+                      skill_spec_sha256='a'*64, inputs={'analysis_plan_sha256':'b'*64})
+    def attempt(index, **changes):
+        call = {**invocation, 'invocation_id': str(index), **changes}
+        return dict(skill_invocation=call, skill_result=dict(status='failed', reason_code=reason))
+    history = [attempt(i) for i in range(3)]
+    assert exhausted_operation(view, invocation, history=history[:2]) is None
+    assert exhausted_operation(view, invocation, history=history) == '0'
+    for changes in ({'inputs': {'analysis_plan_sha256':'c'*64}}, {'skill_spec_sha256':'d'*64}):
+        assert exhausted_operation(view, {**invocation, **changes}, history=history) is None
+    success = attempt(3)
+    success['skill_result'] = dict(status='completed', reason_code='completed')
+    assert exhausted_operation(view, invocation, history=[*history, success, attempt(4)]) is None
+
+
+def test_failed_query_repair_limit_preserves_other_legal_research_actions(tmp_path):
+    from test_agent_discovery_planning import advance
+    from edara.agent.research_evidence_skills import QUERY_PLAN_CAPABILITY, SEARCH_CAPABILITY
+    from edara.agent.plan_state import read_plan
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, policy_transport, *_ = setup(store, initialize=True)
+        advance(loop, policy, QUERY_PLAN_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        policy_transport.choose_action = lambda view, default: next(
+            action for action in view['legal_actions'] if action['capability_id'] == QUERY_PLAN_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        transport = attach_proposer(store, loop, ['{'] * 3, QUERY_PLAN_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        policy_transport.choose_action = lambda view, default: next(
+            (action for action in view['legal_actions'] if 'repair:' in action.get('description', '')),
+            next((action for action in view['legal_actions']
+                  if action['capability_id'] == QUERY_PLAN_CAPABILITY
+                  and action['action_type'] == 'execute_skill'), default))
+        for _ in range(8):
+            if transport.sends == 3:
+                break
+            loop.step(created_at=f.NOW, policy_model=policy)
+        assert transport.sends == 3, (loop.status(), feedbacks(store.view()))
+        from copy import deepcopy
+        from edara.agent.execution_state import read_skill_executions
+        from edara.agent.output_feedback import exhausted_selection, exhausted_operation
+        history = read_skill_executions(store.view())
+        failed = next(entry['skill_invocation'] for entry in history
+                      if entry['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
+                      and entry['skill_result']['status'] == 'failed')
+        assert exhausted_operation(store.view(), failed) is not None
+        source = store.view().get('research_artifacts', failed['inputs']['discovery_request_sha256'])
+        turn = store.read_object(ObjectRef.parse(source['turn_ref']))
+        fixed = store.read_object(ObjectRef.parse(turn['policy_view_ref']))
+        decision = turn['policy_decision']
+        before = store.head()
+        assert exhausted_selection(store.view(), fixed, decision)
+        changed = deepcopy(decision)
+        changed['research_intent']['question'] += ' With a different calibration boundary?'
+        assert not exhausted_selection(store.view(), fixed, changed)
+        assert store.head() == before
+        nodes_before = read_plan(store.view())['nodes']
+        policy_transport.intent_override = decision['research_intent']
+        policy_transport.choose_action = lambda view, default: next(
+            action for action in view['legal_actions'] if action['capability_id'] == QUERY_PLAN_CAPABILITY
+            and action.get('_material_ids') == decision['material_ids'])
+        assert loop.select_next(created_at=f.NOW, policy_model=policy) is None
+        assert pending_turn(store.view()) is None
+        assert read_plan(store.view())['nodes'] == nodes_before
+        policy_failure = next(row for row in feedbacks(store.view()) if row['role'] == 'policy')
+        assert policy_failure['role'] == 'policy' and 'selection' in policy_failure['errors']
+        assert transport.sends == 3
+        policy_transport.intent_override = None
+        policy_transport.choose_action = lambda view, default: next(
+            action for action in view['legal_actions'] if action['capability_id'] == SEARCH_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert loop.status()['status'] == 'running'
+        assert any(node['capability_id'] == SEARCH_CAPABILITY and node['state'] == 'verified'
+                   for node in read_plan(store.view())['nodes'])
+        assert transport.sends == 3
+        store.verify()
+
+
+def test_context_overflow_limit_leaves_alternative_policy_action(tmp_path, monkeypatch):
+    from test_agent_discovery_planning import advance
+    from edara.agent.research_evidence_skills import QUERY_PLAN_CAPABILITY, SEARCH_CAPABILITY
+    from edara.agent.research_memory import ContextBudgetExceeded
+    from edara.agent.execution_state import read_skill_executions
+    from edara.agent.plan_state import read_plan
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, policy_transport, *_ = setup(store, initialize=True)
+        advance(loop, policy, QUERY_PLAN_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        def overflow(invocation):
+            raise ContextBudgetExceeded('Required evidence exceeds this fixed request bound.')
+        monkeypatch.setattr(loop.registry.resolve(QUERY_PLAN_CAPABILITY), 'execute', overflow)
+        policy_transport.choose_action = lambda view, default: next(
+            action for action in view['legal_actions'] if action['capability_id'] == QUERY_PLAN_CAPABILITY)
+        for _ in range(3):
+            loop.step(created_at=f.NOW, policy_model=policy)
+            assert loop.step(created_at=f.NOW, policy_model=policy)['status'] == 'running'
+        failed = [row['skill_result'] for row in read_skill_executions(store.view())
+                  if row['skill_result']['reason_code'] == 'required_context_exceeds_budget']
+        assert len(failed) == 3 and all(row['usage']['model_calls'] == 0 for row in failed)
+        nodes_before = read_plan(store.view())['nodes']
+        assert loop.select_next(created_at=f.NOW, policy_model=policy) is None
+        assert read_plan(store.view())['nodes'] == nodes_before
+        policy_transport.choose_action = lambda view, default: next(
+            action for action in view['legal_actions'] if action['capability_id'] == SEARCH_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert any(node['capability_id'] == SEARCH_CAPABILITY and node['state'] == 'verified'
+                   for node in read_plan(store.view())['nodes'])
+        assert store.verify()['verdict'] == 'passed'
 
 
 def test_repeated_repair_option_remains_a_pause_in_parameterized_menu():
@@ -416,7 +600,7 @@ def test_repeated_repair_option_remains_a_pause_in_parameterized_menu():
     assert materials == ()
 
 
-def test_same_failure_count_ignores_failures_before_the_latest_resume(monkeypatch):
+def test_same_failure_count_survives_resume_for_unchanged_inputs(monkeypatch):
     from types import SimpleNamespace
     from edara.agent import output_feedback as module
     values = [
@@ -436,28 +620,24 @@ def test_same_failure_count_ignores_failures_before_the_latest_resume(monkeypatc
         get=lambda collection, key: control if (collection, key) == ("run_control", "current") else None
     )
     monkeypatch.setattr(module, "feedbacks", lambda _: values)
-    assert module.same_failure_count(view, values[-1]) == 1
+    assert module.same_failure_count(view, values[-1]) == 3
 
 
-@pytest.mark.parametrize('source', ['measurement_plan_sha256','previous_review_sha256','failure_checker_sha256'])
-def test_current_feedback_excludes_superseded_plan_but_keeps_history(monkeypatch, source):
+def test_current_feedback_excludes_resolved_inputs_but_keeps_history(monkeypatch):
     from types import SimpleNamespace
     from edara.agent.output_feedback import feedback_applicable, repair_choices
     import edara.agent.output_feedback as module
     from edara.agent import execution_state
-    plan = dict(execution_card_sha256='a'*64, method_sha256='b'*64, experiment_plan_sha256='c'*64)
-    old, new, link = '1'*64, '2'*64, '3'*64
-    original = dict(plan_node_id='failed',capability_id='experiment.measurement.plan',
-                    inputs={source:old if source=='measurement_plan_sha256' else link})
+    original = dict(plan_node_id='failed',capability_id='analysis.primary.generate',
+                    inputs={'analysis_plan_sha256':'1'*64})
     ref = dict(schema_version='edara.agent-object-ref/v2',run_id='r',sha256='4'*64,
                kind='prepared_skill',object_schema='edara.agent-prepared-skill/v2',size_bytes=1)
     feedback = dict(prepared_ref=ref, source_state_ref=dict(sequence=10),
                     feedback_id='failure', capability_id=original['capability_id'], errors={'response':'format'})
     nodes = {'failed':dict(node_id='failed',capability_id=original['capability_id'],state='failed',dependencies=['prefix']),
              'prefix':dict(node_id='prefix',capability_id='prefix',state='verified',dependencies=[]),
-             'next':dict(node_id='next',capability_id='experiment.measurement.plan',state='ready',dependencies=['prefix'])}
-    objects={old:dict(plan,payload={'value':1}),new:dict(plan,payload={'value':2}),link:dict(measurement_plan_sha256=old)}
-    view = SimpleNamespace(read_object=lambda _:dict(invocation=original),get=lambda collection,key:objects.get(key))
+             'next':dict(node_id='next',capability_id=original['capability_id'],state='ready',dependencies=['prefix'])}
+    view = SimpleNamespace(read_object=lambda _:dict(invocation=original))
     history=[]
     monkeypatch.setattr(execution_state,'read_skill_executions',lambda _:history)
     monkeypatch.setattr(module,'feedbacks',lambda _:[feedback])
@@ -469,12 +649,12 @@ def test_current_feedback_excludes_superseded_plan_but_keeps_history(monkeypatch
     assert len(repair_choices(context))==1  # Another ready node must not hide repair.
     nodes['next']['state']='verified'
     history.append(dict(skill_invocation=dict(plan_node_id='next',capability_id=original['capability_id'],
-                        source_state_ref=dict(sequence=12),inputs={}),
-                        skill_result=dict(status='completed',outputs=dict(measurement_plan_sha256=new))))
+                        source_state_ref=dict(sequence=12),inputs=dict(original['inputs'])),
+                        skill_result=dict(status='completed',outputs=dict(analysis_code_sha256='2'*64))))
     assert not feedback_applicable(view,feedback,nodes)
     assert repair_choices(context)==[]
     assert feedback['errors']=={'response':'format'}
-    objects[new]['execution_card_sha256']='d'*64  # An unrelated design cannot retire this issue.
+    history[-1]['skill_invocation']['inputs']['analysis_plan_sha256']='3'*64
     assert feedback_applicable(view,feedback,nodes)
 
 
@@ -482,17 +662,22 @@ def test_proposal_repairs_and_ready_skills_share_policy_menu(monkeypatch):
     from types import SimpleNamespace
     from edara.agent.proposal_kernel import ProposalAgentKernel
     import edara.agent.output_feedback as feedback
-    capability='experiment.measurement.review'
+    capability='analysis.primary.review'
     failed=dict(node_id='failed',capability_id=capability,state='failed',dependencies=[])
-    ready=dict(node_id='ready',capability_id='experiment.checker.generate',state='ready',dependencies=[])
+    ready=dict(node_id='ready',capability_id='analysis.independent.generate',state='ready',dependencies=[])
     plan=dict(nodes=[failed,ready],plan_id='p',revision=1)
     action=dict(action_type='execute_skill',capability_id=ready['capability_id'],plan_node_id='ready')
     draft=SimpleNamespace(plan_node_id='ready',execution_mode='reviewer_gate',as_mapping=lambda:dict(action))
     context=SimpleNamespace(plan=plan)
     kernel=ProposalAgentKernel.__new__(ProposalAgentKernel)
     kernel.context=context
+    kernel.prepare_revision_turn=lambda _:None
+    import edara.agent.research_revision as revision
+    monkeypatch.setattr(revision, 'supplementing', lambda _:False)
+    context.store = SimpleNamespace(view=object())
     kernel.proposal_coordinator=SimpleNamespace(_validate_context=lambda _:None,
-        capability_ids={capability,ready['capability_id']},prepare_actions=lambda _:[draft])
+        capability_ids={capability,ready['capability_id']},prepare_actions=lambda _:[draft],
+        joint_review_choices=lambda _:[])
     kernel._obligation_sha=lambda _:'0'*64
     import edara.agent.proposal_kernel as module
     monkeypatch.setattr(module,'_proposal_policy_obligations',lambda _:[])

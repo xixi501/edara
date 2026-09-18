@@ -205,6 +205,8 @@ def _registry_references(registry_path: Path) -> tuple[dict[str, set[str]], str]
     references: dict[str, set[str]] = defaultdict(set)
     fixed_test_contract: list[dict[str, object]] = []
     for feature in registry.get("features", ()) if isinstance(registry, dict) else ():
+        if isinstance(feature, dict) and feature.get('status') == 'retired':
+            continue
         if not isinstance(feature, dict) or not isinstance(feature.get("feature_id"), str):
             raise TestCatalogError("Feature Registry feature is invalid")
         acceptance = feature.get("acceptance")

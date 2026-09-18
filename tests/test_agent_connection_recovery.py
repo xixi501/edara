@@ -38,7 +38,8 @@ def create(path, monkeypatch, limit=10):
     def payload(store, **kwargs):
         root = original(store, **kwargs)
         root['permission_ceiling']['network'] = True
-        config = {'control': {'schema_version': CONFIG_SCHEMA, 'target': 'evidence-prefix',
+        config = {'billing_policy': model._policy(),
+            'control': {'schema_version': CONFIG_SCHEMA, 'target': 'evidence-prefix',
             'limits': dict(max_steps=96, max_executor_calls=88, max_network_requests=limit, max_download_bytes=10000)}}
         root['config_capsule'] = store.put_blob('run_capsule', CAPSULE_SCHEMA, json.dumps(config).encode()).as_dict()
         return root

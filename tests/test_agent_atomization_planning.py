@@ -383,7 +383,9 @@ with f.open_store(Path(sys.argv[1])) as store:
     assert store.verify()['verdict'] == 'passed'
     print(json.dumps({k:store.view().read_object(r)['phase'] for k,r in store.view().references('model_calls')}))
 '''
-    env = dict(os.environ, PYTHONPATH=str(Path(__file__).parent), PYTHONDONTWRITEBYTECODE='1')
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join((
+        str(Path(__file__).parents[1] / 'src'), str(Path(__file__).parent),
+        os.environ.get('PYTHONPATH', ''))), PYTHONDONTWRITEBYTECODE='1')
     result = subprocess.run([sys.executable, '-B', '-c', code, str(tmp_path)], env=env, check=True, capture_output=True, text=True)
     restored = json.loads(result.stdout)
     assert restored.keys() == calls.keys() and set(restored.values()) == {'committed'}

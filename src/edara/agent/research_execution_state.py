@@ -14,7 +14,6 @@ from .skill_contracts import canonical_sha256, validate_skill_result
 from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateStoreError, StateUpdate
 from .output_feedback import CODEC as FEEDBACK_CODEC
 from .output_composition import CODEC as COMPOSITION_CODEC, REUSE_CODEC
-from .output_format import CODEC as FORMAT_CODEC
 
 ATTEMPT_SCHEMA = "edara.agent-research-attempt/v2"
 
@@ -155,7 +154,7 @@ def validate_research_attempt(value):
     return value
 
 
-RESEARCH_EXECUTION_CODECS = (ObjectCodec("action_attempt", ATTEMPT_SCHEMA, validate_research_attempt, "artifact_json"), PIVOT_CODEC, FEEDBACK_CODEC, COMPOSITION_CODEC, REUSE_CODEC, FORMAT_CODEC)
+RESEARCH_EXECUTION_CODECS = (ObjectCodec("action_attempt", ATTEMPT_SCHEMA, validate_research_attempt, "artifact_json"), PIVOT_CODEC, FEEDBACK_CODEC, COMPOSITION_CODEC, REUSE_CODEC)
 
 
 def reduce_research_plan(view, execution_ref, output_refs):
@@ -188,10 +187,11 @@ def reduce_research_plan(view, execution_ref, output_refs):
         if not discovery:
             supersede_competing_routes(nodes, capability=capability, node_id=node_id)
             pending = list(nodes[node_id]['dependencies'])
-            supplement_lineage = node_id.startswith('node-evidence-supplement-')
+            supplement_prefixes = ('node-evidence-supplement-', 'node-human-supplement-')
+            supplement_lineage = node_id.startswith(supplement_prefixes)
             while pending and not supplement_lineage:
                 dependency_id = pending.pop()
-                supplement_lineage = dependency_id.startswith('node-evidence-supplement-')
+                supplement_lineage = dependency_id.startswith(supplement_prefixes)
                 pending.extend(nodes[dependency_id]['dependencies'])
             if (supplement_lineage
                     and capability in {EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY}):
@@ -227,22 +227,18 @@ def reduce_research_plan(view, execution_ref, output_refs):
                 nodes[key]["state"] = state
             for node in pivot.continuations:
                 nodes.setdefault(node["node_id"], dict(node))
-    # A replacement/supersession changes the validity of the dependent
-    # suffix.  Mark that suffix invalidated before readiness is derived; it
-    # must never remain an active node pointing at an obsolete review or
-    # design.  This is deterministic state reduction, not a Policy choice.
-    changed = True
-    while changed:
-        changed = False
-        invalid = {
-            key for key, item in nodes.items()
-            if item["state"] in {"superseded", "invalidated"}
-        }
-        for key, item in nodes.items():
-            if item["state"] not in {"superseded", "invalidated"} \
-                    and any(dep in invalid for dep in item["dependencies"]):
-                item["state"] = "invalidated"
-                changed = True
+    from .research_revision import derive_outcome, supplement_impact
+    impact = supplement_impact(view, {'skill_invocation': call, 'skill_result': result})
+    if impact is not None:
+        for key in impact['invalidated_nodes']:
+            nodes[key]['state'] = 'invalidated'
+    revision = derive_outcome(view, execution_ref)
+    if revision is not None:
+        for key in revision['impact']['invalidated_nodes']:
+            if key != node_id:
+                nodes[key]['state'] = 'invalidated'
+    from .research_impact import invalidate_pending_dependencies
+    invalidate_pending_dependencies(nodes)
     if pivot is not None and pivot.invalidation_candidates:
         # The pivot validator compares against nodes that become invalid in
         # this transition only.  Coordinator candidates may include nodes
@@ -280,6 +276,15 @@ def _audit_model_consumption(view, batch, execution_ref):
     prepared = view.read_object(ObjectRef.parse(execution["prepared_ref"]))
     invocation = prepared["invocation"]["invocation_id"]
     result = execution["skill_result"]
+    research_usage = dict(result['usage'])
+    from .subject_api_skills import CAPABILITY as SUBJECT_CAPABILITY, subject_execution_usage
+    if prepared['invocation']['capability_id'] == SUBJECT_CAPABILITY:
+        refs = {ref.sha256: ref for ref in batch.audit_refs}
+        collection = view.read_object(refs[result['outputs']['collection_sha256']])
+        subject_usage = subject_execution_usage(view, prepared['invocation'], collection)
+        if result['usage'] != subject_usage:
+            raise StateStoreError('Subject Skill usage differs from its original journaled calls.')
+        research_usage.update(model_calls=0, cost_microusd=0, network_requests=0)
     consumed = {update.key: view.read_object(update.value) for update in batch.updates
                 if update.collection == "model_calls"}
     calls = {}
@@ -288,17 +293,14 @@ def _audit_model_consumption(view, batch, execution_ref):
         request = view.read_object(ObjectRef.parse(call["request_ref"]))
         if request["operation_id"].startswith(invocation + ":model:"):
             calls[key] = (call, request)
-    if set(consumed) != set(calls) or len(calls) != result["usage"]["model_calls"]:
+    if set(consumed) != set(calls) or len(calls) != research_usage['model_calls']:
         raise StateStoreError("Research execution does not consume exactly its own model calls.")
     feedback = [view.read_object(u.value) for u in batch.updates if u.collection == 'output_feedback']
     diagnostic_receipts = {ObjectRef.parse(ref).sha256 for item in feedback for ref in item['receipt_refs']}
+    if result['status'] == 'failed' and result['reason_code'] == 'required_context_exceeds_budget':
+        diagnostic_receipts.update(ref.sha256 for ref in batch.audit_refs
+                                   if ref.object_schema == RESEARCH_MODEL_CALL_SCHEMA_V2)
     reused = {ObjectRef.parse(view.read_object(u.value)['receipt_ref']).sha256 for u in batch.updates if u.collection=='output_reuses'}
-    from .experiment_continuation import reusable_measurement
-    refs={r.sha256:r for r in batch.audit_refs}
-    source_reuse=reusable_measurement(view,prepared['invocation'],
-        lambda sha:view.read_object(refs.get(sha) or view.reference('research_artifacts',sha)))
-    if source_reuse is not None:
-        reused.update(hashlib.sha256(canonical_json_bytes(r)).hexdigest() for r in source_reuse[2])
     artifacts = {ref.sha256: canonical_json_bytes(view.read_object(ref)) for ref in batch.audit_refs
                  if ref.kind == "research_artifact" and ref.sha256 in (set(result["output_artifact_sha256"]) | diagnostic_receipts) - reused}
     receipts = [validate_research_model_call(view.read_object(ref)) for ref in batch.audit_refs
@@ -327,7 +329,7 @@ def _audit_model_consumption(view, batch, execution_ref):
     if receipts:
         raise StateStoreError("Research execution contains an unrelated model receipt.")
     audit_research_model_execution_usage(artifact_bytes_by_sha256=artifacts,
-        skill_usage=result["usage"], declared_token_usage=tokens)
+        skill_usage=research_usage, declared_token_usage=tokens)
 
 
 def _derive_attempt(view, execution_ref, output_refs):
@@ -457,6 +459,11 @@ def prepare_research_execution_batch(store, *, prepared_ref, result, updates=Non
     attempt = _derive_attempt(view, execution_ref, batch.audit_refs)
     ref = store.put_object("action_attempt", attempt)
     extra = [StateUpdate("action_attempts", attempt["attempt_id"], ref)]
+    from .research_revision import derive_outcome
+    revision = derive_outcome(view, execution_ref)
+    if revision is not None:
+        extra.append(StateUpdate('revision_outcomes', revision['request_id'],
+            store.put_object('revision_outcome', revision)))
     nodes, pivot = reduce_research_plan(view, execution_ref, batch.audit_refs)
     if pivot is not None:
         header = next(update.value for update in batch.updates if update.collection == "plan" and update.key == "current")

@@ -101,7 +101,7 @@ class SourceChallenge:
 
     def call(self, *, system, prompt):
         request = json.loads(prompt)
-        if request['operation'] != 'review_hypothesis':
+        if request['operation'] != 'review_design':
             return self.model.call(system=system, prompt=prompt)
         inputs = request['inputs']
         path = self.directory / 'challenge-input.json'

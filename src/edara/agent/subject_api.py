@@ -5,24 +5,40 @@ never receive its credentials or a general network client.
 """
 from __future__ import annotations
 
-from typing import Mapping, Protocol, Sequence
+from typing import Callable, Mapping, Protocol, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from edara.errors import ArtifactValidationError
 from .skill_contracts import canonical_sha256
 
-REQUEST_SCHEMA = 'edara.subject-api-request/v1'
-REQUEST_SCHEMA_V2 = 'edara.subject-api-request/v2'
-REQUEST_SCHEMA_V3 = 'edara.subject-api-request/v3'
-REQUEST_SCHEMA_V4 = 'edara.subject-api-request/v4'
-RESPONSE_SCHEMA = 'edara.subject-api-response/v1'
 SUBJECT_API_CAPABILITY = 'experiment.subject_api.run'
 SUBJECT_RUNTIME_SCHEMA = 'edara.subject-api-runtime/v1'
 SUBJECT_CATALOG_SCHEMA = 'edara.subject-api-catalog/v1'
 SUBJECT_EXPERIMENT_SCHEMA = 'edara.subject-api-experiment/v1'
-SUBJECT_PROTOCOL_INDEPENDENT = 'independent'
-SUBJECT_PROTOCOL_ROUND_ROBIN = 'round_robin'
+COLLECTION_REQUEST_SCHEMA = 'edara.subject-request/v1'
+COLLECTION_RESPONSE_SCHEMA = 'edara.subject-response/v1'
+COLLECTION_SCHEMA = 'edara.subject-collection/v1'
+SUBJECT_CALL_SCHEMA = 'edara.subject-call/v1'
+SUBJECT_PROTOCOLS = frozenset({'independent', 'synchronous', 'sequential'})
+
+
+@dataclass(frozen=True)
+class SubjectCallResult:
+    provider_raw: bytes
+    model_content: str
+    usage: Mapping[str, int]
+    receipt: Mapping[str, object]
+
+    def __post_init__(self):
+        if not isinstance(self.provider_raw, bytes) or not self.provider_raw:
+            raise ArtifactValidationError('Subject result requires original provider bytes.')
+        if not isinstance(self.model_content, str):
+            raise ArtifactValidationError('Subject model content must be text.')
+        _subject_usage(self.usage)
+        if self.usage['model_calls'] != 1 or not isinstance(self.receipt, Mapping):
+            raise ArtifactValidationError('Subject result usage or receipt is invalid.')
 
 
 def extend_subject_api_ledger(
@@ -98,7 +114,7 @@ class SubjectModelPort(Protocol):
     identity: Mapping[str, object]
 
     def invoke(self, *, request_id: str, model: str, messages: Sequence[Mapping[str, str]],
-               parameters: Mapping[str, object]) -> tuple[bytes, Mapping[str, object], Mapping[str, object]]: ...
+               parameters: Mapping[str, object], response_observer: Callable | None = None) -> SubjectCallResult: ...
 
 
 class SubjectCallFailure(Exception):
@@ -183,195 +199,15 @@ def validate_subject_catalog(value):
     return {'schema_version': SUBJECT_CATALOG_SCHEMA, 'ports': ports}
 
 
-def validate_subject_api_config(value):
-    if isinstance(value, Mapping) and value.get('schema_version') == SUBJECT_CATALOG_SCHEMA:
-        return validate_subject_catalog(value)
-    return validate_subject_runtime_config(value)
-
-
 def subject_api_ports(value):
-    """Return ordered (name, setting) pairs for legacy or catalog configs."""
-    checked = validate_subject_api_config(value)
-    if checked['schema_version'] == SUBJECT_CATALOG_SCHEMA:
-        return [(name, checked['ports'][name]) for name in sorted(checked['ports'])]
-    return [('default', checked)]
+    """Return the explicitly named, frozen model-under-test ports."""
+    checked = validate_subject_catalog(value)
+    return [(name, checked['ports'][name]) for name in sorted(checked['ports'])]
 
 
 def validate_subject_experiment(value):
     """Validate the frozen model-under-test section of an execution card."""
-    common_fields = {
-        'schema_version', 'prompt_template', 'materials', 'conditions',
-        'random_parameters', 'repetitions', 'metrics', 'stop_conditions',
-    }
-    allowed_fields = common_fields | {
-        'port', 'analysis_plan', 'protocol', 'agents', 'rounds',
-    }
-    if (
-        not isinstance(value, Mapping)
-        or not common_fields.issubset(value)
-        or not set(value).issubset(allowed_fields)
-        or value['schema_version'] != SUBJECT_EXPERIMENT_SCHEMA
-    ):
-        raise ArtifactValidationError('Subject API experiment fields differ.')
-    protocol = value.get('protocol', SUBJECT_PROTOCOL_INDEPENDENT)
-    if protocol not in {SUBJECT_PROTOCOL_INDEPENDENT, SUBJECT_PROTOCOL_ROUND_ROBIN}:
-        raise ArtifactValidationError('Subject API experiment protocol is invalid.')
-    if protocol == SUBJECT_PROTOCOL_INDEPENDENT:
-        if 'port' not in value or set(value) & {'agents', 'rounds'}:
-            raise ArtifactValidationError('Independent subject API experiment fields differ.')
-        port = value['port']
-        if (
-            not isinstance(port, str)
-            or not port
-            or len(port) > 64
-            or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in port)
-        ):
-            raise ArtifactValidationError('Subject API experiment port is invalid.')
-        normalized_agents = None
-        rounds = None
-    else:
-        if 'port' in value or 'agents' not in value or 'rounds' not in value:
-            raise ArtifactValidationError('Round-robin subject API experiment fields differ.')
-        port = None
-        agents = value['agents']
-        if not isinstance(agents, list) or not agents or len(agents) > 16:
-            raise ArtifactValidationError('Subject API experiment agents are invalid.')
-        normalized_agents = []
-        seen_agents = set()
-        for agent in agents:
-            if (
-                not isinstance(agent, Mapping)
-                or set(agent) != {'agent_id', 'port', 'role_prompt'}
-            ):
-                raise ArtifactValidationError('Subject API experiment agent fields differ.')
-            agent_id = agent['agent_id']
-            agent_port = agent['port']
-            role_prompt = agent['role_prompt']
-            if (
-                not isinstance(agent_id, str)
-                or not agent_id
-                or len(agent_id) > 64
-                or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in agent_id)
-                or agent_id in seen_agents
-                or not isinstance(agent_port, str)
-                or not agent_port
-                or len(agent_port) > 64
-                or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in agent_port)
-                or not isinstance(role_prompt, str)
-                or not role_prompt.strip()
-                or len(role_prompt) > 200_000
-            ):
-                raise ArtifactValidationError('Subject API experiment agent is invalid.')
-            seen_agents.add(agent_id)
-            normalized_agents.append({
-                'agent_id': agent_id,
-                'port': agent_port,
-                'role_prompt': role_prompt,
-            })
-        rounds = value['rounds']
-        if isinstance(rounds, bool) or not isinstance(rounds, int) or not 1 <= rounds <= 16:
-            raise ArtifactValidationError('Subject API experiment rounds are invalid.')
-    prompt = value['prompt_template']
-    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 200_000:
-        raise ArtifactValidationError('Subject API experiment prompt is invalid.')
-    materials = value['materials']
-    if (
-        not isinstance(materials, list)
-        or not materials
-        or len(materials) > 256
-        or any(not isinstance(item, str) or not item.strip() or len(item) > 200_000 for item in materials)
-    ):
-        raise ArtifactValidationError('Subject API experiment materials are invalid.')
-    conditions = value['conditions']
-    if not isinstance(conditions, list) or not conditions or len(conditions) > 64:
-        raise ArtifactValidationError('Subject API experiment conditions are invalid.')
-    normalized_conditions = []
-    seen_conditions = set()
-    for item in conditions:
-        if (
-            not isinstance(item, Mapping)
-            or set(item) != {'condition_id', 'instruction'}
-        ):
-            raise ArtifactValidationError('Subject API experiment condition fields differ.')
-        condition_id = item['condition_id']
-        instruction = item['instruction']
-        if (
-            not isinstance(condition_id, str)
-            or not condition_id
-            or len(condition_id) > 128
-            or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in condition_id)
-            or condition_id in seen_conditions
-            or not isinstance(instruction, str)
-            or not instruction.strip()
-            or len(instruction) > 200_000
-        ):
-            raise ArtifactValidationError('Subject API experiment condition is invalid.')
-        seen_conditions.add(condition_id)
-        normalized_conditions.append({
-            'condition_id': condition_id,
-            'instruction': instruction,
-        })
-    parameters = value['random_parameters']
-    if (
-        not isinstance(parameters, Mapping)
-        or set(parameters) != {'temperature', 'max_tokens', 'json_mode', 'request_options'}
-        or isinstance(parameters['temperature'], bool)
-        or not isinstance(parameters['temperature'], (int, float))
-        or not 0 <= parameters['temperature'] <= 2
-        or isinstance(parameters['max_tokens'], bool)
-        or not isinstance(parameters['max_tokens'], int)
-        or not 0 < parameters['max_tokens'] <= 131072
-        or parameters['json_mode'] is not True
-        or not isinstance(parameters['request_options'], Mapping)
-    ):
-        raise ArtifactValidationError('Subject API experiment random parameters are invalid.')
-    repetitions = value['repetitions']
-    if isinstance(repetitions, bool) or not isinstance(repetitions, int) or not 1 <= repetitions <= 64:
-        raise ArtifactValidationError('Subject API experiment repetitions are invalid.')
-    analysis_plan = value.get('analysis_plan', [])
-    if not isinstance(analysis_plan, list) or len(analysis_plan) > 64:
-        raise ArtifactValidationError('Subject API analysis plan is invalid.')
-    normalized_analysis = []
-    seen_analysis = set()
-    for item in analysis_plan:
-        if (not isinstance(item, Mapping)
-                or set(item) != {'metric', 'json_field', 'reduction', 'unit'}
-                or any(not isinstance(item[k], str) or not item[k].strip() for k in item)
-                or item['reduction'] not in {'mean', 'count'}
-                or item['metric'] in seen_analysis):
-            raise ArtifactValidationError('Subject API analysis definition is invalid.')
-        seen_analysis.add(item['metric'])
-        normalized_analysis.append(dict(item))
-    for name in ('metrics', 'stop_conditions'):
-        items = value[name]
-        if (
-            not isinstance(items, list)
-            or not items
-            or len(items) > 64
-            or any(not isinstance(item, str) or not item.strip() or len(item) > 1024 for item in items)
-            or len(items) != len(set(items))
-        ):
-            raise ArtifactValidationError(f'Subject API experiment {name} are invalid.')
-    return {
-        'schema_version': SUBJECT_EXPERIMENT_SCHEMA,
-        **( {'port': port} if port is not None else {} ),
-        **( {'protocol': protocol} if 'protocol' in value else {} ),
-        **( {'agents': normalized_agents, 'rounds': rounds}
-            if protocol == SUBJECT_PROTOCOL_ROUND_ROBIN else {} ),
-        'prompt_template': prompt,
-        'materials': list(materials),
-        'conditions': normalized_conditions,
-        'random_parameters': {
-            'temperature': parameters['temperature'],
-            'max_tokens': parameters['max_tokens'],
-            'json_mode': True,
-            'request_options': dict(parameters['request_options']),
-        },
-        'repetitions': repetitions,
-        'metrics': list(value['metrics']),
-        'stop_conditions': list(value['stop_conditions']),
-        **({'analysis_plan': normalized_analysis} if 'analysis_plan' in value else {}),
-    }
+    return validate_collection_plan(value)
 
 
 class SubjectModelCatalog:
@@ -397,7 +233,8 @@ class SubjectModelCatalog:
             raise ArtifactValidationError('Subject request names an unknown catalog port.')
         return dict(self.identities[port_name])
 
-    def invoke(self, *, request_id, model, messages, parameters, port_name=None):
+    def invoke(self, *, request_id, model, messages, parameters, port_name=None,
+               response_observer=None):
         if port_name is None:
             matches = [name for name, identity in self.identities.items()
                        if identity['model_id'] == model]
@@ -414,7 +251,11 @@ class SubjectModelCatalog:
             model=model,
             messages=messages,
             parameters=parameters,
+            response_observer=response_observer,
         )
+
+    def recover(self, *, port_name, **kwargs):
+        return self.ports[port_name].recover(**kwargs)
 
     def close(self):
         seen = set()
@@ -452,11 +293,19 @@ class LLMSubjectModelPort:
         return dict(input_tokens=max(0, int(usage[0])), output_tokens=max(0, int(usage[1])),
                     cost_microusd=max(0, cost), model_calls=1)
 
-    def invoke(self, *, request_id, model, messages, parameters):
+    def invoke(self, *, request_id, model, messages, parameters, response_observer=None):
         if model != self.identity['model_id']:
             raise ArtifactValidationError('Subject request model differs from the injected client.')
         raw_holder = {}
         previous = None
+        def observe(raw, attempt):
+            raw_holder['raw'] = raw
+            if response_observer is not None:
+                try:
+                    response_observer(raw, attempt)
+                except Exception:
+                    raw_holder['observer_failed'] = True
+                    raise
         try:
             from edara.llm.client import LLMClient
             previous = LLMClient._budget_ledger
@@ -468,7 +317,7 @@ class LLMSubjectModelPort:
                 max_tokens=parameters.get('max_tokens'),
                 json_mode=bool(parameters.get('json_mode', False)),
                 request_options_override=parameters.get('request_options', {}),
-                response_observer=lambda raw, _attempt: raw_holder.setdefault('raw', raw),
+                response_observer=observe,
             )
             raw = raw_holder.get('raw')
             if not isinstance(raw, bytes) or not raw:
@@ -479,10 +328,12 @@ class LLMSubjectModelPort:
             receipt = {'status': 'completed', 'request_id': request_id,
                        'attempts': list(getattr(response, 'audit_attempts', ())),
                        'elapsed_sec': float(getattr(response, 'elapsed_sec', 0.0))}
-            return raw, usage, receipt
+            return SubjectCallResult(raw, response.content, usage, receipt)
         except SubjectCallFailure:
             raise
         except Exception as error:
+            if raw_holder.get('observer_failed'):
+                raise
             attempts = getattr(error, 'audit_attempts', ())
             category = str(getattr(error, 'category', '') or '')
             status = 'uncertain' if category in {'timeout', 'provider_error', 'provider_5xx', 'rate_limited'} else 'failed'
@@ -497,6 +348,37 @@ class LLMSubjectModelPort:
                 from edara.llm.client import LLMClient
                 LLMClient._budget_ledger = previous
 
+    def recover(self, *, request_id, provider_raw, attempt, parameters):
+        """Decode a captured response and reconcile its original reservation only."""
+        from edara.llm.client import decode_chat_response
+        from edara.llm.budget import BudgetReservation
+        result = decode_chat_response(provider_raw,
+            streaming=parameters.get('request_options', {}).get('stream') is True)
+        usage = result.get('usage', {})
+        attempts = []
+        if self.ledger is not None:
+            if not isinstance(attempt, Mapping) or not attempt.get('reservation_id'):
+                raise ArtifactValidationError('Captured subject response lacks its billing reservation.')
+            reservation = BudgetReservation(attempt['reservation_id'])
+            current = self.ledger.attempt_record(reservation)
+            if current['status'] in {'reserved', 'billing_uncertain'}:
+                self.ledger.reconcile(reservation, response_model=result['model'],
+                    prompt_tokens=usage['prompt_tokens'], completion_tokens=usage['completion_tokens'],
+                    total_tokens=usage['total_tokens'])
+                current = self.ledger.attempt_record(reservation)
+            if current['status'] not in {'completed', 'estimated'}:
+                raise ArtifactValidationError('Captured subject response billing is not reconciled.')
+            attempts = [current]
+        content = result['choices'][0]['message']['content']
+        if not isinstance(content, str):
+            raise ArtifactValidationError('Subject model content must be text.')
+        return SubjectCallResult(provider_raw, content, {
+            'input_tokens': usage.get('prompt_tokens', 0),
+            'output_tokens': usage.get('completion_tokens', 0),
+            'cost_microusd': sum(row['charged_cost_microusd'] for row in attempts),
+            'model_calls': 1,
+        }, {'status': 'completed', 'request_id': request_id, 'attempts': attempts})
+
 
 def _identity(value, label):
     if not isinstance(value, Mapping) or set(value) != {'adapter_id', 'model_id', 'provider_endpoint_id'}:
@@ -504,143 +386,6 @@ def _identity(value, label):
     if any(not isinstance(value[k], str) or not value[k].strip() for k in value):
         raise ArtifactValidationError(f'{label} identity is invalid.')
     return dict(value)
-
-
-def validate_request(value):
-    fields = {'schema_version', 'request_id', 'source_state_ref', 'model', 'messages', 'parameters', 'purpose'}
-    if isinstance(value, Mapping) and value.get('schema_version') == REQUEST_SCHEMA_V2:
-        fields.add('port')
-    if isinstance(value, Mapping) and value.get('schema_version') == REQUEST_SCHEMA_V3:
-        fields |= {'port', 'execution_card_sha256', 'condition_id', 'replicate'}
-    if isinstance(value, Mapping) and value.get('schema_version') == REQUEST_SCHEMA_V4:
-        fields |= {'port', 'execution_card_sha256', 'condition_id', 'replicate',
-                   'agent_id', 'round'}
-    if (
-        not isinstance(value, Mapping)
-        or set(value) != fields
-        or value['schema_version'] not in {
-            REQUEST_SCHEMA, REQUEST_SCHEMA_V2, REQUEST_SCHEMA_V3, REQUEST_SCHEMA_V4}
-    ):
-        raise ArtifactValidationError('Subject API request fields differ.')
-    from .store_v2 import StateRef
-    StateRef.parse(value['source_state_ref'])
-    if not isinstance(value['request_id'], str) or not value['request_id'].startswith('subject-request-'):
-        raise ArtifactValidationError('Subject API request identity is invalid.')
-    if not isinstance(value['model'], str) or not value['model'].strip() or len(value['model']) > 128:
-        raise ArtifactValidationError('Subject API model is invalid.')
-    if value['schema_version'] in {REQUEST_SCHEMA_V2, REQUEST_SCHEMA_V3, REQUEST_SCHEMA_V4} and (
-        not isinstance(value['port'], str)
-        or not value['port'].strip()
-        or len(value['port']) > 64
-        or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in value['port'])
-    ):
-        raise ArtifactValidationError('Subject API catalog port is invalid.')
-    if value['schema_version'] in {REQUEST_SCHEMA_V3, REQUEST_SCHEMA_V4}:
-        if (
-            not isinstance(value['execution_card_sha256'], str)
-            or len(value['execution_card_sha256']) != 64
-            or any(ch not in '0123456789abcdef' for ch in value['execution_card_sha256'])
-            or not isinstance(value['condition_id'], str)
-            or not value['condition_id']
-            or len(value['condition_id']) > 128
-            or isinstance(value['replicate'], bool)
-            or not isinstance(value['replicate'], int)
-            or value['replicate'] < 0
-        ):
-            raise ArtifactValidationError('Subject API experiment request binding is invalid.')
-    if value['schema_version'] == REQUEST_SCHEMA_V4:
-        agent_id = value['agent_id']
-        if (
-            not isinstance(agent_id, str)
-            or not agent_id
-            or len(agent_id) > 64
-            or any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for ch in agent_id)
-            or isinstance(value['round'], bool)
-            or not isinstance(value['round'], int)
-            or value['round'] < 0
-        ):
-            raise ArtifactValidationError('Subject API round-robin request binding is invalid.')
-    messages = value['messages']
-    if not isinstance(messages, list) or not messages or len(messages) > 64:
-        raise ArtifactValidationError('Subject API messages are invalid.')
-    for message in messages:
-        if (not isinstance(message, Mapping) or set(message) != {'role', 'content'}
-                or message['role'] not in {'system', 'user', 'assistant'}
-                or not isinstance(message['content'], str) or not message['content'].strip()
-                or len(message['content']) > 200_000):
-            raise ArtifactValidationError('Subject API message is invalid.')
-    if not isinstance(value['parameters'], Mapping) or any(not isinstance(k, str) for k in value['parameters']):
-        raise ArtifactValidationError('Subject API parameters are invalid.')
-    if not isinstance(value['purpose'], str) or not value['purpose'].strip() or len(value['purpose']) > 1000:
-        raise ArtifactValidationError('Subject API purpose is invalid.')
-    body = {k: value[k] for k in fields if k != 'request_id'}
-    expected = 'subject-request-' + canonical_sha256(body)
-    if value['request_id'] != expected:
-        raise ArtifactValidationError('Subject API request identity differs from its content.')
-    return dict(value)
-
-
-def build_request(*, source_state_ref, model, messages, parameters, purpose, port=None,
-                  execution_card_sha256=None, condition_id=None, replicate=None,
-                  agent_id=None, round=None):
-    bound = (execution_card_sha256, condition_id, replicate)
-    if any(item is not None for item in bound) and not all(item is not None for item in bound):
-        raise ArtifactValidationError('Subject API experiment request binding must be complete.')
-    round_bound = (agent_id, round)
-    if any(item is not None for item in round_bound) and not all(item is not None for item in round_bound):
-        raise ArtifactValidationError('Subject API round-robin request binding must be complete.')
-    if any(item is not None for item in round_bound) and not all(item is not None for item in bound):
-        raise ArtifactValidationError('Subject API round-robin request requires experiment binding.')
-    schema = REQUEST_SCHEMA_V4 if any(item is not None for item in round_bound) else (
-        REQUEST_SCHEMA_V3 if all(item is not None for item in bound) else (
-        REQUEST_SCHEMA_V2 if port is not None else REQUEST_SCHEMA
-    ))
-    body = dict(
-        schema_version=schema,
-        source_state_ref=source_state_ref,
-        model=model,
-        messages=[dict(m) for m in messages],
-        parameters=dict(parameters),
-        purpose=purpose,
-        **({} if port is None else {'port': port}),
-        **({} if execution_card_sha256 is None else {
-            'execution_card_sha256': execution_card_sha256,
-            'condition_id': condition_id,
-            'replicate': replicate,
-        }),
-        **({} if agent_id is None else {
-            'agent_id': agent_id,
-            'round': round,
-        }),
-    )
-    return validate_request({**body, 'request_id': 'subject-request-' + canonical_sha256(body)})
-
-
-def bind_request(store, request, *, node_id, reason='subject_api_request_bound'):
-    """Persist one Harness-created request for a ready Subject API node.
-
-    This is the only supported bridge from an external Harness into the native
-    plan.  It binds the request to the current StateRef and keeps the request
-    bytes in the ordinary research artifact collection; credentials remain in
-    the injected port.
-    """
-    from .plan_state import read_plan
-    from .store_v2 import CommitBatch, StateUpdate
-
-    request = validate_request(request)
-    if request['source_state_ref'] != store.head().as_dict():
-        raise ArtifactValidationError('Subject API request must bind the current state.')
-    plan = read_plan(store.view())
-    node = next((item for item in (plan or {}).get('nodes', []) if item['node_id'] == node_id), None)
-    if (node is None or node['capability_id'] != SUBJECT_API_CAPABILITY
-            or node['state'] not in {'ready', 'pending'}):
-        raise ArtifactValidationError('Subject API request must bind a pending or ready Subject API node.')
-    ref = store.put_object('research_artifact', request)
-    store.commit(store.head(), CommitBatch((
-        StateUpdate('research_artifacts', ref.sha256, ref),
-        StateUpdate('subject_api_requests', node_id, ref),
-    ), (ref,), reason=reason))
-    return ref
 
 
 def state_ref_is_ancestor(store, source_state_ref, current_state_ref):
@@ -665,35 +410,403 @@ def state_ref_is_ancestor(store, source_state_ref, current_state_ref):
     return False
 
 
-def validate_response(value):
-    fields = {'schema_version', 'response_id', 'source_state_ref', 'request_sha256',
-              'model_identity', 'raw_response_sha256', 'usage', 'receipt', 'status', 'error'}
-    if not isinstance(value, Mapping) or set(value) != fields or value['schema_version'] != RESPONSE_SCHEMA:
-        raise ArtifactValidationError('Subject API response fields differ.')
-    from .store_v2 import StateRef
-    StateRef.parse(value['source_state_ref'])
-    if not isinstance(value['response_id'], str) or not value['response_id'].startswith('subject-response-'):
-        raise ArtifactValidationError('Subject API response identity is invalid.')
-    def digest(item):
-        return isinstance(item, str) and len(item) == 64 and all(c in '0123456789abcdef' for c in item)
-    if (not digest(value['request_sha256']) or value['raw_response_sha256'] is not None
-            and not digest(value['raw_response_sha256'])):
-        raise ArtifactValidationError('Subject API response references are invalid.')
-    _identity(value['model_identity'], 'Subject API model')
-    if value['status'] not in {'completed', 'failed', 'uncertain'}:
-        raise ArtifactValidationError('Subject API response status is invalid.')
-    if value['status'] == 'completed' and (value['raw_response_sha256'] is None or value['error'] is not None):
-        raise ArtifactValidationError('Completed subject response requires raw bytes and no failure.')
-    usage = value['usage']
-    if not isinstance(usage, Mapping) or set(usage) != {'input_tokens', 'output_tokens', 'cost_microusd', 'model_calls'}:
-        raise ArtifactValidationError('Subject API usage fields differ.')
-    if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in usage.values()):
-        raise ArtifactValidationError('Subject API usage is invalid.')
-    if usage['model_calls'] not in {0, 1} or value['status'] in {'completed', 'uncertain'} and usage['model_calls'] != 1:
-        raise ArtifactValidationError('Subject API usage call count is invalid.')
-    if not isinstance(value['receipt'], Mapping) or not isinstance(value['error'], (str, type(None))):
-        raise ArtifactValidationError('Subject API receipt or error is invalid.')
-    body = {k: value[k] for k in fields if k != 'response_id'}
-    if value['response_id'] != 'subject-response-' + canonical_sha256(body):
-        raise ArtifactValidationError('Subject API response identity differs from its content.')
+def _exact_fields(value, fields, label):
+    if not isinstance(value, Mapping) or set(value) != set(fields):
+        raise ArtifactValidationError(f'{label} fields differ.')
     return dict(value)
+
+
+def _sha(value):
+    if not isinstance(value, str) or len(value) != 64 or any(c not in '0123456789abcdef' for c in value):
+        raise ArtifactValidationError('Subject artifact hash is invalid.')
+    return value
+
+
+def _name(value):
+    if (not isinstance(value, str) or not value or len(value) > 128
+            or any(c not in 'abcdefghijklmnopqrstuvwxyz0123456789_-' for c in value)):
+        raise ArtifactValidationError('Subject sample identifier is invalid.')
+    return value
+
+
+def _text(value, *, empty=False):
+    if not isinstance(value, str) or not empty and not value.strip() or len(value) > 200_000:
+        raise ArtifactValidationError('Subject text is invalid.')
+    return value
+
+
+def _integer(value, minimum=0, maximum=65536):
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise ArtifactValidationError('Subject integer is invalid.')
+    return value
+
+
+def _unique_rows(value, key, label, maximum):
+    if not isinstance(value, list) or not value or len(value) > maximum:
+        raise ArtifactValidationError(f'Subject {label} are invalid.')
+    names = [_name(row.get(key)) for row in value if isinstance(row, Mapping)]
+    if len(names) != len(value) or len(set(names)) != len(names):
+        raise ArtifactValidationError(f'Subject {label} identities are duplicated or invalid.')
+
+
+def validate_collection_plan(value):
+    fields = {'schema_version', 'protocol', 'prompt_template', 'materials', 'items',
+              'conditions', 'agents', 'rounds', 'shared_initial_judgments',
+              'random_parameters', 'repetitions', 'metrics', 'stop_conditions'}
+    value = _exact_fields(value, fields, 'Subject collection plan')
+    if value['schema_version'] != SUBJECT_EXPERIMENT_SCHEMA or value['protocol'] not in SUBJECT_PROTOCOLS:
+        raise ArtifactValidationError('Subject collection protocol is invalid.')
+    _text(value['prompt_template'])
+    _integer(value['rounds'], 1, 16)
+    _integer(value['repetitions'], 1, 64)
+    if type(value['shared_initial_judgments']) is not bool:
+        raise ArtifactValidationError('Shared initial judgments must be explicitly selected.')
+    for field in ('materials', 'metrics', 'stop_conditions'):
+        if not isinstance(value[field], list) or not value[field] or len(value[field]) > 256:
+            raise ArtifactValidationError(f'Subject {field} are invalid.')
+        for text in value[field]:
+            _text(text)
+    _unique_rows(value['items'], 'item_id', 'items', 256)
+    for item in value['items']:
+        _exact_fields(item, {'item_id', 'prompt', 'ground_truth'}, 'Subject item')
+        _text(item['prompt'])
+        canonical_sha256(item['ground_truth'])
+    _unique_rows(value['agents'], 'agent_id', 'agents', 16)
+    for agent in value['agents']:
+        _exact_fields(agent, {'agent_id', 'port', 'role_prompt'}, 'Subject agent')
+        _name(agent['port'])
+        _text(agent['role_prompt'])
+    _unique_rows(value['conditions'], 'condition_id', 'conditions', 64)
+    for condition in value['conditions']:
+        if not {'condition_id', 'instruction'} <= set(condition) or set(condition) - {
+                'condition_id', 'instruction', 'protocol', 'rounds'}:
+            raise ArtifactValidationError('Subject condition fields differ.')
+        _text(condition['instruction'])
+        protocol = condition.get('protocol', value['protocol'])
+        rounds = condition.get('rounds', value['rounds'])
+        if protocol not in SUBJECT_PROTOCOLS or protocol == 'independent' and rounds != 1:
+            raise ArtifactValidationError('Independent subjects require exactly one round.')
+        _integer(rounds, 1, 16)
+    parameters = _exact_fields(value['random_parameters'],
+        {'temperature', 'max_tokens', 'json_mode', 'request_options'}, 'Subject parameters')
+    if (type(parameters['temperature']) not in {int, float} or not 0 <= parameters['temperature'] <= 2
+            or type(parameters['json_mode']) is not bool or not isinstance(parameters['request_options'], Mapping)):
+        raise ArtifactValidationError('Subject parameters are invalid.')
+    _integer(parameters['max_tokens'], 1, 131072)
+    if set(parameters['request_options']) & {'model', 'messages', 'api_key', 'authorization', 'headers', 'base_url'}:
+        raise ArtifactValidationError('Subject request options cannot override identity or credentials.')
+    canonical_sha256(parameters)
+    return value
+
+
+def validate_collection_request(value):
+    fields = {'schema_version', 'request_id', 'source_state_ref', 'execution_card_sha256',
+              'item_id', 'condition_id', 'replicate', 'agent_id', 'round', 'port',
+              'model_identity', 'messages', 'parameters'}
+    value = _exact_fields(value, fields, 'Subject collection request')
+    from .store_v2 import StateRef
+    if value['schema_version'] != COLLECTION_REQUEST_SCHEMA:
+        raise ArtifactValidationError('Subject collection request schema differs.')
+    StateRef.parse(value['source_state_ref'])
+    _sha(value['execution_card_sha256'])
+    for field in ('item_id', 'condition_id', 'agent_id', 'port'):
+        _name(value[field])
+    _integer(value['replicate'], 0, 63)
+    _integer(value['round'], 0, 15)
+    _identity(value['model_identity'], 'Subject request')
+    if not isinstance(value['messages'], list) or not value['messages']:
+        raise ArtifactValidationError('Subject request messages are missing.')
+    for message in value['messages']:
+        _exact_fields(message, {'role', 'content'}, 'Subject message')
+        if message['role'] not in {'system', 'user', 'assistant'}:
+            raise ArtifactValidationError('Subject message role is invalid.')
+        _text(message['content'])
+    if not isinstance(value['parameters'], Mapping):
+        raise ArtifactValidationError('Subject request parameters are invalid.')
+    identity = {key: item for key, item in value.items() if key not in {'request_id', 'source_state_ref'}}
+    if value['request_id'] != 'subject-request-' + canonical_sha256(identity):
+        raise ArtifactValidationError('Subject request differs from its stable sample identity.')
+    return value
+
+
+def build_collection_request(**fields):
+    body = dict(schema_version=COLLECTION_REQUEST_SCHEMA, **fields)
+    identity = {key: value for key, value in body.items() if key != 'source_state_ref'}
+    return validate_collection_request(dict(body, request_id='subject-request-' + canonical_sha256(identity)))
+
+
+def _subject_usage(value):
+    value = _exact_fields(value, {'input_tokens', 'output_tokens', 'cost_microusd', 'model_calls'}, 'Subject usage')
+    for amount in value.values():
+        _integer(amount, 0, 10**18)
+    if value['model_calls'] not in {0, 1}:
+        raise ArtifactValidationError('Subject response represents more than one call.')
+    return value
+
+
+def validate_collection_response(value):
+    fields = {'schema_version', 'response_id', 'request_sha256', 'provider_raw_sha256',
+              'model_content_sha256', 'status', 'error', 'usage', 'receipt'}
+    value = _exact_fields(value, fields, 'Subject collection response')
+    if value['schema_version'] != COLLECTION_RESPONSE_SCHEMA or value['status'] not in {'completed', 'failed', 'uncertain'}:
+        raise ArtifactValidationError('Subject response schema or status differs.')
+    _sha(value['request_sha256'])
+    for field in ('provider_raw_sha256', 'model_content_sha256'):
+        if value[field] is not None:
+            _sha(value[field])
+    if value['status'] == 'completed':
+        if any(value[field] is None for field in ('provider_raw_sha256', 'model_content_sha256', 'usage')) or value['error'] is not None:
+            raise ArtifactValidationError('Completed subject response lacks content or usage.')
+    elif not isinstance(value['error'], str) or not value['error']:
+        raise ArtifactValidationError('Subject failure requires a recorded reason.')
+    if value['usage'] is not None:
+        _subject_usage(value['usage'])
+    if not isinstance(value['receipt'], Mapping):
+        raise ArtifactValidationError('Subject receipt is invalid.')
+    body = {key: item for key, item in value.items() if key != 'response_id'}
+    if value['response_id'] != 'subject-response-' + canonical_sha256(body):
+        raise ArtifactValidationError('Subject response content identity differs.')
+    return value
+
+
+def validate_subject_collection(value):
+    from .store_v2 import StateRef
+    fields = {'schema_version', 'collection_id', 'source_state_ref', 'execution_card_sha256',
+              'protocol', 'items', 'conditions', 'agents', 'rounds', 'repetitions',
+              'shared_initial_judgments', 'responses', 'coverage_sha256', 'status', 'usage', 'created_at'}
+    value = _exact_fields(value, fields, 'Subject collection')
+    if value['schema_version'] != COLLECTION_SCHEMA or value['status'] not in {'complete', 'incomplete'}:
+        raise ArtifactValidationError('Subject collection schema or status differs.')
+    StateRef.parse(value['source_state_ref'])
+    _sha(value['execution_card_sha256'])
+    _sha(value['coverage_sha256'])
+    if value['protocol'] not in SUBJECT_PROTOCOLS or type(value['shared_initial_judgments']) is not bool:
+        raise ArtifactValidationError('Subject collection protocol is invalid.')
+    _integer(value['rounds'], 1, 16)
+    _integer(value['repetitions'], 1, 64)
+    _unique_rows(value['items'], 'item_id', 'items', 256)
+    _unique_rows(value['conditions'], 'condition_id', 'conditions', 64)
+    _unique_rows(value['agents'], 'agent_id', 'agents', 16)
+    if not isinstance(value['responses'], list):
+        raise ArtifactValidationError('Subject collection responses are invalid.')
+    row_fields = {'item_id', 'condition_id', 'replicate', 'agent_id', 'round', 'port',
+                  'request_sha256', 'response_sha256', 'provider_raw_sha256', 'model_content_sha256', 'status'}
+    for row in value['responses']:
+        _exact_fields(row, row_fields, 'Subject collected response')
+        for field in ('item_id', 'condition_id', 'agent_id', 'port'):
+            _name(row[field])
+        _integer(row['replicate'], 0, 63)
+        _integer(row['round'], 0, 15)
+        if row['status'] not in {'completed', 'failed', 'uncertain', 'blocked'}:
+            raise ArtifactValidationError('Subject collected status is invalid.')
+        for field in ('request_sha256', 'response_sha256', 'provider_raw_sha256', 'model_content_sha256'):
+            if row[field] is not None:
+                _sha(row[field])
+        if row['status'] == 'completed' and any(row[field] is None for field in (
+                'request_sha256', 'response_sha256', 'provider_raw_sha256', 'model_content_sha256')):
+            raise ArtifactValidationError('Completed collection row lacks saved response content.')
+        if row['status'] == 'blocked' and any(row[field] is not None for field in (
+                'request_sha256', 'response_sha256', 'provider_raw_sha256', 'model_content_sha256')):
+            raise ArtifactValidationError('Blocked collection row cannot contain a response.')
+    from .subject_api_analysis import check_collection_coverage
+    for condition in value['conditions']:
+        if condition.get('protocol') not in SUBJECT_PROTOCOLS:
+            raise ArtifactValidationError('Subject collection condition protocol is invalid.')
+        _integer(condition.get('rounds'), 1, 16)
+    coverage = check_collection_coverage(value['responses'],
+        items=[row['item_id'] for row in value['items']], conditions=value['conditions'],
+        agents=[row['agent_id'] for row in value['agents']], repetitions=value['repetitions'])
+    if (value['status'] == 'complete') != coverage['complete']:
+        raise ArtifactValidationError('Subject collection status differs from its sample coverage.')
+    if value['coverage_sha256'] != canonical_sha256(coverage):
+        raise ArtifactValidationError('Subject collection coverage report differs from its samples.')
+    usage = _exact_fields(value['usage'], {'input_tokens', 'output_tokens', 'cost_microusd',
+                                         'model_calls', 'unknown_usage_calls'}, 'Subject collection usage')
+    for amount in usage.values():
+        _integer(amount, 0, 10**18)
+    _text(value['created_at'])
+    body = {key: item for key, item in value.items() if key != 'collection_id'}
+    if value['collection_id'] != 'subject-collection-' + canonical_sha256(body):
+        raise ArtifactValidationError('Subject collection identity differs.')
+    return value
+
+
+def validate_subject_call(value):
+    from .store_v2 import ObjectRef, StateRef
+    fields = {'schema_version', 'request_id', 'prepared_state_ref', 'request_ref', 'phase',
+              'provider_raw_ref', 'reservation', 'response_ref'}
+    value = _exact_fields(value, fields, 'Subject call')
+    if value['schema_version'] != SUBJECT_CALL_SCHEMA or value['phase'] not in {'prepared', 'dispatched', 'captured', 'received'}:
+        raise ArtifactValidationError('Subject call phase is invalid.')
+    StateRef.parse(value['prepared_state_ref'])
+    request_ref = ObjectRef.parse(value['request_ref'])
+    if request_ref.object_schema != COLLECTION_REQUEST_SCHEMA:
+        raise ArtifactValidationError('Subject call request reference differs.')
+    if value['provider_raw_ref'] is not None:
+        raw_ref = ObjectRef.parse(value['provider_raw_ref'])
+        if raw_ref.kind != 'experiment_file':
+            raise ArtifactValidationError('Subject provider bytes reference differs.')
+    if value['phase'] == 'captured' and value['provider_raw_ref'] is None:
+        raise ArtifactValidationError('Captured subject response requires raw bytes.')
+    if value['phase'] in {'prepared', 'dispatched'} and (value['provider_raw_ref'] is not None or value['reservation'] is not None):
+        raise ArtifactValidationError('Undelivered subject call cannot contain a response.')
+    if (value['phase'] == 'received') != (value['response_ref'] is not None):
+        raise ArtifactValidationError('Subject response reference differs from its phase.')
+    if value['response_ref'] is not None and ObjectRef.parse(value['response_ref']).object_schema != COLLECTION_RESPONSE_SCHEMA:
+        raise ArtifactValidationError('Subject response reference schema differs.')
+    if value['reservation'] is not None and not isinstance(value['reservation'], Mapping):
+        raise ArtifactValidationError('Subject reservation is invalid.')
+    return value
+
+
+def validate_subject_call_transition(view, batch):
+    from .store_v2 import ObjectRef, StateStoreError
+    updates = [row for row in batch.updates if row.collection == 'subject_calls']
+    if not updates:
+        if any(row.collection in {'subject_requests', 'subject_responses'} for row in batch.updates):
+            raise StateStoreError('Subject request and response bindings require their lifecycle event.')
+        return
+    if len(updates) != 1:
+        raise StateStoreError('Subject call transition must save exactly one lifecycle event.')
+    update = updates[0]
+    new = validate_subject_call(view.read_object(update.value))
+    request = validate_collection_request(view.read_object(ObjectRef.parse(new['request_ref'])))
+    old = view.get('subject_calls', update.key)
+    expected = {('subject_calls', update.key): update.value}
+    for field, collection in (('request_ref', 'subject_requests'), ('response_ref', 'subject_responses')):
+        if new[field] is None:
+            continue
+        reference = ObjectRef.parse(new[field])
+        existing = view.reference(collection, update.key)
+        if existing is None:
+            expected[(collection, update.key)] = reference
+        elif existing != reference:
+            raise StateStoreError('Subject request or response cannot replace its fixed binding.')
+    if {(row.collection, row.key): row.value for row in batch.updates} != expected:
+        raise StateStoreError('Subject lifecycle event has unexpected request or response bindings.')
+    if update.key != request['request_id'] or new['request_id'] != update.key:
+        raise StateStoreError('Subject call is not bound to its stable request identity.')
+    if old is None:
+        if new['phase'] != 'prepared' or new['prepared_state_ref'] != view.state_ref.as_dict():
+            raise StateStoreError('Subject call must first bind its preparation state.')
+    else:
+        if any(old[field] != new[field] for field in ('request_id', 'prepared_state_ref', 'request_ref')):
+            raise StateStoreError('Prepared subject request cannot change.')
+        allowed = {'prepared': {'dispatched'}, 'dispatched': {'captured', 'received'},
+                   'captured': {'received'}, 'received': set()}
+        if new['phase'] not in allowed[old['phase']]:
+            raise StateStoreError('Subject call cannot repeat or reverse a lifecycle boundary.')
+        if old['phase'] == 'captured' and (new['provider_raw_ref'] != old['provider_raw_ref'] or new['reservation'] != old['reservation']):
+            raise StateStoreError('Captured subject bytes and reservation are immutable.')
+    if new['provider_raw_ref'] is not None:
+        view.read_blob(ObjectRef.parse(new['provider_raw_ref']))
+    if new['phase'] == 'received':
+        response = validate_collection_response(view.read_object(ObjectRef.parse(new['response_ref'])))
+        if response['request_sha256'] != ObjectRef.parse(new['request_ref']).sha256:
+            raise StateStoreError('Subject response belongs to another request.')
+        raw_sha = None if new['provider_raw_ref'] is None else ObjectRef.parse(new['provider_raw_ref']).sha256
+        if response['provider_raw_sha256'] != raw_sha:
+            raise StateStoreError('Subject response raw bytes differ from its captured bytes.')
+        if response['model_content_sha256'] is not None:
+            content_refs = [ref for ref in batch.audit_refs if ref.sha256 == response['model_content_sha256']]
+            if len(content_refs) != 1:
+                raise StateStoreError('Subject response lacks its saved model content.')
+            view.read_blob(content_refs[0]).decode('utf-8')
+
+
+class SubjectCallJournal:
+    """Per-sample delivery state in the same append-only StateStore as the run."""
+
+    def __init__(self, workspace):
+        from .store_v2 import StateStoreError
+        self.workspace, self.store = workspace, workspace.store
+        if validate_subject_call_transition not in self.store._validators.values():
+            raise StateStoreError('The run lacks its subject-call transition validator.')
+
+    def _save(self, value, refs=()):
+        from .store_v2 import CommitBatch, ObjectRef, StateUpdate
+        ref = self.store.put_object('research_artifact', value)
+        refs = tuple(dict.fromkeys((*refs, *(ObjectRef.parse(value[field])
+            for field in ('request_ref', 'provider_raw_ref', 'response_ref') if value[field] is not None))))
+        updates = [StateUpdate('subject_calls', value['request_id'], ref)]
+        for field, collection in (('request_ref', 'subject_requests'), ('response_ref', 'subject_responses')):
+            if value[field] is not None and self.store.view().reference(collection, value['request_id']) is None:
+                updates.append(StateUpdate(collection, value['request_id'], ObjectRef.parse(value[field])))
+        self.store.commit(self.store.head(), CommitBatch(
+            tuple(updates), refs,
+            reason='subject_call_' + value['phase']))
+        return value
+
+    def prepare(self, request):
+        from .store_v2 import ObjectRef, StateStoreError
+        request = validate_collection_request(request)
+        if not state_ref_is_ancestor(self.store, request['source_state_ref'], self.store.head().as_dict()):
+            raise StateStoreError('Subject request source is outside the current run lineage.')
+        old = self.store.view().get('subject_calls', request['request_id'])
+        if old is not None:
+            previous = self.store.read_object(ObjectRef.parse(old['request_ref']))
+            if any(previous[key] != request[key] for key in request if key != 'source_state_ref'):
+                raise StateStoreError('Stable subject sample was rebound to different inputs.')
+            return old
+        ref = self.store.put_object('research_artifact', request)
+        return self._save(dict(schema_version=SUBJECT_CALL_SCHEMA, request_id=request['request_id'],
+            prepared_state_ref=self.store.head().as_dict(), request_ref=ref.as_dict(),
+            phase='prepared', provider_raw_ref=None, reservation=None, response_ref=None), (ref,))
+
+    def dispatch(self, record):
+        from .cooperative_pause import check_pause
+        check_pause()
+        from .call_journal import CallOutcomeUnknown
+        if record['phase'] != 'prepared':
+            raise CallOutcomeUnknown('Subject delivery is uncertain; do not resend the sample.')
+        return self._save(dict(record, phase='dispatched'))
+
+    def capture(self, record, raw, reservation):
+        from .store_v2 import ObjectRef, StateStoreError
+        current = self.store.view().get('subject_calls', record['request_id'])
+        if current['phase'] == 'captured':
+            if self.store.read_blob(ObjectRef.parse(current['provider_raw_ref'])) != raw or current['reservation'] != reservation:
+                raise StateStoreError('Captured subject response cannot be replaced.')
+            return current
+        ref = self.workspace.write_bytes(raw, suffix='experiment')
+        return self._save(dict(current, phase='captured', provider_raw_ref=ref,
+                               reservation=reservation), (ObjectRef.parse(ref),))
+
+    def receive(self, record, *, result=None, failure=None):
+        from .store_v2 import ObjectRef, StateStoreError
+        current = self.store.view().get('subject_calls', record['request_id'])
+        if current['phase'] == 'received':
+            return current
+        raw = result.provider_raw if result is not None else getattr(failure, 'raw_response', None)
+        if raw is not None and current['phase'] == 'captured' and raw != self.store.read_blob(
+                ObjectRef.parse(current['provider_raw_ref'])):
+            raise StateStoreError('Received subject bytes differ from the captured response.')
+        if raw is not None and current['phase'] == 'dispatched':
+            current = self.capture(current, raw, None)
+        content_ref = (None if result is None else self.workspace.write_bytes(
+            result.model_content.encode('utf-8'), suffix='experiment'))
+        body = dict(schema_version=COLLECTION_RESPONSE_SCHEMA,
+            request_sha256=current['request_ref']['sha256'],
+            provider_raw_sha256=None if current['provider_raw_ref'] is None else current['provider_raw_ref']['sha256'],
+            model_content_sha256=None if content_ref is None else content_ref['sha256'],
+            status='completed' if result is not None else getattr(failure, 'status', 'uncertain'),
+            error=None if result is not None else str(failure),
+            usage=dict(result.usage) if result is not None else (None if failure is None or not getattr(failure, 'usage', None) else dict(failure.usage)),
+            receipt=dict(result.receipt) if result is not None else dict(getattr(failure, 'receipt', {})))
+        response = dict(body, response_id='subject-response-' + canonical_sha256(body))
+        ref = self.store.put_object('research_artifact', response)
+        refs = (ref,) if content_ref is None else (ref, ObjectRef.parse(content_ref))
+        return self._save(dict(current, phase='received', response_ref=ref.as_dict()), refs)
+
+
+from .store_v2 import ObjectCodec
+from .subject_api_analysis import COLLECTION_COVERAGE_SCHEMA, validate_collection_coverage
+
+SUBJECT_CODECS = tuple(ObjectCodec('research_artifact', schema, validate, 'artifact_json')
+    for schema, validate in (
+        (COLLECTION_REQUEST_SCHEMA, validate_collection_request),
+        (COLLECTION_RESPONSE_SCHEMA, validate_collection_response),
+        (COLLECTION_SCHEMA, validate_subject_collection),
+        (SUBJECT_CALL_SCHEMA, validate_subject_call),
+        (COLLECTION_COVERAGE_SCHEMA, validate_collection_coverage),
+    ))

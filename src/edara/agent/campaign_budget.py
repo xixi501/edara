@@ -19,114 +19,6 @@ LIMIT_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v1'
 FUNDING_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v2'
 JUDGE_MODEL_AMENDMENT_SCHEMA = 'edara.campaign-judge-model-amendment/v1'
 OPERATIONAL_LIMITS = ('max_calls', 'max_total_tokens')
-def _review_count(key, compute):
-    """Recompute from the current fixed inputs; never cache a mutable projection."""
-    del key
-    return compute()
-
-
-def _current_experiment_round(completed):
-    """Prior accepted reviews do not pay for checks after a new research action."""
-    from .store_v2 import StateRef
-    feedback = [e for e in completed if e['skill_invocation']['capability_id'].startswith('experiment.feedback.')]
-    if not feedback:
-        return completed
-    boundary = max(StateRef.parse(e['skill_invocation']['source_state_ref']).sequence for e in feedback)
-    return [e for e in completed if StateRef.parse(e['skill_invocation']['source_state_ref']).sequence > boundary]
-
-
-
-def _implementation_review_calls(view, plan, completed, active, operation_id):
-    """Protect all required review parts once the actual code and checker exist."""
-    from .experiment_review_context import implementation_review_inputs, implementation_review_parts
-    capability = 'experiment.implementation.review'
-    def read(digest):
-        ref = view.reference('research_artifacts', digest)
-        if ref is None:
-            raise StateStoreError('Review budget input is outside the current artifact scope.')
-        return view.read_object(ref)
-    def count(call):
-        return _review_count(('implementation',*sorted(call['inputs'].items())),
-            lambda:len(implementation_review_parts(implementation_review_inputs(call,read,view.read_blob))))
-    if active is not None and active['invocation']['capability_id'] == capability:
-        if active['skill_spec']['skill_version'] != 'v3':
-            return 0
-        ordinal = int(operation_id.rsplit(':', 1)[1])
-        return max(0, count(active['invocation']) - ordinal - 1)
-    history = {e['skill_invocation']['plan_node_id']: e for e in completed}
-    counts = []
-    for node in plan.values():
-        if node['capability_id'] != capability or node['state'] not in {'ready', 'pending'}:
-            continue
-        def dependency_outputs(key):
-            frontier, seen = set(node['dependencies']), set()
-            while frontier:
-                found = {history[n]['skill_result']['outputs'][key] for n in frontier
-                         if n in history and key in history[n]['skill_result']['outputs']}
-                if found:
-                    return sorted(found)
-                seen.update(frontier)
-                frontier = {parent for n in frontier if n in plan for parent in plan[n]['dependencies']} - seen
-            return []
-        codes = dependency_outputs('implementation_sha256')
-        checkers = dependency_outputs('checker_sha256')
-        if len(codes) == len(checkers) == 1:
-            implementation = read(codes[0])
-            call = dict(inputs={k: implementation[k] for k in
-                ('execution_card_sha256', 'experiment_plan_sha256', 'method_sha256')})
-            call['inputs'].update(implementation_sha256=codes[0], checker_sha256=checkers[0])
-            counts.append(count(call))
-    # Until both implementations are available, retain the existing one-call
-    # floor. It is recalculated before every subsequent paid request.
-    return sum(counts) if counts else 1
-
-
-
-def _result_review_calls(view, completed, active, operation_id):
-    """Recompute interpretation protection from actual results or frozen output groups."""
-    from .experiment_review_context import (result_review_inputs, result_review_parts,
-                                            result_review_call_bound)
-    capability = 'experiment.result.review'
-    def read(digest):
-        ref = view.reference('research_artifacts', digest)
-        if ref is None:
-            raise StateStoreError('Result budget input is outside the current artifact scope.')
-        return view.read_object(ref)
-    def blob(digest):
-        ref = view.reference('research_artifacts', digest)
-        if ref is None:
-            raise StateStoreError('Result budget log is outside the current artifact scope.')
-        return view.read_blob(ref)
-    def count(call):
-        def compute():
-            parts=result_review_parts(result_review_inputs(call,read,blob))
-            return len(parts)+int(len(parts)>1)
-        return _review_count(('result',*sorted(call['inputs'].items())),compute)
-    if active is not None and active['invocation']['capability_id'] == capability:
-        if active['skill_spec']['skill_version'] != 'v2':
-            return 0
-        ordinal = int(operation_id.rsplit(':', 1)[1])
-        return max(0, count(active['invocation']) - ordinal - 1)
-    # Only the current experiment round's verified executions are supplied.
-    # The newest saved result supersedes its unverified predecessor for sizing.
-    for execution in reversed(completed):
-        outputs = execution['skill_result']['outputs']
-        digest = outputs.get('experiment_result_sha256')
-        if digest is not None:
-            result = read(digest)
-            return count(dict(inputs=dict(execution_card_sha256=result['execution_card_sha256'],
-                                           experiment_result_sha256=digest)))
-    # Before outputs exist, use the declared groups, never a fabricated result
-    # or an extra reservation. Actual inputs replace this estimate later.
-    for execution in reversed(completed):
-        outputs = execution['skill_result']['outputs']
-        digest = outputs.get('measurement_plan_sha256')
-        if digest is None:
-            continue
-        measurement = read(digest)
-        return _review_count(('result_bound',digest,measurement['execution_card_sha256']),
-            lambda:result_review_call_bound(measurement,read(measurement['execution_card_sha256'])))
-    return 1
 
 
 def _directory(path):
@@ -439,7 +331,6 @@ class CampaignLedger(LLMBudgetLedger):
         self.root = _directory(binding['directory'])
         self._campaign_handle = _lock(self.root, binding['bucket'])
         self._request = None
-        self._future_call_minimum = 0
         try:
             raw = _checked_path(self.root/'campaign.json').read_bytes()
             if hashlib.sha256(raw).hexdigest() != binding['manifest_sha256']:
@@ -481,86 +372,11 @@ class CampaignLedger(LLMBudgetLedger):
         if not request_id or not isinstance(request_sha256,str) or len(request_sha256)!=64:
             raise StateStoreError('Campaign call requires its captured request identity.')
         self._request = dict(scope_id=self.scope_id, request_id=request_id, request_sha256=request_sha256)
-        self._future_call_minimum = 0
 
-    def protect_native_followup(self, store, request):
-        """An availability floor, not another reservation or charged call."""
-        from .task_state import read_task_root
-        from .plan_state import read_plan
-        from .execution_state import read_skill_executions
-        from edara.llm.budget import _priced_microusd
-        view = store.view()
-        config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
-        if config.get('schema_version') not in {'edara.agent-runtime-config/v6','edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}:
-            return
-        if not self.permits_store(store):
-            raise StateStoreError('Follow-up protection lacks its campaign binding.')
-        plan = {n['node_id']:n for n in read_plan(view)['nodes']}
-        completed = [e for e in read_skill_executions(view) if e['skill_result']['status']=='completed'
-                     and plan[e['skill_invocation']['plan_node_id']]['state']=='verified']
-        completed = _current_experiment_round(completed)
-        active = view.get('skill_invocations',request['operation_id'].split(':model:',1)[0])
-        capability = None if active is None else active['invocation']['capability_id']
-        implementation_reviewed = any(e['skill_invocation']['capability_id']=='experiment.implementation.review'
-            and e['skill_result']['outputs'].get('accepted') is True for e in completed)
-        result_reviewed = any(e['skill_invocation']['capability_id']=='experiment.result.review' for e in completed)
-        pending = []
-        if not implementation_reviewed and capability != 'experiment.result.review':
-            calls = (_implementation_review_calls(view, plan, completed, active, request['operation_id'])
-                     if config['schema_version'] == 'edara.agent-runtime-config/v9'
-                     else int(capability != 'experiment.implementation.review'))
-            pending.extend(['scientific_reviewer'] * calls)
-        if not result_reviewed:
-            calls = (_result_review_calls(view, completed, active, request['operation_id'])
-                     if config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}
-                     else int(capability != 'experiment.result.review'))
-            pending.extend(['scientific_reviewer'] * calls)
-        if config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10'}:
-            for needed,role,success_key in (
-                ('experiment.measurement.plan','proposer',None),
-                ('experiment.measurement.review','scientific_reviewer','accepted'),
-                ('experiment.checker.generate','proposer','checks_passed')):
-                done=any(e['skill_invocation']['capability_id']==needed and
-                    (success_key is None or e['skill_result']['outputs'].get(success_key) is True) for e in completed)
-                if not done and capability!=needed:
-                    pending.append(role)
-            if config['schema_version']=='edara.agent-runtime-config/v10':
-                for needed in ('experiment.measurement.definition.review','experiment.checker.review'):
-                    if any(e['skill_invocation']['capability_id']==needed and e['skill_result']['outputs'].get('accepted') for e in completed):
-                        continue
-                    calls=int(capability!=needed)
-                    if needed=='experiment.checker.review':
-                        prepared=active if capability==needed else None
-                        if prepared is not None:
-                            from .experiment_qualification import checker_review_inputs,checker_review_parts
-                            inputs=prepared['invocation']['inputs']
-                            def compute():
-                                def read(sha):return view.read_object(view.reference('research_artifacts',sha))
-                                return len(checker_review_parts(checker_review_inputs(prepared['invocation'],read,view.read_blob)))
-                            count=_review_count(('checker_review',*sorted(inputs.items())),compute)
-                            calls=max(0,count-int(request['operation_id'].rsplit(':',1)[1])-1)
-                    pending.extend(['scientific_reviewer']*calls)
-        elif not (request['operation_id'].startswith('policy:') and result_reviewed):
-            pending.append('policy')
-        minimum = 0
-        for role in pending:
-            setting = config['roles'][role]
-            price = self._pricing(setting['base_url'],setting['identity']['model_id'])
-            minimum += _priced_microusd(setting['limits']['request_input_token_bound'],price['input_microusd_per_million_tokens'])
-            minimum += _priced_microusd(setting['limits']['request_output_token_bound'],price['output_microusd_per_million_tokens'])
-        self._future_call_minimum = minimum
 
     def reserve(self, **kwargs):
         if self._campaign_handle is None or self._request is None:
             raise StateStoreError('Campaign reservation lacks an active writer or request binding.')
-        if self._future_call_minimum:
-            from edara.llm.budget import _priced_microusd
-            price = self._pricing(kwargs['base_url'],kwargs['model'])
-            cost = (_priced_microusd(kwargs['input_token_upper_bound'],price['input_microusd_per_million_tokens'])
-                    + _priced_microusd(kwargs['output_token_limit'],price['output_microusd_per_million_tokens']))
-            receipt = self.receipt()
-            if receipt['totals']['charged_cost_microusd'] + cost + self._future_call_minimum > receipt['policy']['max_cost_microusd']:
-                raise LLMBudgetError('budget_exhausted','This call would consume the protected implementation review, result review or feedback budget.')
         for path in self._binding_root.glob('*.json'):
             previous = json.loads(_checked_path(path).read_bytes())
             if previous['scope_id']==self.scope_id and previous['request_id']==self._request['request_id']:

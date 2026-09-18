@@ -1,4 +1,5 @@
 import hashlib
+import json
 
 import pytest
 
@@ -46,19 +47,51 @@ def test_missing_campaign_is_reported_before_live_execution():
     assert "campaign_missing" in result["reasons"]
 
 
-def test_frozen_experiment_image_versions_must_match(monkeypatch):
+@pytest.mark.parametrize('target', ['evidence-prefix', 'proposal-prefix', 'exploratory-experiment'])
+def test_cli_preflight_requires_experiment_resources_only_for_experiments(tmp_path, monkeypatch, target):
+    from edara.agent.cli import execute, parser
+    from edara.agent.runtime_config import template
+    import edara.agent.campaign_budget as campaign
+    import edara.agent.runtime_preflight as preflight
+
+    config = template(target)
+    config['campaign'] = {'fixture': True}
+    config_path = tmp_path / 'config.json'
+    config_path.write_text(json.dumps(config), encoding='utf-8')
+    summary_path = tmp_path / 'summary.json'
+    summary_path.write_text(json.dumps(summary({'status': 'unavailable'})), encoding='utf-8')
+    monkeypatch.setattr(campaign, 'read_campaign_report', lambda _: {'remaining_cny': '10'})
+    probes = []
+
+    def probe(value):
+        probes.append(value)
+        raise ValueError('No analysis image configured.')
+
+    monkeypatch.setattr(preflight, 'probe_experiment_image', probe)
+    result, code = execute(parser().parse_args([
+        'preflight', '--config', str(config_path), '--summary', str(summary_path)]))
+    if target == 'exploratory-experiment':
+        assert code == 2 and len(probes) == 1
+        assert 'experiment_image_unavailable' in result['reasons']
+        assert 'docker_unavailable' in result['reasons']
+    else:
+        assert code == 0 and result['status'] == 'ready'
+        assert not probes and not result.get('warnings')
+        assert result['experiment_image'] is None
+        assert 'English paper' not in config['research']['intent']
+
+
+def test_frozen_analysis_image_requires_fixed_python_libraries(monkeypatch):
     expected = {
-        "python": "3.13.5", "numpy": "2.1.3", "torch": "2.6.0+cpu",
-        "diffusers": "0.40.0", "safetensors": "0.8.0", "pillow": "12.3.0",
+        "python": "3.13.5", "numpy": "2.1.3", "scipy": "1.15.3",
     }
     config = {
-        "exploration": {
+        "analysis": {
             "container": {
                 "executable": "docker", "context": "desktop-linux",
                 "image": "sha256:" + "a" * 64, "cpus": 4,
                 "memory_bytes": 4294967296, "pids_limit": 256,
             },
-            "resource_summary": {"experiment_container": dict(expected)},
         }
     }
     completed = type("Completed", (), {
@@ -70,6 +103,6 @@ def test_frozen_experiment_image_versions_must_match(monkeypatch):
                         lambda *args, **kwargs: completed)
     result = probe_experiment_image(config)
     assert result["versions"] == expected
-    config["exploration"]["resource_summary"]["experiment_container"]["torch"] = "2.5.0"
-    with pytest.raises(ValueError, match="versions differ"):
+    completed.stdout = __import__("json").dumps(dict(expected, scipy=None))
+    with pytest.raises(ValueError, match="requires Python, numpy and scipy"):
         probe_experiment_image(config)

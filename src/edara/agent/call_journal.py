@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Mapping, Sequence
-from .research_memory import CAPSULE_CODEC, CAPSULE_V2_CODEC, CAPSULE_V3_CODEC, validate_context_capsule, validate_context_transition
+from .research_memory import CAPSULE_CODEC, CAPSULE_V2_CODEC, CAPSULE_V3_CODEC, CAPSULE_V4_CODEC, validate_context_capsule, validate_context_transition
 from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectCodec, ObjectRef, StateReadView, StateRef, StateStoreError, StateUpdate, _key, canonical_bytes, digest
 
 REQUEST_SCHEMA = "edara.agent-model-request/v1"
@@ -46,7 +46,7 @@ def validate_request(value: object) -> dict[str, object]:
         raise StateStoreError("Model request fields differ.")
     _key(value["operation_id"])
     ref = ObjectRef.parse(value["context_ref"])
-    if ref.kind != "context_capsule" or ref.object_schema not in {CAPSULE_CODEC.schema,CAPSULE_V2_CODEC.schema,CAPSULE_V3_CODEC.schema}:
+    if ref.kind != "context_capsule" or ref.object_schema not in {CAPSULE_CODEC.schema,CAPSULE_V2_CODEC.schema,CAPSULE_V3_CODEC.schema,CAPSULE_V4_CODEC.schema}:
         raise StateStoreError("Model request lacks its exact ContextCapsule.")
     if not isinstance(value["parameters"], dict) or not isinstance(value["model_identity"], dict):
         raise StateStoreError("Request identity and parameters must be explicit JSON.")
@@ -70,8 +70,10 @@ def validate_call(value: object) -> dict[str, object]:
         raise StateStoreError("Model call fields differ.")
     if retry:
         row = value['retry']
-        if not isinstance(row, dict) or set(row) != {'previous_ref', 'interruption_ref', 'index', 'not_before'}:
+        if not isinstance(row, dict) or set(row) != {'previous_ref', 'interruption_ref', 'authorization_ref', 'index', 'not_before'}:
             raise StateStoreError('Model replacement binding differs.')
+        if ObjectRef.parse(row['authorization_ref']).kind != 'model_replacement_authorization':
+            raise StateStoreError('Model replacement lacks its explicit authorization.')
         previous, interruption = ObjectRef.parse(row['previous_ref']), ObjectRef.parse(row['interruption_ref'])
         if previous.kind != 'model_call' or interruption.kind != 'model_interruption' or type(row['index']) is not int or row['index'] <= 0:
             raise StateStoreError('Model replacement predecessor or count is invalid.')
@@ -160,6 +162,8 @@ def validate_call_transition(view: StateReadView, batch: CommitBatch) -> None:
         if retry:
             from .model_recovery import validate_retry
             validate_retry(view, new)
+            expected[("model_replacement_authorizations", item.key)] = ObjectRef.parse(
+                new["retry"]["authorization_ref"])
         capsule_ref = ObjectRef.parse(request["context_ref"])
         capsule = validate_context_capsule(view.read_object(capsule_ref))
         if (new["prepared_state_ref"] != view.state_ref.as_dict()
@@ -243,6 +247,8 @@ class ModelCallJournal:
 
     def dispatch(self, identifier: str) -> dict[str, object]:
         """Persist dispatch before returning the exact payload to the authorized Loop."""
+        from .cooperative_pause import check_pause
+        check_pause()
         value = self.record(identifier)
         if value["phase"] == "dispatched":
             raise CallOutcomeUnknown("Provider outcome is unknown; do not automatically resend this request.")

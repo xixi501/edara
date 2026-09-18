@@ -18,8 +18,10 @@ from edara.agent.task_state import CAPSULE_SCHEMA, initialize_task, read_task_ro
 from edara.agent.research_memory import CAPSULE_V3_CODEC, context_query
 
 NOW = c.NOW
-CODECS = (*c.CODECS, *PROPOSAL_CODECS, CAPSULE_V3_CODEC)
-VALIDATORS = c.VALIDATORS | {'native_proposal':validate_native_proposal_transition}
+from edara.agent.research_revision import CODECS as REVISION_CODECS, validate_transition as validate_revision
+from edara.agent.api_analysis import CODECS as ANALYSIS_CODECS
+CODECS = (*c.CODECS, *PROPOSAL_CODECS, CAPSULE_V3_CODEC, *REVISION_CODECS, *ANALYSIS_CODECS)
+VALIDATORS = c.VALIDATORS | {'native_proposal':validate_native_proposal_transition, 'research_revision':validate_revision}
 
 
 def context_factory(view, **kwargs):
@@ -68,10 +70,12 @@ def open_store(path, *, create=False):
     return AgentStateStoreV2.open(path,codecs=CODECS,validators=VALIDATORS,writable=True)
 
 
-def setup(store, *, initialize=False):
+def setup(store, *, initialize=False, joint_review=False):
     def initialize_proposal(store, root):
         config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
-        config['control']['target'] = 'proposal-prefix'
+        config['control']['target'] = 'exploratory-experiment' if joint_review else 'proposal-prefix'
+        if joint_review:
+            config['schema_version'] = 'edara.api-research-config/v1'
         config['control']['limits'].update(max_steps=192,max_executor_calls=176)
         root['config_capsule'] = store.put_blob('run_capsule',CAPSULE_SCHEMA,canonical_json_bytes(config)).as_dict()
         root['allowed_capabilities'] = sorted(set(root['allowed_capabilities']) | set(PROPOSAL_CAPABILITIES) | {EVIDENCE_BIND_CAPABILITY})
@@ -100,6 +104,7 @@ def setup(store, *, initialize=False):
     from edara.agent.native_proposal_state import proposal_review_history
     ports = ProposalModelProposer(models[0],transports[0].identity), ProposalModelReviewer(models[1],transports[1].identity,
         review_history=lambda:proposal_review_history(store.view(),models[1]._operation_prefix))
-    registry = loop.registry.extend([NativeEvidenceBindSkill(workspace), *ProposalDesignCapabilityPack(workspace,*ports).skills()])
+    registry = loop.registry.extend([NativeEvidenceBindSkill(workspace),
+        *ProposalDesignCapabilityPack(workspace,*ports).skills()])
     loop = NativeResearchLoop(store,registry=registry,model_ports=[reviewer.model,*models])
     return loop,policy,transports

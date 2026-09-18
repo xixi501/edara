@@ -7,8 +7,8 @@ from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
 from .provider_failure import RESEARCH_REVIEWER_IDENTITY
 from .research_contracts import build_research_scope
-from .research_evidence_contracts import build_candidate_review_v2
-from .output_feedback import output_boundary, validate_items
+from .research_evidence_contracts import build_candidate_review_v2, validate_evidence_statement_content
+from .output_feedback import ModelOutputError, validate_generated, validate_items
 
 
 def evidence_query_messages(
@@ -91,11 +91,7 @@ def _normalize_statement_qualifiers(value: object) -> list[str]:
         text = value.strip()
         return [] if not text else [text]
     if isinstance(value, Mapping):
-        return [
-            f"{key}: {text}"
-            for key in sorted(value)
-            if (text := scalar_text(value[key])) is not None
-        ]
+        value = [value]
     if isinstance(value, list):
         result: list[str] = []
         for item in value:
@@ -109,7 +105,7 @@ def _normalize_statement_qualifiers(value: object) -> list[str]:
                 text = scalar_text(item)
                 if text is not None:
                     result.append(text)
-        return result
+        return list(dict.fromkeys(result))
     raise ArtifactValidationError(
         "Evidence statement qualifiers must be strings, an object, or null."
     )
@@ -160,7 +156,6 @@ class DeepSeekEvidenceProposer:
     def _json(value: object) -> str:
         return canonical_json_bytes(value).decode("utf-8").strip()
 
-    @output_boundary
     def frame(self, topic: Mapping[str, object]):
         payload, receipt, usage = self.model.call(
             system="You are E-DARA's scientific scoping proposer. Return exact JSON only.",
@@ -180,16 +175,15 @@ class DeepSeekEvidenceProposer:
             "tasks",
             "unknowns",
         }:
-            raise ArtifactValidationError("Research scope proposer fields are invalid.")
+            raise ModelOutputError("Research scope proposer fields are invalid.")
         return (
-            build_research_scope(
+            validate_generated(self.model, build_research_scope,
                 topic=topic["topic"], intent=topic["intent"], **payload
             ),
             receipt,
             usage,
         )
 
-    @output_boundary
     def plan_queries(
         self,
         *,
@@ -242,7 +236,7 @@ class DeepSeekEvidenceProposer:
             or not isinstance(payload["queries"], list)
             or len(payload["queries"]) not in expected_counts
         ):
-            raise ArtifactValidationError("Query proposer output is invalid.")
+            raise ModelOutputError("Query proposer output is invalid.")
         from .research_evidence_contracts import build_literature_query
         def validate_query(item):
             fields = {'text','purpose','providers','coverage_targets','parent_query_id'}
@@ -254,7 +248,6 @@ class DeepSeekEvidenceProposer:
         validate_items(self.model, 'queries', payload['queries'], validate_query)
         return payload["queries"], receipt, usage
 
-    @output_boundary
     def plan_atoms(
         self,
         *,
@@ -302,10 +295,9 @@ class DeepSeekEvidenceProposer:
         if set(payload) != {"assignments"} or not isinstance(
             payload["assignments"], list
         ):
-            raise ArtifactValidationError("Atom-plan proposer output is invalid.")
+            raise ModelOutputError("Atom-plan proposer output is invalid.")
         return payload["assignments"], receipt, usage
 
-    @output_boundary
     def extract_atoms(
         self,
         *,
@@ -372,7 +364,7 @@ class DeepSeekEvidenceProposer:
             ),
         )
         if set(payload) != {"atoms"} or not isinstance(payload["atoms"], list):
-            raise ArtifactValidationError("Atom extraction proposer output is invalid.")
+            raise ModelOutputError("Atom extraction proposer output is invalid.")
         clauses_by_chunk = {
             str(item["chunk_id"]): list(item["source_clauses"])
             for item in bounded_chunks
@@ -415,7 +407,6 @@ class DeepSeekEvidenceProposer:
         proposals = validate_items(self.model, "atoms", payload["atoms"], validate_atom)
         return proposals, receipt, usage
 
-    @output_boundary
     def plan_evidence(
         self,
         *,
@@ -426,10 +417,9 @@ class DeepSeekEvidenceProposer:
             **evidence_query_messages(focus_portfolio, atom_set)
         )
         if set(payload) != {"needs"} or not isinstance(payload["needs"], list):
-            raise ArtifactValidationError("Evidence-plan proposer output is invalid.")
+            raise ModelOutputError("Evidence-plan proposer output is invalid.")
         return payload["needs"], receipt, usage
 
-    @output_boundary
     def extract_statements(
         self,
         *,
@@ -452,6 +442,8 @@ class DeepSeekEvidenceProposer:
                 for chunk in index["chunks"]
             )
         ]
+        if not chunks or any(not isinstance(chunk['text'], str) or not chunk['text'].strip() for chunk in chunks):
+            raise ArtifactValidationError('Evidence extraction requires nonempty source chunks.')
         payload, receipt, usage = self.model.call(
             system="You extract source-bound evidence statements. Return exact JSON only.",
             prompt=(
@@ -474,7 +466,7 @@ class DeepSeekEvidenceProposer:
         if set(payload) != {"statements"} or not isinstance(
             payload["statements"], list
         ):
-            raise ArtifactValidationError(
+            raise ModelOutputError(
                 "Evidence statement proposer output is invalid."
             )
         def validate_statement(item):
@@ -493,11 +485,17 @@ class DeepSeekEvidenceProposer:
                 raise ArtifactValidationError(
                     "Evidence statement source index is outside the available chunks."
                 )
-            chunk = chunks[source_index]
             statement = item["statement"]
-            if not isinstance(statement, str) or not statement.strip():
-                raise ArtifactValidationError("Evidence statement text is invalid.")
             qualifiers = _normalize_statement_qualifiers(item["qualifiers"])
+            validate_evidence_statement_content(statement, qualifiers)
+            return {**item, "qualifiers": qualifiers}
+
+        candidates = validate_items(self.model, "statements", payload["statements"], validate_statement)
+        result = []
+        # Source binding is program-owned and must not become paid output repair.
+        for item in candidates:
+            chunk = chunks[item["source_index"]]
+            statement = item["statement"]
             quote, start, end = _source_span_for_statement(
                 str(chunk["text"]), statement
             )
@@ -507,10 +505,10 @@ class DeepSeekEvidenceProposer:
                 for source in index["chunks"]
                 if source["chunk_id"] == chunk["chunk_id"]
             )
-            return (
+            result.append(
                 {
                     "statement": item["statement"],
-                    "qualifiers": qualifiers,
+                    "qualifiers": item["qualifiers"],
                     "candidate_id": chunk["candidate_id"],
                     "chunk_id": chunk["chunk_id"],
                     "exact_quote": quote,
@@ -518,7 +516,6 @@ class DeepSeekEvidenceProposer:
                     "char_end": int(source_chunk["char_start"]) + end,
                 }
             )
-        result = validate_items(self.model, "statements", payload["statements"], validate_statement)
         return result, receipt, usage
 
 
@@ -562,7 +559,6 @@ class GLMEvidenceReviewer:
     def _json(value: object) -> str:
         return canonical_json_bytes(value).decode("utf-8").strip()
 
-    @output_boundary
     def review(
         self, *, scope: Mapping[str, object], candidate_set: Mapping[str, object], query_context=None
     ):
@@ -594,13 +590,17 @@ class GLMEvidenceReviewer:
             ),
         )
         if set(payload) != {"items", "reason_code", "revision_requests", "status"}:
-            raise ArtifactValidationError("Literature reviewer fields are invalid.")
+            raise ModelOutputError("Literature reviewer fields are invalid.")
         known = {item["candidate_id"] for item in candidate_set["candidates"]}
-        if {item.get("candidate_id") for item in payload["items"]} != known:
-            raise ArtifactValidationError(
+        if (not isinstance(payload['items'], list)
+                or any(not isinstance(item, dict) or not isinstance(item.get('candidate_id'), str)
+                       for item in payload['items'])
+                or len(payload['items']) != len(known)
+                or {item['candidate_id'] for item in payload['items']} != known):
+            raise ModelOutputError(
                 "Literature reviewer did not cover exact candidates."
             )
-        review = build_candidate_review_v2(
+        review = validate_generated(self.model, build_candidate_review_v2,
             candidate_set_sha256=hashlib.sha256(
                 canonical_json_bytes(candidate_set)
             ).hexdigest(),
@@ -609,14 +609,13 @@ class GLMEvidenceReviewer:
         )
         return review, receipt, usage
 
-    @output_boundary
     def review_atoms(self, atom_set: Mapping[str, object]):
         payload, receipt, usage = self.model.call(**atom_review_messages(atom_set))
         if set(payload) != {"items"}:
-            raise ArtifactValidationError("Atom reviewer fields are invalid.")
+            raise ModelOutputError("Atom reviewer fields are invalid.")
         known = {a['atom_id'] for a in atom_set['atoms']}
         if not isinstance(payload['items'],list):
-            raise ArtifactValidationError('Atom review must return one assessment per atom.')
+            raise ModelOutputError('Atom review must return one assessment per atom.')
         seen = set()
         def validate_item(item):
             from .research_evidence_contracts import build_atom_review
@@ -631,7 +630,6 @@ class GLMEvidenceReviewer:
         validate_items(self.model,'items',payload['items'],validate_item,required_count=len(known))
         return payload["items"], receipt, usage
 
-    @output_boundary
     def review_relations(
         self,
         *,
@@ -764,7 +762,7 @@ class GLMEvidenceReviewer:
             ),
         )
         if set(payload) != {"relations"} or not isinstance(payload["relations"], list):
-            raise ArtifactValidationError("Evidence reviewer fields are invalid.")
+            raise ModelOutputError("Evidence reviewer fields are invalid.")
         expected_pairs = {
             (
                 str(item["target_atom"]["atom_id"]),

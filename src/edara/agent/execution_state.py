@@ -88,15 +88,17 @@ def validate_execution_transition(view: StateReadView, batch: CommitBatch) -> No
         raise StateStoreError("Execution key differs from its invocation identity.")
 
 
+def read_skill_execution(view: StateReadView, ref: ObjectRef) -> dict[str, object]:
+    execution = validate_execution_record(view.read_object(ref))
+    prepared = validate_prepared_skill(view.read_object(ObjectRef.parse(execution["prepared_ref"])))
+    spec, call = prepared["skill_spec"], prepared["invocation"]
+    result = validate_skill_result(execution["skill_result"], skill_spec=spec, invocation=call)
+    observation = validate_observation(execution["observation"], skill_spec=spec, invocation=call, skill_result=result)
+    return {"skill_spec": spec, "skill_invocation": call, "skill_result": result, "observation": observation}
+
+
 def read_skill_executions(view: StateReadView) -> list[dict[str, object]]:
-    history = []
-    for _, ref in view.references("executions"):
-        execution = validate_execution_record(view.read_object(ref))
-        prepared = validate_prepared_skill(view.read_object(ObjectRef.parse(execution["prepared_ref"])))
-        spec, call = prepared["skill_spec"], prepared["invocation"]
-        result = validate_skill_result(execution["skill_result"], skill_spec=spec, invocation=call)
-        observation = validate_observation(execution["observation"], skill_spec=spec, invocation=call, skill_result=result)
-        history.append({"skill_spec": spec, "skill_invocation": call, "skill_result": result, "observation": observation})
+    history = [read_skill_execution(view, ref) for _, ref in view.references("executions")]
     return sorted(history, key=lambda item: item["skill_invocation"]["source_state_ref"]["sequence"])
 
 

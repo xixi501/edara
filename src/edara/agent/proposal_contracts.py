@@ -351,7 +351,7 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
     ):
         raise ArtifactValidationError("ProposalEvidenceView requires active Evidence.")
     if open_questions:
-        if raw.get('evidence_status') != 'inconclusive':
+        if raw.get('evidence_status') not in {'established', 'inconclusive'}:
             raise ArtifactValidationError('ProposalEvidenceView evidence status is invalid.')
         for field in ('open_questions', 'limitations'):
             values = raw.get(field)
@@ -361,10 +361,13 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
                 raise ArtifactValidationError(
                     f'ProposalEvidenceView {field} is invalid.'
                 )
-        if not (raw['open_questions'] or raw['limitations']):
+        if raw['evidence_status'] == 'inconclusive' and not (raw['open_questions'] or raw['limitations']):
             raise ArtifactValidationError(
                 'Inconclusive Proposal Evidence requires an explicit boundary.'
             )
+        if raw['evidence_status'] == 'established' and (
+                not raw['evidence'] or raw['open_questions']):
+            raise ArtifactValidationError('Established Proposal Evidence requires evidence without open questions.')
     evidence = []
     for item in raw["evidence"]:
         row = _exact(
@@ -603,18 +606,13 @@ def build_native_proposal_evidence_view(*, source_state_ref, completion_ref,
     )
     if any(item['evidence'].get('schema_version') != 'edara.agent-evidence/v2' for item in sources):
         raise ArtifactValidationError('Native Proposal cannot consume historical v1 Evidence.')
-    body = dict(schema_version=PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA if inconclusive
-                else PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
+    body = dict(schema_version=PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA,
                 source_state_ref=source_state_ref, completion_ref=completion_ref,
                 evidence_prefix_verdict_sha256=_digest(prefix),
+                evidence_status='inconclusive' if inconclusive else 'established',
+                open_questions=list(open_questions), limitations=list(limitations),
                 evidence=sorted((build_proposal_evidence_entry(**item) for item in sources),
                                 key=lambda item: item['evidence_id']))
-    if inconclusive:
-        body.update(
-            evidence_status='inconclusive',
-            open_questions=list(open_questions),
-            limitations=list(limitations),
-        )
     return validate_proposal_evidence_view({'evidence_view_id': _derived('proposal-evidence', body), **body})
 
 
@@ -1257,6 +1255,7 @@ def _resource_requirement(value: object) -> dict[str, object]:
 
 def validate_complete_experiment_plan(value: object) -> dict[str, object]:
     fields = {
+        "analysis_plan",
         "ablations", "assets", "baselines", "candidate_sha256", "claim", "comparators",
         "control_variables", "dependent_variables", "development_split", "expected_artifacts",
         "experiment_kind", "failure_interpretation", "inconclusive_interpretation",
@@ -1272,6 +1271,8 @@ def validate_complete_experiment_plan(value: object) -> dict[str, object]:
         raise ArtifactValidationError('CompleteExperimentPlan execution target fields are incomplete.')
     fields |= optional_fields
     raw = _exact(value, fields, "CompleteExperimentPlan")
+    from .api_analysis import validate_plan
+    analysis_plan = validate_plan(raw['analysis_plan'])
     if raw["schema_version"] != COMPLETE_EXPERIMENT_PLAN_SCHEMA:
         raise ArtifactValidationError("CompleteExperimentPlan schema is unsupported.")
     if raw["experiment_kind"] not in {"exploratory", "validation", "full"}:
@@ -1339,6 +1340,7 @@ def validate_complete_experiment_plan(value: object) -> dict[str, object]:
         raise ArtifactValidationError("CompleteExperimentPlan repeats an expected artifact.")
     normalized = {
         "schema_version": COMPLETE_EXPERIMENT_PLAN_SCHEMA,
+        "analysis_plan": analysis_plan,
         "plan_id": _identifier(raw["plan_id"], "CompleteExperimentPlan ID"),
         "candidate_sha256": _sha(raw["candidate_sha256"], "CompleteExperimentPlan candidate"),
         "method_sha256": _sha(raw["method_sha256"], "CompleteExperimentPlan method"),
@@ -1370,6 +1372,7 @@ def validate_complete_experiment_plan(value: object) -> dict[str, object]:
         normalized['execution_target'] = raw['execution_target']
         if raw['execution_target'] == 'subject_api':
             normalized['subject_api'] = subject_api
+            normalized['analysis_plan'] = analysis_plan
     return _content_bound(normalized, id_field="plan_id", prefix="complete-experiment")
 
 
@@ -1990,6 +1993,7 @@ def compile_diagnostic_execution_card(
 
 def validate_complete_execution_card(value: object) -> dict[str, object]:
     fields = {
+        "analysis_plan",
         "assets", "candidate_sha256", "card_id", "decision_rules", "development_split",
         "evidence_view_sha256", "expected_artifacts", "experiment_kind",
         "experiment_plan_sha256", "measurements", "method_sha256", "non_goals",
@@ -2003,6 +2007,8 @@ def validate_complete_execution_card(value: object) -> dict[str, object]:
         raise ArtifactValidationError('CompleteExecutionCard execution target fields are incomplete.')
     fields |= optional_fields
     raw = _exact(value, fields, "CompleteExecutionCard")
+    from .api_analysis import validate_plan
+    analysis_plan = validate_plan(raw['analysis_plan'])
     if raw["schema_version"] != COMPLETE_EXECUTION_CARD_SCHEMA:
         raise ArtifactValidationError("CompleteExecutionCard schema is unsupported.")
     rules = _exact(raw["decision_rules"], {"supports", "fails", "inconclusive", "stop_conditions"}, "Execution card decision rules")
@@ -2060,6 +2066,7 @@ def validate_complete_execution_card(value: object) -> dict[str, object]:
         raise ArtifactValidationError("CompleteExecutionCard repetitions are invalid.")
     normalized = {
         "schema_version": COMPLETE_EXECUTION_CARD_SCHEMA,
+        "analysis_plan": analysis_plan,
         "card_id": _identifier(raw["card_id"], "CompleteExecutionCard ID"),
         "candidate_sha256": _sha(raw["candidate_sha256"], "CompleteExecutionCard candidate"),
         "method_sha256": _sha(raw["method_sha256"], "CompleteExecutionCard method"),
@@ -2084,6 +2091,7 @@ def validate_complete_execution_card(value: object) -> dict[str, object]:
         normalized['execution_target'] = raw['execution_target']
         if raw['execution_target'] == 'subject_api':
             normalized['subject_api'] = subject_api
+            normalized['analysis_plan'] = analysis_plan
     if (not normalized["seeds"]
             or any(isinstance(item, bool) or not isinstance(item, int) or item < 0 for item in normalized["seeds"])
             or len(normalized["seeds"]) != len(set(normalized["seeds"]))):
@@ -2103,6 +2111,7 @@ def compile_complete_execution_card(
         "candidate_sha256": candidate_sha256,
         "method_sha256": method_sha256,
         "experiment_plan_sha256": _digest(plan),
+        "analysis_plan": plan['analysis_plan'],
         "evidence_view_sha256": evidence_view_sha256,
         "experiment_kind": plan["experiment_kind"],
         "research_question": plan["research_question"],
@@ -2126,6 +2135,7 @@ def compile_complete_execution_card(
         body['execution_target'] = plan['execution_target']
         if plan['execution_target'] == 'subject_api':
             body['subject_api'] = plan['subject_api']
+            body['analysis_plan'] = plan['analysis_plan']
     return validate_complete_execution_card({"card_id": _derived("complete-execution-card", body), **body})
 
 

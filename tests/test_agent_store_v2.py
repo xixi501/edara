@@ -162,6 +162,33 @@ def test_incremental_history_and_fixed_views_are_independent(tmp_path):
             put(recovered, 3)
 
 
+def test_committed_history_and_changed_keys_respect_fixed_boundaries(tmp_path):
+    with create(tmp_path / 'one') as store, create(tmp_path / 'two') as other:
+        genesis = store.head()
+        first, original = put(store, 1, text='original')
+        put(store, 1, text='changed')
+        restored, _ = put(store, 1, text='original')
+        orphan = store.put_object('record', {'schema_version': 'fixture.record/v1',
+                                           'number': 2, 'text': 'never committed'})
+        frozen_history = store.history(first)
+        assert len(frozen_history) == 2
+        assert frozen_history[-1]['state_ref'] == first.as_dict()
+        assert store.changed_keys(first, restored, ['records']) == (('records', 'one'),)
+        assert store.changed_keys(first, first, ['records']) == ()
+        assert store.changed_keys(genesis, restored, ['unrelated']) == ()
+        assert store.view(restored).reference('records', 'one') == original
+        assert orphan.sha256 not in str(store.history())
+        assert store.head() == restored
+        for invalid in (other.head(), replace(first, sha256='f' * 64)):
+            with pytest.raises(StateStoreError):
+                store.history(invalid)
+            with pytest.raises(StateStoreError):
+                store.changed_keys(genesis, invalid, ['records'])
+        with pytest.raises(StateStoreError, match='advance'):
+            store.changed_keys(restored, first, ['records'])
+        assert store.verify()['verdict'] == 'passed'
+
+
 @pytest.mark.parametrize('boundary', ['object', 'commit'])
 def test_short_concurrent_reader_does_not_abort_the_single_writer(tmp_path, boundary):
     """A status/audit reader may overlap either durable write boundary."""

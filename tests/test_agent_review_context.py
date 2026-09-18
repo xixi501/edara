@@ -69,7 +69,7 @@ def test_review_inputs_fit_once_and_saved_response_reopens(tmp_path, monkeypatch
             assert json.loads(capsule['messages'][1]['content'])['query'] == messages['prompt']
             assert len(store.read_object(ref)['atoms']) >= 1
             assert 'PROPOSER_SELF_ASSESSMENT' not in str(capsule['messages'])
-            assert all(store.read_object(ObjectRef.parse(r))['source_ref']['sha256'] != ref.sha256 for r in capsule['source_refs'])
+            assert all(r['sha256'] != ref.sha256 for r in capsule['source_refs'])
             assert capsule['retrieval_token_count'] <= 6000 and capsule['token_count'] <= capsule['token_limit']
             assert transport.sends == 1
             assert store.verify()['verdict']=='passed'

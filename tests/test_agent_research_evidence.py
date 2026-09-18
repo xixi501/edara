@@ -67,6 +67,22 @@ def test_query_plan_ids_are_content_derived_and_tamper_rejected() -> None:
     with pytest.raises(ArtifactValidationError, match="content-derived"):
         validate_literature_query_plan_v2(changed)
 
+
+def test_conflicting_system_revision_sources_fail_before_proposer_call(monkeypatch):
+    from types import SimpleNamespace
+    from edara.agent.research_evidence_skills import QueryPlanV2Skill
+    from research_fixture import FakeDiscoveryProposer
+    scope, _, _ = FakeDiscoveryProposer().frame({'topic':'A research topic', 'intent':'test a mechanism'})
+    calls = []
+    proposer = SimpleNamespace(plan_queries=lambda **kwargs: calls.append(kwargs))
+    skill = QueryPlanV2Skill(SimpleNamespace(read_json=lambda sha: scope), proposer)
+    monkeypatch.setattr(skill, '_call', lambda invocation: invocation)
+    with pytest.raises(ArtifactValidationError, match='exactly one revision source before model invocation'):
+        skill.execute({'inputs':dict(scope_sha256='a'*64, discovery_request_sha256='0'*64,
+            revision=2, parent_plan_sha256='b'*64, evidence_gap_sha256='c'*64,
+            revision_source_sha256='d'*64, prior_model_failure_sha256='0'*64)})
+    assert calls == []
+
 def test_research_model_failure_is_hash_bound() -> None:
     failure = build_research_model_failure(
         capability_id=QUERY_PLAN_CAPABILITY,

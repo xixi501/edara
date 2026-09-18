@@ -11,12 +11,9 @@ from pathlib import Path
 from .contracts import canonical_json_bytes
 from .native_loop import NativeResearchLoop
 from .native_policy import NativePolicyModel, POLICY_PROMPT_BYTES
-from .projection_store import (ProjectionCoordinator, create_projection_stores,
-                               open_projection_stores)
 from .research_context import NativeResearchContext
 from .research_workspace_v2 import ResearchWorkspaceV2
-from .runtime_config import (CODING_SCHEMAS, JOINT_SCHEMAS, SEPARATED_SCHEMA,
-                             model_authorization, validate_config)
+from .runtime_config import model_authorization, validate_config
 from .runtime_registration import CODECS, VALIDATORS
 from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectRef, StateRef, StateStoreError, StateUpdate, _checked_path
 from .task_state import CAPSULE_SCHEMA, initialize_task, read_task_root
@@ -53,76 +50,6 @@ def package_sources():
             for p in sorted(root.rglob('*.py'))}
 
 
-def _requeue_source_update_failure(store, *, source_update_ref):
-    """Re-open one invalid model-output node after an explicit source update."""
-    from .plan_state import prepare_plan_updates, read_plan
-    from .research_capability_routing import research_node
-    from .run_control import control_batch, run_status
-
-    status = run_status(store.view(), fast=True)
-    if (
-        status["status"] != "paused"
-        or status["reason_code"]
-        not in {"no_legal_action", "model_output_stagnation"}
-    ):
-        return None
-    plan = read_plan(store.view())
-    if plan is None or any(
-        node["state"] in {"ready", "pending", "running"}
-        for node in plan["nodes"]
-    ):
-        return None
-    nodes = {node["node_id"]: node for node in plan["nodes"]}
-    failed = None
-    for _, reference in store.view().references("action_attempts"):
-        attempt = store.read_object(reference)
-        failed_node = nodes.get(str(attempt["plan_node_id"]))
-        if (
-            attempt["result"]["state"] == "rejected"
-            and attempt["result"]["reason_code"] == "model_output_invalid"
-            and failed_node is not None
-            and failed_node["state"] == "failed"
-        ):
-            failed = attempt
-    if failed is None:
-        return None
-    failed_node = nodes.get(str(failed["plan_node_id"]))
-    if failed_node is None or failed_node["state"] != "failed":
-        return None
-    retry = research_node(
-        str(failed_node["capability_id"]),
-        list(failed_node["dependencies"]),
-        {
-            "source_update_retry_from": failed_node["node_id"],
-            "source_update_ref": source_update_ref.sha256,
-        },
-        state="ready",
-    )
-    if retry["node_id"] in nodes:
-        return retry["node_id"]
-    updates = prepare_plan_updates(
-        store,
-        expected_head=store.head(),
-        plan_id=plan["plan_id"],
-        nodes=[*plan["nodes"], retry],
-        created_at=now(),
-    )
-    control = control_batch(
-        store,
-        status="running",
-        reason_code="resumed",
-        created_at=now(),
-    )
-    store.commit(
-        store.head(),
-        CommitBatch(
-            (*control.updates, *updates),
-            reason="source_update_retry_queued",
-        ),
-    )
-    return retry["node_id"]
-
-
 def local_directory(value, *, must_exist=True):
     if not isinstance(value,(str,Path)) or not Path(value).is_absolute():
         raise StateStoreError('Runtime resource and output locations must be explicit absolute paths.')
@@ -155,12 +82,8 @@ def build_live_ports(store, workspace, config, context):
     from .model_transport import JournalModelTransport, NativeResearchJSONModel
     from .network_state import NetworkTransport
     from .native_proposal_state import NativeEvidenceBindSkill, proposal_review_history
-    from .proposal_model_ports import ProposalModelProposer, ProposalModelReviewer, ExperimentModelReviewer
-    from .proposal_skills import ProposalDesignCapabilityPack, ExperimentResourceCapabilityPack
-    from .experiment_resources import HTTPSResourceFetcher
-    from .experiment_cycle import CodexCLIAdapter, LocalExperimentRunner
-    from .experiment_skills import ExperimentCapabilityPack
-    from .exploration_basis import NativeExplorationBindSkill, NativeResearchMaterialsBindSkill
+    from .proposal_model_ports import ProposalModelProposer, ProposalModelReviewer
+    from .proposal_skills import ProposalDesignCapabilityPack
     from .research_evidence_skills import (LiteratureDiscoveryCapabilityPack, FullTextAtomizationCapabilityPack,
         EvidenceGraphCapabilityPack, DoclingDocumentParser)
     from .research_model_ports import DeepSeekEvidenceProposer, GLMEvidenceReviewer
@@ -238,7 +161,7 @@ def build_live_ports(store, workspace, config, context):
         EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=True)]
     skills = [skill for pack in packs for skill in pack.skills()]
     if proposal:
-        resource_summary = config.get('exploration', {}).get('resource_summary')
+        resource_summary = None
         from .subject_api import subject_api_ports
         subject_setting = config.get('subject_api')
         subject_planning_catalog = tuple(
@@ -254,100 +177,25 @@ def build_live_ports(store, workspace, config, context):
         proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
             review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix),
             resource_summary=resource_summary)
-        if target == 'exploratory-experiment':
-            legacy_materials = (
-                store.view().reference('exploration_basis', 'current') is not None
-                or store.view().reference('experiment_inputs', 'current') is not None
-            )
-            binding = (
-                NativeExplorationBindSkill(workspace)
-                if legacy_materials
-                else NativeEvidenceBindSkill(workspace)
-            )
-            if legacy_materials:
-                skills.append(NativeResearchMaterialsBindSkill(workspace))
-        else:
-            binding = NativeEvidenceBindSkill(workspace)
-        skills.extend([binding,*ProposalDesignCapabilityPack(workspace,proposal_proposer,proposal_reviewer,
-            joint_review=config['schema_version'] in JOINT_SCHEMAS,
-            grouped=config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'},
-            separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'},
-            subject_api_catalog=subject_planning_catalog).skills()])
-        if config['schema_version']=='edara.agent-runtime-config/v11':
-            from .paper_skills import PaperCapabilityPack, PaperModelPort
-            writer = PaperModelPort(models['proposer'],config['roles']['proposer']['identity'],role='proposer')
-            paper_reviewer = PaperModelPort(models['scientific_reviewer'],reviewer.identity,role='scientific_reviewer')
-            skills.extend(PaperCapabilityPack(workspace,writer.model,paper_reviewer.model,
-                writer.identity,paper_reviewer.identity).skills())
+        skills.extend([NativeEvidenceBindSkill(workspace),
+            *ProposalDesignCapabilityPack(workspace, proposal_proposer, proposal_reviewer,
+                subject_api_catalog=subject_planning_catalog).skills()])
     if target == 'exploratory-experiment':
-        experiment = config['experiment']
-        resource_root = local_directory(experiment['resource_root'], must_exist=False)
-        joint = config['schema_version'] in JOINT_SCHEMAS
-        python_executable = _checked_path(Path(experiment['python_executable'] or sys.executable))
-        if not joint and (not python_executable.is_file() or (sys.platform == 'win32' and python_executable.drive.casefold() != 'd:')):
-            raise StateStoreError('Experiment Python requires an existing D-drive executable.')
-        catalog = {key:_checked_path(Path(value)) for key,value in experiment['local_catalog'].items()}
-        from .experiment_resources import environment_binding
-        from .resource_supply import resource_supply_catalog
-        resources = config.get('exploration', {})
-        environment = environment_binding(resources.get('resource_summary'), (resources.get('container') or {}).get('image'))
-
-        def supplied_resources(card_sha256, source_state_ref):
-            fixed = store.view(StateRef.parse(source_state_ref))
-            return resource_supply_catalog(fixed, card_sha256)
-
-        skills.extend(ExperimentResourceCapabilityPack(workspace,resource_root,
-            catalog,HTTPSResourceFetcher(network_transport),experiment['max_asset_bytes'], environment,
-            supplied_resources).skills())
-        experiment_reviewer = ExperimentModelReviewer(models['scientific_reviewer'], reviewer.identity)
-        if joint:
-            from .codex_coding import CodeOnlyCodex
-            from .container_execution import DockerExperimentExecutor
-            from .isolated_experiment import IsolatedCodingAdapter, IsolatedExperimentRunner
-            isolation = config['exploration']
-            frozen_container,coding = isolation['container'],isolation['coding']
-            if frozen_container is None or coding is None:
-                raise StateStoreError('Joint exploration cannot fall back to host coding or execution.')
-            executor = DockerExperimentExecutor(**{**frozen_container,'executable':Path(frozen_container['executable']),
-                                                   'timeout_seconds':experiment['run_timeout_seconds']})
-            if config['schema_version'] in {'edara.agent-runtime-config/v7','edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}:
-                from .codex_container import ContainerCodex, DockerCodingExecutor
-                coder = ContainerCodex(DockerCodingExecutor(**{**frozen_container,
-                    'executable':Path(frozen_container['executable']), 'image':coding['image'],
-                    'subscription_directory':Path(coding['subscription_directory']),
-                    'https_proxy':coding.get('https_proxy'),
-                    'timeout_seconds':experiment['coding_timeout_seconds']}))
-            else:
-                attestation = json.loads(_checked_path(Path(coding['tool_attestation'])).read_bytes())
-                coder = CodeOnlyCodex(executable=Path(experiment['codex_executable']),home=Path(coding['home']),
-                    tool_attestation=attestation,timeout_seconds=experiment['coding_timeout_seconds'])
-            coding_adapter = IsolatedCodingAdapter(coder=coder,executor=executor,
-                environment=isolation['resource_summary'],max_rounds=coding['max_rounds'],workspace=workspace)
-            runner = IsolatedExperimentRunner(executor)
-        else:
-            coding_adapter = CodexCLIAdapter(Path(experiment['codex_executable']),timeout_seconds=experiment['coding_timeout_seconds'])
-            runner = LocalExperimentRunner(python_executable=python_executable,timeout_seconds=experiment['run_timeout_seconds'])
-        skills.extend(ExperimentCapabilityPack(workspace,
-            codex_adapter=coding_adapter,
-            work_root=store.run_dir/'experiments', python_executable=python_executable,
-            runner=runner,reviewer=experiment_reviewer,isolated=joint,
-            grouped=config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'},
-            repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}, separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}).skills())
-        if config['schema_version'] in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}:
-            from .measurement_skills import (MeasurementModelPort, MeasurementModelSkill, ExperimentVerifySkill,
-                PLAN_CAPABILITY, REVIEW_CAPABILITY, CHECKER_CAPABILITY)
-            from .experiment_input import AdoptExperimentDesignSkill
-            measuring_proposer = MeasurementModelPort(models['proposer'],config['roles']['proposer']['identity'])
-            measuring_reviewer = MeasurementModelPort(models['scientific_reviewer'],reviewer.identity)
-            skills.extend([AdoptExperimentDesignSkill(workspace),
-                MeasurementModelSkill(workspace,measuring_proposer,PLAN_CAPABILITY,repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}, separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}),
-                MeasurementModelSkill(workspace,measuring_reviewer,REVIEW_CAPABILITY,repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}, separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}),
-                MeasurementModelSkill(workspace,measuring_proposer,CHECKER_CAPABILITY,executor=executor,work_root=store.run_dir/'experiments',repairable=config['schema_version'] in {'edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}, separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}),
-                ExperimentVerifySkill(workspace,executor,store.run_dir/'experiments',separated=config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'})])
-        if config['schema_version'] in {SEPARATED_SCHEMA,'edara.agent-runtime-config/v11'}:
-            from .experiment_qualification import MeasurementDefinitionReviewSkill,ExperimentCheckerReviewSkill
-            skills.extend([MeasurementDefinitionReviewSkill(workspace,measuring_reviewer),
-                           ExperimentCheckerReviewSkill(workspace,measuring_reviewer)])
+        from .api_analysis_skills import APIAnalysisCapabilityPack
+        from .container_execution import DockerExperimentExecutor
+        from .paper_skills import PaperCapabilityPack, PaperModelPort
+        analysis = config['analysis']
+        executor = DockerExperimentExecutor(**{
+            **analysis['container'], 'executable': Path(analysis['container']['executable']),
+            'timeout_seconds': analysis['timeout_seconds']})
+        skills.extend(APIAnalysisCapabilityPack(
+            workspace, models['proposer'], models['scientific_reviewer'],
+            config['roles']['proposer']['identity'], reviewer.identity,
+            executor, store.run_dir/'analysis').skills())
+        writer = PaperModelPort(models['proposer'], config['roles']['proposer']['identity'], role='proposer')
+        paper_reviewer = PaperModelPort(models['scientific_reviewer'], reviewer.identity, role='scientific_reviewer')
+        skills.extend(PaperCapabilityPack(workspace, writer.model, paper_reviewer.model,
+            writer.identity, paper_reviewer.identity).skills())
     # The model-under-test is an explicit, independently budgeted Harness
     # port.  It is never inferred from the research roles and is only built
     # when the frozen run configuration contains a subject_api section.
@@ -356,7 +204,6 @@ def build_live_ports(store, workspace, config, context):
     if subject_setting is not None:
         from .subject_api import (LLMSubjectModelPort, SubjectModelCatalog,
                                   subject_api_ports)
-        cataloged = isinstance(subject_setting, dict) and 'ports' in subject_setting
         subject_ports = {}
         for name, setting in subject_api_ports(subject_setting):
             subject_ledger_path = Path(setting['ledger_path'])
@@ -382,10 +229,7 @@ def build_live_ports(store, workspace, config, context):
                 billing_completion_token_upper_bound=subject_parameters['max_tokens'])
             subject_ports[name] = LLMSubjectModelPort(
                 subject_client, identity=setting['identity'], ledger=subject_ledger)
-        if cataloged:
-            subject_port = SubjectModelCatalog(subject_ports)
-        else:
-            subject_port = subject_ports['default']
+        subject_port = SubjectModelCatalog(subject_ports)
     if subject_port is None:
         return SkillRegistry(skills),policy,tuple(models.values()),network_transport
     return SkillRegistry(skills),policy,tuple(models.values()),network_transport,subject_port
@@ -398,7 +242,6 @@ class Runtime:
     policy: NativePolicyModel
     context: NativeResearchContext
     subject_port: object | None = None
-    projections: ProjectionCoordinator | None = None
 
     def close(self):
         from edara.llm.client import LLMClient
@@ -414,8 +257,6 @@ class Runtime:
         if subject_ledger is not None and subject_ledger is not ledger and hasattr(subject_ledger, 'close'):
             subject_ledger.close()
         self.context.close()
-        if self.projections is not None:
-            self.projections.close()
         self.store.close()
 
     def __enter__(self):
@@ -433,21 +274,16 @@ def open_store(
     path,
     *,
     writable=False,
-    allow_source_mismatch=False,
     audit_on_open=True,
     incremental_audit=False,
 ):
     store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,
         writable=writable,audit_on_open=audit_on_open,
-        allow_codec_superset=allow_source_mismatch,
         incremental_audit=incremental_audit)
     source_matches = store._metadata['source_manifest'] == {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}
-    if not source_matches and not allow_source_mismatch:
+    if not source_matches:
         store.close()
         raise StateStoreError('Run requires its original frozen package source; no implicit code migration.')
-    # Read-only audit/export may inspect historical runs with newer code. The
-    # mismatch is exposed to callers so it cannot be mistaken for an
-    # executable continuation.
     store.source_manifest_matches = source_matches
     try:
         root = read_task_root(store.view())
@@ -461,15 +297,13 @@ def open_store(
     return store
 
 
-def _assemble(store, config, input_refs, context, ports_builder, projection_coordinator=None):
+def _assemble(store, config, input_refs, context, ports_builder):
     from edara.llm.client import LLMClient
     workspace = ResearchWorkspaceV2(store,input_refs=input_refs)
     previous = LLMClient._budget_ledger
     try:
         supplied = ports_builder(store,workspace,config,context)
-        # Test and Harness builders may provide a fifth, explicit SubjectModelPort.
-        # The product builder intentionally does not create one implicitly: a
-        # model-under-test must be injected with its own credentials and budget.
+        # Subject ports use the separately configured credentials and budget.
         if not isinstance(supplied, (tuple, list)) or len(supplied) not in {4, 5}:
             raise StateStoreError('Port builder must return (registry, policy, models, network[, subject_port]).')
         registry,policy,models,network = supplied[:4]
@@ -483,9 +317,8 @@ def _assemble(store, config, input_refs, context, ports_builder, projection_coor
             model_ports=models,
             network_transport=network,
             research_context=context,
-            projection_coordinator=projection_coordinator,
         )
-        return Runtime(store, loop, policy, context, subject_port, projection_coordinator)
+        return Runtime(store, loop, policy, context, subject_port)
     except BaseException:
         ledger = LLMClient._budget_ledger
         if ledger is not previous:
@@ -495,20 +328,13 @@ def _assemble(store, config, input_refs, context, ports_builder, projection_coor
         raise
 
 
-def create_run(path, *, topic_path, config, target, basis_path=None, experiment_input_path=None,
-               reference_urls=(), checkpoint_path=None, ports_builder=None, projected=False):
+def create_run(path, *, topic_path, config, target,
+               reference_urls=(), ports_builder=None):
     from .research_evidence_skills import build_research_topic_input
     config = validate_config(config,target=target)
-    if checkpoint_path is not None and (
-        basis_path is not None or experiment_input_path is not None
-    ):
-        raise StateStoreError(
-            'Research checkpoint cannot be combined with legacy basis or experiment input.'
-        )
-    if experiment_input_path is not None and (basis_path is not None or target != 'exploratory-experiment'
-            or config['schema_version'] not in {'edara.agent-runtime-config/v8','edara.agent-runtime-config/v9','edara.agent-runtime-config/v10','edara.agent-runtime-config/v11'}):
-        raise StateStoreError('Reviewed-design input requires the explicit grouped exploration format and no basis argument.')
     path = local_directory(path,must_exist=False)
+    if sys.platform == 'win32' and not str(path).isascii():
+        raise StateStoreError('Windows run directory must be ASCII for isolated Docling parsing.')
     if path.exists() and any(path.iterdir()):
         raise StateStoreError('A new run requires an empty directory; use resume for existing work.')
     source = _checked_path(Path(topic_path))
@@ -522,52 +348,18 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
         references=_topic_references(text.strip(), reference_urls))
     context = create_context(config)
     store = None
-    projections = None
     runtime = None
     try:
         store = AgentStateStoreV2.create(path,codecs=CODECS,validators=VALIDATORS,
             source_manifest={'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()})
-        if projected:
-            science, context_projection = create_projection_stores(path)
-            projections = ProjectionCoordinator(store, science, context_projection)
-            context.bind_projection(context_projection)
         (path/'inputs').mkdir()
         with (path/'inputs'/'topic.md').open('xb') as handle:
             handle.write(raw)
             handle.flush()
             os.fsync(handle.fileno())
         input_ref = store.put_object('research_artifact',topic)
-        basis_ref = None
-        experiment_input_ref = None
-        experiment_proof_ref = None
-        if target == 'exploratory-experiment':
-            from .exploration_basis import validate_exploration_basis
-            if experiment_input_path is not None:
-                from .experiment_input import validate_bundle, bundle_read
-                import gzip
-                packed = _checked_path(Path(experiment_input_path)).read_bytes()
-                captured = validate_bundle(json.loads(gzip.decompress(packed) if packed.startswith(b'\x1f\x8b') else packed))
-                if captured['schema_version']=='edara.reviewed-experiment-continuation/v1':
-                    raise StateStoreError('Import the complete source package, not a stored continuation projection.')
-                if captured['topic_sha256'] != topic['source_sha256']:
-                    raise StateStoreError('Reviewed design belongs to another captured topic.')
-                if captured['schema_version'] in {'edara.reviewed-experiment-input/v2','edara.reviewed-experiment-input/v3'}:
-                    from .experiment_continuation import capture_continuation
-                    captured, experiment_proof_ref = capture_continuation(store,captured)
-                experiment_input_ref = store.put_object('experiment_input', captured)
-                basis = bundle_read(captured,captured['roots']['basis'])
-            elif basis_path is not None:
-                basis = validate_exploration_basis(json.loads(_checked_path(Path(basis_path)).read_text(encoding='utf-8')))
-            else:
-                # A raw topic is a valid new research start. The legacy basis
-                # remains optional for explicit historical continuation.
-                basis = None
-            if basis is not None:
-                if basis['topic_sha256'] != topic['source_sha256']:
-                    raise StateStoreError('Exploration basis belongs to another captured topic.')
-                basis_ref = store.put_object('research_artifact', basis)
         runtime = _assemble(store, config, [input_ref], context,
-                            ports_builder or build_live_ports, projections)
+                            ports_builder or build_live_ports)
         capsule = lambda content:store.put_blob('run_capsule',CAPSULE_SCHEMA,content).as_dict()
         registry = runtime.loop.registry
         root = dict(objective=topic['topic'],constraints=sorted(config['research']['constraints']),
@@ -585,32 +377,14 @@ def create_run(path, *, topic_path, config, target, basis_path=None, experiment_
             skill_capsule=capsule(canonical_json_bytes([s.skill_spec for _,s in sorted(registry._skills.items())])),
             evaluator_capsule=capsule(b'native-fixed-view-completion/v1'))
         initialize_task(store,root)
-        if basis_ref is not None:
-            store.commit(store.head(), CommitBatch((StateUpdate('research_artifacts',basis_ref.sha256,basis_ref),
-                StateUpdate('exploration_basis','current',basis_ref)), (basis_ref,), reason='exploration_basis_imported'))
-        if experiment_input_ref is not None:
-            store.commit(store.head(), CommitBatch((StateUpdate('experiment_inputs','current',experiment_input_ref),),
-                tuple(r for r in (experiment_input_ref,experiment_proof_ref) if r is not None), reason='reviewed_experiment_input_captured'))
         runtime.loop.initialize_control(created_at=now())
-        checkpoint = None
-        if checkpoint_path is not None:
-            from .research_checkpoint import import_checkpoint, load_checkpoint
-
-            checkpoint = load_checkpoint(checkpoint_path)
-            if checkpoint['topic_sha256'] != topic['source_sha256']:
-                raise StateStoreError('Research checkpoint belongs to another topic.')
-            import_checkpoint(store, checkpoint)
-        runtime.loop.initialize_plan(created_at=now(), checkpoint=checkpoint)
-        if projections is not None:
-            projections.sync()
+        runtime.loop.initialize_plan(created_at=now())
         return runtime
     except BaseException:
         if runtime is not None:
             runtime.close()
         else:
             context.close()
-            if projections is not None:
-                projections.close()
             if store is not None:
                 store.close()
         raise
@@ -620,77 +394,24 @@ def resume_run(
     path,
     *,
     ports_builder=None,
-    projected=False,
-    allow_source_update=False,
 ):
     store = open_store(
         path,
         writable=True,
-        allow_source_mismatch=allow_source_update,
-        incremental_audit=True,
     )
     context = None
-    projections = None
     runtime = None
     try:
         config = stored_config(store)
         context = create_context(config)
-        if projected:
-            try:
-                science, context_projection = open_projection_stores(path, writable=True)
-            except StateStoreError:
-                for kind in ('science', 'context'):
-                    derived = path / 'control' / kind / 'v1' / f'{kind}.sqlite3'
-                    try:
-                        derived.unlink()
-                    except FileNotFoundError:
-                        pass
-                science, context_projection = create_projection_stores(path)
-            projections = ProjectionCoordinator(store, science, context_projection)
-            context.bind_projection(context_projection)
-            try:
-                projections.sync()
-            except StateStoreError:
-                from .run_control import control_batch, run_status
-                if run_status(store.view(), fast=True)['status'] == 'running':
-                    store.commit(store.head(), control_batch(
-                        store, status='paused', reason_code='projection_pending',
-                        created_at=now()))
-                raise
         root = read_task_root(store.view())
         runtime = _assemble(store, config,
                             [ObjectRef.parse(r) for r in root['initial_input_capsules']],
-                            context, ports_builder or build_live_ports, projections)
+                            context, ports_builder or build_live_ports)
         actual = canonical_json_bytes([s.skill_spec for _,s in sorted(runtime.loop.registry._skills.items())])
         skills_match = store.read_blob(ObjectRef.parse(root['skill_capsule'])) == actual
-        if not skills_match and not allow_source_update:
+        if not skills_match:
             raise StateStoreError('Resumed registry differs from the frozen Skill specifications.')
-        if not store.source_manifest_matches or not skills_match:
-            record = {
-                'schema_version': 'edara.agent-source-update/v1',
-                'previous_source_manifest': store._metadata['source_manifest'],
-                'current_source_manifest': {
-                    'runtime_schema': 'edara.agent-runtime/v1',
-                    'package_sources': package_sources(),
-                },
-                'previous_skill_capsule_sha256': root['skill_capsule']['sha256'],
-                'current_skill_capsule_sha256': hashlib.sha256(actual).hexdigest(),
-                'authorized_at': now(),
-                'reason': 'operator_resume_after_engineering_failure',
-            }
-            record_ref = store.put_blob(
-                'run_capsule',
-                CAPSULE_SCHEMA,
-                canonical_json_bytes(record),
-            )
-            store.commit(
-                store.head(),
-                CommitBatch((), (record_ref,), reason='source_update_authorized'),
-            )
-            _requeue_source_update_failure(
-                store,
-                source_update_ref=record_ref,
-            )
         runtime.loop.resume(created_at=now(), verify=False)
         return runtime
     except BaseException:
@@ -699,7 +420,5 @@ def resume_run(
         else:
             if context is not None:
                 context.close()
-            if projections is not None:
-                projections.close()
             store.close()
         raise

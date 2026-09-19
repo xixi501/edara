@@ -125,11 +125,14 @@ def test_unavailable_source_keeps_failure_and_alternative_choices(tmp_path):
 
         transport.choose_action = lambda view, default: next(a for a in view['legal_actions']
             if a['capability_id'] == QUERY_PLAN_CAPABILITY)
+        before_plans = {ref for _, ref in store.view().references('research_artifacts')
+                        if ref.object_schema == 'edara.literature-query-plan/v2'}
         loop.step(created_at=f.NOW, policy_model=policy)
         loop.step(created_at=f.NOW, policy_model=policy)
         plans = [store.view().read_object(r) for _,r in store.view().references('research_artifacts')
-                 if r.object_schema == 'edara.literature-query-plan/v2']
-        assert plans[-1]['revision_source_sha256'] == output['fulltext_index_sha256']
+                 if r.object_schema == 'edara.literature-query-plan/v2' and r not in before_plans]
+        assert len(plans) == 1
+        assert plans[0]['revision_source_sha256'] == output['fulltext_index_sha256']
         assert store.verify()['verdict'] == 'passed'
 
 

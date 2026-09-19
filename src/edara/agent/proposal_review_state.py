@@ -52,10 +52,12 @@ def validate_proposal_review_response(view, execution, batch):
         return
     workspace = ResearchArtifactReadView(view,staged_refs=tuple(r for r in batch.audit_refs if r.kind=='research_artifact'))
     calls=[]
+    from .output_context import consumed_calls, scientific_prompt
+    managed = consumed_calls(view)
     from .model_recovery import active_calls
-    for _,record in active_calls(view):
+    for key,record in active_calls(view):
         request=view.read_object(ObjectRef.parse(record['request_ref']))
-        if request['operation_id'].startswith(call['invocation_id']+':model:'):
+        if request['operation_id'].startswith(call['invocation_id']+':model:') and key not in managed:
             calls.append((record,request))
     if len(calls)!=1 or calls[0][0]['phase']!='received':
         raise StateStoreError('Proposal review lacks one saved independent response.')
@@ -63,7 +65,7 @@ def validate_proposal_review_response(view, execution, batch):
     response,_=read_provider_delivery(view.read_blob(ObjectRef.parse(record['response_ref'])),
         model_id=request['model_identity']['model_id'],usage=record['usage'], view=view)
     payload,_=parse_json_response(provider_response_content(response))
-    query=context_query(request)
+    query=scientific_prompt(view, request)
     prompt=json.loads(query.split('\n<output_correction>\n',1)[0])
     inputs={'candidate':workspace.read_json(call['inputs']['candidate_sha256']),
             'evidence_view':workspace.read_json(call['inputs']['evidence_view_sha256'])}

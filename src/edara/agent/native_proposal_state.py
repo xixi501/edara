@@ -208,7 +208,8 @@ def validate_native_proposal_transition(view, batch):
         prepared = view.get('skill_invocations',invocation_id)
         if prepared is None or prepared['invocation']['capability_id'] != DESIGN_REVIEW_CAPABILITY:
             continue
-        query = context_query(request)
+        from .output_context import scientific_prompt
+        query = scientific_prompt(view, request)
         prompt = json.loads(query.split('\n<output_correction>\n',1)[0])
         from .exploration_design import frozen_resources
         if prompt.get('resource_summary') != frozen_resources(view):

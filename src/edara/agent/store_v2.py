@@ -569,6 +569,13 @@ class AgentStateStoreV2:
                      for ref, event in (self._event(sequence)
                                         for sequence in range(reference.sequence + 1)))
 
+    def introduced_at(self, collection: str, key: str) -> StateRef | None:
+        """First committed state containing a key, independent of later versions."""
+        row = self._connection.execute(
+            'SELECT MIN(sequence) FROM state_versions WHERE collection=? AND item_key=?',
+            (_key(collection), _key(key))).fetchone()
+        return None if row[0] is None else self._event(row[0])[0]
+
     def changed_keys(self, from_ref: StateRef, to_ref: StateRef,
                      collections: Sequence[str]) -> tuple[tuple[str, str], ...]:
         """Keys touched in (from_ref, to_ref], including a change back to old bytes."""

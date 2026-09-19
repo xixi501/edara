@@ -329,6 +329,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.context_factory = context_factory
         self.parameters = dict(parameters)
         self._operation_prefix = None
+        self._planning_view = None
         self._ordinal = 0
         self.call_ids = []
         self.last_receipt = None
@@ -353,6 +354,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         from .store_v2 import _key
 
         self._operation_prefix = _key(invocation_id)
+        self._planning_view = None
         bind = getattr(self.context_factory, 'bind_execution', None)
         if bind is not None:
             bind(invocation_id)
@@ -366,11 +368,43 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.last_payload = None
         self.reuses = []
 
+    def context_fits(self, *, system: str, prompt: str, batch_target=False):
+        """Read-only capacity probe; it never creates a call or reserves money."""
+        if self._operation_prefix is None:
+            raise StateStoreError('Context planning requires its bound Skill invocation.')
+        from .research_memory import ContextBudgetExceeded
+        from .research_revision import revision_system
+        if self._planning_view is None:
+            store = self.transport.journal.store
+            reference = store.introduced_at('skill_invocations', self._operation_prefix)
+            if reference is None:
+                raise StateStoreError('Context planning requires a committed Skill invocation.')
+            self._planning_view = store.view(reference)
+        view = self._planning_view
+        system = revision_system(view, self._operation_prefix, system, role=self.role)
+        target = None
+        if batch_target:
+            from .model_budget_state import context_budget_for_role, read_model_authorization
+            limit = context_budget_for_role(view, self.role)['input_limit']
+            configured = read_model_authorization(view)['roles'][self.role].get('context_batch_target', 6000)
+            target = min(configured, max(1, limit // 4))
+        factory = getattr(self.context_factory, 'for_capacity', None) if batch_target else None
+        try:
+            arguments = dict(role=self.role, system=system, prompt=prompt, identity=self.transport.identity)
+            context = (factory(view, **arguments, input_limit=target) if factory is not None
+                       else self.context_factory(view, **arguments))
+        except ContextBudgetExceeded:
+            return False
+        return target is None or context['token_count'] <= target
+
     def call(self, *, system: str, prompt: str):
         if self._operation_prefix is None:
             raise StateStoreError("Research model lacks its bound Skill invocation.")
         operation = f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
         journal = self.transport.journal
+        original_operation = operation
+        from .output_context import operation_for, context_for, scientific_prompt
+        operation = operation_for(journal.store.view(), operation)
         from .output_feedback import repair_feedback
         view = journal.store.view()
         prepared = view.get('skill_invocations', self._operation_prefix)
@@ -392,7 +426,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 return payload,dict(receipt),dict(self.last_usage)
             failed = view.get('model_calls',feedback['call_ids'][-1])
             request = view.read_object(ObjectRef.parse(failed['request_ref']))
-            if request['operation_id'].split(':model:',1)[1] != f'{self.role}:{self._ordinal}':
+            from .output_context import scientific_suffix
+            if scientific_suffix(request['operation_id']) != f'{self.role}:{self._ordinal}':
                 feedback = None
         if feedback is not None:
             request = view.get('repair_requests', prepared['invocation']['plan_node_id'])
@@ -401,15 +436,38 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                                                previous=previous_output(view, feedback))
         existing = journal.find_operation(operation)
         if existing is None:
-            context = self.context_factory(journal.store.view(), role=self.role, system=system,
-                                           prompt=prompt, identity=self.transport.identity)
+            from .research_memory import ContextBudgetExceeded
+            from .context_management import managed_context
+            try:
+                context = managed_context(journal.store.view(), operation, system=system, prompt=prompt)
+                if context is None:
+                    context = context_for(journal.store.view(), operation)
+                if context is None:
+                    context = self.context_factory(journal.store.view(), role=self.role, system=system,
+                                                   prompt=prompt, identity=self.transport.identity)
+            except ContextBudgetExceeded as error:
+                error.management.update(operation_id=operation, role=self.role, system=system, prompt=prompt)
+                raise
         else:
             request = journal.store.read_object(ObjectRef.parse(existing["request_ref"]))
             context = journal.store.read_object(ObjectRef.parse(request["context_ref"]))
         # Reusing a result must preserve the original task prompt and all
         # selected sources; do not rebuild context against a later commit.
+        from .context_encoding import prompt_matches
+        managed = False
+        input_managed = False
+        from .context_management import merged_prompt
+        for key, ref in journal.store.view().references('context_plans'):
+            plan = journal.store.read_object(ref)
+            if (plan['cause'] == 'input_capacity' and plan['operation_id'] == operation and plan['system'] == system and plan['prompt'] == prompt
+                    and journal.store.view().reference('context_resolutions', key) is not None):
+                input_managed = True
+                managed = context_query(context) == merged_prompt(journal.store.view(), ref)
+        if ':output:' in operation and not input_managed:
+            managed = (context_query(context) == context_query(context_for(journal.store.view(), operation))
+                       and scientific_prompt(journal.store.view(), {'operation_id': operation}) == prompt)
         if (context["role"] != self.role or context["messages"][0]["content"] != system
-                or context_query(context) != prompt):
+                or not (managed or prompt_matches(context, prompt))):
             raise StateStoreError("Research prompt differs from its captured operation context.")
         from .model_budget_state import repair_parameters, affordable_parameters
         parameters = (request['parameters'] if existing is not None else
@@ -421,6 +479,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.last_receipt = None
         self.last_usage = None
         output_error = None
+        truncated = False
         try:
             content, usage = self.transport.obtain(call_id)
         except (ProviderOutputEmpty,ProviderOutputTruncated) as error:
@@ -429,6 +488,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             raw,_ = read_provider_delivery(saved,model_id=self.transport.identity['model_id'],usage=usage,view=journal.store.view())
             content = provider_response_content(raw,allow_incomplete=True)
             output_error = str(error)
+            truncated = isinstance(error, ProviderOutputTruncated)
         call_id = journal.latest(call_id)['call_id']
         if usage is None:
             raise StateStoreError("Research response usage is unavailable; its raw response remains saved.")
@@ -463,6 +523,11 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.receipts.append(receipt)
         self.usages.append(dict(self.last_usage))
         self._ordinal += 1
+        if truncated:
+            from .research_memory import ContextBudgetExceeded
+            raise ContextBudgetExceeded('Output requires compact regeneration.', management=dict(
+                cause='output_truncated', call_id=call_id, operation_id=original_operation,
+                role=self.role, system=system, prompt=prompt, snapshot=context))
         if output_error is not None:
             from .output_feedback import ModelOutputError
             raise ModelOutputError(output_error, **(dict(field=feedback['field'],accepted=feedback['accepted'],

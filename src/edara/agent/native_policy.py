@@ -21,10 +21,12 @@ class NativePolicyModel:
         self.context_factory = context_factory
         self.parameters = dict(parameters)
         self.last_call_id = None
+        self.last_call_ids = []
 
     def pending_view(self):
         journal = self.transport.journal
-        pending = []
+        from .policy_input_context import pending_catalogues
+        pending = pending_catalogues(journal.store.view())
         from .model_recovery import active_calls
         for _, call in active_calls(journal.store.view()):
             if call["phase"] == "committed":
@@ -35,14 +37,14 @@ class NativePolicyModel:
                 continue
             query = context_query(context)
             try:
-                encoded = query.split("<policy_view>\n", 1)[1].rsplit("\n</policy_view>", 1)[0]
-                view = validate_agent_policy_view_v3(json.loads(encoded))
-            except (ValueError, IndexError, TypeError) as error:
+                from .policy_input_context import original_view
+                view = validate_agent_policy_view_v3(original_view(journal.store.view(), query))
+            except (ValueError, KeyError, TypeError) as error:
                 raise StateStoreError("Pending Policy request lacks its original decision view.") from error
-            if (request["operation_id"] != "policy:" + digest(view)
-                    or query != native_policy_messages(journal.store.view(), view)[1]):
-                raise StateStoreError("Pending Policy request differs from its captured view.")
-            pending.append(view)
+            from .policy_output_context import call_chain
+            call_chain(journal.store.view(), call['call_id'], view)
+            if view not in pending:
+                pending.append(view)
         if len(pending) > 1:
             raise StateStoreError("Resolve the existing Policy call before requesting another decision.")
         return None if not pending else pending[0]
@@ -56,13 +58,20 @@ class NativePolicyModel:
             raise StateStoreError("Policy identity or prompt differs from the frozen TaskRoot.")
         system, prompt = native_policy_messages(journal.store.view(), view)
         operation = "policy:" + digest(view)
+        from . import policy_input_context
+        if journal.store.view().reference('policy_catalogues', digest(view)) is not None:
+            return policy_input_context.decide(self, view)
         existing = journal.find_operation(operation)
         if existing is None:
             source = StateRef.parse(view["source_state_ref"])
             if source != journal.store.head():
                 raise StateStoreError("New Policy decision requires the current fixed state.")
-            context = self.context_factory(journal.store.view(source), role="policy",
-                system=system, prompt=prompt, identity=self.transport.identity)
+            from .research_memory import ContextBudgetExceeded
+            try:
+                context = self.context_factory(journal.store.view(source), role="policy",
+                    system=system, prompt=prompt, identity=self.transport.identity)
+            except ContextBudgetExceeded:
+                return policy_input_context.decide(self, view)
         else:
             request = journal.store.read_object(ObjectRef.parse(existing["request_ref"]))
             context = journal.store.read_object(ObjectRef.parse(request["context_ref"]))
@@ -85,14 +94,39 @@ class NativePolicyModel:
         self.last_call_id = journal.prepare(operation, context, parameters=parameters)
         from .model_transport import ProviderOutputEmpty,ProviderOutputTruncated
         from .output_feedback import ModelOutputError
-        try:
-            content, usage = self.transport.obtain(self.last_call_id)
-        except (ProviderOutputEmpty,ProviderOutputTruncated) as error:
+        from .policy_output_context import (call_chain, compact_prompt, MAX_REGENERATIONS,
+                                            PolicyOutputManagementBlocked)
+        for attempt in range(MAX_REGENERATIONS + 1):
+            try:
+                content, usage = self.transport.obtain(self.last_call_id)
+            except ProviderOutputTruncated:
+                self.last_call_id = journal.latest(self.last_call_id)['call_id']
+                self.last_call_ids = call_chain(journal.store.view(), self.last_call_id, view)
+                if attempt == MAX_REGENERATIONS:
+                    raise PolicyOutputManagementBlocked('Policy output remains truncated after compact regeneration.')
+                managed_operation = operation + ':output-compact:' + str(attempt + 1)
+                existing_managed = journal.find_operation(managed_operation)
+                if existing_managed is None:
+                    managed_prompt = compact_prompt(prompt, self.last_call_id, attempt + 1)
+                    managed_context = self.context_factory(journal.store.view(), role='policy',
+                        system=system, prompt=managed_prompt, identity=self.transport.identity)
+                    managed_parameters = affordable_parameters(self.transport, managed_context,
+                        managed_operation, self.parameters, default_limit=self.parameters['max_tokens'])
+                    self.last_call_id = journal.prepare(managed_operation, managed_context,
+                                                       parameters=managed_parameters)
+                else:
+                    self.last_call_id = existing_managed['call_id']
+                call_chain(journal.store.view(), self.last_call_id, view)
+                continue
+            except ProviderOutputEmpty as error:
+                self.last_call_id = journal.latest(self.last_call_id)['call_id']
+                self.last_call_ids = call_chain(journal.store.view(), self.last_call_id, view)
+                if journal.record(self.last_call_id)['phase'] != 'received':
+                    raise
+                raise ModelOutputError(str(error)) from error
             self.last_call_id = journal.latest(self.last_call_id)['call_id']
-            if journal.record(self.last_call_id)['phase']!='received':
-                raise
-            raise ModelOutputError(str(error)) from error
-        self.last_call_id = journal.latest(self.last_call_id)['call_id']
+            self.last_call_ids = call_chain(journal.store.view(), self.last_call_id, view)
+            break
         if usage is None:
             raise StateStoreError("Policy response usage is unavailable; its raw response remains saved.")
         try:

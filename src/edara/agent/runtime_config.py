@@ -23,7 +23,8 @@ def template(target='exploratory-experiment'):
     multiplier = 4 if target == 'evidence-prefix' else 8
     role_limits = dict(max_calls=72*multiplier, max_input_tokens=900000*multiplier,
         max_output_tokens=300000*multiplier, request_input_token_bound=120000,
-        request_output_token_bound=32768)
+        request_output_token_bound=32768, model_context_window=131072,
+        output_reserve=32768, safety_margin=2048, context_batch_target=6000)
     roles = {}
     for role in ROLES:
         reviewer = role == 'scientific_reviewer'

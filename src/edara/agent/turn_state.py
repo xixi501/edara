@@ -62,14 +62,18 @@ TURN_CODECS = (ObjectCodec("turn_decision", TURN_SCHEMA, validate_turn_decision,
 
 
 def pending_turn(view):
+    from .context_management import suspended_turns
+    suspended = suspended_turns(view)
     turns = [(key, ref) for key, ref in view.references("turn_decisions")
-             if view.reference("turn_outcomes", key) is None]
+             if view.reference("turn_outcomes", key) is None and key not in suspended]
     if len(turns) > 1:
         raise StateStoreError("Native run contains multiple unfinished decisions.")
     return None if not turns else view.read_object(turns[0][1])
 
 
 def validate_turn_transition(view, batch):
+    from .policy_input_context import validate_catalogues
+    validate_catalogues(view, batch)
     decisions = [update for update in batch.updates if update.collection == "turn_decisions"]
     policy_views = [update for update in batch.updates if update.collection == "policy_views"]
     from .discovery_planning import current_intent
@@ -136,27 +140,30 @@ def validate_turn_transition(view, batch):
                 raise StateStoreError("Policy decision lacks its unconsumed source-bound response.")
             request = view.read_object(ObjectRef.parse(call["request_ref"]))
             context = view.read_object(ObjectRef.parse(request["context_ref"]))
-            if context['state_ref'] != turn['source_state_ref']:
-                raise StateStoreError('Policy response differs from its original fixed decision state.')
+            from .policy_output_context import call_chain
+            policy_calls = call_chain(view, turn['model_call_id'], policy_view)
             from .exploration_design import native_policy_messages
             system, prompt = native_policy_messages(view, policy_view)
             if (request["model_identity"] != root["policy_identity"] or context["role"] != "policy"
                     or view.read_blob(ObjectRef.parse(root["prompt_capsule"])) != POLICY_PROMPT_BYTES
-                    or context["messages"][0]["content"] != system
-                    or context_query(context) != prompt):
+                    or context["messages"][0]["content"] != system):
                 raise StateStoreError("Policy response belongs to another role, prompt or view.")
             response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
                 model_id=root["policy_identity"]["model_id"], usage=call["usage"], view=view)
             payload,_ = parse_json_response(provider_response_content(response))
             from .policy import validate_policy_decision_v2
+            query = json.loads(context_query(context))
+            if 'catalogue_page' in query:
+                validate_policy_decision_v2(payload, view=query['policy_view'])
             decision = validate_policy_decision_v2(payload, view=policy_view)
             from .output_feedback import exhausted_selection
             if exhausted_selection(view, policy_view, decision):
                 raise StateStoreError('Policy selected an exhausted operation with unchanged materials and intent.')
             selected = next(item for item in policy_view["legal_actions"] if item["action_id"] == decision["selected_action_id"])
             consumed = [item for item in batch.updates if item.collection == "model_calls"]
-            if (turn["policy_decision"] != decision or turn["selected_action"] != selected or len(consumed) != 1
-                    or consumed[0].key != turn["model_call_id"] or view.read_object(consumed[0].value)["phase"] != "committed"):
+            if (turn["policy_decision"] != decision or turn["selected_action"] != selected
+                    or {item.key for item in consumed} != set(policy_calls)
+                    or any(view.read_object(item.value)['phase'] != 'committed' for item in consumed)):
                 raise StateStoreError("Policy selection and response consumption must commit together.")
     elif policy_views:
         raise StateStoreError("Policy view has no corresponding decision.")
@@ -186,6 +193,30 @@ def validate_turn_transition(view, batch):
                     if not any(u.collection == 'research_artifacts' and u.key == request.value.sha256
                                and u.value == request.value for u in batch.updates):
                         raise StateStoreError('Discovery request is not bound for subsequent Skills.')
+                continue
+            if turn["selected_action"]["action_type"] == "context_management":
+                management = [u for u in batch.updates if u.collection == "context_management"]
+                if (update.collection != "turn_outcomes" or len(management) != 1
+                        or update.value != management[0].value):
+                    raise StateStoreError("Context-management decision requires its atomic management outcome.")
+                item = view.read_object(management[0].value)
+                from .context_management import validate_result, pending_plans, management_route
+                validate_result(item)
+                if item["state_ref"] != view.state_ref.as_dict():
+                    raise StateStoreError("Context-management outcome uses another decision state.")
+                plans = pending_plans(view)
+                if (len(plans) != 1 or plans[0][1].as_dict() != item['plan_ref']
+                        or turn['selected_action']['capability_id'] != management_route(view, plans[0][1], plans[0][2])):
+                    raise StateStoreError('Context-management outcome belongs to another pending request.')
+                selected_mode = {
+                    "context.summarize": "summarize",
+                    "context.continue": "continue",
+                    "context.output_compact": "output_compact",
+                    "context.retain_source": "retain_source",
+                    "context.reuse": "reuse",
+                }.get(turn["selected_action"]["capability_id"])
+                if selected_mode is not None and item["mode"] != selected_mode:
+                    raise StateStoreError("Context-management outcome differs from the selected route.")
                 continue
             if turn["selected_action"]["action_type"] != "execute_skill":
                 if (update.collection != "turn_outcomes" or update.value.kind != "run_control"

@@ -324,8 +324,8 @@ def test_native_runs_share_campaign_without_reset_and_release_failed_assembly(tm
             trace.recovery.finish('success')
             trace.before_write()
         payload=json.loads(request.data)
-        query=json.loads(payload['messages'][1]['content'])['query']
-        view=json.loads(query.split('<policy_view>\n')[1].split('\n</policy_view>')[0])
+        from edara.agent.research_memory import context_query
+        view=json.loads(context_query(payload))['policy_view']
         action=next(a for a in view['legal_actions'] if a['action_type']=='pause')
         decision=dict(schema_version=SKILL_SELECTION_SCHEMA,
             capability_id=action['capability_id'],reason_code='offline_pause',material_ids=[],research_intent=None)

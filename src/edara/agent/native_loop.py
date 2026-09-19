@@ -85,7 +85,9 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             raise StateStoreError("Initialize the native research plan before selecting work.")
         prepared = self.kernel.prepare_turn(plan=plan)
         if prepared.auto_action is None and all(a['action_type'] == 'pause' for a in prepared.legal_actions):
-            self.pause(created_at=created_at, reason_code='no_legal_action')
+            from .context_management import pending_plans
+            self.pause(created_at=created_at, reason_code=(
+                'context_management_blocked' if pending_plans(view) else 'no_legal_action'))
             return None
         if prepared.auto_action is not None:
             batch = prepare_turn_batch(self.store, source_state_ref=view.state_ref, created_at=created_at,
@@ -132,8 +134,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                     )
             except ModelOutputError as error:
                 _, update = prepare_feedback(self.store, error, role='policy', capability='agent.policy',
-                    created_at=created_at, call_ids=[policy_model.last_call_id], policy_view=policy_view)
-                ModelCallJournal(self.store).commit_science(policy_model.last_call_id, (update,),
+                    created_at=created_at, call_ids=policy_model.last_call_ids, policy_view=policy_view)
+                ModelCallJournal(self.store).commit_science(policy_model.last_call_ids, (update,),
                     audit_refs=(update.value,), expected_head=self.store.head())
                 return None
             selected = next(action for action in policy_view["legal_actions"]
@@ -143,7 +145,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             batch = prepare_turn_batch(self.store, source_state_ref=StateRef.parse(policy_view["source_state_ref"]), created_at=created_at,
                 selected_action=selected, policy_view=policy_view, policy_decision=decision,
                 model_call_id=policy_model.last_call_id)
-            ModelCallJournal(self.store).commit_science(policy_model.last_call_id, batch.updates,
+            ModelCallJournal(self.store).commit_science(policy_model.last_call_ids, batch.updates,
                 audit_refs=batch.audit_refs, expected_head=self.store.head())
         return pending_turn(self.store.view())
 
@@ -190,18 +192,9 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                     reason_code='unchanged_input_exhausted_choose_other_materials_or_strategy', outputs={},
                     output_artifact_sha256=[], usage=dict(cost_microusd=0,model_calls=0,network_requests=0,executor_calls=1),
                     created_at=created_at)
-        except ContextBudgetExceeded:
-            from .skill_contracts import build_skill_result
-            diagnostic_refs = tuple(self.store.put_object('research_artifact', receipt)
-                                    for model in self.model_ports for receipt in model.receipts)
-            usages = [usage for model in self.model_ports for usage in model.usages]
-            usage = {key: sum(item[key] for item in usages)
-                     for key in ('cost_microusd', 'model_calls', 'network_requests')}
-            usage['executor_calls'] = 1
-            result = build_skill_result(skill_spec=skill.skill_spec, invocation=invocation,
-                status='failed', outcome='not_assessed', failure_class='plan_error',
-                reason_code='required_context_exceeds_budget', outputs={}, output_artifact_sha256=[],
-                usage=usage, created_at=created_at)
+        except ContextBudgetExceeded as error:
+            from .context_management import suspend
+            return suspend(self.store, turn, prepared_ref, error)
         except ModelOutputError as error:
             from .skill_contracts import build_skill_result
             models = [m for m in self.model_ports if m.call_ids]
@@ -234,14 +227,17 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             value = self.store.read_object(ref)
             call = self.store.view().get('model_calls',value['call_id'])
             request = self.store.read_object(ObjectRef.parse(call['request_ref']))
-            key = invocation['invocation_id']+':'+request['operation_id'].split(':model:',1)[1]
+            from .output_context import scientific_suffix
+            key = invocation['invocation_id']+':'+scientific_suffix(request['operation_id'])
             reuse_updates.append(StateUpdate('output_reuses',key,ref))
         batch = CommitBatch((*batch.updates, *feedback_updates, *composition_updates, *reuse_updates), batch.audit_refs, batch.reason, batch.terminal)
         calls = []
+        from .output_context import consumed_calls
+        managed_calls = consumed_calls(self.store.view())
         from .model_recovery import active_calls
         for key, record in active_calls(self.store.view()):
             request = self.store.read_object(ObjectRef.parse(record["request_ref"]))
-            if request["operation_id"].startswith(invocation["invocation_id"] + ":model:"):
+            if request["operation_id"].startswith(invocation["invocation_id"] + ":model:") and key not in managed_calls:
                 calls.append(key)
         if calls:
             return ModelCallJournal(self.store).commit_science(calls, batch.updates,
@@ -288,6 +284,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .model_transport import ProviderOutputTruncated, ProviderOutputEmpty
         from .container_execution import ExecutorUnavailable
         from .paper_skills import PaperCompileUnavailable
+        from .policy_output_context import PolicyOutputManagementBlocked
         try:
             result = self._step(created_at=created_at, policy_model=policy_model)
         except PauseRequested:
@@ -302,8 +299,14 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             return self._finish(self.pause(created_at=created_at, reason_code='model_budget_exhausted'), created_at)
         except NetworkBudgetExceeded:
             return self._finish(self.pause(created_at=created_at, reason_code='network_budget_exhausted'), created_at)
+        except PolicyOutputManagementBlocked:
+            return self._finish(self.pause(created_at=created_at,
+                reason_code='context_management_blocked'), created_at)
         except ContextBudgetExceeded:
-            return self._finish(self.pause(created_at=created_at, reason_code='required_context_exceeds_budget'), created_at)
+            # No selected scientific invocation exists here (usually Policy).
+            # Never spin without a durable change or repeat an identical request.
+            return self._finish(self.pause(created_at=created_at,
+                reason_code='context_management_blocked'), created_at)
         except ProviderOutputTruncated:
             return self._finish(self.pause(created_at=created_at, reason_code='model_output_truncated'), created_at)
         except ProviderOutputEmpty:
@@ -376,9 +379,15 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             reason = 'completed' if status == 'completed' else ('evidence_gate_passed' if status == 'running' else 'completion_rejected')
             self.store.commit(self.store.head(), control_batch(self.store, status=status,
                 reason_code=reason, created_at=created_at, turn_id=turn['turn_id'], completion=completion))
+        elif action == 'context_management':
+            self._commit_context_management(turn=turn, created_at=created_at)
         else:
             raise StateStoreError('Selected control action is not connected: ' + action)
         return self.status()
+
+    def _commit_context_management(self, *, turn, created_at):
+        from .context_management import execute_management
+        return execute_management(self, turn)
 
     def run(self, *, clock, policy_model=None, stop_requested=lambda: False):
         state = self.status()

@@ -83,7 +83,7 @@ def test_campaign_limit_pause_preserves_its_reason(tmp_path,monkeypatch,limit,re
         assert store.verify()['verdict']=='passed'
 
 
-def test_truncated_policy_output_records_feedback_without_scientific_completion(tmp_path, monkeypatch):
+def test_truncated_policy_output_exhausts_management_without_scientific_completion(tmp_path, monkeypatch):
     import base64,json
     from edara.agent.contracts import canonical_json_bytes
     with f.open_store(tmp_path,create=True) as store:
@@ -97,15 +97,22 @@ def test_truncated_policy_output_records_feedback_without_scientific_completion(
             return save(call_id,canonical_json_bytes(delivery),usage=usage)
         monkeypatch.setattr(transport.journal,'save_response',truncated)
         result=loop.step(created_at=f.NOW,policy_model=policy)
-        assert result['status']=='running' and not store.view().references('turn_decisions')
-        assert transport.sends==1
-        assert all(store.read_object(ref)['phase']=='committed' for _,ref in store.view().references('model_calls'))
-        assert len(store.view().references('output_feedback'))==1
+        assert result['status']=='paused' and result['reason_code']=='context_management_blocked'
+        assert not store.view().references('turn_decisions')
+        assert transport.sends==4
+        assert all(store.read_object(ref)['phase']=='received' for _,ref in store.view().references('model_calls'))
+        assert not store.view().references('output_feedback')
         assert not store.view().references('completions') and not store.view().references('evidence')
         assert store.verify()['verdict']=='passed'
     with f.open_store(tmp_path) as store:
-        loop,*_=f.setup(store)
+        loop,policy,transport,*_=f.setup(store)
         assert loop.status()==result
+        loop.resume(created_at=f.NOW)
+        resumed=loop.step(created_at=f.NOW,policy_model=policy)
+        assert resumed['reason_code']=='context_management_blocked'
+        assert transport.sends==0
+        assert len(store.view().references('model_calls'))==4
+        assert store.verify()['verdict']=='passed'
 
 
 def test_completion_rejects_missing_evidence_and_keeps_finish_pending(tmp_path):

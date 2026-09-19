@@ -74,13 +74,16 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             }
         )
 
-    def prepare_turn(self, *, plan: Mapping[str, object]) -> PreparedAgentTurn:
+    def prepare_turn(self, *, plan: Mapping[str, object], _skip_context_management: bool = False) -> PreparedAgentTurn:
+        management = None if _skip_context_management else self.prepare_context_management_turn(plan)
+        if management is not None:
+            return management
         revision = self.prepare_revision_turn(plan)
         if revision is not None:
             return revision
         from .research_revision import supplementing
         if supplementing(self.context.store.view):
-            return super().prepare_turn(plan=plan)
+            return super().prepare_turn(plan=plan, _skip_context_management=True)
         self.proposal_coordinator._validate_context(self.context)
         if plan != self.context.plan:
             raise ArtifactValidationError("Proposal turn plan differs from its fixed view.")
@@ -96,7 +99,7 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         proposal = [item for item in active
                     if item["capability_id"] in self.proposal_coordinator.capability_ids]
         if not proposal:
-            return super().prepare_turn(plan=plan)
+            return super().prepare_turn(plan=plan, _skip_context_management=True)
         drafts = list(
             self.proposal_coordinator.prepare_actions(
                 self.context

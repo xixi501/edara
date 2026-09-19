@@ -288,18 +288,17 @@ def _audit_model_consumption(view, batch, execution_ref):
     consumed = {update.key: view.read_object(update.value) for update in batch.updates
                 if update.collection == "model_calls"}
     calls = {}
+    from .output_context import consumed_calls
+    managed_calls = consumed_calls(view)
     from .model_recovery import active_calls
     for key, call in active_calls(view):
         request = view.read_object(ObjectRef.parse(call["request_ref"]))
-        if request["operation_id"].startswith(invocation + ":model:"):
+        if request["operation_id"].startswith(invocation + ":model:") and key not in managed_calls:
             calls[key] = (call, request)
     if set(consumed) != set(calls) or len(calls) != research_usage['model_calls']:
         raise StateStoreError("Research execution does not consume exactly its own model calls.")
     feedback = [view.read_object(u.value) for u in batch.updates if u.collection == 'output_feedback']
     diagnostic_receipts = {ObjectRef.parse(ref).sha256 for item in feedback for ref in item['receipt_refs']}
-    if result['status'] == 'failed' and result['reason_code'] == 'required_context_exceeds_budget':
-        diagnostic_receipts.update(ref.sha256 for ref in batch.audit_refs
-                                   if ref.object_schema == RESEARCH_MODEL_CALL_SCHEMA_V2)
     reused = {ObjectRef.parse(view.read_object(u.value)['receipt_ref']).sha256 for u in batch.updates if u.collection=='output_reuses'}
     artifacts = {ref.sha256: canonical_json_bytes(view.read_object(ref)) for ref in batch.audit_refs
                  if ref.kind == "research_artifact" and ref.sha256 in (set(result["output_artifact_sha256"]) | diagnostic_receipts) - reused}

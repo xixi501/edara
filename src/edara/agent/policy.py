@@ -66,6 +66,7 @@ _ACTION_TYPES = {
     "pause",
     "propose_finish",
     "propose_plan_delta",
+    "context_management",
 }
 
 
@@ -74,6 +75,7 @@ _DECISION_ACTION_TYPE = {
     "pause": "pause",
     "plan_delta": "propose_plan_delta",
     "propose_finish": "propose_finish",
+    "context_management": "context_management",
 }
 
 
@@ -99,6 +101,8 @@ schema_version, decision_type, selected_action_id, reason_code, add_nodes,
 research_intent. schema_version is edara.agent-policy-decision/v2, add_nodes is
 [], and research_intent is null. decision_type maps execute_skill to
 execute_action, pause to pause, and propose_finish to propose_finish.
+For context_management_required, choose a legal context_management action;
+context pressure is recoverable and is not a model-output failure.
 For propose_finish, provide research_intent when entering Proposal with open
 questions: describe the evidence basis, bounded research question and remaining gaps.
 For action_type propose_plan_delta, decision_type MUST be plan_delta.
@@ -133,9 +137,6 @@ For plan_delta use the same six top-level fields, with the selected node in
 add_nodes and the research_intent object described above. Output the JSON
 object itself, without Markdown fences, comments, or an empty answer.
 
-<policy_view>
-{policy_view_json}
-</policy_view>
 """
 
 
@@ -711,9 +712,6 @@ or replace the current focus with another independently accepted atom. Do not cl
 the relation Reviewer and deterministic coverage check decide that after the selected Skill runs.
 reason_code is a concise lowercase snake_case identifier. Do not output Markdown or reasoning outside JSON.
 Keep the complete response compact (preferably under 1200 characters) so it remains valid JSON.
-<policy_view>
-{policy_view_json}
-</policy_view>
 """
 
 
@@ -721,4 +719,4 @@ def policy_messages(view):
     parameterized = view['schema_version'] == POLICY_VIEW_V4_SCHEMA
     system = _PARAMETERIZED_SYSTEM if parameterized else _RESEARCH_POLICY_SYSTEM_PROMPT
     template = _PARAMETERIZED_TEMPLATE if parameterized else _RESEARCH_POLICY_USER_TEMPLATE
-    return system, template.format(policy_view_json=canonical_json_bytes(view).decode())
+    return system, canonical_json_bytes(dict(instructions=template.format(), policy_view=view)).decode().strip()

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import json
-from .model_budget_state import read_model_authorization
+from .model_budget_state import context_budget_for_role, read_model_authorization
 from .research_memory import (ContextBudgetExceeded, MemoryQuery, MemoryResult, ResearchMemoryIndex,
                              build_context_capsule)
 from .research_memory_sources import DerivedMemorySources, material_catalog, text_fields
@@ -43,7 +43,8 @@ def atom_review_input(view, *, role, invocation_id):
     if feedback is not None:
         failed = view.get('model_calls', feedback['call_ids'][-1])
         request = view.read_object(ObjectRef.parse(failed['request_ref']))
-        if request['operation_id'].split(':model:', 1)[1] == 'scientific_reviewer:0':
+        from .output_context import scientific_suffix
+        if scientific_suffix(request['operation_id']) == 'scientific_reviewer:0':
             repair = view.get('repair_requests', invocation['plan_node_id'])
             messages['prompt'] = corrected_output_prompt(messages['prompt'], feedback, repair, role,
                                                           previous=previous_output(view, feedback))
@@ -246,6 +247,14 @@ class NativeResearchContext:
             self.sources = None
 
     def __call__(self, view, *, role, system, prompt, identity):
+        return self._build(view, role=role, system=system, prompt=prompt, identity=identity)
+
+    def for_capacity(self, view, *, role, system, prompt, identity, input_limit):
+        """Probe a batch target without filling spare space with optional hits."""
+        return self._build(view, role=role, system=system, prompt=prompt,
+                           identity=identity, input_limit=input_limit)
+
+    def _build(self, view, *, role, system, prompt, identity, input_limit=None):
         validate_bound_model_input(bound_model_input(view, role=role, invocation_id=self.invocation_id),
                                    system=system, prompt=prompt)
         scope = read_task_root(view)['task_id']
@@ -256,12 +265,13 @@ class NativeResearchContext:
         sources = DerivedMemorySources() if historical else self.sources
         try:
             sources.synchronize(view, chunk_spans=self.chunk_spans)
-            return self._capture(view, sources, role=role, scope=scope, system=system, prompt=prompt, identity=identity)
+            return self._capture(view, sources, role=role, scope=scope, system=system,
+                                 prompt=prompt, identity=identity, input_limit=input_limit)
         finally:
             if historical:
                 sources.close()
 
-    def _capture(self, view, sources, *, role, scope, system, prompt, identity):
+    def _capture(self, view, sources, *, role, scope, system, prompt, identity, input_limit=None):
         allowed, required_sources = context_sources(view, role=role, invocation_id=self.invocation_id,
                                                     catalog=sources.catalog())
         index = ResearchMemoryIndex.from_sources(view, sources, role=role, research_scope=scope,
@@ -281,12 +291,65 @@ class NativeResearchContext:
         result = index.query(MemoryQuery(view.state_ref, role, scope, query_text, required, limit=80))
         scoped = MemoryResult(result.query, result.index_sha256,
             tuple(hit for hit in result.hits if hit.source_ref.sha256 in allowed), result.retrieval_mode)
-        limit = read_model_authorization(view)['roles'][role]['request_input_token_bound']
-        capsule = build_context_capsule(scoped, instructions=system, model_identity=identity,
-            count_tokens=request_token_upper_bound, tokenizer_identity={'algorithm':'utf8-bytes-plus-framing/v1'},
-            request_token_limit=limit,
-            request_prompt=prompt, compact_request=True, capture_sources=True)
-        return capsule
+        limit = context_budget_for_role(view, role)['input_limit']
+        configured_target = read_model_authorization(view)['roles'][role].get('context_batch_target', 6000)
+        optional_target = max(1, min(configured_target, limit // 4))
+        if input_limit is not None:
+            if type(input_limit) is not int or not 0 < input_limit <= limit:
+                raise StateStoreError('Capacity probe must fit the frozen input budget.')
+            limit = input_limit
+        def capture(bound, result=scoped):
+            return build_context_capsule(result, instructions=system, model_identity=identity,
+                count_tokens=request_token_upper_bound, tokenizer_identity={'algorithm':'utf8-bytes-plus-framing/v1'},
+                token_limit=bound, request_token_limit=bound,
+                request_prompt=prompt, compact_request=True, capture_sources=True,
+                optional_token_target=min(optional_target, bound))
+        try:
+            return capture(limit)
+        except ContextBudgetExceeded as error:
+            if input_limit is not None:
+                raise
+            # This is a source snapshot for management, never a transport budget.
+            mandatory = MemoryResult(scoped.query, scoped.index_sha256,
+                                     tuple(hit for hit in scoped.hits if hit.required), scoped.retrieval_mode)
+            bound = 4 * (len(system.encode()) + len(prompt.encode())
+                         + sum(len(hit.text.encode()) + 2048 for hit in mandatory.hits) + 4096)
+            snapshot = capture(bound, mandatory)
+            error.management.update(snapshot=snapshot, role=role, system=system, prompt=prompt)
+            raise
+
+
+def validate_source_coverage(view, capsule, *, invocation):
+    """Check mandatory coverage equally for requests and overflow snapshots."""
+    from .research_memory import CAPSULE_V4_SCHEMA, validate_captured_sources
+    role = capsule['role']
+    validate_captured_sources(view, capsule)
+    validate_bound_model_input(bound_model_input(view, role=role, invocation_id=invocation),
+        system=capsule['messages'][0]['content'], prompt=context_query(capsule))
+    allowed, required_sources = context_sources(view, role=role, invocation_id=invocation)
+    if capsule['schema_version'] != CAPSULE_V4_SCHEMA:
+        raise StateStoreError('Native requests require direct source capture.')
+    items = capsule['fragments']
+    if any(item['source_ref']['sha256'] not in allowed
+           for item in (*items, *capsule['omitted_fragments'])):
+        raise StateStoreError('Captured context exceeds the current action source scope.')
+    required = {item['memory_id'] for item in items if item['source_ref']['sha256'] in required_sources}
+    if required != set(capsule['required_ids']):
+        raise StateStoreError('Captured context omits mandatory research evidence.')
+    if {item['source_ref']['sha256'] for item in items if item['memory_id'] in required} != required_sources:
+        raise StateStoreError('Captured context lacks the complete required source set.')
+    # Full field coverage is independent of the splitter and retrieval index.
+    for sha in required_sources:
+        fragments = [item for item in items if item['source_ref']['sha256'] == sha]
+        source = view.read_object(ObjectRef.parse(fragments[0]['source_ref']))
+        for pointer, text in text_fields(source):
+            end = 0
+            for item in sorted((item for item in fragments if item['text_field'] == pointer), key=lambda item: item['start']):
+                if item['start'] > end and text[end:item['start']].strip():
+                    break
+                end = max(end, item['end'])
+            if text[end:].strip():
+                raise StateStoreError('Captured context omits mandatory source text.')
 
 
 def validate_native_context_transition(view, batch):
@@ -295,54 +358,26 @@ def validate_native_context_transition(view, batch):
             continue
         request = view.read_object(update.value)
         capsule = view.read_object(ObjectRef.parse(request['context_ref']))
+        from .context_management import validate_managed_request
+        if validate_managed_request(view, request, capsule):
+            continue
         role = capsule['role']
         invocation = request['operation_id'].split(':model:', 1)[0] if role != 'policy' else None
-        import json
         direct = bound_model_input(view, role=role, invocation_id=invocation)
         if direct is not None:
             if request['operation_id'] != invocation + ':model:' + role + ':0':
                 raise StateStoreError('Source-bound model input belongs to its single captured model operation.')
-        validate_bound_model_input(direct, system=capsule['messages'][0]['content'],
-                                   prompt=context_query(capsule))
-        allowed, required_sources = context_sources(view, role=role, invocation_id=invocation)
+        validate_source_coverage(view, capsule, invocation=invocation)
         from .research_memory import CAPSULE_V4_SCHEMA
-        if capsule['schema_version'] != CAPSULE_V4_SCHEMA:
-            raise StateStoreError('Native requests require direct source capture.')
-        items = capsule['fragments']
-        if any(item['source_ref']['sha256'] not in allowed
-               for item in (*items, *capsule['omitted_fragments'])):
-            raise StateStoreError('Captured context exceeds the current action source scope.')
-
-        required = {item['memory_id'] for item in items if item['source_ref']['sha256'] in required_sources}
-        if required != set(capsule['required_ids']):
-            raise StateStoreError('Captured context omits mandatory research evidence.')
-        if {
-            item['source_ref']['sha256']
-            for item in items
-            if item['memory_id'] in required
-        } != required_sources:
-            raise StateStoreError('Captured context lacks the complete required source set.')
-        # Required evidence must cover every permitted text field, independent
-        # of the current splitter, encoder, or existence of a retrieval index.
-        for sha in required_sources:
-            fragments = [item for item in items if item['source_ref']['sha256'] == sha]
-            source = view.read_object(ObjectRef.parse(fragments[0]['source_ref']))
-            for pointer, text in text_fields(source):
-                end = 0
-                for item in sorted((item for item in fragments if item['text_field'] == pointer), key=lambda item: item['start']):
-                    if item['start'] > end and text[end:item['start']].strip():
-                        break
-                    end = max(end, item['end'])
-                if text[end:].strip():
-                    raise StateStoreError('Captured context omits mandatory source text.')
-        retrieval = json.loads(capsule['messages'][1]['content'])['sources']
+        from .context_encoding import capsule_body, render_body
+        retrieval = capsule_body(capsule)['sources']
         from .research_memory import SOURCE_COLUMNS
-        retrieval_count = request_token_upper_bound([{'role':'user','content':canonical_bytes(
-            {'source_columns':SOURCE_COLUMNS,'sources':retrieval}).decode()}])
-        configured = read_model_authorization(view)['roles'][role]['request_input_token_bound']
+        retrieval_count = request_token_upper_bound([{'role':'user','content':render_body(
+            {'source_columns':SOURCE_COLUMNS,'sources':retrieval}, references=capsule['query_encoding']=='references')}])
+        configured = context_budget_for_role(view, role)['input_limit']
         if (capsule.get('schema_version') != CAPSULE_V4_SCHEMA
                 or capsule.get('retrieval_token_count') != retrieval_count
-                or capsule.get('retrieval_token_limit') != min(6000, configured)
+                or capsule.get('retrieval_token_limit') != configured
                 or capsule['token_limit'] != configured):
             raise StateStoreError('Native context budgets differ from their frozen accounting.')
         if (capsule['tokenizer_identity'] != {'algorithm':'utf8-bytes-plus-framing/v1'}

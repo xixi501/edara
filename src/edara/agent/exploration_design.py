@@ -102,9 +102,10 @@ def native_policy_messages(state, policy_view):
     from .policy import policy_messages
     from .contracts import canonical_json_bytes
     system, prompt = policy_messages(policy_view)
+    body = json.loads(prompt)
     resources = frozen_resources(state)
     if resources is not None:
-        prompt += '\n<available_resources>\n' + canonical_json_bytes(resources).decode() + '\n</available_resources>\n'
+        body['available_resources'] = resources
     # Preserve user supplied references as leads in the Policy context. They
     # are explicitly unverified and never become Evidence merely by being
     # supplied; the research route must fetch and review them.
@@ -117,10 +118,10 @@ def native_policy_messages(state, policy_view):
         if isinstance(value, dict) and value.get('schema_version') == 'edara.research-topic-input/v3':
             leads.extend(value.get('references', []))
     if leads:
-        prompt += ('\n<user_reference_leads>\n' + canonical_json_bytes(leads).decode()
-                   + '\n</user_reference_leads>\nTreat these as unverified leads: choose whether to investigate them, '
-                     'but do not cite or promote them to evidence without an independent source receipt and review.\n')
-    return system, prompt
+        body['user_reference_leads'] = leads
+        body['reference_instruction'] = ('Treat these as unverified leads: choose whether to investigate them, '
+            'but do not cite or promote them to evidence without an independent source receipt and review.')
+    return system, canonical_json_bytes(body).decode().strip()
 
 
 def validate_linked_revision(value):
@@ -313,17 +314,19 @@ def validate_linked_execution(view, execution, batch):
     ledger = workspace.read_json(inputs['ledger_sha256'])
     issues = [i for i in ledger['issues'] if i['status'] == 'open']
     calls = []
+    from .output_context import consumed_calls, scientific_prompt
+    managed = consumed_calls(view)
     from .model_recovery import active_calls
-    for _, record in active_calls(view):
+    for key, record in active_calls(view):
         request = view.read_object(ObjectRef.parse(record['request_ref']))
-        if request['operation_id'].startswith(call['invocation_id'] + ':model:'):
+        if request['operation_id'].startswith(call['invocation_id'] + ':model:') and key not in managed:
             calls.append((record, request))
     if len(calls) != 1 or calls[0][0]['phase'] != 'received':
         raise StateStoreError('Linked revision requires one unconsumed saved Proposer response.')
     record, request = calls[0]
     if request['model_identity'] != read_model_authorization(view)['roles']['proposer']['identity']:
         raise StateStoreError('Linked revision belongs to another model role.')
-    prompt = json.loads(context_query(request).split('\n<output_correction>\n',1)[0])
+    prompt = json.loads(scientific_prompt(view, request).split('\n<output_correction>\n',1)[0])
     strategy = {0:'narrow_hypothesis',1:'revise_method',2:'revise_experiment'}[inputs['strategy_code']]
     expected_inputs = linked_revision_projection(
         candidate=originals['candidate'],

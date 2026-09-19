@@ -15,12 +15,13 @@ from edara.agent.research_memory import ResearchMemoryIndex, MemoryQuery, build_
 from edara.agent.store_v2 import AgentStateStoreV2, ObjectRef
 from edara.agent.task_state import initialize_task, CAPSULE_SCHEMA
 from edara.agent.turn_state import TURN_CODECS, validate_turn_transition
+from edara.agent.context_management import CODECS as CONTEXT_CODECS, validate_transition as validate_management
 
 NOW = f.NOW
 POLICY_IDENTITY = {'adapter_id':'offline-policy', 'model_id':'offline-policy', 'provider_endpoint_id':'offline'}
-CODECS = (*f.CODECS, *TURN_CODECS, *CONTROL_CODECS, NETWORK_CODEC, CAPSULE_V2_CODEC, CAPSULE_V4_CODEC)
+CODECS = (*f.CODECS, *TURN_CODECS, *CONTROL_CODECS, NETWORK_CODEC, CAPSULE_V2_CODEC, CAPSULE_V4_CODEC, *CONTEXT_CODECS)
 VALIDATORS = f.VALIDATORS | {'turn':validate_turn_transition, 'control':validate_control_transition,
-                           'network':validate_network_transition}
+                           'network':validate_network_transition, 'context_management':validate_management}
 
 
 def context_factory(view, *, role, system, prompt, identity, request_token_limit=None):
@@ -53,8 +54,8 @@ class PolicyTransport:
     def obtain(self, call_id):
         if self.journal.record(call_id)['phase'] not in {'received','committed'}:
             request = self.journal.dispatch(call_id)
-            prompt = json.loads(request['messages'][1]['content'])['query']
-            view = json.loads(prompt.split('<policy_view>\n')[1].split('\n</policy_view>')[0])
+            from edara.agent.research_memory import context_query
+            view = json.loads(context_query(request))['policy_view']
             if 'materials' in view:
                 from edara.agent.parameterized_planning import bind_selection
                 expanded = []

@@ -13,6 +13,7 @@ AUTHORIZATION_SCHEMA = "edara.agent-model-authorization/v1"
 
 LIMIT_FIELDS = {"max_calls", "max_input_tokens", "max_output_tokens",
                 "request_input_token_bound", "request_output_token_bound"}
+CONTEXT_LIMIT_FIELDS = {"model_context_window", "output_reserve", "safety_margin", "context_batch_target"}
 
 
 class ModelBudgetExceeded(StateStoreError):
@@ -30,7 +31,9 @@ def validate_model_authorization(value: object) -> dict[str, object]:
     if not isinstance(roles, dict) or not roles or not set(roles) <= ROLES:
         raise StateStoreError("Model authorization roles are invalid.")
     for role, policy in roles.items():
-        if not isinstance(policy, dict) or set(policy) != {"identity", "base_url", "billing_mode", *LIMIT_FIELDS}:
+        if (not isinstance(policy, dict)
+                or not {"identity", "base_url", "billing_mode", *LIMIT_FIELDS} <= set(policy)
+                or set(policy) - {"identity", "base_url", "billing_mode", *LIMIT_FIELDS, *CONTEXT_LIMIT_FIELDS}):
             raise StateStoreError("Model role limits are incomplete.")
         _model_identity(policy["identity"], f"{role} model identity")
         if not isinstance(policy["base_url"], str):
@@ -49,6 +52,17 @@ def validate_model_authorization(value: object) -> dict[str, object]:
         if (policy["request_input_token_bound"] > policy["max_input_tokens"]
                 or policy["request_output_token_bound"] > policy["max_output_tokens"]):
             raise StateStoreError("Model request reservation exceeds its role ceiling.")
+        for field in CONTEXT_LIMIT_FIELDS:
+            if field in policy and (type(policy[field]) is not int or policy[field] <= 0):
+                raise StateStoreError("Model context limits must be positive integers.")
+        window = policy.get("model_context_window", policy["request_input_token_bound"]
+                           + policy["request_output_token_bound"] + 2048)
+        reserve = policy.get("output_reserve", policy["request_output_token_bound"])
+        margin = policy.get("safety_margin", 512)
+        if window <= reserve + margin:
+            raise StateStoreError("Model context window leaves no input capacity.")
+        if reserve < policy['request_output_token_bound']:
+            raise StateStoreError('Context output reserve must cover the authorized output bound.')
     reviewer = roles.get("scientific_reviewer")
     if reviewer:
         reviewer_identity = reviewer["identity"]
@@ -126,7 +140,32 @@ def effective_request_input_limit(
         - sum(int(total["input_tokens"]) for total in totals.values()) - subjects['input_tokens'],
     )
     available = min(role_remaining, global_remaining)
-    return min(available, ceiling, limits['request_input_token_bound'])
+    from .research_memory import build_context_budget
+    budget = build_context_budget(
+        role=role, model_identity=limits["identity"],
+        tokenizer_identity={"algorithm": "utf8-bytes-plus-framing/v1"},
+        request_bound=limits["request_input_token_bound"],
+        model_context_window=limits.get("model_context_window"),
+        output_reserve=limits.get("output_reserve", limits["request_output_token_bound"]),
+        safety_margin=limits.get("safety_margin", 512),
+    )
+    return min(available, ceiling, budget["input_limit"])
+
+
+def context_budget_for_role(view: StateReadView, role: str) -> dict[str, object]:
+    """Return the frozen per-request input budget for one role."""
+    from .research_memory import build_context_budget
+    limits = read_model_authorization(view)["roles"].get(role)
+    if limits is None:
+        raise StateStoreError("Model role is not authorized.")
+    return build_context_budget(
+        role=role, model_identity=limits["identity"],
+        tokenizer_identity={"algorithm": "utf8-bytes-plus-framing/v1"},
+        request_bound=limits["request_input_token_bound"],
+        model_context_window=limits.get("model_context_window"),
+        output_reserve=limits.get("output_reserve", limits["request_output_token_bound"]),
+        safety_margin=limits.get("safety_margin", 512),
+    )
 
 
 def repair_parameters(view, parameters, *, role, feedback=None):
@@ -209,9 +248,11 @@ def validate_model_budget_transition(view: StateReadView, batch: CommitBatch) ->
         if limits is None or request["model_identity"] != limits["identity"]:
             raise StateStoreError("Model request differs from its authorized role identity.")
         output_bound = request["parameters"]["max_tokens"]
-        request_input_limit = limits["request_input_token_bound"]
+        budget = context_budget_for_role(view, context['role'])
+        request_input_limit = budget['input_limit']
         if (context["token_count"] > request_input_limit
-                or output_bound > limits["request_output_token_bound"]):
+                or output_bound > limits["request_output_token_bound"]
+                or context['token_count'] + output_bound + budget['safety_margin'] > budget['model_context_window']):
             raise ModelBudgetExceeded("Model request exceeds its frozen token reservation.")
         totals = model_budget_usage(view, authorization)
         from .run_control import subject_budget_usage

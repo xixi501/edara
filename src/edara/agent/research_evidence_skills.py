@@ -2023,15 +2023,6 @@ class AtomExtractSkill(_EvidenceSkill):
                 for item in selection["selected_chunk_ids"]
                 if item in chunk_map
             ]
-            proposals, receipt, usage = self.proposer.extract_atoms(
-                candidate=candidate,
-                roles=assignment["roles"],
-                chunks=chunks,
-                max_atoms=int(assignment["max_atoms"]),
-            )
-            if len(proposals) > int(assignment["max_atoms"]):
-                from .output_feedback import ModelOutputError
-                raise ModelOutputError("Atom proposer exceeded the selected assignment limit; reduce this output batch.")
             def build_candidate(indexed):
                 index, proposal_value = indexed
                 if (
@@ -2046,7 +2037,7 @@ class AtomExtractSkill(_EvidenceSkill):
                     raise ArtifactValidationError('Atom role is outside this selected extraction assignment.')
                 if (
                     chunk_id not in chunk_map
-                    or chunk_id not in selection["selected_chunk_ids"]
+                    or chunk_id not in {str(chunk['chunk_id']) for chunk in batch_chunks}
                 ):
                     raise ArtifactValidationError(
                         "Atom proposer used an unselected source chunk."
@@ -2076,22 +2067,32 @@ class AtomExtractSkill(_EvidenceSkill):
                     )
                 seen_atom_ids.add(record["atom_id"])
                 return record
-            from .output_feedback import validate_items
-            model = getattr(self.proposer, 'model', None)
-            raw = getattr(model, 'last_payload', None)
-            records = validate_items(model, 'atoms', list(enumerate(proposals)), build_candidate,
-                raw_rows=raw['atoms'] if isinstance(raw,dict) and 'atoms' in raw else proposals)
-            atom_records.extend(records)
-            assignment_atoms[atom_assignment_id(assignment)] = [r['atom_id'] for r in records]
-            ordinal += len(records)
-            if receipt is not None:
-                artifact_hashes.append(
-                    str(self.workspace.write_json(receipt)["sha256"])
-                )
-            for name in total_usage:
-                total_usage[name] += int(usage[name]) - (
-                    1 if name == "executor_calls" else 0
-                )
+            partition = getattr(self.proposer, 'atom_batches', None)
+            arguments = dict(candidate=candidate, roles=assignment['roles'], chunks=chunks,
+                             max_atoms=int(assignment['max_atoms']))
+            batches = partition(**arguments) if partition is not None else [(chunks, arguments['max_atoms'])]
+            if ([chunk for group, _ in batches for chunk in group] != chunks
+                    or any(type(limit) is not int or limit <= 0 for _, limit in batches)
+                    or sum(limit for _, limit in batches) != arguments['max_atoms']):
+                raise ArtifactValidationError('Atom batches changed selected sources or the total extraction limit.')
+            for batch_chunks, batch_limit in batches:
+                proposals, receipt, usage = self.proposer.extract_atoms(
+                    **dict(arguments, chunks=batch_chunks, max_atoms=batch_limit))
+                if len(proposals) > batch_limit:
+                    from .output_feedback import ModelOutputError
+                    raise ModelOutputError('Atom proposer exceeded the selected batch limit; reduce this output batch.')
+                from .output_feedback import validate_items
+                model = getattr(self.proposer, 'model', None)
+                raw = getattr(model, 'last_payload', None)
+                records = validate_items(model, 'atoms', list(enumerate(proposals)), build_candidate,
+                    raw_rows=raw['atoms'] if isinstance(raw,dict) and 'atoms' in raw else proposals)
+                atom_records.extend(records)
+                assignment_atoms[atom_assignment_id(assignment)].extend(r['atom_id'] for r in records)
+                ordinal += len(records)
+                if receipt is not None:
+                    artifact_hashes.append(str(self.workspace.write_json(receipt)['sha256']))
+                for name in total_usage:
+                    total_usage[name] += int(usage[name]) - (1 if name == 'executor_calls' else 0)
         atom_set = build_technical_atom_set(
             schema_version="edara.technical-atom-set/v3", extraction_plan_sha256=plan_sha, atoms=atom_records,
             assignment_atoms=assignment_atoms,
@@ -2456,13 +2457,39 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
                     "chunk_count": len(selected),
                 }
             )
-        proposals, receipt, usage = self.proposer.extract_statements(
-            evidence_plan=plan,
-            atom_set=atom_set,
-            parsed_papers=parsed_papers,
-            chunk_indexes=relevant_indexes,
-            **({'evidence_gap':gap} if self.native_gaps else {}),
-        )
+        # Extraction is source-local; cross-source scientific assessment belongs
+        # to the subsequent relation review. Stable source order also preserves
+        # each journal operation's identity when a later source is interrupted.
+        proposals, receipts = [], []
+        usage = self._usage()
+        partition = getattr(self.proposer, 'statement_batches', None)
+        batches = relevant_indexes if partition is None else partition(
+            evidence_plan=plan, atom_set=atom_set, chunk_indexes=relevant_indexes, evidence_gap=gap)
+        expected = [(index['candidate_id'], chunk) for index in relevant_indexes for chunk in index['chunks']]
+        actual = [(index['candidate_id'], chunk) for index in batches for chunk in index['chunks']]
+        if actual != expected:
+            raise ArtifactValidationError('Evidence partitions must preserve every selected chunk exactly once and in order.')
+        for index in batches:
+            source_papers = [paper for paper in parsed_papers
+                             if paper['candidate_id'] == index['candidate_id']]
+            batch, receipt, batch_usage = self.proposer.extract_statements(
+                evidence_plan=plan,
+                atom_set=atom_set,
+                parsed_papers=source_papers,
+                chunk_indexes=[index],
+                **({'evidence_gap':gap} if self.native_gaps else {}),
+            )
+            source_chunks = {chunk['chunk_id'] for chunk in index['chunks']}
+            if any(not isinstance(item, Mapping)
+                   or item.get('candidate_id') != index['candidate_id']
+                   or item.get('chunk_id') not in source_chunks for item in batch):
+                raise ArtifactValidationError('Evidence batch changed its selected source binding.')
+            proposals.extend(batch)
+            if receipt is not None:
+                receipts.append(receipt)
+            for name in usage:
+                if name != 'executor_calls':
+                    usage[name] += int(batch_usage[name])
         parsed_by_candidate = {
             str(item["candidate_id"]): (str(parsed_collection["items"][index]), item)
             for index, item in enumerate(parsed_papers)
@@ -2540,7 +2567,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         )
         collection_ref = self.workspace.write_json(collection)
         artifacts.append(str(collection_ref["sha256"]))
-        if receipt is not None:
+        for receipt in receipts:
             artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
         return self._complete(
             call,

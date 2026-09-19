@@ -10,6 +10,7 @@ from .research_capability_routing import build_research_coordinator_registry, re
 from .research_evidence_skills import FULLTEXT_ACQUIRE_CAPABILITY, PASSAGE_RANK_CAPABILITY, QUERY_PLAN_CAPABILITY, TOPIC_FRAME_CAPABILITY
 from .skill_contracts import build_observation, canonical_sha256
 from .kernel_types import PreparedAgentTurn, PreparedSkillInvocation, KernelTurnReduction
+from .store_v2 import ObjectRef
 
 def minimum_research_evidence_nodes() -> list[dict[str, object]]:
     """Return the only Policy-authored W11 minimum plan extension."""
@@ -37,7 +38,10 @@ class ResearchEvidenceAgentKernel:
         }.get(str(body.get("capability_id")), "5")
         return f"legal-evidence-{priority}-{canonical_sha256(body)}"
 
-    def prepare_turn(self, *, plan: Mapping[str, object]) -> PreparedAgentTurn:
+    def prepare_turn(self, *, plan: Mapping[str, object], _skip_context_management: bool = False) -> PreparedAgentTurn:
+        management = None if _skip_context_management else self.prepare_context_management_turn(plan)
+        if management is not None:
+            return management
         revision = self.prepare_revision_turn(plan)
         if revision is not None:
             return revision
@@ -223,6 +227,44 @@ class ResearchEvidenceAgentKernel:
             obligation_state=obligation_state,
             materials=() if bound_topic else None,
         )
+
+    def prepare_context_management_turn(self, plan: Mapping[str, object]) -> PreparedAgentTurn | None:
+        """Offer executable management work while the original turn is suspended."""
+        if self.context is None or self.context.store is None:
+            return None
+        view = self.context.store.view
+        if not hasattr(view, "references"):
+            return None
+        from .context_management import pending_plans, management_route
+        choices = pending_plans(view)
+        if not choices:
+            return None
+        if len(choices) != 1:
+            from .store_v2 import StateStoreError
+            raise StateStoreError('Only one scientific invocation may be suspended.')
+        _, plan_ref, management = choices[0]
+        prepared = view.read_object(ObjectRef.parse(management["prepared_ref"]))
+        invocation = prepared["invocation"]
+        node_id = invocation["plan_node_id"]
+        node = next((item for item in plan["nodes"] if item["node_id"] == node_id), None)
+        if node is None:
+            raise ArtifactValidationError('Suspended invocation has no plan node.')
+        route = management_route(view, plan_ref, management)
+        action = {"action_type": "context_management" if route else "pause",
+                  "capability_id": route or "agent.control.pause", "plan_node_id": node_id,
+                  "description": ("Regenerate a complete compact object from the original inputs; preserve the truncated response and its cost."
+                                  if route == 'context.output_compact' else
+                                  "Retain this complete source passage after rejected summaries; continue other batches and check the final input budget."
+                                  if route == 'context.retain_source' else
+                                  "Reuse an independently reviewed excerpt of the exact same source and model configuration without a new call."
+                                  if route == 'context.reuse' else
+                                  "Process the next source-bound summary batch; resume the suspended request after complete coverage."
+                                  if route else "No safe context-management route remains for the frozen input.")}
+        actions = [{"action_id": self._legal_id(action), **action}]
+        obligations = derive_research_obligation_state(plan)
+        return PreparedAgentTurn(plan_node=dict(node), legal_actions=tuple(actions),
+                                 obligation_state_sha256=obligation_state_sha256(obligations),
+                                 obligation_state=obligations, materials=())
 
     def _evidence_admission(self, plan):
         if self.context is None or any(n['state'] in {'ready', 'pending'} for n in plan['nodes']):

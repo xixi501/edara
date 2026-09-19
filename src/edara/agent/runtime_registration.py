@@ -20,11 +20,13 @@ from .task_state import TASK_CODECS, validate_task_transition
 from .turn_state import TURN_CODECS, validate_turn_transition
 from .store_v2 import ObjectCodec
 from .research_revision import CODECS as REVISION_CODECS, validate_transition as validate_revision_transition
+from .context_management import CODECS as CONTEXT_CODECS, validate_transition as validate_management_plan
 
 CODECS = (*TASK_CODECS, *PLAN_CODECS, *EXECUTION_CODECS, *CALL_CODECS, *RESEARCH_CODECS,
           *RESEARCH_EXECUTION_CODECS, EVIDENCE_CODEC, *TURN_CODECS, *CONTROL_CODECS,
           NETWORK_CODEC, CAPSULE_V4_CODEC, CONNECTION_CODEC, *PROPOSAL_CODECS,
-          *MODEL_RECOVERY_CODECS, *SUBJECT_CODECS, *ANALYSIS_CODECS, *REVISION_CODECS)
+          *MODEL_RECOVERY_CODECS, *SUBJECT_CODECS, *ANALYSIS_CODECS, *REVISION_CODECS,
+          *CONTEXT_CODECS)
 CODECS = (*CODECS, ObjectCodec('research_artifact', CYCLE_SCHEMA, validate_cycle_record, 'artifact_json'))
 VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     execution=validate_execution_transition, calls=validate_call_transition,
@@ -35,3 +37,4 @@ VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     native_proposal=validate_native_proposal_transition, connection_recovery=validate_recovery_transition,
     model_recovery=validate_model_recovery_transition, subject_calls=validate_subject_call_transition,
     revision=validate_revision_transition)
+VALIDATORS['context_plan'] = validate_management_plan

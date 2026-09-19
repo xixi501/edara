@@ -247,7 +247,7 @@ def exhausted_operation(view, invocation, *, history=None):
             continue
         if result['status'] == 'completed':
             return None
-        if result['reason_code'] not in {'model_output_invalid', 'required_context_exceeds_budget'}:
+        if result['reason_code'] != 'model_output_invalid':
             continue
         count += 1
         if count >= 3:
@@ -278,7 +278,7 @@ def exhausted_selection(view, policy_view, decision):
     for execution in reversed(history):
         call, result = execution['skill_invocation'], execution['skill_result']
         if (call['capability_id'] != selected['capability'] or result['status'] != 'failed'
-                or result['reason_code'] not in {'model_output_invalid', 'required_context_exceeds_budget'}):
+                or result['reason_code'] not in {'model_output_invalid'}):
             continue
         if exhausted_operation(view, call, history=history) is None:
             continue
@@ -348,8 +348,11 @@ def validate_transition(view, batch):
             context = view.read_object(ObjectRef.parse(request['context_ref']))
             if value['role']=='policy' and context['role']!='policy':
                 raise StateStoreError('Policy feedback belongs to another role.')
-            if value['role']=='policy' and request['operation_id']!='policy:'+digest(value['policy_view']):
-                raise StateStoreError('Policy feedback differs from its actual captured decision input.')
+            if value['role']=='policy':
+                from .policy_output_context import call_chain
+                chain = call_chain(view, value['call_ids'][-1], value['policy_view'])
+                if chain != value['call_ids']:
+                    raise StateStoreError('Policy feedback differs from its actual captured decision input.')
             if value['prepared_ref'] is not None:
                 invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
                 if not request['operation_id'].startswith(invocation['invocation_id']+':model:'):

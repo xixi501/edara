@@ -219,6 +219,54 @@ def test_historical_context_preserves_current_index_and_avoids_future_materials(
             context.close()
 
 
+def test_capacity_probe_omits_optional_hits_without_relaxing_required_coverage(tmp_path):
+    from edara.agent.research_memory import ContextBudgetExceeded
+    with create(tmp_path/'run') as store:
+        old_loop, policy, _, reviewer, _ = f.setup(store, initialize=True)
+        context = NativeResearchContext(encoder=None, chunk_spans=spans, mode='lexical_baseline')
+        loop = NativeResearchLoop(store, registry=old_loop.registry,
+                                  model_ports=(reviewer.model,), research_context=context)
+        policy.context_factory = context
+        reviewer.model.context_factory = context
+        for _ in range(5):
+            loop.step(created_at=f.NOW, policy_model=policy)
+            if store.view().references('executions'):
+                break
+        arguments = dict(role='policy', system='Select a research action.',
+                         prompt='Review the topic.', identity=f.POLICY_IDENTITY)
+        before = store.head()
+        try:
+            full = context(store.view(), **arguments)
+            assert any(item['memory_id'] not in full['required_ids'] for item in full['fragments'])
+            low, high = 1, full['token_count']
+            while low < high:
+                middle = (low + high) // 2
+                try:
+                    context.for_capacity(store.view(), **arguments, input_limit=middle)
+                    high = middle
+                except ContextBudgetExceeded:
+                    low = middle + 1
+            probe = context.for_capacity(store.view(), **arguments, input_limit=low)
+            assert probe['token_count'] < full['token_count']
+            assert probe['required_ids'] == full['required_ids']
+            assert probe['omitted_fragments']
+            from edara.agent.research_context import validate_source_coverage
+            validate_source_coverage(store.view(), probe, invocation=None)
+            with pytest.raises(ContextBudgetExceeded):
+                context.for_capacity(store.view(), **arguments, input_limit=low - 1)
+            # A large mandatory request may exceed the soft target, but must
+            # not fill the remaining hard window with optional retrieval.
+            large = context(store.view(), **dict(arguments, prompt='Research question. ' * 500))
+            assert large['token_count'] > 6000
+            assert large['required_ids'] == full['required_ids']
+            assert {item['memory_id'] for item in large['fragments']} == set(large['required_ids'])
+            assert large['omitted_fragments']
+            validate_source_coverage(store.view(), large, invocation=None)
+            assert store.head() == before
+        finally:
+            context.close()
+
+
 def test_relation_review_direct_refs_are_removed_from_retrieval_scope():
     from types import SimpleNamespace
     from edara.agent.research_context import evidence_relation_direct_refs

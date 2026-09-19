@@ -41,6 +41,36 @@ def execution_impact(view, targets, *, producer_nodes=None):
     return artifact_impact(execution_provenance(view), targets, producer_nodes=producer_nodes, nodes=nodes)
 
 
+def context_provenance(view, sha256=None):
+    records = []
+    for key, ref in view.references('context_plans'):
+        plan = view.read_object(ref)
+        batches, summaries, results = [], [], []
+        for collection, output in (('context_batches', batches), ('context_summaries', summaries),
+                                   ('context_management', results)):
+            for _, child_ref in view.references(collection):
+                child = view.read_object(child_ref)
+                if child['plan_ref'] == ref.as_dict():
+                    output.append(dict(artifact_ref=child_ref.as_dict(), **child))
+        related = {ref.sha256, *plan['source_hashes'],
+                   *(item['artifact_ref']['sha256'] for item in batches + summaries + results)}
+        if sha256 is not None and sha256 not in related:
+            continue
+        calls = []
+        for call_id in sorted({call_id for item in results
+                               for call_id in (item['call_id'], item.get('coverage_call_id')) if call_id is not None}):
+            call = view.get('model_calls', call_id)
+            calls.append(dict(call_id=call_id, phase=call['phase'], request_ref=call['request_ref'],
+                              response_ref=call['response_ref'], usage=call['usage']))
+        records.append(dict(plan_ref=ref.as_dict(), source_state_ref=plan['state_ref'],
+            turn_id=plan['turn_id'], capability_id=plan['capability_id'], operation_id=plan['operation_id'],
+            source_hashes=plan['source_hashes'], budget=plan['budget'],
+            resolved=view.reference('context_resolutions', key) is not None,
+            batches=sorted(batches, key=lambda item: item['sequence']),
+            summaries=sorted(summaries, key=lambda item: item['sequence']), results=results, calls=calls))
+    return records
+
+
 def history_report(store, reference=None):
     view = store.view(reference)
     events = store.history(view.state_ref)
@@ -57,7 +87,7 @@ def history_report(store, reference=None):
                          audit_refs=event['audit_refs']))
     return dict(schema_version='edara.research-history/v1', state_ref=view.state_ref.as_dict(),
                 integrity_scope='fixed_state_and_requested_objects; full_audit_not_run',
-                events=rows, executions=execution_provenance(view))
+                events=rows, executions=execution_provenance(view), context_management=context_provenance(view))
 
 
 def diff_report(store, from_ref, to_ref):
@@ -91,7 +121,7 @@ def explain_report(store, sha256, reference=None):
     return dict(schema_version='edara.research-explanation/v1', state_ref=view.state_ref.as_dict(),
                 artifact_ref=target.as_dict(), committed_occurrences=occurrences,
                 producers=[item for item in executions if sha256 in item['outputs']],
-                impact=execution_impact(view, [sha256]))
+                impact=execution_impact(view, [sha256]), context_management=context_provenance(view, sha256))
 
 
 def render_report(report):
@@ -149,6 +179,12 @@ def render_report(report):
                      'Affected executions: ' + ', '.join(e['invocation_id'] for e in impact['affected_executions']),
                      'Executions without affected recorded inputs: ' + ', '.join(impact['unaffected_executions'])])
         executions = report['producers']
+    for entry in report.get('context_management', []):
+        rows.extend(['', 'Context plan ' + entry['plan_ref']['sha256'],
+                     '  Original operation: ' + entry['operation_id'],
+                     '  Batches: ' + str(len(entry['summaries'])) + '/' + str(len(entry['batches'])),
+                     '  Resolved: ' + str(entry['resolved']),
+                     '  Calls: ' + json.dumps(entry['calls'], sort_keys=True)])
     for entry in executions:
         rows.extend(['', 'Execution ' + entry['invocation_id'] + ' [' + entry['capability_id'] + ']',
                      '  Result: ' + entry['execution_status'] + '; applicability: ' + str(entry['applicability']),

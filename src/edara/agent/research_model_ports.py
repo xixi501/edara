@@ -159,11 +159,10 @@ class DeepSeekEvidenceProposer:
     def frame(self, topic: Mapping[str, object]):
         payload, receipt, usage = self.model.call(
             system="You are E-DARA's scientific scoping proposer. Return exact JSON only.",
-            prompt=(
+            prompt=self._json(dict(instruction=(
                 "Frame the captured topic without adding facts. Return exactly fields objects,tasks,methods,mechanisms,"
-                "constraints,unknowns,include,exclude; each is a non-empty list of concise strings. Input: "
-                + self._json(topic)
-            ),
+                "constraints,unknowns,include,exclude; each is a non-empty list of concise strings."
+            ), topic_input=topic)),
         )
         if set(payload) != {
             "constraints",
@@ -298,7 +297,29 @@ class DeepSeekEvidenceProposer:
             raise ModelOutputError("Atom-plan proposer output is invalid.")
         return payload["assignments"], receipt, usage
 
-    def extract_atoms(
+    def atom_batches(self, *, candidate, roles, chunks, max_atoms):
+        """Partition existing chunks without dropping sources or exceeding the quota."""
+        fits = getattr(self.model, 'context_fits', None)
+        if fits is None:
+            return [(list(chunks), max_atoms)]
+        groups, current = [], []
+        for chunk in chunks:
+            _, _, messages = self.atom_messages(candidate=candidate, roles=roles,
+                chunks=[*current, chunk], max_atoms=max_atoms)
+            if current and not fits(**messages, batch_target=True):
+                groups.append(current)
+                current = []
+            current.append(chunk)
+        if current:
+            groups.append(current)
+        # Every group must have a positive extraction allowance. When the
+        # selected quota is smaller, preserve the original request for management.
+        if not groups or len(groups) > max_atoms:
+            return [(list(chunks), max_atoms)]
+        quota, remainder = divmod(max_atoms, len(groups))
+        return [(group, quota + (i < remainder)) for i, group in enumerate(groups)]
+
+    def atom_messages(
         self,
         *,
         candidate: Mapping[str, object],
@@ -340,7 +361,7 @@ class DeepSeekEvidenceProposer:
             raise ArtifactValidationError(
                 "Selected chunks contain no valid exact source clauses."
             )
-        payload, receipt, usage = self.model.call(
+        messages = dict(
             system="You extract atomic scientific statements from exact full-text chunks. Return exact JSON only.",
             prompt=(
                 f'Return exactly {{"atoms":[...]}} with at most {max_atoms} atoms. Each atom has exactly fields '
@@ -363,6 +384,12 @@ class DeepSeekEvidenceProposer:
                 + self._json(bounded_chunks)
             ),
         )
+        return fields, bounded_chunks, messages
+
+    def extract_atoms(self, *, candidate, roles, chunks, max_atoms):
+        fields, bounded_chunks, messages = self.atom_messages(candidate=candidate,
+            roles=roles, chunks=chunks, max_atoms=max_atoms)
+        payload, receipt, usage = self.model.call(**messages)
         if set(payload) != {"atoms"} or not isinstance(payload["atoms"], list):
             raise ModelOutputError("Atom extraction proposer output is invalid.")
         clauses_by_chunk = {
@@ -420,12 +447,31 @@ class DeepSeekEvidenceProposer:
             raise ModelOutputError("Evidence-plan proposer output is invalid.")
         return payload["needs"], receipt, usage
 
-    def extract_statements(
+    def statement_batches(self, *, evidence_plan, atom_set, chunk_indexes, evidence_gap=None):
+        """Partition only existing source chunks; common scientific inputs stay whole."""
+        fits = getattr(self.model, 'context_fits', None)
+        if fits is None:
+            return list(chunk_indexes)
+        batches = []
+        for index in chunk_indexes:
+            current = []
+            for chunk in index['chunks']:
+                candidate = dict(index, chunks=[*current, chunk], chunk_count=len(current) + 1)
+                _, messages = self.statement_messages(evidence_plan=evidence_plan, atom_set=atom_set,
+                    chunk_indexes=[candidate], evidence_gap=evidence_gap)
+                if current and not fits(**messages, batch_target=True):
+                    batches.append(dict(index, chunks=current, chunk_count=len(current)))
+                    current = []
+                current.append(chunk)
+            if current:
+                batches.append(dict(index, chunks=current, chunk_count=len(current)))
+        return batches
+
+    def statement_messages(
         self,
         *,
         evidence_plan: Mapping[str, object],
         atom_set: Mapping[str, object],
-        parsed_papers: Sequence[Mapping[str, object]],
         chunk_indexes: Sequence[Mapping[str, object]],
         evidence_gap: Mapping[str, object] | None = None,
     ):
@@ -444,25 +490,22 @@ class DeepSeekEvidenceProposer:
         ]
         if not chunks or any(not isinstance(chunk['text'], str) or not chunk['text'].strip() for chunk in chunks):
             raise ArtifactValidationError('Evidence extraction requires nonempty source chunks.')
-        payload, receipt, usage = self.model.call(
+        return chunks, dict(
             system="You extract source-bound evidence statements. Return exact JSON only.",
-            prompt=(
-                'Return exactly {"statements":[...]}. Each item has only source_index,statement,qualifiers. '
+            prompt=self._json(dict(
+                instructions='Return exactly {"statements":[...]}. Each item has only source_index,statement,qualifiers. '
                 "qualifiers must be a JSON list of strings. "
-                "source_index must be an integer shown in Chunks. Select the source with the strongest support; statement must stay "
+                "source_index must be an integer shown in chunks. Select the source with the strongest support; statement must stay "
                 "within its conditions and results. Exact source text is copied deterministically after your selection. "
                 "Extract only items relevant to a planned need. "
-                + (' Address this explicit source gap without inventing support: ' + self._json(evidence_gap)
-                   if evidence_gap is not None else '')
-                +
-                "Evidence plan: "
-                + self._json(evidence_plan)
-                + " Target atoms: "
-                + self._json(atom_set)
-                + " Chunks: "
-                + self._json(chunks)
-            ),
+                + ('Address the explicit evidence_gap without inventing support.' if evidence_gap is not None else ''),
+                evidence_plan=evidence_plan, target_atoms=atom_set, evidence_gap=evidence_gap, chunks=chunks)),
         )
+
+    def extract_statements(self, *, evidence_plan, atom_set, parsed_papers, chunk_indexes, evidence_gap=None):
+        chunks, messages = self.statement_messages(evidence_plan=evidence_plan, atom_set=atom_set,
+            chunk_indexes=chunk_indexes, evidence_gap=evidence_gap)
+        payload, receipt, usage = self.model.call(**messages)
         if set(payload) != {"statements"} or not isinstance(
             payload["statements"], list
         ):

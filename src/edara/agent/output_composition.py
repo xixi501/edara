@@ -5,6 +5,7 @@ import json
 from edara.llm.client import parse_json_response
 from .research_memory import context_query
 from .store_v2 import ObjectCodec, ObjectRef, StateStoreError, digest
+from .output_context import scientific_suffix, scientific_prompt
 
 SCHEMA = 'edara.model-output-composition/v1'
 
@@ -43,7 +44,7 @@ def prior_calls(view,feedback):
         for key in feedback['call_ids']:
             call = view.get('model_calls',key)
             request = view.read_object(ObjectRef.parse(call['request_ref']))
-            suffix = request['operation_id'].split(':model:',1)[1]
+            suffix = scientific_suffix(request['operation_id'])
             calls.setdefault(suffix,key)
         feedback = None if feedback['previous_id'] is None else view.get('output_feedback',feedback['previous_id'])
     return calls
@@ -52,7 +53,7 @@ def prior_calls(view,feedback):
 def reusable_call(view,feedback,role,ordinal):
     current = view.get('model_calls',feedback['call_ids'][-1])
     request = view.read_object(ObjectRef.parse(current['request_ref']))
-    failed_role, failed_ordinal = request['operation_id'].split(':model:',1)[1].rsplit(':',1)
+    failed_role, failed_ordinal = scientific_suffix(request['operation_id']).rsplit(':',1)
     if role!=failed_role or ordinal>=int(failed_ordinal):
         return None
     return prior_calls(view,feedback).get(f'{role}:{ordinal}')
@@ -65,7 +66,7 @@ def reuse_output(view,feedback,*,role,ordinal,invocation_id,system,prompt,identi
     call = view.get('model_calls',key)
     request = view.read_object(ObjectRef.parse(call['request_ref']))
     context = view.read_object(ObjectRef.parse(request['context_ref']))
-    old_prompt = context_query(context).split('\n<output_correction>\n',1)[0]
+    old_prompt = scientific_prompt(view, request).split('\n<output_correction>\n',1)[0]
     if old_prompt!=prompt or context['messages'][0]['content']!=system or request['model_identity']!=identity:
         raise StateStoreError('Reused subcall does not have the original model inputs.')
     from .model_transport import research_request_sha256
@@ -155,13 +156,13 @@ def validate_transition(view,batch):
             if prepared['invocation']['inputs']!=original['inputs'] or prepared['invocation']['capability_id']!=original['capability_id']:
                 raise StateStoreError('Subcall reuse changed the selected research inputs.')
             request = view.read_object(ObjectRef.parse(call['request_ref']))
-            role,ordinal = request['operation_id'].split(':model:',1)[1].rsplit(':',1)
+            role,ordinal = scientific_suffix(request['operation_id']).rsplit(':',1)
             if (reusable_call(view,feedback,role,int(ordinal))!=value['call_id']
                     or update.key!=value['invocation_id']+':'+role+':'+ordinal
                     or view.reference('output_reuses',update.key) is not None):
                 raise StateStoreError('Subcall reuse is outside the verified preceding calls.')
             context = view.read_object(ObjectRef.parse(request['context_ref']))
-            prompt = context_query(context).split('\n<output_correction>\n',1)[0]
+            prompt = scientific_prompt(view, request).split('\n<output_correction>\n',1)[0]
             if digest(prompt)!=value['prompt_sha256']:
                 raise StateStoreError('Reused subcall inputs changed.')
             receipt = view.read_object(ObjectRef.parse(value['receipt_ref']))

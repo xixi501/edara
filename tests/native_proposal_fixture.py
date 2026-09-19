@@ -38,6 +38,10 @@ class ProposalTransport:
 
     def response(self, prompt_text):
         prompt = json.loads(prompt_text.split('\n<output_correction>', 1)[0])
+        if 'original_request' in prompt:
+            prompt = prompt['original_request']['query']
+            if isinstance(prompt, str):
+                prompt = json.loads(prompt)
         operation = prompt['operation']
         value,_,_ = getattr(self.delegate, operation)(**prompt['inputs'])
         if operation in {'revise','review_design'}:

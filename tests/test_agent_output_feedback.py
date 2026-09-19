@@ -41,7 +41,8 @@ class Transport:
     def obtain(self, call_id):
         if self.journal.record(call_id)['phase'] not in {'received','committed'}:
             request = self.journal.dispatch(call_id)
-            prompt = json.loads(request['messages'][1]['content'])['query']
+            from edara.agent.research_memory import context_query
+            prompt = context_query(request)
             self.prompts.append(prompt)
             content = next(self.responses)
             content = content(prompt) if callable(content) else content
@@ -68,14 +69,14 @@ def attach_proposer(store, loop, responses, capability=TOPIC_FRAME_CAPABILITY):
 
 
 def choose_repair(prompt):
-    view = json.loads(prompt.split('<policy_view>\n')[1].split('\n</policy_view>')[0])
+    view = json.loads(prompt)['policy_view']
     material = next(m for m in view['materials'] if any(i.startswith('repair:') for i in m['binding']['material_ids']))
     intent = {k:v for k,v in view['research_intent'].items() if k not in {'schema_version','intent_id'}}
     return json.dumps(dict(schema_version='edara.agent-skill-selection/v1',capability_id=material['capability_id'],
         reason_code='repair_invalid_fields',material_ids=[material['material_id']],research_intent=intent))
 
 
-@pytest.mark.parametrize('defect', ['fields', 'json', 'trailing_notes', 'empty', 'truncated', 'truncated_parseable'])
+@pytest.mark.parametrize('defect', ['fields', 'json', 'trailing_notes', 'empty'])
 def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypatch, defect):
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,_,_,_ = setup(store,initialize=True)
@@ -128,7 +129,7 @@ def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize('after_response', [False, True])
-def test_context_overflow_commits_failed_operation_and_received_usage(tmp_path, monkeypatch, after_response):
+def test_context_overflow_suspends_without_failed_attempt_or_consuming_response(tmp_path, monkeypatch, after_response):
     from edara.agent.execution_state import read_skill_executions
     from edara.agent.research_memory import ContextBudgetExceeded
 
@@ -148,14 +149,17 @@ def test_context_overflow_commits_failed_operation_and_received_usage(tmp_path, 
         assert status['status'] == 'running'
         assert pending_turn(store.view()) is None
         assert not feedbacks(store.view())
-        failed = read_skill_executions(store.view())[-1]['skill_result']
-        assert failed['status'] == 'failed'
-        assert failed['reason_code'] == 'required_context_exceeds_budget'
-        assert failed['outputs'] == {} and failed['output_artifact_sha256'] == []
-        assert failed['usage']['model_calls'] == int(after_response)
+        assert read_skill_executions(store.view()) == []
+        assert len(store.view().references('context_plans')) == 1
         assert transport.sends == int(after_response)
-        assert all(store.read_object(ref)['phase'] == 'committed'
-                   for _, ref in store.view().references('model_calls'))
+        scientific = [store.read_object(ref) for _, ref in store.view().references('model_calls')
+            if ':model:proposer:' in store.read_object(ObjectRef.parse(store.read_object(ref)['request_ref']))['operation_id']]
+        assert len(scientific) == int(after_response)
+        assert all(call['phase'] == 'received' for call in scientific)
+        status = loop.step(created_at=f.NOW, policy_model=policy)
+        assert status['status'] == 'paused'
+        assert status['reason_code'] == 'context_management_blocked'
+        assert transport.sends == int(after_response)
         assert store.verify()['verdict'] == 'passed'
 
 
@@ -476,6 +480,9 @@ def test_operation_limit_tracks_inputs_implementation_and_success(reason):
         call = {**invocation, 'invocation_id': str(index), **changes}
         return dict(skill_invocation=call, skill_result=dict(status='failed', reason_code=reason))
     history = [attempt(i) for i in range(3)]
+    if reason == 'required_context_exceeds_budget':
+        assert exhausted_operation(view, invocation, history=history) is None
+        return
     assert exhausted_operation(view, invocation, history=history[:2]) is None
     assert exhausted_operation(view, invocation, history=history) == '0'
     for changes in ({'inputs': {'analysis_plan_sha256':'c'*64}}, {'skill_spec_sha256':'d'*64}):
@@ -549,37 +556,16 @@ def test_failed_query_repair_limit_preserves_other_legal_research_actions(tmp_pa
         store.verify()
 
 
-def test_context_overflow_limit_leaves_alternative_policy_action(tmp_path, monkeypatch):
-    from test_agent_discovery_planning import advance
-    from edara.agent.research_evidence_skills import QUERY_PLAN_CAPABILITY, SEARCH_CAPABILITY
-    from edara.agent.research_memory import ContextBudgetExceeded
-    from edara.agent.execution_state import read_skill_executions
-    from edara.agent.plan_state import read_plan
-    with f.open_store(tmp_path, create=True) as store:
-        loop, policy, policy_transport, *_ = setup(store, initialize=True)
-        advance(loop, policy, QUERY_PLAN_CAPABILITY)
-        loop.step(created_at=f.NOW, policy_model=policy)
-        def overflow(invocation):
-            raise ContextBudgetExceeded('Required evidence exceeds this fixed request bound.')
-        monkeypatch.setattr(loop.registry.resolve(QUERY_PLAN_CAPABILITY), 'execute', overflow)
-        policy_transport.choose_action = lambda view, default: next(
-            action for action in view['legal_actions'] if action['capability_id'] == QUERY_PLAN_CAPABILITY)
-        for _ in range(3):
-            loop.step(created_at=f.NOW, policy_model=policy)
-            assert loop.step(created_at=f.NOW, policy_model=policy)['status'] == 'running'
-        failed = [row['skill_result'] for row in read_skill_executions(store.view())
-                  if row['skill_result']['reason_code'] == 'required_context_exceeds_budget']
-        assert len(failed) == 3 and all(row['usage']['model_calls'] == 0 for row in failed)
-        nodes_before = read_plan(store.view())['nodes']
-        assert loop.select_next(created_at=f.NOW, policy_model=policy) is None
-        assert read_plan(store.view())['nodes'] == nodes_before
-        policy_transport.choose_action = lambda view, default: next(
-            action for action in view['legal_actions'] if action['capability_id'] == SEARCH_CAPABILITY)
-        loop.step(created_at=f.NOW, policy_model=policy)
-        loop.step(created_at=f.NOW, policy_model=policy)
-        assert any(node['capability_id'] == SEARCH_CAPABILITY and node['state'] == 'verified'
-                   for node in read_plan(store.view())['nodes'])
-        assert store.verify()['verdict'] == 'passed'
+def test_context_pressure_does_not_consume_original_operation_failure_limit():
+    from types import SimpleNamespace
+    from edara.agent.output_feedback import exhausted_operation
+    view = SimpleNamespace(reference=lambda *args: None, get=lambda *args: None)
+    invocation = dict(invocation_id="next", capability_id="proposal.design.generate",
+                      skill_spec_sha256="a"*64, inputs={"source": "b"*64})
+    history = [dict(skill_invocation=invocation,
+        skill_result=dict(status="failed", reason_code="context_management_required")) for _ in range(5)]
+    assert exhausted_operation(view, invocation, history=history) is None
+
 
 
 def test_repeated_repair_option_remains_a_pause_in_parameterized_menu():

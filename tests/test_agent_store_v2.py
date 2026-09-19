@@ -176,6 +176,8 @@ def test_committed_history_and_changed_keys_respect_fixed_boundaries(tmp_path):
         assert store.changed_keys(first, restored, ['records']) == (('records', 'one'),)
         assert store.changed_keys(first, first, ['records']) == ()
         assert store.changed_keys(genesis, restored, ['unrelated']) == ()
+        assert store.introduced_at('records', 'one') == first
+        assert store.introduced_at('records', 'missing') is None
         assert store.view(restored).reference('records', 'one') == original
         assert orphan.sha256 not in str(store.history())
         assert store.head() == restored

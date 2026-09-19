@@ -1969,7 +1969,7 @@
           "tests/test_local_pdf.py::test_parser_explicitly_uses_local_onnx_cpu_without_backend_fallback",
           "tests/test_agent_store_v2.py::test_short_concurrent_reader_does_not_abort_the_single_writer",
           "tests/test_agent_model_transport.py::test_truncated_response_is_retained_charged_and_not_retried",
-          "tests/test_agent_run_control.py::test_truncated_policy_output_records_feedback_without_scientific_completion",
+          "tests/test_agent_run_control.py::test_truncated_policy_output_exhausts_management_without_scientific_completion",
           "tests/test_native_scenario_hooks.py::test_source_fault_receipt_matches_access_and_resume_does_not_inject_twice",
           "tests/test_native_scenario_hooks.py::test_interruption_hooks_preserve_committed_prefix_and_saved_response",
           "tests/test_local_pdf.py::test_incomplete_pdf_conversion_cannot_supply_source_text",
@@ -5320,7 +5320,7 @@
           "tests/test_agent_research_context.py::test_derived_relations_retire_incrementally_and_match_rebuild",
           "tests/test_api_research_loop.py::test_two_topics_complete_joint_design_without_experiments",
           "tests/test_agent_output_feedback.py::test_failed_query_repair_limit_preserves_other_legal_research_actions",
-          "tests/test_agent_output_feedback.py::test_context_overflow_limit_leaves_alternative_policy_action",
+          "tests/test_agent_output_feedback.py::test_context_overflow_suspends_without_failed_attempt_or_consuming_response",
           "tests/test_agent_research_ports.py::test_statement_qualifiers_normalize_without_losing_content",
           "tests/test_agent_research_ports.py::test_statement_qualifier_shape_error_is_model_output_error",
           "tests/test_agent_research_ports.py::test_evidence_content_contract_still_rejects_duplicate_qualifiers",
@@ -5441,6 +5441,101 @@
       ],
       "status": "accepted",
       "title": "Single authoritative research state, revision history and derived memory"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_research_context.py::test_native_context_cannot_omit_required_sources",
+          "tests/test_agent_context_management.py::test_summary_batches_resume_original_turn_without_repeating_received_calls",
+          "tests/test_agent_context_management.py::test_large_proposal_uses_exact_references_with_capsule_v4",
+          "tests/test_agent_context_management.py::test_summary_partition_fits_smaller_independent_reviewer",
+          "tests/test_agent_context_management.py::test_production_topic_entry_summarizes_and_reuses_committed_source",
+          "tests/test_agent_context_management.py::test_truncated_output_gets_policy_management_and_resumes_without_failed_science",
+          "tests/test_agent_native_proposal.py::test_joint_review_truncation_recovers_and_preserves_rejection"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs retain their frozen runtime; new fixtures test same-source recovery."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.context_recovery",
+            "metric_id": "context_recovery",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "fb9986b6b47f896d98e19c4f812ff5d394a78349",
+        "dirty": true,
+        "dirty_patch_sha256": "271a3f0284b4e39a626a7f08552f078474e1786bda61a99422e9b23aabf12eb1",
+        "input_bundle_sha256": "9b381d647c3066e49d7b42810f9b1517d577d176bcde6c0a67957bc56d1b0948",
+        "inputs": [
+          {
+            "path": "src/edara/agent/research_context.py",
+            "sha256": "5192e694349e4b09ba664d0a5c3fe059c899a6a5fa17a1e0ea39ccfb1246bfdc"
+          }
+        ],
+        "observation": "Fixed 6000 retrieval ceiling and complete mandatory source expansion block large Proposal inputs; inherited management scaffolding does not transform requests."
+      },
+      "consumers": [
+        "Native research Policy",
+        "Research and Proposal model ports",
+        "StateStore audit and recovery"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X10"
+        ]
+      },
+      "expected_behavior": "Freeze role-specific window budgets, losslessly compact requests, and expose source-bound context management through the existing Policy and journal. Only validated summaries and capability-specific batches may replace full inputs; truncation never becomes scientific evidence.",
+      "feature_id": "P24-X11",
+      "implementation": {
+        "boundary": "Dynamic budgets, lossless references, source-bound summary batches with independent per-piece coverage review, compact output regeneration and original-turn recovery are implemented. Summary batches fit both generating and reviewing roles. The production topic entry supports descriptive source excerpts while preserving topic, intent and instructions. Identical source spans with the same frozen model configuration reuse committed independent reviews across operations without new calls; history links to the original summary. Summary repair uses persisted omission feedback and sentence boundaries; after three failed summaries Policy can retain the complete original passage and continue other batches without another model request. Evidence and atom extraction partition existing source chunks, preserving shared inputs and total atom quotas. Policy supports source-bound catalogue pagination and bounded complete output regeneration, including received-response recovery. General Policy-selected scientific batching, fallback from rejected summaries to scientific replanning, cross-piece semantic coverage and list-output continuation remain incomplete. Large-topic entry and reuse are tested, but not a large-topic end-to-end joint-design run. No overall or live-run readiness acceptance is claimed.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/research_context.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/context_encoding.py",
+          "src/edara/agent/context_management.py",
+          "src/edara/agent/context_summary_coverage.py",
+          "src/edara/agent/context_summary_reuse.py",
+          "src/edara/agent/policy_input_context.py",
+          "src/edara/agent/policy_output_context.py",
+          "src/edara/agent/output_context.py",
+          "src/edara/agent/research_history.py"
+        ]
+      },
+      "non_goals": [
+        "Cross-source recovery or changes to frozen runs",
+        "Another scheduler or storage backend",
+        "Experiments, analysis, papers or scientific-method prompt tuning"
+      ],
+      "problem": "A global retrieval ceiling and complete mandatory source expansion block large Proposal requests; context pressure was classified as a plan error.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Recoverable bounded research contexts"
     },
     {
       "acceptance": {

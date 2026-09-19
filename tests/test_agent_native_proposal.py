@@ -133,6 +133,44 @@ def resume_proposal(path):
                     usage=model_budget_usage(store.view()),audit=store.verify()['verdict'])
 
 
+def test_joint_review_truncation_recovers_and_preserves_rejection(tmp_path, monkeypatch):
+    import base64
+    import json
+    from edara.agent.contracts import canonical_json_bytes
+    from edara.agent.context_management import pending_plans
+    from edara.agent.output_feedback import feedbacks
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transports = f.setup(store, initialize=True)
+        advance_to(loop, policy, DESIGN_REVIEW_CAPABILITY)
+        transport = transports[1]
+        transport.delegate.design_findings = [dict(rule_id='hypothesis_overclaim',
+            evidence_ids=[], message='The claimed scope exceeds the available evidence.')]
+        save = transport.journal.save_response
+        def truncate(call_id, raw, *, usage):
+            envelope = json.loads(raw)
+            response = json.loads(base64.b64decode(envelope['provider_response_base64']))
+            response['choices'][0]['finish_reason'] = 'length'
+            envelope['provider_response_base64'] = base64.b64encode(canonical_json_bytes(response)).decode()
+            return save(call_id, canonical_json_bytes(envelope), usage=usage)
+        monkeypatch.setattr(transport.journal, 'save_response', truncate)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert len(pending_plans(store.view())) == 1 and not feedbacks(store.view())
+        monkeypatch.setattr(transport.journal, 'save_response', save)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        transport.interrupt = True
+        with pytest.raises(InterruptedError):
+            loop.step(created_at=f.NOW, policy_model=policy)
+        assert store.verify()['verdict'] == 'passed'
+    result = resume_proposal(tmp_path)
+    assert result['sends'] == [0, 0] and result['audit'] == 'passed'
+    with f.open_store(tmp_path) as store:
+        ledgers = [store.read_object(ref) for _, ref in store.view().references('research_artifacts')
+                   if ref.object_schema == 'edara.proposal-issue-ledger/v1']
+        assert len(ledgers) == 1 and ledgers[0]['issues']
+        assert 'claimed scope' in json.dumps(ledgers[0])
+        assert not feedbacks(store.view()) and not pending_plans(store.view())
+
+
 @pytest.mark.parametrize('structured',[False,True])
 def test_native_proposal_response_recovery_new_process(tmp_path, monkeypatch, structured):
     if structured:

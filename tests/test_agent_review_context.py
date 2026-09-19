@@ -20,10 +20,11 @@ from edara.agent.turn_state import pending_turn
 def prepare_review(store, monkeypatch):
     original = research_fixture.FakeAtomProposer.extract_atoms
     def verbose(self, **kwargs):
-        atoms, receipt, usage = original(self, **kwargs)
+        batches = original(self, **kwargs)
+        atoms = batches[0].rows
         for atom in atoms:
             atom['design_rationale'] = ('PROPOSER_SELF_ASSESSMENT ' * 80).strip()
-        return atoms, receipt, usage
+        return batches
     monkeypatch.setattr(research_fixture.FakeAtomProposer, 'extract_atoms', verbose)
     old, policy, _, reviewer, _ = f.setup(store, initialize=True)
     context = NativeResearchContext(encoder=None, chunk_spans=spans, mode='lexical_baseline')
@@ -41,7 +42,7 @@ def prepare_review(store, monkeypatch):
 
 
 def accepted(prompt):
-    atoms = json.loads(prompt.split('\n<output_correction>')[0].split(' Atoms: ', 1)[1])
+    atoms = json.loads(prompt.split('\n<output_correction>')[0])['atoms']
     return json.dumps({'items':[dict(atom_id=a['atom_id'], verdict='accepted', reason_code='synthetic_entailed') for a in atoms]})
 
 
@@ -95,13 +96,13 @@ def test_forged_or_unbound_review_projection_is_rejected(tmp_path, monkeypatch):
             with pytest.raises(InterruptedError): loop.execute_pending(created_at=f.NOW)
             iid = model._operation_prefix
             ref, messages = atom_review_input(store.view(), role='scientific_reviewer', invocation_id=iid)
-            for prompt in [messages['prompt'].split(' Atoms: ')[0]+' Atoms: []', messages['prompt']+' Judge score: 100']:
+            for prompt in [json.dumps(dict(json.loads(messages['prompt']), atoms=[])), messages['prompt']+' Judge score: 100']:
                 with pytest.raises(StateStoreError, match='source-bound input'):
                     context(store.view(), role='scientific_reviewer', system=messages['system'], prompt=prompt, identity=transport.identity)
             # Bypass the context builder and try to prepare a forged request.
             capsule = context(store.view(), role='scientific_reviewer', **messages, identity=transport.identity)
             body = json.loads(capsule['messages'][1]['content'])
-            body['query'] = body['query'].replace(' Atoms: ', ' Wrong source: ')
+            body['query'] = json.dumps(dict(json.loads(body['query']), atoms=[]))
             capsule['messages'][1]['content'] = canonical_bytes(body).decode()
             capsule['capsule_sha256'] = digest({k:v for k,v in capsule.items() if k!='capsule_sha256'})
             with pytest.raises(StateStoreError, match='single captured model operation'):

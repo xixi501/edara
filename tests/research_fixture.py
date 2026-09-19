@@ -323,10 +323,12 @@ class FakeAtomProposer:
         roles: Sequence[str],
         chunks: Sequence[Mapping[str, object]],
         max_atoms: int,
+        previous_atoms=(),
     ):
         chunk = chunks[0]
         clause = str(chunk["text"])
-        return (
+        from edara.agent.research_list import single_batch
+        return single_batch(
             [
                 {
                     "chunk_id": chunk["chunk_id"],
@@ -357,7 +359,8 @@ class FakeAtomProposer:
 
 class FakeAtomReviewer:
     def review_atoms(self, atom_set: Mapping[str, object]):
-        return (
+        from edara.agent.research_list import single_batch
+        return single_batch(
             [
                 {
                     "atom_id": item["atom_id"],
@@ -424,7 +427,8 @@ class FakeEvidenceProposer:
                     "char_end": chunk["char_end"],
                 }
             )
-        return (
+        from edara.agent.research_list import single_batch
+        return single_batch(
             statements,
             _receipt("statement_proposer", len(parsed_papers)),
             ZERO_USAGE,
@@ -478,4 +482,5 @@ class FakeEvidenceReviewer:
                         "reason_code": "independent_source_bounds_atom",
                     }
                 )
-        return results, _receipt("evidence_reviewer", self.calls), ZERO_USAGE
+        from edara.agent.research_list import single_batch
+        return single_batch(results, _receipt("evidence_reviewer", self.calls), ZERO_USAGE)

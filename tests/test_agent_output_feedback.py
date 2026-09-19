@@ -273,10 +273,10 @@ def test_atom_batch_reuses_completed_paper_when_next_paper_needs_repair(tmp_path
     from research_fixture import FakeAtomProposer
     def raw_atom(prompt):
         base = prompt.split('\n<output_correction>\n')[0]
-        chunks = json.loads(base.split(' Exact source-clause choices: ',1)[1])
+        chunks = json.loads(base)['source_clauses']
         chosen = chunks[0]
         value = FakeAtomProposer().extract_atoms(candidate={},roles=['core_mechanism'],
-            chunks=[dict(chunk_id=chosen['chunk_id'],text=chosen['source_clauses'][0])],max_atoms=1)[0][0]
+            chunks=[dict(chunk_id=chosen['chunk_id'],text=chosen['source_clauses'][0])],max_atoms=1)[0].rows[0]
         value.pop('source_clause');value.pop('mechanism')
         value['source_clause_index']=0
         return value
@@ -336,7 +336,7 @@ def test_partial_reviewer_repair_creates_evidence_from_audited_composition(tmp_p
     from edara.agent.model_budget_state import read_model_authorization
     def assessments(prompt):
         base = prompt.split('\n<output_correction>\n')[0]
-        pairs = json.loads(base.split(' Pairs: ',1)[1])
+        pairs = json.loads(base)['pairs']
         return [dict(target_atom_id=p['target_atom']['atom_id'],statement_sha256=p['statement']['statement_sha256'],
             relation=p['expected_relation'],status='accepted',source_entailment=True,relation_entailment=True,
             scope_consistent=True,reason_code='synthetic_source_support') for p in pairs]

@@ -155,8 +155,10 @@ def validate_result_transition(view, batch, update):
 
 
 def consumed_calls(view):
+    from .context_list_batches import MODES
     return {view.read_object(ref)['call_id'] for _, ref in view.references('context_management')
-            if view.read_object(ref)['mode'] == 'output_compact'}
+            if view.read_object(ref)['mode'] == 'output_compact'
+            or view.read_object(ref)['mode'] in MODES and view.read_object(ref)['batch_status'] != 'completed'} - {None}
 
 
 def scientific_suffix(operation):

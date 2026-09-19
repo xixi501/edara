@@ -167,13 +167,14 @@ def test_atom_extraction_uses_indexed_exact_clause_and_string_fields(omit_keywor
                 chunks=[{"chunk_id": "chunk-one", "text": exact_clause}], max_atoms=1,
             )
         return
-    proposals, _receipt, _usage = DeepSeekEvidenceProposer(_Model()).extract_atoms(
+    batches = DeepSeekEvidenceProposer(_Model()).extract_atoms(
         candidate={},
         roles=["core_mechanism"],
         chunks=[{"chunk_id": "chunk-one", "text": exact_clause}],
         max_atoms=1,
     )
 
+    proposals = batches[0].rows
     assert proposals[0]["source_clause"] == exact_clause
     assert proposals[0]["mechanism"] == exact_clause
     assert proposals[0]["technical_keyword"] == (
@@ -207,7 +208,7 @@ def test_glm_atom_review_uses_bounded_scientific_projection() -> None:
             )
 
     reviewer = GLMEvidenceReviewer(FakeModel())  # type: ignore[arg-type]
-    items, _, _ = reviewer.review_atoms(
+    batches = reviewer.review_atoms(
         {
             "schema_version": "edara.technical-atom-set/v1",
             "atom_set_id": "atom-set-a",
@@ -233,6 +234,7 @@ def test_glm_atom_review_uses_bounded_scientific_projection() -> None:
         }
     )
 
+    items = batches[0].rows
     assert items[0]["atom_id"] == "technical-atom-a"
     assert "Do not perform extended analysis" in str(captured["system"])
     assert "the exact source mechanism" in str(captured["prompt"])
@@ -275,7 +277,7 @@ def test_relation_review_uses_bounded_payload_and_exact_statement_coverage() -> 
                 {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
             )
 
-    relations, _receipt, _usage = GLMEvidenceReviewer(_Model()).review_relations(
+    batches = GLMEvidenceReviewer(_Model()).review_relations(
         evidence_plan={"needs": [{"atom_id": "atom-a", "need": "direct_validation"}]},
         atom_set={
             "atoms": [
@@ -305,7 +307,7 @@ def test_relation_review_uses_bounded_payload_and_exact_statement_coverage() -> 
     )
 
     prompt = str(captured["prompt"])
-    assert len(relations) == 1
+    assert len(batches[0].rows) == 1
     assert "must-not-enter-the-review-prompt" not in prompt
     assert "document_text_sha256" not in prompt
     assert "exactly one assessment for every shown pair" in prompt
@@ -386,7 +388,7 @@ def test_statement_candidate_identity_is_derived_from_selected_chunk() -> None:
                 {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
             )
 
-    proposals, _receipt, _usage = DeepSeekEvidenceProposer(_Model()).extract_statements(
+    batches = DeepSeekEvidenceProposer(_Model()).extract_statements(
         evidence_plan={"needs": []},
         atom_set={"atoms": []},
         parsed_papers=[],
@@ -404,6 +406,7 @@ def test_statement_candidate_identity_is_derived_from_selected_chunk() -> None:
         ],
     )
 
+    proposals = batches[0].rows
     assert proposals[0]["candidate_id"] == "paper-a"
     assert proposals[0]["char_start"] >= 40
 
@@ -449,7 +452,7 @@ def test_statement_qualifiers_normalize_without_losing_content(
                 {"cost_microusd": 0, "model_calls": 0, "network_requests": 0},
             )
 
-    proposals, _receipt, _usage = DeepSeekEvidenceProposer(_Model()).extract_statements(
+    batches = DeepSeekEvidenceProposer(_Model()).extract_statements(
         evidence_plan={"needs": []},
         atom_set={"atoms": []},
         parsed_papers=[],
@@ -467,6 +470,7 @@ def test_statement_qualifiers_normalize_without_losing_content(
         ],
     )
 
+    proposals = batches[0].rows
     assert proposals[0]["qualifiers"] == expected
 
 

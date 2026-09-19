@@ -13,6 +13,7 @@ from .research_evidence_contracts import build_atom_extraction_plan, build_atom_
 from .skill import SkillPort
 from .skill_contracts import build_skill_result, build_skill_spec, validate_skill_invocation
 from .output_feedback import validate_generated
+from .research_list import ListBatch
 
 TOPIC_FRAME_CAPABILITY = "research.topic.frame"
 
@@ -1139,17 +1140,14 @@ class AtomProposerPort(Protocol):
         roles: Sequence[str],
         chunks: Sequence[Mapping[str, object]],
         max_atoms: int,
-    ) -> tuple[
-        Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
-    ]: ...
+        previous_atoms: Sequence[Mapping[str, object]] = (),
+    ) -> list[ListBatch]: ...
 
 
 class AtomReviewerPort(Protocol):
     def review_atoms(
         self, atom_set: Mapping[str, object]
-    ) -> tuple[
-        Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
-    ]: ...
+    ) -> list[ListBatch]: ...
 
 
 class DoclingDocumentParser:
@@ -2069,30 +2067,37 @@ class AtomExtractSkill(_EvidenceSkill):
                 return record
             partition = getattr(self.proposer, 'atom_batches', None)
             arguments = dict(candidate=candidate, roles=assignment['roles'], chunks=chunks,
-                             max_atoms=int(assignment['max_atoms']))
+                             max_atoms=int(assignment['max_atoms']), previous_atoms=[
+                dict(chunk_id=record['chunk_id'], **{key: record['technical_atom'][key]
+                     for key in ('condition', 'mechanism', 'expected_effect')})
+                for record in atom_records if record['candidate_id'] == candidate['candidate_id']
+                and record['parsed_paper_sha256'] == parsed_sha])
             batches = partition(**arguments) if partition is not None else [(chunks, arguments['max_atoms'])]
             if ([chunk for group, _ in batches for chunk in group] != chunks
                     or any(type(limit) is not int or limit <= 0 for _, limit in batches)
                     or sum(limit for _, limit in batches) != arguments['max_atoms']):
                 raise ArtifactValidationError('Atom batches changed selected sources or the total extraction limit.')
             for batch_chunks, batch_limit in batches:
-                proposals, receipt, usage = self.proposer.extract_atoms(
+                responses = self.proposer.extract_atoms(
                     **dict(arguments, chunks=batch_chunks, max_atoms=batch_limit))
+                proposals = [row for response in responses for row in response.rows]
                 if len(proposals) > batch_limit:
                     from .output_feedback import ModelOutputError
                     raise ModelOutputError('Atom proposer exceeded the selected batch limit; reduce this output batch.')
                 from .output_feedback import validate_items
                 model = getattr(self.proposer, 'model', None)
-                raw = getattr(model, 'last_payload', None)
-                records = validate_items(model, 'atoms', list(enumerate(proposals)), build_candidate,
-                    raw_rows=raw['atoms'] if isinstance(raw,dict) and 'atoms' in raw else proposals)
-                atom_records.extend(records)
-                assignment_atoms[atom_assignment_id(assignment)].extend(r['atom_id'] for r in records)
-                ordinal += len(records)
-                if receipt is not None:
-                    artifact_hashes.append(str(self.workspace.write_json(receipt)['sha256']))
-                for name in total_usage:
-                    total_usage[name] += int(usage[name]) - (1 if name == 'executor_calls' else 0)
+                for response in responses:
+                    raw = response.raw
+                    records = validate_items(model, 'atoms', list(enumerate(response.rows)), build_candidate,
+                        raw_rows=raw['atoms'] if isinstance(raw,dict) and 'atoms' in raw else response.rows,
+                        candidate_source_call_id=response.call_id)
+                    atom_records.extend(records)
+                    assignment_atoms[atom_assignment_id(assignment)].extend(r['atom_id'] for r in records)
+                    ordinal += len(records)
+                    if response.receipt is not None:
+                        artifact_hashes.append(str(self.workspace.write_json(response.receipt)['sha256']))
+                    for name in total_usage:
+                        total_usage[name] += int(response.usage[name]) - (1 if name == 'executor_calls' else 0)
         atom_set = build_technical_atom_set(
             schema_version="edara.technical-atom-set/v3", extraction_plan_sha256=plan_sha, atoms=atom_records,
             assignment_atoms=assignment_atoms,
@@ -2146,7 +2151,8 @@ class AtomReviewSkill(_EvidenceSkill):
         call = self._call(invocation)
         atom_set_sha = str(call["inputs"]["atom_set_sha256"])
         atom_set = validate_technical_atom_set(self.workspace.read_json(atom_set_sha))
-        items, receipt, usage = self.reviewer.review_atoms(atom_set)
+        from .research_list import collect
+        items, receipts, usage = collect(self.reviewer.review_atoms(atom_set))
         if {
             str(item.get("atom_id")) for item in items if isinstance(item, Mapping)
         } != {str(item["atom_id"]) for item in atom_set["atoms"]}:
@@ -2165,7 +2171,7 @@ class AtomReviewSkill(_EvidenceSkill):
         )
         review_ref = self.workspace.write_json(review)
         artifacts = [str(review_ref["sha256"])]
-        if receipt is not None:
+        for receipt in receipts:
             artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
         accepted = sum(item["verdict"] == "accepted" for item in review["items"])
         return self._complete(
@@ -2292,9 +2298,7 @@ class EvidenceProposerPort(Protocol):
         parsed_papers: Sequence[Mapping[str, object]],
         chunk_indexes: Sequence[Mapping[str, object]],
         evidence_gap: Mapping[str, object] | None = None,
-    ) -> tuple[
-        Sequence[Mapping[str, object]], Mapping[str, object] | None, Mapping[str, int]
-    ]: ...
+    ) -> list[ListBatch]: ...
 
 
 class EvidenceReviewerPort(Protocol):
@@ -2304,9 +2308,7 @@ class EvidenceReviewerPort(Protocol):
         evidence_plan: Mapping[str, object],
         atom_set: Mapping[str, object],
         statements: Sequence[Mapping[str, object]],
-    ) -> tuple[
-        Sequence[Mapping[str, object]], Mapping[str, object], Mapping[str, int]
-    ]: ...
+    ) -> list[ListBatch]: ...
 
 
 class EvidenceQueryPlanSkill(_EvidenceSkill):
@@ -2472,21 +2474,22 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         for index in batches:
             source_papers = [paper for paper in parsed_papers
                              if paper['candidate_id'] == index['candidate_id']]
-            batch, receipt, batch_usage = self.proposer.extract_statements(
+            responses = self.proposer.extract_statements(
                 evidence_plan=plan,
                 atom_set=atom_set,
                 parsed_papers=source_papers,
                 chunk_indexes=[index],
                 **({'evidence_gap':gap} if self.native_gaps else {}),
             )
+            from .research_list import collect
+            batch, batch_receipts, batch_usage = collect(responses)
             source_chunks = {chunk['chunk_id'] for chunk in index['chunks']}
             if any(not isinstance(item, Mapping)
                    or item.get('candidate_id') != index['candidate_id']
                    or item.get('chunk_id') not in source_chunks for item in batch):
                 raise ArtifactValidationError('Evidence batch changed its selected source binding.')
             proposals.extend(batch)
-            if receipt is not None:
-                receipts.append(receipt)
+            receipts.extend(batch_receipts)
             for name in usage:
                 if name != 'executor_calls':
                     usage[name] += int(batch_usage[name])
@@ -2640,15 +2643,18 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
             }
             for item in statement_index["items"]
         ]
-        assessments, receipt, usage = self.reviewer.review_relations(
+        responses = self.reviewer.review_relations(
             evidence_plan=plan, atom_set=atom_set, statements=statements
         )
-        receipt_ref = self.workspace.write_json(receipt)
+        from .research_list import collect
+        _, _, usage = collect(responses)
+        assessments = [(item, self.workspace.write_json(response.receipt))
+                       for response in responses for item in response.rows]
         statement_hashes = set(statement_index["items"])
         atom_ids = {str(item["atom_id"]) for item in atom_set["atoms"]}
         relation_refs: list[str] = []
-        artifacts = [str(receipt_ref["sha256"])]
-        for item in assessments:
+        artifacts = list(dict.fromkeys(str(ref['sha256']) for _, ref in assessments))
+        for item, receipt_ref in assessments:
             if not isinstance(item, Mapping):
                 raise ArtifactValidationError(
                     "Evidence relation assessment is invalid."

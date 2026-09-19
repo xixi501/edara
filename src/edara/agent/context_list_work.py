@@ -1,0 +1,179 @@
+"""Frozen, capability-specific work boundaries for scientific list requests."""
+from __future__ import annotations
+
+import json
+from copy import deepcopy
+
+from .store_v2 import StateStoreError, digest, canonical_bytes
+
+# The request owns the pairing and source selection. Partitioning never reruns
+# either operation and never treats a model-generated cursor as completed work.
+CONTRACTS = {
+    'literature.atom.extract': ('source_clauses', 'atoms'),
+    'evidence.statement.extract': ('chunks', 'statements'),
+    'literature.atom.review': ('atoms', 'items'),
+    'evidence.relation.review': ('pairs', 'relations'),
+}
+
+
+def work(plan):
+    contract = CONTRACTS.get(plan['capability_id'])
+    if contract is None:
+        return None
+    try:
+        body = json.loads(plan['prompt'])
+    except ValueError:
+        return None
+    field, output = contract
+    if (not isinstance(body, dict) or not isinstance(body.get('instructions'), str)
+            or not isinstance(body.get(field), list) or not body[field]
+            or any(not isinstance(item, dict) for item in body[field])):
+        return None
+    items = body[field]
+    ids = [digest(dict(capability=plan['capability_id'], material=item)) for item in items]
+    if len(set(ids)) != len(ids):
+        raise StateStoreError('List work repeats an identical source or review identity.')
+    if field == 'source_clauses':
+        if type(body.get('max_atoms')) is not int or body['max_atoms'] < 1:
+            raise StateStoreError('Atom work requires its original extraction allowance.')
+    return dict(field=field, output=output, body=body, work_ids=ids)
+
+
+def partition(plan, start, end):
+    frozen = work(plan)
+    if frozen is None or type(start) is not int or type(end) is not int:
+        raise StateStoreError('List partition lacks a supported frozen request.')
+    count = len(frozen['work_ids'])
+    if not 0 <= start < end <= count:
+        raise StateStoreError('List partition is outside its original work.')
+    body = deepcopy(frozen['body'])
+    body[frozen['field']] = body[frozen['field']][start:end]
+    if frozen['field'] == 'source_clauses':
+        limit = body['max_atoms'] * end // count - body['max_atoms'] * start // count
+        if limit == 0:
+            raise StateStoreError('List partition has no remaining extraction allowance.')
+        body['max_atoms'] = limit
+    return body
+
+
+def split(plan, start, end):
+    if end - start < 2:
+        return ()
+    middle = start + (end - start) // 2
+    children = ((start, middle), (middle, end))
+    try:
+        for first, last in children:
+            partition(plan, first, last)
+    except StateStoreError:
+        return ()
+    return children
+
+
+def batch_id(plan, start, end):
+    frozen = work(plan)
+    partition(plan, start, end)
+    return digest(dict(operation_id=plan['operation_id'],
+        source_state_ref=plan['state_ref'], source_hashes=plan['source_hashes'],
+        implementation=plan['implementation'], request_sha256=digest(frozen['body']),
+        work_ids=frozen['work_ids'][start:end]))
+
+
+def messages(plan, start, end, *, compact=False):
+    body = partition(plan, start, end)
+    from .context_management import document
+    captured = document(plan)
+    if captured is not None and captured['required_sources']:
+        body['required_sources'] = captured['required_sources']
+    if compact:
+        from .output_context import INSTRUCTION
+        body['output_instruction'] = INSTRUCTION
+    return dict(system=plan['system'], prompt=canonical_bytes(body).decode().strip())
+
+
+def validate_payload(plan, start, end, payload):
+    """Check batch identities and coverage before the original Skill reduces it.
+
+    Scientific field validation remains in the capability's output adapter.
+    Open extraction records material coverage, never discovery completeness.
+    """
+    frozen = work(plan)
+    body = partition(plan, start, end)
+    from .output_feedback import ModelOutputError
+    field = frozen['output']
+    if not isinstance(payload, dict) or set(payload) != {field} or not isinstance(payload[field], list):
+        raise ModelOutputError('Batch output differs from its complete list contract.')
+    rows = payload[field]
+    if any(not isinstance(row, dict) for row in rows):
+        raise ModelOutputError('Batch items must be objects.')
+    capability = plan['capability_id']
+    if capability == 'literature.atom.extract':
+        sources = {item['chunk_id']: item['source_clauses'] for item in body['source_clauses']}
+        seen = set()
+        if len(rows) > body['max_atoms']:
+            raise ModelOutputError('Atom batch exceeds its frozen allowance.')
+        for row in rows:
+            key = (row.get('chunk_id'), row.get('source_clause_index'))
+            if (not isinstance(key[0], str) or type(key[1]) is not int
+                    or key[0] not in sources or not 0 <= key[1] < len(sources[key[0]])
+                    or key in seen):
+                raise ModelOutputError('Atom batch repeats or changes an exact source clause.')
+            seen.add(key)
+    elif capability == 'evidence.statement.extract':
+        known = {item['source_index'] for item in body['chunks']}
+        seen = set()
+        for row in rows:
+            if type(row.get('source_index')) is not int or row['source_index'] not in known:
+                raise ModelOutputError('Statement batch changed its source identity.')
+            identity = digest(row)
+            if identity in seen:
+                raise ModelOutputError('Statement batch repeats an identical item.')
+            seen.add(identity)
+    else:
+        if capability == 'literature.atom.review':
+            expected = [item['atom_id'] for item in body['atoms']]
+            identities = [row.get('atom_id') for row in rows]
+        else:
+            expected = [(item['target_atom']['atom_id'], item['statement']['statement_sha256'])
+                        for item in body['pairs']]
+            identities = [(row.get('target_atom_id'), row.get('statement_sha256')) for row in rows]
+        # Equality after sorting is unnecessary and would accept duplicate IDs
+        # in malformed source work. Compare exact multiplicity and membership.
+        if len(set(expected)) != len(expected):
+            raise StateStoreError('Frozen review work contains ambiguous duplicate identities.')
+        if (len(identities) != len(expected) or any(identity not in expected for identity in identities)
+                or any(identities.count(identity) != 1 for identity in identities)):
+            raise ModelOutputError('Review batch has missing, repeated or wrong-source assessments.')
+    return payload
+
+
+def validate_fields(plan, start, end, payload):
+    """Reuse the artifact contracts before a batch can release its parent."""
+    from types import SimpleNamespace
+    from edara.errors import ArtifactValidationError
+    from .output_feedback import validate_items
+    from .research_evidence_contracts import (validate_atom_review_item,
+        validate_relation_assessment, validate_evidence_statement_content)
+    from .research_model_ports import normalize_atom_candidate, _normalize_statement_qualifiers
+    body = partition(plan, start, end)
+    field = work(plan)['output']
+    capability = plan['capability_id']
+    def validate(row):
+        if capability == 'literature.atom.extract':
+            clauses = {item['chunk_id']: item['source_clauses'] for item in body['source_clauses']}
+            candidate = normalize_atom_candidate(row, clauses, body.get('previous_atoms', ()))
+            if candidate['atom_role'] not in body['roles']:
+                raise ArtifactValidationError('Atom role is outside the frozen assignment.')
+        elif capability == 'evidence.statement.extract':
+            if set(row) != {'source_index', 'statement', 'qualifiers'}:
+                raise ArtifactValidationError('Evidence statement fields are invalid.')
+            validate_evidence_statement_content(row['statement'], _normalize_statement_qualifiers(row['qualifiers']))
+        elif capability == 'literature.atom.review':
+            validate_atom_review_item(row)
+        else:
+            validate_relation_assessment(row)
+            pair = next(item for item in body['pairs'] if (item['target_atom']['atom_id'],
+                item['statement']['statement_sha256']) == (row['target_atom_id'], row['statement_sha256']))
+            if row['status'] == 'accepted' and row['relation'] != pair['expected_relation']:
+                raise ArtifactValidationError('Evidence reviewer accepted a relation outside the requested need.')
+        return row
+    validate_items(SimpleNamespace(call_ids=[plan['operation_id']]), field, payload[field], validate)

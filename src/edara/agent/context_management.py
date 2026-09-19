@@ -7,13 +7,15 @@ from copy import deepcopy
 import json
 import re
 
-SUMMARY_SCHEMA = 'edara.agent-extractive-context-summary/v2'
-BATCH_SCHEMA = 'edara.agent-context-batch/v1'
-RESULT_SCHEMA = 'edara.agent-context-management/v2'
+SUMMARY_SCHEMA = 'edara.agent-extractive-context-summary/v3'
+BATCH_SCHEMA = 'edara.agent-context-batch/v2'
+RESULT_SCHEMA = 'edara.agent-context-management/v3'
 SUMMARY_SYSTEM = ('Select concise verbatim excerpts from the supplied descriptive text. '
     'Return exactly {"spans":[[start,end],...]}, using Python character offsets. '
     'Keep the key meaning; no new text, explanations or scientific conclusions. '
-    'Use at most four nonoverlapping spans and at most the requested character allowance.')
+    'Use at most four nonoverlapping spans and at most the requested character allowance. '
+    'Use reading_context to preserve the original question, relevant support, counterevidence, '
+    'conditions and unresolved questions; never infer missing relationships or narrow the goal.')
 # Scientific claims, conditions, evidence, review instructions and the goal are
 # never implicitly made compressible by their length.
 DESCRIPTIVE_FIELDS = frozenset({'abstract', 'background', 'description', 'overview'})
@@ -21,6 +23,8 @@ TOPIC_SCHEMAS = frozenset({'edara.research-topic-input/v2', 'edara.research-topi
 PROTECTED_PATHS = frozenset({'review_history', 'constraints', 'counterevidence', 'qualifiers',
     'limitations', 'limitation_notes', 'assumptions', 'unknowns', 'boundaries', 'condition',
     'source_clause', 'statement', 'output_contract', 'instruction', 'objective'})
+EVIDENCE_PROSE = frozenset({'source_clause', 'statement', 'source_statement', 'source_quote',
+                           'exact_quote', 'detail_spec', 'design_rationale', 'cross_domain_hooks'})
 
 
 PLAN_CODEC = ObjectCodec('context_plan', CONTEXT_PLAN_SCHEMA, validate_context_plan)
@@ -61,6 +65,11 @@ def compressible_fields(plan):
         return []
     fields = []
     def walk(value, path):
+        if (isinstance(value, str) and len(value) > 512 and path[-1] in EVIDENCE_PROSE
+                and 'evidence_view' in path
+                and not any(key in PROTECTED_PATHS for key in path[:-1] if isinstance(key, str))):
+            fields.append((path, value))
+            return
         if any(key in PROTECTED_PATHS for key in path if isinstance(key, str)):
             return
         if isinstance(value, str) and len(value) > 512 and path[-1] in DESCRIPTIVE_FIELDS:
@@ -81,15 +90,29 @@ def compressible_fields(plan):
         descriptive = bool(parts and parts[-1] in DESCRIPTIVE_FIELDS)
         topic_source = (source['text_field'] == '/source_text'
                         and source['source_ref']['object_schema'] in TOPIC_SCHEMAS)
-        if ((descriptive or topic_source) and not set(parts) & PROTECTED_PATHS
+        evidence_prose = (parts and parts[-1] in EVIDENCE_PROSE
+            and not set(parts[:-1]) & PROTECTED_PATHS
+            and plan['capability_id'].startswith('proposal.')
+            and source['source_ref']['object_schema'].startswith(('edara.technical-atom-set/', 'edara.evidence-statement/')))
+        if (((descriptive or topic_source) and not set(parts) & PROTECTED_PATHS or evidence_prose)
                 and len(source['text']) > 512):
             fields.append((['required_sources', i, 'text'], source['text']))
     return fields
 
 
+def reading_context(plan, path):
+    body = document(plan)
+    source = body['required_sources'][path[1]] if path[0] == 'required_sources' else None
+    return dict(original_goal=plan['research_goal'], material_path=path,
+        source=None if source is None else {key: source[key] for key in ('source_ref', 'text_field', 'start', 'end')},
+        interpretation='Preserve relevant support, negative findings, constraints and unknowns. '
+            'Uncertain relevance remains pending; excerpts are reading aids, not scientific approval.')
+
+
 def summary_prompt(piece, feedback=None):
     from .contracts import canonical_json_bytes
-    body = dict(text=piece['text'], character_allowance=piece['allowance'])
+    body = dict(text=piece['text'], character_allowance=piece['allowance'],
+                reading_context=piece['reading_context'])
     if feedback is not None:
         body['previous_attempt'] = feedback
     return canonical_json_bytes(body).decode().strip()
@@ -165,11 +188,19 @@ def pieces(plan):
                     return []
                 end = whole[-1]
                 row = dict(path=path, start=start, end=end, text=text[start:end],
-                           text_sha256=digest(text), allowance=max(32, (end-start)//8))
-                body = dict(query=summary_prompt(row), source_columns=['source_index','source_group','field','text','required'], sources=[])
-                count = request_token_upper_bound([dict(role='system', content=SUMMARY_SYSTEM),
-                                                   dict(role='user', content=canonical_bytes(body).decode())])
-                if count <= plan['batch_target']:
+                           text_sha256=digest(text), allowance=max(32, (end-start)//8),
+                           reading_context=reading_context(plan, path))
+                from .context_summary_coverage import SYSTEM as REVIEW_SYSTEM, messages as review_messages
+                # batch_target bounds material; both role envelopes also include
+                # goal, provenance and protocol overhead. Reserve four spans for review.
+                prompts = [(SUMMARY_SYSTEM, summary_prompt(row)), (REVIEW_SYSTEM,
+                    review_messages(row, {'spans': [[len(row['text']), len(row['text'])]] * 4}))]
+                counts = []
+                for system, prompt in prompts:
+                    body = dict(query=prompt, source_columns=['source_index','source_group','field','text','required'], sources=[])
+                    counts.append(request_token_upper_bound([dict(role='system', content=system),
+                        dict(role='user', content=canonical_bytes(body).decode())]))
+                if max(counts) <= min(plan['budget']['input_limit'], plan['batch_target'] * 4):
                     break
                 end = start + (end-start)//2
             if end <= start:
@@ -212,20 +243,27 @@ def merged_prompt(view, plan_ref, rows=None):
     if [row['sequence'] for row in rows] != list(range(len(partitions))) or not partitions:
         raise StateStoreError('Context merge requires complete, ordered, unique batch coverage.')
     body = deepcopy(document(plan))
-    by_path = {}
+    by_path, coverage = {}, []
     for piece, row in zip(partitions, rows):
         quotes = ([piece['text']] if row['implementation'] == 'source-retention/v1'
                   else summary_text(piece, row['payload']))
         by_path.setdefault(tuple(piece['path']), []).extend(quotes)
+        spans = ([[0, len(piece['text'])]] if row['implementation'] == 'source-retention/v1' else row['payload']['spans'])
+        coverage.append(dict(path=piece['path'], source_text_sha256=piece['text_sha256'],
+            read_range=[piece['start'], piece['end']],
+            retained_ranges=[[piece['start'] + first, piece['start'] + last] for first, last in spans]))
     for path, quotes in by_path.items():
         parent = body
         for key in path[:-1]:
             parent = parent[key]
         original = parent[path[-1]]
         parent[path[-1]] = dict(excerpts=quotes, original_text_sha256=digest(original),
-            coverage='Descriptive excerpts only; full original remains in the context plan.')
+            coverage='Independently reviewed excerpts; full original remains in the context plan.')
     body['context_plan_sha256'] = plan_ref.sha256
-    body['management'] = 'Only descriptive fields are excerpted. All other fields and required evidence are unchanged.'
+    body['reading_coverage'] = coverage
+    body['management'] = ('All declared source partitions have been read. Excerpts retain exact positions; '
+        'unchanged fields include original goals and explicit constraints. Reading coverage is not scientific '
+        'acceptance: synthesize the whole goal and resolve cross-source conflicts in the final joint review.')
     return canonical_json_bytes(body).decode().strip()
 
 
@@ -253,13 +291,14 @@ def validate_summary(value):
 
 
 def validate_batch(value):
-    fields = {'schema_version', 'plan_ref', 'sequence', 'path', 'start', 'end', 'text_sha256', 'allowance'}
+    fields = {'schema_version', 'plan_ref', 'sequence', 'path', 'start', 'end', 'text_sha256', 'allowance', 'reading_context'}
     if (not isinstance(value, dict) or set(value) != fields or value['schema_version'] != BATCH_SCHEMA
             or type(value['sequence']) is not int or value['sequence'] < 0
             or not isinstance(value['path'], list) or not value['path']
             or any(type(k) not in (str, int) for k in value['path'])
             or any(type(value[k]) is not int for k in ('start', 'end', 'allowance'))
-            or not 0 <= value['start'] < value['end'] or value['allowance'] <= 0):
+            or not 0 <= value['start'] < value['end'] or value['allowance'] <= 0
+            or not isinstance(value['reading_context'], dict)):
         raise StateStoreError('Context batch fields differ.')
     ObjectRef.parse(value['plan_ref'])
     from .research_memory import _sha256
@@ -269,7 +308,7 @@ def validate_batch(value):
 
 def batch_records(plan_ref, plan):
     return [dict(schema_version=BATCH_SCHEMA, plan_ref=plan_ref.as_dict(), sequence=i,
-                 **{key: piece[key] for key in ('path', 'start', 'end', 'text_sha256', 'allowance')})
+                 **{key: piece[key] for key in ('path', 'start', 'end', 'text_sha256', 'allowance', 'reading_context')})
             for i, piece in enumerate(pieces(plan))]
 
 
@@ -277,8 +316,11 @@ def validate_result(value):
     fields = {'schema_version', 'state_ref', 'plan_ref', 'mode', 'status', 'sequence', 'call_id', 'diagnostic'}
     if isinstance(value, dict) and value.get('mode') in {'summarize', 'continue'}:
         fields.add('coverage_call_id')
+    from .context_list_batches import MODES
+    if isinstance(value, dict) and value.get('mode') in MODES:
+        fields.update({'partition', 'batch_id', 'work_ids', 'batch_status', 'children', 'feedback'})
     if (not isinstance(value, dict) or set(value) != fields or value['schema_version'] != RESULT_SCHEMA
-            or value['mode'] not in {'summarize', 'continue', 'output_compact', 'retain_source', 'reuse'}
+            or value['mode'] not in {'summarize', 'continue', 'output_compact', 'retain_source', 'reuse'} | MODES
             or value['status'] not in {'in_progress', 'completed', 'blocked', 'invalid'}):
         raise StateStoreError('Context management result fields differ.')
     from .store_v2 import StateRef
@@ -286,6 +328,9 @@ def validate_result(value):
     ObjectRef.parse(value['plan_ref'])
     if type(value['sequence']) is not int or value['sequence'] < 0:
         raise StateStoreError('Context batch sequence is invalid.')
+    if value['mode'] in MODES:
+        from .context_list_batches import validate_record
+        validate_record(value)
     return value
 
 
@@ -299,22 +344,31 @@ def management_results(view, plan_ref):
             if view.read_object(ref).get('plan_ref') == plan_ref.as_dict()]
 
 
-def management_route(view, plan_ref, plan):
+def management_routes(view, plan_ref, plan):
+    from .context_list_batches import routes as list_routes, records as list_records
+    alternatives = list_routes(view, plan_ref, plan)
+    if list_records(view, plan_ref):
+        return alternatives
     if plan['cause'] == 'output_truncated':
         from .output_context import route
-        return route(view, plan)
+        compact = route(view, plan)
+        return alternatives + (() if compact is None else (compact,))
     rows = management_results(view, plan_ref)
     if any(row['status'] == 'blocked' for row in rows):
-        return None
+        return alternatives
     sequence = len(summaries(view, plan_ref))
-    if not pieces(plan):
-        return None
+    partitions = pieces(plan)
+    if sequence >= len(partitions):
+        return alternatives
+    routes = []
     from .context_summary_reuse import reusable_summary
-    if reusable_summary(view, plan, pieces(plan)[sequence]) is not None:
-        return 'context.reuse'
+    if reusable_summary(view, plan, partitions[sequence]) is not None:
+        routes.append('context.reuse')
     if sum(row['status'] == 'invalid' and row['sequence'] == sequence for row in rows) >= 3:
-        return 'context.retain_source'
-    return 'context.continue' if rows else 'context.summarize'
+        routes.append('context.retain_source')
+    else:
+        routes.append('context.continue' if rows else 'context.summarize')
+    return (*alternatives, *routes)
 
 
 def retention_records(view, plan_ref):
@@ -356,7 +410,7 @@ def retain_source(loop, turn, plan_ref):
 
 def validate_retention(view, batch, plan_ref):
     plan = view.read_object(plan_ref)
-    if management_route(view, plan_ref, plan) != 'context.retain_source':
+    if 'context.retain_source' not in management_routes(view, plan_ref, plan):
         raise StateStoreError('Source retention requires exhausted summary attempts.')
     summary, result = retention_records(view, plan_ref)
     summaries_added = [u for u in batch.updates if u.collection == 'context_summaries']
@@ -387,11 +441,14 @@ def execute_management(loop, turn):
     if len(choices) != 1:
         raise StateStoreError('Context management requires exactly one suspended execution.')
     _, plan_ref, plan = choices[0]
+    from .context_list_batches import ROUTES, execute as execute_list
+    if turn['selected_action']['capability_id'] in ROUTES:
+        return execute_list(loop, turn, plan_ref, plan)
     if plan['cause'] == 'output_truncated':
         from .output_context import execute
         return execute(loop, turn, plan_ref, plan)
     view = loop.store.view()
-    if turn['selected_action']['capability_id'] != management_route(view, plan_ref, plan):
+    if turn['selected_action']['capability_id'] not in management_routes(view, plan_ref, plan):
         raise StateStoreError('Context route differs from its remaining source-bound work.')
     if turn['selected_action']['capability_id'] == 'context.retain_source':
         return retain_source(loop, turn, plan_ref)
@@ -485,6 +542,9 @@ def managed_context(view, operation, *, system, prompt):
 
 
 def validate_managed_request(view, request, captured):
+    from .context_list_batches import validate_request as validate_list_request
+    if validate_list_request(view, request, captured):
+        return True
     operation = request['operation_id']
     if operation.startswith('context-coverage:'):
         from . import context_summary_coverage as coverage
@@ -525,7 +585,7 @@ def validate_managed_request(view, request, captured):
         rows = management_results(view, ref)
         if (int(sequence) != len(summaries(view, ref)) or int(attempt) != sum(
                 row['sequence'] == int(sequence) and row['status'] == 'invalid' for row in rows)
-                or management_route(view, ref, plan) is None):
+                or not {'context.summarize', 'context.continue'}.intersection(management_routes(view, ref, plan))):
             raise StateStoreError('Summary request is outside its next incomplete batch.')
         expected = capsule(view, plan, system=SUMMARY_SYSTEM,
             prompt=summary_prompt(pieces(plan)[int(sequence)], summary_feedback(view, ref, int(sequence))))
@@ -555,6 +615,7 @@ def batch_target(view, role):
 
 def suspend(store, turn, prepared_ref, error):
     from .model_budget_state import context_budget_for_role
+    from .design_context_coverage import goal_context
     view = store.view()
     prepared = view.read_object(prepared_ref)
     invocation = prepared['invocation']
@@ -572,7 +633,8 @@ def suspend(store, turn, prepared_ref, error):
         turn_id=turn['turn_id'], prepared_ref=prepared_ref.as_dict(),
         operation_id=detail.get('operation_id', invocation['invocation_id'] + ':context:unavailable'),
         system=detail.get('system', 'Unavailable request context'),
-        prompt=detail.get('prompt', str(error)), snapshot=snapshot, implementation='context-manager/v1')
+        prompt=detail.get('prompt', str(error)), snapshot=snapshot, implementation='context-manager/v2',
+        research_goal=goal_context(view))
     ref = store.put_object('context_plan', validate_context_plan(body))
     if view.reference('context_plans', ref.sha256) is not None:
         raise StateStoreError('An unresolved context plan cannot be scheduled again unchanged.')
@@ -602,6 +664,12 @@ def validate_transition(view, batch):
         if view.reference(update.collection, update.key) is not None:
             raise StateStoreError('Context records cannot be overwritten.')
         record = view.read_object(update.value)
+        from .context_list_batches import MODES, validate_transition as validate_list_transition
+        if record.get('mode') in MODES:
+            if update.collection == 'context_management' and update.key != digest(record):
+                raise StateStoreError('List management key differs from its result.')
+            validate_list_transition(view, batch, update)
+            continue
         if record.get('implementation') == 'reused-extractive-summary/v1' or record.get('mode') == 'reuse':
             from .context_summary_reuse import validate_transition as validate_reuse
             validate_reuse(view, batch, ObjectRef.parse(record['plan_ref']))
@@ -656,10 +724,11 @@ def validate_transition(view, batch):
                 raise StateStoreError('Management result requires its Policy outcome.')
             plan = view.read_object(ref)
             turn = view.get('turn_decisions', outcomes[0].key)
-            route = management_route(view, ref, plan)
+            route = None if turn is None else turn['selected_action']['capability_id']
             sequence = len(summaries(view, ref))
             if (turn is None or turn['selected_action']['action_type'] != 'context_management'
-                    or turn['selected_action']['capability_id'] != route
+                    or route not in management_routes(view, ref, plan)
+                    or route not in {'context.summarize', 'context.continue'}
                     or row['mode'] != ('summarize' if route == 'context.summarize' else 'continue')
                     or row['sequence'] != sequence):
                 raise StateStoreError('Management result differs from its selected action or next batch.')
@@ -746,6 +815,9 @@ def validate_transition(view, batch):
         from .model_budget_state import context_budget_for_role
         if plan['budget'] != context_budget_for_role(view, plan['role']):
             raise StateStoreError('Context plan changed the frozen request budget.')
+        from .design_context_coverage import goal_context
+        if plan['research_goal'] != goal_context(view):
+            raise StateStoreError('Context plan changed the original research goal.')
         expected_target = batch_target(view, plan['role'])
         if plan['batch_target'] != expected_target:
             raise StateStoreError('Context partition target differs from the frozen role budget.')

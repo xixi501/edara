@@ -147,6 +147,42 @@ def _source_clause_options(text: str) -> list[str]:
     return options
 
 
+ATOM_OUTPUT_FIELDS = frozenset({'chunk_id', 'source_clause_index', 'atom_role', 'category',
+    'condition', 'cross_domain_hooks', 'design_rationale', 'detail_spec', 'evidence_need',
+    'evidence_priority', 'expected_effect', 'extraction_confidence', 'limitation_notes',
+    'priority_rationale', 'proposal_priority', 'technical_keyword', 'topic_relevance', 'transfer_value'})
+
+
+def normalize_atom_candidate(value, clauses_by_chunk, previous_atoms=()):
+    expected = ATOM_OUTPUT_FIELDS
+    if not isinstance(value, Mapping) or set(value) not in (expected, expected - {'technical_keyword'}):
+        raise ArtifactValidationError('Atom extraction proposer fields are invalid: '
+            + (f'missing={sorted(expected - set(value))}, extra={sorted(set(value) - expected)}'
+               if isinstance(value, Mapping) else 'atom must be an object'))
+    chunk_id, clause_index = value['chunk_id'], value['source_clause_index']
+    if (not isinstance(chunk_id, str) or chunk_id not in clauses_by_chunk
+            or type(clause_index) is not int or not 0 <= clause_index < len(clauses_by_chunk[chunk_id])):
+        raise ArtifactValidationError('Atom extraction proposer selected an invalid source clause.')
+    proposal = dict(value)
+    proposal.pop('source_clause_index')
+    proposal['source_clause'] = clauses_by_chunk[chunk_id][clause_index]
+    proposal['mechanism'] = proposal['source_clause']
+    if 'technical_keyword' not in proposal:
+        words = re.findall(r'[A-Za-z0-9_]+', proposal['source_clause'])[:5]
+        while len(' '.join(words)) > 64 and len(words) > 1:
+            words.pop()
+        proposal['technical_keyword'] = ' '.join(words)[:64]
+    from edara.stage1_atoms import validate_atom_content
+    reason = validate_atom_content(proposal, schema='edara.technical-atom/v5')
+    if reason is not None:
+        raise ArtifactValidationError(f'TechnicalAtom is invalid: {reason}.')
+    from edara.stage1_atoms import stable_atom_key_v4
+    if any(item['chunk_id'] == chunk_id and stable_atom_key_v4(item) == stable_atom_key_v4(proposal)
+           for item in previous_atoms):
+        raise ArtifactValidationError('Atom duplicates an earlier assignment; choose a different assertion.')
+    return proposal
+
+
 class DeepSeekEvidenceProposer:
     def __init__(self, model: ResearchJSONModel, *, providers=('arxiv','openalex')) -> None:
         self.model = model
@@ -297,7 +333,7 @@ class DeepSeekEvidenceProposer:
             raise ModelOutputError("Atom-plan proposer output is invalid.")
         return payload["assignments"], receipt, usage
 
-    def atom_batches(self, *, candidate, roles, chunks, max_atoms):
+    def atom_batches(self, *, candidate, roles, chunks, max_atoms, previous_atoms=()):
         """Partition existing chunks without dropping sources or exceeding the quota."""
         fits = getattr(self.model, 'context_fits', None)
         if fits is None:
@@ -305,7 +341,7 @@ class DeepSeekEvidenceProposer:
         groups, current = [], []
         for chunk in chunks:
             _, _, messages = self.atom_messages(candidate=candidate, roles=roles,
-                chunks=[*current, chunk], max_atoms=max_atoms)
+                chunks=[*current, chunk], max_atoms=max_atoms, previous_atoms=previous_atoms)
             if current and not fits(**messages, batch_target=True):
                 groups.append(current)
                 current = []
@@ -326,6 +362,7 @@ class DeepSeekEvidenceProposer:
         roles: Sequence[str],
         chunks: Sequence[Mapping[str, object]],
         max_atoms: int,
+        previous_atoms=(),
     ):
         fields = [
             "chunk_id",
@@ -363,8 +400,9 @@ class DeepSeekEvidenceProposer:
             )
         messages = dict(
             system="You extract atomic scientific statements from exact full-text chunks. Return exact JSON only.",
-            prompt=(
-                f'Return exactly {{"atoms":[...]}} with at most {max_atoms} atoms. Each atom has exactly fields '
+            prompt=self._json(dict(
+                instructions=(
+                'Return exactly {"atoms":[...]} within the supplied max_atoms allowance. Each atom has exactly fields '
                 + ",".join(fields)
                 + ". Copy chunk_id exactly and choose source_clause_index as the zero-based index of an exact clause "
                 "listed for that same chunk; do not emit source_clause or mechanism. The Kernel copies the chosen exact "
@@ -376,63 +414,29 @@ class DeepSeekEvidenceProposer:
                 "if omitted, the system uses the first source-clause words as a display label, not an inferred mechanism. "
                 "evidence_need/evidence_priority and "
                 "proposal_priority use low/medium/high; topic_relevance low/medium/high; transfer_value low/medium/high; "
-                "extraction_confidence is 0..1. Candidate: "
-                + self._json(candidate)
-                + " Roles: "
-                + self._json(list(roles))
-                + " Exact source-clause choices: "
-                + self._json(bounded_chunks)
-            ),
+                "extraction_confidence is 0..1. previous_atoms contains assertions already extracted from this source; "
+                "do not repeat their condition, source mechanism and expected effect under a different role. "
+                "Return fewer atoms when the remaining source does not support another distinct assertion."),
+                candidate=candidate, roles=list(roles), max_atoms=max_atoms, previous_atoms=list(previous_atoms),
+                source_clauses=bounded_chunks)),
         )
         return fields, bounded_chunks, messages
 
-    def extract_atoms(self, *, candidate, roles, chunks, max_atoms):
+    def extract_atoms(self, *, candidate, roles, chunks, max_atoms, previous_atoms=()):
         fields, bounded_chunks, messages = self.atom_messages(candidate=candidate,
-            roles=roles, chunks=chunks, max_atoms=max_atoms)
-        payload, receipt, usage = self.model.call(**messages)
-        if set(payload) != {"atoms"} or not isinstance(payload["atoms"], list):
-            raise ModelOutputError("Atom extraction proposer output is invalid.")
+            roles=roles, chunks=chunks, max_atoms=max_atoms, previous_atoms=previous_atoms)
         clauses_by_chunk = {
             str(item["chunk_id"]): list(item["source_clauses"])
             for item in bounded_chunks
         }
-        expected = set(fields)
         def validate_atom(value):
-            if not isinstance(value, Mapping) or set(value) not in (
-                expected, expected - {"technical_keyword"}
-            ):
-                raise ArtifactValidationError(
-                    "Atom extraction proposer fields are invalid: "
-                    + (f"missing={sorted(expected - set(value))}, extra={sorted(set(value) - expected)}"
-                       if isinstance(value, Mapping) else "atom must be an object")
-                )
-            chunk_id = value["chunk_id"]
-            clause_index = value["source_clause_index"]
-            if (
-                not isinstance(chunk_id, str)
-                or chunk_id not in clauses_by_chunk
-                or isinstance(clause_index, bool)
-                or not isinstance(clause_index, int)
-                or not 0 <= clause_index < len(clauses_by_chunk[chunk_id])
-            ):
-                raise ArtifactValidationError(
-                    "Atom extraction proposer selected an invalid source clause."
-                )
-            proposal = dict(value)
-            proposal.pop("source_clause_index")
-            proposal["source_clause"] = clauses_by_chunk[chunk_id][clause_index]
-            proposal["mechanism"] = proposal["source_clause"]
-            if "technical_keyword" not in proposal:
-                # A missing display label must not manufacture scientific content.
-                words = re.findall(r"[A-Za-z0-9_]+", proposal["source_clause"])[:5]
-                label = " ".join(words)
-                while len(label) > 64 and len(words) > 1:
-                    words.pop()
-                    label = " ".join(words)
-                proposal["technical_keyword"] = label[:64]
-            return proposal
-        proposals = validate_items(self.model, "atoms", payload["atoms"], validate_atom)
-        return proposals, receipt, usage
+            return normalize_atom_candidate(value, clauses_by_chunk, previous_atoms)
+        def decode(body, payload, receipt):
+            if set(payload) != {"atoms"} or not isinstance(payload["atoms"], list):
+                raise ModelOutputError("Atom extraction proposer output is invalid.")
+            return validate_items(self.model, "atoms", payload["atoms"], validate_atom)
+        from .research_list import call_list
+        return call_list(self.model, messages, decode)
 
     def plan_evidence(
         self,
@@ -505,13 +509,6 @@ class DeepSeekEvidenceProposer:
     def extract_statements(self, *, evidence_plan, atom_set, parsed_papers, chunk_indexes, evidence_gap=None):
         chunks, messages = self.statement_messages(evidence_plan=evidence_plan, atom_set=atom_set,
             chunk_indexes=chunk_indexes, evidence_gap=evidence_gap)
-        payload, receipt, usage = self.model.call(**messages)
-        if set(payload) != {"statements"} or not isinstance(
-            payload["statements"], list
-        ):
-            raise ModelOutputError(
-                "Evidence statement proposer output is invalid."
-            )
         def validate_statement(item):
             if not isinstance(item, Mapping) or set(item) != {
                 "qualifiers",
@@ -533,10 +530,8 @@ class DeepSeekEvidenceProposer:
             validate_evidence_statement_content(statement, qualifiers)
             return {**item, "qualifiers": qualifiers}
 
-        candidates = validate_items(self.model, "statements", payload["statements"], validate_statement)
-        result = []
-        # Source binding is program-owned and must not become paid output repair.
-        for item in candidates:
+        def bind_source(item):
+            # Source binding is program-owned and must not become paid output repair.
             chunk = chunks[item["source_index"]]
             statement = item["statement"]
             quote, start, end = _source_span_for_statement(
@@ -548,8 +543,7 @@ class DeepSeekEvidenceProposer:
                 for source in index["chunks"]
                 if source["chunk_id"] == chunk["chunk_id"]
             )
-            result.append(
-                {
+            return {
                     "statement": item["statement"],
                     "qualifiers": item["qualifiers"],
                     "candidate_id": chunk["candidate_id"],
@@ -558,8 +552,13 @@ class DeepSeekEvidenceProposer:
                     "char_start": int(source_chunk["char_start"]) + start,
                     "char_end": int(source_chunk["char_start"]) + end,
                 }
-            )
-        return result, receipt, usage
+        def decode(body, payload, receipt):
+            if set(payload) != {"statements"} or not isinstance(payload["statements"], list):
+                raise ModelOutputError("Evidence statement proposer output is invalid.")
+            candidates = validate_items(self.model, "statements", payload["statements"], validate_statement)
+            return [bind_source(item) for item in candidates]
+        from .research_list import call_list
+        return call_list(self.model, messages, decode)
 
 
 def atom_review_messages(atom_set):
@@ -582,14 +581,12 @@ def atom_review_messages(atom_set):
             "You independently classify source-bound TechnicalAtoms. "
             "Do not perform extended analysis. Return exact JSON immediately."
         ),
-        prompt=(
+        prompt=canonical_json_bytes(dict(instructions=(
             'Return exactly {"items":[...]}. Cover every atom exactly once with atom_id,verdict accepted/rejected,'
             "reason_code. Every reason_code must be a concise lowercase snake_case identifier without spaces. Accept "
             "only if it is atomic and entailed by its exact clause without overclaim, with a grounded use in the research. "
             "Weak topical relevance alone is not a rejection reason when a transferable mechanism or boundary is useful. "
-            "Use only the shown fields and copy each atom_id exactly. Atoms: "
-            + canonical_json_bytes(compact_atoms).decode("utf-8").strip()
-        ),
+            "Use only the shown fields and copy each atom_id exactly."), atoms=compact_atoms)).decode().strip(),
     )
 
 
@@ -653,12 +650,7 @@ class GLMEvidenceReviewer:
         return review, receipt, usage
 
     def review_atoms(self, atom_set: Mapping[str, object]):
-        payload, receipt, usage = self.model.call(**atom_review_messages(atom_set))
-        if set(payload) != {"items"}:
-            raise ModelOutputError("Atom reviewer fields are invalid.")
         known = {a['atom_id'] for a in atom_set['atoms']}
-        if not isinstance(payload['items'],list):
-            raise ModelOutputError('Atom review must return one assessment per atom.')
         seen = set()
         def validate_item(item):
             from .research_evidence_contracts import build_atom_review
@@ -670,10 +662,15 @@ class GLMEvidenceReviewer:
                 reviewer_identity=self.identity,items=[item],status='accepted' if item['verdict']=='accepted' else 'revision_required')
             seen.add(item['atom_id'])
             return review
-        validate_items(self.model,'items',payload['items'],validate_item,required_count=len(known))
-        return payload["items"], receipt, usage
+        def decode(body, payload, receipt):
+            if set(payload) != {'items'} or not isinstance(payload['items'], list):
+                raise ModelOutputError('Atom review must return one assessment per atom.')
+            validate_items(self.model, 'items', payload['items'], validate_item, required_count=len(body['atoms']))
+            return payload['items']
+        from .research_list import call_list
+        return call_list(self.model, atom_review_messages(atom_set), decode)
 
-    def review_relations(
+    def relation_messages(
         self,
         *,
         evidence_plan: Mapping[str, object],
@@ -784,13 +781,13 @@ class GLMEvidenceReviewer:
             raise ArtifactValidationError(
                 "Evidence relation review has no source statement."
             )
-        payload, receipt, usage = self.model.call(
+        return review_pairs, dict(
             system=(
                 "You classify already paired scientific statements and atoms against one requested evidence need. "
                 "Do not perform extended analysis. "
                 "Return exact JSON immediately."
             ),
-            prompt=(
+            prompt=self._json(dict(instructions=(
                 'Return exactly {"relations":[...]}. Each item has only target_atom_id,statement_sha256,relation,status,'
                 "source_entailment,relation_entailment,scope_consistent,reason_code. Copy identities. relation is supports,"
                 "contradicts,extends,bounds only when status=accepted and all three booleans are true; otherwise relation="
@@ -798,14 +795,13 @@ class GLMEvidenceReviewer:
                 "conflict by voting. When accepted, relation must equal that pair's expected_relation; otherwise return insufficient. "
                 "Return exactly one assessment for every shown pair, with no extra assessment; copy that pair's target_atom_id and "
                 "statement_sha256 without choosing a different pair. Every reason_code must be a concise "
-                "lowercase snake_case identifier without spaces. Keep the response compact and emit the JSON immediately. Plan: "
-                + self._json(compact_plan)
-                + " Pairs: "
-                + self._json(review_pairs)
-            ),
+                "lowercase snake_case identifier without spaces. Keep the response compact and emit the JSON immediately."),
+                evidence_plan=compact_plan, pairs=review_pairs)),
         )
-        if set(payload) != {"relations"} or not isinstance(payload["relations"], list):
-            raise ModelOutputError("Evidence reviewer fields are invalid.")
+
+    def review_relations(self, *, evidence_plan, atom_set, statements):
+        review_pairs, messages = self.relation_messages(evidence_plan=evidence_plan,
+            atom_set=atom_set, statements=statements)
         expected_pairs = {
             (
                 str(item["target_atom"]["atom_id"]),
@@ -817,7 +813,7 @@ class GLMEvidenceReviewer:
             (str(item['target_atom']['atom_id']),str(item['statement']['statement_sha256'])):str(item['expected_relation'])
             for item in review_pairs}
         seen = set()
-        def validate_relation(item):
+        def validate_relation(item, receipt):
             from .research_evidence_contracts import build_evidence_relation
             fields = {'target_atom_id','statement_sha256','relation','status',
                       'source_entailment','relation_entailment','scope_consistent','reason_code'}
@@ -832,8 +828,14 @@ class GLMEvidenceReviewer:
                 reviewer_receipt_sha256=hashlib.sha256(canonical_json_bytes(receipt)).hexdigest())
             seen.add(pair)
             return relation
-        validate_items(self.model,'relations',payload['relations'],validate_relation,required_count=len(review_pairs))
-        return payload["relations"], receipt, usage
+        def decode(body, payload, receipt):
+            if set(payload) != {'relations'} or not isinstance(payload['relations'], list):
+                raise ModelOutputError('Evidence reviewer fields are invalid.')
+            validate_items(self.model, 'relations', payload['relations'],
+                lambda item: validate_relation(item, receipt), required_count=len(body['pairs']))
+            return payload['relations']
+        from .research_list import call_list
+        return call_list(self.model, messages, decode)
 
 from typing import Protocol
 

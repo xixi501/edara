@@ -200,13 +200,13 @@ def validate_turn_transition(view, batch):
                         or update.value != management[0].value):
                     raise StateStoreError("Context-management decision requires its atomic management outcome.")
                 item = view.read_object(management[0].value)
-                from .context_management import validate_result, pending_plans, management_route
+                from .context_management import validate_result, pending_plans, management_routes
                 validate_result(item)
                 if item["state_ref"] != view.state_ref.as_dict():
                     raise StateStoreError("Context-management outcome uses another decision state.")
                 plans = pending_plans(view)
                 if (len(plans) != 1 or plans[0][1].as_dict() != item['plan_ref']
-                        or turn['selected_action']['capability_id'] != management_route(view, plans[0][1], plans[0][2])):
+                        or turn['selected_action']['capability_id'] not in management_routes(view, plans[0][1], plans[0][2])):
                     raise StateStoreError('Context-management outcome belongs to another pending request.')
                 selected_mode = {
                     "context.summarize": "summarize",
@@ -214,6 +214,9 @@ def validate_turn_transition(view, batch):
                     "context.output_compact": "output_compact",
                     "context.retain_source": "retain_source",
                     "context.reuse": "reuse",
+                    "context.split": "list_split",
+                    "context.continue_batch": "list_continue",
+                    "context.list_compact": "list_compact",
                 }.get(turn["selected_action"]["capability_id"])
                 if selected_mode is not None and item["mode"] != selected_mode:
                     raise StateStoreError("Context-management outcome differs from the selected route.")

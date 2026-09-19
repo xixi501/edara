@@ -46,6 +46,9 @@ class ProposalTransport:
         value,_,_ = getattr(self.delegate, operation)(**prompt['inputs'])
         if operation in {'revise','review_design'}:
             value = {'operations' if operation == 'revise' else 'issues':value}
+        if operation == 'review_design' and 'coverage_manifest' in prompt:
+            value['coverage'] = dict(checked_ids=[item['item_id'] for item in prompt['coverage_manifest']],
+                                     unresolved_ids=[])
         return value
 
     def obtain(self, call_id):

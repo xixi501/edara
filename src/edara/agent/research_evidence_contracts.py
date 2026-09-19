@@ -1755,6 +1755,14 @@ def validate_atom_assignment_bindings(atom_set, plan, read_json):
             raise ArtifactValidationError('Atom task source or extraction limit differs from the plan.')
 
 
+def validate_atom_review_item(value: object) -> dict[str, object]:
+    item = _exact(value, {'atom_id', 'reason_code', 'verdict'}, 'AtomReview item')
+    if not isinstance(item['verdict'], str) or item['verdict'] not in {'accepted', 'rejected'}:
+        raise ArtifactValidationError('AtomReview verdict is invalid.')
+    return dict(atom_id=_identifier(item['atom_id'], 'AtomReview atom'), verdict=item['verdict'],
+                reason_code=_identifier(item['reason_code'], 'AtomReview reason'))
+
+
 def validate_atom_review(value: object) -> dict[str, object]:
     raw = _exact(
         value,
@@ -1780,18 +1788,7 @@ def validate_atom_review(value: object) -> dict[str, object]:
     )
     items = []
     for item_value in raw["items"] if isinstance(raw["items"], list) else []:
-        item = _exact(
-            item_value, {"atom_id", "reason_code", "verdict"}, "AtomReview item"
-        )
-        if item["verdict"] not in {"accepted", "rejected"}:
-            raise ArtifactValidationError("AtomReview verdict is invalid.")
-        items.append(
-            {
-                "atom_id": _identifier(item["atom_id"], "AtomReview atom"),
-                "verdict": item["verdict"],
-                "reason_code": _identifier(item["reason_code"], "AtomReview reason"),
-            }
-        )
+        items.append(validate_atom_review_item(item_value))
     if not items or len({item["atom_id"] for item in items}) != len(items):
         raise ArtifactValidationError("AtomReview items are invalid.")
     normalized = {
@@ -2086,6 +2083,26 @@ def build_evidence_statement(**fields: object) -> dict[str, object]:
     )
 
 
+def validate_relation_assessment(value: object) -> dict[str, object]:
+    raw = _exact(value, {'target_atom_id', 'statement_sha256', 'relation', 'status',
+        'source_entailment', 'relation_entailment', 'scope_consistent', 'reason_code'}, 'EvidenceRelation assessment')
+    checks = {name: raw[name] for name in ('relation_entailment', 'scope_consistent', 'source_entailment')}
+    if any(type(item) is not bool for item in checks.values()):
+        raise ArtifactValidationError('EvidenceRelation checks are invalid.')
+    relation, status = raw['relation'], raw['status']
+    if status == 'accepted':
+        if not isinstance(relation, str) or relation not in _EVIDENCE_RELATIONS or not all(checks.values()):
+            raise ArtifactValidationError('Accepted EvidenceRelation did not pass all checks.')
+    elif status == 'insufficient':
+        if relation != 'insufficient' or all(checks.values()):
+            raise ArtifactValidationError('Insufficient EvidenceRelation is invalid.')
+    else:
+        raise ArtifactValidationError('EvidenceRelation status is invalid.')
+    return dict(target_atom_id=_identifier(raw['target_atom_id'], 'EvidenceRelation atom'),
+        statement_sha256=_sha(raw['statement_sha256'], 'EvidenceRelation statement'),
+        relation=relation, status=status, **checks, reason_code=_identifier(raw['reason_code'], 'EvidenceRelation reason'))
+
+
 def validate_evidence_relation(value: object) -> dict[str, object]:
     raw = _exact(
         value,
@@ -2107,24 +2124,9 @@ def validate_evidence_relation(value: object) -> dict[str, object]:
     )
     if raw["schema_version"] != EVIDENCE_RELATION_SCHEMA:
         raise ArtifactValidationError("EvidenceRelation schema is unsupported.")
-    relation = raw["relation"]
-    status = raw["status"]
-    checks = {
-        name: raw[name]
-        for name in ("relation_entailment", "scope_consistent", "source_entailment")
-    }
-    if any(not isinstance(item, bool) for item in checks.values()):
-        raise ArtifactValidationError("EvidenceRelation checks are invalid.")
-    if status == "accepted":
-        if relation not in _EVIDENCE_RELATIONS or not all(checks.values()):
-            raise ArtifactValidationError(
-                "Accepted EvidenceRelation did not pass all checks."
-            )
-    elif status == "insufficient":
-        if relation != "insufficient" or all(checks.values()):
-            raise ArtifactValidationError("Insufficient EvidenceRelation is invalid.")
-    else:
-        raise ArtifactValidationError("EvidenceRelation status is invalid.")
+    assessment = validate_relation_assessment({key: raw[key] for key in (
+        'target_atom_id', 'statement_sha256', 'relation', 'status', 'source_entailment',
+        'relation_entailment', 'scope_consistent', 'reason_code')})
     identity = _exact(
         raw["reviewer_identity"],
         {"adapter_id", "model_id", "provider_endpoint_id"},
@@ -2133,14 +2135,7 @@ def validate_evidence_relation(value: object) -> dict[str, object]:
     normalized = {
         "schema_version": EVIDENCE_RELATION_SCHEMA,
         "relation_id": _identifier(raw["relation_id"], "EvidenceRelation ID"),
-        "target_atom_id": _identifier(raw["target_atom_id"], "EvidenceRelation atom"),
-        "statement_sha256": _sha(raw["statement_sha256"], "EvidenceRelation statement"),
-        "relation": str(relation),
-        "status": str(status),
-        "source_entailment": checks["source_entailment"],
-        "relation_entailment": checks["relation_entailment"],
-        "scope_consistent": checks["scope_consistent"],
-        "reason_code": _identifier(raw["reason_code"], "EvidenceRelation reason"),
+        **assessment,
         "reviewer_identity": {
             key: _identifier(identity[key], f"EvidenceRelation {key}")
             for key in sorted(identity)

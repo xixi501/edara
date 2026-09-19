@@ -19,7 +19,8 @@ class ModelOutputError(ArtifactValidationError):
         self.candidate_source_call_id = candidate_source_call_id
 
 
-def validate_items(model, field, rows, validator, *, raw_rows=None, required_count=None):
+def validate_items(model, field, rows, validator, *, raw_rows=None, required_count=None,
+                   candidate_source_call_id=None):
     """Keep raw valid items; only explicit candidate checks are repairable."""
     if not isinstance(rows,list):
         raise ModelOutputError(f'{field} must be a list.')
@@ -42,7 +43,8 @@ def validate_items(model, field, rows, validator, *, raw_rows=None, required_cou
             errors[f'{field}.{index}'] = 'Missing item: cover one remaining identity from the original inputs.'
     if errors:
         if getattr(model,'call_ids',[]):
-            raise ModelOutputError('Some model candidates require correction.',field=field,accepted=accepted,errors=errors)
+            raise ModelOutputError('Some model candidates require correction.',field=field,accepted=accepted,errors=errors,
+                                   candidate_source_call_id=candidate_source_call_id)
         raise ArtifactValidationError(next(iter(errors.values())))
     return outputs
 

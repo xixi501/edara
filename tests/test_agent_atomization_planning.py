@@ -1,5 +1,6 @@
 """Offline choices and feedback exercise the real native selection/commit path."""
 import copy
+from dataclasses import replace
 
 import pytest
 import control_fixture as f
@@ -143,8 +144,8 @@ def test_rejected_atoms_allow_revision_without_discarding_source(tmp_path):
         skill = loop.registry.resolve(ATOM_REVIEW_CAPABILITY)
         original = skill.reviewer.review_atoms
         def reject(atom_set):
-            items, receipt, usage = original(atom_set)
-            return [dict(i, verdict='rejected', reason_code='scope_not_supported') for i in items], receipt, usage
+            return [replace(batch, rows=[dict(i, verdict='rejected', reason_code='scope_not_supported')
+                                         for i in batch.rows]) for batch in original(atom_set)]
         skill.reviewer.review_atoms = reject
         before = store.head()
         preserved = {k:r for k,r in store.view().references('plan_nodes')
@@ -353,7 +354,8 @@ def install_journal_atom_reviewer(loop):
             payload, receipt, usage = self.model.call(system='Independent synthetic atom review.', prompt=json.dumps(
                 {'items':[dict(atom_id=a['atom_id'], verdict='accepted', reason_code='synthetic_source_checked')
                           for a in atom_set['atoms']]}))
-            return payload['items'], receipt, usage
+            from edara.agent.research_list import single_batch
+            return single_batch(payload['items'], receipt, usage)
     loop.registry.resolve(ATOM_REVIEW_CAPABILITY).reviewer = Reviewer()
 
 

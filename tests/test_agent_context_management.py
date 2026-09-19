@@ -137,7 +137,7 @@ def test_atom_partitions_preserve_sources_roles_and_total_quota():
     from edara.agent.research_model_ports import DeepSeekEvidenceProposer
     class Probe:
         def context_fits(self, *, system, prompt, batch_target=False):
-            return len(json.loads(prompt.split(' Exact source-clause choices: ')[1])) <= 2
+            return len(json.loads(prompt)['source_clauses']) <= 2
     port = DeepSeekEvidenceProposer(Probe())
     chunks = [dict(chunk_id=f'chunk-{i}', text=f'Treatment improved measured accuracy in cohort {i}.')
               for i in range(5)]
@@ -240,6 +240,16 @@ def test_production_topic_entry_summarizes_and_reuses_committed_source(tmp_path,
     with f.open_store(tmp_path, create=True) as store:
         loop, policy, *_ = setup(store, initialize=True)
         transport = attach_proposer(store, loop, repeat(json.dumps({'spans': [[0, 32]]})))
+        alternatives = []
+        def choose_context_route(view, default):
+            actions = {a['capability_id']: a for a in view['legal_actions']}
+            if 'context.reuse' not in actions:
+                return default
+            alternatives.append(set(actions))
+            if len(alternatives) == 1:
+                return actions['context.continue']
+            return actions['context.reuse']
+        policy.transport.choose_action = choose_context_route
         reviewer = _attach_coverage_reviewer(store, loop)
         context = NativeResearchContext(encoder=None, mode='lexical_baseline',
             chunk_spans=lambda text: [(0, len(text))])
@@ -256,6 +266,7 @@ def test_production_topic_entry_summarizes_and_reuses_committed_source(tmp_path,
         assert not pending_plans(store.view()), loop.status()
         rows = summaries(store.view(), ref)
         reused = [row for row in rows if row['implementation'] == 'reused-extractive-summary/v1']
+        assert alternatives and {'context.reuse', 'context.continue'} <= alternatives[0]
         assert reused and transport.sends == reviewer.sends == count - len(reused)
         transport.responses = iter([json.dumps(SCOPE)])
         loop.step(created_at=f.NOW, policy_model=policy)

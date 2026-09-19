@@ -62,10 +62,11 @@ def research_workload(output, counts):
             proposer = registry.resolve('evidence.statement.extract').proposer
             extract = proposer.extract_statements
             def varied_statements(**kwargs):
-                rows, receipt, usage = extract(**kwargs)
-                for row in rows:
-                    row['statement'] += ' Synthetic assessment iteration ' + str(iteration) + '.'
-                return rows, receipt, usage
+                batches = extract(**kwargs)
+                for batch in batches:
+                    for row in batch.rows:
+                        row['statement'] += ' Synthetic assessment iteration ' + str(iteration) + '.'
+                return batches
             proposer.extract_statements = varied_statements
             sources = DerivedMemorySources(Path(scratch) / 'index.sqlite3')
             encoder = FixtureEncoder()

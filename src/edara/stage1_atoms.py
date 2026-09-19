@@ -229,12 +229,10 @@ def _validate_exact_source_clause(atom: Mapping[str, object]) -> str | None:
     return None
 
 
-def _validate_and_enrich_atom(
-    atom: Mapping[str, object], *, schema: str,
-) -> tuple[dict[str, object] | None, str | None]:
-    """Validate a v4 assertion with role-independent identity and exact clause binding."""
+def validate_atom_content(atom: Mapping[str, object], *, schema: str) -> str | None:
+    """Check generated scientific fields independently of program-owned offsets."""
     if not isinstance(atom, Mapping):
-        return None, "atom_not_object"
+        return "atom_not_object"
     for field in _REQUIRED_TEXT_FIELDS:
         value = atom.get(field)
         if (
@@ -243,21 +241,34 @@ def _validate_and_enrich_atom(
             or not 3 <= len(value) <= 2000
             or "\x00" in value
         ):
-            return None, f"{field}_invalid"
+            return f"{field}_invalid"
     for field in _STRUCTURED_FIELDS:
         if not _field_is_atomic(atom.get(field)):
-            return None, f"{field}_not_atomic"
-    if atom.get("atom_role") not in _REQUIRED_ROLES:
-        return None, "atom_role_invalid"
-    if atom.get("topic_relevance") not in ({"high", "medium", "low"} if schema.endswith("/v5") else {"high", "medium"}):
-        return None, "task_relevance_insufficient"
+            return f"{field}_not_atomic"
+    if not isinstance(atom.get('atom_role'), str) or atom['atom_role'] not in _REQUIRED_ROLES:
+        return "atom_role_invalid"
+    if not isinstance(atom.get('topic_relevance'), str) or atom['topic_relevance'] not in ({"high", "medium", "low"} if schema.endswith("/v5") else {"high", "medium"}):
+        return "task_relevance_insufficient"
     if not _valid_technical_keyword(atom.get("technical_keyword")):
-        return None, "technical_keyword_invalid"
+        return "technical_keyword_invalid"
+    if not _lexically_grounded(atom, source_field="source_clause"):
+        return "source_clause_entailment_insufficient"
+    return None
+
+
+def _validate_and_enrich_atom(
+    atom: Mapping[str, object], *, schema: str,
+) -> tuple[dict[str, object] | None, str | None]:
+    """Validate a v4 assertion with role-independent identity and exact clause binding."""
+    reason = validate_atom_content(atom, schema=schema)
+    if reason is not None and reason != "source_clause_entailment_insufficient":
+        return None, reason
+    # Diagnose invalid source bindings before judging their entailment.
     source_reason = _validate_exact_source_clause(atom)
     if source_reason is not None:
         return None, source_reason
-    if not _lexically_grounded(atom, source_field="source_clause"):
-        return None, "source_clause_entailment_insufficient"
+    if reason is not None:
+        return None, reason
     normalized = dict(atom)
     normalized["schema_version"] = schema
     normalized["assertion_content_key"] = assertion_content_key(normalized)

@@ -9,6 +9,7 @@ from .proposal_skills import DESIGN_REVIEW_CAPABILITY
 from .research_workspace_v2 import ResearchArtifactReadView
 from .research_memory import context_query
 from .store_v2 import ObjectRef, StateStoreError
+from .output_feedback import ModelOutputError
 
 
 def design_review_feedback(workspace, inputs):
@@ -82,7 +83,15 @@ def validate_proposal_review_response(view, execution, batch):
     if request['model_identity']!=reviewer:
         raise StateStoreError('Proposal reviewer differs from its frozen role.')
     actual=workspace.read_json(result['outputs']['ledger_sha256'])
-    if (set(payload) != {'issues'}
+    from .design_context_coverage import validate as validate_coverage, goal_context, manifest
+    if (prompt.get('research_goal') != goal_context(view)
+            or prompt.get('coverage_manifest') != manifest(prompt)):
+        raise StateStoreError('Joint review changed the original goal or its complete input coverage.')
+    try:
+        validate_coverage(payload, prompt)
+    except ModelOutputError as error:
+        raise StateStoreError(str(error)) from error
+    if (set(payload) != {'issues', 'coverage'}
             or not isinstance(payload['issues'],list)):
         raise StateStoreError('Proposal raw review has an invalid response shape.')
     issues=[contracts.build_proposal_issue_from_finding(finding,

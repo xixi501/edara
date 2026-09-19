@@ -235,7 +235,7 @@ class ResearchEvidenceAgentKernel:
         view = self.context.store.view
         if not hasattr(view, "references"):
             return None
-        from .context_management import pending_plans, management_route
+        from .context_management import pending_plans, management_routes
         choices = pending_plans(view)
         if not choices:
             return None
@@ -249,18 +249,26 @@ class ResearchEvidenceAgentKernel:
         node = next((item for item in plan["nodes"] if item["node_id"] == node_id), None)
         if node is None:
             raise ArtifactValidationError('Suspended invocation has no plan node.')
-        route = management_route(view, plan_ref, management)
-        action = {"action_type": "context_management" if route else "pause",
+        routes = management_routes(view, plan_ref, management)
+        actions = []
+        for route in routes or (None,):
+            action = {"action_type": "context_management" if route else "pause",
                   "capability_id": route or "agent.control.pause", "plan_node_id": node_id,
                   "description": ("Regenerate a complete compact object from the original inputs; preserve the truncated response and its cost."
                                   if route == 'context.output_compact' else
+                                  "Split only the next unfinished source-bound list partition; preserve the original research goal and completed work."
+                                  if route == 'context.split' else
+                                  "Execute the next frozen list partition with all shared constraints; retain its actual response and receipt."
+                                  if route == 'context.continue_batch' else
+                                  "Regenerate only this unfinished partition as compact complete JSON; preserve its identities and required fields."
+                                  if route == 'context.list_compact' else
                                   "Retain this complete source passage after rejected summaries; continue other batches and check the final input budget."
                                   if route == 'context.retain_source' else
                                   "Reuse an independently reviewed excerpt of the exact same source and model configuration without a new call."
                                   if route == 'context.reuse' else
                                   "Process the next source-bound summary batch; resume the suspended request after complete coverage."
                                   if route else "No safe context-management route remains for the frozen input.")}
-        actions = [{"action_id": self._legal_id(action), **action}]
+            actions.append({"action_id": self._legal_id(action), **action})
         obligations = derive_research_obligation_state(plan)
         return PreparedAgentTurn(plan_node=dict(node), legal_actions=tuple(actions),
                                  obligation_state_sha256=obligation_state_sha256(obligations),

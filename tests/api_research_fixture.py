@@ -69,7 +69,8 @@ class ConcentrationParser:
 
 class ConcentrationAtoms(research.FakeAtomProposer):
     def extract_atoms(self, **kwargs):
-        atoms, receipt, usage = super().extract_atoms(**kwargs)
+        batches = super().extract_atoms(**kwargs)
+        atoms = batches[0].rows
         for atom in atoms:
             atom.update(category='Analytical calibration', condition='Within the fixed linear calibration range',
                 cross_domain_hooks='Background subtraction applies to bounded measurement tasks.',
@@ -79,7 +80,7 @@ class ConcentrationAtoms(research.FakeAtomProposer):
                 limitation_notes='The observation does not establish validity outside calibration.',
                 mechanism='Remove additive background with a fixed blank subtraction',
                 technical_keyword='blank correction')
-        return atoms, receipt, usage
+        return batches
 
 
 class ConcentrationEvidence(research.FakeEvidenceProposer):
@@ -90,11 +91,12 @@ class ConcentrationEvidence(research.FakeEvidenceProposer):
         return needs, receipt, usage
 
     def extract_statements(self, **kwargs):
-        statements, receipt, usage = super().extract_statements(**kwargs)
+        batches = super().extract_statements(**kwargs)
+        statements = batches[0].rows
         for statement in statements:
             statement.update(statement='The source reports blank subtraction and its calibration limits.',
                              qualifiers=['aqueous assay', 'fixed calibration'])
-        return statements, receipt, usage
+        return batches
 
 
 class ResearchTransport(native.ProposalTransport):
@@ -136,7 +138,7 @@ def open_store(path):
 
 
 def setup(store, compiler, *, topic='correction', revise=False, reject_code=False, gap_mode=None,
-          target='exploratory-experiment'):
+          target='exploratory-experiment', role_limits=None):
     original_payload = native.c.f.payload
 
     def task_payload(store, **kwargs):
@@ -173,6 +175,8 @@ def setup(store, compiler, *, topic='correction', revise=False, reject_code=Fals
         for role in auth['roles'].values():
             role.update(max_calls=128, max_input_tokens=900000, max_output_tokens=300000,
                         request_input_token_bound=80000)
+        for role, limits in (role_limits or {}).items():
+            auth['roles'][role].update(limits)
         root['budget_capsule'] = store.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_json_bytes(auth)).as_dict()
         initialize_task(store, root)
 

@@ -80,7 +80,8 @@ class Reviewer:
                                                prompt=json.dumps({"relations": relations}, sort_keys=True))
         if self.mutate:
             self.mutate(content["relations"], receipt)
-        return content["relations"], receipt, usage
+        from edara.agent.research_list import single_batch
+        return single_batch(content["relations"], receipt, usage)
 
 
 class Parser:

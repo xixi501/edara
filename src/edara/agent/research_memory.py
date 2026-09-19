@@ -37,7 +37,7 @@ class ContextBudgetExceeded(StateStoreError):
 # consumed by the same recovery path.  The first implementation is flat: one
 # summary and a finite list of batches, with no recursive summary tree.
 CONTEXT_BUDGET_SCHEMA = "edara.agent-context-budget/v1"
-CONTEXT_PLAN_SCHEMA = "edara.agent-context-plan/v2"
+CONTEXT_PLAN_SCHEMA = "edara.agent-context-plan/v3"
 
 
 def _sha256(value: object, label: str) -> str:
@@ -87,13 +87,15 @@ def validate_context_plan(value: object) -> dict[str, object]:
     fields = {"schema_version", "state_ref", "role", "capability_id", "budget",
               "required_ids", "optional_ids", "batch_target", "source_hashes", "strategy",
               "turn_id", "prepared_ref", "operation_id", "system", "prompt", "snapshot", "implementation",
-              "cause", "call_id"}
+              "cause", "call_id", "research_goal"}
     if not isinstance(value, dict) or set(value) != fields or value["schema_version"] != CONTEXT_PLAN_SCHEMA:
         raise StateStoreError("Context plan fields or schema differ.")
     _state_ref_dict(value["state_ref"])
     if value["role"] not in ROLES or not isinstance(value["capability_id"], str) or not value["capability_id"]:
         raise StateStoreError("Context plan role or capability is invalid.")
     validate_context_budget(value["budget"])
+    if not isinstance(value['research_goal'], list) or not value['research_goal']:
+        raise StateStoreError('Context plan requires the frozen original research goal.')
     if value['cause'] not in {'input_capacity', 'output_truncated'}:
         raise StateStoreError('Context plan cause is invalid.')
     if (value['cause'] == 'input_capacity' and value['call_id'] is not None
@@ -108,7 +110,7 @@ def validate_context_plan(value: object) -> dict[str, object]:
     if value["strategy"] not in {"continue", "compact", "summarize", "split", "narrow"}:
         raise StateStoreError("Context plan strategy is invalid.")
     prepared = ObjectRef.parse(value['prepared_ref'])
-    if prepared.run_id != value['state_ref']['run_id'] or value['implementation'] != 'context-manager/v1':
+    if prepared.run_id != value['state_ref']['run_id'] or value['implementation'] != 'context-manager/v2':
         raise StateStoreError('Context plan execution or implementation differs.')
     if any(not isinstance(value[k], str) or not value[k] for k in ('turn_id', 'operation_id', 'system', 'prompt')):
         raise StateStoreError('Context plan lacks its exact pending request.')

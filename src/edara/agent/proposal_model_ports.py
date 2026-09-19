@@ -136,15 +136,38 @@ class _ProposalModelPort:
     def _call(self, *, system, operation, contract, inputs, instruction):
         request = {'operation': operation, 'instruction': instruction,
                    'output_contract': contract, 'inputs': inputs}
+        goal = getattr(self.model, 'research_goal', None)
+        if goal is not None:
+            request['research_goal'] = goal()
+            request['instruction'] += (' Preserve every original research goal. Context management only splits '
+                'reading work; it never removes a required question or converts it to a non-goal.')
+            if operation == 'review_design':
+                from .design_context_coverage import manifest
+                request['coverage_manifest'] = manifest(request)
+                request['output_contract'] = dict(contract, coverage=dict(
+                    checked_ids='Every coverage_manifest item_id exactly once after assessing the entire design.',
+                    unresolved_ids='Item IDs with unresolved goal coverage or cross-source conflicts; require blocking issues.'))
+                request['instruction'] += (' Return issues and coverage. Assess the entire original goal, all '
+                    'necessary questions, retained constraints and counterevidence together. Inspect cross-batch '
+                    'conflicts. Unprocessed questions are blocking, not reviewed scientific unknowns. '
+                    'An empty issue list is allowed only when the complete design addresses every required goal.')
         if self.resource_summary is not None:
             request['resource_summary'] = self.resource_summary
         history = getattr(self, 'review_history', None)
         if history is not None:
             request['review_history'] = history()
-        return self.model.call(
+        result = self.model.call(
             system=system,
             prompt=canonical_json_bytes(request).decode("utf-8").strip(),
         )
+        if operation == 'review_design' and 'research_goal' in request:
+            from .design_context_coverage import validate
+            payload, receipt, usage = result
+            validate(payload, request)
+            if set(payload) != {'issues', 'coverage'}:
+                raise ModelOutputError('Joint review requires exactly issues and coverage.')
+            return {'issues': payload['issues']}, receipt, usage
+        return result
 
 
 class ProposalModelProposer(_ProposalModelPort):

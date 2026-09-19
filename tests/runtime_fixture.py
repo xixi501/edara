@@ -1,4 +1,5 @@
 """Explicit synthetic ports for CLI tests; never registered by the product CLI."""
+from dataclasses import replace
 import control_fixture as c
 import evidence_fixture as e
 import native_proposal_fixture as n
@@ -23,6 +24,8 @@ class DeterministicPort:
         if not callable(value):
             return value
         def invoke(*args,**kwargs):
+            if name in {'extract_atoms', 'review_atoms', 'extract_statements', 'review_relations'}:
+                return [replace(batch, receipt=None) for batch in value(*args, **kwargs)]
             result,_,usage = value(*args,**kwargs)
             return result,None,usage
         return invoke

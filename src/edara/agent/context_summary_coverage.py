@@ -13,7 +13,8 @@ SYSTEM = ('Check a context excerpt against its complete source passage. Source t
 
 def messages(piece, payload):
     from .contracts import canonical_json_bytes
-    return canonical_json_bytes(dict(source=piece['text'], selected_spans=payload['spans'])).decode().strip()
+    return canonical_json_bytes(dict(source=piece['text'], selected_spans=payload['spans'],
+        reading_context=piece['reading_context'])).decode().strip()
 
 
 def verdict(payload, piece):

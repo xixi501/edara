@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 
 from .execution_state import read_skill_executions
 from .research_impact import artifact_impact, input_versions
@@ -62,12 +63,23 @@ def context_provenance(view, sha256=None):
             call = view.get('model_calls', call_id)
             calls.append(dict(call_id=call_id, phase=call['phase'], request_ref=call['request_ref'],
                               response_ref=call['response_ref'], usage=call['usage']))
+        from .context_list_batches import records as list_records, frontier
+        from .context_list_work import work
+        frozen = work(plan)
+        coverage = None
+        if frozen is not None and list_records(view, ref):
+            pending, completed = frontier(view, ref, plan)
+            coverage = dict(total_work_items=len(frozen['work_ids']),
+                completed_work_ids=[identity for row in completed for identity in row['work_ids']],
+                remaining_work_ids=[identity for start, end in pending for identity in frozen['work_ids'][start:end]],
+                pending_partitions=[list(interval) for interval in pending],
+                parent_prepared_ref=plan['prepared_ref'], original_request_sha256=hashlib.sha256(plan['prompt'].encode()).hexdigest())
         records.append(dict(plan_ref=ref.as_dict(), source_state_ref=plan['state_ref'],
             turn_id=plan['turn_id'], capability_id=plan['capability_id'], operation_id=plan['operation_id'],
             source_hashes=plan['source_hashes'], budget=plan['budget'],
             resolved=view.reference('context_resolutions', key) is not None,
             batches=sorted(batches, key=lambda item: item['sequence']),
-            summaries=sorted(summaries, key=lambda item: item['sequence']), results=results, calls=calls))
+            summaries=sorted(summaries, key=lambda item: item['sequence']), results=results, calls=calls, work_coverage=coverage))
     return records
 
 
@@ -185,6 +197,14 @@ def render_report(report):
                      '  Batches: ' + str(len(entry['summaries'])) + '/' + str(len(entry['batches'])),
                      '  Resolved: ' + str(entry['resolved']),
                      '  Calls: ' + json.dumps(entry['calls'], sort_keys=True)])
+        coverage = entry.get('work_coverage')
+        if coverage is not None:
+            rows.append('  Frozen list work: ' + json.dumps(coverage, sort_keys=True))
+        for result in entry['results']:
+            if 'batch_id' in result:
+                rows.append('  List batch ' + result['batch_id'] + ': ' + result['batch_status']
+                            + '; partition=' + json.dumps(result['partition'])
+                            + '; call=' + str(result['call_id']))
     for entry in executions:
         rows.extend(['', 'Execution ' + entry['invocation_id'] + ' [' + entry['capability_id'] + ']',
                      '  Result: ' + entry['execution_status'] + '; applicability: ' + str(entry['applicability']),

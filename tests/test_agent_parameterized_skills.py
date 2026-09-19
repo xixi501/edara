@@ -1,6 +1,7 @@
 """Offline research choices: fixture outputs are not live scientific evidence."""
 import copy
 import hashlib
+from dataclasses import replace
 
 import pytest
 import control_fixture as f
@@ -155,8 +156,8 @@ def test_model_allocation_and_low_relevance_survive_actual_skills(tmp_path):
         proposer.plan_atoms=allocate
         original_extract=proposer.extract_atoms
         def extract(**kwargs):
-            rows,receipt,usage=original_extract(**kwargs)
-            return [dict(a,topic_relevance='low',transfer_value='high') for a in rows],receipt,usage
+            return [replace(batch, rows=[dict(a, topic_relevance='low', transfer_value='high')
+                                         for a in batch.rows]) for batch in original_extract(**kwargs)]
         proposer.extract_atoms=extract
         loop.step(created_at=f.NOW,policy_model=policy)
         plans=[store.read_object(r) for _,r in store.view().references('research_artifacts') if r.object_schema=='edara.atom-extraction-plan/v3']

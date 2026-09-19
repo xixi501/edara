@@ -17,6 +17,8 @@ def reusable_summary(view, plan, piece):
         fields = ('text_sha256', 'start', 'end', 'text', 'allowance')
         if any(source[key] != piece[key] for key in fields):
             continue
+        if source['reading_context']['original_goal'] != piece['reading_context']['original_goal']:
+            continue
         if review_plan(view, original)['budget'] != review_plan(view, plan)['budget']:
             continue
         if any(view.get('model_calls', row[key])['phase'] != 'committed'
@@ -71,8 +73,8 @@ def execute(loop, turn, plan_ref):
 
 
 def validate_transition(view, batch, plan_ref):
-    from .context_management import management_route
-    if management_route(view, plan_ref, view.read_object(plan_ref)) != 'context.reuse':
+    from .context_management import management_routes
+    if 'context.reuse' not in management_routes(view, plan_ref, view.read_object(plan_ref)):
         raise StateStoreError('Summary reuse is not the current source-bound route.')
     summary, result = records(view, plan_ref)
     summaries = [u for u in batch.updates if u.collection == 'context_summaries']

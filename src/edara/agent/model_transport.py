@@ -350,6 +350,11 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 and self.transport.client.base_url == RESPONSE_MODEL_EXCEPTION['base_url']
                 and self.transport.identity['model_id'] == RESPONSE_MODEL_EXCEPTION['requested_model']
                 and model == RESPONSE_MODEL_EXCEPTION['response_model'])
+
+    def research_goal(self):
+        from .design_context_coverage import goal_context
+        return goal_context(self.transport.journal.store.view())
+
     def bind_execution(self, invocation_id: str):
         from .store_v2 import _key
 
@@ -397,20 +402,37 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             return False
         return target is None or context['token_count'] <= target
 
-    def call(self, *, system: str, prompt: str):
+    def list_calls(self, *, system: str, prompt: str):
+        from .context_list_batches import resolved_calls
+        operation = f'{self._operation_prefix}:model:{self.role}:{self._ordinal}'
+        resolved = resolved_calls(self.transport.journal.store.view(), operation, prompt)
+        if resolved is None:
+            yield json.loads(prompt), *self.call(system=system, prompt=prompt)
+            return
+        ordinal = self._ordinal
+        for body, request in resolved:
+            captured = self.transport.journal.store.read_object(ObjectRef.parse(request['context_ref']))
+            yield body, *self.call(system=request['messages'][0]['content'],
+                prompt=context_query(captured),
+                _operation=request['operation_id'], _captured=captured)
+        self._ordinal = ordinal + 1
+
+    def call(self, *, system: str, prompt: str, _operation=None, _captured=None):
         if self._operation_prefix is None:
             raise StateStoreError("Research model lacks its bound Skill invocation.")
-        operation = f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
+        operation = _operation or f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
         journal = self.transport.journal
         original_operation = operation
         from .output_context import operation_for, context_for, scientific_prompt
-        operation = operation_for(journal.store.view(), operation)
+        if _operation is None:
+            operation = operation_for(journal.store.view(), operation)
         from .output_feedback import repair_feedback
         view = journal.store.view()
         prepared = view.get('skill_invocations', self._operation_prefix)
         from .research_revision import revision_system
-        system = revision_system(view, self._operation_prefix, system, role=self.role)
-        feedback = None if prepared is None else repair_feedback(view, prepared['invocation'])
+        if _operation is None:
+            system = revision_system(view, self._operation_prefix, system, role=self.role)
+        feedback = None if prepared is None or _operation is not None else repair_feedback(view, prepared['invocation'])
         if feedback is not None:
             from .output_composition import reuse_output
             reused = reuse_output(view,feedback,role=self.role,ordinal=self._ordinal,
@@ -439,7 +461,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             from .research_memory import ContextBudgetExceeded
             from .context_management import managed_context
             try:
-                context = managed_context(journal.store.view(), operation, system=system, prompt=prompt)
+                context = _captured or managed_context(journal.store.view(), operation, system=system, prompt=prompt)
                 if context is None:
                     context = context_for(journal.store.view(), operation)
                 if context is None:

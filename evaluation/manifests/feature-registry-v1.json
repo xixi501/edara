@@ -5503,7 +5503,9 @@
       "feature_id": "P24-X11",
       "implementation": {
         "boundary": "Dynamic budgets, lossless references, source-bound summary batches with independent per-piece coverage review, compact output regeneration and original-turn recovery are implemented. Summary batches fit both generating and reviewing roles. The production topic entry supports descriptive source excerpts while preserving topic, intent and instructions. Identical source spans with the same frozen model configuration reuse committed independent reviews across operations without new calls; history links to the original summary. Summary repair uses persisted omission feedback and sentence boundaries; after three failed summaries Policy can retain the complete original passage and continue other batches without another model request. Evidence and atom extraction partition existing source chunks, preserving shared inputs and total atom quotas. Policy supports source-bound catalogue pagination and bounded complete output regeneration, including received-response recovery. General Policy-selected scientific batching, fallback from rejected summaries to scientific replanning, cross-piece semantic coverage and list-output continuation remain incomplete. Large-topic entry and reuse are tested, but not a large-topic end-to-end joint-design run. No overall or live-run readiness acceptance is claimed.",
-        "commits": [],
+        "commits": [
+          "9e85ab656ea2df962e5a28c85d195b24c0c8f576"
+        ],
         "paths": [
           "src/edara/agent/research_context.py",
           "src/edara/agent/research_memory.py",

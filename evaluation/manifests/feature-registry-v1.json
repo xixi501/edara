@@ -5520,9 +5520,10 @@
       "expected_behavior": "Freeze role-specific window budgets, losslessly compact requests, and expose executable alternative context routes through the existing Policy and journal. Preserve the original research goal and every required work item. Source-bound summaries and capability-specific flat batches must retain constraints, counterevidence, exact provenance and real per-call receipts. Resume completed batches without resending or charging again; truncation never becomes scientific evidence. Non-associative designs require bounded whole-goal synthesis and joint review after all required reading work.",
       "feature_id": "P24-X11",
       "implementation": {
-        "boundary": "Dynamic role budgets, lossless references and one layer of source-bound excerpts with independent preservation review use the existing Policy and StateStore. Policy chooses executable summary, reuse, source-retention, split, continuation or compact-regeneration routes. Four list capabilities partition frozen source or review identities and conserve extraction quotas. Each complete batch retains its real receipt; only the original Skill performs final scientific reduction. Truncated JSON is never salvaged; invalid items are corrected inside their owning batch. Summary reuse binds exact source and model configuration. Designs require bounded whole-goal synthesis and one joint review with explicit coverage and unresolved-conflict findings. Offline acceptance and commit binding remain pending. Semantic preservation is model-reviewed, not mechanically proven; an indivisible protected core can still block. No live model acceptance or cross-source recovery is claimed.",
+        "boundary": "Dynamic role budgets, lossless references and one layer of source-bound excerpts with independent preservation review use the existing Policy and StateStore. Policy chooses executable summary, reuse, source-retention, split, continuation or compact-regeneration routes. Four list capabilities partition frozen source or review identities and conserve extraction quotas. Each complete batch retains its real receipt; only the original Skill performs final scientific reduction. Truncated JSON is never salvaged; invalid items are corrected inside their owning batch. Summary reuse binds exact source and model configuration. Designs require bounded whole-goal synthesis and one joint review with explicit coverage and unresolved-conflict findings. Offline acceptance is bound to the implementation commit: a complete regression plus scoped corrections; no single clean full rerun is claimed. Semantic preservation is model-reviewed, not mechanically proven; an indivisible protected core can still block. No live model acceptance or cross-source recovery is claimed.",
         "commits": [
-          "9e85ab656ea2df962e5a28c85d195b24c0c8f576"
+          "9e85ab656ea2df962e5a28c85d195b24c0c8f576",
+          "0ae93991bf57096df889ed44d251cfbf951b4d4f"
         ],
         "paths": [
           "src/edara/agent/research_context.py",
@@ -5558,16 +5559,27 @@
         "Experiments, analysis, papers or scientific-method prompt tuning"
       ],
       "problem": "A global retrieval ceiling and complete mandatory source expansion block large Proposal requests; context pressure was classified as a plan error.",
-      "result": null,
+      "result": {
+        "bound_commit": "0ae93991bf57096df889ed44d251cfbf951b4d4f",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x11-context-acceptance-v1.json",
+        "schema_version": "edara.engineering-acceptance/v1",
+        "sha256": "b9b8448e3d6bccc6a8fb4fbdf48eea322f628b4371e7899b47a060a6562ee9dc",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "9e85ab656ea2df962e5a28c85d195b24c0c8f576",
+          "0ae93991bf57096df889ed44d251cfbf951b4d4f"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Recoverable bounded research contexts"
     },
     {

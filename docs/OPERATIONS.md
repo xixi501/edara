@@ -23,7 +23,7 @@ run 不读取新 provider 状态。
 
 补充检索失败时按以下顺序处理：继续健康来源；完成有界的查询改写和一次引用扩展；
 最终写入 `inconclusive_provider`、`no_seed_found`、`no_relevant_candidate` 或
-`partial_fulltext_unavailable`。只有证据级补充完成全文、原子和关系复核后才能关闭
+`partial_fulltext_unavailable`。补充查询达到确定性上限仍未闭合时，保留 `accepted_with_open_questions` 和完整缺口记录，允许 Proposal/设计继续，但缺口只能作为限制或未决问题，不能写成支持性证据；后续检索入口仍保留。只有证据级补充完成全文、原子和关系复核后才能关闭
 缺口。工程进展、科学评审和真实费用分开报告；preflight 或 fake provider 通过不等于
 真实论文检索成功。
 

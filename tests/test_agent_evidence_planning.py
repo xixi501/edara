@@ -4,7 +4,11 @@ from __future__ import annotations
 import control_fixture as fixture
 from types import SimpleNamespace
 
-from edara.agent.evidence_planning import current_gap_sha256
+from edara.agent.evidence_planning import (
+    current_gap_sha256,
+    evidence_gap_query_revision_available,
+    evidence_gap_query_revision_count,
+)
 from edara.agent.native_routing import native_routing_context
 from edara.agent.plan_state import read_plan
 from edara.agent.research_capability_routing import EvidenceGraphCoordinator
@@ -17,6 +21,43 @@ from edara.agent.research_evidence_skills import (
 )
 from edara.agent.turn_state import pending_turn
 from test_agent_discovery_planning import advance
+
+
+def test_supplement_query_budget_counts_semantic_gap_across_revisions(monkeypatch):
+    from edara.agent.research_evidence_contracts import build_evidence_gap
+
+    gaps = [
+        build_evidence_gap(
+            atom_id="atom-1",
+            required_relation="conflict_failure",
+            description="Missing conflict failure evidence",
+            graph_sha256=(chr(ord("a") + index) * 64),
+            status="open",
+        )
+        for index in range(3)
+    ]
+    by_sha = {str(index): gap for index, gap in enumerate(gaps)}
+    history = [
+        {
+            "skill_invocation": {
+                "capability_id": QUERY_PLAN_CAPABILITY,
+                "inputs": {"evidence_gap_sha256": str(index)},
+            },
+            "skill_result": {"status": "completed"},
+        }
+        for index in range(3)
+    ]
+    monkeypatch.setattr(
+        "edara.agent.research_capability_routing.execution_history",
+        lambda _store: history,
+    )
+    context = SimpleNamespace(
+        store=object(),
+        workspace=SimpleNamespace(read_json=lambda sha: by_sha[str(sha)]),
+    )
+
+    assert evidence_gap_query_revision_count(context, gaps[-1]) == 3
+    assert not evidence_gap_query_revision_available(context, gaps[-1])
 
 
 def test_runtime_evidence_gap_routes_without_a_reconstructed_focus_node():

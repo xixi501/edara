@@ -5652,10 +5652,10 @@
           "P24-X11"
         ]
       },
-      "expected_behavior": "New literature runs use independent provider capabilities, bounded retries, persistent cache provenance and explicit supplemental evidence states. Metadata-only results remain triage material; source-bound claims require the existing full-text, atom and relation pipeline. Provider failures remain inconclusive and never become a no-literature conclusion.",
+      "expected_behavior": "New literature runs use independent provider capabilities, bounded retries, persistent cache provenance and explicit supplemental evidence states. Metadata-only results remain triage material; source-bound claims require the existing full-text, atom and relation pipeline. Provider failures remain inconclusive and never become a no-literature conclusion. Supplemental Evidence keeps one current graph even during discovery recovery; bounded repeated gaps expose the existing open-question Proposal admission without promoting missing evidence or bypassing joint review.",
       "feature_id": "P24-X12",
       "implementation": {
-        "boundary": "Four-provider discovery registry, provider-specific headers and bounded transport, stale-cache labeling, supplemental retrieval/state contracts and promotion rules. No historical run migration, experiment collection, paper writing or budget expansion. Evidence query uses source-bound compact atom inputs, durable capacity diagnostics and deterministic atom partitions through the existing context list journal; only complete validated needs are committed. Provider adapters drop unsafe PDF locators while retaining metadata candidates.",
+        "boundary": "Four-provider discovery registry, provider-specific headers and bounded transport, stale-cache labeling, supplemental retrieval/state contracts and promotion rules. No historical run migration, experiment collection, paper writing or budget expansion. Evidence query uses source-bound compact atom inputs, durable capacity diagnostics and deterministic atom partitions through the existing context list journal; only complete validated needs are committed; bounded unresolved gaps may enter the existing open-question Proposal route without being promoted to Evidence. Provider adapters drop unsafe PDF locators while retaining metadata candidates.",
         "commits": [],
         "paths": [
           "src/edara/search/providers.py",
@@ -5680,7 +5680,11 @@
           "src/edara/agent/context_management.py",
           "src/edara/agent/context_list_work.py",
           "src/edara/agent/research_list.py",
-          "tests/test_agent_evidence_query_capacity.py"
+          "tests/test_agent_evidence_query_capacity.py",
+          "src/edara/agent/evidence_planning.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "tests/test_agent_evidence_planning.py"
         ]
       },
       "non_goals": [

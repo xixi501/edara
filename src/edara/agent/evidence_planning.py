@@ -21,6 +21,64 @@ CAPABILITIES = frozenset(
     {QUERY_PLAN_CAPABILITY, EVIDENCE_STATEMENT_CAPABILITY, ATOM_FOCUS_CAPABILITY}
 )
 
+# A missing relation is a scientific limitation, not an unlimited retrieval
+# loop.  Count revisions by the semantic gap (atom + required relation), not
+# by the content hash: every new graph produces a new gap artifact hash.
+MAX_EVIDENCE_GAP_QUERY_REVISIONS = 3
+
+
+def evidence_gap_query_revision_count(context, gap):
+    """Return completed supplemental query plans for the current gap."""
+
+    from .research_capability_routing import execution_history
+
+    key = (str(gap["atom_id"]), str(gap["required_relation"]))
+    count = 0
+    for execution in execution_history(context.store):
+        call = execution["skill_invocation"]
+        result = execution["skill_result"]
+        if (call["capability_id"] != QUERY_PLAN_CAPABILITY
+                or result["status"] != "completed"):
+            continue
+        bound = call.get("inputs", {}).get("evidence_gap_sha256")
+        if not bound or bound == "0" * 64:
+            continue
+        prior = validate_evidence_gap(context.workspace.read_json(str(bound)))
+        if (str(prior["atom_id"]), str(prior["required_relation"])) == key:
+            count += 1
+    return count
+
+
+def evidence_gap_query_revision_available(context, gap):
+    return evidence_gap_query_revision_count(context, gap) < MAX_EVIDENCE_GAP_QUERY_REVISIONS
+
+
+def supplementation_exhausted(context):
+    """Bound repeated unresolved coverage as well as query-only loops."""
+    from .research_capability_routing import execution_history
+
+    gap = current_gap(context)
+    if gap is None:
+        return False
+    if not evidence_gap_query_revision_available(context, gap):
+        return True
+    key = (gap['atom_id'], gap['required_relation'])
+    unchanged = 0
+    for execution in reversed(execution_history(context.store)):
+        call, result = execution['skill_invocation'], execution['skill_result']
+        if call['capability_id'] != EVIDENCE_COVERAGE_CAPABILITY or result['status'] != 'completed':
+            continue
+        coverage = context.workspace.read_json(result['outputs']['coverage_sha256'])
+        gaps = [validate_evidence_gap(context.workspace.read_json(sha))
+                for sha in coverage['open_gap_sha256']]
+        if key not in {(item['atom_id'], item['required_relation']) for item in gaps}:
+            break
+        unchanged += 1
+        # Initial inspection plus three supplemental inspections.
+        if unchanged > MAX_EVIDENCE_GAP_QUERY_REVISIONS:
+            return True
+    return False
+
 
 def _latest_gap(context):
     """Return the latest unresolved coverage gap and its content hash."""
@@ -168,14 +226,15 @@ def choices(context):
         ensure_ascii=True,
         separators=(",", ":"),
     )
-    add(
-        QUERY_PLAN_CAPABILITY,
-        sorted({node for node in (topic_node, focus_node) if node is not None}
-               | {key for key in recovery if nodes[key]['capability_id'] == QUERY_PLAN_CAPABILITY}),
-        "Search for new literature that directly addresses this reviewed coverage gap: "
-        + compact_gap,
-        ["gap:" + gap_sha],
-    )
+    if evidence_gap_query_revision_available(context, gap):
+        add(
+            QUERY_PLAN_CAPABILITY,
+            sorted({node for node in (topic_node, focus_node) if node is not None}
+                   | {key for key in recovery if nodes[key]['capability_id'] == QUERY_PLAN_CAPABILITY}),
+            "Search for new literature that directly addresses this reviewed coverage gap: "
+            + compact_gap,
+            ["gap:" + gap_sha],
+        )
     for key, node in active.items():
         if node["capability_id"] != PDF_PARSE_CAPABILITY:
             continue

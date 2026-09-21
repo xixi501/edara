@@ -84,6 +84,13 @@ class ResearchEvidenceAgentKernel:
                 drafts += repairs
                 drafts += designs
                 admission = self._evidence_admission(plan)
+                if admission is not None and supplement:
+                    from .evidence_planning import supplementation_exhausted
+                    if supplementation_exhausted(self.context):
+                        drafts = []
+                        admission['description'] += (
+                            ' The deterministic supplementation limit has been reached for this unresolved gap. '
+                            'Carry the recorded open questions into Proposal; do not claim the missing relation is established.')
                 if drafts or admission is not None:
                     from .parameterized_planning import catalogue
                     drafts, materials = catalogue(drafts)
@@ -283,10 +290,21 @@ class ResearchEvidenceAgentKernel:
         from .discovery_planning import proposal_recovery_nodes
         from .research_evidence_skills import EVIDENCE_COVERAGE_CAPABILITY
         recovery = proposal_recovery_nodes(plan)
-        if recovery and not any(n['node_id'] in recovery
-                and n['capability_id'] == EVIDENCE_COVERAGE_CAPABILITY
-                and n['state'] == 'verified' for n in plan['nodes']):
-            return None
+        covered = any(n['node_id'] in recovery and n['capability_id'] == EVIDENCE_COVERAGE_CAPABILITY
+                      and n['state'] == 'verified' for n in plan['nodes'])
+        if recovery and not covered:
+            if self.context is None or not hasattr(self.context, 'store'):
+                return None
+            # Explicit human supplementation must consume its new materials;
+            # it cannot admit an older coverage artifact.
+            if any(n['node_id'].startswith('node-human-supplement-') for n in plan['nodes']
+                   if n['node_id'] in recovery):
+                return None
+            from .evidence_planning import supplementation_exhausted
+            inspected_gap = any(n['node_id'] in recovery and n['capability_id'] == EVIDENCE_COVERAGE_CAPABILITY
+                                and n['state'] == 'invalidated' for n in plan['nodes'])
+            if not inspected_gap and not supplementation_exhausted(self.context):
+                return None
         from .run_control import control_config, derive_completion
         if control_config(self.context.store.view)['target'] == 'evidence-prefix':
             return None

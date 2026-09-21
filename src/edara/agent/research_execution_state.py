@@ -186,19 +186,21 @@ def reduce_research_plan(view, execution_ref, output_refs):
     elif not assessment["failed"]:
         if not discovery:
             supersede_competing_routes(nodes, capability=capability, node_id=node_id)
-            pending = list(nodes[node_id]['dependencies'])
-            supplement_prefixes = ('node-evidence-supplement-', 'node-human-supplement-')
-            supplement_lineage = node_id.startswith(supplement_prefixes)
-            while pending and not supplement_lineage:
-                dependency_id = pending.pop()
-                supplement_lineage = dependency_id.startswith(supplement_prefixes)
-                pending.extend(nodes[dependency_id]['dependencies'])
-            if (supplement_lineage
-                    and capability in {EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY}):
-                for key, prior in nodes.items():
-                    if (key != node_id and prior['state'] == 'verified'
-                            and prior['capability_id'] == capability):
-                        prior['state'] = 'superseded'
+        pending = list(nodes[node_id]['dependencies'])
+        supplement_prefixes = ('node-evidence-supplement-', 'node-human-supplement-')
+        supplement_lineage = node_id.startswith(supplement_prefixes)
+        while pending and not supplement_lineage:
+            dependency_id = pending.pop()
+            supplement_lineage = dependency_id.startswith(supplement_prefixes)
+            pending.extend(nodes[dependency_id]['dependencies'])
+        # A supplemental graph replaces the current projection even while
+        # discovery is active. Its prior graph and attempts remain immutable.
+        if (supplement_lineage
+                and capability in {EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY}):
+            for key, prior in nodes.items():
+                if (key != node_id and prior['state'] == 'verified'
+                        and prior['capability_id'] == capability):
+                    prior['state'] = 'superseded'
         reduction = kernel.reduce_native_execution(view=view, invocation_id=call["invocation_id"],
                                                    result=result, output_refs=refs)
         for node in reduction.continuations:

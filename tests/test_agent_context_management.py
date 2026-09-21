@@ -75,7 +75,10 @@ def test_evidence_partitions_preserve_shared_constraints_and_indivisible_source_
                                               dict(role='user', content=prompt)]) <= 6500
     port = DeepSeekEvidenceProposer(Probe())
     plan = {'needs': [{'need': 'conflict_failure', 'search_hint': 'Check failure cases.'}]}
-    atoms = {'atoms': [{'condition': 'Development data only; no causal inference.'}]}
+    atoms = {'atoms': [{'atom_id': 'atom-a', 'candidate_id': 'paper-a',
+                        'technical_atom': {
+                            'condition': 'Development data only; no causal inference.'
+                        }}]}
     gap = {'description': 'The contradictory result must remain visible.'}
     chunks = [dict(chunk_id='chunk-' + str(i), text=('Source %d. ' % i) * size, char_start=i * 20000)
               for i, size in enumerate([350, 350, 900])]
@@ -89,7 +92,10 @@ def test_evidence_partitions_preserve_shared_constraints_and_indivisible_source_
         _, messages = port.statement_messages(evidence_plan=plan, atom_set=atoms,
             chunk_indexes=[group], evidence_gap=gap)
         body = json.loads(messages['prompt'])
-        assert (body['evidence_plan'], body['target_atoms'], body['evidence_gap']) == (plan, atoms, gap)
+        assert body['evidence_plan'] == plan
+        assert body['target_atoms'] == [{'atom_id': 'atom-a', 'candidate_id': 'paper-a',
+                                         'condition': 'Development data only; no causal inference.'}]
+        assert body['evidence_gap'] == gap
     assert queries and all(q['evidence_gap'] == gap for q in queries)
     # An oversized single chunk remains whole for the normal management path.
     _, last = port.statement_messages(evidence_plan=plan, atom_set=atoms,
@@ -213,6 +219,14 @@ def test_summary_partition_fits_smaller_independent_reviewer(tmp_path, monkeypat
             captured = context(store.view(), plan, piece, {'spans': [[0, 32]]})
             assert captured['token_count'] <= 3000
         transport.responses = iter([json.dumps({'spans': [[0, 32]]})])
+        obtain = transport.obtain
+        def require_json_instruction(call_id):
+            request = store.read_object(ObjectRef.parse(transport.journal.record(call_id)['request_ref']))
+            # JSON-mode providers require a literal JSON instruction, even
+            # when the prompt already contains an example object.
+            assert any('json' in message['content'].lower() for message in request['messages'])
+            return obtain(call_id)
+        monkeypatch.setattr(transport, 'obtain', require_json_instruction)
         loop.step(created_at=f.NOW, policy_model=policy)
         assert len(summaries(store.view(), ref)) == 1
         assert transport.sends == 1

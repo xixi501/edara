@@ -77,6 +77,7 @@ def context_provenance(view, sha256=None):
         records.append(dict(plan_ref=ref.as_dict(), source_state_ref=plan['state_ref'],
             turn_id=plan['turn_id'], capability_id=plan['capability_id'], operation_id=plan['operation_id'],
             source_hashes=plan['source_hashes'], budget=plan['budget'],
+            capacity_diagnostic=plan.get('capacity_diagnostic'),
             resolved=view.reference('context_resolutions', key) is not None,
             batches=sorted(batches, key=lambda item: item['sequence']),
             summaries=sorted(summaries, key=lambda item: item['sequence']), results=results, calls=calls, work_coverage=coverage))

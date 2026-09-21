@@ -103,6 +103,14 @@ class ResearchWorkspaceV2:
         # do not create a second runtime-artifacts copy or a fictitious DB path.
         return self.store._blob_path(digest)
 
+    def active_evidence_relation_sha256s(self) -> set[str]:
+        from .evidence_state import read_evidence
+
+        return {
+            str(item["artifact"]["sha256"])
+            for item in read_evidence(self.store.view())
+        }
+
 
 class ResearchArtifactReadView:
     """Fixed research JSON plus explicitly scoped pending outputs; no writer."""
@@ -132,3 +140,11 @@ class ResearchArtifactReadView:
         if ref is None:
             raise StateStoreError("Research artifact is outside the fixed routing view.")
         return self.__view.read_object(ref)
+
+    def active_evidence_relation_sha256s(self) -> set[str]:
+        from .evidence_state import read_evidence
+
+        return {
+            str(item["artifact"]["sha256"])
+            for item in read_evidence(self.__view)
+        }

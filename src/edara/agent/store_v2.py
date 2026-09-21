@@ -206,6 +206,11 @@ class StateReadView:
     def state_ref(self) -> StateRef:
         return self.__reference
 
+    @property
+    def source_manifest(self) -> Mapping[str, object]:
+        """The immutable source binding, for compatibility-gated reducers."""
+        return MappingProxyType(dict(self.__store._metadata.get("source_manifest", {})))
+
     def reference(self, collection: str, key: str) -> ObjectRef | None:
         return self.__state.get((_key(collection), _key(key)))
 

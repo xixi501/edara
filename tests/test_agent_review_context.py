@@ -141,3 +141,56 @@ def test_reviewer_correction_uses_only_its_saved_feedback(tmp_path, monkeypatch)
             assert len(store.view().references('output_compositions')) == 1
             assert store.verify()['verdict']=='passed'
         finally: context.close()
+
+
+def test_screen_correction_matches_source_binding_and_rejects_forgery(tmp_path):
+    def accepted_screen(prompt):
+        base = prompt.split('\n<output_correction>')[0]
+        candidates = json.loads(base.split(' Candidates: ', 1)[1])
+        return json.dumps(dict(items=[dict(candidate_id=c['candidate_id'],
+            verdict='accepted', reason_code='synthetic_relevant') for c in candidates],
+            revision_requests=[], status='accepted', reason_code='synthetic_relevant'))
+
+    with create(tmp_path/'run') as store:
+        old, policy, _, reviewer, _ = f.setup(store, initialize=True)
+        context = NativeResearchContext(encoder=None, chunk_spans=spans, mode='lexical_baseline')
+        loop = NativeResearchLoop(store, registry=old.registry,
+            model_ports=(reviewer.model,), research_context=context)
+        policy.context_factory = context
+        reviewer.model.context_factory = context
+        try:
+            for _ in range(80):
+                context.synchronize(store)
+                turn = pending_turn(store.view()) or loop.select_next(created_at=f.NOW, policy_model=policy)
+                if (turn['selected_action']['capability_id'] == 'literature.screen'
+                        and turn['selected_action']['action_type'] == 'execute_skill'):
+                    break
+                loop.step(created_at=f.NOW, policy_model=policy)
+            else:
+                raise AssertionError('Synthetic run did not reach screening.')
+            identity = read_model_authorization(store.view())['roles']['scientific_reviewer']['identity']
+            transport = Transport(store, identity, ['{"wrong_field":true}', accepted_screen])
+            model = NativeResearchJSONModel(transport, role='scientific_reviewer',
+                context_factory=context, parameters=PARAMETERS)
+            screen_reviewer = GLMEvidenceReviewer(model)
+            screen_reviewer.identity = dict(research_fixture.FakeDiscoveryReviewer.identity)
+            loop.registry.resolve('literature.screen').reviewer = screen_reviewer
+            loop.model_ports = (model,)
+            loop.execute_pending(created_at=f.NOW)
+            assert len(store.view().references('output_feedback')) == 1
+            policy = NativePolicyModel(Transport(store, f.POLICY_IDENTITY, [choose_repair]),
+                context_factory=context, parameters=PARAMETERS)
+            loop.step(created_at=f.NOW, policy_model=policy)
+            loop.step(created_at=f.NOW, policy_model=policy)
+            assert transport.sends == 2
+            from edara.agent.research_context import literature_screen_input, validate_bound_model_input
+            binding = literature_screen_input(store.view(), role='scientific_reviewer',
+                invocation_id=model._operation_prefix)
+            assert '<output_correction>' in binding[1]['prompt']
+            validate_bound_model_input(binding, **binding[1])
+            with pytest.raises(StateStoreError, match='source-bound input'):
+                validate_bound_model_input(binding, system=binding[1]['system'],
+                    prompt=binding[1]['prompt'] + ' forged approval')
+            assert store.verify()['verdict'] == 'passed'
+        finally:
+            context.close()

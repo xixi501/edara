@@ -17,6 +17,12 @@ PAPER_CANDIDATE_V2_SCHEMA = "edara.paper-candidate/v2"
 LITERATURE_SEARCH_RECEIPT_V2_SCHEMA = "edara.literature-search-receipt/v2"
 
 
+LITERATURE_RETRIEVAL_REQUEST_SCHEMA = "edara.literature-retrieval-request/v1"
+
+
+SUPPLEMENT_RETRIEVAL_STATE_SCHEMA = "edara.supplement-retrieval-state/v1"
+
+
 PAPER_CANDIDATE_SET_V2_SCHEMA = "edara.paper-candidate-set/v2"
 
 
@@ -96,7 +102,31 @@ _ARXIV = re.compile(r"(?:\d{4}\.\d{4,5}|[A-Za-z][A-Za-z0-9.-]*/\d{7})(?:v[1-9]\d
 _OPENALEX = re.compile(r"W\d+\Z", re.IGNORECASE)
 
 
-_PROVIDERS = frozenset({"arxiv", "openalex", "local"})
+_PROVIDERS = frozenset(
+    {"arxiv", "openalex", "crossref", "semantic_scholar", "local"}
+)
+
+_SUPPLEMENT_PURPOSES = frozenset(
+    {"query_refinement", "candidate_discovery", "evidence_support", "citation_expansion"}
+)
+_USAGE_SCOPES = frozenset({"triage", "evidence", "identity", "proxy"})
+_RETRIEVAL_STATES = frozenset(
+    {
+        "open",
+        "retrieval_pending",
+        "candidates_found",
+        "screened",
+        "evidence_pending",
+        "evidence_reviewed",
+        "closed",
+        "inconclusive_provider",
+        "no_seed_found",
+        "no_relevant_candidate",
+        "partial_fulltext_unavailable",
+        "plan_error",
+        "design_accepted_with_gap",
+    }
+)
 
 
 def _exact(value: object, fields: set[str], context: str) -> Mapping[str, object]:
@@ -119,6 +149,135 @@ def _sha(value: object, context: str) -> str:
 
 def _optional_sha(value: object, context: str) -> str | None:
     return None if value is None else _sha(value, context)
+
+
+def validate_literature_retrieval_request(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "allowed_providers",
+            "gap_id",
+            "max_attempts",
+            "max_citation_hops",
+            "parent_state_sha256",
+            "purpose",
+            "query_revision",
+            "request_id",
+            "required_evidence_level",
+            "schema_version",
+            "usage_scope",
+        },
+        "LiteratureRetrievalRequest",
+    )
+    if raw["schema_version"] != LITERATURE_RETRIEVAL_REQUEST_SCHEMA:
+        raise ArtifactValidationError("LiteratureRetrievalRequest schema is unsupported.")
+    providers = sorted(_identifier(item, "Retrieval provider") for item in raw["allowed_providers"])
+    if not providers or len(providers) != len(set(providers)) or not set(providers) <= _PROVIDERS - {"local"}:
+        raise ArtifactValidationError("LiteratureRetrievalRequest providers are invalid.")
+    purpose = _identifier(raw["purpose"], "Retrieval purpose")
+    if purpose not in _SUPPLEMENT_PURPOSES:
+        raise ArtifactValidationError("LiteratureRetrievalRequest purpose is invalid.")
+    usage_scope = _identifier(raw["usage_scope"], "Retrieval usage scope")
+    if usage_scope not in _USAGE_SCOPES:
+        raise ArtifactValidationError("LiteratureRetrievalRequest usage scope is invalid.")
+    required = _identifier(raw["required_evidence_level"], "Retrieval evidence level")
+    if required not in {"metadata", "source_bound"}:
+        raise ArtifactValidationError("LiteratureRetrievalRequest evidence level is invalid.")
+    parent = _optional_sha(raw["parent_state_sha256"], "Retrieval parent state")
+    revision = raw["query_revision"]
+    attempts = raw["max_attempts"]
+    hops = raw["max_citation_hops"]
+    if any(isinstance(item, bool) or not isinstance(item, int) for item in (revision, attempts, hops)) or revision < 1 or not 1 <= attempts <= 8 or not 0 <= hops <= 2:
+        raise ArtifactValidationError("LiteratureRetrievalRequest bounds are invalid.")
+    normalized = {
+        "schema_version": LITERATURE_RETRIEVAL_REQUEST_SCHEMA,
+        "request_id": _identifier(raw["request_id"], "Retrieval request ID"),
+        "gap_id": _identifier(raw["gap_id"], "Retrieval gap ID"),
+        "parent_state_sha256": parent,
+        "purpose": purpose,
+        "usage_scope": usage_scope,
+        "required_evidence_level": required,
+        "allowed_providers": providers,
+        "query_revision": revision,
+        "max_attempts": attempts,
+        "max_citation_hops": hops,
+    }
+    return _content_derived(normalized, id_field="request_id", prefix="retrieval-request")
+
+
+def build_literature_retrieval_request(**fields: object) -> dict[str, object]:
+    body = {
+        "schema_version": LITERATURE_RETRIEVAL_REQUEST_SCHEMA,
+        "gap_id": fields["gap_id"],
+        "parent_state_sha256": fields.get("parent_state_sha256"),
+        "purpose": fields["purpose"],
+        "usage_scope": fields["usage_scope"],
+        "required_evidence_level": fields["required_evidence_level"],
+        "allowed_providers": sorted(fields["allowed_providers"]),
+        "query_revision": fields.get("query_revision", 1),
+        "max_attempts": fields.get("max_attempts", 2),
+        "max_citation_hops": fields.get("max_citation_hops", 1),
+    }
+    return validate_literature_retrieval_request(
+        {"request_id": _derived("retrieval-request", body), **body}
+    )
+
+
+def validate_supplement_retrieval_state(value: object) -> dict[str, object]:
+    raw = _exact(
+        value,
+        {
+            "candidate_ids",
+            "evidence_candidate_ids",
+            "failure_class",
+            "gap_id",
+            "request_sha256",
+            "schema_version",
+            "state_id",
+            "status",
+        },
+        "SupplementRetrievalState",
+    )
+    if raw["schema_version"] != SUPPLEMENT_RETRIEVAL_STATE_SCHEMA:
+        raise ArtifactValidationError("SupplementRetrievalState schema is unsupported.")
+    status = _identifier(raw["status"], "Supplement state")
+    if status not in _RETRIEVAL_STATES:
+        raise ArtifactValidationError("Supplement state is invalid.")
+    candidates = sorted(_identifier(item, "Supplement candidate") for item in raw["candidate_ids"])
+    evidence_candidates = sorted(_identifier(item, "Supplement evidence candidate") for item in raw["evidence_candidate_ids"])
+    if len(candidates) != len(set(candidates)) or len(evidence_candidates) != len(set(evidence_candidates)) or not set(evidence_candidates) <= set(candidates):
+        raise ArtifactValidationError("Supplement candidate IDs are invalid.")
+    failure = raw["failure_class"]
+    if failure is not None:
+        failure = _identifier(failure, "Supplement failure")
+    if status in {"inconclusive_provider", "no_seed_found", "no_relevant_candidate", "partial_fulltext_unavailable", "plan_error"} and failure is None:
+        raise ArtifactValidationError("Supplement terminal failure requires a failure class.")
+    normalized = {
+        "schema_version": SUPPLEMENT_RETRIEVAL_STATE_SCHEMA,
+        "state_id": _identifier(raw["state_id"], "Supplement state ID"),
+        "gap_id": _identifier(raw["gap_id"], "Supplement gap ID"),
+        "request_sha256": _sha(raw["request_sha256"], "Supplement request"),
+        "status": status,
+        "candidate_ids": candidates,
+        "evidence_candidate_ids": evidence_candidates,
+        "failure_class": failure,
+    }
+    return _content_derived(normalized, id_field="state_id", prefix="supplement-state")
+
+
+def build_supplement_retrieval_state(**fields: object) -> dict[str, object]:
+    body = {
+        "schema_version": SUPPLEMENT_RETRIEVAL_STATE_SCHEMA,
+        "gap_id": fields["gap_id"],
+        "request_sha256": fields["request_sha256"],
+        "status": fields["status"],
+        "candidate_ids": sorted(fields.get("candidate_ids", [])),
+        "evidence_candidate_ids": sorted(fields.get("evidence_candidate_ids", [])),
+        "failure_class": fields.get("failure_class"),
+    }
+    return validate_supplement_retrieval_state(
+        {"state_id": _derived("supplement-state", body), **body}
+    )
 
 
 def _text(value: object, context: str, *, limit: int = 8192) -> str:
@@ -506,6 +665,11 @@ def validate_paper_candidate_v2(value: object) -> dict[str, object]:
     ]
     if len(location_keys) != len(set(location_keys)):
         raise ArtifactValidationError("PaperCandidate access locations are duplicated.")
+    abstract = raw["abstract"]
+    if not isinstance(abstract, str) or len(abstract) > 8192 or any(
+        ord(character) < 32 and character not in "\n\t" for character in abstract
+    ) or (not abstract.strip() and raw["merge_basis"] != "metadata_only"):
+        raise ArtifactValidationError("PaperCandidate v2 abstract is invalid.")
     normalized = {
         "schema_version": PAPER_CANDIDATE_V2_SCHEMA,
         "candidate_id": _identifier(raw["candidate_id"], "PaperCandidate v2 ID"),
@@ -517,7 +681,7 @@ def validate_paper_candidate_v2(value: object) -> dict[str, object]:
             raw["authors"], "PaperCandidate v2 authors", allow_empty=False
         ),
         "year": year,
-        "abstract": _text(raw["abstract"], "PaperCandidate v2 abstract"),
+        "abstract": abstract.strip(),
         "retrieval_origins": origins,
         "access_locations": locations,
         "identity_verified": True,
@@ -1942,6 +2106,34 @@ _EVIDENCE_NEEDS = frozenset(
 )
 
 
+def validate_evidence_need_bindings(*, needs, focus, atoms):
+    """Validate one complete or deterministic atom-shard need response."""
+    if not isinstance(needs, list) or not isinstance(focus, Mapping) or not isinstance(atoms, list):
+        raise ArtifactValidationError('Evidence needs binding inputs are invalid.')
+    known = {str(item['atom_id']) for item in atoms if isinstance(item, Mapping) and isinstance(item.get('atom_id'), str)}
+    groups = {key: {str(item) for item in focus.get(key, [])} for key in ('core', 'supporting', 'context')}
+    if any(group - known for group in groups.values()):
+        raise ArtifactValidationError('Evidence focus references an unknown atom.')
+    seen = set()
+    by_atom = {}
+    for item in needs:
+        if not isinstance(item, Mapping) or set(item) != {'atom_id', 'need', 'priority', 'search_hint'}:
+            raise ArtifactValidationError('Evidence need fields are invalid.')
+        atom_id, need = str(item['atom_id']), str(item['need'])
+        if atom_id not in known or need not in _EVIDENCE_NEEDS:
+            raise ArtifactValidationError('Evidence need references an unknown atom or need type.')
+        key = (atom_id, need)
+        if key in seen:
+            raise ArtifactValidationError('Evidence needs contain a duplicate atom/need pair.')
+        seen.add(key)
+        by_atom.setdefault(atom_id, set()).add(need)
+    for atom_id in groups['core']:
+        current = by_atom.get(atom_id, set())
+        if 'direct_validation' not in current or not ({'boundary_condition', 'conflict_failure'} & current):
+            raise ArtifactValidationError(f'Evidence core atom lacks required coverage: {atom_id}.')
+    return needs
+
+
 _EVIDENCE_RELATIONS = frozenset({"bounds", "contradicts", "extends", "supports"})
 
 
@@ -2492,6 +2684,8 @@ STAGE0_V2_VALIDATORS = {
     PAPER_CANDIDATE_SET_V2_SCHEMA: validate_paper_candidate_set_v2,
     CANDIDATE_REVIEW_V2_SCHEMA: validate_candidate_review_v2,
     LITERATURE_SHORTLIST_V2_SCHEMA: validate_literature_shortlist_v2,
+    LITERATURE_RETRIEVAL_REQUEST_SCHEMA: validate_literature_retrieval_request,
+    SUPPLEMENT_RETRIEVAL_STATE_SCHEMA: validate_supplement_retrieval_state,
 }
 
 

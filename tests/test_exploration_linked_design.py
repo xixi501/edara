@@ -5,6 +5,8 @@ import pytest
 
 from edara.agent.exploration_design import (
     linked_revision_projection,
+    linked_repair_inputs,
+    linked_repair_output_projection,
     revise_linked_design,
     validate_linked_revision,
 )
@@ -152,6 +154,31 @@ def test_linked_revision_projection_bounds_long_unchanged_fields():
     assert len(json.dumps(projection)) < len(json.dumps(method))
 
 
+def test_incomplete_optional_experiment_repair_does_not_duplicate_full_body():
+    _, base, _ = materials()
+    previous = {
+        'hypothesis': deepcopy(base['candidate']),
+        'method': deepcopy(base['method']),
+        'experiment': {
+            key: deepcopy(value) for key, value in base['experiment'].items()
+            if key != 'subject_api'
+        },
+        'responses': [],
+        'reason': 'repair the execution target fields',
+    }
+    previous['experiment']['execution_target'] = 'subject_api'
+    inputs = dict(candidate=base['candidate'], method=base['method'],
+                  experiment=base['experiment'], issues=[], strategy='revise_experiment')
+    projected = linked_repair_inputs(inputs, previous)
+    assert projected['candidate'] == inputs['candidate']
+    assert projected['method'] == inputs['method']
+    assert projected['experiment'] == base['experiment']
+    compact = linked_repair_output_projection(projected, previous)
+    assert compact['experiment']['status'] == 'incomplete_output'
+    assert 'subject_api' in compact['experiment']['missing_fields']
+    assert len(json.dumps(compact, ensure_ascii=False)) < len(json.dumps(previous, ensure_ascii=False))
+
+
 @pytest.mark.parametrize('replacement', ['complete', 'null', 'incomplete'])
 def test_linked_output_repair_preserves_candidate_sources_and_required_originals(replacement):
     from edara.agent.output_feedback import corrected_output_prompt
@@ -173,7 +200,11 @@ def test_linked_output_repair_preserves_candidate_sources_and_required_originals
     head, tail = result.split('\n<output_correction>\n')
     shown = json.loads(head)
     correction = json.loads(tail.split('\n</output_correction>')[0])
-    assert correction['previous_output'] == payload
+    if replacement == 'incomplete':
+        assert correction['previous_output']['method']['status'] == 'incomplete_output'
+        assert 'inputs' in correction['previous_output']['method']['missing_fields']
+    else:
+        assert correction['previous_output'] == payload
     assert correction['errors'] == feedback['errors']
     assert shown['inputs']['issues'] == inputs['issues']
     assert shown['resource_summary'] == prompt['resource_summary']

@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import control_fixture as f
 from test_agent_discovery_planning import advance
-from edara.agent.atomization_planning import selected_materials
+from edara.agent.atomization_planning import selected_materials, _source_retry_allowed
 from edara.agent.parameterized_planning import turn_materials
 from edara.agent.discovery_planning import prepare_discovery_batch
 from edara.agent.plan_state import read_plan
@@ -32,6 +32,29 @@ def shortlist(loop, policy):
 def choose_one_source(view, default):
     return next(a for a in view['legal_actions'] if a['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY
                 and len(selected_materials(a)) == 1)
+
+
+def test_identity_unresolved_source_without_routes_is_not_resubmitted():
+    candidate = {'candidate_id': 'source-without-route', 'access_locations': []}
+    assert not _source_retry_allowed(candidate, {'status': 'identity_unresolved'})
+    assert _source_retry_allowed(candidate, {'status': 'rate_limited'})
+    assert _source_retry_allowed(
+        {'candidate_id': 'source-with-route', 'access_locations': [{'url': 'https://example.test'}]},
+        {'status': 'identity_unresolved'},
+    )
+    assert _source_retry_allowed(candidate, None)
+
+
+def test_unavailable_source_is_not_resubmitted_without_a_new_route():
+    candidate = {'candidate_id': 'blocked', 'access_locations': [
+        {'provider': 'openalex', 'location_type': 'openalex_oa_pdf', 'locator': 'https://cambridge.test/a'}]}
+    prior = {'status': 'unavailable', 'route_keys': [
+        ('openalex', 'openalex_oa_pdf', 'https://cambridge.test/a')],
+        'failure_reasons': ['route_host_not_allowed']}
+    assert not _source_retry_allowed(candidate, prior)
+    candidate['access_locations'].append(
+        {'provider': 'crossref', 'location_type': 'landing_page', 'locator': 'https://doi.test/a'})
+    assert _source_retry_allowed(candidate, prior)
 
 
 def test_focus_retirement_preserves_invalidated_terminal_nodes():

@@ -94,6 +94,32 @@ def query_plan_revision_available(history):
     return revisions < MAX_QUERY_PLAN_REVISIONS_PER_SCREEN
 
 
+def _search_retry_exhausted(receipts):
+    """Transport receipt identities are not evidence of retrieval progress."""
+    if len(receipts) < 3:
+        return False
+    failures = []
+    for receipt in receipts[-3:]:
+        attempts = receipt['provider_attempts']
+        if (receipt['candidates'] or not attempts
+                or any(p['status'] not in {'unavailable', 'failed'} for p in attempts)):
+            return False
+        failures.append(sorted((p['provider'], p['status'], p['reason_code']) for p in attempts))
+    return failures[0] == failures[1] == failures[2]
+
+
+def _retry_circuit_enabled(context):
+    """Do not reinterpret historical turns after a source change."""
+    manifest = getattr(context.store, 'source_manifest', None)
+    if manifest is None:
+        return True
+    from .runtime import package_sources
+    return manifest == {
+        'runtime_schema': 'edara.agent-runtime/v1',
+        'package_sources': package_sources(),
+    }
+
+
 def choices(context, *, after_shortlist=False):
     """Offer runnable capabilities from committed inputs, not a fixed successor table.
 
@@ -191,9 +217,10 @@ def choices(context, *, after_shortlist=False):
             'Explain what should change in research_intent. Committed retrieval feedback: '
             + json.dumps(feedback, ensure_ascii=True, separators=(',', ':')))
 
+    history = execution_history(reader)
     current_query_nodes = [
         item['skill_invocation']['plan_node_id']
-        for item in execution_history(reader)
+        for item in history
         if item['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
         and item['skill_invocation']['plan_node_id'] in active
     ]
@@ -203,19 +230,19 @@ def choices(context, *, after_shortlist=False):
             continue
         query_plan = context.workspace.read_json(outputs[key]['query_plan_sha256'])
         for index, query in enumerate(query_plan['queries']):
-            previous = [k for k, n in nodes.items() if k in outputs and n['capability_id'] == SEARCH_CAPABILITY
-                        and key in n['dependencies'] and k.endswith(f'-q{index}')]
+            previous = [item['skill_invocation']['plan_node_id'] for item in history
+                        if item['skill_invocation']['capability_id'] == SEARCH_CAPABILITY
+                        and (k := item['skill_invocation']['plan_node_id']) in outputs
+                        and k in nodes and key in nodes[k]['dependencies'] and k.endswith(f'-q{index}')]
             if previous:
                 receipts = [context.workspace.read_json(outputs[k]['search_receipt_sha256']) for k in previous]
                 statuses = {str(p['status']) for r in receipts for p in r['provider_attempts']}
                 if 'completed' in statuses or ('zero_results' in statuses and not ({'unavailable', 'failed'} & statuses)):
                     continue
-                # A mixed provider fault is retryable, but retrying the same
-                # content-identical receipt indefinitely only burns network
-                # budget.  After two attempts, leave the choice to Policy:
-                # wait/retry through an explicitly selected route, revise the
-                # query after a completed zero-result, or switch materials.
-                if len({outputs[k]['search_receipt_sha256'] for k in previous}) <= 1 and len(previous) >= 3:
+                # Three consecutive equivalent outages exhaust this unchanged
+                # query route. Request hashes can differ without any recovery;
+                # other queries and committed material routes remain available.
+                if _retry_circuit_enabled(context) and _search_retry_exhausted(receipts):
                     continue
             explanation = ('Retry the same query after the provider backoff, then use the other enabled '
                            'providers if the current provider remains unavailable: '

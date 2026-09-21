@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import os
+
 import logging
 
 import threading
@@ -28,6 +30,9 @@ from edara.network_policy import NetworkOperation, NetworkPolicy, NetworkMode, l
 from edara.search.arxiv_fulltext import ArxivPdfArtifact, ArxivPdfError, DEFAULT_PDF_MAX_BYTES, MAX_PDF_BYTES, canonicalize_arxiv_pdf_url, fetch_arxiv_pdf as _fetch_arxiv_pdf, normalize_arxiv_id
 
 from edara.search.openalex_fulltext import OpenAlexOaPdfArtifact, fetch_openalex_oa_pdf as _fetch_openalex_oa_pdf
+from edara.search.providers import provider_config, validate_provider_names
+from edara.search.provider_health import ProviderHealthJournal
+from edara.search.literature_index import LiteratureIndex
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +108,8 @@ _provider_call_locks = {
     # Stage 0 checks its circuit while holding this lock, then delegates to
     # provider methods that also hold it.
     "openalex": threading.RLock(),
+    "crossref": threading.RLock(),
+    "semantic_scholar": threading.RLock(),
 }
 
 @dataclass
@@ -342,6 +349,8 @@ class SearchAdapter:
         network_policy: NetworkPolicy | None = None,
         network_cache: NetworkCache | None = None,
         request_transport=None,
+        sources: tuple[str, ...] | list[str] = ("arxiv", "openalex"),
+        provider_settings: dict[str, object] | None = None,
     ):
         self.proxy = proxy
         self.rate_limit_delay = rate_limit_delay
@@ -364,6 +373,14 @@ class SearchAdapter:
         self.stage0_primary_min_results = stage0_primary_min_results
         self.openalex_enabled = openalex_enabled
         self.stage0_openalex_supplement = stage0_openalex_supplement
+        try:
+            self.sources = validate_provider_names(sources)
+        except ValueError as error:
+            raise SearchAPIError(str(error)) from error
+        try:
+            self.provider_settings = provider_config(provider_settings)
+        except ValueError as error:
+            raise SearchAPIError(str(error)) from error
         self.arxiv_pdf_max_bytes = arxiv_pdf_max_bytes
         self._last_request = 0.0
         # Scheduling is local to one adapter/run.  Cross-run cooldowns are
@@ -382,6 +399,22 @@ class SearchAdapter:
         self.network_cache = network_cache
         self._policy_enforced = network_policy is not None
         self.request_transport = request_transport
+        self._health_journal = (
+            ProviderHealthJournal(self.network_cache.root / "provider-health.json")
+            if self.network_cache is not None
+            else None
+        )
+        self.literature_index = (
+            LiteratureIndex(self.network_cache.root / "literature.sqlite3")
+            if self.network_cache is not None
+            else None
+        )
+        self._network_events: list[dict[str, object]] = []
+
+    def _index_papers(self, papers: list[SearchPaper]) -> list[SearchPaper]:
+        if self.literature_index is not None and papers:
+            self.literature_index.upsert(papers)
+        return papers
 
     @classmethod
     def from_config(
@@ -403,14 +436,11 @@ class SearchAdapter:
         proxy = search_cfg.get("proxy", "")
         rate_limit_delay = float(search_cfg.get("rate_limit_delay", 1.0))
         sources = search_cfg.get("sources", ["arxiv", "openalex"])
-        if not isinstance(sources, list) or not all(
-            isinstance(item, str) for item in sources
-        ):
-            raise SearchAPIError("search.sources must be a list of provider names")
-        if sources != ["arxiv", "openalex"]:
-            raise SearchAPIError(
-                "search.sources must be exactly ['arxiv', 'openalex']"
-            )
+        try:
+            source_names = validate_provider_names(sources)
+            provider_settings = provider_config(search_cfg.get("providers"))
+        except ValueError as error:
+            raise SearchAPIError(str(error)) from error
         policy = network_policy or load_network_policy(
             cfg,
             config_dir=Path(config_path).resolve().parent,
@@ -437,6 +467,8 @@ class SearchAdapter:
             ),
             network_policy=network_policy or policy,
             network_cache=cache,
+            sources=source_names,
+            provider_settings=provider_settings,
         )
 
     def _build_opener(self):
@@ -476,6 +508,10 @@ class SearchAdapter:
             self._provider_next_request[provider] = max(
                 ready, self._provider_next_request.get(provider, ready)
             )
+        if self._health_journal is not None:
+            self._health_journal.mark(
+                provider, category="rate_limited", cooldown_seconds=seconds
+            )
 
     def stage0_search_trace(self) -> dict[str, object]:
         trace = getattr(self._stage0_trace, "value", None)
@@ -483,11 +519,20 @@ class SearchAdapter:
 
     def _provider_is_degraded(self, provider: str) -> bool:
         with self._degraded_provider_lock:
-            return provider in self._degraded_providers
+            if provider in self._degraded_providers:
+                return True
+        return self._health_journal.is_degraded(provider) if self._health_journal else False
 
     def _mark_provider_degraded(self, provider: str) -> None:
         with self._degraded_provider_lock:
             self._degraded_providers.add(provider)
+        if self._health_journal is not None:
+            self._health_journal.mark(
+                provider, category="provider_unavailable", cooldown_seconds=300
+            )
+
+    def provider_health_snapshot(self) -> dict[str, object]:
+        return self._health_journal.snapshot() if self._health_journal else {"schema_version": 1, "providers": {}}
 
     def _cache_fingerprint(self, provider: str, operation: str, url: str) -> str:
         return request_fingerprint(
@@ -519,6 +564,40 @@ class SearchAdapter:
                     getattr(error, "category", "cache_invalid")
                 ) from error
             return None
+
+    def _stale_payload(self, provider: str, operation: str, url: str):
+        """Return a validated stale entry only for explicit live-failure use."""
+        if (
+            not self._policy_enforced
+            or self.network_cache is None
+            or self.network_policy.mode is NetworkMode.OFFLINE
+        ):
+            return None
+        try:
+            entry = self.network_cache.read_stale(
+                provider, operation, self._cache_fingerprint(provider, operation, url)
+            )
+        except Exception:
+            return None
+        self._network_events.append(
+            {
+                "provider": provider,
+                "operation": operation,
+                "status": "cache_stale_fallback",
+                "fetched_at": entry.get("fetched_at"),
+                "age_seconds": entry.get("age_seconds"),
+            }
+        )
+        return entry
+
+    def network_events(self) -> list[dict[str, object]]:
+        return [dict(item) for item in self._network_events]
+
+    def search_local(self, query: str, *, limit: int = 20) -> list[dict[str, object]]:
+        """Search only the topic-scope index; never performs a network call."""
+        if self.literature_index is None:
+            return []
+        return self.literature_index.search(query, limit=limit)
 
     def _open_transport(self, request, url: str, operation: NetworkOperation):
         if not self._policy_enforced:
@@ -573,7 +652,7 @@ class SearchAdapter:
         for attempt in range(3):
             try:
                 self._rate_limit()
-                req = urllib.request.Request(url, headers={"User-Agent": "E-DARA/1.0"})
+                req = urllib.request.Request(url, headers=self._provider_headers(provider))
                 with self._open_transport(
                     req, url, NetworkOperation.LITERATURE_FETCH
                 ) as resp:
@@ -582,18 +661,31 @@ class SearchAdapter:
                 return body
             except urllib.error.HTTPError as error:
                 if error.code in (429, 503):
-                    time.sleep(10 * (attempt + 1))
+                    time.sleep(_retry_after_seconds(error, default=10 * (attempt + 1)))
                     last_error = _safe_error_category(error)
                     continue
+                stale = self._stale_payload(provider, operation, url)
+                if stale is not None:
+                    payload = stale.get("payload")
+                    if isinstance(payload, dict) and isinstance(payload.get("body"), str):
+                        return payload["body"]
                 raise SearchAPIError(_safe_error_category(error)) from error
             except (urllib.error.URLError, OSError, TimeoutError) as error:
                 last_error = _safe_error_category(error)
                 if attempt < 2:
                     time.sleep(3**attempt)
                     continue
-                raise SearchAPIError(
-                    f"{provider} request failed: {last_error}"
-                ) from error
+                stale = self._stale_payload(provider, operation, url)
+                if stale is not None:
+                    payload = stale.get("payload")
+                    if isinstance(payload, dict) and isinstance(payload.get("body"), str):
+                        return payload["body"]
+                raise SearchAPIError(f"{provider} request failed: {last_error}") from error
+        stale = self._stale_payload(provider, operation, url)
+        if stale is not None:
+            payload = stale.get("payload")
+            if isinstance(payload, dict) and isinstance(payload.get("body"), str):
+                return payload["body"]
         raise SearchAPIError(last_error or "provider_error")
 
     # ── 搜索论文 ──────────────────────────────────────
@@ -667,6 +759,10 @@ class SearchAdapter:
                 "provider_status": provider_status,
             }
 
+        extra_providers = [
+            provider for provider in self.sources if provider not in {"arxiv", "openalex"}
+        ]
+
         if not papers and self.openalex_enabled:
             if self._provider_is_degraded("openalex"):
                 provider_status.append(
@@ -676,7 +772,16 @@ class SearchAdapter:
                         "returned_count": 0,
                     }
                 )
-                if arxiv_error is None:
+                # Keep the run-scoped circuit breaker effective even when
+                # arXiv failed for the same query. Re-entering OpenAlex here
+                # would repeat its bounded 429 backoff for every query.
+                if arxiv_error is not None and not extra_providers:
+                    raise SearchAPIError(
+                        "All literature providers failed "
+                        f"(arxiv={_safe_error_category(arxiv_error)}, "
+                        "openalex=circuit_open)"
+                    )
+                if not extra_providers:
                     return [], {
                         "degraded_providers": ["openalex"],
                         "provider_status": provider_status,
@@ -696,20 +801,41 @@ class SearchAdapter:
                         "returned_count": 0,
                     }
                 )
-                if arxiv_error is None:
+                if arxiv_error is None and not extra_providers:
                     return [], {
                         "degraded_providers": ["openalex"],
                         "provider_status": provider_status,
                     }
-                raise SearchAPIError(
-                    "All literature providers failed "
-                    f"(arxiv={_safe_error_category(arxiv_error)}, "
-                    f"openalex={_safe_error_category(error)})"
-                ) from error
+                if not extra_providers:
+                    raise SearchAPIError(
+                        "All literature providers failed "
+                        f"(arxiv={_safe_error_category(arxiv_error)}, "
+                        f"openalex={_safe_error_category(error)})"
+                    ) from error
+        extra_failures: list[str] = []
+        for provider in extra_providers:
+            if self._provider_is_degraded(provider):
+                provider_status.append({"provider": provider, "status": "circuit_open", "returned_count": 0})
+                extra_failures.append(f"{provider}=circuit_open")
+                continue
+            try:
+                extra_papers = self.search_provider(
+                    provider, query, limit=limit, year_from=year_from, year_to=year_to
+                )
+                provider_status.append({"provider": provider, "status": "ok", "returned_count": len(extra_papers)})
+                if extra_papers:
+                    return extra_papers, {"degraded_providers": [], "provider_status": provider_status}
+            except SearchAPIError as error:
+                self._mark_provider_degraded(provider)
+                category = _safe_error_category(error)
+                provider_status.append({"provider": provider, "status": "unavailable", "category": category, "returned_count": 0})
+                extra_failures.append(f"{provider}={category}")
         if not papers and arxiv_error is not None:
             raise SearchAPIError(
                 "All configured literature providers failed "
-                f"(arxiv={_safe_error_category(arxiv_error)})"
+                f"(arxiv={_safe_error_category(arxiv_error)}"
+                + (", " + ", ".join(extra_failures) if extra_failures else "")
+                + ")"
             )
         return papers, {
             "degraded_providers": [],
@@ -776,6 +902,25 @@ class SearchAdapter:
                     }
                 )
 
+        for provider in self.sources:
+            if provider in {"arxiv", "openalex"}:
+                continue
+            if len(papers) >= self.stage0_primary_min_results:
+                break
+            attempted_providers.append(provider)
+            try:
+                papers.extend(
+                    self.search_provider(
+                        provider,
+                        supplement_query,
+                        limit=limit,
+                        year_from=year_from,
+                        year_to=year_to,
+                    )
+                )
+            except SearchAPIError as error:
+                errors.append({"provider": provider, "category": _safe_error_category(error)})
+
         provider_result_counts: dict[str, int] = {}
         for paper in papers:
             provider_result_counts[paper.provider] = (
@@ -800,6 +945,8 @@ class SearchAdapter:
     ) -> list[SearchPaper]:
         """Search exactly one named literature provider for Agent Skills."""
 
+        if provider not in self.sources:
+            raise SearchAPIError("literature_provider_disabled")
         if provider == "arxiv":
             return [
                 paper
@@ -814,7 +961,56 @@ class SearchAdapter:
             if papers is None:
                 raise SearchAPIError("openalex_circuit_unavailable")
             return papers
+        if provider == "crossref":
+            try:
+                return self._search_crossref(query, limit, year_from, year_to)
+            except SearchAPIError:
+                self._mark_provider_degraded(provider)
+                raise
+        if provider == "semantic_scholar":
+            try:
+                return self._search_semantic_scholar(query, limit, year_from, year_to)
+            except SearchAPIError:
+                self._mark_provider_degraded(provider)
+                raise
         raise SearchAPIError("literature_provider_unsupported")
+
+    def _provider_settings(self, provider: str) -> dict[str, object]:
+        value = self.provider_settings.get(provider, {})
+        return value if isinstance(value, dict) else {}
+
+    def _provider_headers(self, provider: str) -> dict[str, str]:
+        settings = self._provider_settings(provider)
+        user_agent = str(settings.get("user_agent") or "E-DARA/1.0")
+        mailto = str(settings.get("mailto") or "")
+        if not mailto:
+            env_name = {
+                "openalex": "OPENALEX_MAILTO",
+                "crossref": "CROSSREF_MAILTO",
+            }.get(provider)
+            mailto = os.getenv(env_name, "") if env_name else ""
+        if mailto:
+            user_agent = f"{user_agent} (mailto:{mailto})"
+        return {
+            "Accept": "application/json",
+            "User-Agent": user_agent,
+        }
+
+    def _provider_url(self, provider: str, url: str) -> str:
+        if provider == "openalex":
+            params = []
+            setting = self._provider_settings(provider)
+            api_key_env = str(setting.get("api_key_env") or "OPENALEX_API_KEY")
+            api_key = os.getenv(api_key_env, "").strip()
+            if api_key:
+                params.append(("api_key", api_key))
+            mailto = str(setting.get("mailto") or os.getenv("OPENALEX_MAILTO", "")).strip()
+            if mailto:
+                params.append(("mailto", mailto))
+            if params:
+                separator = "&" if "?" in url else "?"
+                url = url + separator + urllib.parse.urlencode(params)
+        return url
 
     def _search_stage0_openalex(
         self,
@@ -898,7 +1094,7 @@ class SearchAdapter:
 
         papers = _parse_arxiv_feed(raw)
         logger.info("arXiv search returned %d results", len(papers))
-        return papers
+        return self._index_papers(papers)
 
     def fetch_arxiv_pdf(
         self,
@@ -968,7 +1164,9 @@ class SearchAdapter:
             filters.append(f"to_publication_date:{year_to}-12-31")
         if filters:
             params["filter"] = ",".join(filters)
-        url = f"{self.OPENALEX_BASE}?{urllib.parse.urlencode(params)}"
+        url = self._provider_url(
+            "openalex", f"{self.OPENALEX_BASE}?{urllib.parse.urlencode(params)}"
+        )
 
         try:
             with _provider_call_locks["openalex"]:
@@ -1022,8 +1220,10 @@ class SearchAdapter:
                     )
                 )
             logger.info("OpenAlex search returned %d results", len(papers))
-            return papers
+            return self._index_papers(papers)
         except ArtifactValidationError:
+            raise
+        except SearchAPIError:
             raise
         except Exception as error:
             category = _safe_error_category(error)
@@ -1031,6 +1231,147 @@ class SearchAdapter:
             failure = SearchAPIError(f"OpenAlex search failed: {category}")
             failure.category = category
             raise failure from error
+
+    def _search_crossref(
+        self, query: str, limit: int, year_from: int | None, year_to: int | None
+    ) -> list[SearchPaper]:
+        params = {
+            "query.bibliographic": query,
+            "rows": min(limit, 50),
+        }
+        if year_from is not None:
+            params["filter"] = f"from-pub-date:{year_from}-01-01"
+        if year_to is not None:
+            params["filter"] = (
+                f"{params.get('filter', '')},until-pub-date:{year_to}-12-31"
+            ).lstrip(",")
+        url = f"https://api.crossref.org/works?{urllib.parse.urlencode(params)}"
+        with _provider_call_locks["crossref"]:
+            data = self._get_json(url, provider="crossref", operation="search", retries=2)
+        message = data.get("message", {}) if isinstance(data, dict) else {}
+        items = message.get("items", []) if isinstance(message, dict) else []
+        papers: list[SearchPaper] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            doi = str(item.get("DOI", "") or "").strip()
+            title_values = item.get("title") or []
+            title = str(title_values[0] if title_values else "").strip()
+            if not doi or not title:
+                continue
+            published = item.get("published-print") or item.get("published-online") or item.get("issued") or {}
+            date_parts = published.get("date-parts", [[]]) if isinstance(published, dict) else [[]]
+            year = int(date_parts[0][0]) if date_parts and date_parts[0] else 0
+            if year_from is not None and year and year < year_from:
+                continue
+            if year_to is not None and year and year > year_to:
+                continue
+            authors = [
+                " ".join(str(author.get(key, "")).strip() for key in ("given", "family") if author.get(key))
+                for author in item.get("author", [])
+                if isinstance(author, dict) and (author.get("given") or author.get("family"))
+            ]
+            papers.append(
+                SearchPaper(
+                    title=title,
+                    authors=authors or ["Unknown"],
+                    year=year or 1900,
+                    venue=str((item.get("container-title") or [""])[0] or ""),
+                    abstract=str(item.get("abstract", "") or "").replace("<jats:p>", "").replace("</jats:p>", ""),
+                    provider="crossref",
+                    provider_record_id=doi,
+                    abs_url=f"https://doi.org/{doi}",
+                    doi=doi,
+                    published_date="-".join(str(part) for part in (date_parts[0] if date_parts else [])),
+                )
+            )
+        return self._index_papers(papers)
+
+    def _search_semantic_scholar(
+        self, query: str, limit: int, year_from: int | None, year_to: int | None
+    ) -> list[SearchPaper]:
+        params = {
+            "query": query,
+            "limit": min(limit, 100),
+            "fields": "title,abstract,authors,year,venue,externalIds,openAccessPdf,citationCount,publicationDate",
+        }
+        if year_from is not None:
+            params["year"] = f"{year_from}-"
+        if year_to is not None:
+            params["year"] = f"{year_from or 1900}-{year_to}"
+        url = f"https://api.semanticscholar.org/graph/v1/paper/search?{urllib.parse.urlencode(params)}"
+        settings = self._provider_settings("semantic_scholar")
+        api_key_env = str(settings.get("api_key_env") or "SEMANTIC_SCHOLAR_API_KEY")
+        api_key = os.getenv(api_key_env, "").strip()
+        cached = self._cached_payload("semantic_scholar", "search", url)
+        if cached is not None:
+            data = cached.get("body") if isinstance(cached, dict) else None
+        else:
+            if self._policy_enforced:
+                self.network_policy.require_live(NetworkOperation.LITERATURE_FETCH)
+            headers = self._provider_headers("semantic_scholar")
+            if api_key:
+                headers["x-api-key"] = api_key
+            last_error: Exception | None = None
+            for attempt in range(2):
+                self._provider_rate_limit("semantic_scholar")
+                req = urllib.request.Request(url, headers=headers)
+                try:
+                    with self._open_transport(req, url, NetworkOperation.LITERATURE_FETCH) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                    self._write_cached_payload("semantic_scholar", "search", url, {"body": data})
+                    break
+                except urllib.error.HTTPError as error:
+                    last_error = error
+                    if error.code in (429, 503) and attempt == 0:
+                        wait = _retry_after_seconds(error, default=2.0)
+                        self._provider_cooldown("semantic_scholar", wait)
+                        time.sleep(wait)
+                        continue
+                    failure = SearchAPIError(_safe_error_category(error))
+                    failure.category = _safe_error_category(error)
+                    raise failure from error
+                except Exception as error:
+                    last_error = error
+                    if attempt == 0:
+                        time.sleep(1.0)
+                        continue
+                    failure = SearchAPIError(f"semantic_scholar request failed: {_safe_error_category(error)}")
+                    failure.category = _safe_error_category(error)
+                    raise failure from error
+            else:
+                failure = SearchAPIError("semantic_scholar request failed: provider_error")
+                failure.category = "provider_error"
+                raise failure from last_error
+        rows = data.get("data", []) if isinstance(data, dict) else []
+        papers: list[SearchPaper] = []
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            external = item.get("externalIds") or {}
+            doi = str(external.get("DOI", "") or "")
+            arxiv_id = str(external.get("ArXiv", "") or "")
+            if not doi and not arxiv_id:
+                continue
+            oa = item.get("openAccessPdf") or {}
+            papers.append(
+                SearchPaper(
+                    arxiv_id=arxiv_id,
+                    title=str(item.get("title", "") or ""),
+                    authors=[str(author.get("name", "")) for author in item.get("authors", []) if isinstance(author, dict) and author.get("name")],
+                    year=int(item.get("year") or 1900),
+                    venue=str(item.get("venue", "") or ""),
+                    abstract=str(item.get("abstract", "") or ""),
+                    citation_count=int(item.get("citationCount") or 0),
+                    provider="semantic_scholar",
+                    provider_record_id=str(item.get("paperId", "") or doi or arxiv_id),
+                    abs_url=f"https://doi.org/{doi}" if doi else (f"https://arxiv.org/abs/{arxiv_id}" if arxiv_id else ""),
+                    pdf_url=str(oa.get("url", "") or "") if isinstance(oa, dict) else "",
+                    doi=doi,
+                    published_date=str(item.get("publicationDate", "") or ""),
+                )
+            )
+        return self._index_papers(papers)
 
     # ── 获取引用 ──────────────────────────────────────
 
@@ -1198,17 +1539,14 @@ class SearchAdapter:
                 self._provider_rate_limit(provider)
                 req = urllib.request.Request(
                     url,
-                    headers={
-                        "Accept": "application/json",
-                        "User-Agent": "E-DARA/1.0 (Academic Research Agent; mailto:research@example.com)",
-                    },
+                    headers=self._provider_headers(provider),
                 )
                 with self._open_transport(
                     req, url, NetworkOperation.LITERATURE_FETCH
                 ) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as e:
-                if e.code == 429:  # Rate limited
+                if e.code in (429, 503):  # Rate limited or provider overload
                     wait = _retry_after_seconds(e, default=10 * (attempt + 1))
                     last_rate_limit = e
                     last_err = "rate_limited"
@@ -1219,6 +1557,11 @@ class SearchAdapter:
                     continue
                 if e.code == 404:
                     return {}
+                stale = self._stale_payload(provider, operation, url)
+                if stale is not None:
+                    payload = stale.get("payload")
+                    if isinstance(payload, dict) and isinstance(payload.get("body"), dict):
+                        return payload["body"]
                 raise SearchAPIError(_safe_error_category(e)) from e
             except ArtifactValidationError:
                 raise
@@ -1226,9 +1569,12 @@ class SearchAdapter:
                 category = _safe_error_category(e)
                 last_err = category
                 if attempt == retries - 1:
-                    raise SearchAPIError(
-                        f"{provider} request failed: {category}"
-                    ) from e
+                    stale = self._stale_payload(provider, operation, url)
+                    if stale is not None:
+                        payload = stale.get("payload")
+                        if isinstance(payload, dict) and isinstance(payload.get("body"), dict):
+                            return payload["body"]
+                    raise SearchAPIError(f"{provider} request failed: {category}") from e
                 # 对 SSL/EOF/timeout 等网络抖动使用指数退避
                 delay = min(2**attempt * 2, 60)
                 logger.warning(
@@ -1247,9 +1593,14 @@ class SearchAdapter:
             f"{provider} request failed: {last_err or 'provider_error'}"
         )
         if last_rate_limit is not None:
-            failure.category = "rate_limited"
-            failure.http_status = 429
+            failure.category = "rate_limited" if last_rate_limit.code == 429 else "provider_server_error"
+            failure.http_status = last_rate_limit.code
             failure.retry_after = last_rate_limit.headers.get("Retry-After")
+        stale = self._stale_payload(provider, operation, url)
+        if stale is not None:
+            payload = stale.get("payload")
+            if isinstance(payload, dict) and isinstance(payload.get("body"), dict):
+                return payload["body"]
         raise failure
 
 def _to_search_keywords(text: str) -> str:

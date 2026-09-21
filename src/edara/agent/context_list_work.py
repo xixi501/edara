@@ -9,6 +9,7 @@ from .store_v2 import StateStoreError, digest, canonical_bytes
 # The request owns the pairing and source selection. Partitioning never reruns
 # either operation and never treats a model-generated cursor as completed work.
 CONTRACTS = {
+    'evidence.query.plan': ('atoms', 'needs'),
     'literature.atom.extract': ('source_clauses', 'atoms'),
     'evidence.statement.extract': ('chunks', 'statements'),
     'literature.atom.review': ('atoms', 'items'),
@@ -48,6 +49,12 @@ def partition(plan, start, end):
         raise StateStoreError('List partition is outside its original work.')
     body = deepcopy(frozen['body'])
     body[frozen['field']] = body[frozen['field']][start:end]
+    if plan['capability_id'] == 'evidence.query.plan':
+        atom_ids = {row['atom_id'] for row in body['atoms']}
+        body['focus_portfolio'] = {
+            key: [identity for identity in body['focus_portfolio'][key] if identity in atom_ids]
+            for key in ('core', 'supporting', 'context')
+        }
     if frozen['field'] == 'source_clauses':
         limit = body['max_atoms'] * end // count - body['max_atoms'] * start // count
         if limit == 0:
@@ -106,7 +113,14 @@ def validate_payload(plan, start, end, payload):
     if any(not isinstance(row, dict) for row in rows):
         raise ModelOutputError('Batch items must be objects.')
     capability = plan['capability_id']
-    if capability == 'literature.atom.extract':
+    if capability == 'evidence.query.plan':
+        from edara.errors import ArtifactValidationError
+        from .research_evidence_contracts import validate_evidence_need_bindings
+        try:
+            validate_evidence_need_bindings(needs=rows, focus=body['focus_portfolio'], atoms=body['atoms'])
+        except ArtifactValidationError as error:
+            raise ModelOutputError(str(error)) from error
+    elif capability == 'literature.atom.extract':
         sources = {item['chunk_id']: item['source_clauses'] for item in body['source_clauses']}
         seen = set()
         if len(rows) > body['max_atoms']:
@@ -157,6 +171,9 @@ def validate_fields(plan, start, end, payload):
     body = partition(plan, start, end)
     field = work(plan)['output']
     capability = plan['capability_id']
+    if capability == 'evidence.query.plan':
+        validate_payload(plan, start, end, payload)
+        return
     def validate(row):
         if capability == 'literature.atom.extract':
             clauses = {item['chunk_id']: item['source_clauses'] for item in body['source_clauses']}

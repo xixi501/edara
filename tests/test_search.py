@@ -61,6 +61,19 @@ def test_search_papers_reports_safe_error_when_all_providers_fail():
     with pytest.raises(SearchAPIError, match="All literature providers failed"):
         adapter.search_papers("provider fallback", limit=4)
 
+
+def test_search_papers_circuit_breaker_stops_openalex_after_arxiv_also_fails():
+    adapter = SearchAdapter(rate_limit_delay=0.0, openalex_enabled=True)
+    adapter._search_arxiv = MagicMock(side_effect=SearchAPIError("provider_error"))
+    adapter._search_openalex = MagicMock(side_effect=SearchAPIError("rate_limited"))
+
+    with pytest.raises(SearchAPIError, match="All literature providers failed"):
+        adapter.search_papers("provider fallback", limit=4)
+    with pytest.raises(SearchAPIError, match="All literature providers failed"):
+        adapter.search_papers("provider fallback again", limit=4)
+
+    assert adapter._search_openalex.call_count == 1
+
 def test_search_papers_degrades_to_arxiv_when_openalex_is_unavailable():
     adapter = SearchAdapter(rate_limit_delay=0.0, openalex_enabled=True)
     adapter._search_arxiv = MagicMock(return_value=[])
@@ -458,9 +471,47 @@ def test_get_json_rate_limit_runs_before_request():
             "open",
         ], f"unexpected order: {order}"
 
-def test_semantic_scholar_search_implementation_is_removed():
+def test_semantic_scholar_search_is_registered_for_new_runs():
     adapter = SearchAdapter()
-    assert not hasattr(adapter, "_search_semantic_scholar")
+    assert hasattr(adapter, "_search_semantic_scholar")
+    assert "semantic_scholar" not in adapter.sources
+
+
+def test_four_provider_registry_and_crossref_normalization():
+    adapter = SearchAdapter(rate_limit_delay=0.0, sources=("crossref",))
+    adapter._get_json = MagicMock(
+        return_value={
+            "message": {
+                "items": [
+                    {
+                        "DOI": "10.1000/example",
+                        "title": ["Crossref result"],
+                        "author": [{"given": "Ada", "family": "Lovelace"}],
+                        "published": {"date-parts": [[2024]]},
+                        "container-title": ["Journal"],
+                    }
+                ]
+            }
+        }
+    )
+    papers = adapter.search_provider("crossref", "stable retrieval", limit=3)
+    assert papers[0].provider == "crossref"
+    assert papers[0].doi == "10.1000/example"
+    assert papers[0].authors == ["Ada Lovelace"]
+
+
+def test_provider_health_and_topic_index_are_persistent(tmp_path):
+    from edara.search.adapter import SearchPaper
+    from edara.search.provider_health import ProviderHealthJournal
+    from edara.search.literature_index import LiteratureIndex
+
+    journal = ProviderHealthJournal(tmp_path / "provider-health.json")
+    journal.mark("openalex", category="rate_limited", cooldown_seconds=30)
+    assert ProviderHealthJournal(tmp_path / "provider-health.json").is_degraded("openalex")
+
+    index = LiteratureIndex(tmp_path / "literature.sqlite3")
+    index.upsert([SearchPaper(provider="crossref", provider_record_id="10.1000/x", title="Stable retrieval", abstract="bounded cache", authors=["A"], year=2024, doi="10.1000/x")])
+    assert index.search("stable cache")[0]["doi"] == "10.1000/x"
 
 def test_openalex_results_preserve_provider_identity():
     adapter = SearchAdapter(rate_limit_delay=0.0)
@@ -773,7 +824,7 @@ def test_from_config_constructs_configured_network_cache(tmp_path):
     assert adapter.stage0_openalex_supplement is True
     assert adapter.arxiv_pdf_max_bytes == 48 * 1024 * 1024
 
-def test_from_config_enforces_stable_arxiv_openalex_sources(tmp_path):
+def test_from_config_accepts_registered_literature_sources(tmp_path):
     config_path = tmp_path / "config.yaml"
     config_path.write_text(
         """
@@ -795,8 +846,8 @@ search:
         "search:\n  sources: [arxiv, semantic_scholar, openalex]\n",
         encoding="utf-8",
     )
-    with pytest.raises(SearchAPIError, match="must be exactly"):
-        SearchAdapter.from_config(str(config_path))
+    adapter = SearchAdapter.from_config(str(config_path))
+    assert adapter.sources == ("arxiv", "semantic_scholar", "openalex")
 
 def test_fetch_arxiv_pdf_uses_configured_default_bound(tmp_path, monkeypatch):
     policy = load_network_policy(

@@ -155,11 +155,15 @@ def corrected_output_prompt(prompt, feedback, repair, role, *, previous=None):
             except json.JSONDecodeError:
                 structured = None
             if isinstance(structured, dict) and structured.get('operation') == 'revise_linked_design':
-                from .exploration_design import linked_repair_inputs
-                structured['inputs'] = linked_repair_inputs(structured['inputs'], previous)
+                from .exploration_design import linked_repair_inputs, linked_repair_output_projection
+                original_inputs = structured['inputs']
+                structured['inputs'] = linked_repair_inputs(original_inputs, previous)
                 prompt = json.dumps(structured, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+                correction['previous_output'] = linked_repair_output_projection(original_inputs, previous)
                 correction['instruction'] += (
-                    ' previous_output contains the complete UNVALIDATED revision candidate to correct. '
+                    ' previous_output is UNVALIDATED repair data. Incomplete bodies are marked with '
+                    'missing_fields and changed_fields; truncated values are identified by hashes. '
+                    'Use the complete original input and saved errors to regenerate those bodies. '
                     'Where an input has scientific_body_from, read that body from previous_output exactly once; '
                     'binding and original_sha256 identify its original committed artifact, not acceptance of '
                     'the candidate. Null or incomplete replacements retain their original input body. '

@@ -23,6 +23,55 @@ from edara.agent.research_capability_routing import query_plan_revision_sources
 from edara.errors import SearchAPIError
 
 
+@pytest.mark.parametrize('change', ['request_hash', 'different_failure', 'candidate', 'zero_results'])
+def test_repeated_provider_outage_retires_only_the_unchanged_query(monkeypatch, change):
+    from types import SimpleNamespace
+    from edara.agent.discovery_planning import choices
+    from edara.agent import research_capability_routing as routing
+
+    # Match run15: hashes vary while every provider reports the same outage.
+    receipts = [{
+        'query_text': 'blocked query', 'candidates': [],
+        'provider_attempts': [dict(provider='arxiv', status='unavailable',
+            reason_code='provider_error', request_sha256=str(i) * 64)],
+    } for i in range(3)]
+    if change == 'different_failure':
+        receipts[-1]['provider_attempts'][0]['reason_code'] = 'rate_limited'
+    elif change == 'candidate':
+        receipts[-1]['candidates'] = [{'title': 'New evidence'}]
+    elif change == 'zero_results':
+        receipts[-1]['provider_attempts'][0].update(status='zero_results', reason_code='zero_results')
+    nodes = [dict(node_id='topic', capability_id='research.topic.frame', state='verified', dependencies=[]),
+             dict(node_id='queries', capability_id=QUERY_PLAN_CAPABILITY, state='verified', dependencies=['topic'])]
+    history = [dict(skill_invocation=dict(plan_node_id='queries', capability_id=QUERY_PLAN_CAPABILITY),
+                    skill_result=dict(status='completed'))]
+    outputs = {'queries': {'query_plan_sha256': 'plan'}}
+    documents = {'plan': {'queries': [{'text': 'blocked query'}, {'text': 'alternative query'}]}}
+    for i, receipt in enumerate(receipts):
+        key = f'search-{i}-q0'
+        nodes.append(dict(node_id=key, capability_id=SEARCH_CAPABILITY,
+                          state='superseded' if i < 2 else 'failed', dependencies=['queries']))
+        history.append(dict(skill_invocation=dict(plan_node_id=key, capability_id=SEARCH_CAPABILITY),
+                            skill_result=dict(status='completed')))
+        outputs[key] = {'search_receipt_sha256': str(i)}
+        documents[str(i)] = receipt
+    # Plan storage order must not replace the execution chronology.
+    nodes.reverse()
+    monkeypatch.setattr(routing, 'execution_history', lambda _: history)
+    monkeypatch.setattr(routing, 'outputs_by_node', lambda _: outputs)
+    context = SimpleNamespace(plan={'nodes': nodes, 'revision': 9}, store=object(),
+        workspace=SimpleNamespace(read_json=documents.__getitem__),
+        task_root={'allowed_capabilities': [QUERY_PLAN_CAPABILITY, SEARCH_CAPABILITY]})
+    offered = choices(context)
+    searches = [selected_node(a)['node_id'] for a in offered if a['capability_id'] == SEARCH_CAPABILITY]
+    assert any(n.endswith('-q1') for n in searches)
+    # A later zero-result mixed with outages remains retryable; only three
+    # equivalent all-provider outages retire the unchanged query.
+    assert any(n.endswith('-q0') for n in searches) == (change != 'request_hash')
+    assert (QUERY_PLAN_CAPABILITY in {a['capability_id'] for a in offered}) == (change == 'zero_results')
+    assert len(history) == 4 and len(nodes) == 5  # The menu does not rewrite failures.
+
+
 def advance(loop, policy, capability):
     for _ in range(35):
         turn = pending_turn(loop.store.view()) or loop.select_next(created_at=f.NOW, policy_model=policy)

@@ -107,6 +107,26 @@ def repeats_completed_passage_request(view, policy_view, decision):
     return expected in _completed_passage_bindings(native_routing_context(view))
 
 
+def _source_retry_allowed(candidate, prior):
+    """Return whether a prior fulltext attempt has a meaningful retry path."""
+    if prior is None:
+        return True
+    locations = candidate.get('access_locations') or []
+    if prior['status'] == 'identity_unresolved' and not locations:
+        return False
+    if prior['status'] != 'unavailable':
+        return True
+    reasons = set(prior.get('failure_reasons', ()))
+    if not reasons or not reasons <= {'route_host_not_allowed', 'route_locator_unsafe', 'route_not_allowed'}:
+        return True
+    attempted = set(prior.get('route_keys', ()))
+    current = {
+        (str(route.get('provider')), str(route.get('location_type')), str(route.get('locator')))
+        for route in locations if isinstance(route, dict)
+    }
+    return bool(current - attempted)
+
+
 def choices(context, *, supplement=False):
     from .research_capability_routing import research_node, outputs_by_node
     from .discovery_planning import choices as discovery_choices
@@ -164,9 +184,17 @@ def choices(context, *, supplement=False):
             index = context.workspace.read_json(outputs[key]['fulltext_index_sha256'])
             for receipt in (context.workspace.read_json(s) for s in index['items']):
                 source_attempts[receipt['candidate_id']] = {
-                    'status': receipt['status'], 'attempts': receipt['attempts']}
+                    'status': receipt['status'], 'attempts': receipt['attempts'],
+                    'route_keys': [
+                        (str(a['route'].get('provider')), str(a['route'].get('location_type')),
+                         str(a['route'].get('locator')))
+                        for a in receipt['attempts'] if isinstance(a.get('route'), dict)
+                    ],
+                    'failure_reasons': [str(a.get('reason_code')) for a in receipt['attempts']],
+                }
                 if receipt['status'] == 'acquired' and key in active:
                     acquired.add(receipt['candidate_id'])
+
     for key,n in active.items():
         capability = n['capability_id']
         if capability == SHORTLIST_VERIFY_CAPABILITY:
@@ -174,7 +202,8 @@ def choices(context, *, supplement=False):
             candidates = context.workspace.read_json(shortlist['candidate_set_sha256'])['candidates']
             from .reading_selection import reading_ids
             remaining = [c for c in candidates if c['candidate_id'] in reading_ids(shortlist)
-                         and c['candidate_id'] not in acquired]
+                         and c['candidate_id'] not in acquired
+                         and _source_retry_allowed(c, source_attempts.get(c['candidate_id']))]
             groups = [[c] for c in remaining]
             for group in groups:
                 descriptions = []

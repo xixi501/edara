@@ -35,6 +35,26 @@ pytest 统一通过 `python tools/test_runner.py run -- ...`，先执行相关�
 
 ## 后续工作
 
+## P24-X12：稳定论文检索与补充证据
+
+P24-X12 在新 run 中引入四源 provider registry、主题范围 SQLite 索引、显式 stale
+fallback、跨进程 provider 健康记录和有界检索阶梯。先精确查询，再做术语变体/有限放宽，
+最多进行一次引用扩展；单源故障继续其他来源，所有来源故障标记
+`inconclusive_provider`，不能写成没有论文。OpenAlex 使用可选免费 key/mailto；arXiv、
+Crossref 和 Semantic Scholar 使用各自的限速与 Retry-After 规则。MCP 只作为工具接口，
+不承担上游配额或召回保证。
+
+各阶段均可由 `EvidenceGap` 创建 `LiteratureRetrievalRequest`。补充论文默认是
+`triage`/`identity`；若要支持设计或联合评审命题，必须提升为 `evidence`，经过全文、
+解析、原子、原子复核和证据关系复核后生成新的 coverage revision。metadata-only、被拒
+候选和全文失败候选不能关闭缺口；proxy/transfer 必须降低结论权限。旧 graph、旧 run 和
+旧 Reviewer 结论不可变，只重算实际依赖变化的下游节点。
+
+P0 先验证契约和 fake provider 的失败终止；P1 稳定现有 arXiv/OpenAlex；P2 接入
+Crossref/Semantic Scholar；P3 接通 gap retrieval 到 atom/relation/coverage 的补证闭环。
+全程不增加 campaign 预算、不采集实验、不写论文。验收只执行与改动相称的 targeted tests，
+并分别报告工程进展、科学评审和真实费用。
+
 工程阶段只调整 Skill 接口，不同时改科研方法提示词。验收后用冻结案例分别评价检索解析、原子提取、证据关系与联合设计评审，再引入成熟实现。每次替换明确删除哪些自研代码，并比较质量与费用。
 
 优先评价已有 Docling 集成与实验设计方法，检查研究问题、实验单位、独立重复、对照、混杂和结论边界。最后分别推进小规模 API 课题与无需实验的调研课题，交付按课题需要确定，不默认强制写论文。历史功能验收保留在 Feature Registry 与原证据中，不作为新主线兼容分支。

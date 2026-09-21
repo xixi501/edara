@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 
 import pytest
 
-from edara.agent.research_model_ports import DeepSeekEvidenceProposer
+from edara.agent.research_model_ports import DeepSeekEvidenceProposer, compact_atom_set_for_model, evidence_query_messages
+from edara.agent.research_context import evidence_query_capacity_diagnostic, request_token_upper_bound
 
 from edara.agent.research_model_ports import GLMEvidenceReviewer
 
@@ -24,9 +26,87 @@ from edara.search.adapter import SearchPaper
 
 from edara.search.openalex_fulltext import OpenAlexOaPdfError
 
+
+def _atom_fixture(count=21):
+    return {
+        'atoms': [
+            {
+                'atom_id': f'atom-{i:02d}',
+                'candidate_id': f'candidate-{i:02d}',
+                'source_quote': 'private source text ' * 200,
+                'source_quote_sha256': 'f' * 64,
+                'technical_atom': {
+                    'atom_role': 'core' if i < 3 else 'supporting',
+                    'technical_keyword': f'keyword-{i}',
+                    'condition': 'Development data only.',
+                    'mechanism': 'A bounded mechanism.',
+                    'expected_effect': 'A measurable effect.',
+                    'evidence_need': 'direct validation',
+                    'evidence_priority': 'high' if i < 3 else 'medium',
+                    'limitation_notes': 'No causal inference.',
+                    'proposal_priority': 'primary' if i < 3 else 'secondary',
+                    'source_clause': 'clause-1',
+                    'source_hash': 'e' * 64,
+                },
+            }
+            for i in range(count)
+        ]
+    }
+
+
+def test_evidence_query_uses_compact_source_bound_projection_and_capacity_preflight():
+    atoms = _atom_fixture()
+    focus = {
+        'core_atom_ids': ['atom-00', 'atom-01', 'atom-02'],
+        'supporting_atom_ids': ['atom-03'],
+        'context_atom_ids': ['atom-04'],
+    }
+    messages = evidence_query_messages(focus, atoms)
+    body = json.loads(messages['prompt'])
+    assert [row['atom_id'] for row in body['atoms']] == [f'atom-{i:02d}' for i in range(21)]
+    assert all('source_quote' not in row and 'source_quote_sha256' not in row for row in body['atoms'])
+    assert all('source_hash' not in row for row in body['atoms'])
+    bound = request_token_upper_bound([
+        {'role': 'system', 'content': messages['system']},
+        {'role': 'user', 'content': messages['prompt']},
+    ])
+    assert bound < 96256
+    assert evidence_query_capacity_diagnostic(messages, 96256) is None
+    diagnostic = evidence_query_capacity_diagnostic(messages, bound - 1)
+    assert diagnostic == {
+        'capability': 'evidence.query.plan',
+        'request_token_upper_bound': bound,
+        'frozen_input_limit': bound - 1,
+        'unshardable_fields': ['system', 'instructions', 'required_sources', 'atoms[*]'],
+        'shardable_fields': ['atoms', 'focus_portfolio.core', 'focus_portfolio.supporting', 'focus_portfolio.context'],
+        'next_route': 'deterministically shard atoms by stable atom_id, generate needs per shard, then merge and validate coverage',
+    }
+
+
+def test_evidence_statement_uses_the_same_compact_atom_projection():
+    atoms = _atom_fixture()
+    port = DeepSeekEvidenceProposer(object())
+    chunks = [{
+        'chunk_id': f'chunk-{i}',
+        'text': ('A source-bound result with the stated condition. ' * 40),
+    } for i in range(4)]
+    _chunks, messages = port.statement_messages(
+        evidence_plan={'needs': [{'atom_id': 'atom-00', 'need': 'direct_validation'}]},
+        atom_set=atoms,
+        chunk_indexes=[{'candidate_id': 'candidate-00', 'chunks': chunks}],
+    )
+    body = json.loads(messages['prompt'])
+    assert len(body['target_atoms']) == 21
+    assert all('source_quote' not in row and 'source_hash' not in row for row in body['target_atoms'])
+    assert request_token_upper_bound([
+        {'role': 'system', 'content': messages['system']},
+        {'role': 'user', 'content': messages['prompt']},
+    ]) < 96256
+
 class _SearchAdapter:
-    def __init__(self) -> None:
+    def __init__(self, *, pdf_url="https://oa.example/paper.pdf") -> None:
         self.calls: list[tuple[str, str]] = []
+        self.pdf_url = pdf_url
 
     def search_provider(
         self,
@@ -46,7 +126,7 @@ class _SearchAdapter:
                 abstract="A bounded source for testing.",
                 provider=provider,
                 provider_record_id="W1",
-                pdf_url="https://oa.example/paper.pdf",
+                pdf_url=self.pdf_url,
                 license_uri="cc-by",
             ),
             SearchPaper(
@@ -58,6 +138,19 @@ class _SearchAdapter:
                 provider_record_id="W2",
             ),
         ]
+
+
+@pytest.mark.parametrize("pdf_url", [
+    "http://oa.example/paper.pdf",
+    "https://user@oa.example/paper.pdf",
+    "https://oa.example/paper.pdf#fragment",
+])
+def test_live_provider_drops_unsafe_pdf_locator_but_keeps_candidate(pdf_url) -> None:
+    rows = LiveLiteratureProvider(_SearchAdapter(pdf_url=pdf_url)).search(
+        "openalex", {"text": "bounded source"}
+    )
+    assert len(rows) == 1
+    assert rows[0]["access_locations"] == []
 
 
 def _revision_query() -> dict[str, object]:
@@ -110,6 +203,25 @@ def test_evidence_statement_source_span_is_copied_deterministically() -> None:
         "Iterative test-time correction reduces accumulated diffusion error under a contraction condition."
     )
     assert text[start:end] == quote
+
+
+def test_atom_batches_keep_non_clause_chunks_across_context_splits() -> None:
+    class _Model:
+        def context_fits(self, **kwargs):
+            return len(kwargs["prompt"]) < 500
+
+    chunks = [
+        {"chunk_id": "first", "text": "A valid mechanism improves calibration accuracy."},
+        {"chunk_id": "image", "text": "<!-- image -->"},
+        {"chunk_id": "last", "text": "A second mechanism changes the scoring rule."},
+    ]
+
+    batches = DeepSeekEvidenceProposer(_Model()).atom_batches(
+        candidate={}, roles=["core_mechanism"], chunks=chunks, max_atoms=2
+    )
+
+    assert [chunk for group, _ in batches for chunk in group] == chunks
+    assert len(batches) == 2
 
 
 @pytest.mark.parametrize("omit_keyword", [False, True])
@@ -240,6 +352,27 @@ def test_glm_atom_review_uses_bounded_scientific_projection() -> None:
     assert "the exact source mechanism" in str(captured["prompt"])
     assert "detail_spec" not in str(captured["prompt"])
     assert "design_rationale" not in str(captured["prompt"])
+
+
+def test_glm_screen_uses_compact_source_bound_projection() -> None:
+    messages = GLMEvidenceReviewer.screen_messages(
+        scope={"research_question": "scope"},
+        candidate_set={
+            "candidates": [{
+                "candidate_id": "candidate-a",
+                "title": "A paper",
+                "year": 2024,
+                "abstract": "A bounded abstract.",
+                "retrieval_origins": [{"provider": "arxiv", "provider_id": "secret-id"}],
+            }]
+        },
+        query_context=[{"query_id": "q0", "text": "query", "purpose": "validation",
+                        "coverage_targets": ["direct_validation"]}],
+    )
+    assert messages["system"]
+    assert '"candidate_id":"candidate-a"' in messages["prompt"]
+    assert '"retrieval_providers":["arxiv"]' in messages["prompt"]
+    assert "secret-id" not in messages["prompt"]
 
 
 def test_atom_source_clause_choices_require_two_informative_grounding_terms() -> None:
@@ -483,6 +616,7 @@ def test_statement_qualifiers_normalize_without_losing_content(
     {"statement": {"invalid": "shape"}},
     {"source_index": True},
     {"source_index": 1},
+    {"source_index": 46},
     {"unexpected": "field"},
 ])
 def test_statement_qualifier_shape_error_is_model_output_error(invalid) -> None:
@@ -526,6 +660,9 @@ def test_statement_qualifier_shape_error_is_model_output_error(invalid) -> None:
             ],
         )
     assert set(captured.value.errors) == {"statements.0"}
+    if "source_index" in invalid:
+        assert "current query.chunks source_index values: [0]" in captured.value.errors["statements.0"]
+        assert "outer retrieval sources" in captured.value.errors["statements.0"]
 
 
 def test_evidence_content_contract_still_rejects_duplicate_qualifiers():

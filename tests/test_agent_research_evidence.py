@@ -7,6 +7,20 @@ from edara.agent.research_evidence_skills import QUERY_PLAN_CAPABILITY, match_lo
 from edara.errors import ArtifactValidationError
 
 
+def test_prior_evidence_graph_merge_drops_retired_relations():
+    from edara.agent.research_evidence_skills import _active_prior_relation_hashes
+
+    prior = {
+        "accepted_relation_sha256": ["active", "retired"],
+        "insufficient_relation_sha256": ["insufficient-retired", "insufficient-active"],
+    }
+    accepted, insufficient = _active_prior_relation_hashes(
+        prior, {"active", "insufficient-active"}
+    )
+    assert accepted == ["active"]
+    assert insufficient == ["insufficient-active"]
+
+
 def candidate_record(doi=None, arxiv_id=None, openalex_id=None, query='query-a'):
     return build_paper_candidate_v2(doi=doi, arxiv_id=arxiv_id, openalex_id=openalex_id,
         title='Source-bound refinement', authors=['Ada Researcher'], year=2026,
@@ -26,6 +40,21 @@ def test_candidate_merge_keeps_distinct_publications_and_duplicate_database_reco
     assert {m['candidate_id'] for m in merged} == {r['candidate_id'] for r in [preprint, publication, duplicate]}
     kept = next(m for m in merged if m['candidate_id'] == preprint['candidate_id'])
     assert kept['retrieval_origins'][0]['query_ids'] == ['query-a', 'query-b']
+
+
+def test_supplement_state_deduplicates_cross_provider_candidate_ids():
+    from edara.agent.research_evidence_skills import _supplement_candidate_ids
+
+    first = candidate_record(doi='10.1000/shared', openalex_id='W100')
+    duplicate_provider_row = dict(first)
+    duplicate_provider_row['retrieval_origins'] = [
+        dict(first['retrieval_origins'][0], provider='crossref', provider_id='10.1000/shared')
+    ]
+    second = candidate_record(doi='10.1000/other', openalex_id='W200')
+
+    assert _supplement_candidate_ids([first, duplicate_provider_row, second]) == sorted({
+        first['candidate_id'], second['candidate_id']
+    })
 
 
 def test_candidate_merge_weak_bridge_does_not_join_incompatible_identities():

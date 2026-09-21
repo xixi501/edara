@@ -44,9 +44,41 @@ Policy 材料目录超限时冻结完整决策视图，按材料分页，每页�
 
 假设、方法、实验设计和冻结分析计划接受一次联合评审。科学问题交回 Policy，选择补证、局部修订、收窄或停止。没有默认逐层评审或固定两轮后的自动裁决。联合修订保存原问题、处置和新制品；只使实际依赖变化的下游失效。旧评审及失败不改写。
 
+Proposal 局部修订的输出校正会把完整候选、方法和实验计划按字段绑定；当模型只返回不完整的实验路由时，校正请求只保留缺失字段、变化字段及哈希，避免把原计划和无效响应重复发送而越过冻结输入窗口。原始响应仍完整保存在 StateStore，投影只作用于下一次模型请求。
+
 完成检查只接受绑定当前证据图的 coverage；同图的多次检查按输入 StateRef 的提交序号选择最新记录。时间戳可能相同，内容 hash 也不表示执行顺序，二者不能用来选择最新评估。补证产生新图后，旧图 coverage 不能作为新设计的完成依据。
 
 ## API 采集
+
+## P24-X12 文献检索与补证闭环
+
+新 run 的 Literature Broker 使用 `arxiv`、`openalex`、`crossref` 和
+`semantic_scholar` 的能力注册。发现、身份、引用、全文和 evidence 能力分别记录；
+Crossref/Semantic Scholar 的 metadata 结果不能直接作为来源绑定证据。provider 具备
+独立速率、Retry-After、退避、熔断、缓存和 provenance，429/503/timeout/auth 不会变成
+“无相关论文”。局部主题索引使用 SQLite；过期缓存只在 live 失败后以
+`cache_stale_fallback` 明确标记。 provider 返回的无效或不安全 PDF locator 会被丢弃，候选元数据仍保留，避免单个访问地址污染检索制品。
+对已记录 `identity_unresolved` 且没有任何访问地址的候选，调度器保留首次失败事实并停止
+无输入变化的重复全文提交；限流等可恢复失败和出现新地址的候选仍可重试。
+同一查询连续三次得到等价的全 provider 不可用结果后，调度器按 provider 结果而不是请求哈希
+熔断该查询，转向同一计划中的其他查询；不同的请求封装不会绕过这条上限。
+
+Evidence query 与 statement proposer 只接收由完整 TechnicalAtom 集合确定性投影出的决策字段；
+完整原件、来源哈希和审计信息仍绑定在 StateStore。模型调用前计算冻结输入上界，超限时记录可执行的
+分片诊断，不提交部分 Evidence plan。
+Literature screen 也只接收候选集合的确定性评审投影；完整检索收据和证据图继续保存在 StateStore，
+避免补证后候选增多把 reviewer context 推过冻结输入窗口。
+
+实验设计、原子拆解、关系审查、coverage 和联合评审都可以创建绑定 `EvidenceGap`
+的 `LiteratureRetrievalRequest`。补充结果分为 `triage`、`identity`、`evidence` 和
+`proxy`；只有 `evidence` 经过全文、解析、技术原子、原子复核、关系复核后才能生成
+新的 coverage revision。旧 evidence graph 和 Reviewer 结论不可变，只有依赖该 gap
+的下游节点重新计算。
+
+缺口状态区分 `inconclusive_provider`、`no_seed_found`、`no_relevant_candidate`、
+`partial_fulltext_unavailable`、`plan_error` 和 `design_accepted_with_gap`。每轮查询、
+放宽、一次引用扩展和 provider 重试均有上限；失败写入状态制品后继续允许降低结论权限的
+设计，不无限等待。
 
 执行计划明确题目、条件、重复、参与者、顺序和轮次。单体是单参与者；协议包括 independent、synchronous、sequential。同步讨论的同一轮只读固定上一轮历史；顺序讨论按声明顺序更新可见历史。共享首轮判断必须显式引用，不能通过相同输入的缓存隐式共享。不同重复保持独立。
 

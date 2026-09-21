@@ -30,6 +30,18 @@ report.json 绑定源码，记录权威存储、派生索引、制品与响应�
 
 ## P24-X11 上下文验收
 
+## P24-X12 检索与补证验收
+
+P24-X12 的工程边界是新 run 的四源发现、provider 独立限速与缓存、补充检索状态以及
+证据晋级规则。`triage`、`identity` 和 metadata-only 结果不能进入 evidence coverage；
+`evidence` 结果必须经过全文、原子、原子复核和关系复核。provider unavailable、健康零结果、
+无相关候选和全文失败必须产生不同状态，且所有状态都有有界终点。
+
+固定测试覆盖四源 Crossref 归一化、补充 request/state 契约、metadata 与 evidence 晋级、
+失败后缺口保留以及恢复幂等。fake provider 只证明工程终止和制品绑定，不证明真实平台召回、
+科学有效性或真实费用。P24-X12 不迁移两个旧冻结 run；真实调用须另行记录 provider 状态、
+科学评审和实际费用。
+
 tests/test_agent_large_context_design.py 从原 topic 通过实际 Policy、Kernel 和 journal 到联合设计评审。小材料直接综合；大型风险判断材料必须实际触发受审摘要，浓度校准材料允许无损压缩后直接综合；两种大型材料均覆盖列表拆分及续批。末段反证被摘要遗漏时，独立覆盖检查要求补读；原始来源与复现结果冲突时，整体评审拒绝初稿，由局部修订解决后再次评审。用例分别覆盖管理路线与跨题材通用性，不要求每个题材采用相同路线。所有来源和模型均为离线 fixture，不能据此证明真实摘要质量或科学结论。
 
 tests/test_agent_context_list_batches.py 覆盖四类能力的多份真实格式 receipt、非法条目局部修复及持续截断。分别在响应落盘、批次提交、最终归约之前和之后中断，用新进程恢复；删除派生索引后核对已收响应不重发、usage 不变、最终科学提交唯一及完整审计。tests/test_agent_context_list_work.py 检查来源、冻结顺序、配额和缺项、重复、错源；tests/test_agent_design_context_coverage.py 检查原始目标覆盖与跨批冲突阻塞完成。

@@ -9,7 +9,7 @@ from typing import Mapping, Protocol, Sequence
 from edara.errors import ArtifactValidationError, SearchAPIError
 from .contracts import canonical_json_bytes
 from .research_contracts import validate_research_model_call, validate_research_scope
-from .research_evidence_contracts import build_atom_extraction_plan, build_atom_focus_portfolio, build_atom_record, build_atom_review, build_evidence_coverage, build_evidence_gap, build_evidence_graph, build_evidence_query_plan, build_evidence_relation, build_evidence_statement, build_fulltext_acquisition_plan, build_fulltext_receipt_v2, build_literature_query, build_literature_query_plan_v2, build_literature_search_receipt_v2, build_literature_shortlist_v2, build_paper_candidate_set_v2, build_paper_candidate_v2, build_parsed_paper, build_passage_selection, build_research_artifact_collection, build_source_chunk, build_source_chunk_index, build_technical_atom_set, validate_atom_extraction_plan, validate_atom_review, validate_candidate_review_v2, validate_evidence_graph, validate_evidence_query_plan, validate_evidence_relation, validate_evidence_statement, validate_fulltext_receipt, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_paper_candidate_set_v2, validate_paper_candidate_v2, validate_parsed_paper, validate_passage_selection, validate_research_artifact_collection, validate_research_model_failure, validate_source_chunk_index, validate_technical_atom_set
+from .research_evidence_contracts import build_atom_extraction_plan, build_atom_focus_portfolio, build_atom_record, build_atom_review, build_evidence_coverage, build_evidence_gap, build_evidence_graph, build_evidence_query_plan, build_evidence_relation, build_evidence_statement, build_fulltext_acquisition_plan, build_fulltext_receipt_v2, build_literature_query, build_literature_query_plan_v2, build_literature_search_receipt_v2, build_literature_shortlist_v2, build_paper_candidate_set_v2, build_paper_candidate_v2, build_parsed_paper, build_passage_selection, build_research_artifact_collection, build_source_chunk, build_source_chunk_index, build_technical_atom_set, build_literature_retrieval_request, build_supplement_retrieval_state, validate_atom_extraction_plan, validate_atom_focus_portfolio, validate_atom_review, validate_candidate_review_v2, validate_evidence_graph, validate_evidence_query_plan, validate_evidence_relation, validate_evidence_statement, validate_fulltext_receipt, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_literature_shortlist_v2, validate_paper_candidate_set_v2, validate_paper_candidate_v2, validate_parsed_paper, validate_passage_selection, validate_research_artifact_collection, validate_research_model_failure, validate_source_chunk_index, validate_technical_atom_set, validate_evidence_gap
 from .skill import SkillPort
 from .skill_contracts import build_skill_result, build_skill_spec, validate_skill_invocation
 from .output_feedback import validate_generated
@@ -67,6 +67,34 @@ EVIDENCE_GRAPH_CAPABILITY = "evidence.graph.build"
 
 
 EVIDENCE_COVERAGE_CAPABILITY = "evidence.coverage.inspect"
+
+
+def _validate_evidence_plan_binding(plan, focus, atom_set) -> None:
+    """Validate model needs against the exact, full source-bound atom set."""
+    atom_ids = {str(atom["atom_id"]) for atom in atom_set["atoms"]}
+    focus_groups = {
+        name: {str(atom_id) for atom_id in focus[name]}
+        for name in ("core", "supporting", "context")
+    }
+    if any(group - atom_ids for group in focus_groups.values()):
+        raise ArtifactValidationError("Evidence focus portfolio references an unknown atom.")
+    seen = set()
+    by_atom = {}
+    for item in plan["needs"]:
+        key = (str(item["atom_id"]), str(item["need"]))
+        if key in seen:
+            raise ArtifactValidationError("Evidence query plan contains duplicate needs.")
+        seen.add(key)
+        atom_id = str(item["atom_id"])
+        if atom_id not in atom_ids:
+            raise ArtifactValidationError("Evidence query plan references an unknown atom.")
+        by_atom.setdefault(atom_id, set()).add(str(item["need"]))
+    for atom_id in sorted(focus_groups["core"]):
+        needs = by_atom.get(atom_id, set())
+        if "direct_validation" not in needs or not ({"boundary_condition", "conflict_failure"} & needs):
+            raise ArtifactValidationError(
+                f"Evidence query plan lacks required core coverage for {atom_id}."
+            )
 
 
 RESEARCH_TOPIC_INPUT_SCHEMA = "edara.research-topic-input/v2"
@@ -168,6 +196,25 @@ class ResearchWorkspace(Protocol):
     def write_bytes(self, data: bytes, *, suffix: str) -> Mapping[str, object]: ...
     def read_bytes(self, digest: str, *, suffix: str) -> bytes: ...
     def byte_path(self, digest: str, *, suffix: str) -> Path: ...
+
+    def active_evidence_relation_sha256s(self) -> set[str]: ...
+
+
+def _active_prior_relation_hashes(
+    prior_graph: Mapping[str, object], active_relation_sha256s: set[str]
+) -> tuple[list[str], list[str]]:
+    """Keep only prior graph relations still represented by active Evidence."""
+    accepted = [
+        str(item)
+        for item in prior_graph["accepted_relation_sha256"]
+        if str(item) in active_relation_sha256s
+    ]
+    insufficient = [
+        str(item)
+        for item in prior_graph["insufficient_relation_sha256"]
+        if str(item) in active_relation_sha256s
+    ]
+    return accepted, insufficient
 
 
 class DiscoveryProposerPort(Protocol):
@@ -575,8 +622,18 @@ def _paper_from_provider_row(
         ],
         access_locations=list(row["access_locations"]),
         identity_verified=True,
-        merge_basis="provider_identifier",
+        merge_basis="provider_identifier" if str(row["abstract"]).strip() else "metadata_only",
     )
+
+
+def _supplement_candidate_ids(candidates: Sequence[Mapping[str, object]]) -> list[str]:
+    """Return unique identities for the append-only supplement state.
+
+    Provider rows remain unchanged in the search receipt so identity merge can
+    retain provenance.  The supplement state is an identity set and therefore
+    must not repeat a paper returned by multiple providers.
+    """
+    return sorted({str(item["candidate_id"]) for item in candidates})
 
 
 class LiteratureSearchV2Skill(_EvidenceSkill):
@@ -614,54 +671,87 @@ class LiteratureSearchV2Skill(_EvidenceSkill):
         if not 0 <= index < len(plan["queries"]):
             raise ArtifactValidationError("Literature search query index is invalid.")
         query = plan["queries"][index]
+        from .retrieval_ladder import citation_expansion_queries, query_variants, should_expand
+
         attempts = []
         candidates = []
         injected = False
+        network_requests = 0
         for provider in query["providers"]:
-            request_sha = hashlib.sha256(
-                canonical_json_bytes({"provider": provider, "query": query})
-            ).hexdigest()
-            try:
-                rows = list(self.search_port.search(str(provider), query))
-                provider_candidates = [
-                    _paper_from_provider_row(
-                        row, provider=str(provider), query_id=str(query["query_id"])
-                    )
-                    for row in rows
-                ]
-                candidates.extend(provider_candidates)
-                attempts.append(
-                    {
-                        "provider": provider,
-                        "status": "completed" if rows else "zero_results",
-                        "result_count": len(rows),
-                        "failure_class": None,
-                        "reason_code": (
-                            "provider_search_completed"
-                            if rows
-                            else "provider_zero_results"
-                        ),
-                        "request_sha256": request_sha,
-                    }
-                )
-            except SearchAPIError as error:
-                category = str(getattr(error, "category", str(error)))
-                is_injected = category == "provider_unavailable_validation_fault"
-                injected = injected or is_injected
-                attempts.append(
-                    {
-                        "provider": provider,
-                        "status": "unavailable",
-                        "result_count": 0,
-                        "failure_class": "resource_unavailable",
-                        "reason_code": (
-                            category
-                            if re.fullmatch(r"[a-z][a-z0-9._:-]{0,159}", category)
-                            else "provider_unavailable"
-                        ),
-                        "request_sha256": request_sha,
-                    }
-                )
+            variants = query_variants(query)
+            provider_rows: list[Mapping[str, object]] = []
+            last_error: SearchAPIError | None = None
+            used_variants = []
+            for variant_index, variant in enumerate(variants):
+                used_variants.append(str(variant["text"]))
+                variant_query = dict(query)
+                variant_query["text"] = variant["text"]
+                network_requests += 1
+                try:
+                    rows = list(self.search_port.search(str(provider), variant_query))
+                    provider_rows.extend(rows)
+                    if rows or not should_expand(
+                        result_count=len(rows), attempt_index=variant_index, max_variants=len(variants)
+                    ):
+                        break
+                except SearchAPIError as error:
+                    last_error = error
+                    category = str(getattr(error, "category", str(error)))
+                    injected = injected or category == "provider_unavailable_validation_fault"
+                    # A provider failure is not a zero-result signal; move to the
+                    # next provider and preserve the failure class in the receipt.
+                    break
+            if last_error is None and provider_rows and str(query["purpose"]) == "citation_expansion":
+                expand = getattr(self.search_port, "expand_citations", None)
+                if callable(expand):
+                    seeds = [_paper_from_provider_row(row, provider=str(provider), query_id=str(query["query_id"]))
+                             for row in provider_rows]
+                    for citation_query in citation_expansion_queries(seeds, limit=1):
+                        network_requests += 1
+                        try:
+                            provider_rows.extend(expand(str(provider), citation_query))
+                        except SearchAPIError as error:
+                            last_error = error
+            unique_rows: list[Mapping[str, object]] = []
+            seen_rows: set[tuple[str, str, str]] = set()
+            for row in provider_rows:
+                key = (str(row.get("doi") or "").casefold(),
+                       str(row.get("arxiv_id") or "").casefold(),
+                       re.sub(r"[^a-z0-9]", "", str(row.get("title") or "").casefold()))
+                if key in seen_rows:
+                    continue
+                seen_rows.add(key)
+                unique_rows.append(row)
+            provider_candidates = [
+                _paper_from_provider_row(row, provider=str(provider), query_id=str(query["query_id"]))
+                for row in unique_rows
+            ]
+            candidates.extend(provider_candidates)
+            request_sha = hashlib.sha256(canonical_json_bytes(
+                {"provider": provider, "queries": used_variants, "purpose": query["purpose"]}
+            )).hexdigest()
+            if last_error is not None:
+                category = str(getattr(last_error, "category", str(last_error)))
+                attempts.append({
+                    "provider": provider,
+                    "status": "completed" if unique_rows else "unavailable",
+                    "result_count": len(unique_rows),
+                    "failure_class": None if unique_rows else "resource_unavailable",
+                    "reason_code": "query_ladder_partial" if unique_rows else (
+                        category if re.fullmatch(r"[a-z][a-z0-9._:-]{0,159}", category)
+                        else "provider_unavailable"
+                    ),
+                    "request_sha256": request_sha,
+                })
+            else:
+                attempts.append({
+                    "provider": provider,
+                    "status": "completed" if unique_rows else "zero_results",
+                    "result_count": len(unique_rows),
+                    "failure_class": None,
+                    "reason_code": "query_ladder_completed" if unique_rows else "query_ladder_exhausted",
+                    "request_sha256": request_sha,
+                })
         receipt = build_literature_search_receipt_v2(
             query_plan_sha256=plan_sha,
             query_id=query["query_id"],
@@ -671,6 +761,47 @@ class LiteratureSearchV2Skill(_EvidenceSkill):
             candidates=candidates,
         )
         receipt_ref = self.workspace.write_json(receipt)
+        supplement_artifacts: list[str] = []
+        evidence_gap_sha = plan.get("evidence_gap_sha256")
+        if evidence_gap_sha is not None:
+            gap = validate_evidence_gap(self.workspace.read_json(str(evidence_gap_sha)))
+            usage_scope = "evidence" if str(query["purpose"]) == "evidence_support" else "triage"
+            request_purpose = str(query["purpose"])
+            if request_purpose not in {"query_refinement", "candidate_discovery", "evidence_support", "citation_expansion"}:
+                request_purpose = "evidence_support" if usage_scope == "evidence" else "candidate_discovery"
+            request = build_literature_retrieval_request(
+                gap_id=str(gap["gap_id"]),
+                parent_state_sha256=str(evidence_gap_sha),
+                purpose=request_purpose,
+                usage_scope=usage_scope,
+                required_evidence_level="source_bound" if usage_scope == "evidence" else "metadata",
+                allowed_providers=list(query["providers"]),
+                query_revision=int(plan["revision"]),
+                max_attempts=2,
+                max_citation_hops=1,
+            )
+            request_ref = self.workspace.write_json(request)
+            unavailable = any(item["status"] == "unavailable" for item in attempts)
+            status = "candidates_found" if candidates else (
+                "inconclusive_provider" if unavailable else "no_seed_found"
+            )
+            state = build_supplement_retrieval_state(
+                gap_id=str(gap["gap_id"]),
+                request_sha256=str(request_ref["sha256"]),
+                status=status,
+                # A query may receive the same paper from more than one
+                # provider.  Keep every provider row in the receipt for
+                # identity merge, but bind each supplement state to a unique
+                # candidate identity as required by its contract.
+                candidate_ids=_supplement_candidate_ids(candidates),
+                # Screening and shortlist verification decide which candidates
+                # may carry evidence responsibility; discovery never promotes
+                # a metadata hit by itself.
+                evidence_candidate_ids=[],
+                failure_class=("provider_unavailable" if status == "inconclusive_provider" else "no_seed_found" if status == "no_seed_found" else None),
+            )
+            state_ref = self.workspace.write_json(state)
+            supplement_artifacts.extend([str(request_ref["sha256"]), str(state_ref["sha256"])])
         return self._complete(
             call,
             reason="literature_provider_attempts_recorded",
@@ -678,9 +809,9 @@ class LiteratureSearchV2Skill(_EvidenceSkill):
                 "candidate_count": len(candidates),
                 "search_receipt_sha256": receipt_ref["sha256"],
             },
-            artifacts=[str(receipt_ref["sha256"])],
+            artifacts=[str(receipt_ref["sha256"]), *supplement_artifacts],
             outcome="inconclusive" if not candidates else "not_assessed",
-            usage=self._usage(network_requests=len(attempts)),
+            usage=self._usage(network_requests=network_requests),
         )
 
 
@@ -861,7 +992,7 @@ def merge_paper_candidates(
                 retrieval_origins=origins,
                 access_locations=locations,
                 identity_verified=True,
-                merge_basis=(
+                merge_basis=("metadata_only" if not any(str(item["abstract"]).strip() for item in group) else (
                     "provider_identifier"
                     if any(
                         _shares_identity(group[0], item)[1]
@@ -871,7 +1002,7 @@ def merge_paper_candidates(
                     else (
                         "title_author_year" if len(group) > 1 else "provider_identifier"
                     )
-                ),
+                )),
             )
         )
     return sorted(merged, key=lambda item: str(item["candidate_id"]))
@@ -1037,6 +1168,16 @@ class LiteratureScreenV2Skill(_EvidenceSkill):
         if receipt is not None:
             artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
         accepted = sum(item["verdict"] == "accepted" for item in review["items"])
+        supplement_state_ref = None
+        try:
+            from .supplement_lifecycle import advance_state
+            supplement_state_ref = advance_state(
+                self.workspace,
+                status="screened",
+                candidate_ids=sorted(str(item["candidate_id"]) for item in candidate_set["candidates"]),
+            )
+        except (ArtifactValidationError, KeyError):
+            supplement_state_ref = None
         return self._complete(
             call,
             reason="candidate_screening_completed",
@@ -1045,7 +1186,7 @@ class LiteratureScreenV2Skill(_EvidenceSkill):
                 "revision_count": len(review["revision_requests"]),
                 "review_sha256": reference["sha256"],
             },
-            artifacts=artifacts,
+            artifacts=artifacts + ([] if supplement_state_ref is None else [supplement_state_ref]),
             outcome="negative" if review["revision_requests"] else "positive",
             usage=usage,
         )
@@ -1092,6 +1233,18 @@ class ShortlistVerifyV2Skill(_EvidenceSkill):
         if not reading_ids(shortlist):
             raise ArtifactValidationError('Reading selection has no individually qualified source.')
         reference = self.workspace.write_json(shortlist)
+        supplement_state_ref = None
+        try:
+            from .supplement_lifecycle import advance_state
+            accepted_ids = [str(item["candidate_id"]) for item in shortlist["items"]
+                            if item["verdict"] == "accepted"]
+            supplement_state_ref = advance_state(
+                self.workspace,
+                status="evidence_pending",
+                evidence_candidate_ids=accepted_ids,
+            )
+        except (ArtifactValidationError, KeyError):
+            supplement_state_ref = None
         return self._complete(
             call,
             reason="literature_shortlist_verified",
@@ -1100,7 +1253,7 @@ class ShortlistVerifyV2Skill(_EvidenceSkill):
                 "readable_count": len(reading_ids(shortlist)),
                 "shortlist_sha256": reference["sha256"],
             },
-            artifacts=[str(reference["sha256"])],
+            artifacts=[str(reference["sha256"])] + ([] if supplement_state_ref is None else [supplement_state_ref]),
             outcome="positive",
         )
 
@@ -1296,6 +1449,8 @@ class FullTextAcquireSkill(_EvidenceSkill):
                         reference
                     )
         receipt_refs, artifact_hashes = [], []
+        acquired_candidate_ids: set[str] = set()
+        attempted_candidate_ids: set[str] = set()
         acquired_count = 0
         network_requests = 0
         selected_ids = sorted(candidates) if request is None else request['material_ids']
@@ -1312,6 +1467,8 @@ class FullTextAcquireSkill(_EvidenceSkill):
                 receipt_refs.append(reference)
                 artifact_hashes.append(reference)
                 acquired_count += 1
+                acquired_candidate_ids.add(str(candidate_id))
+                attempted_candidate_ids.add(str(candidate_id))
                 continue
             routes = _origin_first_routes(candidate)
             plan = build_fulltext_acquisition_plan(
@@ -1325,6 +1482,7 @@ class FullTextAcquireSkill(_EvidenceSkill):
             attempts, selected, pdf_ref = [], None, None
             selected_license = None
             for route_index, route in enumerate(routes):
+                attempted_candidate_ids.add(str(candidate_id))
                 if route["location_type"] != "local_pdf":
                     network_requests += 1
                 try:
@@ -1365,6 +1523,7 @@ class FullTextAcquireSkill(_EvidenceSkill):
                         else route["license"]
                     )
                     acquired_count += 1
+                    acquired_candidate_ids.add(str(candidate_id))
                     artifact_hashes.append(str(pdf_ref["sha256"]))
                     break
                 except StateStoreError:
@@ -1414,6 +1573,25 @@ class FullTextAcquireSkill(_EvidenceSkill):
         )
         index_ref = self.workspace.write_json(collection)
         artifact_hashes.append(str(index_ref["sha256"]))
+        supplement_state_ref = None
+        try:
+            from .supplement_lifecycle import advance_state, fulltext_status, latest_state
+            _, previous_state = latest_state(self.workspace)
+            if previous_state is not None:
+                state_status, state_failure = fulltext_status(
+                    evidence_candidate_ids=previous_state["evidence_candidate_ids"],
+                    acquired_candidate_ids=acquired_candidate_ids,
+                    attempted_candidate_ids=attempted_candidate_ids,
+                )
+                supplement_state_ref = advance_state(
+                    self.workspace,
+                    status=state_status,
+                    failure_class=state_failure,
+                )
+        except (ArtifactValidationError, KeyError):
+            supplement_state_ref = None
+        if supplement_state_ref is not None:
+            artifact_hashes.append(supplement_state_ref)
         return self._complete(
             call,
             reason="fulltext_routes_exhausted_or_acquired",
@@ -2174,6 +2352,16 @@ class AtomReviewSkill(_EvidenceSkill):
         for receipt in receipts:
             artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
         accepted = sum(item["verdict"] == "accepted" for item in review["items"])
+        supplement_state_ref = None
+        try:
+            from .supplement_lifecycle import advance_state
+            supplement_state_ref = advance_state(
+                self.workspace,
+                status="evidence_pending",
+                candidate_ids=sorted({str(item["candidate_id"]) for item in atom_set["atoms"]}),
+            )
+        except (ArtifactValidationError, KeyError):
+            supplement_state_ref = None
         return self._complete(
             call,
             reason="technical_atoms_independently_reviewed",
@@ -2181,7 +2369,7 @@ class AtomReviewSkill(_EvidenceSkill):
                 "accepted_count": accepted,
                 "atom_review_sha256": review_ref["sha256"],
             },
-            artifacts=artifacts,
+            artifacts=artifacts + ([] if supplement_state_ref is None else [supplement_state_ref]),
             outcome="positive" if accepted else "negative",
             usage=usage,
         )
@@ -2355,6 +2543,7 @@ class EvidenceQueryPlanSkill(_EvidenceSkill):
         plan = validate_generated(getattr(self.proposer, "model", None), build_evidence_query_plan,
             focus_portfolio_sha256=focus_sha, needs=list(needs)
         )
+        _validate_evidence_plan_binding(plan, focus, atom_set)
         plan_ref = self.workspace.write_json(plan)
         artifacts = [str(plan_ref["sha256"])]
         if receipt is not None:
@@ -2688,6 +2877,15 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
             == "accepted"
             for item in relation_refs
         )
+        supplement_state_ref = None
+        try:
+            from .supplement_lifecycle import advance_state
+            supplement_state_ref = advance_state(
+                self.workspace,
+                status="evidence_reviewed",
+            )
+        except (ArtifactValidationError, KeyError):
+            supplement_state_ref = None
         return self._complete(
             call,
             reason="evidence_relations_independently_reviewed",
@@ -2695,7 +2893,7 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
                 "accepted_count": accepted,
                 "relation_index_sha256": collection_ref["sha256"],
             },
-            artifacts=artifacts,
+            artifacts=artifacts + ([] if supplement_state_ref is None else [supplement_state_ref]),
             outcome="positive" if accepted else "inconclusive",
             usage=usage,
         )
@@ -2754,12 +2952,16 @@ class EvidenceGraphBuildSkill(_EvidenceSkill):
             prior_graph = validate_evidence_graph(
                 self.workspace.read_json(prior_graph_sha)
             )
-            accepted.extend(
-                str(item) for item in prior_graph["accepted_relation_sha256"]
+            active_relations = getattr(self.workspace, "active_evidence_relation_sha256s", None)
+            if active_relations is None:
+                active_relations = set(prior_graph["accepted_relation_sha256"])
+            elif callable(active_relations):
+                active_relations = active_relations()
+            prior_accepted, prior_insufficient = _active_prior_relation_hashes(
+                prior_graph, active_relations
             )
-            insufficient.extend(
-                str(item) for item in prior_graph["insufficient_relation_sha256"]
-            )
+            accepted.extend(prior_accepted)
+            insufficient.extend(prior_insufficient)
             statement_refs.extend(str(item) for item in prior_graph["statement_sha256"])
         accepted = sorted(set(accepted))
         insufficient = sorted(set(insufficient) - set(accepted))
@@ -2871,6 +3073,17 @@ class EvidenceCoverageInspectSkill(_EvidenceSkill):
         )
         coverage_ref = self.workspace.write_json(coverage)
         artifacts.append(str(coverage_ref["sha256"]))
+        supplement_state_ref = None
+        try:
+            from .supplement_lifecycle import advance_state
+            supplement_state_ref = advance_state(
+                self.workspace,
+                status="closed" if not gaps else "evidence_reviewed",
+            )
+        except (ArtifactValidationError, KeyError):
+            supplement_state_ref = None
+        if supplement_state_ref is not None:
+            artifacts.append(supplement_state_ref)
         return self._complete(
             call,
             reason="evidence_coverage_inspected",

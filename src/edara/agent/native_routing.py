@@ -17,6 +17,10 @@ class NativeRoutingState:
     def view(self) -> StateReadView:
         return self.__view
 
+    @property
+    def source_manifest(self):
+        return self.__view.source_manifest
+
     def read_object(self, reference, *, expected_kind=None, expected_schema=None):
         ref = reference if isinstance(reference, ObjectRef) else ObjectRef.parse(reference)
         if ((expected_kind is not None and ref.kind != expected_kind)

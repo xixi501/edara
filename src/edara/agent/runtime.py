@@ -148,9 +148,10 @@ def build_live_ports(store, workspace, config, context):
             models[role] = NativeResearchJSONModel(transport,role=role,context_factory=context,parameters=parameters)
     policy = NativePolicyModel(transports['policy'],context_factory=context,parameters=config['roles']['policy']['parameters'])
     network_transport = NetworkTransport(store)
-    sources = config.get('literature_sources',['arxiv','openalex'])
+    sources = config.get('literature_sources',['arxiv','openalex','crossref','semantic_scholar'])
     adapter = SearchAdapter(openalex_enabled='openalex' in sources,stage0_openalex_supplement='openalex' in sources,
-        arxiv_pdf_max_bytes=config['network']['pdf_max_bytes'],network_policy=network,request_transport=network_transport)
+        arxiv_pdf_max_bytes=config['network']['pdf_max_bytes'],network_policy=network,request_transport=network_transport,
+        sources=tuple(sources))
     proposer,reviewer = DeepSeekEvidenceProposer(models['proposer'],providers=sources),GLMEvidenceReviewer(models['scientific_reviewer'])
     if reviewer.identity != config['roles']['scientific_reviewer']['identity']:
         raise StateStoreError('Scientific reviewer differs from the configured native role.')

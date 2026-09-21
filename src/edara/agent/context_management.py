@@ -11,7 +11,7 @@ SUMMARY_SCHEMA = 'edara.agent-extractive-context-summary/v3'
 BATCH_SCHEMA = 'edara.agent-context-batch/v2'
 RESULT_SCHEMA = 'edara.agent-context-management/v3'
 SUMMARY_SYSTEM = ('Select concise verbatim excerpts from the supplied descriptive text. '
-    'Return exactly {"spans":[[start,end],...]}, using Python character offsets. '
+    'Return exactly this JSON object: {"spans":[[start,end],...]}, using Python character offsets. '
     'Keep the key meaning; no new text, explanations or scientific conclusions. '
     'Use at most four nonoverlapping spans and at most the requested character allowance. '
     'Use reading_context to preserve the original question, relevant support, counterevidence, '
@@ -60,6 +60,9 @@ def document(plan):
 
 
 def compressible_fields(plan):
+    if plan.get('capacity_diagnostic') is not None:
+        # Query atoms are indivisible scientific input; use frozen list work.
+        return []
     body = document(plan)
     if body is None:
         return []
@@ -635,6 +638,8 @@ def suspend(store, turn, prepared_ref, error):
         system=detail.get('system', 'Unavailable request context'),
         prompt=detail.get('prompt', str(error)), snapshot=snapshot, implementation='context-manager/v2',
         research_goal=goal_context(view))
+    if detail.get('capacity_diagnostic') is not None:
+        body['capacity_diagnostic'] = detail['capacity_diagnostic']
     ref = store.put_object('context_plan', validate_context_plan(body))
     if view.reference('context_plans', ref.sha256) is not None:
         raise StateStoreError('An unresolved context plan cannot be scheduled again unchanged.')

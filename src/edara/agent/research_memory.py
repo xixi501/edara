@@ -88,7 +88,7 @@ def validate_context_plan(value: object) -> dict[str, object]:
               "required_ids", "optional_ids", "batch_target", "source_hashes", "strategy",
               "turn_id", "prepared_ref", "operation_id", "system", "prompt", "snapshot", "implementation",
               "cause", "call_id", "research_goal"}
-    if not isinstance(value, dict) or set(value) != fields or value["schema_version"] != CONTEXT_PLAN_SCHEMA:
+    if not isinstance(value, dict) or set(value) not in (fields, fields | {'capacity_diagnostic'}) or value["schema_version"] != CONTEXT_PLAN_SCHEMA:
         raise StateStoreError("Context plan fields or schema differ.")
     _state_ref_dict(value["state_ref"])
     if value["role"] not in ROLES or not isinstance(value["capability_id"], str) or not value["capability_id"]:
@@ -119,6 +119,14 @@ def validate_context_plan(value: object) -> dict[str, object]:
         if (snapshot['role'] != value['role'] or snapshot['state_ref']['run_id'] != value['state_ref']['run_id']
                 or (value['cause'] == 'input_capacity' and snapshot['state_ref'] != value['state_ref'])):
             raise StateStoreError('Context plan snapshot differs from its source state or role.')
+    if 'capacity_diagnostic' in value:
+        from .research_context import evidence_query_capacity_diagnostic
+        if (value['capability_id'] != 'evidence.query.plan' or value['cause'] != 'input_capacity'
+                or value['snapshot'] is None):
+            raise StateStoreError('Evidence capacity diagnostic lacks its complete input snapshot.')
+        expected = evidence_query_capacity_diagnostic(value['snapshot']['messages'], value['budget']['input_limit'])
+        if expected is None or value['capacity_diagnostic'] != expected:
+            raise StateStoreError('Evidence capacity diagnostic differs from the frozen request.')
     return value
 
 

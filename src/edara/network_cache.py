@@ -140,6 +140,43 @@ class NetworkCache:
             )
         return envelope["payload"]
 
+    def read_stale(self, provider: str, operation: str, fingerprint: str) -> dict[str, Any]:
+        """Read a validated expired entry for explicit live-failure fallback.
+
+        The normal ``read`` path remains freshness enforcing.  This method is
+        intentionally separate so callers must label stale data in their
+        receipt instead of silently treating it as current evidence.
+        """
+        path = self._entry_path(provider, operation, fingerprint)
+        try:
+            envelope = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            raise NetworkCacheError("Cache entry is missing.", category="cache_miss") from error
+        required = {
+            "schema_version", "provider", "operation", "request_fingerprint",
+            "fetched_at", "expires_at", "content_hash", "payload",
+        }
+        if not isinstance(envelope, dict) or set(envelope) != required:
+            raise NetworkCacheError("Cache envelope is malformed.", category="cache_invalid")
+        if envelope["schema_version"] != _SCHEMA_VERSION or envelope["provider"] != provider or envelope["operation"] != operation or envelope["request_fingerprint"] != fingerprint:
+            raise NetworkCacheError("Cache identity is invalid.", category="cache_invalid")
+        try:
+            fetched_at = float(envelope["fetched_at"])
+            expires_at = float(envelope["expires_at"])
+            now = float(self.clock())
+        except (TypeError, ValueError) as error:
+            raise NetworkCacheError("Cache timestamps are invalid.", category="cache_invalid") from error
+        if not all(math.isfinite(value) for value in (fetched_at, expires_at, now)) or expires_at <= fetched_at or fetched_at > now:
+            raise NetworkCacheError("Cache timestamps are invalid.", category="cache_invalid")
+        if envelope["content_hash"] != request_fingerprint(envelope["payload"]):
+            raise NetworkCacheError("Cache content hash does not match.", category="cache_invalid")
+        return {
+            "payload": envelope["payload"],
+            "fetched_at": fetched_at,
+            "age_seconds": max(0.0, now - fetched_at),
+            "expired": expires_at <= now,
+        }
+
     def write(
         self,
         provider: str,

@@ -40,7 +40,7 @@ def linked_repair_inputs(inputs, previous):
             ('method', 'method', _METHOD_MODEL_FIELDS),
             ('experiment', 'experiment', _EXPERIMENT_MODEL_FIELDS)):
         replacement = previous.get(output)
-        if isinstance(replacement, dict) and set(replacement) == fields:
+        if _complete_revision_body(output, replacement, fields):
             original = inputs[name]
             projected[name] = dict(original_sha256=canonical_sha256(original),
                 binding={k:v for k,v in original.items() if k not in fields},
@@ -48,7 +48,63 @@ def linked_repair_inputs(inputs, previous):
     return projected
 
 
-def _compact_revision_value(value: object) -> object:
+def _complete_revision_body(name, value, fields):
+    """Return whether a proposed replacement is complete enough to bind once.
+
+    The experiment contract has two optional routing fields that are a pair.
+    A replacement with only one of them is incomplete and retains the original
+    input. The response is still validated later; this predicate only controls
+    prompt projection.
+    """
+    optional = {'execution_target', 'subject_api'} if name == 'experiment' else set()
+    required = set(fields) - optional
+    if not isinstance(value, Mapping) or not required <= set(value):
+        return False
+    actual = set(value)
+    if name != 'experiment':
+        # Source-bound candidate/method inputs must remain byte-for-byte stable;
+        # only the exact model-field replacement can be linked safely.
+        return actual == set(fields)
+    present = actual & optional
+    return actual <= required | optional and (not present or present == optional)
+
+
+def linked_repair_output_projection(inputs, previous):
+    """Keep repair deltas while avoiding a second copy of invalid full bodies."""
+    if not isinstance(previous, dict):
+        return previous
+    projected = dict(previous)
+    from .proposal_skills import (
+        _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS,
+    )
+    for name, output, fields in (
+            ('candidate', 'hypothesis', _HYPOTHESIS_MODEL_FIELDS),
+            ('method', 'method', _METHOD_MODEL_FIELDS),
+            ('experiment', 'experiment', _EXPERIMENT_MODEL_FIELDS)):
+        replacement = previous.get(output)
+        if _complete_revision_body(output, replacement, fields):
+            continue
+        original = inputs.get(name, {})
+        if replacement is None:
+            continue
+        if not isinstance(replacement, Mapping) or not isinstance(original, Mapping):
+            projected[output] = {'status': 'invalid_or_missing', 'value': _compact_revision_value(replacement, mapping_limit=2000)}
+            continue
+        changed = {
+            key: _compact_revision_value(value, mapping_limit=2000)
+            for key, value in replacement.items()
+            if original.get(key) != value
+        }
+        projected[output] = {
+            'status': 'incomplete_output',
+            'present_fields': sorted(replacement),
+            'missing_fields': sorted(set(fields) - set(replacement)),
+            'changed_fields': changed,
+        }
+    return projected
+
+
+def _compact_revision_value(value: object, *, mapping_limit: int | None = None) -> object:
     """Bound a model-input projection without changing the authoritative body."""
     if isinstance(value, str):
         if len(value) <= 4000:
@@ -63,19 +119,28 @@ def _compact_revision_value(value: object) -> object:
         }
     if isinstance(value, list):
         if len(value) <= 24:
-            return [_compact_revision_value(item) for item in value]
+            return [_compact_revision_value(item, mapping_limit=mapping_limit) for item in value]
         return {
             "type": "list",
             "length": len(value),
             "sha256": canonical_sha256(value),
-            "head": [_compact_revision_value(item) for item in value[:8]],
-            "tail": [_compact_revision_value(item) for item in value[-8:]],
+            "head": [_compact_revision_value(item, mapping_limit=mapping_limit) for item in value[:8]],
+            "tail": [_compact_revision_value(item, mapping_limit=mapping_limit) for item in value[-8:]],
             "truncated": True,
         }
     if isinstance(value, Mapping):
-        return {
-            str(key): _compact_revision_value(item)
+        compact = {
+            str(key): _compact_revision_value(item, mapping_limit=mapping_limit)
             for key, item in value.items()
+        }
+        if mapping_limit is None or len(json.dumps(compact, ensure_ascii=False, separators=(',', ':')).encode('utf-8')) <= mapping_limit:
+            return compact
+        return {
+            'type': 'mapping',
+            'length': len(value),
+            'keys': sorted(str(key) for key in value),
+            'sha256': canonical_sha256(value),
+            'truncated': True,
         }
     return value
 

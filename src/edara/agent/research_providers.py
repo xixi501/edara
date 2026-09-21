@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import urllib.parse
 
 from typing import Mapping
 
@@ -53,7 +54,20 @@ class LiveLiteratureProvider:
                 authors.append(author)
         locations = []
         if paper.pdf_url:
-            if "arxiv.org/" in paper.pdf_url and arxiv_id:
+            parsed_pdf = None
+            try:
+                parsed_pdf = urllib.parse.urlsplit(str(paper.pdf_url).strip())
+            except ValueError:
+                parsed_pdf = None
+            safe_provider_pdf = bool(
+                parsed_pdf
+                and parsed_pdf.scheme.casefold() == "https"
+                and parsed_pdf.hostname
+                and not parsed_pdf.username
+                and not parsed_pdf.password
+                and not parsed_pdf.fragment
+            )
+            if "arxiv.org/" in paper.pdf_url and arxiv_id and safe_provider_pdf:
                 locations.append(
                     {
                         "provider": "arxiv",
@@ -63,7 +77,7 @@ class LiveLiteratureProvider:
                         "license": paper.license_uri,
                     }
                 )
-            elif provider == "openalex":
+            elif provider == "openalex" and safe_provider_pdf:
                 locations.append(
                     {
                         "provider": "openalex",
@@ -102,19 +116,20 @@ class LiveLiteratureProvider:
         papers = self.adapter.search_provider(
             provider, str(query["text"]), limit=5, year_to=2026
         )
+        metadata_provider = str(provider).casefold() in {"crossref", "semantic_scholar"}
         return [
             self._row(paper)
             for paper in papers
             if paper.title.strip()
-            and paper.abstract.strip()
-            and len(paper.abstract.strip()) <= 8192
+            and (metadata_provider or len(paper.abstract.strip()) <= 8192)
+            and (metadata_provider or paper.abstract.strip())
             and not any(
                 ord(character) < 32 and character not in "\n\t"
                 for character in paper.abstract
             )
             and any(item.strip() for item in paper.authors)
             and 1900 <= int(paper.year) <= 2026
-            and (paper.doi or paper.arxiv_id or paper.provider_record_id)
+            and (paper.doi or paper.arxiv_id or str(provider).casefold() == "openalex")
         ]
 
 class LiveFullTextAcquisition:

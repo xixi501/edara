@@ -5585,6 +5585,125 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_search.py::test_four_provider_registry_and_crossref_normalization",
+          "tests/test_agent_research_evidence_contracts.py::test_supplement_request_and_state_contracts",
+          "tests/test_agent_supplement_lifecycle.py::test_metadata_and_evidence_promotion_rules",
+          "tests/test_agent_retrieval_ladder.py::test_query_ladder_is_deterministic_and_bounded"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs retain their frozen provider and evidence contracts; P24-X12 applies only to new runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.provider_failure_is_inconclusive",
+            "metric_id": "provider_failure_is_inconclusive",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.metadata_cannot_close_gap",
+            "metric_id": "metadata_cannot_close_gap",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.supplement_resume_is_idempotent",
+            "metric_id": "supplement_resume_is_idempotent",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "e643c78bdb82c4d77261a18ffabe9767d1c96c9a",
+        "dirty": true,
+        "dirty_patch_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "input_bundle_sha256": "9bbb540b86e1aad8efeb06f425d3d1c7a570b4e84a2e1067764e0c5cf314d3e2",
+        "inputs": [
+          {
+            "path": "src/edara/search/adapter.py",
+            "sha256": "920533c7373673dbce98d6a049637cfb74b24cd96d01a701e5c82bc84b780081"
+          }
+        ],
+        "observation": "P24-X11 remains accepted and its historical runs are frozen; P24-X12 starts a new provider and evidence contract."
+      },
+      "consumers": [
+        "SearchAdapter and literature skills",
+        "Evidence gap routing and atomization",
+        "Joint design review and audit reports"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/search",
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X11"
+        ]
+      },
+      "expected_behavior": "New literature runs use independent provider capabilities, bounded retries, persistent cache provenance and explicit supplemental evidence states. Metadata-only results remain triage material; source-bound claims require the existing full-text, atom and relation pipeline. Provider failures remain inconclusive and never become a no-literature conclusion.",
+      "feature_id": "P24-X12",
+      "implementation": {
+        "boundary": "Four-provider discovery registry, provider-specific headers and bounded transport, stale-cache labeling, supplemental retrieval/state contracts and promotion rules. No historical run migration, experiment collection, paper writing or budget expansion. Evidence query uses source-bound compact atom inputs, durable capacity diagnostics and deterministic atom partitions through the existing context list journal; only complete validated needs are committed. Provider adapters drop unsafe PDF locators while retaining metadata candidates.",
+        "commits": [],
+        "paths": [
+          "src/edara/search/providers.py",
+          "src/edara/search/provider_health.py",
+          "src/edara/search/literature_index.py",
+          "src/edara/search/adapter.py",
+          "src/edara/network_cache.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_providers.py",
+          "src/edara/agent/retrieval_ladder.py",
+          "src/edara/agent/supplement_lifecycle.py",
+          "tests/test_agent_research_evidence_contracts.py",
+          "tests/test_agent_retrieval_ladder.py",
+          "tests/test_agent_supplement_lifecycle.py",
+          "tests/test_search.py",
+          "src/edara/agent/research_context.py",
+          "src/edara/agent/research_memory.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/context_management.py",
+          "src/edara/agent/context_list_work.py",
+          "src/edara/agent/research_list.py",
+          "tests/test_agent_evidence_query_capacity.py"
+        ]
+      },
+      "non_goals": [
+        "Historical run migration or cross-source resume",
+        "Full OpenAlex snapshot or paid literature service",
+        "New experiment data, manuscript writing or scientific acceptance"
+      ],
+      "problem": "The original two-provider path has provider-local throttling and no durable supplemental-literature lifecycle, so rate limits and missing full text can block evidence work or be confused with absence of literature.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Stable multi-provider literature retrieval and supplemental evidence lifecycle"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_experiment_handoff.py::test_https_fetcher_writes_into_precreated_temporary_file",
           "tests/test_experiment_handoff.py::test_resource_skill_reuses_local_acquires_public_and_defers_generated",

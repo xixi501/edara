@@ -52,6 +52,8 @@ def ordered_rows(body, payload, rows):
         expected = [item['source_index'] for item in body['chunks']]
         identities = [item['source_index'] for item in payload['statements']]
     elif 'atoms' in body:
+        if 'needs' in payload:
+            return sorted(rows, key=lambda row: (row['atom_id'], row['need']))
         expected = [item['atom_id'] for item in body['atoms']]
         identities = [item['atom_id'] for item in payload['items']]
     else:

@@ -14,6 +14,19 @@ hard_budget 限制整个 run 的模型调用、输入输出 token、费用、节
 
 memory 声明 hybrid 本地资源或明确的 lexical_baseline。parser 声明固定版本、资源路径与清单 hash。Windows 的运行、缓存、模型与解析资源位于 D 盘仓库外。
 
+P24-X12 的 `literature_sources` 可以使用 `arxiv`、`openalex`、`crossref` 和
+`semantic_scholar` 的任意非空子集。provider 凭据只通过环境变量注入：
+`OPENALEX_API_KEY`、`OPENALEX_MAILTO`、`CROSSREF_MAILTO` 和可选的
+`SEMANTIC_SCHOLAR_API_KEY`，不得写入 config、run 或 Git。每个来源独立记录速率、
+Retry-After、cooldown、失败类别和缓存命中。跨进程 journal 属于新 run 的运行证据，旧
+run 不读取新 provider 状态。
+
+补充检索失败时按以下顺序处理：继续健康来源；完成有界的查询改写和一次引用扩展；
+最终写入 `inconclusive_provider`、`no_seed_found`、`no_relevant_candidate` 或
+`partial_fulltext_unavailable`。只有证据级补充完成全文、原子和关系复核后才能关闭
+缺口。工程进展、科学评审和真实费用分开报告；preflight 或 fake provider 通过不等于
+真实论文检索成功。
+
 analysis.container 明确 Docker executable、context、image digest、cpus、memory_bytes、pids_limit，analysis.timeout_seconds 声明超时。镜像预先具备 Python、numpy 和 scipy。执行时断网，不安装依赖。paper 使用英文，tectonic_executable 明确指定编译器。
 
 ## 启动

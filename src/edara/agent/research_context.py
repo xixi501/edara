@@ -69,7 +69,91 @@ def evidence_query_input(view, *, role, invocation_id):
     if focus['atom_set_sha256'] != atom_ref.sha256:
         raise StateStoreError('Evidence query focus is bound to a different atom set.')
     from .research_model_ports import evidence_query_messages
-    return (atom_ref, focus_ref), evidence_query_messages(focus, atom_set)
+    messages = evidence_query_messages(focus, atom_set)
+    return (atom_ref, focus_ref), messages
+
+
+def literature_screen_input(view, *, role, invocation_id):
+    """Return the exact compact reviewer input for literature screening.
+
+    The complete candidate set and retrieval receipts remain source-bound
+    StateStore inputs.  Only the deterministic screening projection is sent
+    to the reviewer, so retrieval history cannot overflow the frozen window.
+    """
+    if role != 'scientific_reviewer' or invocation_id is None:
+        return None
+    prepared = view.get('skill_invocations', invocation_id)
+    if prepared is None or prepared['invocation']['capability_id'] != 'literature.screen':
+        return None
+    inputs = prepared['invocation']['inputs']
+    candidate_ref = view.reference('research_artifacts', str(inputs['candidate_set_sha256']))
+    scope_ref = view.reference('research_artifacts', str(inputs['scope_sha256']))
+    if candidate_ref is None or scope_ref is None:
+        raise StateStoreError('Literature screen requires its committed candidate and scope inputs.')
+    from .research_contracts import validate_research_scope
+    from .research_evidence_contracts import (
+        validate_literature_query_plan_v2,
+        validate_literature_search_receipt_v2,
+        validate_paper_candidate_set_v2,
+    )
+    candidate_set = validate_paper_candidate_set_v2(view.read_object(candidate_ref))
+    scope = validate_research_scope(view.read_object(scope_ref))
+    query_context, seen, pending = {}, set(), list(candidate_set['source_receipt_sha256'])
+    while pending:
+        digest = pending.pop()
+        if digest in seen:
+            continue
+        seen.add(digest)
+        ref = view.reference('research_artifacts', digest)
+        if ref is None:
+            raise StateStoreError('Literature screen retrieval receipt is unavailable.')
+        source = view.read_object(ref)
+        if source.get('schema_version') == 'edara.paper-candidate-set/v2':
+            pending.extend(validate_paper_candidate_set_v2(source)['source_receipt_sha256'])
+            continue
+        receipt = validate_literature_search_receipt_v2(source)
+        plan_ref = view.reference('research_artifacts', str(receipt['query_plan_sha256']))
+        if plan_ref is None:
+            raise StateStoreError('Literature screen query plan is unavailable.')
+        plan = validate_literature_query_plan_v2(view.read_object(plan_ref))
+        query = next(q for q in plan['queries'] if q['query_id'] == receipt['query_id'])
+        query_context[query['query_id']] = {
+            key: query[key] for key in ('query_id', 'text', 'purpose', 'coverage_targets')
+        }
+    from .research_model_ports import GLMEvidenceReviewer
+    messages = GLMEvidenceReviewer.screen_messages(
+        scope=scope, candidate_set=candidate_set, query_context=list(query_context.values())
+    )
+    from .output_feedback import repair_feedback, corrected_output_prompt, previous_output
+    feedback = repair_feedback(view, prepared['invocation'])
+    if feedback is not None:
+        failed = view.get('model_calls', feedback['call_ids'][-1])
+        request = view.read_object(ObjectRef.parse(failed['request_ref']))
+        from .output_context import scientific_suffix
+        if scientific_suffix(request['operation_id']) == 'scientific_reviewer:0':
+            repair = view.get('repair_requests', prepared['invocation']['plan_node_id'])
+            messages['prompt'] = corrected_output_prompt(
+                messages['prompt'], feedback, repair, role,
+                previous=previous_output(view, feedback))
+    return (candidate_ref, scope_ref), messages
+
+
+def evidence_query_capacity_diagnostic(messages, input_limit):
+    """Return an actionable preflight record when the direct query cannot fit."""
+    bound = request_token_upper_bound([
+        {'role': 'system', 'content': messages['system']},
+        {'role': 'user', 'content': messages['prompt']},
+    ] if isinstance(messages, dict) else messages)
+    if bound <= input_limit:
+        return None
+    return {
+        'capability': 'evidence.query.plan',
+        'request_token_upper_bound': bound,
+        'frozen_input_limit': input_limit,
+        'unshardable_fields': ['system', 'instructions', 'required_sources', 'atoms[*]'],
+        'shardable_fields': ['atoms', 'focus_portfolio.core', 'focus_portfolio.supporting', 'focus_portfolio.context'],
+        'next_route': 'deterministically shard atoms by stable atom_id, generate needs per shard, then merge and validate coverage',
+    }
 
 
 def evidence_statement_direct_refs(view, *, role, invocation_id):
@@ -122,8 +206,10 @@ def evidence_relation_direct_refs(view, *, role, invocation_id):
 def bound_model_input(view, *, role, invocation_id):
     """Return a model prompt whose complete scientific input is already explicit."""
     review = atom_review_input(view, role=role, invocation_id=invocation_id)
-    bound = ((review[0],), review[1]) if review is not None else evidence_query_input(
-        view, role=role, invocation_id=invocation_id)
+    screen = literature_screen_input(view, role=role, invocation_id=invocation_id)
+    bound = ((review[0],), review[1]) if review is not None else (
+        screen if screen is not None else evidence_query_input(view, role=role, invocation_id=invocation_id)
+    )
     if bound is not None:
         from .research_revision import revision_system
         return bound[0], dict(bound[1], system=revision_system(view, invocation_id, bound[1]['system'], role=role))
@@ -164,10 +250,7 @@ def context_sources(view, *, role, invocation_id=None, catalog=None):
         # gap and parent plan in its prompt. Expanding every indirect hash pulls
         # the whole evidence graph back into retrieval and can exceed the
         # request budget without adding any planner input.
-        if not (
-            role == 'proposer'
-            and prepared['invocation']['capability_id'] == 'literature.query.plan'
-        ):
+        if prepared['invocation']['capability_id'] not in {'literature.query.plan', 'literature.screen'}:
             while pending:
                 sha = pending.pop()
                 if sha in seen or sha not in known:
@@ -316,6 +399,11 @@ class NativeResearchContext:
                          + sum(len(hit.text.encode()) + 2048 for hit in mandatory.hits) + 4096)
             snapshot = capture(bound, mandatory)
             error.management.update(snapshot=snapshot, role=role, system=system, prompt=prompt)
+            prepared = view.get('skill_invocations', self.invocation_id) if self.invocation_id else None
+            if prepared and prepared['invocation']['capability_id'] == 'evidence.query.plan':
+                diagnostic = evidence_query_capacity_diagnostic(snapshot['messages'], limit)
+                if diagnostic is not None:
+                    error.management['capacity_diagnostic'] = diagnostic
             raise
 
 

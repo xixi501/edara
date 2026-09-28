@@ -5802,6 +5802,210 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_decisions.py::test_native_decisions_source_binding_receipt_resume_and_atomic_selection",
+          "tests/test_agent_decisions.py::test_complete_pool_batching_ties_and_oversized_passage",
+          "tests/test_agent_decisions.py::test_invalid_typed_answers_fail_without_default_scores",
+          "tests/test_agent_campaign_budget.py::test_usd_campaign_is_shared_across_runs_and_local_comparison_is_capped",
+          "tests/test_passage_pilot.py::test_native_pilot_preserves_delivery_and_campaign_without_resend"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs remain under their frozen runtime; new contracts use new runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.contracts",
+            "metric_id": "p24-x13-contracts",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "a0a28f3ead1aa86b9782ad10753c8527148b4d33",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "6d54bb58fc8d2ee77fe92c7b58a5b208ef18930b27d4b50096ae3110978fe379",
+        "inputs": [
+          {
+            "path": "src/edara/agent/call_journal.py",
+            "sha256": "1b2e9491a8fe2b2b085a31c6dfb9f41d71e360523d98f14e5637abe7693b3917"
+          },
+          {
+            "path": "src/edara/agent/model_budget_state.py",
+            "sha256": "d5877bbd4fec5164c1a04b9aa856d9bb41b412ff08f1b93b12b17053aec742d7"
+          },
+          {
+            "path": "src/edara/agent/runtime_config.py",
+            "sha256": "e60b6f4a30e5f90294e9bcf520225071474c62e8c28a47d8957bf5922b3c6786"
+          },
+          {
+            "path": "src/edara/agent/research_evidence_skills.py",
+            "sha256": "2eababb19db9849732c947c72f05e81cc82dab8bd074c0355a9e7fa551eafddf"
+          }
+        ],
+        "observation": "Published baseline; preserve historical runs and raw sources."
+      },
+      "consumers": [
+        "Native research CLI, Policy, Skills, analysis and paper export"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X9",
+          "P24-X12"
+        ]
+      },
+      "expected_behavior": "Complete source-bound native Decisions scoring with atomic selection, durable recovery, and one USD campaign for research and Subject calls.",
+      "feature_id": "P24-X13",
+      "implementation": {
+        "boundary": "New runs only; native state, source and scientific constraints remain authoritative.",
+        "commits": [],
+        "paths": [
+          "evaluation/passage_pilot.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/campaign_budget.py",
+          "src/edara/agent/decision_transport.py",
+          "src/edara/agent/decisions.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/passage_decisions.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/agent/subject_api.py",
+          "tests/test_agent_campaign_budget.py",
+          "tests/test_agent_decisions.py",
+          "tests/test_passage_pilot.py"
+        ]
+      },
+      "non_goals": [
+        "General training and arbitrary experiment control code.",
+        "Historical run migration or fabricated scientific acceptance."
+      ],
+      "problem": "Chat-only model contracts cannot journal typed Decisions or audit source-bound selection.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Native Jev passage selection"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_api_analysis.py::test_native_analysis_forbids_model_expected_and_keeps_harness_answers_hidden",
+          "tests/test_api_analysis.py::test_native_oracle_checks_mean_semantics_before_subject_collection",
+          "tests/test_api_analysis.py::test_harness_cases_detect_two_implementations_with_the_same_constant_bug"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs remain under their frozen runtime; new contracts use new runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.contracts",
+            "metric_id": "p24-x14-contracts",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "a0a28f3ead1aa86b9782ad10753c8527148b4d33",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "f3e84a2ebdd62fdad8f517afea1f9d839f96c6839250857def56788741b087df",
+        "inputs": [
+          {
+            "path": "src/edara/agent/api_analysis.py",
+            "sha256": "b5b62d90125082010c3ecc7c50fe45c1297a6c1423acf6c48f0530d74d0fe715"
+          },
+          {
+            "path": "src/edara/agent/proposal_model_ports.py",
+            "sha256": "dbbb636e116b00655a8203c1961d26c58c8b2b61698b031cb547117cc383f254"
+          },
+          {
+            "path": "src/edara/agent/subject_api_skills.py",
+            "sha256": "44c4399fb5d6824dc228450fab42e29484df04129577fc69e60850df253b370c"
+          },
+          {
+            "path": "tests/test_api_analysis.py",
+            "sha256": "8df9d319a50460ee26411694e5aec621879a1a7a000de76a34ffa42f1b7fd087"
+          }
+        ],
+        "observation": "Published baseline; preserve historical runs and raw sources."
+      },
+      "consumers": [
+        "Native research CLI, Policy, Skills, analysis and paper export"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X9",
+          "P24-X12"
+        ]
+      },
+      "expected_behavior": "Scientific plans omit expected answers; fixed reference code supplies them and unsupported analysis blocks collection.",
+      "feature_id": "P24-X14",
+      "implementation": {
+        "boundary": "New runs only; native state, source and scientific constraints remain authoritative.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/api_analysis.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/subject_api_skills.py",
+          "tests/test_api_analysis.py"
+        ]
+      },
+      "non_goals": [
+        "General training and arbitrary experiment control code.",
+        "Historical run migration or fabricated scientific acceptance."
+      ],
+      "problem": "Proposal generation requires expected answers and analysis capabilities are checked after collection.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Harness-owned analysis oracle and collection admission"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_experiment_handoff.py::test_https_fetcher_writes_into_precreated_temporary_file",
           "tests/test_experiment_handoff.py::test_resource_skill_reuses_local_acquires_public_and_defers_generated",

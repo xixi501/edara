@@ -63,12 +63,16 @@ def template(target='exploratory-experiment'):
 
 def model_authorization(config):
     from edara.llm.budget import policy_sha256
+    from .model_budget_state import AUTHORIZATION_SCHEMA_V2
     priced = config['billing_policy'] is not None
-    return validate_model_authorization(dict(schema_version=AUTHORIZATION_SCHEMA,
+    value = dict(schema_version=AUTHORIZATION_SCHEMA,
         billing_policy_sha256=policy_sha256(config['billing_policy']) if priced else None,
-        roles={role:dict(identity=value['identity'], base_url=value['base_url'],
-            billing_mode='priced' if priced else 'unpriced_authorized', **value['limits'])
-            for role,value in config['roles'].items()}))
+        roles={role: dict(identity=setting['identity'], base_url=setting['base_url'],
+            billing_mode='priced' if priced else 'unpriced_authorized', **setting['limits'])
+            for role, setting in config['roles'].items()})
+    if 'decision_services' in config:
+        value.update(schema_version=AUTHORIZATION_SCHEMA_V2, services=config['decision_services'])
+    return validate_model_authorization(value)
 
 
 def validate_config(value, *, target=None):
@@ -82,7 +86,7 @@ def validate_config(value, *, target=None):
         fields.add('model_call_recovery')
     if isinstance(value,dict) and 'response_model_exception' in value:
         from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
-        if (value['schema_version'] != SCHEMA
+        if (value['schema_version'] not in {SCHEMA, 'edara.api-research-config/v2'}
                 or value['response_model_exception'] != RESPONSE_MODEL_EXCEPTION
                 or value.get('campaign') is None):
             raise StateStoreError('Temporary model response exception requires its exact authorized campaign configuration.')
@@ -91,7 +95,13 @@ def validate_config(value, *, target=None):
         from .subject_api import validate_subject_catalog
         validate_subject_catalog(value['subject_api'])
         fields.add('subject_api')
-    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] != SCHEMA:
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.api-research-config/v2':
+        from .decisions import SERVICE, validate_service
+        fields.add('decision_services')
+        if not isinstance(value.get('decision_services'), dict) or set(value['decision_services']) != {SERVICE}:
+            raise StateStoreError('New configuration requires its explicit decision service.')
+        validate_service(value['decision_services'][SERVICE])
+    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] not in {SCHEMA, 'edara.api-research-config/v2'}:
         raise StateStoreError('API research requires its current configuration; use the frozen runtime for old runs.')
     config = copy.deepcopy(value)
     from .research_cycle import validate_cycle_config

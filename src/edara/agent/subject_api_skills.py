@@ -102,6 +102,9 @@ class SubjectAPIBatchExperimentSkill:
 
     def _invoke(self, journal, request):
         record = journal.prepare(request)
+        port = self.port.ports[request['port']] if hasattr(self.port, 'ports') else self.port
+        if hasattr(port, 'bind_request'):
+            port.bind_request(request['request_id'], record['request_ref']['sha256'])
         kwargs = dict(request_id=request['request_id'], model=request['model_identity']['model_id'],
                       messages=request['messages'], parameters=request['parameters'])
         if hasattr(self.port, 'identity_for'):
@@ -139,7 +142,14 @@ class SubjectAPIBatchExperimentSkill:
         card = validate_complete_execution_card(self.workspace.read_json(card_sha))
         if card.get('execution_target') != 'subject_api':
             raise ArtifactValidationError('Subject collection requires a frozen subject_api execution card.')
-        analysis_plan_ref = self.workspace.write_json(validate_analysis_plan(card['analysis_plan']))
+        from .api_analysis import oracle_capability, fixed_oracle_registry, OracleUnavailable
+        analysis_plan = validate_analysis_plan(card['analysis_plan'])
+        capability = oracle_capability(analysis_plan)
+        if not capability['supported']:
+            raise OracleUnavailable('Analysis capability unavailable before collection: ' + str(capability['reason']))
+        # This also validates the harness-owned cases before any Subject call.
+        fixed_oracle_registry(analysis_plan)
+        analysis_plan_ref = self.workspace.write_json(analysis_plan)
         plan = validate_collection_plan(card['subject_api'])
         plan = dict(plan, conditions=[dict(condition,
             protocol=condition.get('protocol', plan['protocol']),

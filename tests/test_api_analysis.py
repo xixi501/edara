@@ -37,6 +37,50 @@ def result(value=0.25, n=2):
                          missing_reason='Missing response.' if value is None else None)], limitations=[])
 
 
+def native_plan():
+    value = plan()
+    value.update(schema_version=analysis.PLAN_SCHEMA_V2, oracle_parameters=dict(analysis.MEAN_PARAMETERS))
+    for case in value['external_validation_cases']:
+        case.pop('expected')
+    return value
+
+
+def test_native_analysis_forbids_model_expected_and_keeps_harness_answers_hidden():
+    value = native_plan()
+    assert analysis.oracle_capability(value)['supported']
+    registry = analysis.fixed_oracle_registry(value)
+    assert registry['cases'][0]['expected'] == result(0.5)
+    assert registry['cases'][1]['expected']['quantities'][0]['value'] == pytest.approx(0.4)
+    assert 'expected' not in analysis.model_visible_plan(value)['external_validation_cases'][0]
+    value['external_validation_cases'][0]['expected'] = result(0.5)
+    with pytest.raises(ArtifactValidationError, match='case fields'):
+        analysis.validate_plan(value)
+
+
+@pytest.mark.parametrize('field,value', [('input_field', 'model_content.brier'), ('aggregation', 'median'),
+    ('analysis_unit', 'scenario'), ('comparison', 'paired_difference'), ('missing', 'drop_missing')])
+def test_native_oracle_checks_mean_semantics_before_subject_collection(tmp_path, field, value):
+    from test_subject_api import _store
+    frozen = native_plan()
+    frozen['oracle_parameters'][field] = value
+    port = CollectionPort()
+    with _store(tmp_path) as store:
+        workspace, skill, call = _collection_fixture(store, _collection_plan(), port, analysis_plan=frozen)
+        before = store.head()
+        with pytest.raises(analysis.OracleUnavailable):
+            skill.execute(call)
+        assert not port.calls and not store.view().references('subject_calls')
+        assert store.head() == before
+
+
+def test_harness_cases_detect_two_implementations_with_the_same_constant_bug():
+    frozen = native_plan()
+    common_wrong = result(0.5)
+    assert analysis.compare_results(frozen, common_wrong, common_wrong)['passed']
+    expected = analysis.fixed_oracle_registry(frozen)['cases'][1]['expected']
+    assert not analysis.compare_results(frozen, common_wrong, expected, known_case=True)['passed']
+
+
 def test_fixed_oracle_registry_derives_expected_without_plan_answer():
     frozen = plan()
     frozen['oracle_registry_id'] = analysis.ORACLE_REGISTRY_ID

@@ -11,6 +11,31 @@ from edara.agent.store_v2 import StateStoreError
 from edara.llm.budget import LLMBudgetError
 
 
+def test_usd_campaign_is_shared_across_runs_and_local_comparison_is_capped(tmp_path):
+    from edara.agent.campaign_budget import create_usd_campaign
+    from budget_fixture import _policy, BASE_URL, MODEL
+    binding = create_usd_campaign(tmp_path/'usd', policy=_policy(max_cost=20000000),
+        scope_limits_microusd={'local-comparison': 100})
+    with CampaignLedger(binding, scope_id='local-comparison') as ledger:
+        ledger.bind_request('comparison-a', 'a'*64)
+        reservation = ledger.reserve(base_url=BASE_URL, model=MODEL, input_token_upper_bound=50, output_token_limit=10)
+        ledger.bind_request('comparison-b', 'b'*64)
+        with pytest.raises(LLMBudgetError, match='sub-allocation'):
+            ledger.reserve(base_url=BASE_URL, model=MODEL, input_token_upper_bound=50, output_token_limit=10)
+        charged = ledger.report()['charged_cost_microusd']
+    with CampaignLedger(binding, scope_id='research-run-a') as ledger:
+        assert ledger.report()['charged_cost_microusd'] == charged
+        ledger.bind_request('subject-observation', 'c'*64)
+        ledger.reserve(base_url=BASE_URL, model=MODEL, input_token_upper_bound=10, output_token_limit=10)
+        total = ledger.report()['charged_cost_microusd']
+        assert total > charged
+    with CampaignLedger(binding, scope_id='research-run-b') as ledger:
+        assert ledger.report()['charged_cost_microusd'] == total
+        assert ledger.attempt_record(reservation)['status'] == 'billing_uncertain'
+    with pytest.raises(StateStoreError, match='cannot reset'):
+        create_usd_campaign(tmp_path/'usd', policy=_policy(max_cost=20000000), scope_limits_microusd={})
+
+
 def test_output_growth_fits_money_without_creating_reservations(tmp_path):
     from types import SimpleNamespace
     from edara.agent.model_budget_state import affordable_parameters

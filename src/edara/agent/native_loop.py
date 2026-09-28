@@ -438,6 +438,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from edara.llm.budget import LLMBudgetError
         from .model_transport import ProviderOutputTruncated, ProviderOutputEmpty
         from .container_execution import ExecutorUnavailable
+        from .api_analysis import OracleUnavailable
+        from .decisions import DecisionFailure
         from .paper_skills import PaperCompileUnavailable
         from .policy_output_context import PolicyOutputManagementBlocked
         try:
@@ -468,6 +470,12 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 reason_code='model_response_uncertain',
                 diagnostic={'error_type': type(error).__name__, 'message': str(error)},
             ), created_at)
+        except OracleUnavailable as error:
+            return self._finish(self.pause(created_at=created_at, reason_code="analysis_capability_unavailable",
+                diagnostic=dict(error_type=type(error).__name__, message=str(error))), created_at)
+        except DecisionFailure as error:
+            return self._finish(self.pause(created_at=created_at, reason_code="decision_service_failed",
+                diagnostic=dict(error_type=type(error).__name__, message=str(error))), created_at)
         except ProviderOutputTruncated:
             return self._finish(self.pause(created_at=created_at, reason_code='model_output_truncated'), created_at)
         except ProviderOutputEmpty:

@@ -374,13 +374,22 @@ def _audit_model_consumption(view, batch, execution_ref):
         identity = request["model_identity"]
         context = view.read_object(ObjectRef.parse(request["context_ref"]))
         role = {"proposer": "research_proposer", "scientific_reviewer": "research_reviewer"}.get(context["role"])
-        response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
-                                            model_id=identity["model_id"], usage=call["usage"], view=view)
-        content = provider_response_content(response,allow_incomplete=result['status']!='completed')
+        from .decisions import PROTOCOL, SERVICE, read_delivery, request_hash, response_hash
+        if request.get('protocol') == PROTOCOL:
+            from .model_budget_state import read_model_authorization
+            setting = read_model_authorization(view)['services'][SERVICE]
+            response, _ = read_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
+                request=request, usage=call['usage'], setting=setting)
+            role, input_hash, output_hash = SERVICE, request_hash(request), response_hash(response)
+        else:
+            response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
+                                                model_id=identity["model_id"], usage=call["usage"], view=view)
+            content = provider_response_content(response,allow_incomplete=result['status']!='completed')
+            input_hash, output_hash = research_request_sha256(identity, request["messages"]), hashlib.sha256(content.encode()).hexdigest()
         binding = {"role": role, "configured_model": identity["model_id"], "response_model": response["model"],
             "endpoint_id": identity["provider_endpoint_id"],
-            "request_sha256": research_request_sha256(identity, request["messages"]),
-            "response_sha256": hashlib.sha256(content.encode()).hexdigest(),
+            "request_sha256": input_hash,
+            "response_sha256": output_hash,
             "input_tokens": call["usage"]["input_tokens"], "output_tokens": call["usage"]["output_tokens"]}
         matches = [receipt for receipt in receipts if all(receipt[field] == value for field, value in binding.items())]
         if len(matches) != 1:
@@ -390,6 +399,8 @@ def _audit_model_consumption(view, batch, execution_ref):
             tokens[field] += call["usage"][field]
     if receipts:
         raise StateStoreError("Research execution contains an unrelated model receipt.")
+    from .passage_decisions import audit_selection
+    audit_selection(view, batch, prepared, result)
     audit_research_model_execution_usage(artifact_bytes_by_sha256=artifacts,
         skill_usage=research_usage, declared_token_usage=tokens)
 

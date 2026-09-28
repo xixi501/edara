@@ -1851,11 +1851,12 @@ def _rank_chunks(
 
 
 class PassageRankSkill(_EvidenceSkill):
-    def __init__(self, workspace: ResearchWorkspace) -> None:
+    def __init__(self, workspace: ResearchWorkspace, selector=None) -> None:
         super().__init__(workspace)
+        self.selector = selector
         self._spec = build_skill_spec(
             skill_id="skill.research.passage-rank",
-            skill_version="v2",
+            skill_version="v3" if selector is not None else "v2",
             capability_id=PASSAGE_RANK_CAPABILITY,
             input_schema={"atomization_request_sha256": "sha256",
                 "evidence_gap_sha256": "sha256",
@@ -1866,7 +1867,7 @@ class PassageRankSkill(_EvidenceSkill):
                 "selection_count": "integer",
                 "selection_index_sha256": "sha256",
             },
-            required_permissions=["filesystem_read", "filesystem_write"],
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls", "network"] if selector is not None else ["filesystem_read", "filesystem_write"],
             evidence_requirement="none",
             failure_classes=["harness_failure", "plan_error"],
             idempotency="content_hash",
@@ -1876,6 +1877,9 @@ class PassageRankSkill(_EvidenceSkill):
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
         request = _atomization_request(self.workspace, call)
+        if self.selector is not None and (request is None or not request["material_ids"]):
+            from .passage_decisions import execute_selection
+            return execute_selection(self, call)
         parsed_index_sha = str(call["inputs"]["parsed_index_sha256"])
         parsed_items = _collection_items(self.workspace, _source_refs(request, 'parsed', parsed_index_sha), 'parsed_papers')
         scope = validate_research_scope(

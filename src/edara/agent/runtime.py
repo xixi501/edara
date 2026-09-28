@@ -179,6 +179,17 @@ def build_live_ports(store, workspace, config, context):
         FullTextAtomizationCapabilityPack(workspace,LiveFullTextAcquisition(adapter,store.run_dir),proposer,reviewer,reviewer.identity,DoclingDocumentParser(store.run_dir/'control'/'parser_processes')),
         EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=True)]
     skills = [skill for pack in packs for skill in pack.skills()]
+    if config.get('decision_services'):
+        from .decisions import SERVICE
+        from .decision_transport import NativeDecisionModel
+        from .research_evidence_skills import PassageRankSkill, PASSAGE_RANK_CAPABILITY
+        setting = config['decision_services'][SERVICE]
+        client = LLMClient(setting['base_url'], '', model=setting['identity']['model_id'],
+            api_key_env=setting['api_key_env'], max_retries=0, timeout=setting['timeout_seconds'],
+            network_policy=model_network, billing_mode='priced')
+        selector = NativeDecisionModel(ModelCallJournal(store), client=client, ledger=ledger, setting=setting)
+        models[SERVICE] = selector
+        skills = [PassageRankSkill(workspace, selector) if s.skill_spec['capability_id'] == PASSAGE_RANK_CAPABILITY else s for s in skills]
     if proposal:
         resource_summary = None
         from .subject_api import subject_api_ports
@@ -226,12 +237,13 @@ def build_live_ports(store, workspace, config, context):
         subject_ports = {}
         for name, setting in subject_api_ports(subject_setting):
             subject_ledger_path = Path(setting['ledger_path'])
-            subject_ledger_path.parent.mkdir(parents=True, exist_ok=True)
-            subject_ledger = LLMBudgetLedger(
-                setting['billing_policy'],
-                subject_ledger_path,
-                allow_monotonic_extension=True,
-            )
+            if config['schema_version'] == 'edara.api-research-config/v2':
+                if setting['billing_policy'] != config['billing_policy'] or subject_ledger_path != ledger.receipt_path:
+                    raise StateStoreError('New Subject configuration requires the single frozen campaign ledger.')
+                subject_ledger = ledger
+            else:
+                subject_ledger_path.parent.mkdir(parents=True, exist_ok=True)
+                subject_ledger = LLMBudgetLedger(setting['billing_policy'], subject_ledger_path, allow_monotonic_extension=True)
             subject_parameters = setting['parameters']
             subject_timeout = 900 * max(
                 1, (setting['limits']['request_output_token_bound'] + 65535) // 65536)

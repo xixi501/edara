@@ -15,6 +15,7 @@ from edara.llm.budget import (LLMBudgetLedger, LLMBudgetError, POLICY_SCHEMA_VER
 from .store_v2 import StateStoreError, ObjectRef, _checked_path
 
 SCHEMA = 'edara.acceptance-campaign/v1'
+USD_SCHEMA = 'edara.acceptance-campaign/v2'
 BUCKETS = {'research': 9000, 'judge': 1000}
 LIMIT_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v1'
 FUNDING_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v2'
@@ -86,6 +87,14 @@ def _price_row(row, fx):
 
 
 def campaign_policy(manifest, bucket):
+    if manifest.get('schema_version') == USD_SCHEMA:
+        if set(manifest) != {'schema_version', 'policy', 'scope_limits_microusd'} or bucket != 'research':
+            raise StateStoreError('USD campaign has one shared research allocation.')
+        policy_sha256(manifest['policy'])
+        limits = manifest['scope_limits_microusd']
+        if not isinstance(limits, dict) or any(not key or type(value) is not int or not 0 < value <= manifest['policy']['max_cost_microusd'] for key, value in limits.items()):
+            raise StateStoreError('Campaign scope ceilings must fit its single allocation.')
+        return manifest['policy']
     if manifest.get('schema_version') != SCHEMA or manifest.get('budget_fen') != BUCKETS or bucket not in BUCKETS:
         raise StateStoreError('Campaign differs from the approved 90/10 CNY allocation.')
     fx = Decimal(manifest['conversion']['cny_per_usd'])
@@ -123,11 +132,29 @@ def create_campaign(path, *, prices, conversion):
         handle.close()
 
 
+def create_usd_campaign(path, *, policy, scope_limits_microusd):
+    """Freeze one USD ceiling for research, decisions, review and Subject calls."""
+    manifest = dict(schema_version=USD_SCHEMA, policy=policy, scope_limits_microusd=scope_limits_microusd)
+    campaign_policy(manifest, 'research')
+    root = _directory(path)
+    if root.exists() and any(root.iterdir()):
+        raise StateStoreError('New campaign requires an empty directory; existing budgets cannot reset.')
+    root.mkdir(parents=True, exist_ok=True)
+    with _lock(root):
+        LLMBudgetLedger(policy, root / 'research.json')
+        atomic_write_json(root / 'campaign.json', manifest)
+    return dict(directory=str(root), manifest_sha256=hashlib.sha256((root/'campaign.json').read_bytes()).hexdigest(), bucket='research')
+
+
 def _effective_campaign(root, manifest, binding, receipt):
     """Read an explicit limits amendment; original fees and attempts remain fixed."""
     validate_budget_receipt(receipt)
     base = campaign_policy(manifest, binding['bucket'])
     policy = receipt['policy']
+    if manifest.get('schema_version') == USD_SCHEMA:
+        if policy != base:
+            raise StateStoreError('Frozen USD campaign cannot change its policy or reset funding.')
+        return policy, None
     if policy == base:
         return policy, BUCKETS[binding['bucket']]
     if binding['bucket'] == 'research':
@@ -422,7 +449,8 @@ class CampaignLedger(LLMBudgetLedger):
                 raise StateStoreError('Frozen campaign manifest changed.')
             self.manifest = json.loads(raw)
             # Losing either ledger is corruption, not a fresh allocation.
-            if not all(_checked_path(self.root/(b+'.json')).is_file() for b in BUCKETS):
+            buckets = ['research'] if self.manifest.get('schema_version') == USD_SCHEMA else BUCKETS
+            if not all(_checked_path(self.root/(b+'.json')).is_file() for b in buckets):
                 raise StateStoreError('Campaign ledger missing; cannot reset its budget.')
             receipt_path = self.root/(binding['bucket']+'.json')
             receipt = json.loads(_checked_path(receipt_path).read_bytes())
@@ -466,6 +494,25 @@ class CampaignLedger(LLMBudgetLedger):
             previous = json.loads(_checked_path(path).read_bytes())
             if previous['scope_id']==self.scope_id and previous['request_id']==self._request['request_id']:
                 raise LLMBudgetError('request_already_reserved','An existing campaign request cannot be resent.')
+        ceiling = self.manifest.get('scope_limits_microusd', {}).get(self.scope_id)
+        if ceiling is not None:
+            from edara.llm.budget import _policy_price_index, _priced_microusd
+            receipt = self.receipt()
+            attempts = {a['reservation_id']: a for a in receipt['attempts']}
+            charged = 0
+            bound = set()
+            for path in self._binding_root.glob('*.json'):
+                bound.add(path.stem)
+                if json.loads(_checked_path(path).read_bytes())['scope_id'] == self.scope_id:
+                    charged += attempts[path.stem]['charged_cost_microusd']
+            # A crash between reservation and binding cannot reopen a scope's
+            # allowance. Charge unassigned reservations conservatively as well.
+            charged += sum(row['charged_cost_microusd'] for key, row in attempts.items() if key not in bound)
+            price = _policy_price_index(receipt['policy'])[(kwargs['base_url'], kwargs['model'])]
+            prospective = _priced_microusd(kwargs['input_token_upper_bound'], price['input_microusd_per_million_tokens'])
+            prospective += _priced_microusd(kwargs['output_token_limit'], price['output_microusd_per_million_tokens'])
+            if charged + prospective > ceiling:
+                raise LLMBudgetError('scope_budget_exhausted', 'Campaign sub-allocation is exhausted.')
         if self.response_model_exception is not None and (
             kwargs['base_url']==self.response_model_exception['base_url']
             and kwargs['model']==self.response_model_exception['requested_model']
@@ -507,6 +554,13 @@ class CampaignLedger(LLMBudgetLedger):
 
 
 def _report(manifest,binding,receipt,budget_fen):
+    if manifest.get('schema_version') == USD_SCHEMA:
+        return dict(bucket='research', currency='USD', max_cost_microusd=receipt['policy']['max_cost_microusd'],
+            charged_cost_microusd=receipt['totals']['charged_cost_microusd'],
+            remaining_microusd=receipt['policy']['max_cost_microusd']-receipt['totals']['charged_cost_microusd'],
+            attempted_calls=receipt['totals']['attempted_calls'], charged_tokens=receipt['totals']['charged_tokens'],
+            manifest_sha256=binding['manifest_sha256'], scope_limits_microusd=manifest['scope_limits_microusd'],
+            accounting='All reserved, failed, uncertain and confirmed calls share the frozen USD ceiling; not a provider invoice.')
     fx = Decimal(manifest['conversion']['cny_per_usd'])
     amounts = {'confirmed':0, 'reserved_or_uncertain':0}
     estimated = 0

@@ -4,6 +4,14 @@
 
 ## 控制与状态
 
+P24-X13 的辅助服务 `jev_passage_selector` 不增加第四个研究角色，只消费 `literature.passage.rank` 已绑定的来源。新配置和模型授权使用 v2；`decisions.py` 定义原生契约，`decision_transport.py` 复用调用日志、网络写入 Gate、恢复及价格账本，`passage_decisions.py` 冻结并归约完整候选池。`edara.agent-model-request/v3` 保存 `state/questions`；`edara.decisions-context-capsule/v1` 保存全部候选批次、来源状态、输入输出及费用上界，不使用记忆检索菜单。
+
+自由选段评估每篇全部合法段落，最多选择六段；六段以内不调用模型，显式完整章节保留全部内容。评分只是相关性判断，排序、合法 ID、完整覆盖及数量由代码确定。独立 `edara.passage-decision/v1` 绑定调用、收据、评分和原有 PassageSelection，选择与调用消费原子提交。原文及未选段落保留，缺批或失败不能提交成功选择。
+
+P24-X14 的 `edara.api-analysis-plan/v2` 不允许模型提供 expected。oracle 按冻结参数、分析单位、比较和缺失规则检查支持能力，固定代码生成权威期望值；实现与代码审查只见计划及案例输入。Subject 采集前必须通过准入，缺口保留为 `analysis_capability_unavailable`。新参考能力经验证后只能用于新源码的新 run，旧 v1 制品保持可读。
+
+USD campaign v2 用一个不可重置的价格账本覆盖研究角色、辅助判断与 Subject。局部比较 scope 上限属于同一总额；旧 CNY campaign 和 Subject 独立账本仍按其原契约处理。
+
 统一入口是原始 topic。原文及用户参考 URL 按 edara.research-topic-input/v3 捕获；URL 是未核验线索，必须取得来源、原文片段和独立评审后才可进入 Evidence。
 
 Policy 在当前固定状态下选择科研动作、材料和目的。Kernel 统一检查权限、预算、前置契约，执行 Skill 并记录结果。候选动作在一个选择周期内只生成一次；选择后才建立执行节点。Coordinator 负责绑定输入及根据实际结果形成后续候选，不代替 Policy 决定研究方向。
@@ -12,7 +20,7 @@ AgentStateStoreV2 是唯一权威，使用 SQLite、不可变内容存储、追�
 
 记忆检索只引用角色可见且版本一致的材料。新 runtime 将切块、FTS5、关系映射及向量缓存存入一个可重建的本地 SQLite 索引，通过公开 changed_keys 接口增量同步，不再将派生 memory 或同步事件写入权威历史。向量按编码器身份、维数和文本 hash 复用；相同 StateRef 不重读正文。关系变更只读取变化的证据记录，完整审计仍检查原始来源及领域契约。
 
-新请求唯一使用 context capsule v4，冻结实际 messages、原材料 ObjectRef、字段、片段位置、文本 hash、角色、StateRef，以及选中和省略片段；验证与历史查看不依赖索引。必需材料必须覆盖非空白正文，不能省略反证来满足预算。历史检索构建临时索引，不覆盖当前索引；显式重建在独立文件完成后原子替换派生数据库。增量同步仍扫描部分计划与索引元数据，完整审计和状态摘要成本仍随历史增长；这不代表整体性能验收已完成。
+研究角色的聊天请求使用 context capsule v4，冻结实际 messages、原材料 ObjectRef、字段、片段位置、文本 hash、角色、StateRef，以及选中和省略片段；验证与历史查看不依赖索引。必需材料必须覆盖非空白正文，不能省略反证来满足预算。历史检索构建临时索引，不覆盖当前索引；显式重建在独立文件完成后原子替换派生数据库。增量同步仍扫描部分计划与索引元数据，完整审计和状态摘要成本仍随历史增长；这不代表整体性能验收已完成。
 
 每次模型请求绑定原始响应。分析编码禁用通用研究记忆补充，避免第二份实现读到主实现或答案。所有完整实验设计和执行卡都必须携带 analysis_plan；联合评审前校验其分析单位、比较、缺失数据规则与关键量。活动 API analysis 还必须绑定固定 oracle registry；registry 从冻结观察值由参考实现生成 expected，模型输入和执行 manifest 去掉 expected，只保留 registry 标识和可审计的来源绑定。registry 缺失直接阻塞，不能回退到 proposer 或 Reviewer 的 known answer。
 

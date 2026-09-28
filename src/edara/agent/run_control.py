@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from .contracts import _created_at
 from .completion_checks import evaluate_evidence_state
-from .model_budget_state import model_budget_usage
+from .model_budget_state import model_budget_usage, authorized_models, output_reservation
 from .plan_state import read_plan
 from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateRef, StateStoreError, StateUpdate, digest
 from .task_state import read_task_root
@@ -217,9 +217,9 @@ def run_model_cost(view):
         call=view.read_object(ref)
         request=view.read_object(ObjectRef.parse(call['request_ref']))
         context=view.read_object(ObjectRef.parse(request['context_ref']))
-        role=authorization['roles'][context['role']]
+        role=authorized_models(authorization)[context['role']]
         price=next(p for p in policy['pricing'] if p['model']==request['model_identity']['model_id'] and p['base_url']==role['base_url'])
-        usage=call['usage'] or dict(input_tokens=role['request_input_token_bound'],output_tokens=request['parameters']['max_tokens'])
+        usage=call['usage'] or dict(input_tokens=role['request_input_token_bound'],output_tokens=output_reservation(request))
         total+=_priced_microusd(usage['input_tokens'],price['input_microusd_per_million_tokens'])
         total+=_priced_microusd(usage['output_tokens'],price['output_microusd_per_million_tokens'])
     return total
@@ -550,14 +550,14 @@ def validate_model_call_cost(view, call):
         if call['phase'] == 'prepared':
             request = view.read_object(ObjectRef.parse(call['request_ref']))
             context = view.read_object(ObjectRef.parse(request['context_ref']))
-            limits = read_model_authorization(view, root)['roles'][context['role']]
+            limits = authorized_models(read_model_authorization(view, root))[context['role']]
             if limits['billing_mode'] == 'priced':
                 frozen = json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
                 price = next(p for p in frozen['billing_policy']['pricing']
                              if p['model'] == request['model_identity']['model_id'] and p['base_url'] == limits['base_url'])
                 input_bound = limits['request_input_token_bound']
                 total_cost += _priced_microusd(input_bound, price['input_microusd_per_million_tokens'])
-                total_cost += _priced_microusd(request['parameters']['max_tokens'], price['output_microusd_per_million_tokens'])
+                total_cost += _priced_microusd(output_reservation(request), price['output_microusd_per_million_tokens'])
         if total_cost > root['hard_budget']['max_cost_microusd']:
             raise ModelBudgetExceeded('Task model monetary budget is exhausted.')
 

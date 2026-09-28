@@ -1,5 +1,15 @@
 # 配置、运行、恢复与审计
 
+## Jev 新运行
+
+启用 Jev 使用 `edara.api-research-config/v2`，在 `decision_services.jev_passage_selector` 显式冻结 `typesafe/jev-1.13`、端点 `https://openrouter.ai/api`、协议 `openrouter_decisions`、变量名 `JEV`、返回身份允许列表及批次预算。调用为非流式 `POST /alpha/decisions`，请求不使用 chat messages、temperature 或 max_tokens。32k 窗口分配为输入 24k、输出核算 4k、安全余量 4k，每批最多十六个评分问题。[官方接口](https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request)
+
+Windows 用户级变量由实际登录用户显式注入启动进程，例如 `$env:JEV = [Environment]::GetEnvironmentVariable('JEV', 'User')`。隔离账户的 User 环境不是桌面用户环境。配置只保存变量名，启动脚本不得输出值或写入配置。Jev 使用原有网络策略和调用日志，失败不切换提供方或排序方法。
+
+创建新 USD campaign v2，冻结总额与 `local-comparison` scope 上限。新配置下 Subject 的 billing_policy 和 ledger_path 必须指向同一个 campaign 研究账本，不能另建不累计的余额。首次发送前检查完整选段计划上界；失败和不确定调用保留预留费用。保存响应复用，未知发送沿用显式恢复流程，不自动重发。
+
+`decision_service_failed` 是判断失败；`analysis_capability_unavailable` 是采集前发现参考能力缺口，均不表示科学接受或研究完成。保留计划、来源、诊断及费用；需要改实现时冻结新源码、建立新 run，旧 run 保持原样。原聊天协议和 v1 配置不自动升级。
+
 P24-X9 新运行使用 edara.api-research-config/v1。配置模板为 configs/evidence-prefix.json、configs/proposal-prefix.json 和 configs/exploratory-experiment.json，分别声明证据、设计和实验能力。`exploratory-experiment` 只表示允许真实实验执行，不固定实验范围；每次设计由 Policy 通过 `proposal.experiment.design` 选择 `exploratory` 或 `complete`，并保存范围理由、`scope_state_ref_sha256`、Policy view hash 和 StateRef 绑定。模板不包含凭据、已核实价格或本机资源，填写后才能进行真实运行。
 
 ## 配置

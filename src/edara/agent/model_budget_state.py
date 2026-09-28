@@ -9,6 +9,17 @@ from .store_v2 import CommitBatch, ObjectRef, StateReadView, StateStoreError
 from .task_state import read_task_root
 
 AUTHORIZATION_SCHEMA = "edara.agent-model-authorization/v1"
+AUTHORIZATION_SCHEMA_V2 = "edara.agent-model-authorization/v2"
+
+
+def authorized_models(authorization):
+    return {**authorization["roles"], **{name: dict(identity=setting["identity"], base_url=setting["base_url"],
+        billing_mode="priced", **setting["limits"]) for name, setting in authorization.get("services", {}).items()}}
+
+
+def output_reservation(request):
+    return request["output_token_bound"] if request.get("protocol") == "openrouter_decisions" else request["parameters"]["max_tokens"]
+
 
 
 LIMIT_FIELDS = {"max_calls", "max_input_tokens", "max_output_tokens",
@@ -21,8 +32,17 @@ class ModelBudgetExceeded(StateStoreError):
 
 
 def validate_model_authorization(value: object) -> dict[str, object]:
-    if (not isinstance(value, dict) or set(value) != {"schema_version", "roles", "billing_policy_sha256"}
-            or value["schema_version"] != AUTHORIZATION_SCHEMA):
+    fields = {"schema_version", "roles", "billing_policy_sha256"}
+    if isinstance(value, dict) and value.get("schema_version") == AUTHORIZATION_SCHEMA_V2:
+        from .decisions import SERVICE, validate_service
+        fields.add("services")
+        if not isinstance(value.get("services"), dict) or set(value["services"]) != {SERVICE}:
+            raise StateStoreError("Auxiliary service authorization differs.")
+        validate_service(value["services"][SERVICE])
+        if value.get("billing_policy_sha256") is None:
+            raise StateStoreError("Decisions requires a priced billing policy.")
+    if (not isinstance(value, dict) or set(value) != fields
+            or value["schema_version"] not in {AUTHORIZATION_SCHEMA, AUTHORIZATION_SCHEMA_V2}):
         raise StateStoreError("Model authorization fields or schema differ.")
     billing_hash = value["billing_policy_sha256"]
     if billing_hash is not None and not re.fullmatch(r"[a-f0-9]{64}", str(billing_hash)):
@@ -95,19 +115,19 @@ def _request_context(view: StateReadView, call):
 def model_budget_usage(view: StateReadView, authorization=None):
     authorization = read_model_authorization(view) if authorization is None else authorization
     totals = {role: {"calls": 0, "input_tokens": 0, "output_tokens": 0, "unknown_usage_calls": 0}
-              for role in authorization["roles"]}
+              for role in authorized_models(authorization)}
     for _, ref in view.references("model_calls"):
         call = view.read_object(ref)
         request, context = _request_context(view, call)
         role = context["role"]
         if role not in totals:
             raise StateStoreError("Stored call role is outside task authorization.")
-        total, limits = totals[role], authorization["roles"][role]
+        total, limits = totals[role], authorized_models(authorization)[role]
         total["calls"] += 1
         usage = call["usage"]
         if usage is None:
             total["input_tokens"] += limits["request_input_token_bound"]
-            total["output_tokens"] += request["parameters"]["max_tokens"]
+            total["output_tokens"] += output_reservation(request)
             total["unknown_usage_calls"] += call["phase"] != "prepared"
         else:
             total["input_tokens"] += usage["input_tokens"]
@@ -155,7 +175,11 @@ def effective_request_input_limit(
 def context_budget_for_role(view: StateReadView, role: str) -> dict[str, object]:
     """Return the frozen per-request input budget for one role."""
     from .research_memory import build_context_budget
-    limits = read_model_authorization(view)["roles"].get(role)
+    authorization = read_model_authorization(view)
+    limits = authorized_models(authorization).get(role)
+    if role in authorization.get("services", {}):
+        return dict(input_limit=limits["request_input_token_bound"], model_context_window=limits["model_context_window"],
+                    safety_margin=limits["safety_margin"], output_reserve=limits["output_reserve"])
     if limits is None:
         raise StateStoreError("Model role is not authorized.")
     return build_context_budget(
@@ -288,10 +312,10 @@ def validate_model_call_budget(view: StateReadView, call: dict[str, object]) -> 
     root = read_task_root(view)
     authorization = read_model_authorization(view, root)
     request, context = _request_context(view, call)
-    limits = authorization["roles"].get(context["role"])
+    limits = authorized_models(authorization).get(context["role"])
     if limits is None or request["model_identity"] != limits["identity"]:
         raise StateStoreError("Model request differs from its authorized role identity.")
-    output_bound = request["parameters"]["max_tokens"]
+    output_bound = output_reservation(request)
     budget = context_budget_for_role(view, context['role'])
     request_input_limit = budget['input_limit']
     if (context["token_count"] > request_input_limit

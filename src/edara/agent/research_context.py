@@ -456,6 +456,12 @@ def validate_native_context_transition(view, batch):
             continue
         request = view.read_object(update.value)
         capsule = view.read_object(ObjectRef.parse(request['context_ref']))
+        from .decisions import PROTOCOL, validate_bound_context, SERVICE
+        if request.get('protocol') == PROTOCOL:
+            validate_bound_context(view, capsule)
+            if request['operation_id'] != capsule['invocation_id'] + ':model:' + SERVICE + ':' + str(capsule['batch_index']):
+                raise StateStoreError('Decisions operation does not bind its batch.')
+            continue
         from .context_management import validate_managed_request
         if validate_managed_request(view, request, capsule):
             continue

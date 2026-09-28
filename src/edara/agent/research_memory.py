@@ -724,6 +724,9 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
 
 
 def validate_context_capsule(value: object) -> dict[str, object]:
+    from .decisions import CAPSULE_SCHEMA as DECISIONS_SCHEMA, validate_capsule
+    if isinstance(value, dict) and value.get("schema_version") == DECISIONS_SCHEMA:
+        return validate_capsule(value)
     fields = {"schema_version", "state_ref", "role", "research_scope", "index_sha256",
               "retrieval_mode", "model_identity", "messages", "source_refs", "required_ids",
               "omitted_ids", "token_count", "token_limit", "capsule_sha256", "tokenizer_identity"}
@@ -850,6 +853,9 @@ def validate_context_transition(view: StateReadView, batch: CommitBatch) -> None
 
 
 def validate_captured_sources(view, capsule):
+    from .decisions import CAPSULE_SCHEMA as DECISIONS_SCHEMA, validate_bound_context
+    if capsule["schema_version"] == DECISIONS_SCHEMA:
+        return validate_bound_context(view, capsule)
     from .context_encoding import capsule_body
     captured = capsule_body(capsule)["sources"]
     if capsule['schema_version'] in NATIVE_CAPSULE_SCHEMAS:

@@ -282,6 +282,13 @@ class LLMSubjectModelPort:
         self.client = client
         self.identity = _identity(identity, 'Subject client')
         self.ledger = ledger
+        self._request_binding = None
+
+    def bind_request(self, request_id, request_sha256):
+        from .campaign_budget import CampaignLedger
+        if isinstance(self.ledger, CampaignLedger):
+            self.ledger.bind_request(request_id, request_sha256)
+            self._request_binding = (request_id, request_sha256)
 
     @staticmethod
     def _usage(response, attempts):
@@ -357,6 +364,11 @@ class LLMSubjectModelPort:
         usage = result.get('usage', {})
         attempts = []
         if self.ledger is not None:
+            from .campaign_budget import CampaignLedger
+            if isinstance(self.ledger, CampaignLedger):
+                if self._request_binding is None or self._request_binding[0] != request_id:
+                    raise ArtifactValidationError('Subject recovery lacks its frozen request binding.')
+                self.ledger.check_request(attempt, request_id=request_id, request_sha256=self._request_binding[1])
             if not isinstance(attempt, Mapping) or not attempt.get('reservation_id'):
                 raise ArtifactValidationError('Captured subject response lacks its billing reservation.')
             reservation = BudgetReservation(attempt['reservation_id'])

@@ -396,6 +396,7 @@ def _collection_fixture(store, plan, port, *, analysis_plan=None):
     if analysis_plan is None:
         analysis_plan = {
             'schema_version': ANALYSIS_PLAN_SCHEMA,
+            'oracle_registry_id': 'mean-judgment-v1',
             'question': 'How large is the mean judgment?',
             'unit_of_analysis': 'One independent participant response.',
             'metrics': 'Mean numeric model judgment.',

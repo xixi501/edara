@@ -27,6 +27,8 @@ CODECS = (*TASK_CODECS, *PLAN_CODECS, *EXECUTION_CODECS, *CALL_CODECS, *RESEARCH
           NETWORK_CODEC, CAPSULE_V4_CODEC, CONNECTION_CODEC, *PROPOSAL_CODECS,
           *MODEL_RECOVERY_CODECS, *SUBJECT_CODECS, *ANALYSIS_CODECS, *REVISION_CODECS,
           *CONTEXT_CODECS)
+from .decisions import CAPSULE_CODEC as DECISIONS_CAPSULE_CODEC, SELECTION_CODEC
+CODECS = (*CODECS, DECISIONS_CAPSULE_CODEC, SELECTION_CODEC)
 CODECS = (*CODECS, ObjectCodec('research_artifact', CYCLE_SCHEMA, validate_cycle_record, 'artifact_json'))
 VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     execution=validate_execution_transition, calls=validate_call_transition,

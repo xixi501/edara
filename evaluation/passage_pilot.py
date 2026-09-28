@@ -70,10 +70,11 @@ class RawPolicy(NetworkPolicy):
 
 
 class PilotCalls:
-    def __init__(self, root, config, ledger):
+    def __init__(self, root, config, ledger, replay_from=None):
         self.root, self.config, self.ledger = root, config, ledger
         self.observations = []
         self.policy = RawPolicy(**load_network_policy(config).__dict__)
+        self.replay_from = replay_from
 
     def call(self, name, setting, *, messages=None, native=None):
         started = time.perf_counter()
@@ -98,7 +99,15 @@ class PilotCalls:
             input_bound=input_bound, output_bound=output_bound, campaign=self.config['campaign'])
         request_sha = digest(request)
         freeze(root/'request.json', request)
-        replay = (root/'delivery.json').exists()
+        read_root = root
+        prior = None if self.replay_from is None else self.replay_from/'calls'/name
+        if not (root/'delivery.json').exists() and prior is not None and (prior/'delivery.json').exists():
+            if json.loads((prior/'request.json').read_bytes()) != request:
+                raise StateStoreError('Prior pilot response is bound to different request bytes.')
+            read_root = prior
+            freeze(root/'reused-delivery.json',dict(source=str(prior),request_sha256=request_sha,
+                delivery_sha256=hashlib.sha256((prior/'delivery.json').read_bytes()).hexdigest()))
+        replay = (read_root/'delivery.json').exists()
         timing = dict(preparation_seconds=time.perf_counter()-started, network_seconds=None,
                       persistence_seconds=None, response_reused=replay)
         sent = None
@@ -141,14 +150,13 @@ class PilotCalls:
                         self.ledger.retain_uncertain(reservation, 'pilot_decisions_interrupted')
                         raise
                     save(raw, self.ledger.attempt_record(reservation))
-            envelope = json.loads((root/'delivery.json').read_bytes())
+            envelope = json.loads((read_root/'delivery.json').read_bytes())
             raw = base64.b64decode(envelope['provider_response_base64'], validate=True)
             attempt = envelope['budget_attempt']
             self.ledger.check_request(attempt, request_id=name, request_sha256=request_sha)
             if native:
                 usage = provider_usage(raw)
-                response, _ = read_delivery((root/'delivery.json').read_bytes(), request=request, usage=usage, setting=setting)
-                content = scores(response, native)
+                response, _ = read_delivery((read_root/'delivery.json').read_bytes(), request=request, usage=usage, setting=setting)
             else:
                 from edara.agent.model_transport import _provider_usage, provider_response_content
                 response = decode_chat_response(raw, streaming=bool(parameters['request_options'].get('stream')))
@@ -158,9 +166,11 @@ class PilotCalls:
                 content = json.loads(provider_response_content(response))
             from edara.agent.model_transport import JournalModelTransport
             JournalModelTransport._settle(SimpleNamespace(ledger=self.ledger), attempt, response['model'], usage)
+            if native:
+                content = scores(response, native)
             from edara.llm.budget import BudgetReservation
             billed = self.ledger.attempt_record(BudgetReservation(attempt['reservation_id']))
-            saved_timing = json.loads((root/'timing.json').read_bytes()) if (root/'timing.json').exists() else timing
+            saved_timing = json.loads((read_root/'timing.json').read_bytes()) if (read_root/'timing.json').exists() else timing
             observation = dict(name=name, request_sha256=request_sha, response_sha256=hashlib.sha256(raw).hexdigest(),
                 requested_model=setting['identity']['model_id'], response_model=response['model'], usage=usage,
                 cost_microusd=billed['charged_cost_microusd'], timing=saved_timing,
@@ -221,7 +231,7 @@ def downstream(calls, key, source, selected):
     return dict(atoms=atoms,reviews=rows,accepted=sum(r['verdict']=='accepted' for r in rows))
 
 
-def run(root, config, bundle):
+def run(root, config, bundle, replay_from=None):
     from edara.agent.research_evidence_skills import _rank_chunks
     from edara.agent.runtime import package_sources
     root.mkdir(parents=True,exist_ok=True)
@@ -229,12 +239,14 @@ def run(root, config, bundle):
     freeze(root/'manifest.json', dict(schema_version='edara.passage-pilot/v1',input_sha256=digest(bundle),
         package_sources=package_sources(),pilot_source_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         config_sha256=digest(config),rubric=RUBRIC,policy='relevance-five-levels-top6/v1',
+        replay_from=None if replay_from is None else dict(directory=str(replay_from),
+            manifest_sha256=hashlib.sha256((replay_from/'manifest.json').read_bytes()).hexdigest()),
         blinding={'A':'jev','B':'lexical','C':'structured_model'},sample=dict(papers=len(bundle['sources']),
         chunks=sum(len(s['chunks']) for s in bundle['sources'])),downstream_quota_per_paper=6,
         trials=1,retries=0,scope='local-comparison',interpretation='Small integration pilot, not a population performance claim.'))
     with CampaignLedger(config['campaign'],scope_id='local-comparison') as ledger:
         LLMClient.configure_budget(ledger)
-        calls = PilotCalls(root,config,ledger)
+        calls = PilotCalls(root,config,ledger,replay_from=replay_from)
         try:
             values = {s['chunk_index_sha256']:{} for s in bundle['sources']}
             for index,batch in enumerate(bundle['plan']['batches']):
@@ -302,16 +314,18 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('--config',type=Path,required=True); p.add_argument('--output',type=Path,required=True)
     p.add_argument('--source-run',type=Path); p.add_argument('--invocation'); p.add_argument('--prepare-only',action='store_true')
+    p.add_argument('--replay-from',type=Path)
     args=p.parse_args(); config=json.loads(args.config.read_bytes())
     args.output.mkdir(parents=True,exist_ok=True)
     bundle_path=args.output/'inputs.json'
     if bundle_path.exists(): bundle=json.loads(bundle_path.read_bytes())
     else:
-        bundle=capture_sources(args.source_run,args.invocation,config['decision_services'][SERVICE]); freeze(bundle_path,bundle)
+        bundle=(json.loads((args.replay_from/'inputs.json').read_bytes()) if args.replay_from is not None else
+            capture_sources(args.source_run,args.invocation,config['decision_services'][SERVICE])); freeze(bundle_path,bundle)
     if args.prepare_only:
         print(json.dumps(dict(papers=len(bundle['sources']),chunks=sum(len(s['chunks']) for s in bundle['sources']),batches=len(bundle['plan']['batches']))))
     else:
-        report=run(args.output,config,bundle)
+        report=run(args.output,config,bundle,replay_from=args.replay_from)
         print(json.dumps(dict(status=report['status'],jev_serious_omissions=report['jev_serious_omissions'],budget=report['budget'])))
 
 

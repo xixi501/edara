@@ -162,6 +162,29 @@ def read_delivery(saved, *, request, usage, setting):
     return response, envelope['budget_attempt']
 
 
+def _rounded_score_consistent(probabilities, score):
+    """Check a feasible distribution at the provider's observed 0.01 precision.
+
+    OpenRouter documents score as the weighted mean. The retained 2026-09-29
+    response independently rounds that mean and each probability to two decimal
+    places. Test interval feasibility; never renormalize or replace its score.
+    """
+    half = 0.005
+    lower = [max(0, probabilities[str(i)]-half) for i in range(5)]
+    upper = [min(1, probabilities[str(i)]+half) for i in range(5)]
+    if sum(lower) > 1+1e-9 or sum(upper) < 1-1e-9:
+        return False
+    def extreme(order):
+        remaining = 1-sum(lower)
+        mean = sum(i*p for i,p in enumerate(lower))
+        for i in order:
+            added = min(remaining, upper[i]-lower[i])
+            mean += i*added
+            remaining -= added
+        return mean
+    return extreme(range(5))-half-1e-9 <= score <= extreme(range(4,-1,-1))+half+1e-9
+
+
 def scores(response, payload):
     answers = response.get('answers')
     if not isinstance(answers, dict) or set(answers) != set(payload['questions']):
@@ -178,8 +201,7 @@ def scores(response, payload):
         if (answer.get('legend') != legend or not isinstance(probabilities, dict) or set(probabilities) != set(legend)
                 or any(type(p) not in (int, float) or not math.isfinite(p) or not 0 <= p <= 1 for p in probabilities.values())
                 or type(confidence) not in (int, float) or not math.isfinite(confidence) or not 0 <= confidence <= 1
-                or abs(sum(probabilities.values()) - 1) > 0.001
-                or abs(sum(int(i)*p for i, p in probabilities.items()) - score) > 0.001):
+                or not _rounded_score_consistent(probabilities, score)):
             raise DecisionFailure('A passage score distribution or legend is inconsistent.')
         result[key] = score
     return result

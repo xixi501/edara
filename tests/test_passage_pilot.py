@@ -45,4 +45,9 @@ def test_native_pilot_preserves_delivery_and_campaign_without_resend(tmp_path, m
             second=calls.call('native',setting,native=payload)
             assert first==second and calls.observations[-1]['response_reused']
             assert (tmp_path/'pilot/calls/native/delivery.json').is_file()
+            retained=(tmp_path/'pilot/calls/native/delivery.json').read_bytes()
+            corrected=PilotCalls(tmp_path/'reanalysis',config,ledger,replay_from=tmp_path/'pilot')
+            assert corrected.call('native',setting,native=payload)==first
+            assert (tmp_path/'pilot/calls/native/delivery.json').read_bytes()==retained
+            assert corrected.observations[-1]['response_reused']
         assert len(sends)==1 and ledger.receipt()['totals']['attempted_calls']==1

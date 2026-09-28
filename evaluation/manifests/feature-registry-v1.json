@@ -5806,7 +5806,8 @@
           "tests/test_agent_decisions.py::test_complete_pool_batching_ties_and_oversized_passage",
           "tests/test_agent_decisions.py::test_invalid_typed_answers_fail_without_default_scores",
           "tests/test_agent_campaign_budget.py::test_usd_campaign_is_shared_across_runs_and_local_comparison_is_capped",
-          "tests/test_passage_pilot.py::test_native_pilot_preserves_delivery_and_campaign_without_resend"
+          "tests/test_passage_pilot.py::test_native_pilot_preserves_delivery_and_campaign_without_resend",
+          "tests/test_agent_decisions.py::test_independently_rounded_provider_distribution_does_not_rewrite_score"
         ],
         "historical_backtest": {
           "applicable": false,

@@ -34,6 +34,17 @@ def test_typed_scores_and_complete_candidate_reduction():
     assert select_ids(pool[:4], 'risk', {}) == [c['chunk_id'] for c in pool[:4]]
 
 
+def test_independently_rounded_provider_distribution_does_not_rewrite_score():
+    payload = payload_for('risk', chunks(1))
+    response = answer(payload)
+    item = response['answers']['c0000']
+    item.update(score=1.95, probabilities={'0':0.01,'1':0.25,'2':0.55,'3':0.17,'4':0.02})
+    assert scores(response, payload) == {'c0000':1.95}
+    item['score'] = 2.2
+    with pytest.raises(DecisionFailure):
+        scores(response,payload)
+
+
 @pytest.mark.parametrize('failure', ['missing', 'extra', 'boolean', 'nan', 'distribution', 'legend', 'confidence'])
 def test_invalid_typed_answers_fail_without_default_scores(failure):
     payload = payload_for('risk', chunks())

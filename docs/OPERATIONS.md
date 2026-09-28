@@ -10,6 +10,8 @@ Windows 用户级变量由实际登录用户显式注入启动进程，例如 `$
 
 `decision_service_failed` 是判断失败；`analysis_capability_unavailable` 是采集前发现参考能力缺口，均不表示科学接受或研究完成。保留计划、来源、诊断及费用；需要改实现时冻结新源码、建立新 run，旧 run 保持原样。原聊天协议和 v1 配置不自动升级。
 
+2026-09-29 的真实接口响应显示 score 与各概率分别保留两位小数。验证器按每项 ±0.005 的舍入区间检查是否存在归一化分布及对应均值，不要求舍入后的字段精确复算相等；排序保留原始 score，不重写概率。局部评价的代码修订使用新评价目录，可通过 `evaluation.passage_pilot --replay-from` 绑定旧请求与响应哈希只读复算；原失败目录不修改，也不重发已收到的请求。科研 run 仍禁止跨源码续跑。
+
 P24-X9 新运行使用 edara.api-research-config/v1。配置模板为 configs/evidence-prefix.json、configs/proposal-prefix.json 和 configs/exploratory-experiment.json，分别声明证据、设计和实验能力。`exploratory-experiment` 只表示允许真实实验执行，不固定实验范围；每次设计由 Policy 通过 `proposal.experiment.design` 选择 `exploratory` 或 `complete`，并保存范围理由、`scope_state_ref_sha256`、Policy view hash 和 StateRef 绑定。模板不包含凭据、已核实价格或本机资源，填写后才能进行真实运行。
 
 ## 配置

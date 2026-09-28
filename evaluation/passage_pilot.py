@@ -124,8 +124,26 @@ class PilotCalls:
             if native is not None or type(limit) is not int or not output_bound < limit <= 32768:
                 raise StateStoreError('A chat completion limit must increase within the frozen 32768 ceiling.')
             self.limit_uses.add(name)
+            parameters = dict(parameters, max_tokens=limit)
+            expanded_payload = client._build_payload(messages, max_tokens=limit,
+                temperature=parameters['temperature'], json_mode=True)
+            expanded_request = dict(request, payload=expanded_payload,
+                input_bound=token_bound(expanded_payload), output_bound=limit)
             previous = None if self.replay_from is None else self.replay_from/'calls'/name
-            if previous is not None and (previous/'request.json').exists():
+            already_expanded = (previous is not None and (previous/'request.json').exists()
+                and json.loads((previous/'request.json').read_bytes()) == expanded_request)
+            if already_expanded and retained_delivery(previous) is None:
+                raise StateStoreError('An expanded request has unknown outcome; automatic resend is disabled.')
+            if not already_expanded and self.replay_from is not None:
+                prior_replacement = self.replay_from/'calls'/(name+'-output-'+str(limit))/'request.json'
+                if prior_replacement.exists():
+                    link = json.loads(prior_replacement.read_bytes()).get('replacement_of')
+                    if not isinstance(link,dict) or not isinstance(link.get('source'),str):
+                        raise StateStoreError('A replacement request lacks its original delivery binding.')
+                    previous = Path(link['source'])
+                    if not (previous/'request.json').exists():
+                        raise StateStoreError('The replacement original request is unavailable.')
+            if not already_expanded and previous is not None and (previous/'request.json').exists():
                 original = retained_delivery(previous)
                 if original is None or json.loads((previous/'request.json').read_bytes()) != request:
                     raise StateStoreError('Output growth requires the exact original request and its saved response.')
@@ -143,13 +161,11 @@ class PilotCalls:
                     reason='provider_output_truncated')
                 name += '-output-' + str(limit)
                 root = self.root/'calls'/name
-            parameters = dict(parameters, max_tokens=limit)
-            payload = client._build_payload(messages, max_tokens=limit,
-                temperature=parameters['temperature'], json_mode=True)
+            payload = expanded_payload
             input_bound, output_bound = token_bound(payload), limit
             client.billing_prompt_token_upper_bound = input_bound
             client.billing_completion_token_upper_bound = output_bound
-            request = dict(request, name=name, payload=payload, input_bound=input_bound, output_bound=output_bound)
+            request = dict(expanded_request, name=name)
             if replacement is not None:
                 request['replacement_of'] = replacement
         root.mkdir(parents=True, exist_ok=True)

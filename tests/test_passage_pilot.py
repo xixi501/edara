@@ -56,7 +56,7 @@ def test_native_pilot_preserves_delivery_and_campaign_without_resend(tmp_path, m
         assert len(sends)==1 and ledger.receipt()['totals']['attempted_calls']==1
 
 
-@pytest.mark.parametrize('outcome', ['length', 'stop', 'unknown'])
+@pytest.mark.parametrize('outcome', ['length', 'stop', 'unknown', 'fresh'])
 def test_chat_replacement_requires_known_truncation_and_records_transfer(tmp_path, monkeypatch, outcome):
     from budget_fixture import _policy, BASE_URL as CHAT_URL, MODEL as CHAT_MODEL
     from edara.agent.model_transport import ProviderOutputTruncated
@@ -77,7 +77,7 @@ def test_chat_replacement_requires_known_truncation_and_records_transfer(tmp_pat
         trace.request_write_started=True;trace.stage('request_write')
         sends.append(json.loads(request.data))
         if outcome=='unknown':raise TimeoutError('Unknown request outcome')
-        finish=outcome if len(sends)==1 else 'stop'
+        finish=('stop' if outcome=='fresh' else outcome) if len(sends)==1 else 'stop'
         return Response(json.dumps(dict(model=CHAT_MODEL,choices=[dict(finish_reason=finish,
             message=dict(content='' if finish=='length' else '{"ok":true}'))],
             usage=dict(prompt_tokens=5,completion_tokens=16,total_tokens=21,
@@ -88,7 +88,8 @@ def test_chat_replacement_requires_known_truncation_and_records_transfer(tmp_pat
     with CampaignLedger(binding,scope_id='local-comparison') as ledger:
         LLMClient.configure_budget(ledger)
         try:
-            first=PilotCalls(tmp_path/'first',config,ledger)
+            first=PilotCalls(tmp_path/'first',config,ledger,
+                completion_limits={'review':32} if outcome=='fresh' else None)
             if outcome=='length':
                 with pytest.raises(ProviderOutputTruncated):first.call('review',setting,messages=messages)
             elif outcome=='unknown':
@@ -109,6 +110,13 @@ def test_chat_replacement_requires_known_truncation_and_records_transfer(tmp_pat
                 assert second.observations[-1]['replacement_of']['reason']=='provider_output_truncated'
                 assert second.observations[-1]['caches']['provider']==2
                 assert second.observations[-1]['timing']['network_seconds'] is not None
+                third=PilotCalls(tmp_path/'third',config,ledger,replay_from=tmp_path/'second',
+                    completion_limits={'review':32})
+                assert third.call('review',setting,messages=messages)=={'ok':True}
+                assert third.observations[-1]['response_reused'] and len(sends)==2
+            elif outcome=='fresh':
+                assert second.call('review',setting,messages=messages)=={'ok':True}
+                assert second.observations[-1]['response_reused'] and len(sends)==1
             else:
                 with pytest.raises(StateStoreError):second.call('review',setting,messages=messages)
                 assert len(sends)==1

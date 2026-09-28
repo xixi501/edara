@@ -184,6 +184,41 @@ def test_interrupted_transfer_preserves_partial_and_remains_uncertain(tmp_path, 
         assert store.verify()['verdict'] == 'passed'
 
 
+@pytest.mark.parametrize('status', [403, 429, 503])
+def test_http_error_body_bound_to_native_call_with_external_ledger(tmp_path, monkeypatch, status):
+    import hashlib
+    import io
+    import urllib.error
+    from email.message import Message
+    raw = b'{"error":{"code":"1302","message":"fixture limit"}}'
+    requests = []
+    def urlopen(request, timeout):
+        requests.append(request)
+        raise urllib.error.HTTPError(request.full_url, status, 'rejected', Message(), io.BytesIO(raw))
+    monkeypatch.setattr('urllib.request.urlopen', urlopen)
+    from edara.agent.campaign_budget import CampaignLedger, create_usd_campaign
+    binding = create_usd_campaign(tmp_path / 'shared-campaign', policy=_policy(), scope_limits_microusd={})
+    with create(tmp_path / 'run', config={'campaign': binding, 'billing_policy': _policy()}) as store, \
+            CampaignLedger(binding, scope_id=store.head().run_id) as ledger:
+        call, _ = prepare(store)
+        with pytest.raises(LLMError):
+            transport(store, ledger).obtain(call)
+        record = ModelCallJournal(store).record(call)
+        error = json.loads((store.run_dir / 'control' / 'provider_errors' / (call + '.json')).read_text())
+        assert error['request_ref'] == record['request_ref']
+        assert base64.b64decode(error['response_body_sample_base64']) == raw
+        diagnostic = error['diagnostics'][0]
+        assert diagnostic['response_body_sample_sha256'] == hashlib.sha256(raw).hexdigest()
+        assert diagnostic['http_status'] == status
+        assert diagnostic['call_id'] == ledger.receipt()['attempts'][0]['reservation_id']
+        assert record['phase'] == 'dispatched' and record['response_ref'] is None
+        with pytest.raises(CallOutcomeUnknown):
+            transport(store, ledger).obtain(call)
+        assert len(requests) == 1
+        assert ledger.receipt()['attempts'][0]['status'] == 'billing_uncertain'
+        assert store.verify()['verdict'] == 'passed'
+
+
 def test_chunked_transfer_keepalive_and_complete_response_are_saved_exactly(tmp_path, monkeypatch):
     import http.client
     import io

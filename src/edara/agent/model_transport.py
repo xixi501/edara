@@ -280,6 +280,23 @@ class JournalModelTransport:
                     connection_recovery=recovery,
                     before_request_write=(lambda:self.journal.dispatch(call_id)) if native else None)
             except LLMError as error:
+                # A shared campaign receipt is outside the run directory, so
+                # the legacy receipt-path lookup cannot persist these errors.
+                # Keep the bounded provider body linked to its native request;
+                # it is diagnostic evidence, never a successful model answer.
+                diagnostics = getattr(error, 'provider_error_diagnostics', ())
+                if diagnostics:
+                    from edara.artifacts import atomic_write_json
+                    from .store_v2 import _checked_path
+                    sample = getattr(error, 'provider_error_body_sample', None)
+                    value = dict(call_id=call_id, request_ref=record['request_ref'],
+                        diagnostics=list(diagnostics), response_body_sample_base64=(
+                            None if sample is None else base64.b64encode(sample).decode('ascii')))
+                    path = _checked_path(self.journal.store.run_dir / 'control' /
+                        'provider_errors' / (call_id + '.json'))
+                    if path.exists():
+                        raise StateStoreError('A provider error already exists for this call.') from error
+                    atomic_write_json(path, value)
                 # Local reservation/persistence failures keep their domain
                 # meaning; the client has already retained the billing reserve.
                 if isinstance(error.__cause__, StateStoreError):

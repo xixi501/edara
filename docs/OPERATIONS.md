@@ -173,6 +173,8 @@ rebuild-index 从权威记录生成新的本地检索索引，完成后原子替
 
 先查看 status 的 reason_code、预算和未完成调用，再定位具体操作。科学拒绝通过研究修订或新证据解决；格式和绑定错误在对应操作修复；缺失资源保留真实状态。不要改写历史原始响应、失败尝试或 Reviewer 结论。
 
+原生模型 HTTP 错误在 `control/provider_errors/<native-call-id>.json` 保存请求引用、账本调用 ID 和最多 64 KiB 的错误正文样本及哈希；共用 campaign 时也写入对应 run。此诊断不会将调用标为成功、释放未确认费用或授权重发。旧 run 缺少的正文记为不可观察，不通过再次请求补造。
+
 新运行使用 edara.agent-run-control/v2。程序异常的类型和消息与 engineering_failure 暂停一起提交；重启后 status 仍能读取诊断。恢复不删除该历史控制事件，旧状态查看仍能看到当时的错误。
 
 2026-09-18 风险课题真实 run 在证据响应已收到、归约尚未提交时因重复 qualifiers 暂停。该 run 保持冻结且监测关闭；工作树中的输出规范化修复仅用于新源码的新 run，不能写入旧冻结包或修改 source manifest。再次真实验证应从原 topic 创建新 run，先核对共享 campaign 的累计费用和剩余授权；旧 run 的费用和失败不重置。本轮工程修复先完成离线验收，不自动启动真实请求。

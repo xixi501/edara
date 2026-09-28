@@ -835,6 +835,7 @@ class LLMClient:
                     error = LLMError(last_error)
                     error.audit_attempts = tuple(audit_attempts)
                     error.provider_error_diagnostics = (diagnostic,)
+                    error.provider_error_body_sample = sample
                     error.elapsed_sec = time.time() - t_start
                     raise error from e
                 # 5xx 服务端错误和 429 限流 → 重试；4xx 客户端错误 → 不重试

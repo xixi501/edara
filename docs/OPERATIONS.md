@@ -12,6 +12,10 @@ Windows 用户级变量由实际登录用户显式注入启动进程，例如 `$
 
 2026-09-29 的真实接口响应显示 score 与各概率分别保留两位小数。验证器按每项 ±0.005 的舍入区间检查是否存在归一化分布及对应均值，不要求舍入后的字段精确复算相等；排序保留原始 score，不重写概率。局部评价的代码修订使用新评价目录，可通过 `evaluation.passage_pilot --replay-from` 绑定旧请求与响应哈希只读复算；原失败目录不修改，也不重发已收到的请求。科研 run 仍禁止跨源码续跑。
 
+局部评价可显式冻结 `--completion-limit CALL=32768`。此前已有请求时，只有完整保留、身份与 usage 有效且 `finish_reason=length` 的响应允许建立关联的新调用；完整成功和结果未知的请求均禁止这样重发。新请求只增加输出上界，保留原材料、规则、旧失败及累计费用。未发送的指定调用可预先冻结更大输出额度。多次评价目录之间沿带哈希的复用记录读取原始响应，不重复计费。
+
+评价的 transfer 记录分别保存建连及响应总耗时、请求写入到收完响应的耗时，以及持久化耗时；响应复用保留原测量并标记复用。早期评价缺失的聊天网络测量保持 unknown，不以重放或控制台总时长填补。provider 缓存只取原始 usage 中明确报告的命中 token，未报告为 unknown。
+
 P24-X9 新运行使用 edara.api-research-config/v1。配置模板为 configs/evidence-prefix.json、configs/proposal-prefix.json 和 configs/exploratory-experiment.json，分别声明证据、设计和实验能力。`exploratory-experiment` 只表示允许真实实验执行，不固定实验范围；每次设计由 Policy 通过 `proposal.experiment.design` 选择 `exploratory` 或 `complete`，并保存范围理由、`scope_state_ref_sha256`、Policy view hash 和 StateRef 绑定。模板不包含凭据、已核实价格或本机资源，填写后才能进行真实运行。
 
 ## 配置

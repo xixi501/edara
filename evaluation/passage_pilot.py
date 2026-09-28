@@ -34,6 +34,26 @@ def freeze(path, value):
         atomic_write_json(path, value)
 
 
+def retained_delivery(root, seen=()):
+    """Follow hash-bound reuse records without copying or changing prior evidence."""
+    root = root.resolve()
+    if root in seen:
+        raise StateStoreError('Cyclic saved-response reuse.')
+    if (root/'delivery.json').exists():
+        return root
+    marker = root/'reused-delivery.json'
+    if not marker.exists():
+        return None
+    link = json.loads(marker.read_bytes())
+    original = retained_delivery(Path(link['source']), (*seen, root))
+    request = json.loads((root/'request.json').read_bytes())
+    if (original is None or digest(request) != link['request_sha256']
+            or json.loads((original/'request.json').read_bytes()) != request
+            or hashlib.sha256((original/'delivery.json').read_bytes()).hexdigest() != link['delivery_sha256']):
+        raise StateStoreError('Saved-response reuse differs from its frozen request or delivery.')
+    return original
+
+
 def capture_sources(source_run, invocation_id, setting):
     from edara.agent.store_v2 import AgentStateStoreV2, StateRef
     from edara.agent.runtime_registration import CODECS, VALIDATORS
@@ -70,16 +90,17 @@ class RawPolicy(NetworkPolicy):
 
 
 class PilotCalls:
-    def __init__(self, root, config, ledger, replay_from=None):
+    def __init__(self, root, config, ledger, replay_from=None, completion_limits=None):
         self.root, self.config, self.ledger = root, config, ledger
         self.observations = []
         self.policy = RawPolicy(**load_network_policy(config).__dict__)
         self.replay_from = replay_from
+        self.completion_limits = dict(completion_limits or {})
+        self.limit_uses = set()
 
     def call(self, name, setting, *, messages=None, native=None):
         started = time.perf_counter()
         root = self.root / 'calls' / name
-        root.mkdir(parents=True, exist_ok=True)
         parameters = setting.get('parameters', dict(max_tokens=4000, temperature=0,
             request_options={}, response_format_json=False))
         client = LLMClient(setting['base_url'], '', model=setting['identity']['model_id'],
@@ -97,16 +118,52 @@ class PilotCalls:
         request = dict(name=name, protocol='decisions' if native else 'chat', payload=payload,
             identity=setting['identity'], base_url=setting['base_url'], api_key_env=setting['api_key_env'],
             input_bound=input_bound, output_bound=output_bound, campaign=self.config['campaign'])
+        replacement = None
+        if name in self.completion_limits:
+            limit = self.completion_limits[name]
+            if native is not None or type(limit) is not int or not output_bound < limit <= 32768:
+                raise StateStoreError('A chat completion limit must increase within the frozen 32768 ceiling.')
+            self.limit_uses.add(name)
+            previous = None if self.replay_from is None else self.replay_from/'calls'/name
+            if previous is not None and (previous/'request.json').exists():
+                original = retained_delivery(previous)
+                if original is None or json.loads((previous/'request.json').read_bytes()) != request:
+                    raise StateStoreError('Output growth requires the exact original request and its saved response.')
+                envelope = json.loads((original/'delivery.json').read_bytes())
+                response = decode_chat_response(base64.b64decode(envelope['provider_response_base64'], validate=True),
+                    streaming=bool(parameters['request_options'].get('stream')))
+                from edara.agent.model_transport import _provider_usage
+                if (response.get('model') != setting['identity']['model_id']
+                        or _provider_usage(json.dumps(response).encode()) is None
+                        or response['choices'][0].get('finish_reason') != 'length'):
+                    raise StateStoreError('Only a known truncated response permits a replacement request.')
+                self.ledger.check_request(envelope['budget_attempt'], request_id=name, request_sha256=digest(request))
+                replacement = dict(request_sha256=digest(request), source=str(original),
+                    delivery_sha256=hashlib.sha256((original/'delivery.json').read_bytes()).hexdigest(),
+                    reason='provider_output_truncated')
+                name += '-output-' + str(limit)
+                root = self.root/'calls'/name
+            parameters = dict(parameters, max_tokens=limit)
+            payload = client._build_payload(messages, max_tokens=limit,
+                temperature=parameters['temperature'], json_mode=True)
+            input_bound, output_bound = token_bound(payload), limit
+            client.billing_prompt_token_upper_bound = input_bound
+            client.billing_completion_token_upper_bound = output_bound
+            request = dict(request, name=name, payload=payload, input_bound=input_bound, output_bound=output_bound)
+            if replacement is not None:
+                request['replacement_of'] = replacement
+        root.mkdir(parents=True, exist_ok=True)
         request_sha = digest(request)
         freeze(root/'request.json', request)
-        read_root = root
+        read_root = retained_delivery(root) or root
         prior = None if self.replay_from is None else self.replay_from/'calls'/name
-        if not (root/'delivery.json').exists() and prior is not None and (prior/'delivery.json').exists():
+        original = None if prior is None else retained_delivery(prior)
+        if not (read_root/'delivery.json').exists() and original is not None:
             if json.loads((prior/'request.json').read_bytes()) != request:
                 raise StateStoreError('Prior pilot response is bound to different request bytes.')
-            read_root = prior
-            freeze(root/'reused-delivery.json',dict(source=str(prior),request_sha256=request_sha,
-                delivery_sha256=hashlib.sha256((prior/'delivery.json').read_bytes()).hexdigest()))
+            read_root = original
+            freeze(root/'reused-delivery.json',dict(source=str(original),request_sha256=request_sha,
+                delivery_sha256=hashlib.sha256((original/'delivery.json').read_bytes()).hexdigest()))
         replay = (read_root/'delivery.json').exists()
         timing = dict(preparation_seconds=time.perf_counter()-started, network_seconds=None,
                       persistence_seconds=None, response_reused=replay)
@@ -119,13 +176,18 @@ class PilotCalls:
 
         def save(raw, attempt):
             persistence = time.perf_counter()
-            timing['network_seconds'] = None if sent is None else persistence-sent
+            timing['write_to_response_seconds'] = None if sent is None else persistence-sent
             envelope = dict(schema_version=DELIVERY_SCHEMA if native else 'edara.pilot-chat-delivery/v1',
                 provider_response_base64=base64.b64encode(raw).decode(), budget_attempt=attempt,
                 elapsed_seconds=timing['network_seconds'])
             freeze(root/'delivery.json', envelope)
             timing['persistence_seconds'] = time.perf_counter()-persistence
             freeze(root/'timing.json', timing)
+
+        def transfer(diagnostic, partial):
+            timing['network_seconds'] = diagnostic['elapsed_seconds']
+            freeze(root/'transfer.json', dict(diagnostic,
+                partial_response_base64=None if partial is None else base64.b64encode(partial).decode()))
 
         try:
             if not replay:
@@ -135,7 +197,8 @@ class PilotCalls:
                 self.ledger.bind_request(name, request_sha)
                 if native is None:
                     client.chat(messages, max_tokens=parameters['max_tokens'], temperature=parameters['temperature'],
-                        json_mode=True, response_observer=save, before_request_write=before_write)
+                        json_mode=True, response_observer=save, before_request_write=before_write,
+                        transfer_observer=transfer)
                 else:
                     self.policy.require_live(NetworkOperation.LLM_COMPLETION)
                     reservation = self.ledger.reserve(base_url=BASE_URL, model=MODEL,
@@ -145,7 +208,7 @@ class PilotCalls:
                     trace = ConnectionTrace(before_write=before_write)
                     try:
                         raw = read_response(lambda: client._open_live(wire, wire.full_url, trace), wire,
-                            timeout=client.timeout, connection_trace=trace)
+                            timeout=client.timeout, connection_trace=trace, observer=transfer)
                     except Exception:
                         self.ledger.retain_uncertain(reservation, 'pilot_decisions_interrupted')
                         raise
@@ -171,12 +234,14 @@ class PilotCalls:
             from edara.llm.budget import BudgetReservation
             billed = self.ledger.attempt_record(BudgetReservation(attempt['reservation_id']))
             saved_timing = json.loads((read_root/'timing.json').read_bytes()) if (read_root/'timing.json').exists() else timing
+            provider_cache = response.get('usage', {}).get('prompt_cache_hit_tokens',
+                (response.get('usage', {}).get('prompt_tokens_details') or {}).get('cached_tokens', 'unknown'))
             observation = dict(name=name, request_sha256=request_sha, response_sha256=hashlib.sha256(raw).hexdigest(),
                 requested_model=setting['identity']['model_id'], response_model=response['model'], usage=usage,
                 cost_microusd=billed['charged_cost_microusd'], timing=saved_timing,
-                response_reused=replay, provider_usage=response.get('usage'),
+                response_reused=replay, provider_usage=response.get('usage'), replacement_of=replacement,
                 caches=dict(response='reused' if replay else 'disabled', judgment='disabled',
-                    index_vector='not_used', provider=response.get('usage', {}).get('prompt_cache_hit_tokens', 'unknown')))
+                    index_vector='not_used', provider=provider_cache))
             freeze(root/'validated.json', dict(content=content, request_sha256=request_sha))
             self.observations.append(observation)
             return content
@@ -231,7 +296,7 @@ def downstream(calls, key, source, selected):
     return dict(atoms=atoms,reviews=rows,accepted=sum(r['verdict']=='accepted' for r in rows))
 
 
-def run(root, config, bundle, replay_from=None):
+def run(root, config, bundle, replay_from=None, completion_limits=None):
     from edara.agent.research_evidence_skills import _rank_chunks
     from edara.agent.runtime import package_sources
     root.mkdir(parents=True,exist_ok=True)
@@ -243,10 +308,11 @@ def run(root, config, bundle, replay_from=None):
             manifest_sha256=hashlib.sha256((replay_from/'manifest.json').read_bytes()).hexdigest()),
         blinding={'A':'jev','B':'lexical','C':'structured_model'},sample=dict(papers=len(bundle['sources']),
         chunks=sum(len(s['chunks']) for s in bundle['sources'])),downstream_quota_per_paper=6,
-        trials=1,retries=0,scope='local-comparison',interpretation='Small integration pilot, not a population performance claim.'))
+        trials=1,automatic_retries=0,completion_limits=dict(completion_limits or {}),
+        scope='local-comparison',interpretation='Small integration pilot, not a population performance claim.'))
     with CampaignLedger(config['campaign'],scope_id='local-comparison') as ledger:
         LLMClient.configure_budget(ledger)
-        calls = PilotCalls(root,config,ledger,replay_from=replay_from)
+        calls = PilotCalls(root,config,ledger,replay_from=replay_from,completion_limits=completion_limits)
         try:
             values = {s['chunk_index_sha256']:{} for s in bundle['sources']}
             for index,batch in enumerate(bundle['plan']['batches']):
@@ -301,6 +367,8 @@ def run(root, config, bundle, replay_from=None):
                 papers.append(dict(title=source['candidate']['title'],chunk_index_sha256=source['chunk_index_sha256'],metrics=metrics,serious_omissions=omission))
                 freeze(root/f'paper-{index}.json',dict(selections=selected,annotations=annotations,metrics=metrics,serious_omissions=omission))
             freeze(root/'downstream.json',outputs)
+            if calls.limit_uses != set(calls.completion_limits):
+                raise StateStoreError('An output limit refers to an absent comparison call.')
             report=dict(status='completed',papers=papers,selections=selections,labels=labels,calls=calls.observations,
                 budget=ledger.report(),jev_serious_omissions=sum(len(p['serious_omissions']['A']) for p in papers),
                 scientific_acceptance=False,scope='Fixed small-sample integration quality check.')
@@ -315,7 +383,15 @@ def main():
     p.add_argument('--config',type=Path,required=True); p.add_argument('--output',type=Path,required=True)
     p.add_argument('--source-run',type=Path); p.add_argument('--invocation'); p.add_argument('--prepare-only',action='store_true')
     p.add_argument('--replay-from',type=Path)
+    p.add_argument('--completion-limit',action='append',default=[],metavar='CALL=TOKENS',
+        help='Freeze a larger output limit; prior calls require a saved length-truncated response.')
     args=p.parse_args(); config=json.loads(args.config.read_bytes())
+    limits={}
+    for item in args.completion_limit:
+        name, separator, bound = item.partition('=')
+        if not separator or name in limits or not bound.isdigit():
+            p.error('Completion limits require distinct CALL=TOKENS entries.')
+        limits[name]=int(bound)
     args.output.mkdir(parents=True,exist_ok=True)
     bundle_path=args.output/'inputs.json'
     if bundle_path.exists(): bundle=json.loads(bundle_path.read_bytes())
@@ -325,7 +401,7 @@ def main():
     if args.prepare_only:
         print(json.dumps(dict(papers=len(bundle['sources']),chunks=sum(len(s['chunks']) for s in bundle['sources']),batches=len(bundle['plan']['batches']))))
     else:
-        report=run(args.output,config,bundle,replay_from=args.replay_from)
+        report=run(args.output,config,bundle,replay_from=args.replay_from,completion_limits=limits)
         print(json.dumps(dict(status=report['status'],jev_serious_omissions=report['jev_serious_omissions'],budget=report['budget'])))
 
 

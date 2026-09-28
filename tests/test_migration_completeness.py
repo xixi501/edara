@@ -60,8 +60,10 @@ def test_design_authorities_and_method_attribution_are_local_and_complete():
     for expected in ("Coordinator", "context capsule v4", "唯一权威", "StateRef", "完整审计", "联合评审"):
         assert expected in architecture
     plan = (ROOT / "docs/plan.md").read_text(encoding="utf8")
-    assert plan.index("固定 branch") < plan.index("删除独立科学、上下文镜像")
-    for marker in ("P24-X10", "revision preview/apply", "增量", "验收后用冻结案例", "不支持跨源码续跑"):
+    stages = [plan.index('| ' + name) for name in ('S0', 'S1', 'S2a', 'S2b', 'S3', 'S4', 'S5', 'S6')]
+    assert stages == sorted(stages)
+    for marker in ("P24-X13", "P24-X14", "不支持跨源码恢复旧 run", "连续两次检查无新增",
+                   "原始材料和未选段落继续保留", "科学 Gate"):
         assert marker in plan
     methods = json.loads((ROOT / "evaluation/manifests/p24-external-skill-sources-v1.json").read_text(encoding="utf8"))
     assert all(row["adoption_mode"] == "method_only" and row["excluded_methods"] and row["license"] for row in methods["sources"])

@@ -341,7 +341,8 @@ def _assemble(store, config, input_refs, context, ports_builder):
         subject_port = supplied[4] if len(supplied) == 5 else None
         if subject_port is not None:
             from .subject_api_skills import SubjectAPIBatchExperimentSkill
-            registry = registry.extend((SubjectAPIBatchExperimentSkill(workspace, subject_port),))
+            registry = registry.extend((SubjectAPIBatchExperimentSkill(workspace, subject_port,
+                require_structured_plan=config['schema_version'] != 'edara.api-research-config/v1'),))
         loop = NativeResearchLoop(
             store,
             registry=registry,

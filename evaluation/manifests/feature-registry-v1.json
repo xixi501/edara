@@ -5807,7 +5807,8 @@
           "tests/test_agent_decisions.py::test_invalid_typed_answers_fail_without_default_scores",
           "tests/test_agent_campaign_budget.py::test_usd_campaign_is_shared_across_runs_and_local_comparison_is_capped",
           "tests/test_passage_pilot.py::test_native_pilot_preserves_delivery_and_campaign_without_resend",
-          "tests/test_agent_decisions.py::test_independently_rounded_provider_distribution_does_not_rewrite_score"
+          "tests/test_agent_decisions.py::test_independently_rounded_provider_distribution_does_not_rewrite_score",
+          "tests/test_passage_pilot.py::test_chat_replacement_requires_known_truncation_and_records_transfer"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -5913,7 +5914,8 @@
         "fixed_tests": [
           "tests/test_api_analysis.py::test_native_analysis_forbids_model_expected_and_keeps_harness_answers_hidden",
           "tests/test_api_analysis.py::test_native_oracle_checks_mean_semantics_before_subject_collection",
-          "tests/test_api_analysis.py::test_harness_cases_detect_two_implementations_with_the_same_constant_bug"
+          "tests/test_api_analysis.py::test_harness_cases_detect_two_implementations_with_the_same_constant_bug",
+          "tests/test_api_analysis.py::test_new_collection_rejects_legacy_plan_before_any_subject_call"
         ],
         "historical_backtest": {
           "applicable": false,

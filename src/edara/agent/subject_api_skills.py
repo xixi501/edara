@@ -77,10 +77,12 @@ class SubjectAPIBatchExperimentSkill:
 
     adapter_mode = 'live_subject_api_collection'
 
-    def __init__(self, workspace, port: SubjectModelPort):
+    def __init__(self, workspace, port: SubjectModelPort, *, require_structured_plan=False):
         self.workspace, self.port = workspace, port
+        self.require_structured_plan = require_structured_plan
         self._spec = build_skill_spec(
-            skill_id='skill.experiment.subject-api-batch', skill_version='v1', capability_id=CAPABILITY,
+            skill_id='skill.experiment.subject-api-batch',
+            skill_version='v2' if require_structured_plan else 'v1', capability_id=CAPABILITY,
             input_schema={'execution_card_sha256': 'sha256'},
             output_schema={'execution_card_sha256': 'sha256', 'collection_sha256': 'sha256',
                            'analysis_plan_sha256': 'sha256'},
@@ -142,8 +144,10 @@ class SubjectAPIBatchExperimentSkill:
         card = validate_complete_execution_card(self.workspace.read_json(card_sha))
         if card.get('execution_target') != 'subject_api':
             raise ArtifactValidationError('Subject collection requires a frozen subject_api execution card.')
-        from .api_analysis import oracle_capability, fixed_oracle_registry, OracleUnavailable
+        from .api_analysis import oracle_capability, fixed_oracle_registry, OracleUnavailable, PLAN_SCHEMA_V2
         analysis_plan = validate_analysis_plan(card['analysis_plan'])
+        if self.require_structured_plan and analysis_plan['schema_version'] != PLAN_SCHEMA_V2:
+            raise OracleUnavailable('New collection requires an analysis plan v2 with structured metric definitions.')
         capability = oracle_capability(analysis_plan)
         if not capability['supported']:
             raise OracleUnavailable('Analysis capability unavailable before collection: ' + str(capability['reason']))

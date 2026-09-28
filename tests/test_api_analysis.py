@@ -57,6 +57,29 @@ def test_native_analysis_forbids_model_expected_and_keeps_harness_answers_hidden
         analysis.validate_plan(value)
 
 
+@pytest.mark.parametrize('native', [False, True])
+def test_new_collection_rejects_legacy_plan_before_any_subject_call(tmp_path, native):
+    from test_subject_api import _store
+    from edara.agent.subject_api_skills import SubjectAPIBatchExperimentSkill
+    port = CollectionPort()
+    with _store(tmp_path) as store:
+        workspace, _, old_call = _collection_fixture(store, _collection_plan(), port,
+            analysis_plan=native_plan() if native else plan())
+        skill = SubjectAPIBatchExperimentSkill(workspace, port, require_structured_plan=True)
+        call = build_skill_invocation(skill_spec=skill.skill_spec, source_state_ref=store.head().as_dict(),
+            plan_node_id=old_call['plan_node_id'], granted_permissions=skill.skill_spec['required_permissions'],
+            inputs=old_call['inputs'], created_at=old_call['created_at'])
+        if native:
+            assert skill.execute(call)['status'] == 'completed'
+            assert len(port.calls) == 2
+        else:
+            before = store.head()
+            with pytest.raises(analysis.OracleUnavailable, match='plan v2'):
+                skill.execute(call)
+            assert store.head() == before and not port.calls
+            assert not store.view().references('subject_calls')
+
+
 @pytest.mark.parametrize('field,value', [('input_field', 'model_content.brier'), ('aggregation', 'median'),
     ('analysis_unit', 'scenario'), ('comparison', 'paired_difference'), ('missing', 'drop_missing')])
 def test_native_oracle_checks_mean_semantics_before_subject_collection(tmp_path, field, value):

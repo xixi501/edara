@@ -8,7 +8,7 @@ P24-X13 的辅助服务 `jev_passage_selector` 不增加第四个研究角色，
 
 自由选段评估每篇全部合法段落，最多选择六段；六段以内不调用模型，显式完整章节保留全部内容。评分只是相关性判断，排序、合法 ID、完整覆盖及数量由代码确定。独立 `edara.passage-decision/v1` 绑定调用、收据、评分和原有 PassageSelection，选择与调用消费原子提交。原文及未选段落保留，缺批或失败不能提交成功选择。
 
-P24-X14 的 `edara.api-analysis-plan/v2` 不允许模型提供 expected。oracle 按冻结参数、分析单位、比较和缺失规则检查支持能力，固定代码生成权威期望值；实现与代码审查只见计划及案例输入。Subject 采集前必须通过准入，缺口保留为 `analysis_capability_unavailable`。新参考能力经验证后只能用于新源码的新 run，旧 v1 制品保持可读。
+P24-X14 的 `edara.api-analysis-plan/v2` 不允许模型提供 expected。oracle 按冻结参数、分析单位、比较和缺失规则检查支持能力，固定代码生成权威期望值；实现与代码审查只见计划及案例输入。Subject 采集前必须通过准入，缺口保留为 `analysis_capability_unavailable`。配置 v2 的采集 Skill 拒绝旧版分析计划，防止缺少结构化定义的 v1 计划绕过准入；旧配置的同版运行与旧制品读取不变。新参考能力经验证后只能用于新源码的新 run。
 
 USD campaign v2 用一个不可重置的价格账本覆盖研究角色、辅助判断与 Subject。局部比较 scope 上限属于同一总额；旧 CNY campaign 和 Subject 独立账本仍按其原契约处理。
 

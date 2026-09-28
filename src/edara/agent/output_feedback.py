@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from edara.errors import ArtifactValidationError
 from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError, StateUpdate, digest
@@ -180,7 +181,13 @@ def corrected_output_prompt(prompt, feedback, repair, role, *, previous=None):
 def research_failure_key(view, capability, role, inputs, *, skill_spec_sha256, invocation_id=None):
     """Bind research inputs, not the request envelope, quota or repair wording."""
     def material(sha):
-        ref = view.reference('research_artifacts', sha) if isinstance(sha, str) else None
+        # Domain inputs may include ordinary strings (for example the Policy's
+        # experiment scope reason).  Only a canonical artifact hash is a
+        # lookup key; treating every string as one makes the failure identity
+        # path reject otherwise valid generic experiment invocations.
+        ref = (view.reference('research_artifacts', sha)
+               if isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{64}', sha)
+               else None)
         if ref is None:
             return sha
         value = view.read_object(ref)

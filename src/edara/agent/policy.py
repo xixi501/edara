@@ -67,6 +67,9 @@ _ACTION_TYPES = {
     "propose_finish",
     "propose_plan_delta",
     "context_management",
+    "task_control",
+    "research_request",
+    "proposal_adjudicate",
 }
 
 
@@ -76,6 +79,9 @@ _DECISION_ACTION_TYPE = {
     "plan_delta": "propose_plan_delta",
     "propose_finish": "propose_finish",
     "context_management": "context_management",
+    "task_control": "task_control",
+    "research_request": "research_request",
+    "proposal_adjudicate": "proposal_adjudicate",
 }
 
 
@@ -103,6 +109,8 @@ research_intent. schema_version is edara.agent-policy-decision/v2, add_nodes is
 execute_action, pause to pause, and propose_finish to propose_finish.
 For context_management_required, choose a legal context_management action;
 context pressure is recoverable and is not a model-output failure.
+For research_request, use decision_type research_request and copy the
+request_kind, question and purpose from the selected legal action.
 For propose_finish, provide research_intent when entering Proposal with open
 questions: describe the evidence basis, bounded research question and remaining gaps.
 For action_type propose_plan_delta, decision_type MUST be plan_delta.
@@ -292,22 +300,46 @@ def _observation(value: object) -> dict[str, object]:
     }
 
 
-def _legal_action(value: object) -> dict[str, str]:
-    payload = _exact(
-        value,
-        {
-            "action_id",
-            "action_type",
-            "capability_id",
-            "description",
-            "plan_node_id",
-        },
-        "Policy legal action",
+def _legal_action(value: object) -> dict[str, object]:
+    if not isinstance(value, Mapping):
+        raise ArtifactValidationError("Policy legal action fields are invalid.")
+    required = {"action_id", "action_type", "capability_id", "description", "plan_node_id"}
+    task_control_fields = {
+        "control_kind", "outcome", "reason_code", "summary", "limitations",
+        "preserved_refs",
+    }
+    allowed = required | (
+        task_control_fields if value.get("action_type") == "task_control" else set()
     )
+    cycle_fields = {
+        "cycle_action", "next_objective", "cycle_reason",
+        "question", "purpose",
+        "cycle_parent_result_review_sha256", "cycle_preserved_prefix",
+        "cycle_invalidated_suffix", "cycle_completion_conditions",
+    }
+    if (cycle_fields - {"question", "purpose"}) & set(value):
+        if "cycle_action" not in value:
+            raise ArtifactValidationError("Policy research cycle action is required.")
+        allowed |= cycle_fields
+    if value.get("action_type") == "research_request":
+        allowed |= {"request_kind", "question", "purpose"}
+    if value.get("action_type") == "proposal_adjudicate":
+        allowed |= {"adjudication_decision"}
+    if (value.get("action_type") == "execute_skill"
+            and value.get("capability_id") == "proposal.experiment.design"):
+        allowed |= {"experiment_scope", "scope_reason"}
+    missing = required - set(value)
+    unexpected = set(value) - allowed
+    if missing or unexpected:
+        raise ArtifactValidationError(
+            "Policy legal action fields are invalid; missing="
+            f"{sorted(missing)}; unexpected={sorted(unexpected)}."
+        )
+    payload = value
     action_type = payload["action_type"]
     if not isinstance(action_type, str) or action_type not in _ACTION_TYPES:
         raise ArtifactValidationError("Policy legal action type is invalid.")
-    return {
+    result = {
         "action_id": _identifier(payload["action_id"], "Policy legal action ID"),
         "action_type": str(action_type),
         "capability_id": _identifier(
@@ -320,6 +352,116 @@ def _legal_action(value: object) -> dict[str, str]:
             payload["description"], "Policy legal action description", limit=16384
         ),
     }
+    if action_type == "task_control":
+        if value.get("control_kind") not in {"reconsider_direction", "close_direction", "switch_direction", "finish_exploration"}:
+            raise ArtifactValidationError("Policy task control kind is invalid.")
+        result["control_kind"] = str(value["control_kind"])
+        for field in ("outcome", "reason_code", "summary"):
+            if field in value:
+                result[field] = _safe_text(
+                    value[field], f"Policy task control {field}", limit=8192
+                )
+        if "limitations" in value:
+            result["limitations"] = _safe_texts(
+                value["limitations"], "Policy task control limitations"
+            )
+        if "preserved_refs" in value:
+            refs = value["preserved_refs"]
+            if not isinstance(refs, list) or len(refs) > 256:
+                raise ArtifactValidationError("Policy task control references are invalid.")
+            from .store_v2 import ObjectRef
+            result["preserved_refs"] = [ObjectRef.parse(item).as_dict() for item in refs]
+    if action_type == "research_request":
+        if value.get("request_kind") not in {"information_need", "evidence_need", "research_revision"}:
+            raise ArtifactValidationError("Policy research request kind is invalid.")
+        result["request_kind"] = str(value["request_kind"])
+        result["question"] = _safe_text(value.get("question"), "Policy research request question", limit=8192)
+        result["purpose"] = _safe_text(value.get("purpose"), "Policy research request purpose", limit=2048)
+    if action_type == "proposal_adjudicate":
+        decision = value.get("adjudication_decision")
+        if decision not in {"accept_limited", "resource_pending", "stop_to_paper", "hard_block"}:
+            raise ArtifactValidationError("Policy Proposal adjudication decision is invalid.")
+        result["adjudication_decision"] = str(decision)
+    if action_type == "execute_skill" and payload.get("capability_id") == "proposal.experiment.design":
+        if payload.get("experiment_scope") not in {"exploratory", "complete"}:
+            raise ArtifactValidationError("Policy experiment scope is invalid.")
+        result["experiment_scope"] = str(payload["experiment_scope"])
+        result["scope_reason"] = _safe_text(
+            payload.get("scope_reason"), "Policy experiment scope reason", limit=4096
+        )
+    if "cycle_action" in value:
+        from .research_cycle import CONTINUATION_ACTIONS, CYCLE_ACTIONS
+        if value.get("cycle_action") not in CYCLE_ACTIONS:
+            raise ArtifactValidationError("Policy research cycle action is invalid.")
+        cycle_action = str(value["cycle_action"])
+        result["cycle_action"] = cycle_action
+        objective = value.get("next_objective")
+        if cycle_action in CONTINUATION_ACTIONS and objective is None:
+            raise ArtifactValidationError(
+                "Continuing research requires a concrete next objective."
+            )
+        if cycle_action == "stop" and objective is not None:
+            raise ArtifactValidationError(
+                "Stopping research cannot claim a next objective."
+            )
+        result["next_objective"] = (
+            None if objective is None else _safe_text(
+                objective, "Policy research objective", limit=8192
+            )
+        )
+        if (
+            cycle_action in CONTINUATION_ACTIONS
+            and not isinstance(value.get("cycle_reason"), str)
+        ):
+            raise ArtifactValidationError(
+                "Continuing research requires a concrete cycle reason."
+            )
+        reason = value.get("cycle_reason")
+        result["cycle_reason"] = _safe_text(
+            reason if reason is not None else value["description"],
+            "Policy research cycle reason",
+            limit=8192,
+        )
+        if "question" in value:
+            result["question"] = _safe_text(
+                value["question"], "Policy research cycle question", limit=8192
+            )
+        elif cycle_action == "supplement_evidence":
+            raise ArtifactValidationError(
+                "Supplementing evidence requires a concrete question."
+            )
+        if "purpose" in value:
+            result["purpose"] = _safe_text(
+                value["purpose"], "Policy research cycle purpose", limit=4096
+            )
+        elif cycle_action == "supplement_evidence":
+            raise ArtifactValidationError(
+                "Supplementing evidence requires a concrete purpose."
+            )
+        review_sha = value.get("cycle_parent_result_review_sha256")
+        if not isinstance(review_sha, str) or not _SHA256.fullmatch(review_sha):
+            raise ArtifactValidationError("Policy research cycle review identity is invalid.")
+        result["cycle_parent_result_review_sha256"] = review_sha
+        conditions = value.get("cycle_completion_conditions", [])
+        if cycle_action in CONTINUATION_ACTIONS and not conditions:
+            raise ArtifactValidationError(
+                "Continuing research requires concrete completion conditions."
+            )
+        result["cycle_completion_conditions"] = _safe_texts(
+            conditions,
+            "Policy research cycle completion conditions",
+        )
+        for field in ("cycle_preserved_prefix", "cycle_invalidated_suffix"):
+            if cycle_action in CONTINUATION_ACTIONS and field not in value:
+                raise ArtifactValidationError(
+                    "Continuing research requires preserved and affected nodes."
+                )
+            items = value.get(field, [])
+            if (not isinstance(items, list)
+                    or any(not isinstance(item, str) or not _SHA256.fullmatch(item) for item in items)):
+                raise ArtifactValidationError("Policy research cycle references are invalid.")
+            result[field] = list(items)
+    return result
 
 
 def validate_agent_policy_view(value: object) -> dict[str, object]:
@@ -453,25 +595,64 @@ def validate_agent_policy_view_v3(value: object) -> dict[str, object]:
     return _validate_research_policy_view(value)
 
 
-def _validate_research_policy_view(value: object) -> dict[str, object]:
-    schema = POLICY_VIEW_V3_SCHEMA
+def _policy_result_review(value: object) -> dict[str, object]:
     payload = _exact(
         value,
         {
-            "constraints",
-            "legal_actions",
-            "objective",
-            "observations",
-            "obligations",
-            "plan_node",
-            "prior_policy_failure",
-            "remaining_budget",
-            "research_intent",
-            "schema_version",
-            "source_state_ref",
-            "stop_conditions",
-            "uncertainties",
+            "review_sha256", "scientifically_valid", "outcome", "conclusions",
+            "limitations", "issues", "execution_card", "completion_conditions",
         },
+        "Agent Policy result review",
+    )
+    review_sha = payload["review_sha256"]
+    if not isinstance(review_sha, str) or not _SHA256.fullmatch(review_sha):
+        raise ArtifactValidationError("Agent Policy result review identity is invalid.")
+    if type(payload["scientifically_valid"]) is not bool:
+        raise ArtifactValidationError("Agent Policy result validity is invalid.")
+    if payload["outcome"] not in {"positive", "negative", "inconclusive"}:
+        raise ArtifactValidationError("Agent Policy result outcome is invalid.")
+    from .proposal_contracts import validate_complete_execution_card
+    return {
+        "review_sha256": review_sha,
+        "scientifically_valid": payload["scientifically_valid"],
+        "outcome": str(payload["outcome"]),
+        "conclusions": _safe_texts(
+            payload["conclusions"], "Agent Policy result conclusions"
+        ),
+        "limitations": _safe_texts(
+            payload["limitations"], "Agent Policy result limitations"
+        ),
+        "issues": _safe_texts(payload["issues"], "Agent Policy result issues"),
+        "execution_card": validate_complete_execution_card(payload["execution_card"]),
+        "completion_conditions": _safe_texts(
+            payload["completion_conditions"],
+            "Agent Policy result completion conditions",
+        ),
+    }
+
+
+def _validate_research_policy_view(value: object) -> dict[str, object]:
+    schema = POLICY_VIEW_V3_SCHEMA
+    fields = {
+        "constraints",
+        "legal_actions",
+        "objective",
+        "observations",
+        "obligations",
+        "plan_node",
+        "prior_policy_failure",
+        "remaining_budget",
+        "research_intent",
+        "schema_version",
+        "source_state_ref",
+        "stop_conditions",
+        "uncertainties",
+    }
+    if isinstance(value, Mapping) and "result_review" in value:
+        fields.add("result_review")
+    payload = _exact(
+        value,
+        fields,
         "Agent Policy view v2",
     )
     if payload["schema_version"] != schema:
@@ -480,7 +661,7 @@ def _validate_research_policy_view(value: object) -> dict[str, object]:
         {
             key: item
             for key, item in payload.items()
-            if key not in {"obligations", "research_intent"}
+            if key not in {"obligations", "research_intent", "result_review"}
         }
         | {"schema_version": POLICY_VIEW_V3_SCHEMA},
     )
@@ -500,6 +681,8 @@ def _validate_research_policy_view(value: object) -> dict[str, object]:
         "research_intent": validate_research_plan_intent(payload["research_intent"]),
         "obligations": parsed,
     }
+    if "result_review" in payload:
+        normalized["result_review"] = _policy_result_review(payload["result_review"])
     copied = _copy_json(normalized)
     if not isinstance(copied, dict):  # pragma: no cover - internal invariant
         raise TypeError("Agent Policy view v2 copy must remain an object.")
@@ -690,7 +873,11 @@ _PARAMETERIZED_TEMPLATE = """Choose one capability using legal_actions and the f
 Return exactly schema_version, capability_id, reason_code, material_ids, research_intent.
 schema_version is edara.agent-skill-selection/v1. capability_id is the exact readable Skill name,
 for example literature.search. Do not emit decision_type, selected_action_id, add_nodes, or storage identities.
-For a Skill with catalogue entries choose material_ids belonging to that capability. For literature.search
+For a Skill with catalogue entries, copy exact materials[].material_id values into material_ids.
+Each selected entry must have the same capability_id as the chosen Skill. Select catalogue entry IDs (m-...),
+never internal source references such as gap:, parsed:, atom:, node IDs, or artifact hashes.
+The Kernel resolves internal bindings; do not reconstruct or output them. For literature.atom.focus,
+select entries from one compatibility_group; this group is context, not a selectable material ID. For literature.search
 and literature.screen choose exactly one material_id. For literature.identity.merge choose a nonempty subset.
 For other catalogue-backed Skills choose a compatible nonempty subset. Provide research_intent with only
 question, evidence_goals, priorities, strategy, uncertainties. Keep question and each list item short
@@ -719,4 +906,13 @@ def policy_messages(view):
     parameterized = view['schema_version'] == POLICY_VIEW_V4_SCHEMA
     system = _PARAMETERIZED_SYSTEM if parameterized else _RESEARCH_POLICY_SYSTEM_PROMPT
     template = _PARAMETERIZED_TEMPLATE if parameterized else _RESEARCH_POLICY_USER_TEMPLATE
-    return system, canonical_json_bytes(dict(instructions=template.format(), policy_view=view)).decode().strip()
+    body = dict(instructions=template.format(), policy_view=view)
+    if parameterized:
+        from .parameterized_planning import model_materials
+        from .store_v2 import ObjectRef
+        from hashlib import sha256
+        raw = canonical_json_bytes(view)
+        body['policy_view_ref'] = ObjectRef(view['source_state_ref']['run_id'], 'policy_view',
+            view['schema_version'], sha256(raw).hexdigest(), len(raw)).as_dict()
+        body['policy_view'] = view | {'materials': model_materials(view['materials'])}
+    return system, canonical_json_bytes(body).decode().strip()

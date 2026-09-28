@@ -84,6 +84,7 @@ def probe_experiment_image(config: Mapping[str, object]) -> dict[str, object]:
 
 def build_preflight(summary: Mapping[str, object], *, require_formal_executor: bool = True,
                     campaign_ready: bool | None = None,
+                    model_call_recovery: Mapping[str, object] | None = None,
                     experiment_probe: Mapping[str, object] | None = None) -> dict[str, object]:
     """Turn environment facts into an explicit runtime decision.
 
@@ -103,6 +104,9 @@ def build_preflight(summary: Mapping[str, object], *, require_formal_executor: b
     status = "ready" if (available or not require_formal_executor) else "resources_pending"
     if campaign_ready is False or "experiment_image_probe_invalid" in reasons:
         status = "resources_pending"
+    if model_call_recovery is not None:
+        from .model_recovery import validate_policy
+        validate_policy(model_call_recovery)
     return {
         "schema_version": SCHEMA,
         "status": status,
@@ -111,4 +115,10 @@ def build_preflight(summary: Mapping[str, object], *, require_formal_executor: b
         "reasons": reasons,
         "resource_summary": checked,
         "experiment_image": (None if experiment_probe is None else dict(experiment_probe)),
+        "model_call_recovery": {
+            "status": "disabled" if model_call_recovery is None else "enabled",
+            "retry_delays_seconds": ([] if model_call_recovery is None
+                                    else list(model_call_recovery["retry_delays_seconds"])),
+            "automatic_retry": False,
+        },
     }

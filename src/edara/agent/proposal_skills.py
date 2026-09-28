@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
 from typing import Mapping, Protocol, Sequence
 from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
+from .skill_contracts import canonical_sha256
 from .proposal_contracts import (
     ZERO_SHA256,
+    build_experiment_plan,
     build_complete_experiment_plan,
     build_hypothesis_semantic_fingerprint,
     build_hypothesis_candidate,
@@ -48,7 +51,8 @@ HYPOTHESIS_SELECT_CAPABILITY = "proposal.hypothesis.select"
 METHOD_DESIGN_CAPABILITY = "proposal.method.design"
 
 
-EXPERIMENT_DESIGN_CAPABILITY = "proposal.experiment.minimum.design"
+EXPERIMENT_DESIGN_CAPABILITY = "proposal.experiment.design"
+LEGACY_EXPERIMENT_DESIGN_CAPABILITY = "proposal.experiment.minimum.design"
 
 
 DESIGN_REVIEW_CAPABILITY = "proposal.design.review"
@@ -119,7 +123,7 @@ _EXPERIMENT_MODEL_REQUIRED_FIELDS = frozenset(
     }
 )
 
-_EXPERIMENT_MODEL_OPTIONAL_FIELDS = frozenset({'execution_target', 'subject_api'})
+_EXPERIMENT_MODEL_OPTIONAL_FIELDS = frozenset({'execution_target', 'subject_api', 'experiment_scope', 'scope_reason', 'upgrade_conditions'})
 
 _EXPERIMENT_MODEL_FIELDS = _EXPERIMENT_MODEL_REQUIRED_FIELDS | _EXPERIMENT_MODEL_OPTIONAL_FIELDS
 
@@ -149,6 +153,8 @@ class ProposalProposerPort(Protocol):
         candidate: Mapping[str, object],
         method: Mapping[str, object],
         subject_api_catalog: Sequence[Mapping[str, object]] = (),
+        experiment_scope: str | None = None,
+        scope_reason: str | None = None,
     ) -> tuple[Mapping[str, object], Mapping[str, object] | None, Mapping[str, int]]: ...
 
     def revise_linked(
@@ -827,17 +833,27 @@ class MethodDesignSkill(_ProposalSkill):
 
 class MinimumExperimentDesignSkill(_ProposalSkill):
     def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *,
-                 subject_api_catalog=()) -> None:
+                 subject_api_catalog=(), capability_id=EXPERIMENT_DESIGN_CAPABILITY) -> None:
         super().__init__(workspace)
         self.proposer = proposer
         self.subject_api_catalog = tuple(dict(item) for item in subject_api_catalog)
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
+        is_generic = capability_id == EXPERIMENT_DESIGN_CAPABILITY
+        self._generic = is_generic
         self._spec = build_skill_spec(
-            skill_id="skill.proposal.minimum-experiment",
+            skill_id=("skill.proposal.experiment-design" if is_generic
+                      else "skill.proposal.minimum-experiment"),
             skill_version="v6",
-            capability_id=EXPERIMENT_DESIGN_CAPABILITY,
-            input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
-                          "method_sha256": "sha256"},
+            capability_id=capability_id,
+            input_schema=(
+                {"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
+                 "method_sha256": "sha256", "experiment_scope": "string",
+                 "scope_reason": "string", "policy_view_sha256": "sha256",
+                 "scope_state_ref_sha256": "sha256"}
+                if is_generic else
+                {"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
+                 "method_sha256": "sha256"}
+            ),
             output_schema={"experiment_plan_sha256": "sha256"},
             required_permissions=["filesystem_read", "filesystem_write", "model_calls"],
             evidence_requirement="independent_evaluator",
@@ -860,10 +876,50 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
             or not set(method["evidence_ids"]) <= set(candidate["evidence_ids"])
         ):
             raise ArtifactValidationError("Experiment method binding is invalid.")
-        payload, receipt, usage = self.proposer.design_experiment(
-            candidate=candidate, method=method,
-            subject_api_catalog=self.subject_api_catalog,
-        )
+        selected_scope = selected_reason = policy_view_sha256 = scope_state_ref_sha256 = None
+        source_state_ref = dict(call["source_state_ref"])
+        if self._generic:
+            selected_scope = str(call["inputs"]["experiment_scope"])
+            selected_reason = str(call["inputs"]["scope_reason"])
+            policy_view_sha256 = str(call["inputs"]["policy_view_sha256"])
+            scope_state_ref_sha256 = str(call["inputs"]["scope_state_ref_sha256"])
+            # The Policy decision may have been prepared before a recoverable
+            # journal/recovery commit advanced the execution head.  The
+            # explicit scope hash therefore binds the decision's source view,
+            # while the invocation envelope binds the current execution view;
+            # these are intentionally distinct StateRefs.
+            if (re.fullmatch(r"[0-9a-f]{64}", scope_state_ref_sha256) is None
+                    or re.fullmatch(r"[0-9a-f]{64}", policy_view_sha256) is None):
+                raise ArtifactValidationError("Experiment scope binding hashes are invalid.")
+            # During a native execution the unfinished turn is the durable
+            # source of the Policy decision.  Check its StateRef hash here so
+            # a tampered invocation cannot relabel the decision provenance.
+            from .turn_state import pending_turn
+            store = getattr(self.workspace, "store", None)
+            view = getattr(store, "view", None)
+            if callable(view):
+                view = view()
+            pending = pending_turn(view) if view is not None else None
+            if pending is not None:
+                selected = pending.get("selected_action", {})
+                repair_or_revision = bool(
+                    view is not None
+                    and hasattr(view, "get")
+                    and (
+                        view.get("repair_requests", call["plan_node_id"]) is not None
+                        or view.get("revision_selections", call["plan_node_id"]) is not None
+                    )
+                )
+                if (not repair_or_revision
+                        and selected.get("capability_id") == EXPERIMENT_DESIGN_CAPABILITY
+                        and selected.get("plan_node_id") == call["plan_node_id"]
+                        and canonical_sha256(pending["source_state_ref"]) != scope_state_ref_sha256):
+                    raise ArtifactValidationError("Experiment scope StateRef differs from the selected Policy turn.")
+        proposer_args = dict(candidate=candidate, method=method,
+                             subject_api_catalog=self.subject_api_catalog)
+        if self._generic:
+            proposer_args.update(experiment_scope=selected_scope, scope_reason=selected_reason)
+        payload, receipt, usage = self.proposer.design_experiment(**proposer_args)
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
         from .output_feedback import validate_generated
         payload = validate_generated(
@@ -875,16 +931,30 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
                 context="Experiment proposer output",
             ),
         )
+        builder = build_complete_experiment_plan
+        if self._generic:
+            if "experiment_scope" in payload and payload["experiment_scope"] != selected_scope:
+                raise ArtifactValidationError("Experiment plan scope differs from the Policy selection.")
+            if "scope_reason" in payload and payload["scope_reason"] != selected_reason:
+                raise ArtifactValidationError("Experiment plan scope reason differs from the Policy binding.")
+            if selected_scope == "exploratory" and not payload.get("upgrade_conditions"):
+                payload = dict(payload, upgrade_conditions=[
+                    "Upgrade to a complete experiment when this exploratory result does not resolve the declared uncertainty."
+                ])
+            elif selected_scope == "complete" and "upgrade_conditions" not in payload:
+                payload = dict(payload, upgrade_conditions=[])
+            payload = dict(payload, experiment_scope=selected_scope, scope_reason=selected_reason,
+                           source_state_ref=source_state_ref,
+                           scope_state_ref_sha256=scope_state_ref_sha256,
+                           policy_view_sha256=policy_view_sha256)
+            builder = build_experiment_plan
         plan = validate_generated(
-            getattr(self.proposer, "model", None),
-            build_complete_experiment_plan,
-            candidate_sha256=_digest(candidate),
-            method_sha256=_digest(method),
-            **payload,
+            getattr(self.proposer, "model", None), builder,
+            candidate_sha256=_digest(candidate), method_sha256=_digest(method), **payload,
         )
         reference = self.workspace.write_json(plan)
         artifacts = [str(reference["sha256"]), receipt_sha]
-        return self._complete(call, reason="minimum_experiment_designed", outputs={"experiment_plan_sha256": reference["sha256"]}, artifacts=artifacts, usage=usage)
+        return self._complete(call, reason="experiment_designed", outputs={"experiment_plan_sha256": reference["sha256"]}, artifacts=artifacts, usage=usage)
 
 
 class ProposalDesignReviewSkill(_ProposalSkill):
@@ -1159,9 +1229,11 @@ class ProposalDesignCapabilityPack:
             HypothesisSelectSkill(self.workspace),
             MethodDesignSkill(self.workspace, self.proposer),
             MinimumExperimentDesignSkill(
-                self.workspace,
-                self.proposer,
-                subject_api_catalog=self.subject_api_catalog,
+                self.workspace, self.proposer, subject_api_catalog=self.subject_api_catalog,
+            ),
+            MinimumExperimentDesignSkill(
+                self.workspace, self.proposer, subject_api_catalog=self.subject_api_catalog,
+                capability_id=LEGACY_EXPERIMENT_DESIGN_CAPABILITY,
             ),
             ProposalDesignReviewSkill(
                 self.workspace, self.reviewer, self.proposer.identity

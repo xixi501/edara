@@ -508,10 +508,47 @@ def test_provider_health_and_topic_index_are_persistent(tmp_path):
     journal = ProviderHealthJournal(tmp_path / "provider-health.json")
     journal.mark("openalex", category="rate_limited", cooldown_seconds=30)
     assert ProviderHealthJournal(tmp_path / "provider-health.json").is_degraded("openalex")
+    journal.quarantine("semantic_scholar", category="provider_forbidden")
+    restored = ProviderHealthJournal(tmp_path / "provider-health.json")
+    assert restored.is_quarantined("semantic_scholar")
+    assert restored.availability("semantic_scholar") == "quarantined"
 
     index = LiteratureIndex(tmp_path / "literature.sqlite3")
     index.upsert([SearchPaper(provider="crossref", provider_record_id="10.1000/x", title="Stable retrieval", abstract="bounded cache", authors=["A"], year=2024, doi="10.1000/x")])
     assert index.search("stable cache")[0]["doi"] == "10.1000/x"
+
+
+@pytest.mark.parametrize("provider", ["arxiv", "openalex"])
+def test_auth_failure_quarantines_every_discovery_provider(monkeypatch, provider):
+    from edara.search.adapter import SearchAdapter
+
+    adapter = SearchAdapter(
+        rate_limit_delay=0.0,
+        openalex_enabled=provider == "openalex",
+        sources=(provider,),
+    )
+    calls = []
+    error = SearchAPIError("provider_forbidden")
+    error.category = "provider_forbidden"
+
+    if provider == "arxiv":
+        def fail(*args, **kwargs):
+            calls.append(1)
+            raise error
+        monkeypatch.setattr(adapter, "_search_arxiv", fail)
+    else:
+        def fail(*args, **kwargs):
+            calls.append(1)
+            raise error
+        monkeypatch.setattr(adapter, "_search_stage0_openalex", fail)
+
+    with pytest.raises(SearchAPIError):
+        adapter.search_provider(provider, "authentication boundary")
+    assert adapter.provider_availability(provider) == "quarantined"
+
+    with pytest.raises(SearchAPIError, match="provider_quarantined"):
+        adapter.search_provider(provider, "authentication boundary")
+    assert calls == [1]
 
 def test_openalex_results_preserve_provider_identity():
     adapter = SearchAdapter(rate_limit_delay=0.0)
@@ -819,6 +856,8 @@ def test_from_config_constructs_configured_network_cache(tmp_path):
     assert adapter.network_cache is not None
     assert adapter.network_cache.root == cache_root.resolve()
     assert adapter.network_cache.max_age_seconds == 1234
+    assert adapter.literature_index is not None
+    assert adapter.literature_index.path == (cache_root / "literature.sqlite3").resolve()
     assert adapter.stage0_primary_min_results == 4
     assert adapter.openalex_enabled is True
     assert adapter.stage0_openalex_supplement is True
@@ -1098,3 +1137,56 @@ def test_search_offline_miss_opens_no_transport(tmp_path, monkeypatch):
 
     with pytest.raises(SearchAPIError, match="cache_miss"):
         adapter._search_openalex("offline", 5, None, None)
+
+
+def test_provider_health_isolated_by_operation_and_snapshot(tmp_path):
+    policy, cache = _search_policy_and_cache(tmp_path, "cached")
+    adapter = SearchAdapter(rate_limit_delay=0.0, network_policy=policy,
+                            network_cache=cache, sources=("arxiv", "openalex"))
+    adapter._health_journal.mark("arxiv", category="timeout", operation="fulltext",
+                                 cooldown_seconds=600)
+    assert adapter.provider_availability("arxiv", operation="search") == "healthy"
+    assert adapter.provider_availability("arxiv", operation="fulltext") == "degraded"
+    snapshot = adapter.availability_snapshot(("arxiv",), operation="fulltext")
+    assert snapshot["operation"] == "fulltext"
+    assert snapshot["providers"][0]["state"] == "degraded"
+
+
+def test_search_provider_snapshot_matches_retrieval_contract(tmp_path):
+    from edara.agent.retrieval_availability import validate_snapshot
+    policy, cache = _search_policy_and_cache(tmp_path, "cached")
+    adapter = SearchAdapter(rate_limit_delay=0.0, network_policy=policy,
+                            network_cache=cache, sources=("arxiv",))
+    adapter._health_journal.mark("arxiv", category="timeout", operation="search",
+                                 cooldown_seconds=600)
+    snapshot = adapter.availability_snapshot(("arxiv",), operation="search")
+    validate_snapshot(snapshot)
+    assert set(snapshot["providers"][0]) == {"provider", "state", "diagnostic"}
+
+
+def test_provider_quarantine_expires_and_allows_probe(tmp_path):
+    from edara.search.provider_health import ProviderHealthJournal
+
+    now = [100.0]
+    journal = ProviderHealthJournal(tmp_path / "provider-health.json", clock=lambda: now[0])
+    journal.quarantine("openalex", category="authentication_required")
+    assert journal.is_quarantined("openalex")
+    assert journal.availability("openalex") == "quarantined"
+    now[0] += 301
+    assert not journal.is_quarantined("openalex")
+    assert journal.availability("openalex") == "healthy"
+    journal.mark("openalex", category="probe_ok", cooldown_seconds=1)
+    assert journal.availability("openalex") == "degraded"
+
+
+def test_provider_health_separates_endpoint_operation_keys(tmp_path):
+    from edara.search.provider_health import ProviderHealthJournal
+
+    journal = ProviderHealthJournal(tmp_path / "provider-health.json")
+    journal.mark("openalex", endpoint="primary", operation="search",
+                 category="timeout", cooldown_seconds=60)
+    journal.mark("openalex", endpoint="mirror", operation="search",
+                 category="timeout", cooldown_seconds=60)
+    assert journal.availability("openalex", endpoint="primary") == "degraded"
+    assert journal.availability("openalex", endpoint="mirror") == "degraded"
+    assert len(journal.snapshot()["providers"]) == 2

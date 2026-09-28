@@ -229,7 +229,7 @@ def revise_linked_design(*, candidate, method, experiment, payload, issues):
         _EXPERIMENT_MODEL_FIELDS,
         _EXPERIMENT_MODEL_OPTIONAL_FIELDS,
     )
-    from .proposal_contracts import build_hypothesis_candidate, build_method_design, build_complete_experiment_plan
+    from .proposal_contracts import build_hypothesis_candidate, build_method_design, build_complete_experiment_plan, build_experiment_plan, EXPERIMENT_PLAN_SCHEMA
     if (not isinstance(payload, Mapping)
             or set(payload) != {'hypothesis', 'method', 'experiment', 'responses', 'reason'}):
         raise ArtifactValidationError('Linked revision requires complete changed scientific bodies.')
@@ -289,7 +289,11 @@ def revise_linked_design(*, candidate, method, experiment, payload, issues):
         }
     body.update(candidate_sha256=canonical_sha256(revised['hypothesis']),
                 method_sha256=canonical_sha256(revised['method']))
-    revised['experiment'] = build_complete_experiment_plan(**body)
+    revised['experiment'] = (
+        build_experiment_plan(**body)
+        if experiment.get('schema_version') == EXPERIMENT_PLAN_SCHEMA
+        else build_complete_experiment_plan(**body)
+    )
     body = dict(schema_version=REVISION_SCHEMA, base={k:canonical_sha256(v) for k,v in base.items()},
                 revised={k:canonical_sha256(v) for k,v in revised.items()}, changes=changed,
                 responses=responses, reason=payload['reason'])

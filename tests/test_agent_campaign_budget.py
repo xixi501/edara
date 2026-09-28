@@ -137,6 +137,20 @@ def test_campaign_policy_extension_is_monotonic_only():
         }],
     }
     assert not policy_extends(frozen, changed_price)
+    appended = {
+        **frozen,
+        'pricing': [*frozen['pricing'], {
+            'base_url': 'https://api.deepseek.com',
+            'model': 'deepseek-flash',
+            'response_model_aliases': ['deepseek-flash'],
+            'input_microusd_per_million_tokens': 3,
+            'output_microusd_per_million_tokens': 4,
+            'source_checked_on': '2026-09-25',
+            'source_url': 'https://api.deepseek.com/pricing',
+        }],
+    }
+    assert policy_extends(frozen, appended)
+    assert not policy_extends(appended, frozen)
 
 
 def test_campaign_buckets_run_in_parallel_but_keep_writers_and_maintenance_exclusive(tmp_path):
@@ -539,6 +553,54 @@ def test_research_funding_rejects_invalid_amount(tmp_path,additional):
         extend_campaign_limits(binding,max_calls=10000,max_total_tokens=100000000,
             expected_receipt_sha256=hashlib.sha256(original).hexdigest(),reason='Invalid amount',additional_budget_fen=additional)
     assert path.read_bytes()==original
+
+
+def test_research_model_amendment_appends_current_identity_without_rewriting_history(tmp_path):
+    import hashlib
+    from edara.agent.campaign_budget import amend_research_model, read_campaign_report
+    binding = dict(campaign(tmp_path/'campaign'), bucket='research')
+    root = tmp_path/'campaign'
+    manifest = (root/'campaign.json').read_bytes()
+    with CampaignLedger(binding, scope_id='old') as ledger:
+        old = reserve(ledger, 'old')
+        ledger.reconcile(old, response_model='deepseek-v4-flash', prompt_tokens=5,
+                         completion_tokens=2, total_tokens=7)
+    original = (root/'research.json').read_bytes()
+    previous = json.loads(original)
+    price = dict(
+        model='deepseek-flash', base_url='https://api.deepseek.com',
+        response_model_aliases=['deepseek-flash'],
+        input_cny_per_million_tokens='2.03361',
+        output_cny_per_million_tokens='8.13444',
+        source_url='https://api-docs.deepseek.com/quick_start/pricing/',
+        source_checked_on='2026-09-25',
+    )
+    amendment = amend_research_model(
+        binding, price=price, expected_receipt_sha256=hashlib.sha256(original).hexdigest(),
+        reason='Official DeepSeek pricing now names the served model deepseek-flash.',
+    )
+    snapshot = root/'research-model-amendments'/(amendment['previous_receipt_sha256']+'.receipt.json')
+    assert snapshot.read_bytes() == original
+    assert (root/'campaign.json').read_bytes() == manifest
+    with CampaignLedger(binding, scope_id='new') as ledger:
+        current = ledger.receipt()
+        assert current['attempts'] == previous['attempts']
+        assert current['totals'] == previous['totals']
+        assert {row['model'] for row in current['policy']['pricing']} == {
+            'deepseek-v4-flash', 'deepseek-flash', 'glm-5.3-flash'}
+        ledger.bind_request('new-model', 'b'*64)
+        call = ledger.reserve(base_url='https://api.deepseek.com', model='deepseek-flash',
+                              input_token_upper_bound=100, output_token_limit=100)
+        ledger.reconcile(call, response_model='deepseek-flash', prompt_tokens=20,
+                         completion_tokens=10, total_tokens=30)
+        assert ledger.attempt_record(call)['status'] == 'completed'
+        assert ledger.attempt_record(call)['response_model'] == 'deepseek-flash'
+        saved = ledger.report()
+    assert read_campaign_report(binding) == saved
+    with pytest.raises(StateStoreError, match='already'):
+        amend_research_model(
+            binding, price=price, expected_receipt_sha256=hashlib.sha256((root/'research.json').read_bytes()).hexdigest(),
+            reason='Duplicate amendment')
 
 
 @pytest.mark.parametrize('limit',['calls','tokens','cost'])

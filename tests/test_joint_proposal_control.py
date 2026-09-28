@@ -457,9 +457,19 @@ def test_native_policy_supplements_joint_design_and_reenters_proposal(tmp_path, 
         loop.step(created_at=fixture.NOW, policy_model=policy)
         selected = next(n for n in read_plan(store.view())['nodes']
                         if n['node_id'].startswith(recovery_prefix) and n['state'] == 'ready')
+        design_states = {
+            node['node_id']: node['state']
+            for node in read_plan(store.view())['nodes']
+            if node['capability_id'] in routing.PROPOSAL_CAPABILITIES
+        }
         loop.step(created_at=fixture.NOW, policy_model=policy)
         assert next(n for n in read_plan(store.view())['nodes'] if n['node_id'] == selected['node_id'])['state'] == 'verified'
         if recovery_prefix == routing.REQUEST_EVIDENCE_PREFIX:
+            assert {
+                node['node_id']: node['state']
+                for node in read_plan(store.view())['nodes']
+                if node['node_id'] in design_states
+            } == design_states
             from edara.agent.research_evidence_skills import SEARCH_CAPABILITY
             def choose_search_once(view, default):
                 option = next((a for a in view['legal_actions'] if a['capability_id'] == SEARCH_CAPABILITY), None)
@@ -468,9 +478,20 @@ def test_native_policy_supplements_joint_design_and_reenters_proposal(tmp_path, 
                     return option
                 return default
             policy.transport.choose_action = choose_search_once
+        design_before_evidence = {
+            node['node_id']: node
+            for node in read_plan(store.view())['nodes']
+            if node['capability_id'] in routing.PROPOSAL_CAPABILITIES
+        }
         advance(loop, policy, EVIDENCE_BIND_CAPABILITY)
         loop.step(created_at=fixture.NOW, policy_model=policy)
         plan = read_plan(store.view())
+        assert any(
+            node['node_id'] in design_before_evidence
+            and node['capability_id'] != EVIDENCE_BIND_CAPABILITY
+            and node['state'] == 'invalidated'
+            for node in plan['nodes']
+        )
         assert next(n for n in plan['nodes'] if n['node_id'] == focus['node_id']) == focus
         assert sum(n['capability_id'] == EVIDENCE_BIND_CAPABILITY and n['state'] == 'verified'
                    for n in plan['nodes']) == 1

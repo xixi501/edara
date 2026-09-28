@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import control_fixture as fixture
+import pytest
 from types import SimpleNamespace
 
 from edara.agent.evidence_planning import (
     current_gap_sha256,
     evidence_gap_query_revision_available,
     evidence_gap_query_revision_count,
+    supplementation_exhausted,
 )
 from edara.agent.native_routing import native_routing_context
 from edara.agent.plan_state import read_plan
@@ -58,6 +60,272 @@ def test_supplement_query_budget_counts_semantic_gap_across_revisions(monkeypatc
 
     assert evidence_gap_query_revision_count(context, gaps[-1]) == 3
     assert not evidence_gap_query_revision_available(context, gaps[-1])
+
+
+def test_current_gap_selection_is_stable_when_hash_order_changes(monkeypatch):
+    from edara.agent.research_evidence_contracts import (
+        build_evidence_coverage,
+        build_evidence_gap,
+    )
+    from edara.agent.store_v2 import digest
+
+    gap_a = build_evidence_gap(
+        atom_id="atom-a",
+        required_relation="direct_validation",
+        description="Missing validation",
+        graph_sha256="a" * 64,
+        status="open",
+    )
+    gap_b = build_evidence_gap(
+        atom_id="atom-b",
+        required_relation="boundary_condition",
+        description="Missing boundary",
+        graph_sha256="a" * 64,
+        status="open",
+    )
+    gap_a_sha, gap_b_sha = digest(gap_a), digest(gap_b)
+    coverage = build_evidence_coverage(
+        graph_sha256="a" * 64,
+        items=[
+            {
+                "atom_id": "atom-b",
+                "accepted_relations": [],
+                "required_relations": ["boundary_condition"],
+                "complete": False,
+            },
+            {
+                "atom_id": "atom-a",
+                "accepted_relations": [],
+                "required_relations": ["direct_validation"],
+                "complete": False,
+            },
+        ],
+        open_gap_sha256=[gap_b_sha, gap_a_sha],
+    )
+    history = [
+        {
+            "skill_invocation": {
+                "capability_id": EVIDENCE_COVERAGE_CAPABILITY,
+                "plan_node_id": "coverage",
+                "inputs": {},
+            },
+            "skill_result": {
+                "status": "completed",
+                "outputs": {
+                    "coverage_sha256": "coverage",
+                    "open_gap_count": 2,
+                },
+            },
+        }
+    ]
+    by_sha = {
+        "coverage": coverage,
+        gap_a_sha: gap_a,
+        gap_b_sha: gap_b,
+    }
+    monkeypatch.setattr(
+        "edara.agent.research_capability_routing.execution_history",
+        lambda _store: history,
+    )
+    context = SimpleNamespace(
+        store=object(),
+        workspace=SimpleNamespace(read_json=lambda sha: by_sha[sha]),
+    )
+
+    assert current_gap_sha256(context) == gap_a_sha
+
+
+def test_unchanged_coverage_semantics_exhaust_supplementation(monkeypatch):
+    from edara.agent.research_evidence_contracts import (
+        build_evidence_coverage,
+        build_evidence_gap,
+    )
+    from edara.agent.store_v2 import digest
+
+    coverage_objects = []
+    by_sha = {}
+    history = []
+    for index in range(2):
+        graph_sha = str(index) * 64
+        gap = build_evidence_gap(
+            atom_id="atom-a",
+            required_relation="direct_validation",
+            description="Missing validation",
+            graph_sha256=graph_sha,
+            status="open",
+        )
+        gap_sha = digest(gap)
+        coverage = build_evidence_coverage(
+            graph_sha256=graph_sha,
+            items=[
+                {
+                    "atom_id": "atom-a",
+                    "accepted_relations": [],
+                    "required_relations": ["direct_validation"],
+                    "complete": False,
+                }
+            ],
+            open_gap_sha256=[gap_sha],
+        )
+        coverage_key = f"coverage-{index}"
+        coverage_objects.append(coverage)
+        by_sha[coverage_key] = coverage
+        by_sha[gap_sha] = gap
+        history.append(
+            {
+                "skill_invocation": {
+                    "capability_id": EVIDENCE_COVERAGE_CAPABILITY,
+                    "plan_node_id": "coverage",
+                    "inputs": {},
+                },
+                "skill_result": {
+                    "status": "completed",
+                    "outputs": {
+                        "coverage_sha256": coverage_key,
+                        "open_gap_count": 1,
+                    },
+                },
+            }
+        )
+    monkeypatch.setattr(
+        "edara.agent.research_capability_routing.execution_history",
+        lambda _store: history,
+    )
+    context = SimpleNamespace(
+        store=object(),
+        workspace=SimpleNamespace(read_json=lambda sha: by_sha[sha]),
+    )
+
+    assert coverage_objects[0]["open_gap_sha256"] != coverage_objects[1]["open_gap_sha256"]
+    assert supplementation_exhausted(context)
+
+
+def test_coverage_progress_resets_no_progress_count(monkeypatch):
+    from edara.agent.research_evidence_contracts import (
+        build_evidence_coverage,
+        build_evidence_gap,
+    )
+    from edara.agent.store_v2 import digest
+
+    by_sha = {}
+    history = []
+    for index, accepted in enumerate(([], [], ["contradicts"])):
+        graph_sha = str(index) * 64
+        gap = build_evidence_gap(
+            atom_id="atom-a",
+            required_relation="direct_validation",
+            description="Missing validation",
+            graph_sha256=graph_sha,
+            status="open",
+        )
+        gap_sha = digest(gap)
+        coverage = build_evidence_coverage(
+            graph_sha256=graph_sha,
+            items=[
+                {
+                    "atom_id": "atom-a",
+                    "accepted_relations": accepted,
+                    "required_relations": ["direct_validation"],
+                    "complete": False,
+                }
+            ],
+            open_gap_sha256=[gap_sha],
+        )
+        coverage_key = f"coverage-{index}"
+        by_sha[coverage_key] = coverage
+        by_sha[gap_sha] = gap
+        history.append(
+            {
+                "skill_invocation": {
+                    "capability_id": EVIDENCE_COVERAGE_CAPABILITY,
+                    "plan_node_id": "coverage",
+                    "inputs": {},
+                },
+                "skill_result": {
+                    "status": "completed",
+                    "outputs": {
+                        "coverage_sha256": coverage_key,
+                        "open_gap_count": 1,
+                    },
+                },
+            }
+        )
+    monkeypatch.setattr(
+        "edara.agent.research_capability_routing.execution_history",
+        lambda _store: history,
+    )
+    context = SimpleNamespace(
+        store=object(),
+        workspace=SimpleNamespace(read_json=lambda sha: by_sha[sha]),
+    )
+
+    assert not supplementation_exhausted(context)
+
+
+@pytest.mark.parametrize("last_accepted", [[], ["supports"]])
+def test_coverage_regression_counts_as_no_progress(monkeypatch, last_accepted):
+    from edara.agent.research_evidence_contracts import (
+        build_evidence_coverage,
+        build_evidence_gap,
+    )
+    from edara.agent.store_v2 import digest
+
+    by_sha = {}
+    history = []
+    for index, accepted in enumerate(([], ["supports"], [], last_accepted)):
+        graph_sha = str(index) * 64
+        gap = build_evidence_gap(
+            atom_id="atom-a",
+            required_relation="direct_validation",
+            description="Missing validation",
+            graph_sha256=graph_sha,
+            status="open",
+        )
+        gap_sha = digest(gap)
+        coverage = build_evidence_coverage(
+            graph_sha256=graph_sha,
+            items=[
+                {
+                    "atom_id": "atom-a",
+                    "accepted_relations": accepted,
+                    "required_relations": ["direct_validation"],
+                    "complete": bool(accepted),
+                }
+            ],
+            open_gap_sha256=[gap_sha],
+        )
+        coverage_key = f"coverage-{index}"
+        by_sha[coverage_key] = coverage
+        by_sha[gap_sha] = gap
+        history.append(
+            {
+                "skill_invocation": {
+                    "capability_id": EVIDENCE_COVERAGE_CAPABILITY,
+                    "plan_node_id": "coverage",
+                    "inputs": {},
+                },
+                "skill_result": {
+                    "status": "completed",
+                    "outputs": {
+                        "coverage_sha256": coverage_key,
+                        "open_gap_count": 1,
+                    },
+                },
+            }
+        )
+    monkeypatch.setattr(
+        "edara.agent.research_capability_routing.execution_history",
+        lambda _store: history,
+    )
+    context = SimpleNamespace(
+        store=object(),
+        workspace=SimpleNamespace(read_json=lambda sha: by_sha[sha]),
+    )
+
+    final_inspection = history.pop()
+    assert not supplementation_exhausted(context)
+    history.append(final_inspection)
+    assert supplementation_exhausted(context)
 
 
 def test_runtime_evidence_gap_routes_without_a_reconstructed_focus_node():

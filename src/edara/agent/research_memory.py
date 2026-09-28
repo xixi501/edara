@@ -110,7 +110,8 @@ def validate_context_plan(value: object) -> dict[str, object]:
     if value["strategy"] not in {"continue", "compact", "summarize", "split", "narrow"}:
         raise StateStoreError("Context plan strategy is invalid.")
     prepared = ObjectRef.parse(value['prepared_ref'])
-    if prepared.run_id != value['state_ref']['run_id'] or value['implementation'] != 'context-manager/v2':
+    if (prepared.run_id != value['state_ref']['run_id']
+            or value['implementation'] not in {'context-manager/v2', 'context-manager/v3'}):
         raise StateStoreError('Context plan execution or implementation differs.')
     if any(not isinstance(value[k], str) or not value[k] for k in ('turn_id', 'operation_id', 'system', 'prompt')):
         raise StateStoreError('Context plan lacks its exact pending request.')

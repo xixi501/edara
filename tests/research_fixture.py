@@ -398,6 +398,12 @@ class FakeEvidenceProposer:
                         "priority": "high",
                         "search_hint": "instability or non-contractive failure boundary",
                     },
+                    {
+                        "atom_id": atom_id,
+                        "need": "conflict_failure",
+                        "priority": "high",
+                        "search_hint": "failure case contradicting the atomic statement",
+                    },
                 ]
             )
         return needs, _receipt("evidence_planner", 1), ZERO_USAGE
@@ -450,35 +456,62 @@ class FakeEvidenceReviewer:
     ):
         self.calls += 1
         results = []
+        planned = {
+            (str(item["atom_id"]), str(item["need"]))
+            for item in evidence_plan["needs"]
+        }
         for atom in atom_set["atoms"]:
             different = next(
                 item
                 for item in statements
                 if item["candidate_id"] != atom["candidate_id"]
             )
-            results.append(
-                {
-                    "target_atom_id": atom["atom_id"],
-                    "statement_sha256": different["artifact_sha256"],
-                    "relation": "supports",
-                    "status": "accepted",
-                    "source_entailment": True,
-                    "relation_entailment": True,
-                    "scope_consistent": True,
-                    "reason_code": "independent_source_supports_atom",
-                }
-            )
-            if self.calls > 1:
+            if (str(atom["atom_id"]), "direct_validation") in planned:
+                results.append(
+                    {
+                        "target_atom_id": atom["atom_id"],
+                        "statement_sha256": different["artifact_sha256"],
+                        "requested_need": "direct_validation",
+                        "relation": "supports",
+                        "status": "accepted",
+                        "quote_location_accurate": True,
+                        "proposition_supported": True,
+                        "condition_mechanism_sufficient": True,
+                        "cross_sentence_complete": True,
+                        "reason_code": "independent_source_supports_atom",
+                    }
+                )
+            if (str(atom["atom_id"]), "conflict_failure") in planned:
+                results.append(
+                    {
+                        "target_atom_id": atom["atom_id"],
+                        "statement_sha256": different["artifact_sha256"],
+                        "requested_need": "conflict_failure",
+                        "relation": "contradicts",
+                        "status": "accepted",
+                        "quote_location_accurate": True,
+                        "proposition_supported": True,
+                        "condition_mechanism_sufficient": True,
+                        "cross_sentence_complete": True,
+                        "reason_code": "independent_source_contradicts_atom",
+                    }
+                )
+            if (str(atom["atom_id"]), "boundary_condition") in planned and (
+                self.calls > 1
+                or (str(atom["atom_id"]), "direct_validation") not in planned
+            ):
                 boundary = statements[-1]
                 results.append(
                     {
                         "target_atom_id": atom["atom_id"],
                         "statement_sha256": boundary["artifact_sha256"],
+                        "requested_need": "boundary_condition",
                         "relation": "bounds",
                         "status": "accepted",
-                        "source_entailment": True,
-                        "relation_entailment": True,
-                        "scope_consistent": True,
+                        "quote_location_accurate": True,
+                        "proposition_supported": True,
+                        "condition_mechanism_sufficient": True,
+                        "cross_sentence_complete": True,
                         "reason_code": "independent_source_bounds_atom",
                     }
                 )

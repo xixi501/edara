@@ -1,4 +1,5 @@
 from copy import deepcopy
+import hashlib
 import pytest
 from edara.errors import ArtifactValidationError
 from edara.agent.completion_checks import (
@@ -29,7 +30,7 @@ def test_material_checks_preserve_acceptance_rejection_and_independence():
         assert evaluate_evidence_materials(**(args | {key: []}))["status"] == "rejected"
     changed = deepcopy(args["evidence"])
     changed[0]["status"] = "invalidated"
-    assert evaluate_evidence_materials(**(args | {"evidence": changed}))["status"] == "rejected"
+    assert evaluate_evidence_materials(**(args | {"evidence": changed}))["status"] == "accepted_with_open_questions"
     with pytest.raises(ArtifactValidationError, match="drifted"):
         evaluate_evidence_materials(**(args | {"evaluator_identity": REVIEWER_IDENTITY}))
     args["task_root"]["policy_identity"] = REVIEWER_IDENTITY
@@ -58,6 +59,117 @@ def test_open_questions_require_an_independent_reviewed_relation_base():
         **(args | {"coverage": coverage, "evidence": []})
     )
     assert without_evidence["status"] == "accepted_with_open_questions"
+
+
+def test_invalidated_evidence_cannot_upgrade_historical_relation_to_accepted():
+    workspace, bundle, args = materials()
+    invalidated = [dict(bundle["evidence"], status="invalidated")]
+    incomplete = build_evidence_coverage(
+        graph_sha256=bundle["graph_ref"]["sha256"],
+        items=[
+            {
+                "atom_id": "atom-fixture",
+                "required_relations": ["conflict_failure", "direct_validation"],
+                "accepted_relations": ["supports"],
+                "complete": False,
+            }
+        ],
+        open_gap_sha256=[],
+    )
+    verdict = evaluate_evidence_materials(
+        **(args | {"coverage": incomplete, "evidence": invalidated})
+    )
+    assert verdict["status"] == "accepted_with_open_questions"
+
+    complete = build_evidence_coverage(
+        graph_sha256=bundle["graph_ref"]["sha256"],
+        items=[
+            {
+                "atom_id": "atom-fixture",
+                "required_relations": ["direct_validation"],
+                "accepted_relations": ["supports"],
+                "complete": True,
+            }
+        ],
+        open_gap_sha256=[],
+    )
+    historical = evaluate_evidence_materials(
+        **(args | {"coverage": complete, "evidence": invalidated})
+    )
+    assert historical["status"] == "accepted_with_open_questions"
+    for changed in ({"evidence": []}, {"evidence": invalidated, "attempts": []}):
+        assert evaluate_evidence_materials(**(args | {"coverage": complete} | changed))["status"] == "rejected"
+
+
+def test_native_historical_evidence_enters_proposal_with_explicit_limitations(tmp_path):
+    from edara.agent.contracts import canonical_json_bytes
+    from edara.agent.evidence_state import read_evidence
+    from edara.agent.native_proposal_state import derive_native_evidence_view
+    from edara.agent.run_control import derive_completion
+    from edara.agent.store_v2 import ObjectRef
+    from evidence_fixture import open_store, setup, until_review, execute, next_invocation
+
+    with open_store(tmp_path, create=True) as store:
+        registry, reviewer, _ = setup(store, initialize=True)
+        reviewer.include_bounds = True
+        execute(store, *until_review(store, registry, reviewer), reviewer)
+        execute(store, *next_invocation(store, registry), reviewer)
+        coverage, _ = execute(store, *next_invocation(store, registry), reviewer)
+        assert coverage["outputs"]["open_gap_count"] == 0
+        original = store.view()
+        assert derive_completion(original)["verdict"]["status"] == "accepted"
+
+        # A fixed-view fixture models retained relations and their append-only
+        # invalidation versions without changing the committed source history.
+        objects, evidence_refs = {}, []
+
+        def fixture_ref(kind, value):
+            raw = canonical_json_bytes(value)
+            ref = ObjectRef(original.state_ref.run_id, kind, value["schema_version"],
+                            hashlib.sha256(raw).hexdigest(), len(raw))
+            objects[ref.sha256] = value
+            return ref
+
+        for key, ref in original.references("evidence"):
+            value = original.read_object(ref)
+            invalidated = dict(value, status="invalidated", revision=2,
+                previous_revision=ref.as_dict(), reason_code="source_dependency_retired",
+                invalidation_trigger=value["source_attempt"])
+            evidence_refs.append((key, fixture_ref("evidence", invalidated)))
+
+        class HistoricalView:
+            completion_ref = None
+
+            def __getattr__(self, name):
+                return getattr(original, name)
+
+            def references(self, collection):
+                return evidence_refs if collection == "evidence" else original.references(collection)
+
+            def reference(self, collection, key):
+                if collection == "evidence":
+                    return dict(evidence_refs).get(key)
+                if collection == "completions" and self.completion_ref is not None:
+                    return self.completion_ref if key == self.completion_ref.sha256 else None
+                return original.reference(collection, key)
+
+            def read_object(self, ref):
+                return objects[ref.sha256] if ref.sha256 in objects else original.read_object(ref)
+
+        historical = HistoricalView()
+        completion = derive_completion(historical)
+        assert completion["verdict"]["status"] == "accepted_with_open_questions"
+        historical.completion_ref = fixture_ref("completion", completion)
+        evidence_view = derive_native_evidence_view(historical, historical.completion_ref.as_dict())
+        assert evidence_view["evidence_status"] == "inconclusive"
+        assert evidence_view["evidence"] == []
+        assert len(evidence_view["open_questions"]) == len(evidence_refs)
+        assert all("lacks active Evidence" in item for item in evidence_view["open_questions"])
+        assert evidence_view["limitations"]
+
+        evidence_refs.clear()
+        assert derive_completion(historical)["verdict"]["status"] == "rejected"
+        assert all(item["status"] == "active" for item in read_evidence(original))
 
 
 def test_current_sources_are_exact_and_reject_changed_bytes():

@@ -16,6 +16,7 @@ PROPOSAL_EVIDENCE_VIEW_SCHEMA = "edara.proposal-evidence-view/v1"
 PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA = "edara.proposal-evidence-view/v2"
 PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA = "edara.proposal-evidence-view/v3"
 PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA = "edara.proposal-evidence-view/v4"
+PROPOSAL_MODEL_INPUT_SCHEMA = "edara.proposal-model-input/v1"
 
 
 HYPOTHESIS_CANDIDATE_SCHEMA = "edara.hypothesis-candidate/v1"
@@ -32,11 +33,22 @@ METHOD_DESIGN_SCHEMA = "edara.method-design/v1"
 
 MINIMUM_EXPERIMENT_PLAN_SCHEMA = "edara.minimum-experiment-plan/v1"
 COMPLETE_EXPERIMENT_PLAN_SCHEMA = "edara.minimum-experiment-plan/v2"
+EXPERIMENT_PLAN_SCHEMA = "edara.experiment-plan/v1"
 
 
 PROPOSAL_ISSUE_LEDGER_SCHEMA = "edara.proposal-issue-ledger/v1"
 PROPOSAL_REVIEW_BUDGET_SCHEMA = "edara.proposal-review-budget/v1"
 PROPOSAL_ADJUDICATION_SCHEMA = "edara.proposal-adjudication/v1"
+
+# W06 keeps the v1 objects readable and records finite review decisions in a
+# versioned envelope.  The additional fields are deliberately explicit: a
+# changed issue message or output hash must still point at the same dispute and
+# source StateRef, so it cannot silently restart the review budget.
+PROPOSAL_ISSUE_LEDGER_V2_SCHEMA = "edara.proposal-issue-ledger/v2"
+PROPOSAL_RESPONSE_SCHEMA = "edara.proposal-response/v1"
+PROPOSAL_REVIEW_ROUND_SCHEMA = "edara.proposal-review-round/v1"
+PROPOSAL_REVIEW_BUDGET_V2_SCHEMA = "edara.proposal-review-budget/v2"
+PROPOSAL_ADJUDICATION_V2_SCHEMA = "edara.proposal-adjudication/v2"
 
 
 PROPOSAL_REVISION_SCHEMA = "edara.proposal-revision/v1"
@@ -271,6 +283,19 @@ def _content_bound(
     return dict(value)
 
 
+def _state_ref(value: object, context: str) -> dict[str, object]:
+    """Validate the serialized StateRef without importing StateStore."""
+    raw = _exact(value, {"schema_version", "run_id", "sequence", "sha256"}, context)
+    if raw["schema_version"] not in {"edara.state-ref/v1", "edara.agent-state-ref/v2"}:
+        raise ArtifactValidationError(f"{context} schema is unsupported.")
+    run_id = _text(raw["run_id"], f"{context} run ID", limit=256)
+    sequence = raw["sequence"]
+    if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
+        raise ArtifactValidationError(f"{context} sequence is invalid.")
+    return {"schema_version": raw["schema_version"], "run_id": run_id,
+            "sequence": sequence, "sha256": _sha(raw["sha256"], f"{context} hash")}
+
+
 def _identity(value: object, context: str) -> dict[str, str]:
     raw = _exact(
         value,
@@ -477,6 +502,51 @@ def validate_proposal_evidence_view(value: object) -> dict[str, object]:
     else:
         normalized['source_snapshot_sha256'] = _sha(raw['source_snapshot_sha256'], 'Proposal Evidence snapshot')
     return _content_bound(normalized, id_field="evidence_view_id", prefix="proposal-evidence")
+
+
+def build_proposal_model_input(value: object) -> dict[str, object]:
+    """Build the deterministic, model-facing projection of an Evidence view.
+
+    The source view remains the canonical, reference-rich artifact.  This
+    projection removes machine-only object references and makes the one common
+    quote/statement equality explicit without changing either source string.
+    """
+    view = validate_proposal_evidence_view(value)
+    rows = []
+    for item in view["evidence"]:
+        same_quote = item["source_quote"] == item["source_statement"]
+        need = {
+            "bounds": "boundary_condition",
+            "contradicts": "conflict_failure",
+            "extends": "extension_transfer",
+            "supports": "direct_validation",
+        }[item["relation"]]
+        row = {
+            "evidence_id": item["evidence_id"],
+            "need": need,
+            "relation": item["relation"],
+            "target_atom_id": item["target_atom_id"],
+            "source_statement": item["source_statement"],
+            "statement_sha256": item["statement_sha256"],
+            "source_quote_sha256": item["source_quote_sha256"],
+            "semantic_binding_sha256": item["semantic_binding_sha256"],
+            "quote_is_statement": same_quote,
+        }
+        # Keep the exact canonical source text and mark the equality so the
+        # model does not need a second copy to infer the binding.
+        row["source_quote"] = item["source_quote"]
+        rows.append(row)
+    body = {
+        "schema_version": PROPOSAL_MODEL_INPUT_SCHEMA,
+        "source_evidence_view_sha256": _digest(view),
+        "evidence_view_id": view["evidence_view_id"],
+        "evidence_prefix_verdict_sha256": view["evidence_prefix_verdict_sha256"],
+        "evidence": rows,
+    }
+    for field in ("evidence_status", "open_questions", "limitations"):
+        if field in view:
+            body[field] = view[field]
+    return {**body, "projection_sha256": _digest(body)}
 
 
 def build_proposal_evidence_entry(
@@ -1368,7 +1438,7 @@ def validate_complete_experiment_plan(value: object) -> dict[str, object]:
         "stop_conditions": _texts(raw["stop_conditions"], "CompleteExperimentPlan stop conditions"),
         "expected_artifacts": artifacts,
     }
-    if optional_fields:
+    if 'execution_target' in optional_fields:
         normalized['execution_target'] = raw['execution_target']
         if raw['execution_target'] == 'subject_api':
             normalized['subject_api'] = subject_api
@@ -1381,7 +1451,57 @@ def build_complete_experiment_plan(**fields: object) -> dict[str, object]:
     return validate_complete_experiment_plan({"plan_id": _derived("complete-experiment", body), **body})
 
 
+def validate_experiment_plan_v1(value: object) -> dict[str, object]:
+    """Validate the generic experiment design contract while retaining v1/v2 readers."""
+    if not isinstance(value, Mapping):
+        raise ArtifactValidationError("ExperimentPlan must be an object.")
+    required = {
+        "schema_version", "plan_id", "candidate_sha256", "method_sha256",
+        "experiment_scope", "scope_reason", "upgrade_conditions",
+        "source_state_ref", "scope_state_ref_sha256", "policy_view_sha256",
+    }
+    if not required <= set(value):
+        raise ArtifactValidationError("ExperimentPlan scope binding is incomplete.")
+    if value.get("schema_version") != EXPERIMENT_PLAN_SCHEMA:
+        raise ArtifactValidationError("ExperimentPlan schema is unsupported.")
+    scope = _text(value["experiment_scope"], "ExperimentPlan experiment scope", limit=2048)
+    if scope not in {"exploratory", "complete"}:
+        raise ArtifactValidationError("ExperimentPlan experiment scope is invalid.")
+    reason = _text(value["scope_reason"], "ExperimentPlan scope reason", limit=4096)
+    upgrade_conditions = _texts(
+        value["upgrade_conditions"], "ExperimentPlan upgrade conditions",
+        allow_empty=scope == "complete",
+    )
+    source_state_ref = _state_ref(value["source_state_ref"], "ExperimentPlan source StateRef")
+    scope_state_ref_sha256 = _sha(value["scope_state_ref_sha256"], "ExperimentPlan scope StateRef")
+    policy_view_sha256 = _sha(value["policy_view_sha256"], "ExperimentPlan Policy view")
+    body = dict(value); body["schema_version"] = COMPLETE_EXPERIMENT_PLAN_SCHEMA
+    for key in ("experiment_scope", "scope_reason", "upgrade_conditions",
+                "source_state_ref", "scope_state_ref_sha256", "policy_view_sha256"):
+        body.pop(key, None)
+    generic_plan_id = body["plan_id"]
+    body["plan_id"] = _derived("complete-experiment", {k: v for k, v in body.items() if k != "plan_id"})
+    complete = validate_complete_experiment_plan(body)
+    normalized = dict(complete)
+    normalized.update(
+        plan_id=generic_plan_id, schema_version=EXPERIMENT_PLAN_SCHEMA,
+        experiment_scope=scope, scope_reason=reason,
+        upgrade_conditions=upgrade_conditions,
+        source_state_ref=source_state_ref,
+        scope_state_ref_sha256=scope_state_ref_sha256,
+        policy_view_sha256=policy_view_sha256,
+    )
+    return _content_bound(normalized, id_field="plan_id", prefix="experiment-plan")
+
+
+def build_experiment_plan(**fields: object) -> dict[str, object]:
+    body = {"schema_version": EXPERIMENT_PLAN_SCHEMA, **fields}
+    return validate_experiment_plan_v1({"plan_id": _derived("experiment-plan", body), **body})
+
+
 def validate_experiment_plan(value: object) -> dict[str, object]:
+    if isinstance(value, Mapping) and value.get("schema_version") == EXPERIMENT_PLAN_SCHEMA:
+        return validate_experiment_plan_v1(value)
     if isinstance(value, Mapping) and value.get("schema_version") == COMPLETE_EXPERIMENT_PLAN_SCHEMA:
         return validate_complete_experiment_plan(value)
     return validate_minimum_experiment_plan(value)
@@ -1789,6 +1909,369 @@ def build_proposal_adjudication(**fields: object) -> dict[str, object]:
     )
 
 
+W06_PURPOSES = frozenset({"exploration", "verification", "explanation", "writing"})
+W06_VALIDITIES = frozenset({"confirmed", "contested", "unverified"})
+W06_DISPOSITIONS = frozenset({"fixed", "rebutted", "limit", "experiment", "pending"})
+W06_RESPONSE_KINDS = frozenset({"fixed", "rebutted", "limit", "experiment"})
+
+
+def _w06_state_ref(value: object, context: str) -> dict[str, object]:
+    # Import lazily: proposal contracts are loaded while the StateStore codecs
+    # are assembled, and importing store_v2 at module load would create a cycle.
+    from .store_v2 import StateRef
+    try:
+        return StateRef.parse(value).as_dict()
+    except Exception as error:
+        raise ArtifactValidationError(f"{context} is invalid.") from error
+
+
+def w06_dispute_fingerprint(
+    *,
+    rule_id: object,
+    failure_class: object,
+    owner_path: object,
+    target_paths: object,
+    purpose: object,
+) -> str:
+    """Identify a dispute without binding mutable prose or artifact hashes."""
+
+    if purpose not in W06_PURPOSES:
+        raise ArtifactValidationError("W06 dispute purpose is invalid.")
+    return _digest({
+        "rule_id": _identifier(rule_id, "W06 dispute rule"),
+        "failure_class": _identifier(failure_class, "W06 dispute failure class"),
+        "owner_path": _text(owner_path, "W06 dispute owner path", limit=512),
+        "target_paths": _texts(target_paths, "W06 dispute target paths"),
+        "purpose": purpose,
+    })
+
+
+def _w06_issue(value: object, *, purpose: str) -> dict[str, object]:
+    if not isinstance(value, Mapping):
+        raise ArtifactValidationError("W06 issue is invalid.")
+    required = {
+        "issue_id", "dispute_fingerprint", "rule_id", "failure_class",
+        "owner_path", "target_paths", "validity", "disposition", "blocking",
+        "basis", "impact", "minimum_resolution",
+    }
+    if not required <= set(value):
+        raise ArtifactValidationError("W06 issue fields are incomplete.")
+    issue = dict(value)
+    issue_id = _identifier(issue["issue_id"], "W06 issue ID")
+    fingerprint = _sha(issue["dispute_fingerprint"], "W06 dispute fingerprint")
+    expected_fingerprint = w06_dispute_fingerprint(
+        rule_id=issue["rule_id"],
+        failure_class=issue["failure_class"],
+        owner_path=issue["owner_path"],
+        target_paths=issue["target_paths"],
+        purpose=purpose,
+    )
+    if fingerprint != expected_fingerprint:
+        raise ArtifactValidationError("W06 dispute fingerprint is not stable.")
+    if issue["validity"] not in W06_VALIDITIES:
+        raise ArtifactValidationError("W06 issue validity is invalid.")
+    if issue["disposition"] not in W06_DISPOSITIONS:
+        raise ArtifactValidationError("W06 issue disposition is invalid.")
+    if not isinstance(issue["blocking"], bool):
+        raise ArtifactValidationError("W06 issue blocking flag is invalid.")
+    result = {
+        "issue_id": issue_id,
+        "dispute_fingerprint": fingerprint,
+        "rule_id": _identifier(issue["rule_id"], "W06 issue rule"),
+        "failure_class": _identifier(issue["failure_class"], "W06 issue failure class"),
+        "owner_path": _text(issue["owner_path"], "W06 issue owner path", limit=512),
+        "target_paths": _texts(issue["target_paths"], "W06 issue target paths"),
+        "validity": str(issue["validity"]),
+        "disposition": str(issue["disposition"]),
+        "blocking": issue["blocking"],
+        "basis": _text(issue["basis"], "W06 issue basis", limit=8192),
+        "impact": _text(issue["impact"], "W06 issue impact", limit=8192),
+        "minimum_resolution": _text(issue["minimum_resolution"], "W06 issue minimum resolution", limit=8192),
+    }
+    expected = _derived("proposal-w06-issue", {k: result[k] for k in result if k != "issue_id"})
+    if issue_id != expected:
+        raise ArtifactValidationError("W06 issue ID is not stable.")
+    return {"issue_id": expected, **{k: result[k] for k in result if k != "issue_id"}}
+
+
+def validate_proposal_issue_ledger_v2(value: object) -> dict[str, object]:
+    raw = _exact(value, {
+        "schema_version", "ledger_id", "candidate_sha256", "review_sha256",
+        "proposer_identity", "reviewer_identity", "reviewer_receipt_sha256",
+        "source_state_ref", "purpose", "user_constraints", "review_scope",
+        "issues", "dispute_fingerprints",
+    }, "ProposalIssueLedger v2")
+    if raw["schema_version"] != PROPOSAL_ISSUE_LEDGER_V2_SCHEMA:
+        raise ArtifactValidationError("ProposalIssueLedger v2 schema is unsupported.")
+    if raw["purpose"] not in W06_PURPOSES:
+        raise ArtifactValidationError("Proposal review purpose is invalid.")
+    identities = validate_proposal_role_identities(
+        proposer_identity=raw["proposer_identity"], reviewer_identity=raw["reviewer_identity"])
+    if not isinstance(raw["issues"], list):
+        raise ArtifactValidationError("W06 issue ledger issues must be a list.")
+    issues = sorted((_w06_issue(item, purpose=raw["purpose"]) for item in raw["issues"]),
+                    key=lambda item: item["issue_id"])
+    fingerprints = sorted({_sha(item, "W06 dispute fingerprint") for item in raw["dispute_fingerprints"]})
+    actual = sorted(item["dispute_fingerprint"] for item in issues)
+    if fingerprints != actual:
+        raise ArtifactValidationError("W06 ledger dispute fingerprints differ from its issues.")
+    normalized = {
+        "schema_version": PROPOSAL_ISSUE_LEDGER_V2_SCHEMA,
+        "ledger_id": _identifier(raw["ledger_id"], "W06 ledger ID"),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "W06 ledger candidate"),
+        "review_sha256": _sha(raw["review_sha256"], "W06 ledger review"),
+        "proposer_identity": identities["proposer"],
+        "reviewer_identity": identities["reviewer"],
+        "reviewer_receipt_sha256": _nonzero_sha(raw["reviewer_receipt_sha256"], "W06 reviewer receipt"),
+        "source_state_ref": _w06_state_ref(raw["source_state_ref"], "W06 ledger source StateRef"),
+        "purpose": raw["purpose"],
+        "user_constraints": _texts(raw["user_constraints"], "W06 user constraints", allow_empty=True, maximum=64),
+        "review_scope": _texts(raw["review_scope"], "W06 review scope", allow_empty=False, maximum=64),
+        "issues": issues,
+        "dispute_fingerprints": fingerprints,
+    }
+    return _content_bound(normalized, id_field="ledger_id", prefix="proposal-w06-ledger")
+
+
+def build_proposal_issue_ledger_v2(**fields: object) -> dict[str, object]:
+    raw_issues = fields.get("issues")
+    if not isinstance(raw_issues, list):
+        raise ArtifactValidationError("W06 issue ledger issues must be a list.")
+    purpose = fields.get("purpose")
+    if purpose not in W06_PURPOSES:
+        raise ArtifactValidationError("W06 review purpose is invalid.")
+    issues = sorted((_w06_issue(item, purpose=purpose) for item in raw_issues),
+                    key=lambda item: item["issue_id"])
+    body = {"schema_version": PROPOSAL_ISSUE_LEDGER_V2_SCHEMA, **fields,
+            "issues": issues,
+            "dispute_fingerprints": sorted(fields.get("dispute_fingerprints", []))}
+    return validate_proposal_issue_ledger_v2({"ledger_id": _derived("proposal-w06-ledger", body), **body})
+
+
+def validate_proposal_response_v1(value: object) -> dict[str, object]:
+    raw = _exact(value, {
+        "schema_version", "response_id", "ledger_sha256", "issue_id",
+        "dispute_fingerprint", "response_kind", "rationale", "evidence_refs",
+        "revision_sha256", "source_state_ref",
+    }, "ProposalResponse v1")
+    if raw["schema_version"] != PROPOSAL_RESPONSE_SCHEMA:
+        raise ArtifactValidationError("ProposalResponse schema is unsupported.")
+    kind = str(raw["response_kind"])
+    if kind not in W06_RESPONSE_KINDS:
+        raise ArtifactValidationError("ProposalResponse kind is invalid.")
+    evidence_refs = sorted({_sha(item, "ProposalResponse Evidence") for item in raw["evidence_refs"]})
+    revision = _sha(raw["revision_sha256"], "ProposalResponse revision")
+    if kind == "fixed" and revision == ZERO_SHA256:
+        raise ArtifactValidationError("A fixed ProposalResponse requires its revision.")
+    if kind == "rebutted" and not evidence_refs:
+        raise ArtifactValidationError("A rebutted ProposalResponse requires Evidence.")
+    normalized = {
+        "schema_version": PROPOSAL_RESPONSE_SCHEMA,
+        "response_id": _identifier(raw["response_id"], "ProposalResponse ID"),
+        "ledger_sha256": _sha(raw["ledger_sha256"], "ProposalResponse ledger"),
+        "issue_id": _identifier(raw["issue_id"], "ProposalResponse issue"),
+        "dispute_fingerprint": _sha(raw["dispute_fingerprint"], "ProposalResponse dispute"),
+        "response_kind": kind,
+        "rationale": _text(raw["rationale"], "ProposalResponse rationale", limit=8192),
+        "evidence_refs": evidence_refs,
+        "revision_sha256": revision,
+        "source_state_ref": _w06_state_ref(raw["source_state_ref"], "ProposalResponse source StateRef"),
+    }
+    return _content_bound(normalized, id_field="response_id", prefix="proposal-w06-response")
+
+
+def build_proposal_response_v1(**fields: object) -> dict[str, object]:
+    body = {
+        "schema_version": PROPOSAL_RESPONSE_SCHEMA,
+        **fields,
+        "evidence_refs": sorted(set(fields.get("evidence_refs", []))),
+    }
+    return validate_proposal_response_v1({
+        "response_id": _derived("proposal-w06-response", body),
+        **body,
+    })
+
+
+def validate_proposal_review_round_v1(value: object) -> dict[str, object]:
+    raw = _exact(value, {
+        "schema_version", "round_id", "review_ledger_sha256", "response_sha256s",
+        "candidate_sha256", "purpose", "user_constraints", "review_scope",
+        "dispute_fingerprints", "source_state_ref", "round_number",
+        "cumulative_budget", "revision_sha256", "reviewer_receipt_sha256",
+    }, "ProposalReviewRound v1")
+    if raw["schema_version"] != PROPOSAL_REVIEW_ROUND_SCHEMA:
+        raise ArtifactValidationError("ProposalReviewRound schema is unsupported.")
+    if raw["purpose"] not in W06_PURPOSES:
+        raise ArtifactValidationError("ProposalReviewRound purpose is invalid.")
+    responses = sorted({_nonzero_sha(item, "ProposalReviewRound response")
+                        for item in raw["response_sha256s"]})
+    if not responses:
+        raise ArtifactValidationError("ProposalReviewRound requires responses.")
+    fingerprints = sorted({_sha(item, "ProposalReviewRound dispute")
+                           for item in raw["dispute_fingerprints"]})
+    if not fingerprints:
+        raise ArtifactValidationError("ProposalReviewRound requires disputes.")
+    round_number = _bounded_integer(raw["round_number"], "ProposalReviewRound number",
+                                    minimum=1, maximum=3)
+    cumulative = _bounded_integer(raw["cumulative_budget"],
+                                  "ProposalReviewRound cumulative budget",
+                                  minimum=1, maximum=3)
+    if cumulative != round_number:
+        raise ArtifactValidationError("ProposalReviewRound cumulative budget differs from its round.")
+    normalized = {
+        "schema_version": PROPOSAL_REVIEW_ROUND_SCHEMA,
+        "round_id": _identifier(raw["round_id"], "ProposalReviewRound ID"),
+        "review_ledger_sha256": _nonzero_sha(raw["review_ledger_sha256"],
+                                             "ProposalReviewRound ledger"),
+        "response_sha256s": responses,
+        "candidate_sha256": _sha(raw["candidate_sha256"], "ProposalReviewRound candidate"),
+        "purpose": raw["purpose"],
+        "user_constraints": _texts(raw["user_constraints"], "ProposalReviewRound constraints",
+                                   allow_empty=True, maximum=64),
+        "review_scope": _texts(raw["review_scope"], "ProposalReviewRound scope",
+                               allow_empty=False, maximum=64),
+        "dispute_fingerprints": fingerprints,
+        "source_state_ref": _w06_state_ref(raw["source_state_ref"],
+                                           "ProposalReviewRound source StateRef"),
+        "round_number": round_number,
+        "cumulative_budget": cumulative,
+        "revision_sha256": _sha(raw["revision_sha256"], "ProposalReviewRound revision"),
+        "reviewer_receipt_sha256": _nonzero_sha(raw["reviewer_receipt_sha256"],
+                                                "ProposalReviewRound reviewer receipt"),
+    }
+    return _content_bound(normalized, id_field="round_id", prefix="proposal-w06-round")
+
+
+def build_proposal_review_round_v1(**fields: object) -> dict[str, object]:
+    body = {
+        "schema_version": PROPOSAL_REVIEW_ROUND_SCHEMA,
+        **fields,
+        "response_sha256s": sorted(set(fields.get("response_sha256s", []))),
+        "dispute_fingerprints": sorted(set(fields.get("dispute_fingerprints", []))),
+    }
+    return validate_proposal_review_round_v1({
+        "round_id": _derived("proposal-w06-round", body),
+        **body,
+    })
+
+
+def validate_proposal_review_budget_v2(value: object) -> dict[str, object]:
+    raw = _exact(value, {
+        "schema_version", "review_budget_id", "previous_budget_sha256",
+        "candidate_sha256", "purpose", "user_constraints", "source_state_ref",
+        "dispute_fingerprint", "round_sha256", "paired_round",
+        "reviewer_response_count", "cumulative_budget", "ledger_sha256",
+        "reviewer_receipt_sha256", "reopen_fact_sha256",
+    }, "ProposalReviewBudget v2")
+    if raw["schema_version"] != PROPOSAL_REVIEW_BUDGET_V2_SCHEMA:
+        raise ArtifactValidationError("ProposalReviewBudget v2 schema is unsupported.")
+    if raw["purpose"] not in W06_PURPOSES:
+        raise ArtifactValidationError("W06 review purpose is invalid.")
+    round_number = _bounded_integer(raw["paired_round"], "W06 paired review round",
+                                    minimum=1, maximum=3)
+    response_count = _bounded_integer(raw["reviewer_response_count"],
+                                      "W06 response count", minimum=1, maximum=64)
+    cumulative = _bounded_integer(raw["cumulative_budget"],
+                                  "W06 cumulative budget", minimum=1, maximum=3)
+    if cumulative != round_number:
+        raise ArtifactValidationError("W06 cumulative budget differs from its paired round.")
+    previous = _sha(raw["previous_budget_sha256"], "W06 previous budget")
+    reopen = _sha(raw["reopen_fact_sha256"], "W06 reopen fact")
+    if previous == ZERO_SHA256 and round_number != 1:
+        raise ArtifactValidationError("W06 first review must be round one.")
+    if previous != ZERO_SHA256 and round_number == 1:
+        raise ArtifactValidationError("W06 successor cannot restart its review budget.")
+    normalized = {
+        "schema_version": PROPOSAL_REVIEW_BUDGET_V2_SCHEMA,
+        "review_budget_id": _identifier(raw["review_budget_id"], "W06 review budget ID"),
+        "previous_budget_sha256": previous,
+        "candidate_sha256": _sha(raw["candidate_sha256"], "W06 budget candidate"),
+        "purpose": raw["purpose"],
+        "user_constraints": _texts(raw["user_constraints"], "W06 budget constraints",
+                                   allow_empty=True, maximum=64),
+        "source_state_ref": _w06_state_ref(raw["source_state_ref"], "W06 budget source StateRef"),
+        "dispute_fingerprint": _sha(raw["dispute_fingerprint"], "W06 budget dispute"),
+        "round_sha256": _nonzero_sha(raw["round_sha256"], "W06 budget round"),
+        "paired_round": round_number,
+        "reviewer_response_count": response_count,
+        "cumulative_budget": cumulative,
+        "ledger_sha256": _sha(raw["ledger_sha256"], "W06 budget ledger"),
+        "reviewer_receipt_sha256": _nonzero_sha(raw["reviewer_receipt_sha256"],
+                                                "W06 budget receipt"),
+        "reopen_fact_sha256": reopen,
+    }
+    return _content_bound(normalized, id_field="review_budget_id",
+                          prefix="proposal-w06-budget")
+
+
+def build_proposal_review_budget_v2(**fields: object) -> dict[str, object]:
+    body = {"schema_version": PROPOSAL_REVIEW_BUDGET_V2_SCHEMA, **fields}
+    return validate_proposal_review_budget_v2({
+        "review_budget_id": _derived("proposal-w06-budget", body),
+        **body,
+    })
+
+
+def validate_proposal_adjudication_v2(value: object) -> dict[str, object]:
+    raw = _exact(value, {
+        "schema_version", "adjudication_id", "candidate_sha256", "method_sha256",
+        "experiment_plan_sha256", "diagnostic_experiment_sha256", "ledger_sha256",
+        "review_budget_sha256s", "decision", "reason_code", "issue_fingerprints",
+        "limitations", "allowed_use", "source_state_ref", "evidence_view_sha256",
+        "reopen_fact_sha256", "reviewer_identity", "reviewer_receipt_sha256",
+    }, "ProposalAdjudication v2")
+    if raw["schema_version"] != PROPOSAL_ADJUDICATION_V2_SCHEMA:
+        raise ArtifactValidationError("ProposalAdjudication v2 schema is unsupported.")
+    decision = str(raw["decision"])
+    if decision not in {"accept_limited", "resource_pending", "stop_to_paper", "hard_block"}:
+        raise ArtifactValidationError("W06 adjudication decision is invalid.")
+    allowed_use = raw["allowed_use"]
+    expected_use = "exploratory_experiment" if decision == "accept_limited" else "none"
+    if allowed_use != expected_use:
+        raise ArtifactValidationError("W06 adjudication allowed use is invalid.")
+    diagnostic = _sha(raw["diagnostic_experiment_sha256"], "W06 diagnostic experiment")
+    if decision in {"accept_limited", "resource_pending"} and diagnostic == ZERO_SHA256:
+        raise ArtifactValidationError("W06 execution disposition requires a diagnostic experiment.")
+    if decision in {"stop_to_paper", "hard_block"} and diagnostic != ZERO_SHA256:
+        raise ArtifactValidationError("W06 terminal disposition cannot bind an execution experiment.")
+    limitations = _texts(raw["limitations"], "W06 adjudication limitations",
+                         allow_empty=True, maximum=64)
+    if decision == "accept_limited" and not limitations:
+        raise ArtifactValidationError("accept_limited requires limitations.")
+    budgets = sorted({_nonzero_sha(item, "W06 adjudication review budget")
+                      for item in raw["review_budget_sha256s"]})
+    if not budgets:
+        raise ArtifactValidationError("W06 adjudication requires its review budgets.")
+    normalized = {
+        "schema_version": PROPOSAL_ADJUDICATION_V2_SCHEMA,
+        "adjudication_id": _identifier(raw["adjudication_id"], "W06 adjudication ID"),
+        "candidate_sha256": _sha(raw["candidate_sha256"], "W06 candidate"),
+        "method_sha256": _sha(raw["method_sha256"], "W06 method"),
+        "experiment_plan_sha256": _sha(raw["experiment_plan_sha256"], "W06 experiment plan"),
+        "diagnostic_experiment_sha256": diagnostic,
+        "ledger_sha256": _sha(raw["ledger_sha256"], "W06 ledger"),
+        "review_budget_sha256s": budgets,
+        "decision": decision,
+        "reason_code": _identifier(raw["reason_code"], "W06 adjudication reason"),
+        "issue_fingerprints": sorted({_sha(item, "W06 adjudication fingerprint") for item in raw["issue_fingerprints"]}),
+        "limitations": limitations,
+        "allowed_use": allowed_use,
+        "source_state_ref": _w06_state_ref(raw["source_state_ref"], "W06 adjudication source StateRef"),
+        "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "W06 adjudication evidence view"),
+        "reopen_fact_sha256": _sha(raw["reopen_fact_sha256"], "W06 adjudication reopen fact"),
+        "reviewer_identity": _identity(raw["reviewer_identity"], "W06 adjudication reviewer"),
+        "reviewer_receipt_sha256": _nonzero_sha(raw["reviewer_receipt_sha256"], "W06 adjudication receipt"),
+    }
+    return _content_bound(normalized, id_field="adjudication_id", prefix="proposal-w06-adjudication")
+
+
+def build_proposal_adjudication_v2(**fields: object) -> dict[str, object]:
+    body = {"schema_version": PROPOSAL_ADJUDICATION_V2_SCHEMA, **fields,
+            "issue_fingerprints": sorted(fields.get("issue_fingerprints", [])),
+            "review_budget_sha256s": sorted(set(fields.get("review_budget_sha256s", [])))}
+    return validate_proposal_adjudication_v2({"adjudication_id": _derived("proposal-w06-adjudication", body), **body})
+
+
 def build_proposal_design_review_binding(
     *,
     proposer_identity: object,
@@ -2003,7 +2486,16 @@ def validate_complete_execution_card(value: object) -> dict[str, object]:
     if isinstance(value, Mapping):
         optional_fields |= ({'execution_target'} if 'execution_target' in value else set())
         optional_fields |= ({'subject_api'} if 'subject_api' in value else set())
-    if optional_fields and optional_fields != {'execution_target', 'subject_api'}:
+        scope_fields = {'experiment_scope', 'scope_reason', 'upgrade_conditions',
+                        'source_state_ref', 'scope_state_ref_sha256', 'policy_view_sha256'}
+        present_scope = scope_fields & set(value)
+        if present_scope and present_scope != scope_fields:
+            raise ArtifactValidationError('CompleteExecutionCard scope binding is incomplete.')
+        optional_fields |= present_scope
+    if optional_fields and not (
+            optional_fields <= {'execution_target', 'subject_api'}
+            or optional_fields >= {'experiment_scope', 'scope_reason', 'upgrade_conditions',
+                                   'source_state_ref', 'scope_state_ref_sha256', 'policy_view_sha256'}):
         raise ArtifactValidationError('CompleteExecutionCard execution target fields are incomplete.')
     fields |= optional_fields
     raw = _exact(value, fields, "CompleteExecutionCard")
@@ -2032,6 +2524,19 @@ def validate_complete_execution_card(value: object) -> dict[str, object]:
                 raise ArtifactValidationError('Subject API stop conditions differ from the execution card.')
         elif raw.get('subject_api') is not None:
             raise ArtifactValidationError('Local code execution cannot carry a subject API section.')
+    scope_binding = None
+    if 'experiment_scope' in raw:
+        scope_binding = {
+            'experiment_scope': raw['experiment_scope'],
+            'scope_reason': _text(raw['scope_reason'], 'Execution card scope reason', limit=4096),
+            'upgrade_conditions': _texts(raw['upgrade_conditions'], 'Execution card upgrade conditions',
+                                          allow_empty=raw['experiment_scope'] == 'complete'),
+            'source_state_ref': _state_ref(raw['source_state_ref'], 'Execution card source StateRef'),
+            'scope_state_ref_sha256': _sha(raw['scope_state_ref_sha256'], 'Execution card scope StateRef'),
+            'policy_view_sha256': _sha(raw['policy_view_sha256'], 'Execution card Policy view'),
+        }
+        if scope_binding['experiment_scope'] not in {'exploratory', 'complete'}:
+            raise ArtifactValidationError('Execution card experiment scope is invalid.')
     assets = [_complete_asset(item) for item in raw["assets"]] if isinstance(raw["assets"], list) else []
     procedures = [_complete_procedure(item) for item in raw["procedures"]] if isinstance(raw["procedures"], list) else []
     measurements = [_complete_measurement(item) for item in raw["measurements"]] if isinstance(raw["measurements"], list) else []
@@ -2087,11 +2592,13 @@ def validate_complete_execution_card(value: object) -> dict[str, object]:
         },
         "expected_artifacts": artifacts,
     }
-    if optional_fields:
+    if 'execution_target' in optional_fields:
         normalized['execution_target'] = raw['execution_target']
         if raw['execution_target'] == 'subject_api':
             normalized['subject_api'] = subject_api
             normalized['analysis_plan'] = analysis_plan
+    if scope_binding:
+        normalized.update(scope_binding)
     if (not normalized["seeds"]
             or any(isinstance(item, bool) or not isinstance(item, int) or item < 0 for item in normalized["seeds"])
             or len(normalized["seeds"]) != len(set(normalized["seeds"]))):
@@ -2103,7 +2610,7 @@ def compile_complete_execution_card(
     *, candidate_sha256: str, method_sha256: str, evidence_view_sha256: str,
     experiment_plan: Mapping[str, object],
 ) -> dict[str, object]:
-    plan = validate_complete_experiment_plan(experiment_plan)
+    plan = validate_experiment_plan(experiment_plan)
     if candidate_sha256 != plan["candidate_sha256"] or method_sha256 != plan["method_sha256"]:
         raise ArtifactValidationError("CompleteExecutionCard inputs differ from the experiment plan.")
     body = {
@@ -2136,6 +2643,10 @@ def compile_complete_execution_card(
         if plan['execution_target'] == 'subject_api':
             body['subject_api'] = plan['subject_api']
             body['analysis_plan'] = plan['analysis_plan']
+    for key in ('experiment_scope', 'scope_reason', 'upgrade_conditions',
+                'source_state_ref', 'scope_state_ref_sha256', 'policy_view_sha256'):
+        if key in plan:
+            body[key] = plan[key]
     return validate_complete_execution_card({"card_id": _derived("complete-execution-card", body), **body})
 
 

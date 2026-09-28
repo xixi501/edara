@@ -41,7 +41,12 @@ def test_policy_preserves_whole_goal_through_bounded_reading(tmp_path, monkeypat
                         assert summaries(store.view(), ref)
                 assert all(row['resolved'] for row in history_report(store)['context_management'])
             if large and topic == 'risk':
-                assert observed['summaries'] and observed['synthesis']
+                # Proposal evidence is now carried by the complete direct
+                # projection; statement/quote summaries must not be injected
+                # a second time through retrieval. The adverse replication
+                # still has to reach the joint review.
+                assert any(fixture.FACTS[topic][2] in json.dumps(row)
+                           for row in observed['whole_reviews'])
             if observed['summaries']:
                 assert any(row['missing'] for row in observed['reviews'])
                 negative_reviews = [row for row in observed['reviews']

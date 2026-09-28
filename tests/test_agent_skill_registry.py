@@ -2,7 +2,9 @@ import json
 from pathlib import Path
 import pytest
 from edara.agent.research_evidence_skills import LiteratureDiscoveryCapabilityPack, FullTextAtomizationCapabilityPack, EvidenceGraphCapabilityPack
-from edara.agent.proposal_skills import ProposalDesignCapabilityPack, PROPOSAL_CAPABILITIES
+from edara.agent.proposal_skills import (ProposalDesignCapabilityPack, PROPOSAL_CAPABILITIES,
+    EXPERIMENT_DESIGN_CAPABILITY, LEGACY_EXPERIMENT_DESIGN_CAPABILITY)
+from edara.agent.proposal_capability_routing import ProposalDesignCoordinator
 from edara.agent.research_capability_routing import build_research_coordinator_registry
 from edara.agent.skill import SkillRegistry
 from edara.agent.model_capability import _build_probe, validate_model_capability_probe, MODEL_CAPABILITY_PROBE_V2_SCHEMA, RESEARCH_REVIEWER_BASE_URL, RESEARCH_REVIEWER_MODEL
@@ -22,10 +24,12 @@ def test_four_packs_match_registered_specs_and_owners_without_legacy_binding():
     inventory = json.loads((Path(__file__).resolve().parents[1] / "evaluation/manifests/agent-skill-inventory-v1.json").read_text(encoding="utf8"))
     assert {row["capability_id"]: row["spec"] for row in inventory["skills"]} == {skill.skill_spec["capability_id"]: skill.skill_spec for skill in skills}
     owners = build_research_coordinator_registry()
+    assert EXPERIMENT_DESIGN_CAPABILITY in ProposalDesignCoordinator.capability_ids
+    assert LEGACY_EXPERIMENT_DESIGN_CAPABILITY not in ProposalDesignCoordinator.capability_ids
     for skill in skills:
         cap = skill.skill_spec["capability_id"]
         assert registry.resolve(cap) is skill
-        if cap not in PROPOSAL_CAPABILITIES:
+        if cap not in PROPOSAL_CAPABILITIES and cap != LEGACY_EXPERIMENT_DESIGN_CAPABILITY:
             assert cap in owners.owner(cap).capability_ids
     with pytest.raises(ArtifactValidationError, match="not registered"):
         registry.resolve("proposal.evidence.bind")

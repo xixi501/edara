@@ -118,13 +118,20 @@ class ResearchTransport(native.ProposalTransport):
             return payload
         if operation == 'compose_paper':
             materials = prompt['materials']
+            claim_text = 'The two synthetic judgments have a mean of 0.25.'
             return dict(title='Synthetic observations: ' + materials['objective'],
                 abstract='Two synthetic model judgments yield a mean of 0.25 in a bounded fixture.',
-                sections={name: ('The mean judgment is 0.25. The synthetic sample cannot establish '
+                sections={name: (claim_text + ' The synthetic sample cannot establish '
+                    'population effects or deployment performance.' if name == 'results' else
+                    'The mean judgment is 0.25. The synthetic sample cannot establish '
                     'population effects or deployment performance.') for name in MANUSCRIPT_SECTIONS},
-                claims=[dict(text='The two synthetic judgments have a mean of 0.25.',
+                claims=[dict(text=claim_text,
                     status='supported', evidence_sha256=[materials['bindings']['primary_execution_sha256']],
-                    citation_ids=[source['source_id'] for source in materials['sources']])])
+                    citation_ids=[source['source_id'] for source in materials['sources']],
+                    locations=[dict(section='results', paragraph=1)],
+                    result_refs=[dict(execution_sha256=materials['bindings']['primary_execution_sha256'],
+                                      quantity_key='mean', unit='fraction', value=0.25,
+                                      lower_bound=None, upper_bound=None)])])
         if operation == 'review_paper':
             return dict(verdict='accepted', issues=[],
                 checked_claim_ids=[claim['claim_id'] for claim in prompt['manuscript']['claims']])
@@ -223,6 +230,20 @@ def setup(store, compiler, *, topic='correction', revise=False, reject_code=Fals
             policy.transport.decision_transform = explain_admission
         else:
             raise ValueError('Unknown gap fixture mode.')
+    previous_choice = policy.transport.choose_action
+
+    def choose_result_cycle(view, default):
+        if previous_choice is not None:
+            default = previous_choice(view, default)
+        return next(
+            (
+                action for action in view["legal_actions"]
+                if action.get("cycle_action") == "prepare_paper"
+            ),
+            default,
+        )
+
+    policy.transport.choose_action = choose_result_cycle
     root = read_task_root(store.view())
     workspace = ResearchWorkspaceV2(store,
         input_refs=[ObjectRef.parse(ref) for ref in root['initial_input_capsules']])

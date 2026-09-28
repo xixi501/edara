@@ -1,6 +1,13 @@
+import hashlib
+
 import pytest
 
-from edara.agent.research_evidence_contracts import build_atom_extraction_plan, build_literature_query, build_literature_query_plan_v2, build_paper_candidate_v2, build_research_model_failure, validate_literature_query_plan_v2, validate_research_model_failure
+from edara.agent.research_evidence_contracts import (build_atom_extraction_plan,
+    build_evidence_graph, build_evidence_query_plan, build_evidence_relation,
+    build_evidence_statement, build_literature_query, build_literature_query_plan_v2,
+    build_paper_candidate_v2, build_research_artifact_collection,
+    build_research_model_failure, validate_literature_query_plan_v2,
+    validate_research_model_failure)
 
 from edara.agent.research_evidence_skills import QUERY_PLAN_CAPABILITY, match_local_pdf_location
 
@@ -19,6 +26,90 @@ def test_prior_evidence_graph_merge_drops_retired_relations():
     )
     assert accepted == ["active"]
     assert insufficient == ["insufficient-active"]
+
+
+def _graph_merge_fixture(*, current_needs, prior_active=False):
+    from edara.agent.research_evidence_skills import EvidenceGraphBuildSkill
+    from proposal_fixture import MemoryWorkspace, _execute
+
+    workspace = MemoryWorkspace()
+    quote = "The bounded correction supports direct validation."
+    statement = build_evidence_statement(
+        candidate_id="candidate-fixture", parsed_paper_sha256="1" * 64,
+        chunk_id="chunk-fixture", document_text_sha256="2" * 64,
+        statement=quote, qualifiers=["bounded"], exact_quote=quote,
+        quote_sha256=hashlib.sha256(quote.encode()).hexdigest(),
+        char_start=0, char_end=len(quote),
+    )
+    statement_ref = workspace.write_json(statement)["sha256"]
+    statement_index = build_research_artifact_collection(
+        collection_kind="evidence_statements", source_sha256="3" * 64,
+        items=[statement_ref])
+    statement_index_ref = workspace.write_json(statement_index)["sha256"]
+    relation = build_evidence_relation(
+        target_atom_id="atom-a", statement_sha256=statement_ref,
+        requested_need="direct_validation", relation="supports", status="accepted",
+        quote_location_accurate=True, proposition_supported=True,
+        condition_mechanism_sufficient=True, cross_sentence_complete=True,
+        reason_code="reviewed", reviewer_identity={
+            "adapter_id": "reviewer", "model_id": "reviewer-model",
+            "provider_endpoint_id": "reviewer-endpoint"},
+        reviewer_receipt_sha256="4" * 64,
+    )
+    relation_ref = workspace.write_json(relation)["sha256"]
+    insufficient = build_evidence_relation(
+        target_atom_id="atom-a", statement_sha256=statement_ref,
+        requested_need="direct_validation", relation="insufficient", status="insufficient",
+        quote_location_accurate=False, proposition_supported=False,
+        condition_mechanism_sufficient=False, cross_sentence_complete=False,
+        reason_code="insufficient_quote", reviewer_identity={
+            "adapter_id": "reviewer", "model_id": "reviewer-model",
+            "provider_endpoint_id": "reviewer-endpoint"},
+        reviewer_receipt_sha256="6" * 64,
+    )
+    insufficient_ref = workspace.write_json(insufficient)["sha256"]
+    relation_index = build_research_artifact_collection(
+        collection_kind="evidence_relations", source_sha256=statement_index_ref,
+        items=[insufficient_ref])
+    relation_index_ref = workspace.write_json(relation_index)["sha256"]
+    plan = build_evidence_query_plan(
+        focus_portfolio_sha256="5" * 64,
+        needs=[{"atom_id": atom, "need": need, "priority": "high", "search_hint": "fixture"}
+               for atom, need in current_needs],
+    )
+    plan_ref = workspace.write_json(plan)["sha256"]
+    prior = build_evidence_graph(
+        focus_portfolio_sha256="5" * 64, statement_sha256=[statement_ref],
+        accepted_relation_sha256=[relation_ref], insufficient_relation_sha256=[],
+    )
+    prior_ref = workspace.write_json(prior)["sha256"]
+    workspace.active_evidence_relation_sha256s = lambda: {relation_ref} if prior_active else set()
+    skill = EvidenceGraphBuildSkill(workspace)
+    result = _execute(skill, {
+        "evidence_plan_sha256": plan_ref, "focus_portfolio_sha256": "5" * 64,
+        "prior_evidence_graph_sha256": prior_ref,
+        "relation_index_sha256": relation_index_ref,
+        "statement_index_sha256": statement_index_ref,
+    })
+    return workspace, result, relation_ref
+
+
+def test_evidence_graph_merge_keeps_invalidated_history_only_for_current_pairs():
+    workspace, result, relation_ref = _graph_merge_fixture(
+        current_needs=[("atom-a", "direct_validation")])
+    graph = workspace.read_json(result["outputs"]["evidence_graph_sha256"])
+    assert graph["accepted_relation_sha256"] == [relation_ref]
+
+
+@pytest.mark.parametrize("current_needs", [
+    [("atom-b", "direct_validation")], [("atom-a", "boundary_condition")],
+])
+@pytest.mark.parametrize("prior_active", [False, True])
+def test_evidence_graph_merge_drops_history_when_atom_or_need_leaves_plan(current_needs, prior_active):
+    workspace, result, relation_ref = _graph_merge_fixture(
+        current_needs=current_needs, prior_active=prior_active)
+    graph = workspace.read_json(result["outputs"]["evidence_graph_sha256"])
+    assert relation_ref not in graph["accepted_relation_sha256"]
 
 
 def candidate_record(doi=None, arxiv_id=None, openalex_id=None, query='query-a'):

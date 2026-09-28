@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -87,15 +88,22 @@ def paper_configured(view):
     return "paper" in config
 
 
-def export_accepted_paper(store, output, *, reference=None):
+def export_accepted_paper(store, output, *, reference=None, export_sha256=None):
     from .runtime import local_directory
 
     view = store.view(reference)
-    exports = [(key, value) for key, value in view.references("research_artifacts")
-               if value.object_schema == PAPER_EXPORT_SCHEMA]
+    exports_by_sha = {value.sha256: (key, value)
+                      for key, value in view.references("research_artifacts")
+                      if value.object_schema == PAPER_EXPORT_SCHEMA}
+    exports = list(exports_by_sha.values())
+    if export_sha256 is not None:
+        if not isinstance(export_sha256, str) or len(export_sha256) != 64:
+            raise StateStoreError("Paper export digest is invalid.")
+        exports = [item for item in exports if item[1].sha256 == export_sha256]
     if len(exports) != 1:
-        raise StateStoreError("Export requires exactly one accepted paper artifact in the fixed state.")
-    export = validate_paper_export(view.read_object(exports[0][1]))
+        raise StateStoreError("Export requires one explicitly selected accepted paper artifact in the fixed state.")
+    export_ref = exports[0][1]
+    export = validate_paper_export(view.read_object(export_ref))
     review_ref = view.reference("research_artifacts", export["review_sha256"])
     manuscript_ref = view.reference("research_artifacts", export["manuscript_sha256"])
     materials_ref = view.reference("research_artifacts", export["materials_sha256"])
@@ -123,7 +131,7 @@ def export_accepted_paper(store, output, *, reference=None):
     destination.mkdir(parents=True, exist_ok=True)
     for name, data in contents.items():
         (destination / name).write_bytes(data)
-    return {"paper_export_sha256": exports[0][1].sha256,
+    return {"paper_export_sha256": export_ref.sha256,
             "pdf_sha256": export["pdf_sha256"],
             "output": str(destination)}
 
@@ -141,6 +149,8 @@ def build_claim_manifest(manuscript):
                 "status": claim["status"],
                 "evidence_sha256": list(claim["evidence_sha256"]),
                 "citation_ids": list(claim["citation_ids"]),
+                "locations": [dict(item) for item in claim["locations"]],
+                "result_refs": [dict(item) for item in claim["result_refs"]],
             }
             for claim in manuscript["claims"]
         ],
@@ -240,7 +250,8 @@ def validate_paper_manuscript(value):
         raise ArtifactValidationError("Paper manuscript requires explicit claims.")
     for claim in value["claims"]:
         if not isinstance(claim, Mapping) or set(claim) != {
-                "claim_id", "text", "status", "evidence_sha256", "citation_ids"}:
+                "claim_id", "text", "status", "evidence_sha256", "citation_ids",
+                "locations", "result_refs"}:
             raise ArtifactValidationError("Paper claim fields are invalid.")
         claim_ids.append(_text(claim["claim_id"], "Paper claim ID"))
         _text(claim["text"], "Paper claim text")
@@ -249,6 +260,38 @@ def validate_paper_manuscript(value):
         for digest in _texts(claim["evidence_sha256"], "Paper claim evidence", allow_empty=True):
             _sha(digest, "Paper claim evidence")
         _texts(claim["citation_ids"], "Paper claim citations", allow_empty=True)
+        locations = claim["locations"]
+        if not isinstance(locations, list) or not locations:
+            raise ArtifactValidationError("Paper claims require paragraph locations.")
+        for location in locations:
+            if not isinstance(location, Mapping) or set(location) != {"section", "paragraph"}:
+                raise ArtifactValidationError("Paper claim location fields are invalid.")
+            section = location["section"]
+            if section not in MANUSCRIPT_SECTIONS or type(location["paragraph"]) is not int or location["paragraph"] < 1:
+                raise ArtifactValidationError("Paper claim location is invalid.")
+            paragraphs = [part for part in str(value["sections"][section]).split("\n\n") if part.strip()]
+            if location["paragraph"] > len(paragraphs):
+                raise ArtifactValidationError("Paper claim paragraph is outside the manuscript.")
+        refs = claim["result_refs"]
+        if not isinstance(refs, list) or (claim["status"] in {"supported", "refuted", "inconclusive"} and not refs):
+            raise ArtifactValidationError("Result-bearing paper claims require quantity bindings.")
+        for ref in refs:
+            if not isinstance(ref, Mapping) or set(ref) != {
+                    "execution_sha256", "quantity_key", "unit", "value", "lower_bound", "upper_bound"}:
+                raise ArtifactValidationError("Paper result binding fields are invalid.")
+            _sha(ref["execution_sha256"], "Paper result execution")
+            _text(ref["quantity_key"], "Paper result quantity")
+            _text(ref["unit"], "Paper result unit")
+            for key in ("value", "lower_bound", "upper_bound"):
+                if ref[key] is not None and (type(ref[key]) not in {int, float} or not math.isfinite(ref[key])):
+                    raise ArtifactValidationError("Paper result binding values are invalid.")
+            if ((ref["lower_bound"] is None) != (ref["upper_bound"] is None)):
+                raise ArtifactValidationError("Paper result binding ranges require both bounds.")
+            if ref["value"] is None and (ref["lower_bound"] is None or ref["upper_bound"] is None):
+                raise ArtifactValidationError("Paper result binding needs a value or range.")
+            if (ref["lower_bound"] is not None and ref["upper_bound"] is not None
+                    and ref["lower_bound"] > ref["upper_bound"]):
+                raise ArtifactValidationError("Paper result binding range is invalid.")
     if len(claim_ids) != len(set(claim_ids)):
         raise ArtifactValidationError("Paper claim IDs are duplicated.")
     body = {key: value[key] for key in fields if key not in {"manuscript_id", "schema_version"}}
@@ -400,6 +443,46 @@ def paper_evidence_issues(manuscript, materials):
                 kind="unsupported_claim", claim_id=claim["claim_id"],
                 message="Result-bearing claim has no evidence reference.",
                 evidence_sha256=[]))
+        for location in claim["locations"]:
+            if claim["text"] not in [part for part in manuscript["sections"][location["section"]].split("\n\n") if part.strip()][location["paragraph"] - 1]:
+                issues.append(dict(issue_id="paper-evidence-location-" + claim["claim_id"],
+                    kind="structure", claim_id=claim["claim_id"],
+                    message="Claim text is not present at its declared paragraph location.",
+                    evidence_sha256=[]))
+                break
+        if claim["status"] in {"supported", "refuted"} and any(
+                marker in claim["text"].lower() for marker in ("hypothesis", "exploratory", "accept_limited")):
+            issues.append(dict(issue_id="paper-evidence-overclaim-" + claim["claim_id"],
+                kind="overclaim", claim_id=claim["claim_id"],
+                message="Exploratory or limited acceptance cannot be written as a verified fact.",
+                evidence_sha256=[]))
+        execution_results = {
+            materials["bindings"]["primary_execution_sha256"]: materials["primary_execution"],
+            materials["bindings"]["independent_execution_sha256"]: materials["independent_execution"],
+        }
+        quantities_by_execution = {}
+        for execution_sha, execution in execution_results.items():
+            quantities_by_execution[execution_sha] = {item["key"]: item for item in execution["result"]["quantities"]}
+        for ref in claim["result_refs"]:
+            item = quantities_by_execution.get(ref["execution_sha256"], {}).get(ref["quantity_key"])
+            if item is None:
+                issues.append(dict(issue_id="paper-evidence-result-" + claim["claim_id"],
+                    kind="numeric_mismatch", claim_id=claim["claim_id"],
+                    message="Claim quantity binding does not point to a committed result.", evidence_sha256=[]))
+                continue
+            if item["unit"] != ref["unit"] or item["value"] is None:
+                issues.append(dict(issue_id="paper-evidence-result-unit-" + claim["claim_id"],
+                    kind="numeric_mismatch", claim_id=claim["claim_id"],
+                    message="Claim quantity binding has a unit or missing-value mismatch.", evidence_sha256=[]))
+            elif ref["value"] is not None and not math.isclose(item["value"], ref["value"], rel_tol=1e-12, abs_tol=1e-12):
+                issues.append(dict(issue_id="paper-evidence-result-value-" + claim["claim_id"],
+                    kind="numeric_mismatch", claim_id=claim["claim_id"],
+                    message="Claim quantity binding value differs from the committed result.", evidence_sha256=[]))
+            elif (ref["lower_bound"] is not None and
+                  (item["value"] < ref["lower_bound"] or item["value"] > ref["upper_bound"])):
+                issues.append(dict(issue_id="paper-evidence-result-range-" + claim["claim_id"],
+                    kind="numeric_mismatch", claim_id=claim["claim_id"],
+                    message="Claim quantity binding value is outside its declared range.", evidence_sha256=[]))
     if not manuscript["sections"]["limitations"].strip():
         issues.append(dict(issue_id="paper-missing-limitations", kind="missing_limitation",
             claim_id=None, message="Limitations section is empty.", evidence_sha256=[]))

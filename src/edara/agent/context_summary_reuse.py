@@ -81,6 +81,7 @@ def validate_transition(view, batch, plan_ref):
     results = [u for u in batch.updates if u.collection == 'context_management']
     outcomes = [u for u in batch.updates if u.collection == 'turn_outcomes']
     resolutions = [u for u in batch.updates if u.collection == 'context_resolutions']
+    summary_updates = [u for u in batch.updates if u.collection == 'run_summaries']
     if (len(summaries) != 1 or len(results) != 1 or len(outcomes) != 1
             or view.read_object(summaries[0].value) != summary
             or summaries[0].key != plan_ref.sha256 + ':' + str(summary['sequence'])
@@ -88,7 +89,7 @@ def validate_transition(view, batch, plan_ref):
             or outcomes[0].value != results[0].value
             or len(resolutions) != int(result['status'] == 'completed')
             or any(u.key != plan_ref.sha256 or u.value != results[0].value for u in resolutions)
-            or len(batch.updates) != 3 + len(resolutions)):
+            or len(batch.updates) - len(summary_updates) != 3 + len(resolutions)):
         raise StateStoreError('Summary reuse must commit its exact source and outcome without new calls.')
     turn = view.get('turn_decisions', outcomes[0].key)
     if (turn is None or turn['selected_action']['action_type'] != 'context_management'

@@ -8,10 +8,18 @@ from .model_budget_state import model_budget_usage
 from .plan_state import read_plan
 from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateRef, StateStoreError, StateUpdate, digest
 from .task_state import read_task_root
+from .task_control import (
+    DIRECTION_CONTROL_V1_SCHEMA,
+    TASK_RESULT_SCHEMA,
+    read_task_result,
+    validate_direction_control,
+    validate_task_result_record,
+)
 
 CONFIG_SCHEMA = "edara.agent-control-config/v1"
 CONTROL_SCHEMA = "edara.agent-run-control/v2"
 COMPLETION_SCHEMA = "edara.agent-completion/v1"
+SUMMARY_SCHEMA = "edara.agent-run-summary/v1"
 LIMITS = ("max_steps", "max_executor_calls", "max_network_requests", "max_download_bytes")
 
 
@@ -40,14 +48,14 @@ def validate_control(value):
     if value['status'] not in {"running", "paused", "completed"} or not value['reason_code']:
         raise StateStoreError("Run control status or reason is invalid.")
     diagnostic = value['diagnostic']
-    if value['reason_code'] == 'engineering_failure':
+    if diagnostic is not None:
         if (value['status'] != 'paused' or not isinstance(diagnostic, dict)
                 or set(diagnostic) != {'error_type', 'message'}
                 or not isinstance(diagnostic['error_type'], str) or not diagnostic['error_type']
                 or not isinstance(diagnostic['message'], str)):
-            raise StateStoreError('Engineering pause requires its error diagnosis.')
-    elif diagnostic is not None:
-        raise StateStoreError('Error diagnosis must belong to an engineering pause.')
+            raise StateStoreError('A paused run with a diagnostic requires an error diagnosis.')
+    elif value['reason_code'] == 'engineering_failure':
+        raise StateStoreError('Engineering pause requires its error diagnosis.')
     for field in ('previous_ref', 'completion_ref'):
         if value[field] is not None:
             ObjectRef.parse(value[field])
@@ -67,8 +75,65 @@ def validate_completion(value):
     return value
 
 
+def validate_run_summary(value):
+    fields = {"schema_version", "summary_id", "source_state_ref", "version", "created_at",
+              "task", "direction", "capability", "stage", "waiting_reason", "next_condition",
+              "latest_valid_materials", "latest_research_decision", "problem_solved", "dispute",
+              "unresolved_calls", "candidate_actions", "budget", "progress"}
+    if not isinstance(value, dict) or set(value) not in (fields, fields | {"target_state_sequence"}) or value["schema_version"] != SUMMARY_SCHEMA:
+        raise StateStoreError("Run summary fields differ.")
+    StateRef.parse(value["source_state_ref"])
+    _created_at(value["created_at"], "Run summary creation time")
+    if type(value["version"]) is not int or value["version"] < 1:
+        raise StateStoreError("Run summary version is invalid.")
+    if "target_state_sequence" in value and (
+            type(value["target_state_sequence"]) is not int or value["target_state_sequence"] < 1):
+        raise StateStoreError("Run summary target sequence is invalid.")
+    if not isinstance(value["task"], dict) or set(value["task"]) != {"task_id", "objective"}:
+        raise StateStoreError("Run summary task is invalid.")
+    if not isinstance(value["direction"], (dict, type(None))) or not isinstance(value["capability"], (str, type(None))):
+        raise StateStoreError("Run summary direction is invalid.")
+    for key in ("stage", "waiting_reason", "next_condition"):
+        if not isinstance(value[key], (str, type(None))):
+            raise StateStoreError("Run summary phase field is invalid.")
+    if not isinstance(value["latest_valid_materials"], list) or not isinstance(value["unresolved_calls"], list):
+        raise StateStoreError("Run summary material fields are invalid.")
+    for item in value["latest_valid_materials"]:
+        if (not isinstance(item, dict)
+                or set(item) != {"collection", "key", "sha256"}
+                or not all(isinstance(item[name], str) and item[name].strip()
+                           for name in ("collection", "key", "sha256"))):
+            raise StateStoreError("Run summary material entry is invalid.")
+    if any(not isinstance(item, str) or not item for item in value["unresolved_calls"]):
+        raise StateStoreError("Run summary unresolved call is invalid.")
+    if not isinstance(value["latest_research_decision"], (dict, type(None))) or type(value["problem_solved"]) is not bool:
+        raise StateStoreError("Run summary decision fields are invalid.")
+    for key in ("dispute", "budget", "progress"):
+        if not isinstance(value[key], dict):
+            raise StateStoreError("Run summary metrics are invalid.")
+    if set(value["progress"]) != {
+            "event_write", "engineering_recovery", "valid_material_update",
+            "research_decision", "problem_solved"} or any(
+                type(item) is not int or item < 0 for item in value["progress"].values()):
+        raise StateStoreError("Run summary progress is invalid.")
+    for key in ("usage", "remaining"):
+        if not isinstance(value["budget"].get(key), dict):
+            raise StateStoreError("Run summary budget is invalid.")
+    if not isinstance(value["candidate_actions"], dict):
+        raise StateStoreError("Run summary action diagnostics are invalid.")
+    expected = "summary-" + digest({k: v for k, v in value.items() if k != "summary_id"})
+    if value["summary_id"] != expected:
+        raise StateStoreError("Run summary identity differs.")
+    return value
+
+
 CONTROL_CODECS = (ObjectCodec('run_control', CONTROL_SCHEMA, validate_control, 'artifact_json'),
-                  ObjectCodec('completion', COMPLETION_SCHEMA, validate_completion, 'artifact_json'))
+                  ObjectCodec('completion', COMPLETION_SCHEMA, validate_completion, 'artifact_json'),
+                  ObjectCodec('run_summary', SUMMARY_SCHEMA, validate_run_summary, 'artifact_json'),
+                  ObjectCodec('research_artifact', DIRECTION_CONTROL_V1_SCHEMA,
+                              validate_direction_control, 'artifact_json'),
+                  ObjectCodec('research_artifact', TASK_RESULT_SCHEMA,
+                              validate_task_result_record, 'artifact_json'))
 
 
 def run_usage(view):
@@ -168,11 +233,223 @@ def run_status(view, *, fast=False):
             'reason_code': None if record is None else record['reason_code'],
             'connections': connection_status(view),
             'model_recoveries': recovery_status(view)}
+    summary = view.get('run_summaries', 'current')
+    if summary is not None:
+        result['summary'] = summary
+        target_sequence = summary.get('target_state_sequence')
+        if target_sequence is not None:
+            if target_sequence > view.state_ref.sequence:
+                raise StateStoreError('Run summary target sequence is not committed.')
+            result['summary_target_state_ref'] = view.state_ref_at(target_sequence).as_dict()
+    if record is not None and record['turn_id'] is not None:
+        task_result = read_task_result(view, record['turn_id'])
+        if task_result is not None:
+            result['task_result'] = task_result
     if record is not None and record['diagnostic'] is not None:
         result['engineering_failure'] = record['diagnostic']
     if not fast:
         result.update(usage=run_usage(view), remaining=remaining_budget(view))
     return result
+
+
+def _summary_preview(view, pending_updates):
+    pending_updates = tuple(pending_updates or ())
+    return view if not pending_updates else view.preview_updates(pending_updates)
+
+
+def _lightweight_summary(view, previous_summary, *, status, reason_code, created_at,
+                         pending_updates):
+    """Update a summary from one pending commit without rebuilding history."""
+    body = dict(previous_summary)
+    pending_updates = tuple(pending_updates or ())
+    latest_materials = {item['collection']: dict(item)
+                        for item in body['latest_valid_materials']}
+    for update in pending_updates:
+        if update.collection in {'research_artifacts', 'evidence', 'executions'}:
+            latest_materials[update.collection] = dict(
+                collection=update.collection, key=str(update.key), sha256=update.value.sha256)
+    body['latest_valid_materials'] = [latest_materials[name]
+                                      for name in ('research_artifacts', 'evidence', 'executions')
+                                      if name in latest_materials]
+
+    selected = None
+    latest_turn = None
+    for update in pending_updates:
+        if update.collection == 'turn_decisions':
+            latest_turn = view.read_object(update.value)
+    if latest_turn is None:
+        latest_turn = body.get('latest_research_decision')
+    selected = None if latest_turn is None else latest_turn.get('selected_action')
+    if selected is not None:
+        body['latest_research_decision'] = dict(latest_turn)
+        body['capability'] = selected.get('capability_id')
+        body['stage'] = selected.get('action_type')
+
+    unresolved = set(body.get('unresolved_calls', ()))
+    for update in pending_updates:
+        if update.collection != 'model_calls':
+            continue
+        call = view.read_object(update.value)
+        if call.get('phase') in {'prepared', 'dispatched', 'uncertain'}:
+            unresolved.add(str(update.key))
+        else:
+            unresolved.discard(str(update.key))
+    body['unresolved_calls'] = sorted(unresolved)
+
+    progress = dict(body['progress'])
+    for collection, field in (
+            ('control_events', 'event_write'),
+            ('connection_recovery', 'engineering_recovery'),
+            ('model_recovery', 'engineering_recovery'),
+            ('research_artifacts', 'valid_material_update'),
+            ('evidence', 'valid_material_update')):
+        progress[field] += sum(1 for update in pending_updates if update.collection == collection)
+    progress['research_decision'] += sum(
+        1 for update in pending_updates
+        if update.collection == 'turn_decisions'
+        and view.read_object(update.value).get('selected_action', {}).get('action_type')
+        != 'context_management')
+    progress['problem_solved'] = 1 if status == 'completed' else 0
+    body['progress'] = progress
+    body['problem_solved'] = status == 'completed'
+    body['waiting_reason'] = reason_code if status == 'paused' else None
+    body['next_condition'] = None if status == 'completed' else ('resume after ' + str(reason_code))
+    body['budget'] = {'usage': run_usage(view), 'remaining': remaining_budget(view)}
+    # A pause diagnostic is produced from the exact PreparedAgentTurn used by
+    # NativeResearchLoop.  Preserve that candidate snapshot in the summary;
+    # projecting only the previous selected action makes the summary disagree
+    # with the durable no_legal_action diagnostic after a control commit.
+    control = view.get('run_control', 'current')
+    diagnostic = None if control is None else control.get('diagnostic')
+    if isinstance(diagnostic, dict) and diagnostic.get('error_type') == 'no_legal_action_diagnostic':
+        try:
+            parsed = json.loads(diagnostic.get('message', ''))
+        except (TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, dict) and parsed.get('schema_version') == 'edara.agent-action-diagnosis/v1':
+            body['candidate_actions'] = parsed
+    body['dispute'] = {
+        'current_round': int(body['dispute'].get('current_round', 0))
+            + sum(1 for update in pending_updates if update.collection == 'turn_decisions'),
+        'remaining_budget': body['budget']['remaining'],
+    }
+    body['source_state_ref'] = view.state_ref.as_dict()
+    body['target_state_sequence'] = view.state_ref.sequence + 1
+    body['version'] = int(previous_summary['version']) + 1
+    body['created_at'] = created_at or previous_summary['created_at']
+    body.pop('summary_id', None)
+    body['summary_id'] = 'summary-' + digest(body)
+    return validate_run_summary(body)
+
+
+def build_run_summary(view, *, status=None, reason_code=None, created_at=None,
+                      lightweight=False, pending_updates=()):
+    """Project existing durable state into one auditable W11 summary."""
+    previous_summary = view.get('run_summaries', 'current')
+    view = _summary_preview(view, pending_updates)
+    if lightweight and previous_summary is not None:
+        return _lightweight_summary(view, previous_summary, status=status or 'running',
+                                    reason_code=reason_code or 'running', created_at=created_at,
+                                    pending_updates=pending_updates)
+    root = read_task_root(view)
+    control = view.get('run_control', 'current')
+    status = status or (control['status'] if control is not None else 'uninitialized')
+    reason_code = reason_code or (control['reason_code'] if control is not None else 'uninitialized')
+    created_at = created_at or (control['created_at'] if control is not None else '2026-01-01T00:00:00Z')
+    turns = [view.read_object(ref) for _, ref in view.references('turn_decisions')]
+    turn_rows = [
+        (view.version_ref('turn_decisions', key), item)
+        for key, ref in view.references('turn_decisions')
+        for item in (view.read_object(ref),)
+    ]
+    turn_rows = [(ref, item) for ref, item in turn_rows if ref is not None]
+    latest_turn = max(turn_rows, key=lambda row: row[0].sequence)[1] if turn_rows else None
+    selected = None if latest_turn is None else latest_turn.get('selected_action')
+    directions = []
+    try:
+        from .task_control import validate_direction
+        directions = [validate_direction(view.read_object(ref)) for _, ref in view.references('directions')]
+    except Exception:
+        directions = []
+    active = [item for item in directions if item.get('status') == 'active']
+    unresolved = []
+    for key, ref in view.references('model_calls'):
+        call = view.read_object(ref)
+        if call.get('phase') in {'prepared', 'dispatched', 'uncertain'}:
+            unresolved.append(str(key))
+    actions = []
+    if selected is not None:
+        actions.append(dict(selected))
+    blockers = []
+    try:
+        from .task_control import diagnose_actions, execution_safety_blockers
+        blockers = execution_safety_blockers(view, actions=actions)
+        diagnostics = diagnose_actions(actions, blockers=blockers, route_exhausted=not actions)
+    except Exception:
+        diagnostics = dict(schema_version='edara.agent-action-diagnosis/v1', candidates=[],
+                           route_exhausted=False, safety_blockers=['state_integrity'],
+                           safe_to_offer_direction_control=False, pause_required=True)
+    control_diagnostic = None if control is None else control.get('diagnostic')
+    if isinstance(control_diagnostic, dict) and control_diagnostic.get('error_type') == 'no_legal_action_diagnostic':
+        try:
+            parsed = json.loads(control_diagnostic.get('message', ''))
+        except (TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, dict) and parsed.get('schema_version') == 'edara.agent-action-diagnosis/v1':
+            diagnostics = parsed
+    material_refs = []
+    for collection in ('research_artifacts', 'evidence', 'executions'):
+        rows = list(view.references(collection))
+        if rows:
+            versioned = [
+                (view.version_ref(collection, key), key, ref)
+                for key, ref in rows
+            ]
+            versioned = [row for row in versioned if row[0] is not None]
+            _, key, ref = max(versioned, key=lambda row: row[0].sequence)
+            material_refs.append(dict(collection=collection, key=str(key), sha256=ref.sha256))
+    progress = {
+        'event_write': len(view.references('control_events')),
+        'engineering_recovery': len(view.references('connection_recovery')) + len(view.references('model_recovery')),
+        'valid_material_update': len(view.references('research_artifacts')) + len(view.references('evidence')),
+        'research_decision': sum(
+            1 for item in turns
+            if item.get('selected_action', {}).get('action_type') != 'context_management'
+        ),
+        'problem_solved': 1 if status == 'completed' else 0,
+    }
+    budget = {'usage': run_usage(view), 'remaining': remaining_budget(view)}
+    body = dict(schema_version=SUMMARY_SCHEMA, source_state_ref=view.state_ref.as_dict(),
+        target_state_sequence=view.state_ref.sequence + 1,
+        version=len(view.references('run_summaries')) + 1, created_at=created_at,
+        task={'task_id': root['task_id'], 'objective': root['objective']},
+        direction=None if not active else dict(active[0]),
+        capability=None if selected is None else selected.get('capability_id'),
+        stage=None if selected is None else selected.get('action_type'),
+        waiting_reason=reason_code if status == 'paused' else None,
+        next_condition=None if status == 'completed' else ('resume after ' + str(reason_code)),
+        latest_valid_materials=material_refs,
+        latest_research_decision=None if latest_turn is None else dict(latest_turn),
+        problem_solved=status == 'completed',
+        dispute={'current_round': len(turns), 'remaining_budget': budget['remaining']},
+        unresolved_calls=sorted(unresolved), candidate_actions=diagnostics, budget=budget,
+        progress=progress)
+    body['summary_id'] = 'summary-' + digest(body)
+    return validate_run_summary(body)
+
+
+def summary_updates(store, *, status=None, reason_code=None, created_at=None,
+                    lightweight=False, pending_updates=()):
+    # Small fixture stores and historical read-only runtimes may not register
+    # the W11 summary codec.  They must remain readable without silently
+    # changing their schema; the production runtime registers it explicitly.
+    if ('run_summary', SUMMARY_SCHEMA) not in getattr(store, '_codecs', {}):
+        return ()
+    summary = build_run_summary(store.view(), status=status, reason_code=reason_code,
+                                created_at=created_at, lightweight=lightweight,
+                                pending_updates=pending_updates)
+    ref = store.put_object('run_summary', summary)
+    return (StateUpdate('run_summaries', 'current', ref), StateUpdate('run_summaries', summary['summary_id'], ref))
 
 
 def completion_materials(view):
@@ -258,7 +535,31 @@ def control_batch(store, *, status, reason_code, created_at, turn_id=None, compl
                 plan_id=read_plan(view)['plan_id'],
                 nodes=evidence_gate_nodes(view, completion_ref, completion=completion),
                 created_at=created_at))
+    updates.extend(summary_updates(store, status=status, reason_code=reason_code, created_at=created_at,
+                                   pending_updates=updates))
     return CommitBatch(tuple(updates), reason=reason_code)
+
+
+def validate_model_call_cost(view, call):
+    """Reuse the frozen monetary preparation gate without creating a call."""
+    if call['phase'] in {'prepared', 'committed'}:
+        from .model_budget_state import ModelBudgetExceeded, read_model_authorization
+        from edara.llm.budget import _priced_microusd
+        root = read_task_root(view)
+        total_cost = run_model_cost(view)
+        if call['phase'] == 'prepared':
+            request = view.read_object(ObjectRef.parse(call['request_ref']))
+            context = view.read_object(ObjectRef.parse(request['context_ref']))
+            limits = read_model_authorization(view, root)['roles'][context['role']]
+            if limits['billing_mode'] == 'priced':
+                frozen = json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
+                price = next(p for p in frozen['billing_policy']['pricing']
+                             if p['model'] == request['model_identity']['model_id'] and p['base_url'] == limits['base_url'])
+                input_bound = limits['request_input_token_bound']
+                total_cost += _priced_microusd(input_bound, price['input_microusd_per_million_tokens'])
+                total_cost += _priced_microusd(request['parameters']['max_tokens'], price['output_microusd_per_million_tokens'])
+        if total_cost > root['hard_budget']['max_cost_microusd']:
+            raise ModelBudgetExceeded('Task model monetary budget is exhausted.')
 
 
 def validate_control_transition(view, batch):
@@ -271,12 +572,16 @@ def validate_control_transition(view, batch):
     events = [u for u in batch.updates if u.collection == 'control_events']
     completions = [u for u in batch.updates if u.collection == 'completions']
     revision = any(u.collection == 'revision_requests' for u in batch.updates)
+    direction_controls = [u for u in batch.updates if u.collection == 'direction_controls']
+    directions = [u for u in batch.updates if u.collection == 'directions']
     if old is not None and old['status'] == 'completed' and not revision:
         raise StateStoreError('Completed research only accepts an explicit revision request.')
     if controls:
         if len(controls) != 1 or controls[0].key != 'current' or controls[0].value.kind != 'run_control':
             raise StateStoreError("Control update has an invalid collection binding.")
         record = validate_control(view.read_object(controls[0].value))
+        if direction_controls and record['turn_id'] is None:
+            raise StateStoreError('Direction control must consume a selected task-control turn.')
         previous = view.reference('run_control', 'current')
         if (record['source_state_ref'] != view.state_ref.as_dict()
                 or record['previous_ref'] != (None if previous is None else previous.as_dict())
@@ -295,7 +600,16 @@ def validate_control_transition(view, batch):
             from .connection_recovery import connection_status
             interrupted = (old['status']=='running' and record['reason_code']=='resumed'
                 and record['turn_id'] is None and record['completion_ref'] is None and bool(connection_status(view)))
-            if not gate and not interrupted and (old['status'] != 'paused' or record['reason_code'] != 'resumed' or record['turn_id'] is not None):
+            direction_resume = bool(direction_controls and directions and record['turn_id'] is not None)
+            proposal_adjudication = bool(record['turn_id'] is not None
+                and view.get('turn_decisions', record['turn_id']) is not None
+                and view.get('turn_decisions', record['turn_id'])['selected_action']['action_type'] == 'proposal_adjudicate')
+            research_request = bool(record['turn_id'] is not None
+                and view.get('turn_decisions', record['turn_id']) is not None
+                and view.get('turn_decisions', record['turn_id'])['selected_action']['action_type'] == 'research_request')
+            if (not gate and not interrupted and not direction_resume
+                    and not proposal_adjudication and not research_request
+                    and (old['status'] != 'paused' or record['reason_code'] != 'resumed' or record['turn_id'] is not None)):
                 raise StateStoreError("Resume requires a paused run or an interrupted unsent connection.")
         elif revision and record['status'] == 'paused' and record['reason_code'] == 'revision_requested':
             if old['status'] not in {'paused', 'completed'}:
@@ -309,10 +623,126 @@ def validate_control_transition(view, batch):
                     or bindings[0].key != record['turn_id'] or bindings[0].value != controls[0].value):
                 raise StateStoreError("Control outcome does not consume its pending decision.")
             action = turn['selected_action']['action_type']
-            if action not in {'pause', 'propose_finish'}:
+            if action not in {'pause', 'propose_finish', 'task_control', 'research_request', 'proposal_adjudicate'}:
                 raise StateStoreError("A Skill turn cannot be consumed as a control outcome.")
             if action == 'pause' and (record['status'] != 'paused' or completions):
                 raise StateStoreError("Pause cannot claim scientific completion.")
+            if action == 'task_control':
+                from .kernel_contracts import PLANNING_CAPABILITY_ID
+                from .task_control import (
+                    DIRECTION_CONTROL_SCHEMA,
+                    DIRECTION_CONTROL_V1_SCHEMA,
+                    SUCCESSOR_CONTROL_KINDS,
+                    validate_direction,
+                    validate_direction_control,
+                    validate_research_request,
+                )
+                if len(direction_controls) != 1 or len(directions) not in {1, 2}:
+                    raise StateStoreError('Direction control must commit its direction and control together.')
+                control = validate_direction_control(view.read_object(direction_controls[0].value))
+                direction = validate_direction(view.read_object(directions[0].value))
+                selected = turn['selected_action']
+                parsed_directions = [validate_direction(view.read_object(item.value)) for item in directions]
+                current_direction = next((item for item in parsed_directions
+                                           if item['direction_id'] == control['direction_id']), None)
+                replacement = [item for item in parsed_directions if item['direction_id'] != control['direction_id']]
+                if (control['control_kind'] != selected.get('control_kind')
+                        or direction_controls[0].key != control['control_id']
+                        or directions[0].key != direction['direction_id']
+                        or control['source_state_ref'] != view.state_ref.as_dict()
+                        or current_direction is None
+                        or (control['control_kind'] == 'switch_direction'
+                            and (len(replacement) != 1 or replacement[0]['status'] != 'active'
+                                 or control['new_direction_id'] != replacement[0]['direction_id']))
+                        or (control['control_kind'] != 'switch_direction' and replacement)):
+                    raise StateStoreError('Direction control is not bound to the selected turn.')
+                if control['schema_version'] == DIRECTION_CONTROL_V1_SCHEMA:
+                    raise StateStoreError('Direction control v1 is read-only.')
+                if control['schema_version'] != DIRECTION_CONTROL_SCHEMA:
+                    raise StateStoreError('Direction control schema is unsupported.')
+                if record['status'] == 'completed' and control['control_kind'] != 'finish_exploration':
+                    raise StateStoreError('Only finish_exploration may complete a task.')
+                if record['status'] != 'completed' and control['control_kind'] == 'finish_exploration':
+                    raise StateStoreError('finish_exploration requires an explicit task completion.')
+                if control['control_kind'] in SUCCESSOR_CONTROL_KINDS:
+                    requests = [u for u in batch.updates if u.collection == 'research_requests']
+                    bindings = [u for u in batch.updates if u.collection == 'research_request_bindings']
+                    plan_changes = [u for u in batch.updates if u.collection == 'plan_nodes']
+                    if len(requests) != 1 or len(bindings) != 1 or not plan_changes:
+                        raise StateStoreError(
+                            'Direction control must atomically commit its request, binding and plan continuation.'
+                        )
+                    request = validate_research_request(view.read_object(requests[0].value))
+                    expected_direction = (replacement[0]['direction_id']
+                                          if control['control_kind'] == 'switch_direction'
+                                          else control['direction_id'])
+                    if (requests[0].key != request['request_id']
+                            or control['next_control_request_ref'] != requests[0].value.as_dict()
+                            or request['direction_id'] != expected_direction
+                            or request['source_state_ref'] != view.state_ref.as_dict()
+                            or request['parent_task_id'] != read_task_root(view)['task_id']):
+                        raise StateStoreError('Direction control request does not match its successor scope.')
+                    old_plan = read_plan(view)
+                    if old_plan is None:
+                        raise StateStoreError('Direction control requires an initialized plan.')
+                    changed = {u.key: view.read_object(u.value)['node'] for u in plan_changes}
+                    expected_superseded = {
+                        node['node_id'] for node in old_plan['nodes']
+                        if node['state'] in {'ready', 'pending'}
+                    }
+                    if any(changed.get(node_id, {}).get('state') != 'superseded'
+                           for node_id in expected_superseded):
+                        raise StateStoreError('Direction control must supersede unexecuted plan nodes.')
+                    if any(node['node_id'] in changed and node['state'] in {'failed', 'verified'}
+                           for node in old_plan['nodes']):
+                        raise StateStoreError('Direction control cannot rewrite failed or verified history.')
+                    continuation = [
+                        u for u in plan_changes
+                        if view.read_object(u.value)['node']['capability_id'] == PLANNING_CAPABILITY_ID
+                        and view.read_object(u.value)['node']['state'] == 'ready'
+                    ]
+                    if (len(continuation) != 1
+                            or bindings[0].key != continuation[0].key
+                            or bindings[0].value != requests[0].value):
+                        raise StateStoreError('Direction control requires one bound planning continuation.')
+                else:
+                    results = [u for u in batch.updates if u.collection == 'task_results']
+                    if len(results) != 1 or results[0].key != turn['turn_id']:
+                        raise StateStoreError('finish_exploration requires one durable task result.')
+                    result_record = validate_task_result_record(view.read_object(results[0].value))
+                    if (result_record['task_result'] != control['task_result']
+                            or result_record['direction_id'] != direction['direction_id']
+                            or result_record['source_state_ref'] != view.state_ref.as_dict()):
+                        raise StateStoreError('Task result differs from its finish_exploration control.')
+            if action == 'proposal_adjudicate':
+                adjudications = [u for u in batch.updates if u.collection == 'proposal_adjudications']
+                if len(adjudications) != 1:
+                    raise StateStoreError('Proposal adjudication must commit one adjudication artifact.')
+                from .proposal_contracts import validate_proposal_adjudication_v2
+                adjudication = validate_proposal_adjudication_v2(view.read_object(adjudications[0].value))
+                if adjudications[0].key != adjudication['adjudication_id']:
+                    raise StateStoreError('Proposal adjudication collection identity differs.')
+                if adjudication['source_state_ref'] != view.state_ref.as_dict():
+                    raise StateStoreError('Proposal adjudication source StateRef differs.')
+                if record['status'] != 'running':
+                    raise StateStoreError('Proposal adjudication cannot override an engineering pause.')
+            if action == 'research_request':
+                from .task_control import validate_research_request
+                requests = [u for u in batch.updates if u.collection == 'research_requests']
+                bindings = [u for u in batch.updates if u.collection == 'research_request_bindings']
+                plan_nodes = [u for u in batch.updates if u.collection == 'plan_nodes']
+                if len(requests) != 1 or len(bindings) != 1 or not plan_nodes:
+                    raise StateStoreError('Research request must commit its request, binding and plan node together.')
+                request = validate_research_request(view.read_object(requests[0].value))
+                if (requests[0].key != request['request_id']
+                        or request['source_state_ref'] != view.state_ref.as_dict()
+                        or bindings[0].key != next(
+                            (view.read_object(item.value)['node']['node_id'] for item in plan_nodes
+                             if view.read_object(item.value)['node']['capability_id'] == 'literature.query.plan'),
+                            None,
+                        )
+                        or record['status'] != 'running'):
+                    raise StateStoreError('Research request is not bound to its selected planning continuation.')
         if record['completion_ref'] is not None:
             from .research_revision import pending_requests
             if record['status'] == 'completed' and pending_requests(view):
@@ -339,11 +769,23 @@ def validate_control_transition(view, batch):
                     completion=expected,
                 ):
                     raise StateStoreError('Non-terminal W11 gate has an unexpected Proposal continuation.')
-        elif completions or record['status'] == 'completed':
+        elif completions or (record['status'] == 'completed'
+                             and not (record['turn_id'] is not None
+                                      and pending_turn(view) is not None
+                                      and pending_turn(view)['selected_action']['action_type'] == 'task_control'
+                                      and pending_turn(view)['selected_action'].get('control_kind') == 'finish_exploration')):
             raise StateStoreError("Completion must be independently checked and atomically recorded.")
         if batch.terminal:
             raise StateStoreError('Scientific completion does not seal the research history.')
-    elif events or completions or batch.terminal:
+    elif directions and not controls and not events and not completions:
+        # First direction registration is a task-owned initialization commit.
+        if view.reference('directions', directions[0].key) is not None or len(directions) != 1:
+            raise StateStoreError('Direction initialization cannot overwrite history.')
+        from .task_control import validate_direction
+        direction = validate_direction(view.read_object(directions[0].value))
+        if direction['status'] != 'active' or direction['source_state_ref'] != view.state_ref.as_dict():
+            raise StateStoreError('Initial direction must be active at the current StateRef.')
+    elif events or completions or direction_controls or directions or batch.terminal:
         raise StateStoreError("Control events and completion cannot bypass the control transaction.")
     for update in batch.updates:
         if update.collection == 'subject_calls' and view.reference('subject_calls', update.key) is None:
@@ -377,24 +819,7 @@ def validate_control_transition(view, batch):
             call = view.read_object(update.value)
             if call['phase'] == 'prepared' and (old is None or old['status'] != 'running'):
                 raise StateStoreError('Only an initialized running task may request a model.')
-            if call['phase'] in {'prepared', 'committed'}:
-                from .model_budget_state import ModelBudgetExceeded, read_model_authorization
-                from edara.llm.budget import _priced_microusd
-                root = read_task_root(view)
-                total_cost = run_model_cost(view)
-                if call['phase'] == 'prepared':
-                    request = view.read_object(ObjectRef.parse(call['request_ref']))
-                    context = view.read_object(ObjectRef.parse(request['context_ref']))
-                    limits = read_model_authorization(view, root)['roles'][context['role']]
-                    if limits['billing_mode'] == 'priced':
-                        frozen = json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
-                        price = next(p for p in frozen['billing_policy']['pricing']
-                                     if p['model'] == request['model_identity']['model_id'] and p['base_url'] == limits['base_url'])
-                        input_bound = limits['request_input_token_bound']
-                        total_cost += _priced_microusd(input_bound, price['input_microusd_per_million_tokens'])
-                        total_cost += _priced_microusd(request['parameters']['max_tokens'], price['output_microusd_per_million_tokens'])
-                if total_cost > root['hard_budget']['max_cost_microusd']:
-                    raise ModelBudgetExceeded('Task model monetary budget is exhausted.')
+            validate_model_call_cost(view, call)
         if update.collection in {'turn_decisions', 'skill_invocations'}:
             if old is None or old['status'] != 'running':
                 raise StateStoreError("Only an initialized running task may schedule work.")

@@ -41,10 +41,10 @@ def template(target='exploratory-experiment'):
             max_output_tokens=300000*multiplier, max_plan_nodes=300*multiplier,
             max_plan_deltas=192*multiplier, max_cost_microusd=0),
         roles=roles, network=dict(mode='strict', proxy=dict(mode='direct'), pdf_max_bytes=536870912),
-        # New runs use the bounded four-source discovery set. Historical
+        # New runs use the bounded three-source discovery set. Historical
         # configs remain frozen and continue to validate with their captured
         # provider subset.
-        literature_sources=['arxiv','openalex','crossref','semantic_scholar'],
+        literature_sources=['arxiv','openalex','crossref'],
         memory=dict(mode='hybrid', model_root=None, resource_manifest_sha256=None),
         parser=dict(artifacts_path=None, resource_manifest_sha256=None, version='2.113.0'),
         analysis=dict(container=None, timeout_seconds=1800),
@@ -103,7 +103,7 @@ def validate_config(value, *, target=None):
             or setting['tectonic_executable'] is not None and (
                 not isinstance(setting['tectonic_executable'], str) or not setting['tectonic_executable'])):
         raise StateStoreError('Paper runtime configuration is incomplete.')
-    sources = config.get('literature_sources',['arxiv','openalex','crossref','semantic_scholar'])
+    sources = config.get('literature_sources',['arxiv','openalex','crossref'])
     if not isinstance(sources,list) or not sources or any(s not in {'arxiv','openalex','crossref','semantic_scholar'} for s in sources) or len(set(sources))!=len(sources):
         raise StateStoreError('Literature sources must be an explicit nonempty provider subset.')
     frozen_target = config['control']['target']

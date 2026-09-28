@@ -27,7 +27,9 @@ def validate_research_pivot(value):
         if not isinstance(value[field], list) or any(ObjectRef.parse(ref).kind != kind for ref in value[field]):
             raise StateStoreError("Research pivot prefix references differ.")
     invalidated = value["invalidated_node_ids"]
-    if not isinstance(invalidated, list) or not invalidated or invalidated != sorted(set(invalidated)):
+    if (not isinstance(invalidated, list)
+            or invalidated != sorted(set(invalidated))
+            or (not invalidated and value["pivot_kind"] != "proposal_evidence_gap")):
         raise StateStoreError("Research pivot needs its exact invalidated nodes.")
     for node_id in invalidated:
         _identifier(node_id, "Invalidated node")

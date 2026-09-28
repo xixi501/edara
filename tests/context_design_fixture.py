@@ -232,7 +232,16 @@ def setup(store, monkeypatch, *, topic, large):
             comparisons=aggregation, uncertainty='Report case-level differences; no population inference.',
             missing_data_rule='Any missing paired response leaves that comparison unavailable.',
             critical_quantities=[dict(key=m, definition=d, unit='normalized', absolute_tolerance=1e-12,
-                relative_tolerance=1e-12) for m, d in zip(metrics, definitions)]))
+                relative_tolerance=1e-12) for m, d in zip(metrics, definitions)],
+            external_validation_cases=[dict(
+                name='fixed contrast',
+                observations=[{'model_content': '{}'}, {'model_content': '{}'}],
+                expected=dict(
+                    schema_version='edara.api-analysis-result/v1',
+                    quantities=[dict(key=m, value=0.0, unit='normalized', n=2,
+                                     missing_reason=None) for m in metrics],
+                    limitations=[]),
+            )]))
     # Management selects the same proposer and the independent Proposal reviewer.
     loop.model_ports = (*loop.model_ports[-2:], *loop.model_ports[:-2])
     observed = dict(summaries=[], reviews=[], synthesis=[], whole_reviews=[], omitted_once=False, list_truncated=False)

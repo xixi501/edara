@@ -55,7 +55,10 @@ class PolicyTransport:
         if self.journal.record(call_id)['phase'] not in {'received','committed'}:
             request = self.journal.dispatch(call_id)
             from edara.agent.research_memory import context_query
-            view = json.loads(context_query(request))['policy_view']
+            from edara.agent.policy_input_context import selection_view
+            # The deterministic fixture planner inspects Kernel bindings;
+            # production model requests expose only the selectable catalogue.
+            view = selection_view(self.journal.store.view(), context_query(request))
             if 'materials' in view:
                 from edara.agent.parameterized_planning import bind_selection
                 expanded = []

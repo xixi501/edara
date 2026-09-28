@@ -250,7 +250,9 @@ def context_sources(view, *, role, invocation_id=None, catalog=None):
         # gap and parent plan in its prompt. Expanding every indirect hash pulls
         # the whole evidence graph back into retrieval and can exceed the
         # request budget without adding any planner input.
-        if prepared['invocation']['capability_id'] not in {'literature.query.plan', 'literature.screen'}:
+        capability_id = prepared['invocation']['capability_id']
+        if (capability_id not in {'literature.query.plan', 'literature.screen'}
+                and not capability_id.startswith('proposal.')):
             while pending:
                 sha = pending.pop()
                 if sha in seen or sha not in known:
@@ -288,6 +290,14 @@ def context_sources(view, *, role, invocation_id=None, catalog=None):
             )
         )
     )
+    prepared = view.get('skill_invocations', invocation_id) if invocation_id else None
+    if (prepared is not None
+            and prepared['invocation']['capability_id'].startswith('proposal.')
+            and role != 'policy'):
+        # Proposal model inputs contain the complete deterministic Evidence
+        # projection.  Do not retrieve the same view and its transitive
+        # statement/quote objects a second time.
+        direct_refs |= {sha for sha in selected if sha in active}
     if direct is not None or direct_refs:
         # Direct Skill bindings authorize their explicit prompt projection;
         # retrieval roles govern additional fragments, not these inputs.

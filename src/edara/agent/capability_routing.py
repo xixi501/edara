@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping, Protocol, Sequence
 from edara.errors import ArtifactValidationError
 
@@ -29,6 +29,7 @@ class CapabilityActionDraft:
     plan_node_id: str
     description: str
     execution_mode: str
+    fields: Mapping[str, object] = field(default_factory=dict)
 
     def as_mapping(self) -> dict[str, object]:
         return {
@@ -36,6 +37,7 @@ class CapabilityActionDraft:
             "capability_id": self.capability_id,
             "plan_node_id": self.plan_node_id,
             "description": self.description,
+            **deepcopy(dict(self.fields)),
         }
 
 

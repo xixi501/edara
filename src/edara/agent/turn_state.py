@@ -129,9 +129,18 @@ def validate_turn_transition(view, batch):
                 expected_materials,
                 prepared.legal_actions,
             )
+            if any(action.get("cycle_action") for action in prepared.legal_actions):
+                from .research_cycle import result_review_policy_input
+                expected_result_review = result_review_policy_input(
+                    view,
+                    completion_conditions=root["stop_conditions"],
+                )
+            else:
+                expected_result_review = None
             if (policy_view["research_intent"] != current_intent(view)
                     or policy_view["source_state_ref"] != turn["source_state_ref"]
                     or not materials_match
+                    or policy_view.get("result_review") != expected_result_review
                     or policy_view["legal_actions"] != sorted(prepared.legal_actions, key=lambda item: item["action_id"])
                     or any(policy_view[key] != root[key] for key in ("objective", "constraints", "stop_conditions", "uncertainties"))):
                 raise StateStoreError("Policy view differs from the current task or legal actions.")
@@ -154,7 +163,8 @@ def validate_turn_transition(view, batch):
             from .policy import validate_policy_decision_v2
             query = json.loads(context_query(context))
             if 'catalogue_page' in query:
-                validate_policy_decision_v2(payload, view=query['policy_view'])
+                from .policy_input_context import selection_view
+                validate_policy_decision_v2(payload, view=selection_view(view, context_query(context)))
             decision = validate_policy_decision_v2(payload, view=policy_view)
             from .output_feedback import exhausted_selection
             if exhausted_selection(view, policy_view, decision):
@@ -167,6 +177,57 @@ def validate_turn_transition(view, batch):
                 raise StateStoreError("Policy selection and response consumption must commit together.")
     elif policy_views:
         raise StateStoreError("Policy view has no corresponding decision.")
+    cycles = [update for update in batch.updates if update.collection == "research_cycles"]
+    if decisions:
+        selected_action = turn["selected_action"]
+        cycle_action = selected_action.get("cycle_action")
+        if cycle_action is None:
+            if cycles:
+                raise StateStoreError("A non-cycle turn cannot commit a research cycle record.")
+        else:
+            if len(cycles) != 1:
+                raise StateStoreError("A result-follow-up turn requires one research cycle record.")
+            from .research_cycle import CONTINUATION_ACTIONS, validate_cycle_record
+            cycle_update = cycles[0]
+            cycle = validate_cycle_record(view.read_object(cycle_update.value))
+            expected_reason = (
+                selected_action.get("cycle_reason")
+                or selected_action.get("description")
+                or cycle_action
+            )
+            expected_conditions = selected_action.get("cycle_completion_conditions", [])
+            checks = {
+                "cycle_key": cycle_update.key == cycle["cycle_id"],
+                "source_state": cycle["source_state_ref"] == turn["source_state_ref"],
+                "action": cycle["action"] == cycle_action,
+                "parent_review": cycle["parent_result_review_sha256"]
+                == selected_action.get("cycle_parent_result_review_sha256"),
+                "reason": cycle["reason"] == expected_reason,
+                "next_objective": cycle["next_objective"]
+                == selected_action.get("next_objective"),
+                "preserved_prefix": cycle["preserved_prefix"]
+                == selected_action.get("cycle_preserved_prefix", []),
+                "invalidated_suffix": cycle["invalidated_suffix"]
+                == selected_action.get("cycle_invalidated_suffix", []),
+                "completion_conditions": cycle["completion_conditions"]
+                == expected_conditions,
+                "continuation_conditions": (
+                    cycle_action not in CONTINUATION_ACTIONS
+                    or bool(cycle["completion_conditions"])
+                ),
+                "artifact_binding": any(
+                    update.collection == "research_artifacts"
+                    and update.key == cycle_update.value.sha256
+                    and update.value == cycle_update.value
+                    for update in batch.updates
+                ),
+                "new_cycle": view.reference("research_cycles", cycle["cycle_id"]) is None,
+            }
+            if not all(checks.values()):
+                raise StateStoreError(
+                    "Research cycle record is not atomically bound to its selected turn: "
+                    + ", ".join(name for name, valid in checks.items() if not valid)
+                )
     for update in batch.updates:
         if update.collection in {"turn_invocations", "turn_outcomes"}:
             if view.reference(update.collection, update.key) is not None:
@@ -222,6 +283,15 @@ def validate_turn_transition(view, batch):
                     raise StateStoreError("Context-management outcome differs from the selected route.")
                 continue
             if turn["selected_action"]["action_type"] != "execute_skill":
+                if turn["selected_action"]["action_type"] == "proposal_adjudicate":
+                    adjudications = [u for u in batch.updates if u.collection == "proposal_adjudications"]
+                    if len(adjudications) != 1:
+                        raise StateStoreError("Proposal adjudication requires one atomic artifact.")
+                    from .proposal_contracts import validate_proposal_adjudication_v2
+                    adjudication = validate_proposal_adjudication_v2(view.read_object(adjudications[0].value))
+                    if (adjudications[0].key != adjudication["adjudication_id"]
+                            or adjudication["source_state_ref"] != view.state_ref.as_dict()):
+                        raise StateStoreError("Proposal adjudication is not bound to the selected StateRef.")
                 if (update.collection != "turn_outcomes" or update.value.kind != "run_control"
                         or not any(item.collection == "run_control" and item.value == update.value for item in batch.updates)):
                     raise StateStoreError("Non-Skill decision requires its atomic control outcome.")
@@ -253,7 +323,8 @@ def validate_turn_transition(view, batch):
 
 
 def prepare_turn_batch(store, *, source_state_ref, selected_action, created_at, auto_rule_id=None,
-                       policy_view=None, policy_decision=None, model_call_id=None):
+                       policy_view=None, policy_decision=None, model_call_id=None,
+                       research_cycle=None):
     if validate_turn_transition not in store._validators.values():
         raise StateStoreError("The run lacks its turn decision validator.")
     view = store.view(source_state_ref)
@@ -268,4 +339,10 @@ def prepare_turn_batch(store, *, source_state_ref, selected_action, created_at, 
     updates = [StateUpdate("turn_decisions", turn["turn_id"], ref)]
     if policy_ref is not None:
         updates.append(StateUpdate("policy_views", turn["turn_id"], policy_ref))
+    if research_cycle is not None:
+        from .research_cycle import validate_cycle_record
+        cycle = validate_cycle_record(dict(research_cycle))
+        cycle_ref = store.put_object("research_artifact", cycle)
+        updates.append(StateUpdate("research_artifacts", cycle_ref.sha256, cycle_ref))
+        updates.append(StateUpdate("research_cycles", cycle["cycle_id"], cycle_ref))
     return CommitBatch(tuple(updates), reason="turn_selected")

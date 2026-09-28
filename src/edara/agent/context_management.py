@@ -66,8 +66,22 @@ def compressible_fields(plan):
     body = document(plan)
     if body is None:
         return []
+    def contains_proposal_projection(value):
+        if isinstance(value, dict):
+            if value.get('schema_version') == 'edara.proposal-model-input/v1':
+                return True
+            return any(contains_proposal_projection(child) for child in value.values())
+        if isinstance(value, list):
+            return any(contains_proposal_projection(child) for child in value)
+        return False
+    has_projection = contains_proposal_projection(body.get('query'))
     fields = []
     def walk(value, path):
+        # Proposal evidence projection is a complete semantic source binding.
+        # Generic excerpt summaries would change strings into an incompatible
+        # object shape; capacity must remain an explicit blocker instead.
+        if has_projection and 'evidence_view' in path:
+            return
         if (isinstance(value, str) and len(value) > 512 and path[-1] in EVIDENCE_PROSE
                 and 'evidence_view' in path
                 and not any(key in PROTECTED_PATHS for key in path[:-1] if isinstance(key, str))):
@@ -352,6 +366,16 @@ def management_routes(view, plan_ref, plan):
     alternatives = list_routes(view, plan_ref, plan)
     if list_records(view, plan_ref):
         return alternatives
+    if plan['implementation'] == 'context-manager/v3':
+        from .context_list_work import work
+        if work(plan) is not None:
+            if alternatives or plan['cause'] != 'output_truncated':
+                return alternatives
+            # An indivisible original truncated call retains the existing
+            # finite regeneration path, including atomic call consumption.
+            from .output_context import route
+            compact = route(view, plan)
+            return () if compact is None else (compact,)
     if plan['cause'] == 'output_truncated':
         from .output_context import route
         compact = route(view, plan)
@@ -420,6 +444,7 @@ def validate_retention(view, batch, plan_ref):
     results = [u for u in batch.updates if u.collection == 'context_management']
     outcomes = [u for u in batch.updates if u.collection == 'turn_outcomes']
     resolutions = [u for u in batch.updates if u.collection == 'context_resolutions']
+    summary_updates = [u for u in batch.updates if u.collection == 'run_summaries']
     if (len(summaries_added) != 1 or len(results) != 1 or len(outcomes) != 1
             or view.read_object(summaries_added[0].value) != summary
             or summaries_added[0].key != plan_ref.sha256 + ':' + str(summary['sequence'])
@@ -427,7 +452,7 @@ def validate_retention(view, batch, plan_ref):
             or outcomes[0].value != results[0].value
             or len(resolutions) != int(result['status'] == 'completed')
             or any(u.key != plan_ref.sha256 or u.value != results[0].value for u in resolutions)
-            or len(batch.updates) != 3 + len(resolutions)):
+            or len(batch.updates) - len(summary_updates) != 3 + len(resolutions)):
         raise StateStoreError('Source retention must atomically preserve its exact original passage and outcome.')
     turn = view.get('turn_decisions', outcomes[0].key)
     if (turn is None or turn['selected_action']['action_type'] != 'context_management'
@@ -636,7 +661,7 @@ def suspend(store, turn, prepared_ref, error):
         turn_id=turn['turn_id'], prepared_ref=prepared_ref.as_dict(),
         operation_id=detail.get('operation_id', invocation['invocation_id'] + ':context:unavailable'),
         system=detail.get('system', 'Unavailable request context'),
-        prompt=detail.get('prompt', str(error)), snapshot=snapshot, implementation='context-manager/v2',
+        prompt=detail.get('prompt', str(error)), snapshot=snapshot, implementation='context-manager/v3',
         research_goal=goal_context(view))
     if detail.get('capacity_diagnostic') is not None:
         body['capacity_diagnostic'] = detail['capacity_diagnostic']

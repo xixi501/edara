@@ -195,13 +195,52 @@ def repair_parameters(view, parameters, *, role, feedback=None):
     from .run_control import subject_budget_usage
     subjects = subject_budget_usage(view)
     root = read_task_root(view)
-    ceiling = min(limits['request_output_token_bound'],
+    # The request bound is the operator-authorized provider ceiling.  The
+    # remaining context window is an independent, smaller ceiling for this
+    # particular captured input.
+    context_tokens = int(context.get('token_count', 0))
+    context_ceiling = limits.get('model_context_window',
+        limits['request_input_token_bound'] + limits['request_output_token_bound'] + 2048)
+    context_ceiling -= context_tokens + limits.get('safety_margin', 512)
+    ceiling = min(limits['request_output_token_bound'], max(0, context_ceiling),
         limits['max_output_tokens']-usage[role]['output_tokens'],
         root['hard_budget']['max_output_tokens']-sum(u['output_tokens'] for u in usage.values())-subjects['output_tokens'])
     desired = max(parameters['max_tokens'],request['parameters']['max_tokens']*2)
     if ceiling > parameters['max_tokens']:
         result['max_tokens'] = min(desired,ceiling)
     return result
+
+
+def repair_audit(view, parameters, *, role, feedback=None):
+    """Return an auditable record for a newly selected capacity repair.
+
+    The model request remains the source of truth for the actual payload. This
+    small record explains why its capacity differs from the original request;
+    it never authorizes a change to an existing call.
+    """
+    if feedback is None:
+        return None
+    call = view.get('model_calls', feedback['call_ids'][-1])
+    if call is None:
+        return None
+    request, context = _request_context(view, call)
+    adjusted = dict(parameters)
+    if adjusted == request['parameters']:
+        adjusted = repair_parameters(view, parameters, role=role, feedback=feedback)
+    if adjusted == request['parameters']:
+        return None
+    authorization = read_model_authorization(view)['roles'][role]
+    return {
+        'source_call_id': call['call_id'],
+        'source_request_parameters': dict(request['parameters']),
+        'adjusted_parameters': dict(adjusted),
+        'reason': 'provider_confirmed_output_truncation',
+        'role': role,
+        'model_identity': dict(context['model_identity']),
+        'authorization_bound': authorization['request_output_token_bound'],
+        'context_window': authorization.get('model_context_window'),
+        'safety_margin': authorization.get('safety_margin', 512),
+    }
 
 
 def affordable_parameters(transport, context, operation, parameters, *, default_limit):
@@ -237,37 +276,42 @@ def validate_model_budget_transition(view: StateReadView, batch: CommitBatch) ->
         if update.collection != "model_calls":
             continue
         call = view.read_object(update.value)
-        if call["phase"] not in {"prepared", "committed"}:
-            # Save actual responses even when usage exceeded its reservation.
-            # Their scientific consumption must still satisfy the frozen budget.
-            continue
-        root = read_task_root(view)
-        authorization = read_model_authorization(view, root)
-        request, context = _request_context(view, call)
-        limits = authorization["roles"].get(context["role"])
-        if limits is None or request["model_identity"] != limits["identity"]:
-            raise StateStoreError("Model request differs from its authorized role identity.")
-        output_bound = request["parameters"]["max_tokens"]
-        budget = context_budget_for_role(view, context['role'])
-        request_input_limit = budget['input_limit']
-        if (context["token_count"] > request_input_limit
-                or output_bound > limits["request_output_token_bound"]
-                or context['token_count'] + output_bound + budget['safety_margin'] > budget['model_context_window']):
-            raise ModelBudgetExceeded("Model request exceeds its frozen token reservation.")
-        totals = model_budget_usage(view, authorization)
-        from .run_control import subject_budget_usage
-        subjects = subject_budget_usage(view)
-        role_total = totals[context["role"]]
-        if call["phase"] == "committed" and call["usage"] is not None:
-            committed_input_limit = limits["request_input_token_bound"]
-            if (call["usage"]["input_tokens"] > committed_input_limit
-                    or call["usage"]["output_tokens"] > output_bound):
-                raise ModelBudgetExceeded("Model response exceeded its request token reservation.")
-        reserved = ({"calls": 1, "input_tokens": request_input_limit, "output_tokens": output_bound}
-                    if call["phase"] == "prepared" else {"calls": 0, "input_tokens": 0, "output_tokens": 0})
-        for field, extra in reserved.items():
-            if role_total[field] + extra > limits["max_" + field]:
-                raise ModelBudgetExceeded(f"Model role {field} budget is exhausted.")
-            global_limit = "max_model_calls" if field == "calls" else "max_" + field
-            if subjects[field] + sum(total[field] for total in totals.values()) + extra > root["hard_budget"][global_limit]:
-                raise ModelBudgetExceeded(f"Task model {field} budget is exhausted.")
+        validate_model_call_budget(view, call)
+
+
+def validate_model_call_budget(view: StateReadView, call: dict[str, object]) -> None:
+    """Check one prospective call against frozen budgets without writing state."""
+    if call["phase"] not in {"prepared", "committed"}:
+        # Save actual responses even when usage exceeded its reservation.
+        # Their scientific consumption must still satisfy the frozen budget.
+        return
+    root = read_task_root(view)
+    authorization = read_model_authorization(view, root)
+    request, context = _request_context(view, call)
+    limits = authorization["roles"].get(context["role"])
+    if limits is None or request["model_identity"] != limits["identity"]:
+        raise StateStoreError("Model request differs from its authorized role identity.")
+    output_bound = request["parameters"]["max_tokens"]
+    budget = context_budget_for_role(view, context['role'])
+    request_input_limit = budget['input_limit']
+    if (context["token_count"] > request_input_limit
+            or output_bound > limits["request_output_token_bound"]
+            or context['token_count'] + output_bound + budget['safety_margin'] > budget['model_context_window']):
+        raise ModelBudgetExceeded("Model request exceeds its frozen token reservation.")
+    totals = model_budget_usage(view, authorization)
+    from .run_control import subject_budget_usage
+    subjects = subject_budget_usage(view)
+    role_total = totals[context["role"]]
+    if call["phase"] == "committed" and call["usage"] is not None:
+        committed_input_limit = limits["request_input_token_bound"]
+        if (call["usage"]["input_tokens"] > committed_input_limit
+                or call["usage"]["output_tokens"] > output_bound):
+            raise ModelBudgetExceeded("Model response exceeded its request token reservation.")
+    reserved = ({"calls": 1, "input_tokens": request_input_limit, "output_tokens": output_bound}
+                if call["phase"] == "prepared" else {"calls": 0, "input_tokens": 0, "output_tokens": 0})
+    for field, extra in reserved.items():
+        if role_total[field] + extra > limits["max_" + field]:
+            raise ModelBudgetExceeded(f"Model role {field} budget is exhausted.")
+        global_limit = "max_model_calls" if field == "calls" else "max_" + field
+        if subjects[field] + sum(total[field] for total in totals.values()) + extra > root["hard_budget"][global_limit]:
+            raise ModelBudgetExceeded(f"Task model {field} budget is exhausted.")

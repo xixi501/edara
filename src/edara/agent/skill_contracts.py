@@ -56,7 +56,7 @@ _PERMISSIONS = frozenset(
 )
 
 
-_VALUE_TYPES = frozenset({"boolean", "integer", "number", "sha256", "sha256_list"})
+_VALUE_TYPES = frozenset({"boolean", "integer", "number", "string", "sha256", "sha256_list"})
 
 
 _FAILURES = frozenset(
@@ -149,6 +149,8 @@ def _field_schema(value: object, context: str) -> dict[str, str]:
 
 
 def _scalar(value: object, value_type: str, context: str) -> bool | int | float | str:
+    if value_type == "string" and (not isinstance(value, str) or not value.strip()):
+        raise ArtifactValidationError(f"{context} must be a nonempty string.")
     if value_type == "boolean" and not isinstance(value, bool):
         raise ArtifactValidationError(f"{context} must be boolean.")
     if value_type == "integer" and (
@@ -182,6 +184,25 @@ def _values(
         name: _scalar(value[name], schema[name], f"{context} {name}")
         for name in sorted(schema)
     }
+
+
+def _invocation_values(value: object, schema: Mapping[str, str], context: str) -> dict[str, object]:
+    """Validate normal Skill inputs plus the reserved request binding.
+
+    The request hash is harness metadata.  It is accepted at every Skill
+    boundary without becoming free-form prompt input or changing the owning
+    Skill's domain schema.
+    """
+    if not isinstance(value, Mapping):
+        raise ArtifactValidationError(f"{context} does not match the SkillSpec.")
+    extra = set(value) - set(schema)
+    if extra - {"research_request_sha256"}:
+        raise ArtifactValidationError(f"{context} does not match the SkillSpec.")
+    parsed = _values({key: value[key] for key in schema}, schema, context)
+    if "research_request_sha256" in value:
+        parsed["research_request_sha256"] = _sha256(value["research_request_sha256"],
+                                                     f"{context} research request")
+    return parsed
 
 
 def _usage(value: object) -> dict[str, int]:
@@ -343,7 +364,7 @@ def build_skill_invocation(
         "granted_permissions": _permissions(
             list(granted_permissions), "SkillInvocation permissions"
         ),
-        "inputs": _values(inputs, spec["input_schema"], "SkillInvocation inputs"),
+        "inputs": _invocation_values(inputs, spec["input_schema"], "SkillInvocation inputs"),
     }
     return validate_skill_invocation(
         {**body, "invocation_id": _derived_id("skill-invocation", body)},
@@ -395,7 +416,7 @@ def validate_skill_invocation(
         **_source_binding(payload),
         "plan_node_id": _identifier(payload["plan_node_id"], "SkillInvocation plan node"),
         "granted_permissions": permissions,
-        "inputs": _values(payload["inputs"], spec["input_schema"], "SkillInvocation inputs"),
+        "inputs": _invocation_values(payload["inputs"], spec["input_schema"], "SkillInvocation inputs"),
     }
     if (
         normalized["skill_spec_sha256"] != canonical_sha256(spec)

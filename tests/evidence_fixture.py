@@ -65,15 +65,22 @@ class Reviewer:
 
     def review_relations(self, *, evidence_plan, atom_set, statements):
         relations = []
+        need_for_relation = {
+            "supports": "direct_validation",
+            "contradicts": "conflict_failure",
+            "bounds": "boundary_condition",
+        }
         for atom in atom_set["atoms"]:
             source = next(item for item in statements if item["candidate_id"] != atom["candidate_id"])
             for relation in (("supports", "contradicts", "bounds") if self.include_bounds else ("supports", "contradicts")):
                 relations.append(dict(target_atom_id=atom["atom_id"], statement_sha256=source["artifact_sha256"],
-                    relation=relation, status="accepted", source_entailment=True, relation_entailment=True,
-                    scope_consistent=True, reason_code="synthetic_review_" + relation))
+                    requested_need=need_for_relation[relation], relation=relation, status="accepted",
+                    quote_location_accurate=True, proposition_supported=True,
+                    condition_mechanism_sufficient=True, cross_sentence_complete=True,
+                    reason_code="synthetic_review_" + relation))
         if self.insufficient:
             for relation in relations:
-                relation.update(relation="insufficient", status="insufficient", source_entailment=False,
+                relation.update(relation="insufficient", status="insufficient", quote_location_accurate=False,
                                 reason_code="synthetic_insufficient_source")
             relations = list({json.dumps(r, sort_keys=True): r for r in relations}.values())
         content, receipt, usage = self.model.call(system="Offline fixture: record synthetic assessments, no scientific acceptance.",

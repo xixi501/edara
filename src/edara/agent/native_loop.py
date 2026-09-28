@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from edara.errors import ArtifactValidationError
 
 from .discovery_planning import current_intent
@@ -11,10 +13,23 @@ from .research_kernel import native_kernel, minimum_research_evidence_nodes
 from .policy import POLICY_VIEW_V3_SCHEMA, POLICY_VIEW_V4_SCHEMA, validate_agent_policy_view_v3
 from .research_execution_state import prepare_research_execution_batch, validate_research_execution_transition
 from .skill_contracts import build_skill_invocation
-from .store_v2 import CommitBatch, ObjectRef, StateStoreError
+from .store_v2 import CommitBatch, ObjectRef, StateRef, StateStoreError, StateUpdate
 from .task_state import read_task_root, validate_task_transition
 from .turn_state import pending_turn, prepare_turn_batch, validate_turn_transition
 from .output_feedback import ModelOutputError, prepare_feedback, prior_policy_failure
+
+
+def _safety_pause_reason(blockers):
+    for blocker, reason in (
+        ("unknown_send", "model_response_uncertain"),
+        ("state_integrity", "state_integrity_blocked"),
+        ("not_authorized", "permission_denied"),
+        ("budget_insufficient", "budget_insufficient"),
+    ):
+        if blocker in blockers:
+            return reason
+    return None
+
 
 class NativeResearchLoop:
     """Selection and completion remain Kernel-owned; this executes one pending turn.
@@ -65,6 +80,19 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             plan_id="plan-" + root["task_id"].removeprefix("task-"), nodes=[frame], created_at=created_at)
         return self.store.commit(view.state_ref, CommitBatch(updates, reason="research_plan_initialized"))
 
+    def initialize_direction(self, *, created_at):
+        """Register the first active direction without changing the frozen task root."""
+        from .task_control import active_direction, build_direction
+        view = self.store.view()
+        if active_direction(view) is not None:
+            raise StateStoreError('The task already has an active direction.')
+        root = read_task_root(view)
+        direction = build_direction(parent_objective_ref=root['task_id'], source_state_ref=view.state_ref.as_dict(),
+                                    created_at=created_at)
+        ref = self.store.put_object('research_artifact', direction)
+        return self.store.commit(view.state_ref, CommitBatch(
+            (StateUpdate('directions', direction['direction_id'], ref),), reason='direction_initialized'))
+
     def select_next(self, *, remaining_budget=None, created_at, policy_model=None):
         view = self.store.view()
         from .run_control import validate_control_transition, remaining_budget as persisted_budget
@@ -84,14 +112,98 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         if plan is None:
             raise StateStoreError("Initialize the native research plan before selecting work.")
         prepared = self.kernel.prepare_turn(plan=plan)
-        if prepared.auto_action is None and all(a['action_type'] == 'pause' for a in prepared.legal_actions):
+        from .task_control import (
+            diagnose_actions,
+            execution_safety_blockers,
+            with_safety_blockers,
+        )
+        safety_blockers = execution_safety_blockers(
+            view,
+            actions=prepared.legal_actions,
+            registry=self.registry,
+        )
+        if safety_blockers:
+            directions = [
+                action for action in prepared.legal_actions
+                if action.get("action_type") == "task_control"
+            ]
+            if directions and prepared.auto_action is None:
+                prepared = replace(
+                    prepared,
+                    legal_actions=tuple(
+                        action for action in prepared.legal_actions
+                        if action.get("action_type") != "task_control"
+                    ),
+                    diagnostics=with_safety_blockers(prepared.diagnostics, safety_blockers),
+                )
+            else:
+                prepared = replace(
+                    prepared,
+                    diagnostics=with_safety_blockers(prepared.diagnostics, safety_blockers),
+                )
+            if {"unknown_send", "state_integrity"} & set(safety_blockers):
+                import json
+                diagnostic = {
+                    'error_type': 'no_legal_action_diagnostic',
+                    'message': json.dumps(prepared.diagnostics, ensure_ascii=True, sort_keys=True),
+                }
+                self.pause(
+                    created_at=created_at,
+                    reason_code=_safety_pause_reason(safety_blockers),
+                    diagnostic=diagnostic,
+                )
+                return None
+        if prepared.auto_action is None and (not prepared.legal_actions or
+                all(a['action_type'] == 'pause' for a in prepared.legal_actions)):
+            import json
+            diagnostic_payload = prepared.diagnostics
+            if safety_blockers:
+                diagnostic_payload = with_safety_blockers(
+                    diagnose_actions(
+                        prepared.legal_actions,
+                        blockers=safety_blockers,
+                        route_exhausted=True,
+                    ),
+                    safety_blockers,
+                )
+            diagnostic = None if diagnostic_payload is None else {
+                'error_type': 'no_legal_action_diagnostic',
+                'message': json.dumps(diagnostic_payload, ensure_ascii=True, sort_keys=True),
+            }
             from .context_management import pending_plans
-            self.pause(created_at=created_at, reason_code=(
-                'context_management_blocked' if pending_plans(view) else 'no_legal_action'))
+            self.pause(
+                created_at=created_at,
+                reason_code=_safety_pause_reason(safety_blockers) or (
+                    'context_management_blocked' if pending_plans(view) else 'no_legal_action'
+                ),
+                diagnostic=diagnostic,
+            )
+            return None
+        if safety_blockers and prepared.auto_action is not None:
+            import json
+            self.pause(
+                created_at=created_at,
+                reason_code=_safety_pause_reason(safety_blockers),
+                diagnostic={
+                    'error_type': 'no_legal_action_diagnostic',
+                    'message': json.dumps(prepared.diagnostics, ensure_ascii=True, sort_keys=True),
+                },
+            )
             return None
         if prepared.auto_action is not None:
+            from .research_cycle import build_cycle_record_for_action
+            cycle = build_cycle_record_for_action(
+                view,
+                prepared.auto_action,
+                created_at=created_at,
+            )
             batch = prepare_turn_batch(self.store, source_state_ref=view.state_ref, created_at=created_at,
-                selected_action=prepared.auto_action, auto_rule_id=prepared.auto_rule_id)
+                selected_action=prepared.auto_action, auto_rule_id=prepared.auto_rule_id,
+                research_cycle=cycle)
+            from .run_control import summary_updates
+            batch = CommitBatch((*batch.updates, *summary_updates(self.store, created_at=created_at, lightweight=True,
+                                                                  pending_updates=batch.updates)),
+                                batch.audit_refs, batch.reason, batch.terminal)
             self.store.commit(view.state_ref, batch)
         else:
             if policy_model is None:
@@ -102,8 +214,16 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             observations = [{key: item["observation"][key] for key in fields}
                             for item in read_skill_executions(view)[-8:]]
             saved_view = policy_model.pending_view()
+            result_review = None
+            if any(action.get("cycle_action") for action in prepared.legal_actions):
+                from .research_cycle import result_review_policy_input
+                result_review = result_review_policy_input(
+                    view,
+                    completion_conditions=root["stop_conditions"],
+                )
             policy_view = saved_view or validate_agent_policy_view_v3({"schema_version": POLICY_VIEW_V4_SCHEMA if prepared.materials is not None else POLICY_VIEW_V3_SCHEMA,
                 **({"materials":list(prepared.materials)} if prepared.materials is not None else {}),
+                **({"result_review": result_review} if result_review is not None else {}),
                 "source_state_ref": view.state_ref.as_dict(),
                 **{key: root[key] for key in ("objective", "constraints", "stop_conditions", "uncertainties")},
                 "plan_node": {key: prepared.plan_node[key] for key in ("node_id", "capability_id", "state")},
@@ -140,11 +260,26 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 return None
             selected = next(action for action in policy_view["legal_actions"]
                             if action["action_id"] == decision["selected_action_id"])
-            from .store_v2 import StateRef
-
-            batch = prepare_turn_batch(self.store, source_state_ref=StateRef.parse(policy_view["source_state_ref"]), created_at=created_at,
-                selected_action=selected, policy_view=policy_view, policy_decision=decision,
-                model_call_id=policy_model.last_call_id)
+            from .research_cycle import build_cycle_record_for_action
+            cycle = build_cycle_record_for_action(
+                view,
+                selected,
+                created_at=created_at,
+            )
+            batch = prepare_turn_batch(
+                self.store,
+                source_state_ref=StateRef.parse(policy_view["source_state_ref"]),
+                created_at=created_at,
+                selected_action=selected,
+                policy_view=policy_view,
+                policy_decision=decision,
+                model_call_id=policy_model.last_call_id,
+                research_cycle=cycle,
+            )
+            from .run_control import summary_updates
+            batch = CommitBatch((*batch.updates, *summary_updates(self.store, created_at=created_at, lightweight=True,
+                                                                  pending_updates=batch.updates)),
+                                batch.audit_refs, batch.reason, batch.terminal)
             ModelCallJournal(self.store).commit_science(policy_model.last_call_ids, batch.updates,
                 audit_refs=batch.audit_refs, expected_head=self.store.head())
         return pending_turn(self.store.view())
@@ -221,6 +356,21 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         reuses = tuple(ref for m in self.model_ports for ref in getattr(m,'reuses',()))
         diagnostic_refs = (*diagnostic_refs,*compositions,*reuses)
         batch = prepare_research_execution_batch(self.store, prepared_ref=prepared_ref, result=result, audit_refs=diagnostic_refs)
+        from .task_control import prepare_research_request_result_updates
+        request_updates = prepare_research_request_result_updates(
+            self.store,
+            plan_node_id=invocation["plan_node_id"],
+            capability_id=invocation["capability_id"],
+            result=result,
+            created_at=created_at,
+        )
+        if request_updates:
+            batch = CommitBatch(
+                (*batch.updates, *request_updates),
+                batch.audit_refs,
+                batch.reason,
+                batch.terminal,
+            )
         composition_updates = tuple(StateUpdate('output_compositions',self.store.read_object(ref)['call_id'],ref) for ref in compositions)
         reuse_updates = []
         for ref in reuses:
@@ -231,6 +381,10 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             key = invocation['invocation_id']+':'+scientific_suffix(request['operation_id'])
             reuse_updates.append(StateUpdate('output_reuses',key,ref))
         batch = CommitBatch((*batch.updates, *feedback_updates, *composition_updates, *reuse_updates), batch.audit_refs, batch.reason, batch.terminal)
+        from .run_control import summary_updates
+        summary = summary_updates(self.store, created_at=created_at, lightweight=True,
+                                  pending_updates=batch.updates)
+        batch = CommitBatch((*batch.updates, *summary), batch.audit_refs, batch.reason, batch.terminal)
         calls = []
         from .output_context import consumed_calls
         managed_calls = consumed_calls(self.store.view())
@@ -276,6 +430,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
 
     def step(self, *, created_at, policy_model=None):
         from .cooperative_pause import PauseRequested
+        from .call_journal import CallOutcomeUnknown
         from .connection_recovery import ConnectionUnavailable
         from .model_budget_state import ModelBudgetExceeded
         from .network_state import NetworkBudgetExceeded
@@ -307,6 +462,12 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             # Never spin without a durable change or repeat an identical request.
             return self._finish(self.pause(created_at=created_at,
                 reason_code='context_management_blocked'), created_at)
+        except CallOutcomeUnknown as error:
+            return self._finish(self.pause(
+                created_at=created_at,
+                reason_code='model_response_uncertain',
+                diagnostic={'error_type': type(error).__name__, 'message': str(error)},
+            ), created_at)
         except ProviderOutputTruncated:
             return self._finish(self.pause(created_at=created_at, reason_code='model_output_truncated'), created_at)
         except ProviderOutputEmpty:
@@ -379,6 +540,50 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             reason = 'completed' if status == 'completed' else ('evidence_gate_passed' if status == 'running' else 'completion_rejected')
             self.store.commit(self.store.head(), control_batch(self.store, status=status,
                 reason_code=reason, created_at=created_at, turn_id=turn['turn_id'], completion=completion))
+        elif action == 'research_request':
+            from .task_control import prepare_research_request_batch
+            self.store.commit(
+                self.store.head(),
+                prepare_research_request_batch(
+                    self.store,
+                    turn=turn,
+                    created_at=created_at,
+                ),
+            )
+        elif action == 'proposal_adjudicate':
+            from .proposal_w06 import prepare_adjudication_batch
+            selected_decision = turn['selected_action'].get('adjudication_decision', 'accept_limited')
+            if turn.get('policy_decision') is not None:
+                reason = str(turn['policy_decision'].get('reason_code', ''))
+                if reason.startswith('adjudicate_'):
+                    selected_decision = reason.removeprefix('adjudicate_')
+            self.store.commit(self.store.head(), prepare_adjudication_batch(
+                self.store, turn=turn, created_at=created_at, decision=selected_decision))
+        elif action == 'task_control':
+            from .task_control import (
+                active_direction,
+                prepare_direction_control_batch,
+            )
+            view = self.store.view()
+            current = active_direction(view)
+            if current is None:
+                raise StateStoreError('Direction control requires one active direction.')
+            kind = turn['selected_action'].get('control_kind')
+            if kind not in {'reconsider_direction', 'close_direction', 'switch_direction', 'finish_exploration'}:
+                raise StateStoreError('Selected direction control is unknown.')
+            selected = turn['selected_action']
+            self.store.commit(self.store.head(), prepare_direction_control_batch(
+                self.store,
+                turn_id=turn['turn_id'],
+                current_direction=current,
+                control_kind=kind,
+                reason_code=str(selected.get('reason_code', kind)),
+                created_at=created_at,
+                summary=str(selected.get('summary', '')),
+                limitations=selected.get('limitations', ()),
+                preserved_refs=selected.get('preserved_refs'),
+                outcome=str(selected.get('outcome', 'exploration_finished')),
+            ))
         elif action == 'context_management':
             self._commit_context_management(turn=turn, created_at=created_at)
         else:

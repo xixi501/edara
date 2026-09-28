@@ -1,11 +1,12 @@
 """Offline choices and feedback exercise the real native selection/commit path."""
 import copy
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 import control_fixture as f
 from test_agent_discovery_planning import advance
-from edara.agent.atomization_planning import selected_materials, _source_retry_allowed
+from edara.agent.atomization_planning import selected_materials, _source_retry_allowed, _retry_parse_allowed
 from edara.agent.parameterized_planning import turn_materials
 from edara.agent.discovery_planning import prepare_discovery_batch
 from edara.agent.plan_state import read_plan
@@ -55,6 +56,47 @@ def test_unavailable_source_is_not_resubmitted_without_a_new_route():
     candidate['access_locations'].append(
         {'provider': 'crossref', 'location_type': 'landing_page', 'locator': 'https://doi.test/a'})
     assert _source_retry_allowed(candidate, prior)
+
+
+def test_same_pdf_parser_config_and_input_fingerprint_has_no_retry(monkeypatch):
+    from edara.pdf_process import parser_config_fingerprint, parser_fingerprint
+    from edara.agent import research_capability_routing as routing
+    from edara.agent.atomization_planning import PDF_PARSE_CAPABILITY
+
+    dependency = 'fulltext-node'
+    index_sha = 'a' * 64
+    parsed_index_sha = 'e' * 64
+    receipt_sha = 'f' * 64
+    parsed_sha = 'b' * 64
+    pdf_sha = 'c' * 64
+    parser_version = 'runtime-' + parser_fingerprint()[:32]
+    config_sha = parser_config_fingerprint()
+    workspace = SimpleNamespace(read_json=lambda sha: {
+        index_sha: {'items': [receipt_sha]},
+        parsed_index_sha: {'items': [parsed_sha]},
+        receipt_sha: {'status': 'acquired', 'pdf_sha256': pdf_sha},
+        parsed_sha: {'status': 'failed', 'pdf_sha256': pdf_sha,
+                     'parser_version': parser_version, 'error_code': 'dependency_missing'},
+    }[sha])
+    execution = {
+        'skill_invocation': {
+            'capability_id': PDF_PARSE_CAPABILITY,
+            'inputs': {'fulltext_index_sha256': index_sha},
+            'source_state_ref': {'sha256': 'd' * 64},
+        },
+        'skill_result': {'outputs': {
+            'parsed_index_sha256': parsed_index_sha,
+            'parser_config_sha256': config_sha,
+        }},
+    }
+    monkeypatch.setattr(routing, 'execution_history', lambda store: [execution])
+    monkeypatch.setattr(routing, 'outputs_by_node', lambda store: {
+        dependency: {'fulltext_index_sha256': index_sha}
+    })
+    context = SimpleNamespace(store=SimpleNamespace(view=None), workspace=workspace)
+    assert not _retry_parse_allowed(context, dependency)
+    monkeypatch.setattr('edara.pdf_process.parser_fingerprint', lambda: 'e' * 64)
+    assert _retry_parse_allowed(context, dependency)
 
 
 def test_focus_retirement_preserves_invalidated_terminal_nodes():

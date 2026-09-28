@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from edara.errors import ArtifactValidationError
 
 from .contracts import _validate_result, canonical_json_bytes
 from .execution_state import prepare_skill_execution_batch, validate_execution_record, validate_prepared_skill
@@ -51,6 +52,10 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
         from .research_evidence_contracts import validate_atom_assignment_bindings
         atoms = read_json(outputs['atom_set_sha256'])
         validate_atom_assignment_bindings(atoms, read_json(atoms['extraction_plan_sha256']), read_json)
+    if capability == QUERY_PLAN_CAPABILITY and outputs['query_count'] == 0 and result.get('reason_code') == 'inconclusive_provider':
+        return dict(failed=False, provider_fault=False, screen_revision=False, evidence_gap=False,
+                    result=_validate_result(dict(state='completed', failure_class=None,
+                        outcome='inconclusive', reason_code='inconclusive_provider')))
     if capability == QUERY_PLAN_CAPABILITY and outputs['query_count'] == 0:
         return dict(failed=True, provider_fault=False, screen_revision=False, evidence_gap=False,
                     result=_validate_result(dict(state='rejected', failure_class='plan_error',
@@ -74,12 +79,32 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
             attempts = receipt['provider_attempts']
             has_unavailable = any(p['status'] == 'unavailable' for p in attempts)
             has_zero = any(p['status'] == 'zero_results' for p in attempts)
+            all_provider_inconclusive = (
+                receipt['status'] == 'inconclusive_provider'
+                and not receipt['validation_injected']
+                and attempts
+                and all(p['status'] == 'unavailable' for p in attempts)
+            )
+            mixed_provider_inconclusive = (
+                receipt['status'] == 'inconclusive_provider'
+                and not receipt['validation_injected']
+                and not all_provider_inconclusive
+            )
+            if all_provider_inconclusive:
+                from .retrieval_availability import terminal_decision
+                if result.get('output_artifact_sha256') and terminal_decision(result, read_json) is None:
+                    raise ArtifactValidationError(
+                        'Inconclusive provider search lacks its complete availability decision.'
+                    )
             reason = ('search_candidates_available' if not empty else
+                      'inconclusive_provider' if (all_provider_inconclusive or mixed_provider_inconclusive) else
                       'search_provider_unavailable_requires_retry' if has_unavailable else
                       'search_zero_results_requires_query_revision' if has_zero else
                       'search_providers_failed')
             if empty:
-                if has_unavailable:
+                if all_provider_inconclusive or mixed_provider_inconclusive:
+                    state, failure, provider_fault = 'completed', None, False
+                elif has_unavailable:
                     state, failure, provider_fault = 'failed', 'resource_unavailable', True
                 else:
                     state, failure, query_revision = 'rejected', 'plan_error', True
@@ -101,12 +126,48 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
         SHORTLIST_VERIFY_CAPABILITY: "readable_count", FULLTEXT_ACQUIRE_CAPABILITY: "acquired_count",
         PDF_PARSE_CAPABILITY: "parsed_count", ATOM_EXTRACT_CAPABILITY: "atom_count",
         ATOM_REVIEW_CAPABILITY: "accepted_count", ATOM_FOCUS_CAPABILITY: "core_count",
-        EVIDENCE_RELATION_CAPABILITY: "accepted_count", EVIDENCE_GRAPH_CAPABILITY: "accepted_relation_count",
+        EVIDENCE_GRAPH_CAPABILITY: "accepted_relation_count",
     }
+    # A completed independent review may legitimately find that every
+    # relation is insufficient.  That is a scientific inconclusive result,
+    # not a provider or execution failure.
+    if (capability in {ATOM_REVIEW_CAPABILITY, EVIDENCE_RELATION_CAPABILITY}
+            and int(outputs.get("accepted_count", 0)) == 0
+            and result.get("outcome") == "inconclusive"):
+        return {"failed": False, "provider_fault": False, "query_revision": False,
+                "screen_revision": False, "evidence_gap": False,
+                "result": _validate_result({"state": "completed", "failure_class": None,
+                    "outcome": "inconclusive", "reason_code": "all_review_relations_insufficient"})}
+    if (capability == EVIDENCE_GRAPH_CAPABILITY
+            and int(outputs.get("accepted_relation_count", 0)) == 0
+            and result.get("outcome") == "inconclusive"):
+        return {"failed": False, "provider_fault": False, "query_revision": False,
+                "screen_revision": False, "evidence_gap": False,
+                "result": _validate_result({"state": "completed", "failure_class": None,
+                    "outcome": "inconclusive", "reason_code": "all_review_relations_insufficient"})}
     incomplete = capability in checks and int(outputs[checks[capability]]) < 1
+    failure_class = "resource_unavailable"
+    if incomplete and capability == PDF_PARSE_CAPABILITY:
+        # Preserve the parser's structured observation.  A child import or
+        # runtime mismatch is an environment defect; a document conversion
+        # failure remains a resource/content failure and can be routed by
+        # Policy without pretending the source was scientifically assessed.
+        try:
+            parsed_index = read_json(outputs['parsed_index_sha256'])
+            papers = [read_json(ref) for ref in parsed_index['items']]
+            errors = {str(paper.get('error_code') or '') for paper in papers
+                      if paper.get('status') in {'failed', 'unavailable'}}
+        except (KeyError, TypeError, ValueError, ArtifactValidationError):
+            errors = set()
+        environment_errors = {'parser_process_failed', 'dependency_missing',
+                              'resources_missing', 'parser_process_invalid_result'}
+        if errors and errors <= environment_errors:
+            failure_class = 'environment_failure'
+        elif any(error.startswith('parser_process_invalid_result:') for error in errors):
+            failure_class = 'harness_failure'
     failed = incomplete and not screen_revision and not provider_fault
     if failed or provider_fault:
-        state, failure, outcome = "failed", "resource_unavailable", "not_assessed"
+        state, failure, outcome = "failed", failure_class, "not_assessed"
     elif evidence_gap or screen_revision:
         state, failure, outcome = "rejected", "plan_error", "not_assessed"
     else:
@@ -380,6 +441,8 @@ def _derive_attempt(view, execution_ref, output_refs):
 
 
 def validate_research_execution_transition(view, batch):
+    from .supplement_lifecycle import validate_transition as validate_supplement_transition
+    validate_supplement_transition(view, batch)
     from .plan_state import read_plan
     from .output_feedback import validate_transition
     validate_transition(view, batch)
@@ -457,6 +520,9 @@ def prepare_research_execution_batch(store, *, prepared_ref, result, updates=Non
         artifact_updates = tuple(StateUpdate("research_artifacts", ref.sha256, ref) for ref in batch.audit_refs
                                  if ref.sha256 in result["output_artifact_sha256"] or ref in observations)
         batch = CommitBatch((*plan_updates, *artifact_updates, *batch.updates), batch.audit_refs, batch.reason)
+    from .supplement_lifecycle import prepare_cursor_updates
+    cursors = prepare_cursor_updates(store, batch)
+    batch = CommitBatch((*batch.updates, *cursors), batch.audit_refs, batch.reason, batch.terminal)
     attempt = _derive_attempt(view, execution_ref, batch.audit_refs)
     ref = store.put_object("action_attempt", attempt)
     extra = [StateUpdate("action_attempts", attempt["attempt_id"], ref)]

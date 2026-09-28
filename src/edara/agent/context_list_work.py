@@ -10,11 +10,25 @@ from .store_v2 import StateStoreError, digest, canonical_bytes
 # either operation and never treats a model-generated cursor as completed work.
 CONTRACTS = {
     'evidence.query.plan': ('atoms', 'needs'),
+    'literature.screen': ('candidates', 'items'),
     'literature.atom.extract': ('source_clauses', 'atoms'),
     'evidence.statement.extract': ('chunks', 'statements'),
     'literature.atom.review': ('atoms', 'items'),
     'evidence.relation.review': ('pairs', 'relations'),
 }
+
+
+def output_token_upper_bound(plan, start, end):
+    """Heuristic JSON response estimate for a frozen list partition.
+
+    The existing estimate accounts for an envelope and one review item per
+    source identity. It does not bound model reasoning tokens or guarantee
+    that a response fits. Keep its values stable for v2 replay; provider
+    truncation and scientific output validation remain authoritative.
+    """
+    count = end - start
+    per_item = 512 if plan['capability_id'] == 'literature.screen' else 256
+    return 1024 + count * per_item
 
 
 def work(plan):
@@ -63,6 +77,16 @@ def partition(plan, start, end):
     return body
 
 
+def workload_size(plan, start, end):
+    """Measure only the variable work; shared scientific input stays intact.
+
+    This is a soft workload target, not a prediction of model reasoning or
+    output tokens. The complete request must still fit its hard input limit.
+    """
+    frozen = work(plan)
+    return len(canonical_bytes(partition(plan, start, end)[frozen['field']]))
+
+
 def split(plan, start, end):
     if end - start < 2:
         return ()
@@ -107,7 +131,12 @@ def validate_payload(plan, start, end, payload):
     body = partition(plan, start, end)
     from .output_feedback import ModelOutputError
     field = frozen['output']
-    if not isinstance(payload, dict) or set(payload) != {field} or not isinstance(payload[field], list):
+    allowed = ({field} if plan['capability_id'] != 'literature.screen'
+                else {field, 'reason_code', 'revision_requests', 'status'})
+    if (not isinstance(payload, dict)
+            or (plan['capability_id'] == 'literature.screen' and set(payload) != allowed)
+            or (plan['capability_id'] != 'literature.screen' and not set(payload).issubset(allowed))
+            or field not in payload or not isinstance(payload[field], list)):
         raise ModelOutputError('Batch output differs from its complete list contract.')
     rows = payload[field]
     if any(not isinstance(row, dict) for row in rows):
@@ -120,6 +149,16 @@ def validate_payload(plan, start, end, payload):
             validate_evidence_need_bindings(needs=rows, focus=body['focus_portfolio'], atoms=body['atoms'])
         except ArtifactValidationError as error:
             raise ModelOutputError(str(error)) from error
+    elif capability == 'literature.screen':
+        if (payload['status'] not in {'accepted', 'revision_required'}
+                or not isinstance(payload['reason_code'], str)
+                or not isinstance(payload['revision_requests'], list)):
+            raise ModelOutputError('Screen batch status fields are invalid.')
+        expected = [item['candidate_id'] for item in body['candidates']]
+        identities = [row.get('candidate_id') for row in rows]
+        if (len(identities) != len(expected) or set(identities) != set(expected)
+                or len(set(identities)) != len(identities)):
+            raise ModelOutputError('Screen batch has missing, repeated or wrong-source candidates.')
     elif capability == 'literature.atom.extract':
         sources = {item['chunk_id']: item['source_clauses'] for item in body['source_clauses']}
         seen = set()
@@ -147,9 +186,11 @@ def validate_payload(plan, start, end, payload):
             expected = [item['atom_id'] for item in body['atoms']]
             identities = [row.get('atom_id') for row in rows]
         else:
-            expected = [(item['target_atom']['atom_id'], item['statement']['statement_sha256'])
+            expected = [(item['target_atom']['atom_id'], item['statement']['statement_sha256'],
+                         item['requested_need'])
                         for item in body['pairs']]
-            identities = [(row.get('target_atom_id'), row.get('statement_sha256')) for row in rows]
+            identities = [(row.get('target_atom_id'), row.get('statement_sha256'),
+                           row.get('requested_need')) for row in rows]
         # Equality after sorting is unnecessary and would accept duplicate IDs
         # in malformed source work. Compare exact multiplicity and membership.
         if len(set(expected)) != len(expected):
@@ -180,6 +221,16 @@ def validate_fields(plan, start, end, payload):
             candidate = normalize_atom_candidate(row, clauses, body.get('previous_atoms', ()))
             if candidate['atom_role'] not in body['roles']:
                 raise ArtifactValidationError('Atom role is outside the frozen assignment.')
+        elif capability == 'literature.screen':
+            if set(row) != {'candidate_id', 'verdict', 'reason_code'}:
+                raise ArtifactValidationError('Candidate screen fields are invalid.')
+            if row['candidate_id'] not in {item['candidate_id'] for item in body['candidates']}:
+                raise ArtifactValidationError('Candidate screen changed its source identity.')
+            if row['verdict'] not in {'accepted', 'rejected', 'support_only'}:
+                raise ArtifactValidationError('Candidate screen verdict is invalid.')
+            if (not isinstance(row['reason_code'], str) or not row['reason_code']
+                    or any(ch.isspace() for ch in row['reason_code'])):
+                raise ArtifactValidationError('Candidate screen reason is invalid.')
         elif capability == 'evidence.statement.extract':
             if set(row) != {'source_index', 'statement', 'qualifiers'}:
                 raise ArtifactValidationError('Evidence statement fields are invalid.')
@@ -189,7 +240,8 @@ def validate_fields(plan, start, end, payload):
         else:
             validate_relation_assessment(row)
             pair = next(item for item in body['pairs'] if (item['target_atom']['atom_id'],
-                item['statement']['statement_sha256']) == (row['target_atom_id'], row['statement_sha256']))
+                item['statement']['statement_sha256'], item['requested_need']) == (
+                    row['target_atom_id'], row['statement_sha256'], row['requested_need']))
             if row['status'] == 'accepted' and row['relation'] != pair['expected_relation']:
                 raise ArtifactValidationError('Evidence reviewer accepted a relation outside the requested need.')
         return row

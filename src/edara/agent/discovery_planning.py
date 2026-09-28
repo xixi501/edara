@@ -95,17 +95,23 @@ def query_plan_revision_available(history):
 
 
 def _search_retry_exhausted(receipts):
-    """Transport receipt identities are not evidence of retrieval progress."""
+    """Bound retries by query outcome, not unstable provider error wording.
+
+    Provider reason codes are diagnostic evidence and may change between
+    attempts (for example ``provider_error`` versus ``provider_quarantined``).
+    They must not reset the retry circuit for the same query.  Candidate
+    results, successful non-empty legs, and a genuinely empty receipt remain
+    meaningful progress and therefore keep their existing routes.
+    """
     if len(receipts) < 3:
         return False
-    failures = []
     for receipt in receipts[-3:]:
         attempts = receipt['provider_attempts']
         if (receipt['candidates'] or not attempts
-                or any(p['status'] not in {'unavailable', 'failed'} for p in attempts)):
+                or any(p['status'] not in {'unavailable', 'failed', 'zero_results'} for p in attempts)
+                or not any(p['status'] in {'unavailable', 'failed'} for p in attempts)):
             return False
-        failures.append(sorted((p['provider'], p['status'], p['reason_code']) for p in attempts))
-    return failures[0] == failures[1] == failures[2]
+    return True
 
 
 def _retry_circuit_enabled(context):
@@ -255,7 +261,14 @@ def choices(context, *, after_shortlist=False):
                and outputs[k].get('candidate_count', 0) > 0]
 
     for key in sources:
-        add(IDENTITY_MERGE_CAPABILITY, [key], 'Candidate source for normalization or merging: ' + key)
+        source = context.workspace.read_json(outputs[key][
+            'search_receipt_sha256' if nodes[key]['capability_id'] == SEARCH_CAPABILITY else 'candidate_set_sha256'])
+        summary = {'candidates': [{field: candidate[field] for field in ('candidate_id', 'title')}
+                                  for candidate in source['candidates']]}
+        if nodes[key]['capability_id'] == SEARCH_CAPABILITY:
+            summary['query'] = source['query_text']
+        add(IDENTITY_MERGE_CAPABILITY, [key], 'Candidate source for normalization or merging: '
+            + json.dumps(summary, ensure_ascii=True, separators=(',', ':')))
     for key in sources:
         if nodes[key]['capability_id'] != IDENTITY_MERGE_CAPABILITY:
             continue
@@ -268,7 +281,14 @@ def choices(context, *, after_shortlist=False):
                 and any(i['verdict'] in {'accepted','support_only'} for i in context.workspace.read_json(outputs[key]['review_sha256'])['items'])
                 and not any(n['capability_id'] == SHORTLIST_VERIFY_CAPABILITY and key in n['dependencies']
                             and n['state'] == 'verified' for n in nodes.values())):
-            add(SHORTLIST_VERIFY_CAPABILITY, [key], 'Verify the reviewed shortlist and hand it to full-text acquisition.')
+            review = context.workspace.read_json(outputs[key]['review_sha256'])
+            candidates = context.workspace.read_json(review['candidate_set_sha256'])['candidates']
+            verdicts = {item['candidate_id']: item['verdict'] for item in review['items']}
+            readable = [dict(candidate_id=candidate['candidate_id'], title=candidate['title'],
+                             verdict=verdicts[candidate['candidate_id']]) for candidate in candidates
+                        if verdicts[candidate['candidate_id']] in {'accepted', 'support_only'}]
+            add(SHORTLIST_VERIFY_CAPABILITY, [key], 'Verify the reviewed shortlist and hand it to full-text acquisition. Sources: '
+                + json.dumps(readable, ensure_ascii=True, separators=(',', ':')))
     return [a for a in offered if a['capability_id'] in context.task_root['allowed_capabilities']]
 
 

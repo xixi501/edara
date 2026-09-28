@@ -1509,6 +1509,13 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
             }
         if capability_id == EVIDENCE_GRAPH_CAPABILITY:
             return {
+                "evidence_plan_sha256": str(
+                    latest_output(
+                        store,
+                        EVIDENCE_QUERY_CAPABILITY,
+                        "evidence_plan_sha256",
+                    )
+                ),
                 "focus_portfolio_sha256": str(
                     latest_output(
                         store, ATOM_FOCUS_CAPABILITY, "focus_portfolio_sha256"

@@ -39,6 +39,28 @@ class LiveLiteratureProvider:
         self.injected = fault_already_injected
         self.providers = tuple(providers)
 
+    def provider_availability(self, provider: str) -> str:
+        """Expose the run-scoped discovery capability view to the planner."""
+        checker = getattr(self.adapter, "provider_availability", None)
+        if callable(checker):
+            return str(checker(provider, operation="search"))
+        return "healthy" if provider in self.providers else "disabled"
+
+    def available_providers(self) -> tuple[str, ...]:
+        checker = getattr(self.adapter, "available_providers", None)
+        if callable(checker):
+            return tuple(checker(self.providers, operation="search"))
+        return tuple(self.providers)
+
+    def is_provider_available(self, provider: str) -> bool:
+        return self.provider_availability(provider) == "healthy"
+
+    def availability_snapshot(self, providers=None):
+        snapshot = getattr(self.adapter, "availability_snapshot", None)
+        if callable(snapshot):
+            return snapshot(self.providers if providers is None else providers)
+        return None
+
     @staticmethod
     def _row(paper: SearchPaper) -> dict[str, object]:
         provider = str(paper.provider).casefold()

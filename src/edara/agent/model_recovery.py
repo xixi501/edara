@@ -161,7 +161,7 @@ def recover_unknown_dispatch(
     created_at: str | None = None,
 ):
     """Explicitly replace one dispatched call whose process ended without a response."""
-    from .call_journal import ModelCallJournal
+    from .call_journal import CallOutcomeUnknown, ModelCallJournal
 
     if not isinstance(reason, str) or not reason.strip():
         raise StateStoreError('Unknown dispatch recovery requires a reason.')
@@ -171,10 +171,35 @@ def recover_unknown_dispatch(
     old = view.get('model_calls', call_id)
     if old is None:
         raise StateStoreError('Unknown dispatch recovery requires a captured model call.')
+    current = latest_call(view, call_id)
+    if current['call_id'] != call_id:
+        return current['call_id']
+    if old['phase'] != 'dispatched' or old['response_ref'] is not None:
+        raise StateStoreError('Unknown dispatch recovery requires one unresolved dispatched call.')
+    journal = ModelCallJournal(store)
+    if validate_transition not in store._validators.values():
+        raise StateStoreError('Replacement calls require their interruption validator.')
+    configured = policy(view)
+    if configured is None:
+        raise CallOutcomeUnknown('Frozen configuration does not authorize model call replacement.')
+    if old.get('retry', {}).get('index', 0) >= len(configured['retry_delays_seconds']):
+        raise CallOutcomeUnknown('Model replacement allowance is exhausted.')
+    from .run_control import control_batch, run_status, validate_model_call_cost
+    from .model_budget_state import validate_model_call_budget
+    status = run_status(view, fast=True)['status']
+    if status not in {'paused', 'running'}:
+        raise StateStoreError('Model replacement requires a running or paused run.')
     interruption_ref = view.reference('model_interruptions', call_id)
+    if interruption_ref is not None:
+        diagnostic = transfer(view, view.read_object(interruption_ref))
+        if not retryable(diagnostic):
+            raise StateStoreError('Explicit replacement requires an unresolved eligible transfer.')
+    # Reuse the preparation gates before any object, event or control write.
+    # Shared campaign reservations remain a separate send-time authorization.
+    candidate = dict(old, phase='prepared')
+    validate_model_call_budget(view, candidate)
+    validate_model_call_cost(view, candidate)
     if interruption_ref is None:
-        if old['phase'] != 'dispatched' or old['response_ref'] is not None:
-            raise StateStoreError('Unknown dispatch recovery requires one unresolved dispatched call.')
         request_ref = ObjectRef.parse(old['request_ref'])
         empty_sha256 = hashlib.sha256(b'').hexdigest()
         value = {
@@ -210,13 +235,7 @@ def recover_unknown_dispatch(
             ),
         )
         view = store.view()
-    else:
-        diagnostic = transfer(view, view.read_object(interruption_ref))
-        if not retryable(diagnostic):
-            raise StateStoreError('Explicit replacement requires an unresolved eligible transfer.')
-
-    from .run_control import control_batch, run_status
-    if run_status(view, fast=True)['status'] == 'paused':
+    if status == 'paused':
         store.commit(
             view.state_ref,
             control_batch(
@@ -226,12 +245,7 @@ def recover_unknown_dispatch(
                 created_at=created_at or datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
             ),
         )
-        view = store.view()
-
-    current = latest_call(view, call_id)
-    if current['call_id'] != call_id:
-        return current['call_id']
-    return replacement(ModelCallJournal(store), call_id, reason=reason)
+    return replacement(journal, call_id, reason=reason)
 
 
 def active_calls(view):

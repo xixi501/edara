@@ -200,6 +200,32 @@ class ResearchEvidenceAgentKernel:
                 "plan_node_id": selected["node_id"],
                 "description": "Request independent verification of the Stage 0--2 evidence prefix.",
             }
+        excluded_candidates: list[dict[str, object]] = []
+        ready_ids = {draft.plan_node_id for draft in action_drafts}
+        owned = set()
+        for coordinator in self.coordinators.coordinators:
+            owned.update(coordinator.capability_ids)
+        for node in plan["nodes"]:
+            state = node["state"]
+            capability = str(node["capability_id"])
+            if state == "ready" and node["node_id"] not in ready_ids:
+                reason = ("not_authorized" if self.context is not None and self.context.task_root
+                          and capability not in self.context.task_root["allowed_capabilities"]
+                          else "capability_not_assembled" if capability not in owned
+                          else "duplicate_or_exhausted")
+                excluded_candidates.append({"candidate_id": node["node_id"], "excluded_reason": reason})
+            elif state in {"pending", "running"}:
+                excluded_candidates.append({"candidate_id": node["node_id"], "excluded_reason": "waiting_subtask"})
+            elif state == "blocked":
+                excluded_candidates.append({"candidate_id": node["node_id"], "excluded_reason": "missing_input"})
+        route_exhausted = not action_drafts and not any(
+            node["state"] in {"pending", "running"} for node in plan["nodes"]
+        )
+        direction_actions: list[dict[str, object]] = []
+        if primary is None and not action_drafts and self.context is not None and hasattr(self.context.store, "view"):
+            from .task_control import direction_control_options
+            direction_actions = direction_control_options(
+                self.context.store.view, plan_node_id=sorted(nodes)[0], route_exhausted=route_exhausted)
         focus = primary or {
             "action_type": "pause",
             "capability_id": "agent.control.pause",
@@ -211,6 +237,8 @@ class ResearchEvidenceAgentKernel:
             actions.append({"action_id": self._legal_id(primary), **primary})
         elif primary is not None and primary["action_type"] == "propose_finish":
             actions.append({"action_id": self._legal_id(primary), **primary})
+        elif direction_actions:
+            actions.extend({"action_id": self._legal_id(action), **action} for action in direction_actions)
         else:
             for draft in action_drafts:
                 action = draft.as_mapping()
@@ -227,12 +255,15 @@ class ResearchEvidenceAgentKernel:
         ) and planning is None
         if bound_topic:
             actions = [dict(action, action_id=action['capability_id']) for action in actions]
+        from .task_control import diagnose_actions
         return PreparedAgentTurn(
             plan_node=dict(nodes[str(focus["plan_node_id"])]),
             legal_actions=tuple(actions),
             obligation_state_sha256=obligation_sha,
             obligation_state=obligation_state,
             materials=() if bound_topic else None,
+            diagnostics=diagnose_actions(actions, excluded=excluded_candidates,
+                                         route_exhausted=route_exhausted),
         )
 
     def prepare_context_management_turn(self, plan: Mapping[str, object]) -> PreparedAgentTurn | None:
@@ -359,6 +390,18 @@ class ResearchEvidenceAgentKernel:
     def prepare_native_invocation(self, *, view, capability_id: str, plan_node_id: str) -> PreparedSkillInvocation:
         from .native_routing import native_routing_context
 
+        def bound(inputs):
+            values = dict(inputs)
+            from .task_control import research_request_for_node
+            request = research_request_for_node(view, plan_node_id)
+            if request is not None:
+                request_sha = request["request_sha256"]
+                prior = values.get("research_request_sha256")
+                if prior is not None and prior != request_sha:
+                    raise ArtifactValidationError("Skill inputs bind another research request.")
+                values["research_request_sha256"] = request_sha
+            return values
+
         context = native_routing_context(view)
         ready = [node for node in context.plan["nodes"] if node["node_id"] == plan_node_id
                  and node["capability_id"] == capability_id and node["state"] == "ready"]
@@ -375,7 +418,7 @@ class ResearchEvidenceAgentKernel:
             nodes = {n['node_id']: n for n in context.plan['nodes']}
             if any(nodes[key]['state'] != 'verified' for key in ready[0]['dependencies']):
                 raise ArtifactValidationError('Revision inputs changed after selection; select current materials again.')
-            return PreparedSkillInvocation(inputs=original['inputs'])
+            return PreparedSkillInvocation(inputs=bound(original['inputs']))
         request = view.get('repair_requests', plan_node_id)
         if request is not None:
             from .store_v2 import ObjectRef
@@ -387,9 +430,9 @@ class ResearchEvidenceAgentKernel:
                 original = view.read_object(ObjectRef.parse(feedback['prepared_ref']))['invocation']
                 if original['capability_id'] != capability_id:
                     raise ArtifactValidationError('Repair capability differs from its original attempt.')
-                return PreparedSkillInvocation(inputs=original['inputs'])
+                return PreparedSkillInvocation(inputs=bound(original['inputs']))
         owner = self.coordinator_for(context, capability_id)
-        return PreparedSkillInvocation(inputs=owner.prepare_invocation(context, ready[0]))
+        return PreparedSkillInvocation(inputs=bound(owner.prepare_invocation(context, ready[0])))
 
     def reduce_native_execution(self, *, view, invocation_id: str, result, output_refs):
         """Derive continuations from a prepared Skill without exposing a writer."""

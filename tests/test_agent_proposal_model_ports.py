@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from copy import deepcopy
 import pytest
 from edara.agent.proposal_model_ports import (
     ProposalModelProposer,
     ProposalModelReviewer,
 )
+from edara.agent.proposal_contracts import build_proposal_model_input, validate_proposal_evidence_view
+from edara.agent.contracts import canonical_json_bytes
+from edara.agent.research_context import request_token_upper_bound
 from edara.agent.proposal_skills import HYPOTHESIS_COMPOSE_CAPABILITY, DESIGN_REVIEW_CAPABILITY
 from edara.errors import ArtifactValidationError
 import proposal_fixture
@@ -61,7 +65,12 @@ def test_model_ports_preserve_inputs_and_metered_results(operation):
     assert arguments == original
     assert len(port.model.calls) == 1
     system, request = port.model.calls[0]
-    assert request["inputs"] == original
+    expected_inputs = deepcopy(original)
+    if "evidence_view" in expected_inputs:
+        expected_inputs["evidence_view"] = build_proposal_model_input(
+            expected_inputs["evidence_view"]
+        )
+    assert request["inputs"] == expected_inputs
     assert "source quotations" in system
     assert receipt == port.model.last_receipt
     assert usage == port.model.last_usage
@@ -70,8 +79,13 @@ def test_model_ports_preserve_inputs_and_metered_results(operation):
         assert isinstance(payload, list)
         assert "Review the candidate, method and experiment jointly" in request["instruction"]
     if "evidence_view" in arguments:
-        quote = a["view"]["evidence"][0]["source_quote"]
-        assert quote == request["inputs"]["evidence_view"]["evidence"][0]["source_quote"]
+        source = a["view"]["evidence"][0]
+        projected = request["inputs"]["evidence_view"]["evidence"][0]
+        assert projected["source_statement"] == source["source_statement"]
+        assert projected["need"] == "direct_validation"
+        assert projected["source_quote_sha256"] == source["source_quote_sha256"]
+        assert projected["quote_is_statement"] is True
+        assert "complete direct source binding" in request["instruction"]
     if operation == "design_experiment":
         contract = request["output_contract"]
         assert "dataset, model, code, evaluator, dependency, or input" in contract["assets"]
@@ -82,6 +96,32 @@ def test_model_ports_preserve_inputs_and_metered_results(operation):
         assert "1 to 64" in contract["repetitions"]
 
 
+def test_run07_shape_projection_fits_without_sharding():
+    """The v4 reference-heavy shape must fit after deterministic projection."""
+    workspace = FIXTURE["MemoryWorkspace"]()
+    source = FIXTURE["_joint_base_artifacts"](workspace)["view"]
+    template = source["evidence"][0]
+    rows = [dict(template, evidence_id=f"evidence-fixture-{index:02d}") for index in range(70)]
+    body = dict(source, evidence=rows)
+    body.pop("evidence_view_id")
+    body["evidence_view_id"] = "proposal-evidence-" + hashlib.sha256(canonical_json_bytes(body)).hexdigest()
+    view = validate_proposal_evidence_view(body)
+    projected = build_proposal_model_input(view)
+    full_request = {"operation": "compose_hypothesis", "inputs": {"evidence_view": view}}
+    compact_request = {"operation": "compose_hypothesis", "inputs": {"evidence_view": projected}}
+    full_bound = request_token_upper_bound([
+        {"role": "system", "content": "Return exactly the requested JSON object."},
+        {"role": "user", "content": canonical_json_bytes(full_request).decode("utf-8")},
+    ])
+    compact_bound = request_token_upper_bound([
+        {"role": "system", "content": "Return exactly the requested JSON object."},
+        {"role": "user", "content": canonical_json_bytes(compact_request).decode("utf-8")},
+    ])
+    assert full_bound > 80_000
+    assert compact_bound < 80_000
+    assert projected["projection_sha256"] == hashlib.sha256(
+        canonical_json_bytes({key: value for key, value in projected.items() if key != "projection_sha256"})
+    ).hexdigest()
 def test_model_ports_flow_through_existing_skills_and_reviewer_rejection():
     workspace, a, proposer, reviewer = setup_ports()
     registry = FIXTURE["_registry"](workspace, proposer=proposer, reviewer=reviewer)

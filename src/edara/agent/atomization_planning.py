@@ -127,6 +127,77 @@ def _source_retry_allowed(candidate, prior):
     return bool(current - attempted)
 
 
+def _parse_failure_fingerprints(context, dependency_id):
+    """Return prior parse failure identities for one frozen full-text input.
+
+    A failed parser attempt is evidence, not a disposable planning hint.  The
+    same PDF/error/runtime identity may be offered once for an explicit Policy
+    retry, but a second identical failure cannot create another node.  A new
+    parser fingerprint or changed input produces a new identity and remains a
+    valid route.
+    """
+    from .research_capability_routing import execution_history
+    from .research_capability_routing import outputs_by_node
+    target = outputs_by_node(context.store).get(dependency_id, {}).get('fulltext_index_sha256')
+    fingerprints = []
+    for item in execution_history(context.store):
+        invocation = item['skill_invocation']
+        if invocation['capability_id'] != PDF_PARSE_CAPABILITY:
+            continue
+        if target is not None and invocation.get('inputs', {}).get('fulltext_index_sha256') != target:
+            continue
+        result = item.get('skill_result', {})
+        outputs = result.get('outputs', {}) if isinstance(result, dict) else {}
+        config_sha = outputs.get('parser_config_sha256')
+        if not isinstance(config_sha, str):
+            continue
+        index_sha = outputs.get('parsed_index_sha256')
+        if not isinstance(index_sha, str):
+            continue
+        try:
+            index = context.workspace.read_json(index_sha)
+            papers = [context.workspace.read_json(ref) for ref in index['items']]
+        except (KeyError, TypeError, ValueError, OSError):
+            continue
+        for paper in papers:
+            if paper.get('status') in {'failed', 'unavailable'}:
+                fingerprints.append((paper.get('pdf_sha256'), paper.get('parser_version'),
+                                     paper.get('error_code'), target, config_sha,
+                                     invocation.get('source_state_ref', {}).get('sha256')))
+    return tuple(fingerprints)
+
+
+def _retry_parse_allowed(context, dependency_id):
+    """Permit a retry only while it can add new evidence about the failure."""
+    prior = _parse_failure_fingerprints(context, dependency_id)
+    if not prior:
+        return True
+    from .research_capability_routing import outputs_by_node
+    fulltext = outputs_by_node(context.store).get(dependency_id, {})
+    index_sha = fulltext.get('fulltext_index_sha256')
+    if not isinstance(index_sha, str):
+        return False
+    try:
+        index = context.workspace.read_json(index_sha)
+        receipts = [context.workspace.read_json(ref) for ref in index['items']]
+    except (KeyError, TypeError, ValueError, OSError):
+        return False
+    from edara.pdf_process import parser_config_fingerprint, parser_fingerprint
+    current_parser = 'runtime-' + parser_fingerprint()[:32]
+    current_config = parser_config_fingerprint()
+    # A matching PDF, fulltext input, parser fingerprint, config and source
+    # StateRef is terminal. Any audited identity change is a new route.
+    for receipt in receipts:
+        if receipt.get('status') != 'acquired':
+            continue
+        pdf_sha = receipt.get('pdf_sha256')
+        if not any(key[0] == pdf_sha and key[1] == current_parser
+                   and key[3] == index_sha and key[4] == current_config
+                   for key in prior):
+            return True
+    return False
+
+
 def choices(context, *, supplement=False):
     from .research_capability_routing import research_node, outputs_by_node
     from .discovery_planning import choices as discovery_choices
@@ -232,8 +303,17 @@ def choices(context, *, supplement=False):
                         + json.dumps(dict(candidate_id=paper['candidate_id'], section=section), ensure_ascii=True),
                         [section_id(chunk_sha, section)])
         elif capability == PASSAGE_RANK_CAPABILITY:
+            selections = [context.workspace.read_json(sha) for sha in
+                          context.workspace.read_json(outputs[key]['selection_index_sha256'])['items']]
+            passages = []
+            for selection in selections:
+                chunks = context.workspace.read_json(selection['chunk_index_sha256'])
+                passages.append(dict(candidate_id=chunks['candidate_id'], query=selection['query'],
+                    sections=sorted({chunk['section'] for chunk in chunks['chunks']
+                                     if chunk['chunk_id'] in selection['selected_chunk_ids']})))
             add(ATOM_PLAN_CAPABILITY, [key], 'Plan source-bound atoms from these selected passages. '
-                'Use research_intent to address the original question or the concrete review feedback.')
+                'Use research_intent to address the original question or the concrete review feedback. Sources: '
+                + json.dumps(passages, ensure_ascii=True, separators=(',', ':')))
         elif capability == ATOM_REVIEW_CAPABILITY:
             review = context.workspace.read_json(outputs[key]['atom_review_sha256'])
             atoms = context.workspace.read_json(review['atom_set_sha256'])['atoms']
@@ -249,8 +329,14 @@ def choices(context, *, supplement=False):
                         for a in group], ensure_ascii=True, separators=(',', ':')), [a['atom_id'] for a in group])
         elif capability == FULLTEXT_ACQUIRE_CAPABILITY and any(
                 p['capability_id'] == PDF_PARSE_CAPABILITY and key in p['dependencies'] and p['state'] == 'failed'
-                for p in nodes.values()):
-            add(PDF_PARSE_CAPABILITY, [key], 'Retry parsing this saved source only if the failure is now resolvable.')
+                for p in nodes.values()) and _retry_parse_allowed(context, key):
+            receipts = [context.workspace.read_json(sha) for sha in
+                        context.workspace.read_json(outputs[key]['fulltext_index_sha256'])['items']]
+            sources = [dict(candidate_id=receipt['candidate_id'], status=receipt['status'],
+                            acquisition_reason_codes=[attempt['reason_code'] for attempt in receipt['attempts']])
+                       for receipt in receipts]
+            add(PDF_PARSE_CAPABILITY, [key], 'Retry parsing this saved source only if the failure is now resolvable. Sources: '
+                + json.dumps(sources, ensure_ascii=True, separators=(',', ':')))
     if offered:
         offered[0]['description'] += '\nStage 1 feedback: ' + json.dumps(feedback, ensure_ascii=True, separators=(',', ':'))
     return [a for a in offered if a['capability_id'] in context.task_root['allowed_capabilities']]

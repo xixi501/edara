@@ -196,6 +196,22 @@ def test_insufficient_review_preserves_material_without_active_evidence(tmp_path
         assert store.verify()["verdict"] == "passed"
 
 
+def test_all_insufficient_relations_continue_to_coverage_without_stalling(tmp_path):
+    """A scientific relation rejection remains reviewable and reaches coverage."""
+    with open_store(tmp_path, create=True) as store:
+        registry, reviewer, _ = setup(store, initialize=True)
+        reviewer.insufficient = True
+        execute(store, *until_review(store, registry, reviewer), reviewer)
+
+        graph_result, _ = execute(store, *next_invocation(store, registry), reviewer)
+        assert graph_result["outputs"]["accepted_relation_count"] == 0
+
+        coverage_result, _ = execute(store, *next_invocation(store, registry), reviewer)
+        assert coverage_result["outputs"]["open_gap_count"] > 0
+        assert all(node["state"] != "failed" for node in read_plan(store.view())["nodes"])
+        assert store.verify()["verdict"] == "passed"
+
+
 def test_material_completion_requires_all_graph_relations(tmp_path):
     from edara.agent.completion_checks import evaluate_evidence_state
     from edara.agent.task_state import read_task_root

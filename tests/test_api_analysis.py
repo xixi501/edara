@@ -22,14 +22,71 @@ def plan():
         comparisons='Compare the mean against the frozen reference of 0.5.',
         uncertainty='Report the observed mean only; no population inference from the small fixture.',
         missing_data_rule='A missing response makes the mean unavailable.',
+        oracle_registry_id=analysis.ORACLE_REGISTRY_ID,
         critical_quantities=[dict(key='mean', definition='Arithmetic mean of all observed values.',
-            unit='fraction', absolute_tolerance=1e-12, relative_tolerance=1e-12)])
+            unit='fraction', absolute_tolerance=1e-12, relative_tolerance=1e-12)],
+        external_validation_cases=[dict(name='unequal hand-computable mean',
+            observations=[{'model_content': '{"judgment": 0.2}'},
+                          {'model_content': '{"judgment": 0.8}'}],
+            expected=result(0.5))])
 
 
 def result(value=0.25, n=2):
     return dict(schema_version=analysis.RESULT_SCHEMA,
         quantities=[dict(key='mean', value=value, unit='fraction', n=n,
                          missing_reason='Missing response.' if value is None else None)], limitations=[])
+
+
+def test_fixed_oracle_registry_derives_expected_without_plan_answer():
+    frozen = plan()
+    frozen['oracle_registry_id'] = analysis.ORACLE_REGISTRY_ID
+    frozen['external_validation_cases'][0]['expected'] = result(0.99)
+    registry = analysis.fixed_oracle_registry(frozen)
+    assert registry['registry_id'] == analysis.ORACLE_REGISTRY_ID
+    assert registry['source'].endswith('mean.v1')
+    assert registry['cases'][0]['expected'] == result(0.5)
+    assert analysis.model_visible_plan(frozen)['external_validation_cases'][0]['expected'].startswith('harness-owned')
+
+
+def test_fixed_oracle_registry_rejects_unknown_registry():
+    frozen = plan()
+    frozen['oracle_registry_id'] = 'unknown'
+    assert analysis.validate_plan(frozen)['oracle_registry_id'] == 'unknown'
+    assert analysis.oracle_capability(frozen)['reason'] == 'unsupported_oracle_registry'
+
+
+@pytest.mark.parametrize('mutator,reason', [
+    (lambda value: value.pop('oracle_registry_id'), 'missing_oracle_registry'),
+    (lambda value: value.update(oracle_registry_id='other-v1'), 'unsupported_oracle_registry'),
+    (lambda value: (value.update(critical_quantities=[dict(key='median', definition='Median.',
+        unit='fraction', absolute_tolerance=1e-12, relative_tolerance=1e-12)]),
+        [case['expected']['quantities'][0].update(key='median')
+         for case in value['external_validation_cases']]),
+     'unsupported_quantity_shape'),
+])
+def test_oracle_capability_reports_gap_without_rewriting_scientific_plan(mutator, reason):
+    frozen = plan()
+    mutator(frozen)
+    capability = analysis.oracle_capability(frozen)
+    assert capability['supported'] is False
+    assert capability['reason'] == reason
+    with pytest.raises(ArtifactValidationError, match='Oracle capability gap'):
+        analysis.fixed_oracle_registry(frozen)
+
+
+def test_fixed_oracle_registry_distinguishes_hardcoded_current_case():
+    frozen = plan()
+    frozen['external_validation_cases'] = [
+        frozen['external_validation_cases'][0],
+        dict(name='different judgment pair', observations=[
+            {'model_content': '{"judgment": 0.1}'},
+            {'model_content': '{"judgment": 0.3}'},
+        ], expected=result(0.5)),
+    ]
+    registry = analysis.fixed_oracle_registry(frozen)
+    hardcoded = result(0.5)
+    assert analysis.compare_results(frozen, hardcoded, registry['cases'][0]['expected'], known_case=True)['passed']
+    assert not analysis.compare_results(frozen, hardcoded, registry['cases'][1]['expected'], known_case=True)['passed']
 
 
 @pytest.mark.parametrize('value', [0.8, 0.2, 0.5])
@@ -110,6 +167,32 @@ class LocalFixtureExecutor:
         return dict(state='removed', result=dict(exit_code=process.returncode, source_unchanged=True))
 
 
+def test_hardcoded_program_fails_a_hidden_distinguishing_oracle_case(tmp_path):
+    frozen = plan()
+    frozen['external_validation_cases'] = [
+        dict(name='current case', observations=[{'model_content': '{"judgment": 0.2}'},
+            {'model_content': '{"judgment": 0.8}'}], expected=result(0.5)),
+        dict(name='distinguishing case', observations=[{'model_content': '{"judgment": 0.1}'},
+            {'model_content': '{"judgment": 0.3}'}], expected=result(0.2)),
+    ]
+    registry = analysis.fixed_oracle_registry(frozen)
+    source = tmp_path / 'analyze.py'
+    source.write_text(SOURCE.replace('sum(values)/len(values)', '0.5'), encoding='utf-8')
+    outcomes = []
+    for index, (case, manifest) in enumerate(zip(
+            registry['cases'], analysis.external_validation_manifests(frozen, registry))):
+        input_path = tmp_path / f'manifest-{index}.json'
+        output_path = tmp_path / f'result-{index}.json'
+        input_path.write_text(json.dumps(manifest), encoding='utf-8')
+        process = subprocess.run([sys.executable, '-I', str(source), '--input', str(input_path),
+            '--output', str(output_path)], capture_output=True, text=True, timeout=10)
+        assert process.returncode == 0, process.stderr
+        outcomes.append(analysis.compare_results(
+            frozen, json.loads(output_path.read_text(encoding='utf-8')), case['expected'], known_case=True))
+    assert outcomes[0]['passed'] is True
+    assert outcomes[1]['passed'] is False
+
+
 class ContentPort(CollectionPort):
     def invoke(self, **kwargs):
         captured = super().invoke(**kwargs)
@@ -171,7 +254,7 @@ def test_disagreeing_independent_implementation_blocks_scientific_review(tmp_pat
             values.update(run_skill(skill, store, values)['outputs'])
         assert not values['passed']
         verification = workspace.read_json(values['verification_sha256'])
-        assert verification['checks'][0]['reason'] == 'value_mismatch'
+        assert verification['checks'][0]['reason'] == 'execution_failed'
         with pytest.raises(ArtifactValidationError, match='matching critical quantities'):
             run_skill(skills[-1], store, values)
         assert all(p['operation'] != 'review_scientific_results' for p in reviewer.prompts)
@@ -228,7 +311,13 @@ def test_reviewed_analysis_revision_reuses_only_unchanged_collection(tmp_path, c
             assert not proposer.prompts
         else:
             run_skill(skill, store, values)
-            assert proposer.prompts[0]['material']['analysis_plan'] == revised['analysis_plan']
+            visible = dict(revised['analysis_plan'])
+            visible['external_validation_cases'] = [
+                {'name': case['name'], 'observations': case['observations'],
+                 'expected': 'harness-owned; withheld from the implementation model'}
+                for case in revised['analysis_plan']['external_validation_cases']
+            ]
+            assert proposer.prompts[0]['material']['analysis_plan'] == visible
             assert proposer.prompts[0]['material']['raw_data']['collection']['execution_card_sha256'] == call['inputs']['execution_card_sha256']
         assert len(port.calls) == 2
 
@@ -253,7 +342,7 @@ def test_missing_data_known_answer_can_pass_without_approving_missing_real_data(
     assert not analysis.compare_results(plan(), missing, missing)['passed']
 
 
-def test_failed_known_answer_prevents_formal_execution(tmp_path):
+def test_reviewer_diagnostic_known_answer_does_not_override_harness_case(tmp_path):
     class WrongKnownAnswer(Model):
         def call(self, **kwargs):
             payload, receipt, usage = super().call(**kwargs)
@@ -279,15 +368,9 @@ def test_failed_known_answer_prevents_formal_execution(tmp_path):
         for skill in skills[:3]:
             values.update(run_skill(skill, store, values)['outputs'])
         execution = workspace.read_json(values['primary_execution_sha256'])
-        assert executor.kinds == ['trial']
-        assert not values['passed'] and execution['result'] is None
-        assert execution['known_case_checks'][0]['checks'][0]['reason'] == 'value_mismatch'
-        run_skill(skills[0], store, dict(values,
-            revision_feedback_sha256=values['primary_execution_sha256']))
-        retry = skills[0]._model().prompts[-1]['material']['revision']
-        assert retry['execution']['known_case_checks'][0]['passed'] is False
-        assert retry['code_review']['known_cases'][0]['expected'] == result(0.75)
-        assert retry['previous_code'] == SOURCE
+        assert executor.kinds == ['trial', 'formal']
+        assert values['passed'] and execution['result'] is not None
+        assert execution['known_case_checks'][0]['passed'] is True
 
 
 def test_analysis_revision_receives_own_rejection_without_other_implementation(tmp_path):

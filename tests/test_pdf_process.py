@@ -34,8 +34,11 @@ def child(monkeypatch,code):
     original=subprocess.Popen
     calls=[]
     def launch(args,**kwargs):
-        assert args==[sys.executable,'-I','-B','-m','edara.pdf_worker']
-        process=original([sys.executable,'-I','-B','-c',code],**kwargs)
+        assert args[:3]==[sys.executable,'-I','-B'] and args[3]=='-c'
+        assert 'edara.pdf_worker' in args[4] and 'sys.path.insert' in args[4]
+        source_root = repr(str(Path(p.__file__).resolve().parent.parent))
+        process=original([sys.executable,'-I','-B','-c',
+            'import sys;sys.path.insert(0,'+source_root+');'+code],**kwargs)
         calls.append(process)
         return process
     monkeypatch.setattr(p.subprocess,'Popen',launch)
@@ -45,6 +48,19 @@ def child(monkeypatch,code):
 def pdf(tmp_path):
     path=tmp_path/'synthetic.pdf';path.write_bytes(b'%PDF-synthetic-local-input')
     return path
+
+
+def test_isolated_worker_preflight_uses_current_package_root(monkeypatch):
+    class Completed:
+        returncode = 0
+        stdout = 'edara.pdf_worker\n'
+        stderr = ''
+    seen = {}
+    monkeypatch.setattr(p.subprocess, 'run', lambda command, **kwargs: (seen.setdefault('command', command), Completed())[1])
+    result = p.parser_runtime_preflight()
+    assert result['status'] == 'available'
+    assert seen['command'][:3] == [sys.executable, '-I', '-B']
+    assert 'edara.pdf_worker' in seen['command'][4]
 
 
 def test_fixed_child_success_has_verified_text_no_keys_and_exits_per_paper(tmp_path,monkeypatch):
@@ -98,6 +114,7 @@ def test_parent_hard_termination_ends_its_parser_child(tmp_path):
     parent_code='''
 import sys,subprocess
 from pathlib import Path
+sys.path.insert(0,''' + repr(str(Path(p.__file__).resolve().parent.parent)) + ''')
 from edara import pdf_process as p
 original=subprocess.Popen
 p.subprocess.Popen=lambda args,**kwargs:original([sys.executable,'-I','-B','-c',sys.argv[3]],**kwargs)

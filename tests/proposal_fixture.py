@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from copy import deepcopy
+from pathlib import Path
 from typing import Mapping
 from edara.agent.contracts import ACTION_ATTEMPT_SCHEMA, EVIDENCE_SCHEMA, canonical_json_bytes, validate_action_attempt, validate_evidence
 from edara.agent.proposal_contracts import build_complete_experiment_plan, build_hypothesis_candidate, build_hypothesis_review, build_hypothesis_set, build_method_design, build_minimum_experiment_plan, build_problem_anchor, build_proposal_evidence_view
@@ -243,6 +244,12 @@ def _complete_experiment_payload() -> dict[str, object]:
             "critical_quantities": [{"key": "paired_error_reduction",
                 "definition": "Mean baseline minus correction absolute error.", "unit": "error",
                 "absolute_tolerance": 1e-12, "relative_tolerance": 1e-12}],
+            "external_validation_cases": [{"name": "two-seed fixed contrast",
+                "observations": [{"model_content": "{\"baseline\": 0.8, \"correction\": 0.4}"},
+                                  {"model_content": "{\"baseline\": 0.6, \"correction\": 0.2}"}],
+                "expected": {"schema_version": "edara.api-analysis-result/v1",
+                    "quantities": [{"key": "paired_error_reduction", "value": 0.4,
+                        "unit": "error", "n": 2, "missing_reason": None}], "limitations": []}}],
         },
         "experiment_kind": "exploratory",
         "research_question": "Does a fixed residual correction reduce development-set error under equal compute?",
@@ -354,11 +361,13 @@ def _w11_source_bundle(
     relation = build_evidence_relation(
         target_atom_id="atom-fixture",
         statement_sha256=statement_ref["sha256"],
+        requested_need="direct_validation",
         relation="supports",
         status="accepted",
-        source_entailment=True,
-        relation_entailment=True,
-        scope_consistent=True,
+        quote_location_accurate=True,
+        proposition_supported=True,
+        condition_mechanism_sufficient=True,
+        cross_sentence_complete=True,
         reason_code="relation_verified",
         reviewer_identity=REVIEWER_IDENTITY,
         reviewer_receipt_sha256=relation_receipt_ref["sha256"],
@@ -561,6 +570,12 @@ def _base_artifacts(workspace: MemoryWorkspace) -> dict[str, object]:
     return {**values, **{f"{name}_sha": digest for name, digest in refs.items()}}
 
 
+def _legacy_base_artifacts() -> dict[str, object]:
+    """Read the immutable T1 semantic fixture without constructing a new v2 relation."""
+    path = Path(__file__).parent / "fixtures" / "t1-proposal-semantics.json"
+    return json.loads(path.read_text(encoding="utf-8"))["expected"]
+
+
 def _complete_base_artifacts(workspace: MemoryWorkspace) -> dict[str, object]:
     """Current v2 handoff fixture without changing the frozen T1 fixture."""
     values = _base_artifacts(workspace)
@@ -583,7 +598,7 @@ def _joint_base_artifacts(workspace: MemoryWorkspace) -> dict[str, object]:
             name: ObjectRef("proposal-fixture", kind, schema, item[digest], 1).as_dict()
             for name, kind, schema, digest in (
                 ("evidence_ref", "evidence", "edara.agent-evidence/v2", "evidence_sha256"),
-                ("artifact_ref", "research_artifact", "edara.evidence-relation/v1", "artifact_sha256"),
+                ("artifact_ref", "research_artifact", "edara.evidence-relation/v2", "artifact_sha256"),
                 ("statement_ref", "research_artifact", "edara.evidence-statement/v1", "statement_sha256"),
             )
         }

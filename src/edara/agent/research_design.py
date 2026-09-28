@@ -8,6 +8,17 @@ CAPABILITY = 'proposal.research.bind'
 REQUEST_SCHEMA = 'edara.research-design-request/v1'
 
 
+def create_research_request(**kwargs):
+    """Proposal-stage safe point for the shared active-information contract."""
+    from .task_control import research_request_batch, research_request_entrypoint
+    store = kwargs.pop('store', None)
+    plan_node_id = kwargs.pop('plan_node_id', None)
+    request = research_request_entrypoint('proposal', **kwargs)
+    if store is not None:
+        store.commit(store.head(), research_request_batch(store, request, plan_node_id=plan_node_id))
+    return request
+
+
 def validate_request(value):
     from .discovery_planning import validate_discovery_request, REQUEST_SCHEMA as BASE_SCHEMA
     fields = {'schema_version', 'turn_ref', 'source_state_ref', 'research_intent', 'material_ids'}
@@ -52,7 +63,8 @@ def material_options(view):
         capability = call['capability_id']
         if capability == 'literature.search':
             ref = view.reference('research_artifacts', outputs['search_receipt_sha256'])
-            for index, candidate in enumerate(view.read_object(ref)['candidates']):
+            receipt = view.read_object(ref)
+            for index, candidate in enumerate(receipt['candidates']):
                 if candidate['doi']:
                     locator = 'https://doi.org/' + candidate['doi']
                 elif candidate['arxiv_id']:
@@ -62,6 +74,15 @@ def material_options(view):
                 add(ref, f'/candidates/{index}', candidate, dependencies=[call['plan_node_id']],
                     kind='source_statement', status='unreviewed', title=candidate['title'],
                     quote=candidate['abstract'], locator=locator)
+            if receipt.get('status') == 'inconclusive_provider':
+                providers = sorted({str(attempt.get('provider')) for attempt in receipt.get('attempts', [])})
+                add(ref, '/availability', receipt,
+                    dependencies=[call['plan_node_id']], kind='unresolved_question',
+                    status='uncertain', title='Literature coverage is inconclusive',
+                    quote=('All configured literature providers were unavailable during this run. '
+                           'The result does not establish that no relevant literature exists. '
+                           'Unavailable providers: ' + ', '.join(providers) + '.'),
+                    locator='provider://availability/' + ref.sha256)
         elif capability == 'literature.atom.review':
             review_ref = view.reference('research_artifacts', outputs['atom_review_sha256'])
             review = view.read_object(review_ref)
@@ -92,6 +113,7 @@ def material_options(view):
                     option['material']['kind'] == 'technical_atom'
                     and option['material']['scientific_status'] == 'accepted'
                 )
+                or option['material']['kind'] == 'unresolved_question'
             )
         }
     return options
@@ -117,20 +139,25 @@ def choices(context):
     from .run_control import control_config
     view, plan = context.store.view, context.plan
     if (CAPABILITY not in context.task_root['allowed_capabilities']
-            or control_config(view)['target'] != 'exploratory-experiment'
+            or control_config(view)['target'] not in {'proposal-prefix', 'exploratory-experiment'}
             or any(n['state'] in {'ready', 'pending'} for n in plan['nodes'])
             or any(n['capability_id'].startswith('proposal.') and n['state'] not in {'superseded', 'invalidated'}
                    for n in plan['nodes'])):
         return []
     projected = view.get('run_control', 'current') is not None
-    if projected and not _projected_evidence_chain_ready(context):
+    options = material_options(view)
+    has_provider_inconclusive = any(
+        option['material']['kind'] == 'unresolved_question'
+        for option in options.values()
+    )
+    if projected and not _projected_evidence_chain_ready(context) and not has_provider_inconclusive:
         return []
     scopes = [n['node_id'] for n in plan['nodes'] if n['state'] == 'verified'
               and n['capability_id'] == 'research.topic.frame']
     if len(scopes) != 1:
         return []
     offered = []
-    for key, option in sorted(material_options(view).items()):
+    for key, option in sorted(options.items()):
         node = research_node(CAPABILITY, sorted(set([scopes[0], *option['dependencies']])), key)
         node['node_id'] = node['node_id'].replace('node-', 'node-discovery-', 1)
         material = option['material']

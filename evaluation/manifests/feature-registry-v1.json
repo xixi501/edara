@@ -4966,7 +4966,8 @@
         "fixed_tests": [
           "tests/test_agent_proposal_model_ports.py::test_invalid_review_envelope_preserves_receipt_without_retry",
           "tests/test_agent_proposal_model_ports.py::test_model_ports_flow_through_existing_skills_and_reviewer_rejection",
-          "tests/test_agent_proposal_model_ports.py::test_model_ports_preserve_inputs_and_metered_results"
+          "tests/test_agent_proposal_model_ports.py::test_model_ports_preserve_inputs_and_metered_results",
+          "tests/test_agent_proposal_model_ports.py::test_run07_shape_projection_fits_without_sharding"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -5086,7 +5087,7 @@
       "expected_behavior": "A Shadow ProposalDesignCapabilityPack registers fine-grained problem-anchor, hypothesis and rival generation, prediction, mechanism, minimum-experiment, independent-review, revision and verification Skills under the existing Harness. The Kernel derives Proposal obligations and admits one to three non-filler candidates according to evidence disagreement and uncertainty; binds every scientific statement to active W11 canonical Evidence; preserves independently valid prefixes during hypothesis, method or experiment repair; emits a specific EvidenceGap and returns to W11 when the evidence root is missing or conflicting; and allows only an independent deterministic evaluator to approve a hash-bound diagnostic handoff to W13.",
       "feature_id": "P24-W12",
       "implementation": {
-        "boundary": "Additive Shadow-only Proposal contracts and Capability Skills, obligation-derived choices, adaptive one-to-three hypothesis candidates, independent review, local dependency-scoped revision, W11 EvidenceGap return, diagnostic execution-card compilation and focused offline fixtures. No legacy Stage 3 writer invocation, perfect up-front Proposal requirement, arbitrary tool execution, evaluator-only access, experiment execution, canonical writer switch, external Skill runtime installation or model training.",
+        "boundary": "Additive Shadow-only Proposal contracts and Capability Skills, obligation-derived choices, adaptive one-to-three hypothesis candidates, independent review, local dependency-scoped revision, W11 EvidenceGap return, diagnostic execution-card compilation and focused offline fixtures. No legacy Stage 3 writer invocation, perfect up-front Proposal requirement, arbitrary tool execution, evaluator-only access, experiment execution, canonical writer switch, external Skill runtime installation or model training. Proposal model requests use a deterministic Evidence projection with source hashes and a projection hash; native references remain audit-only and retrieval does not duplicate direct Evidence.",
         "commits": [],
         "paths": [
           "src/edara/agent/__init__.py",
@@ -5124,7 +5125,8 @@
           "src/edara/agent/skill_contracts.py",
           "src/edara/agent/store_v2.py",
           "src/edara/agent/task_state.py",
-          "src/edara/agent/turn_state.py"
+          "src/edara/agent/turn_state.py",
+          "src/edara/agent/research_context.py"
         ]
       },
       "non_goals": [
@@ -5333,7 +5335,13 @@
           "tests/test_research_history.py::test_history_cli_never_creates_model_ports",
           "tests/test_research_revision.py::test_completed_research_revision_runs_through_policy_and_preserves_history",
           "tests/test_research_revision.py::test_human_revision_supplements_evidence_before_rebinding_design",
-          "tests/test_state_store_benchmark.py::test_research_benchmark_measures_incremental_reads_and_full_audit"
+          "tests/test_state_store_benchmark.py::test_research_benchmark_measures_incremental_reads_and_full_audit",
+          "tests/test_api_analysis.py::test_reviewer_diagnostic_known_answer_does_not_override_harness_case",
+          "tests/test_paper_phase.py::test_paper_materials_and_manuscript_bind_existing_results",
+          "tests/test_agent_model_recovery.py::test_recovery_preflight_rejection_preserves_state",
+          "tests/test_agent_model_recovery.py::test_recovery_of_existing_replacement_does_not_resume_another_pause",
+          "tests/test_runtime_preflight.py::test_preflight_reports_explicit_model_recovery_without_enabling_legacy_config",
+          "tests/test_runtime_preflight.py::test_public_configs_explicitly_allow_bounded_recovery_and_legacy_config_remains_valid"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -5390,10 +5398,10 @@
           "P24-X9"
         ]
       },
-      "expected_behavior": "New runs have one authoritative Store, read-only historical inspection, explicit local revisions including after completion, collection-member and execution-lineage dependency impact, bounded source-bound contexts, independently rebuildable retrieval indexes and persistent engineering failure diagnostics in run-control v2. Skill context overflow preserves received responses and usage before returning control to Policy. Three failures of the same operation, implementation and normalized inputs restrict that operation, preserving alternatives. Human Proposal revisions may select supplemental discovery through the same Policy; new coverage retires dependent evidence views before fresh admission, and supplementation alone cannot resolve the revision request. Completion selects coverage bound to the active graph in StateRef sequence order. Derived index format changes require explicit rebuild; no native memory synchronization writes remain in authoritative history. Fixed-source growth benchmarks disclose incremental indexing and full audit costs separately from Policy acceptance.",
+      "expected_behavior": "New runs have one authoritative Store, read-only historical inspection, explicit local revisions including after completion, collection-member and execution-lineage dependency impact, bounded source-bound contexts, independently rebuildable retrieval indexes and persistent engineering failure diagnostics in run-control v2. Skill context overflow preserves received responses and usage before returning control to Policy. Three failures of the same operation, implementation and normalized inputs restrict that operation, preserving alternatives. Human Proposal revisions may select supplemental discovery through the same Policy; new coverage retires dependent evidence views before fresh admission, and supplementation alone cannot resolve the revision request. Completion selects coverage bound to the active graph in StateRef sequence order. Derived index format changes require explicit rebuild; no native memory synchronization writes remain in authoritative history. Fixed-source growth benchmarks disclose incremental indexing and full audit costs separately from Policy acceptance. Explicit recovery of an uncertain model call first performs a read-only eligibility check against the original frozen model_call_recovery policy, role, request identity, replacement chain and remaining budgets. Rejected recovery creates no interruption, replacement, reservation or run-control transition. Missing historical recovery policy remains disabled; neither current examples nor an operator command retroactively grants it. Already-recorded replacement recovery is idempotent and does not resume an unrelated paused state.",
       "feature_id": "P24-X10",
       "implementation": {
-        "boundary": "New same-source runs only; preserve original materials, failures, reviewer verdicts and budgets. Engineering acceptance ends at joint experimental design review. Prefix preflight requires research resources and campaign binding, not experiment Docker or PDF compilation; template intent follows the selected target. Windows run creation rejects non-ASCII paths before state creation or paid calls because the isolated Docling worker stages native files beneath the run directory.",
+        "boundary": "New same-source runs only; preserve original materials, failures, reviewer verdicts and budgets. Engineering acceptance ends at joint experimental design review. Prefix preflight requires research resources and campaign binding, not experiment Docker or PDF compilation; template intent follows the selected target. Windows run creation rejects non-ASCII paths before state creation or paid calls because the isolated Docling worker stages native files beneath the run directory. Recovery preflight reports enabled or disabled authorization, the frozen bounded delay list and automatic_retry=false. Public new-run examples explicitly declare delays [5, 30]; this does not enable automatic resending of uncertain dispatched calls. Explicit recovery preserves the old uncertain reservation and uses a separate bounded replacement under the same role and campaign budget. Historical runs and their frozen configurations remain unchanged.",
         "commits": [
           "565e89f831156da8af03d6e4d42fa79134a8e20c"
         ],
@@ -5457,7 +5465,13 @@
           "tests/test_agent_context_list_batches.py::test_list_resume_in_new_process_without_resending",
           "tests/test_agent_context_list_batches.py::test_persistent_truncation_stops_without_false_completion",
           "tests/test_agent_design_context_coverage.py::test_joint_review_requires_complete_goal_and_cross_batch_resolution",
-          "tests/test_agent_large_context_design.py::test_policy_preserves_whole_goal_through_bounded_reading"
+          "tests/test_agent_large_context_design.py::test_policy_preserves_whole_goal_through_bounded_reading",
+          "tests/test_agent_run_control.py::test_run_summary_is_versioned_and_exposes_action_diagnostics",
+          "tests/test_agent_context_list_batches.py::test_v3_relation_workload_preserves_all_93_pairs_and_resume_frontier",
+          "tests/test_agent_context_list_batches.py::test_v3_small_and_indivisible_work_use_soft_target_and_hard_limit",
+          "tests/test_agent_context_list_batches.py::test_v3_hard_limit_requires_split_and_preserves_invalid_feedback",
+          "tests/test_agent_context_list_batches.py::test_v3_truncation_forces_split_and_singleton_retries_are_bounded",
+          "tests/test_agent_context_list_batches.py::test_v2_routes_keep_historical_summary_and_large_batch_choices"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -5517,10 +5531,10 @@
           "P24-X10"
         ]
       },
-      "expected_behavior": "Freeze role-specific window budgets, losslessly compact requests, and expose executable alternative context routes through the existing Policy and journal. Preserve the original research goal and every required work item. Source-bound summaries and capability-specific flat batches must retain constraints, counterevidence, exact provenance and real per-call receipts. Resume completed batches without resending or charging again; truncation never becomes scientific evidence. Non-associative designs require bounded whole-goal synthesis and joint review after all required reading work.",
+      "expected_behavior": "Freeze role-specific window budgets, losslessly compact requests, and expose executable alternative context routes through the existing Policy and journal. Preserve the original research goal and every required work item. Source-bound summaries and capability-specific flat batches must retain constraints, counterevidence, exact provenance and real per-call receipts. Resume completed batches without resending or charging again; truncation never becomes scientific evidence. Non-associative designs require bounded whole-goal synthesis and joint review after all required reading work. New context management plans use v3 with versioned capacity semantics and prefer structured work partitions for supported list capabilities before lossy source summarization. The context_batch_target bounds the serialized variable work-list payload rather than fixed prompts or shared contract scaffolding; every actual complete request capsule still obeys the frozen role input ceiling and capability-specific output bound. Deterministic partitions conserve all work IDs, source identities, review-pair coverage, order and extraction quotas. A fixed or indivisible request core that cannot fit remains an explicit capacity block, never dropped scientific material.",
       "feature_id": "P24-X11",
       "implementation": {
-        "boundary": "Dynamic role budgets, lossless references and one layer of source-bound excerpts with independent preservation review use the existing Policy and StateStore. Policy chooses executable summary, reuse, source-retention, split, continuation or compact-regeneration routes. Four list capabilities partition frozen source or review identities and conserve extraction quotas. Each complete batch retains its real receipt; only the original Skill performs final scientific reduction. Truncated JSON is never salvaged; invalid items are corrected inside their owning batch. Summary reuse binds exact source and model configuration. Designs require bounded whole-goal synthesis and one joint review with explicit coverage and unresolved-conflict findings. Offline acceptance is bound to the implementation commit: a complete regression plus scoped corrections; no single clean full rerun is claimed. Semantic preservation is model-reviewed, not mechanically proven; an indivisible protected core can still block. No live model acceptance or cross-source recovery is claimed.",
+        "boundary": "Dynamic role budgets, lossless references and one layer of source-bound excerpts with independent preservation review use the existing Policy and StateStore. Policy chooses executable summary, reuse, source-retention, split, continuation or compact-regeneration routes. Registered structured list capabilities partition frozen source or review identities and conserve extraction quotas. Each complete batch retains its real receipt; only the original Skill performs final scientific reduction. Truncated JSON is never salvaged; invalid items are corrected inside their owning batch. Summary reuse binds exact source and model configuration. Designs require bounded whole-goal synthesis and one joint review with explicit coverage and unresolved-conflict findings. Offline acceptance is bound to the implementation commit: a complete regression plus scoped corrections; no single clean full rerun is claimed. Semantic preservation is model-reviewed, not mechanically proven; an indivisible protected core can still block. No live model acceptance or cross-source recovery is claimed. The context plan schema remains edara.agent-context-plan/v3. Historical context-manager/v2 implementations retain their original validation and read semantics; only new plans emit context-manager/v3. The new implementation fixes variable-list target semantics alongside the existing frozen budgets, original request and work identities, so selection, audit and resumed execution use the same partition decision without adding plan fields. Completed child responses are reused and the parent commits only after complete original-work coverage. Historical runs are not migrated and no cross-source resume or live-model validation is implied. A singleton original truncation without list-work records retains bounded output_compact to consume its original call; a singleton child uses bounded list_compact. Invalid-output correction that exceeds the hard input limit blocks rather than repartitioning away accepted-item preservation constraints.",
         "commits": [
           "9e85ab656ea2df962e5a28c85d195b24c0c8f576",
           "0ae93991bf57096df889ed44d251cfbf951b4d4f"
@@ -5586,9 +5600,55 @@
       "acceptance": {
         "fixed_tests": [
           "tests/test_search.py::test_four_provider_registry_and_crossref_normalization",
+          "tests/test_w09_evidence_pairing.py::test_a56_shared_statement_is_reviewed_for_each_need",
+          "tests/test_w09_evidence_pairing.py::test_a57_lexical_overlap_without_scientific_support_cannot_be_accepted",
+          "tests/test_w09_evidence_pairing.py::test_a58_pair_count_is_bounded_and_shared_statement_has_distinct_pair_ids",
+          "tests/test_w09_evidence_pairing.py::test_a59_each_relation_check_is_independently_required",
+          "tests/test_w09_evidence_pairing.py::test_coverage_is_keyed_by_atom_and_need_when_one_need_is_insufficient",
+          "tests/test_w09_evidence_pairing.py::test_v2_pair_identity_differs_from_legacy_global_statement_consumption",
           "tests/test_agent_research_evidence_contracts.py::test_supplement_request_and_state_contracts",
           "tests/test_agent_supplement_lifecycle.py::test_metadata_and_evidence_promotion_rules",
-          "tests/test_agent_retrieval_ladder.py::test_query_ladder_is_deterministic_and_bounded"
+          "tests/test_agent_retrieval_ladder.py::test_query_ladder_is_deterministic_and_bounded",
+          "tests/test_search.py::test_auth_failure_quarantines_every_discovery_provider",
+          "tests/test_agent_research_ports.py::test_query_planner_uses_the_current_provider_capability_view",
+          "tests/test_agent_research_execution_state.py::test_all_auth_provider_failures_are_durable_inconclusive_results",
+          "tests/test_agent_evidence_planning.py::test_current_gap_selection_is_stable_when_hash_order_changes",
+          "tests/test_agent_evidence_planning.py::test_unchanged_coverage_semantics_exhaust_supplementation",
+          "tests/test_agent_evidence_planning.py::test_coverage_progress_resets_no_progress_count",
+          "tests/test_agent_evidence_planning.py::test_coverage_regression_counts_as_no_progress",
+          "tests/test_agent_research_evidence.py::test_evidence_graph_merge_keeps_invalidated_history_only_for_current_pairs",
+          "tests/test_agent_research_evidence.py::test_evidence_graph_merge_drops_history_when_atom_or_need_leaves_plan",
+          "tests/test_agent_completion_checks.py::test_invalidated_evidence_cannot_upgrade_historical_relation_to_accepted",
+          "tests/test_agent_task_control.py::test_real_policy_kernel_switch_preserves_budget_and_direction_history",
+          "tests/test_agent_research_request.py::test_proposal_policy_menu_does_not_invent_request_without_evidence_gap",
+          "tests/test_agent_w06_integration.py::test_w06_real_revisions_commit_three_rounds_and_exploratory_handoff",
+          "tests/test_agent_w06_integration.py::test_w06_same_facts_cannot_reopen_a_completed_adjudication",
+          "tests/test_w02_skill_error_acceptance.py::test_paper_output_error_is_repairable_but_store_failure_is_not",
+          "tests/test_w02_skill_error_acceptance.py::test_proposal_output_error_is_repairable_but_store_failure_is_not",
+          "tests/test_w02_skill_error_acceptance.py::test_analysis_output_error_is_repairable_but_store_failure_is_not",
+          "tests/test_w02_skill_error_acceptance.py::test_evidence_output_error_is_repairable_but_program_error_is_not",
+          "tests/test_w03_runtime_acceptance.py::test_live_ports_share_cache_root_and_isolate_provider_health",
+          "tests/test_agent_completion_checks.py::test_native_historical_evidence_enters_proposal_with_explicit_limitations",
+          "tests/test_agent_material_selection.py::test_model_catalogue_preserves_descriptions_without_exposing_internal_bindings",
+          "tests/test_agent_material_selection.py::test_rejected_materials_report_only_current_ids_for_selected_skill",
+          "tests/test_agent_material_selection.py::test_merge_accepts_multiple_catalogue_ids_and_resolves_their_exact_bindings",
+          "tests/test_agent_material_selection.py::test_policy_corrects_material_selection_from_actual_feedback_and_retains_failed_response",
+          "tests/test_agent_material_selection.py::test_repeated_invalid_material_selection_pauses_before_a_fourth_call",
+          "tests/test_agent_material_selection.py::test_projected_material_response_recovers_complete_binding_without_resend",
+          "tests/test_agent_material_selection.py::test_recovery_chain_rejects_changed_projection_or_complete_view_reference",
+          "tests/test_agent_material_selection.py::test_focus_projection_exposes_compatibility_groups_without_making_them_selectable",
+          "tests/test_agent_material_selection.py::test_projected_evidence_choices_distinguish_parsed_sources_for_the_same_gap",
+          "tests/test_agent_material_selection.py::test_projected_reading_choices_preserve_source_and_reading_context",
+          "tests/test_agent_material_selection.py::test_projected_discovery_choices_identify_candidate_titles_and_review_context",
+          "tests/test_agent_w06_contracts.py::test_w06_reopening_rejects_hash_prose_and_source_rewrapping",
+          "tests/test_agent_w06_contracts.py::test_w06_new_source_fact_persists_three_rounds_without_hash_resets",
+          "tests/test_agent_w06_contracts.py::test_w06_invalidated_new_evidence_cannot_reopen",
+          "tests/test_agent_w06_contracts.py::test_w06_reopened_chain_keeps_budget_when_evidence_shrinks_or_returns",
+          "tests/test_agent_w06_contracts.py::test_w06_explicit_revision_must_be_committed_later_and_bound_to_review",
+          "tests/test_w08_research_cycle.py::test_policy_view_accepts_plain_research_requests_without_cycle",
+          "tests/test_w08_research_cycle.py::test_policy_view_rejects_cycle_fields_without_cycle_action",
+          "tests/test_w08_research_cycle.py::test_policy_view_rejects_shared_request_fields_on_execute",
+          "tests/test_w08_research_cycle.py::test_policy_view_supplement_cycle_requires_complete_bindings"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -5652,10 +5712,10 @@
           "P24-X11"
         ]
       },
-      "expected_behavior": "New literature runs use independent provider capabilities, bounded retries, persistent cache provenance and explicit supplemental evidence states. Metadata-only results remain triage material; source-bound claims require the existing full-text, atom and relation pipeline. Provider failures remain inconclusive and never become a no-literature conclusion. Supplemental Evidence keeps one current graph even during discovery recovery; bounded repeated gaps expose the existing open-question Proposal admission without promoting missing evidence or bypassing joint review.",
+      "expected_behavior": "New literature runs use independent provider capabilities, bounded retries, persistent cache provenance and explicit supplemental evidence states. Authentication and permission failures quarantine only the affected discovery provider for the current run; later query plans use the healthy provider subset while old plans remain immutable. Metadata-only results remain triage material; source-bound claims require the existing full-text, atom and relation pipeline. Provider failures remain inconclusive and never become a no-literature conclusion. Supplemental Evidence keeps one current graph even during discovery recovery; graph merge receives the current evidence query plan and retains historical accepted relations only for still-requested (atom_id, requested_need) pairs, without reviving invalidated Evidence, so the active-Evidence completion gate remains intact. Complete coverage with missing active Evidence can enter only accepted_with_open_questions when every missing relation has an invalidated Evidence record; Proposal explicitly preserves those revalidation questions and limitations, while absent historical records remain rejected. Policy material catalogues expose each catalogue material_id, capability_id and source-aware description to the model; only literature.atom.focus also exposes a non-selectable compatibility_group for materials sharing the same review dependencies. Descriptions retain candidate titles, queries, reading questions, selected sections and review context so source choices remain distinguishable without exposing internal bindings. For ordinary requests, the complete fixed view is committed to policy_catalogues in the same model_call_prepared transaction as the original request; paged requests reuse their previously frozen catalogue. Both paths retain complete bindings for Kernel selection, audit and same-version recovery. Policy outputs must copy catalogue IDs for the selected Skill. Invalid material selections report the selected Skill, offending IDs and that Skill's currently valid catalogue IDs; internal source references are never automatically mapped to catalogue IDs. Three failed Policy outputs for unchanged plan, materials and legal actions still pause the run. Stagnation compares the historical best accepted (atom_id, relation) pair set: only a previously unseen accepted pair resets the no-progress counter to zero; unchanged, regressed or gap-order/hash-only observations count as one no-progress inspection toward the two-consecutive-inspection cutoff; then supplementation stops and exposes the existing open-question Proposal admission without promoting missing evidence or bypassing joint review. W08 adds a generic experiment-plan scope contract: Policy selects exploratory or complete with a StateRef and policy-view binding, and valid positive, negative and inconclusive reviews return to an explicit cycle action; paper preparation is exposed only after paper_ready confirms a nonempty bounded conclusion, no unresolved blockers, and an intact Proposal-to-execution StateRef chain. W06 reopening requires a new committed active Evidence fact with a distinct source and relation identity, or a later explicit human revision request bound to the reviewed execution ancestry. Candidate prose, view snapshots and arbitrary hashes cannot reset an exhausted review budget. The same proven reopen fact remains the chain identity through all three review rounds; later rounds retain nonzero reopen identity and strict predecessor continuity. Repeated adjudication without another proven fact remains unavailable. Ordinary research_request actions retain their request_kind, question and purpose without requiring a research-cycle action. Only cycle-specific fields identify a cycle action; partial cycle metadata still requires cycle_action and the complete existing result-review, objective, reason, completion and affected-node bindings. Shared question and purpose fields remain invalid on unrelated execution actions, and this distinction does not authorize Evidence promotion or bypass scientific review.",
       "feature_id": "P24-X12",
       "implementation": {
-        "boundary": "Four-provider discovery registry, provider-specific headers and bounded transport, stale-cache labeling, supplemental retrieval/state contracts and promotion rules. No historical run migration, experiment collection, paper writing or budget expansion. Evidence query uses source-bound compact atom inputs, durable capacity diagnostics and deterministic atom partitions through the existing context list journal; only complete validated needs are committed; bounded unresolved gaps may enter the existing open-question Proposal route without being promoted to Evidence. Provider adapters drop unsafe PDF locators while retaining metadata candidates.",
+        "boundary": "Configured multi-provider discovery registry, run-scoped capability quarantine, provider-specific headers and bounded transport, stale-cache labeling, supplemental retrieval/state contracts and promotion rules. No historical run migration, experiment collection, paper writing or budget expansion. Evidence query uses source-bound compact atom inputs, durable capacity diagnostics and deterministic atom partitions through the existing context list journal; only complete validated needs are committed; bounded unresolved gaps may enter the existing open-question Proposal route without being promoted to Evidence. Provider adapters drop unsafe PDF locators while retaining metadata candidates. S1/W01-W03 extends new-run supplemental requests and states to v2 with request-scoped atomic cursors, fixed-view reads, selective dependency impact and multi-version paper export; model-output repair is confined to response validation, and live runtime explicitly wires cache, index and operation-scoped provider health. S2/W04-W05 adds the single-active-direction v2 control artifacts, atomic unexecuted-node disposition and successor planning requests, deterministic no-legal-action diagnostics, and a Policy-visible `agent.research.request` action shared by Proposal, experiment/analysis and paper stages; request results come from committed retrieval or Evidence outputs and never auto-close gaps or rerun the parent. S3/W06 persists Proposal response and review-round artifacts, derives per-dispute review budgets from actual Reviewer-response pairs, permits only one `proposal_adjudicate` after the third round, and requires new reopen facts for a later chain. `accept_limited` opens only the existing exploratory design node, preserves limitations, and cannot admit Evidence or scientific validity. S4/W07 adds additive v2 model request records for provider-confirmed truncation, audited capacity repair, strict saved-response reuse and experiment-version identity checks. S5/W08 projects valid result reviews into the task Policy, binds result follow-up records to concrete objectives and completion conditions with the selected turn, allows valid negative results to finish as task reports, keeps paper as an explicit Policy action, and preserves old analysis and experiment versions. S6/W09 uses v2 evidence relations with independent bounded candidate pairing, explicit requested_need identity and per-need coverage; v1 historical runs remain frozen without migration. S6/W09 follow-up preserves accepted graph relations for current query-plan atom/need pairs without reactivating invalidated Evidence, and bounds supplementation using the historical best accepted-pair set with a two-inspection no-progress cutoff. The shared Policy material interface projects catalogue IDs, Skills and source-aware descriptions, plus a non-selectable review compatibility group only for atom focus, while retaining complete bindings in the frozen view. ModelCallJournal commits the ordinary request's complete fixed view to policy_catalogues with model_call_prepared and validates its binding against the original context_ref; paged requests reuse their previously frozen catalogue. Normal and paged prompts use the same projection and bind the complete view with policy_view_ref. Saved-response validation and recovery restore Kernel bindings within the fixed read scope and restrict paged selections to the presented page. Selection errors include current valid IDs for the selected Skill, without source-reference coercion or additional retries. W06 release hardening derives reopen authorization from committed source-bound Evidence differences or existing affected human revision ancestry, without a new schema or model judgment. Evidence rewrapping that preserves source and relation semantics is not a new fact; invalidated Evidence cannot authorize reopening. Existing round and adjudication artifacts remain immutable. Consumed source/relation facts accumulate across earlier adjudications and their committed chain roots in the same dispute scope. The current chain root is excluded from that historical baseline and its proof is reconstructed with the same original Evidence source-StateRef cutoff used at opening. Once opened, one finite chain persists until its next adjudication; shrinking, restoring or adding material during that chain cannot reset its round budget.",
         "commits": [],
         "paths": [
           "src/edara/search/providers.py",
@@ -5677,6 +5737,7 @@
           "src/edara/agent/research_context.py",
           "src/edara/agent/research_memory.py",
           "src/edara/agent/research_model_ports.py",
+          "tests/test_w09_evidence_pairing.py",
           "src/edara/agent/context_management.py",
           "src/edara/agent/context_list_work.py",
           "src/edara/agent/research_list.py",
@@ -5684,7 +5745,40 @@
           "src/edara/agent/evidence_planning.py",
           "src/edara/agent/research_execution_state.py",
           "src/edara/agent/research_kernel.py",
-          "tests/test_agent_evidence_planning.py"
+          "src/edara/agent/retrieval_availability.py",
+          "src/edara/agent/research_design.py",
+          "tests/test_agent_evidence_planning.py",
+          "src/edara/agent/task_control.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/api_analysis_skills.py",
+          "src/edara/agent/paper_skills.py",
+          "tests/test_agent_task_control.py",
+          "tests/test_agent_research_request.py",
+          "src/edara/agent/proposal_w06.py",
+          "src/edara/agent/research_cycle.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_kernel.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/turn_state.py",
+          "src/edara/agent/proposal_review_state.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "tests/test_agent_w06_contracts.py",
+          "tests/test_agent_w06_integration.py",
+          "tests/test_w08_research_cycle.py",
+          "tests/test_w02_skill_error_acceptance.py",
+          "tests/test_w03_runtime_acceptance.py",
+          "src/edara/agent/completion_checks.py",
+          "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/policy_input_context.py",
+          "src/edara/agent/parameterized_planning.py",
+          "src/edara/agent/output_feedback.py",
+          "tests/test_agent_material_selection.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/atomization_planning.py",
+          "src/edara/agent/discovery_planning.py"
         ]
       },
       "non_goals": [
@@ -5692,7 +5786,7 @@
         "Full OpenAlex snapshot or paid literature service",
         "New experiment data, manuscript writing or scientific acceptance"
       ],
-      "problem": "The original two-provider path has provider-local throttling and no durable supplemental-literature lifecycle, so rate limits and missing full text can block evidence work or be confused with absence of literature.",
+      "problem": "The original two-provider path has provider-local throttling and no durable supplemental-literature lifecycle, so rate limits and missing full text can block evidence work or be confused with absence of literature. An independently reviewed relation set with zero accepted relations must reach graph coverage and bounded supplementation without creating active Evidence or passing Proposal admission.",
       "result": null,
       "rollback": {
         "commits": [],
@@ -7440,7 +7534,15 @@
           "tests/test_api_analysis.py::test_reviewed_analysis_revision_reuses_only_unchanged_collection",
           "tests/test_joint_proposal_control.py::test_analysis_only_revision_reuses_original_collection",
           "tests/test_api_research_loop.py::test_native_policy_runs_from_topic_to_verified_analysis_and_paper",
-          "tests/test_api_research_loop.py::test_scientific_refusal_revises_analysis_without_repeating_collection"
+          "tests/test_api_research_loop.py::test_scientific_refusal_revises_analysis_without_repeating_collection",
+          "tests/test_api_analysis.py::test_fixed_oracle_registry_derives_expected_without_plan_answer",
+          "tests/test_api_analysis.py::test_fixed_oracle_registry_distinguishes_hardcoded_current_case",
+          "tests/test_paper_phase.py::test_claim_range_binding_is_fail_closed",
+          "tests/test_paper_phase.py::test_claim_unit_and_review_binding_mismatches_remain_structural",
+          "tests/test_pdf_process.py::test_isolated_worker_preflight_uses_current_package_root",
+          "tests/test_agent_context_list_batches.py::test_large_screen_list_has_deterministic_first_call_capacity_bound",
+          "tests/test_agent_research_execution_state.py::test_all_parser_runtime_failures_are_environment_failures",
+          "tests/test_agent_atomization_planning.py::test_same_pdf_parser_config_and_input_fingerprint_has_no_retry"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -7500,7 +7602,7 @@
       "expected_behavior": "One API research contract supports Policy-selected local revisions, open-question admission, joint design review, durable subject calls, offline Python analysis, independent key-result verification and evidence-bound papers.",
       "feature_id": "P24-X9",
       "implementation": {
-        "boundary": "New API research runs only. Preserve scientific gates and historical evidence; no cross-version resume or general training pipeline.",
+        "boundary": "New API research runs only. Preserve scientific gates and historical evidence; no cross-version resume or general training pipeline. Active analysis plans bind fixed mean-judgment oracle registry artifacts; implementation and reviewer inputs redact expected values, and paper claim range/unit bindings fail closed.",
         "commits": [
           "565e89f831156da8af03d6e4d42fa79134a8e20c"
         ],
@@ -7516,7 +7618,9 @@
           "src/edara/agent/paper_skills.py",
           "tests/test_api_analysis.py",
           "tests/test_api_research_loop.py",
-          "tests/test_joint_proposal_control.py"
+          "tests/test_joint_proposal_control.py",
+          "src/edara/agent/proposal_review_state.py",
+          "tests/test_paper_phase.py"
         ]
       },
       "non_goals": [

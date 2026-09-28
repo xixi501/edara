@@ -50,6 +50,8 @@ _SAFE_SEARCH_CATEGORIES = frozenset(
         "proxy_auth_error",
         "proxy_error",
         "timeout",
+        "provider_quarantined",
+        "provider_circuit_open",
     }
 )
 
@@ -61,6 +63,10 @@ def _safe_error_category(error: Exception) -> str:
     for safe_category in _SAFE_SEARCH_CATEGORIES:
         if message == safe_category or message.endswith(f": {safe_category}"):
             return safe_category
+    for code, category in ((401, "authentication_required"), (403, "provider_forbidden"),
+                           (429, "rate_limited"), (503, "provider_server_error")):
+        if f"HTTP {code}" in message or f"http {code}" in message:
+            return category
     if isinstance(error, urllib.error.HTTPError):
         return {401: 'authentication_required', 403: 'provider_forbidden', 407: 'proxy_auth_error',
                 429: 'rate_limited'}.get(error.code, 'provider_server_error' if error.code >= 500 else 'provider_error')
@@ -348,6 +354,7 @@ class SearchAdapter:
         arxiv_pdf_max_bytes: int = DEFAULT_PDF_MAX_BYTES,
         network_policy: NetworkPolicy | None = None,
         network_cache: NetworkCache | None = None,
+        literature_index: LiteratureIndex | None = None,
         request_transport=None,
         sources: tuple[str, ...] | list[str] = ("arxiv", "openalex"),
         provider_settings: dict[str, object] | None = None,
@@ -389,7 +396,6 @@ class SearchAdapter:
         self._provider_schedule_lock = threading.Lock()
         self._provider_next_request: dict[str, float] = {}
         self._stage0_trace = threading.local()
-        self._degraded_providers: set[str] = set()
         self._degraded_provider_lock = threading.Lock()
         self._opener = self._build_opener()
         default_policy_config = {"search": {"proxy": proxy}} if proxy else {}
@@ -402,12 +408,12 @@ class SearchAdapter:
         self._health_journal = (
             ProviderHealthJournal(self.network_cache.root / "provider-health.json")
             if self.network_cache is not None
-            else None
+            else ProviderHealthJournal(self.network_policy.cache_root / "provider-health.json"
+                                       if self._policy_enforced else None)
         )
-        self.literature_index = (
+        self.literature_index = literature_index if literature_index is not None else (
             LiteratureIndex(self.network_cache.root / "literature.sqlite3")
-            if self.network_cache is not None
-            else None
+            if self.network_cache is not None else None
         )
         self._network_events: list[dict[str, object]] = []
 
@@ -423,6 +429,7 @@ class SearchAdapter:
         *,
         network_policy: NetworkPolicy | None = None,
         network_cache: NetworkCache | None = None,
+        literature_index: LiteratureIndex | None = None,
     ) -> "SearchAdapter":
         """从 config.yaml 创建"""
         import yaml
@@ -467,6 +474,8 @@ class SearchAdapter:
             ),
             network_policy=network_policy or policy,
             network_cache=cache,
+            literature_index=(literature_index if literature_index is not None else
+                              LiteratureIndex(cache.root / "literature.sqlite3")),
             sources=source_names,
             provider_settings=provider_settings,
         )
@@ -517,22 +526,81 @@ class SearchAdapter:
         trace = getattr(self._stage0_trace, "value", None)
         return dict(trace) if isinstance(trace, dict) else {}
 
-    def _provider_is_degraded(self, provider: str) -> bool:
-        with self._degraded_provider_lock:
-            if provider in self._degraded_providers:
-                return True
-        return self._health_journal.is_degraded(provider) if self._health_journal else False
+    def _provider_is_degraded(self, provider: str, *, operation: str = "search") -> bool:
+        return self._health_journal.is_degraded(provider, endpoint=self._provider_endpoint(provider), operation=operation) if self._health_journal else False
 
-    def _mark_provider_degraded(self, provider: str) -> None:
-        with self._degraded_provider_lock:
-            self._degraded_providers.add(provider)
+    def _provider_endpoint(self, provider: str) -> str:
+        # Provider configuration currently exposes one logical endpoint per
+        # provider; keep the endpoint identity explicit for future aliases.
+        return provider
+
+    def _mark_provider_degraded(
+        self,
+        provider: str,
+        *,
+        category: str = "provider_unavailable",
+        operation: str = "search",
+        quarantine: bool = False,
+    ) -> None:
         if self._health_journal is not None:
             self._health_journal.mark(
-                provider, category="provider_unavailable", cooldown_seconds=300
+                provider,
+                endpoint=self._provider_endpoint(provider),
+                category=category,
+                operation=operation,
+                cooldown_seconds=300,
+                quarantine=quarantine,
             )
 
     def provider_health_snapshot(self) -> dict[str, object]:
         return self._health_journal.snapshot() if self._health_journal else {"schema_version": 1, "providers": {}}
+
+    def _provider_is_quarantined(self, provider: str, *, operation: str = "search") -> bool:
+        return self._health_journal.is_quarantined(provider, endpoint=self._provider_endpoint(provider), operation=operation) if self._health_journal else False
+
+    def provider_availability(self, provider: str, *, operation: str = "search") -> str:
+        if self._provider_is_quarantined(provider, operation=operation):
+            return "quarantined"
+        if self._health_journal is not None:
+            return self._health_journal.availability(provider, endpoint=self._provider_endpoint(provider), operation=operation)
+        return "healthy"
+
+    def available_providers(self, providers=None, *, operation: str = "search") -> tuple[str, ...]:
+        configured = self.sources if providers is None else tuple(providers)
+        return tuple(
+            provider for provider in configured
+            if self.provider_availability(str(provider), operation=operation) == "healthy"
+        )
+
+    def _record_provider_failure(
+        self, provider: str, error: Exception, *, operation: str = "search"
+    ) -> str:
+        category = _safe_error_category(error)
+        if category in {"authentication_required", "provider_forbidden"}:
+            self._mark_provider_degraded(
+                provider,
+                category=category,
+                operation=operation,
+                quarantine=True,
+            )
+        elif category in {"rate_limited", "provider_server_error", "timeout", "proxy_error", "provider_error"}:
+            self._mark_provider_degraded(
+                provider, category=category, operation=operation
+            )
+        return category
+
+    def availability_snapshot(self, providers=None, *, operation="search"):
+        configured = self.sources if providers is None else tuple(providers)
+        health = self.provider_health_snapshot().get("providers", {})
+        diagnostic_fields = ('last_category', 'operation', 'state', 'updated_at', 'cooldown_until')
+        rows = []
+        for provider in sorted(configured):
+            raw = health.get(provider + ":" + self._provider_endpoint(provider) + ":" + operation)
+            diagnostic = None if raw is None else {key: raw[key] for key in diagnostic_fields}
+            rows.append({"provider": provider, "state": self.provider_availability(provider, operation=operation),
+                         "diagnostic": diagnostic})
+        return {"schema_version": "edara.provider-availability/v1", "operation": operation,
+                "providers": rows}
 
     def _cache_fingerprint(self, provider: str, operation: str, url: str) -> str:
         return request_fingerprint(
@@ -738,6 +806,7 @@ class SearchAdapter:
             )
         except SearchAPIError as error:
             arxiv_error = error
+            self._record_provider_failure("arxiv", error)
             papers = []
             provider_status.append(
                 {
@@ -764,7 +833,7 @@ class SearchAdapter:
         ]
 
         if not papers and self.openalex_enabled:
-            if self._provider_is_degraded("openalex"):
+            if self._provider_is_quarantined("openalex") or self._provider_is_degraded("openalex"):
                 provider_status.append(
                     {
                         "provider": "openalex",
@@ -792,7 +861,7 @@ class SearchAdapter:
                     {"provider": "openalex", "status": "ok", "returned_count": len(papers)}
                 )
             except SearchAPIError as error:
-                self._mark_provider_degraded("openalex")
+                self._record_provider_failure("openalex", error)
                 provider_status.append(
                     {
                         "provider": "openalex",
@@ -814,7 +883,7 @@ class SearchAdapter:
                     ) from error
         extra_failures: list[str] = []
         for provider in extra_providers:
-            if self._provider_is_degraded(provider):
+            if self._provider_is_quarantined(provider) or self._provider_is_degraded(provider):
                 provider_status.append({"provider": provider, "status": "circuit_open", "returned_count": 0})
                 extra_failures.append(f"{provider}=circuit_open")
                 continue
@@ -826,8 +895,8 @@ class SearchAdapter:
                 if extra_papers:
                     return extra_papers, {"degraded_providers": [], "provider_status": provider_status}
             except SearchAPIError as error:
-                self._mark_provider_degraded(provider)
                 category = _safe_error_category(error)
+                self._record_provider_failure(provider, error)
                 provider_status.append({"provider": provider, "status": "unavailable", "category": category, "returned_count": 0})
                 extra_failures.append(f"{provider}={category}")
         if not papers and arxiv_error is not None:
@@ -947,33 +1016,37 @@ class SearchAdapter:
 
         if provider not in self.sources:
             raise SearchAPIError("literature_provider_disabled")
-        if provider == "arxiv":
-            return [
-                paper
-                for paper in self._search_arxiv(compile_agent_search(provider, query), limit, structured=True)
-                if (year_from is None or paper.year >= year_from)
-                and (year_to is None or paper.year <= year_to)
-            ]
-        if provider == "openalex":
-            if not self.openalex_enabled:
-                raise SearchAPIError("openalex_disabled")
-            papers = self._search_stage0_openalex(query, limit, year_from, year_to)
-            if papers is None:
-                raise SearchAPIError("openalex_circuit_unavailable")
-            return papers
-        if provider == "crossref":
-            try:
+        if self._provider_is_quarantined(provider):
+            error = SearchAPIError("provider_quarantined")
+            error.category = "provider_quarantined"
+            raise error
+        if self._provider_is_degraded(provider):
+            error = SearchAPIError("provider_circuit_open")
+            error.category = "provider_circuit_open"
+            raise error
+        try:
+            if provider == "arxiv":
+                return [
+                    paper
+                    for paper in self._search_arxiv(compile_agent_search(provider, query), limit, structured=True)
+                    if (year_from is None or paper.year >= year_from)
+                    and (year_to is None or paper.year <= year_to)
+                ]
+            if provider == "openalex":
+                if not self.openalex_enabled:
+                    raise SearchAPIError("openalex_disabled")
+                papers = self._search_stage0_openalex(query, limit, year_from, year_to)
+                if papers is None:
+                    raise SearchAPIError("openalex_circuit_unavailable")
+                return papers
+            if provider == "crossref":
                 return self._search_crossref(query, limit, year_from, year_to)
-            except SearchAPIError:
-                self._mark_provider_degraded(provider)
-                raise
-        if provider == "semantic_scholar":
-            try:
+            if provider == "semantic_scholar":
                 return self._search_semantic_scholar(query, limit, year_from, year_to)
-            except SearchAPIError:
-                self._mark_provider_degraded(provider)
-                raise
-        raise SearchAPIError("literature_provider_unsupported")
+            raise SearchAPIError("literature_provider_unsupported")
+        except SearchAPIError as error:
+            self._record_provider_failure(provider, error)
+            raise
 
     def _provider_settings(self, provider: str) -> dict[str, object]:
         value = self.provider_settings.get(provider, {})
@@ -1114,16 +1187,24 @@ class SearchAdapter:
             or not 1 <= selected_max_bytes <= MAX_PDF_BYTES
         ):
             raise SearchAPIError("arxiv_pdf_max_bytes_invalid")
+        if self._provider_is_quarantined("arxiv", operation="fulltext") or self._provider_is_degraded("arxiv", operation="fulltext"):
+            error = SearchAPIError("provider_circuit_open")
+            error.category = "provider_circuit_open"
+            raise error
         self._rate_limit()
         cache_root = self.network_cache.root if self.network_cache is not None else None
-        return _fetch_arxiv_pdf(
-            arxiv_id,
-            pdf_url,
-            network_policy=self.network_policy,
-            cache_root=cache_root,
-            max_bytes=selected_max_bytes,
-            request_transport=self.request_transport,
-        )
+        try:
+            return _fetch_arxiv_pdf(
+                arxiv_id,
+                pdf_url,
+                network_policy=self.network_policy,
+                cache_root=cache_root,
+                max_bytes=selected_max_bytes,
+                request_transport=self.request_transport,
+            )
+        except SearchAPIError as error:
+            self._record_provider_failure("arxiv", error, operation="fulltext")
+            raise
 
     def fetch_openalex_oa_pdf(
         self,
@@ -1142,13 +1223,21 @@ class SearchAdapter:
             or not 1 <= selected_max_bytes <= MAX_PDF_BYTES
         ):
             raise SearchAPIError("arxiv_pdf_max_bytes_invalid")
+        if self._provider_is_quarantined("openalex", operation="fulltext") or self._provider_is_degraded("openalex", operation="fulltext"):
+            error = SearchAPIError("provider_circuit_open")
+            error.category = "provider_circuit_open"
+            raise error
         self._rate_limit()
-        return _fetch_openalex_oa_pdf(
-            pdf_url,
-            network_policy=self.network_policy,
-            max_bytes=selected_max_bytes,
-            request_transport=self.request_transport,
-        )
+        try:
+            return _fetch_openalex_oa_pdf(
+                pdf_url,
+                network_policy=self.network_policy,
+                max_bytes=selected_max_bytes,
+                request_transport=self.request_transport,
+            )
+        except SearchAPIError as error:
+            self._record_provider_failure("openalex", error, operation="fulltext")
+            raise
 
     def _search_openalex(
         self, query: str, limit: int, year_from: int | None, year_to: int | None

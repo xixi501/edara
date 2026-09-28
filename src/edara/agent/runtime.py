@@ -77,7 +77,9 @@ def build_live_ports(store, workspace, config, context):
     from edara.llm.budget import LLMBudgetLedger
     from edara.llm.client import LLMClient
     from edara.network_policy import NetworkPolicy, load_network_policy
+    from edara.network_cache import NetworkCache
     from edara.search.adapter import SearchAdapter
+    from edara.search.literature_index import LiteratureIndex
     from .call_journal import ModelCallJournal
     from .model_transport import JournalModelTransport, NativeResearchJSONModel
     from .network_state import NetworkTransport
@@ -117,6 +119,9 @@ def build_live_ports(store, workspace, config, context):
             return False
 
     network = load_network_policy(config,config_dir=store.run_dir)
+    network_cache = NetworkCache(network.cache_root,
+                                 max_age_seconds=network.cache_max_age_seconds)
+    literature_index = LiteratureIndex(network.cache_root / 'literature.sqlite3')
     model_network = RawResponsePolicy(**network.__dict__)
     if config['campaign'] is None:
         ledger = LLMBudgetLedger(config['billing_policy'],store.run_dir/'model-budget.json')
@@ -148,16 +153,29 @@ def build_live_ports(store, workspace, config, context):
             models[role] = NativeResearchJSONModel(transport,role=role,context_factory=context,parameters=parameters)
     policy = NativePolicyModel(transports['policy'],context_factory=context,parameters=config['roles']['policy']['parameters'])
     network_transport = NetworkTransport(store)
-    sources = config.get('literature_sources',['arxiv','openalex','crossref','semantic_scholar'])
-    adapter = SearchAdapter(openalex_enabled='openalex' in sources,stage0_openalex_supplement='openalex' in sources,
-        arxiv_pdf_max_bytes=config['network']['pdf_max_bytes'],network_policy=network,request_transport=network_transport,
+    sources = config.get('literature_sources',['arxiv','openalex','crossref'])
+    # Semantic Scholar grants one request per second cumulatively across all
+    # endpoints. Keep a small margin below that ceiling for clock and network
+    # jitter when the provider is enabled.
+    search_rate_limit_delay = 1.1 if 'semantic_scholar' in sources else 1.0
+    adapter = SearchAdapter(rate_limit_delay=search_rate_limit_delay,
+        openalex_enabled='openalex' in sources,stage0_openalex_supplement='openalex' in sources,
+        arxiv_pdf_max_bytes=config['network']['pdf_max_bytes'],network_policy=network,
+        network_cache=network_cache, literature_index=literature_index,
+        request_transport=network_transport,
         sources=tuple(sources))
-    proposer,reviewer = DeepSeekEvidenceProposer(models['proposer'],providers=sources),GLMEvidenceReviewer(models['scientific_reviewer'])
+    proposer = DeepSeekEvidenceProposer(
+        models['proposer'],
+        providers=sources,
+        provider_availability=lambda: adapter.available_providers(sources, operation="search"),
+    )
+    reviewer = GLMEvidenceReviewer(models['scientific_reviewer'])
     if reviewer.identity != config['roles']['scientific_reviewer']['identity']:
         raise StateStoreError('Scientific reviewer differs from the configured native role.')
     target = config['control']['target']
     proposal = target in {'proposal-prefix', 'exploratory-experiment'}
-    packs = [LiteratureDiscoveryCapabilityPack(workspace,proposer,LiveLiteratureProvider(adapter,providers=sources),reviewer,reviewer.identity),
+    literature_provider = LiveLiteratureProvider(adapter,providers=sources)
+    packs = [LiteratureDiscoveryCapabilityPack(workspace,proposer,literature_provider,reviewer,reviewer.identity),
         FullTextAtomizationCapabilityPack(workspace,LiveFullTextAcquisition(adapter,store.run_dir),proposer,reviewer,reviewer.identity,DoclingDocumentParser(store.run_dir/'control'/'parser_processes')),
         EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=True)]
     skills = [skill for pack in packs for skill in pack.skills()]
@@ -380,6 +398,7 @@ def create_run(path, *, topic_path, config, target,
         initialize_task(store,root)
         runtime.loop.initialize_control(created_at=now())
         runtime.loop.initialize_plan(created_at=now())
+        runtime.loop.initialize_direction(created_at=now())
         return runtime
     except BaseException:
         if runtime is not None:

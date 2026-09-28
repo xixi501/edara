@@ -5,7 +5,8 @@ from edara.agent.contracts import _validate_result
 from edara.agent.execution_state import prepare_skill
 from edara.agent.plan_state import prepare_plan_updates
 from edara.agent.research_evidence_contracts import build_literature_search_receipt_v2
-from edara.agent.research_evidence_skills import TopicFrameV2Skill, SEARCH_CAPABILITY
+from edara.agent.research_evidence_skills import TopicFrameV2Skill, SEARCH_CAPABILITY, EVIDENCE_RELATION_CAPABILITY
+from edara.agent.research_evidence_skills import PDF_PARSE_CAPABILITY
 from edara.agent.research_execution_state import RESEARCH_EXECUTION_CODECS, assess_research_result, prepare_research_execution_batch, validate_research_execution_transition
 from edara.agent.research_workspace_v2 import ResearchWorkspaceV2
 from edara.agent.skill_contracts import build_skill_invocation, canonical_sha256
@@ -18,6 +19,37 @@ NATIVE_CODECS = (*CODECS, *RESEARCH_EXECUTION_CODECS)
 
 
 NATIVE_VALIDATORS = VALIDATORS | {"research_execution": validate_research_execution_transition}
+
+
+def test_all_insufficient_relations_are_completed_inconclusive():
+    assessment = assess_research_result(
+        EVIDENCE_RELATION_CAPABILITY,
+        {"status": "completed", "outputs": {"accepted_count": 0},
+         "outcome": "inconclusive", "reason_code": "relations_reviewed"},
+        lambda _: {},
+    )
+    assert assessment["failed"] is False
+    assert assessment["result"] == {
+        "state": "completed", "failure_class": None,
+        "outcome": "inconclusive", "reason_code": "all_review_relations_insufficient",
+    }
+
+
+def test_all_parser_runtime_failures_are_environment_failures():
+    papers = [
+        {'status': 'failed', 'pdf_sha256': 'a' * 64,
+         'parser_version': 'runtime-current', 'error_code': 'parser_process_failed'},
+        {'status': 'unavailable', 'pdf_sha256': 'b' * 64,
+         'parser_version': 'runtime-current', 'error_code': 'dependency_missing'},
+    ]
+    objects = {'index': {'items': ['paper-a', 'paper-b']},
+               'paper-a': papers[0], 'paper-b': papers[1]}
+    result = {'status': 'completed',
+              'outputs': {'parsed_count': 0, 'parsed_index_sha256': 'index'},
+              'outcome': 'inconclusive', 'reason_code': 'pdf_parse_attempts_recorded'}
+    assessment = assess_research_result(PDF_PARSE_CAPABILITY, result, objects.__getitem__)
+    assert assessment['failed'] is True
+    assert assessment['result']['failure_class'] == 'environment_failure'
 
 
 def test_proposal_pivot_reports_final_suffix_not_ordinary_reduction(monkeypatch):
@@ -109,8 +141,8 @@ def _search_assessment_receipt(statuses):
      dict(provider_fault=True, query_revision=False, failed=False,
           reason_code='search_provider_unavailable_requires_retry')),
     ([('arxiv', 'zero_results'), ('openalex', 'unavailable')],
-     dict(provider_fault=True, query_revision=False, failed=False,
-          reason_code='search_provider_unavailable_requires_retry')),
+     dict(provider_fault=False, query_revision=False, failed=False,
+          reason_code='inconclusive_provider')),
 ])
 def test_search_feedback_separates_direction_from_provider_failure(statuses, expected):
     receipt = _search_assessment_receipt(statuses)
@@ -121,6 +153,40 @@ def test_search_feedback_separates_direction_from_provider_failure(statuses, exp
     for key in ("provider_fault", "query_revision", "failed"):
         assert assessment[key] is expected[key]
     assert assessment["result"]["reason_code"] == expected["reason_code"]
+
+
+def test_all_auth_provider_failures_are_durable_inconclusive_results():
+    receipt = build_literature_search_receipt_v2(
+        query_plan_sha256="a" * 64,
+        query_id="query-auth-outage",
+        query_text="authentication boundary",
+        provider_attempts=[
+            {
+                "provider": provider,
+                "status": "unavailable",
+                "result_count": 0,
+                "failure_class": "resource_unavailable",
+                "reason_code": "provider_forbidden",
+                "request_sha256": chr(97 + index) * 64,
+            }
+            for index, provider in enumerate(("arxiv", "openalex", "crossref"))
+        ],
+        validation_injected=False,
+        candidates=[],
+    )
+    assert receipt["status"] == "inconclusive_provider"
+    result = {
+        "status": "completed",
+        "outputs": {"search_receipt_sha256": canonical_sha256(receipt), "candidate_count": 0},
+        "outcome": "inconclusive",
+        "reason_code": "inconclusive_provider",
+    }
+    assessment = assess_research_result(
+        SEARCH_CAPABILITY, result, lambda sha: receipt, discovery=True
+    )
+    assert assessment["provider_fault"] is False
+    assert assessment["failed"] is False
+    assert assessment["result"]["reason_code"] == "inconclusive_provider"
 
 
 def test_native_attempt_is_derived_and_cannot_promote_or_rewrite_execution(tmp_path):

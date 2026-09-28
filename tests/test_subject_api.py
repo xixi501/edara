@@ -22,7 +22,7 @@ from edara.agent.subject_api import (LLMSubjectModelPort,
     SUBJECT_CODECS, SubjectCallResult, validate_subject_call_transition,
     SubjectModelCatalog, state_ref_is_ancestor,
     extend_subject_api_ledger, subject_api_ports, validate_subject_catalog,
-    validate_subject_runtime_config)
+    validate_subject_runtime_config, build_collection_request)
 from edara.agent.subject_api_skills import SubjectAPIBatchExperimentSkill
 
 
@@ -271,6 +271,86 @@ def _collection_plan(**changes):
     }
 
 
+def test_subject_parameter_change_creates_new_request_identity():
+    plan = _collection_plan()
+    source_state_ref = {
+        'schema_version': 'edara.agent-state-ref/v2',
+        'run_id': 'run-subject-parameter-version',
+        'sequence': 0,
+        'sha256': 'a' * 64,
+    }
+    fields = dict(
+        source_state_ref=source_state_ref,
+        execution_card_sha256='b' * 64,
+        item_id='first', condition_id='baseline', replicate=0, agent_id='analyst', round=0,
+        port='subject-a',
+        model_identity={'adapter_id': 'fixture', 'model_id': 'subject-a', 'provider_endpoint_id': 'offline'},
+        messages=[{'role': 'user', 'content': 'observe'}],
+        parameters={'temperature': 0, 'max_tokens': plan['random_parameters']['max_tokens'],
+                    'json_mode': True, 'request_options': {}},
+    )
+    original = build_collection_request(**fields)
+    revised = build_collection_request(**{
+        **fields,
+        # A changed experimental condition must produce a new execution-card
+        # identity; a transport-capacity change alone is not a new experiment.
+        'execution_card_sha256': 'c' * 64,
+        'condition_id': 'revised',
+    })
+    assert original['request_id'] != revised['request_id']
+
+
+def test_execution_card_change_creates_new_collection_and_cannot_reuse_old_result(tmp_path):
+    from copy import deepcopy
+    from edara.agent.subject_api_skills import subject_execution_usage
+    from edara.agent.store_v2 import StateStoreError
+
+    port = CollectionPort()
+    with _store(tmp_path) as store:
+        first_workspace, first_skill, first_call = _collection_fixture(
+            store, _collection_plan(), port
+        )
+        first_result = first_skill.execute(first_call)
+        first_collection = first_workspace.read_json(
+            first_result['outputs']['collection_sha256']
+        )
+        first_snapshot = deepcopy(first_collection)
+        first_requests = {
+            row['request_sha256'] for row in first_collection['responses']
+        }
+
+        changed_plan = _collection_plan(
+            conditions=[{
+                'condition_id': 'baseline',
+                'instruction': 'Judge after the experimental condition changed.',
+            }]
+        )
+        second_workspace, second_skill, second_call = _collection_fixture(
+            store, changed_plan, port
+        )
+        second_result = second_skill.execute(second_call)
+        second_collection = second_workspace.read_json(
+            second_result['outputs']['collection_sha256']
+        )
+        second_requests = {
+            row['request_sha256'] for row in second_collection['responses']
+        }
+
+        assert (first_call['inputs']['execution_card_sha256']
+                != second_call['inputs']['execution_card_sha256'])
+        assert first_collection['collection_id'] != second_collection['collection_id']
+        assert first_requests.isdisjoint(second_requests)
+        assert len(first_requests) == len(second_requests) == 2
+        assert len(port.calls) == 4
+        assert first_workspace.read_json(
+            first_result['outputs']['collection_sha256']
+        ) == first_snapshot
+
+        with pytest.raises(StateStoreError, match='execution inputs'):
+            subject_execution_usage(store.view(), second_call, first_collection)
+        store.verify()
+
+
 class CollectionPort:
     identity = {'adapter_id': 'fixture', 'model_id': 'subject-a',
                 'provider_endpoint_id': 'offline'}
@@ -325,6 +405,15 @@ def _collection_fixture(store, plan, port, *, analysis_plan=None):
             'critical_quantities': [{
                 'key': 'mean', 'definition': 'Arithmetic mean of observed judgments.',
                 'unit': 'fraction', 'absolute_tolerance': 1e-12, 'relative_tolerance': 1e-12,
+            }],
+            'external_validation_cases': [{
+                'name': 'two fixed observations',
+                'observations': [{'model_content': '{"judgment": 0.2}'},
+                                 {'model_content': '{"judgment": 0.8}'}],
+                'expected': {'schema_version': 'edara.api-analysis-result/v1',
+                             'quantities': [{'key': 'mean', 'value': 0.5, 'unit': 'fraction',
+                                             'n': 2, 'missing_reason': None}],
+                             'limitations': []},
             }],
         }
     topic = build_research_topic_input(

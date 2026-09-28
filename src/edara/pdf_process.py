@@ -17,6 +17,110 @@ from .artifacts import atomic_write_json
 TIMEOUT_SECONDS = 900
 
 
+def parser_fingerprint():
+    """Stable identity for the isolated parser implementation and worker."""
+    root = _worker_package_root()
+    digest = hashlib.sha256()
+    for relative in ('edara/pdf_process.py', 'edara/pdf_worker.py', 'edara/stage1_docling.py'):
+        path = root / relative
+        digest.update(relative.encode('utf-8'))
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def parser_config_fingerprint(config=None):
+    """Hash the exact parser options passed to the isolated worker."""
+    cfg = config if isinstance(config, DoclingConfig) else DoclingConfig(max_chars=750_000)
+    payload = json.dumps(cfg.to_payload(), sort_keys=True, separators=(',', ':')).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _worker_package_root():
+    """Return the source package root used by the current runtime.
+
+    The child is deliberately started with ``-I``.  That means inherited
+    ``PYTHONPATH`` and user site packages cannot select a different edara
+    installation.  Resolve the package root from this loaded module instead.
+    """
+    root = Path(__file__).resolve().parent.parent
+    worker = root / 'edara' / 'pdf_worker.py'
+    if not worker.is_file():
+        raise RuntimeError('Current runtime does not contain edara.pdf_worker.')
+    return root
+
+
+def _worker_command(*, probe=False):
+    root = _worker_package_root()
+    bootstrap = (
+        'import importlib,runpy,sys;'
+        'sys.path.insert(0,' + repr(str(root)) + ');'
+        + ("importlib.import_module('edara.pdf_worker');print('edara.pdf_worker')"
+           if probe else "runpy.run_module('edara.pdf_worker',run_name='__main__')")
+    )
+    return [sys.executable, '-I', '-B', '-c', bootstrap]
+
+
+def _smoke_pdf_bytes():
+    """Return one deterministic, tiny PDF for the worker protocol probe."""
+    content = b"BT /F1 12 Tf 72 720 Td (E-DARA parser smoke.) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+    ]
+    data, offsets = b"%PDF-1.4\n", []
+    for number, obj in enumerate(objects, 1):
+        offsets.append(len(data))
+        data += str(number).encode() + b" 0 obj\n" + obj + b"\nendobj\n"
+    xref = len(data)
+    data += b"xref\n0 6\n0000000000 65535 f \n"
+    data += b"".join(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    data += f"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return data
+
+
+def parser_runtime_preflight(resource_root=None):
+    """Verify import isolation and the same stdin worker protocol used live."""
+    try:
+        completed = subprocess.run(_worker_command(probe=True), capture_output=True,
+                                   text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        return dict(status='unavailable', reason=type(error).__name__)
+    if completed.returncode != 0 or completed.stdout.strip() != 'edara.pdf_worker':
+        return dict(status='unavailable', reason='worker_import_failed',
+                    stderr=completed.stderr[-500:])
+    if resource_root is None:
+        return dict(status='available', package_root=str(_worker_package_root()),
+                    smoke_status='import_only')
+    smoke_root = Path(resource_root).parent / 'edara-parser-preflight'
+    smoke_root.mkdir(parents=True, exist_ok=True)
+    smoke_pdf = smoke_root / 'smoke.pdf'
+    smoke_pdf.write_bytes(_smoke_pdf_bytes())
+    previous = os.environ.get('EDARA_DOCLING_ARTIFACTS_PATH')
+    os.environ['EDARA_DOCLING_ARTIFACTS_PATH'] = str(resource_root)
+    try:
+        result = parse_isolated_pdf(
+            smoke_pdf, DoclingConfig(max_chars=4096),
+            process_root=smoke_root / 'processes',
+        )
+    finally:
+        if previous is None:
+            os.environ.pop('EDARA_DOCLING_ARTIFACTS_PATH', None)
+        else:
+            os.environ['EDARA_DOCLING_ARTIFACTS_PATH'] = previous
+        shutil.rmtree(smoke_root, ignore_errors=True)
+    if result.error in {'parser_process_failed', 'parser_process_timeout', 'input_unavailable'} or (
+        isinstance(result.error, str) and result.error.startswith('parser_process_invalid_result:')
+    ) or result.status == 'unavailable':
+        return dict(status='unavailable', reason=result.error or 'smoke_unavailable',
+                    package_root=str(_worker_package_root()))
+    return dict(status='available', package_root=str(_worker_package_root()),
+                smoke_status=result.status, smoke_error=result.error,
+                parser_fingerprint=parser_fingerprint())
+
+
 def _peak_memory(handle=None):
     if sys.platform!='win32':return None
     import ctypes
@@ -97,11 +201,26 @@ def _environment(scratch,resource):
     return env
 
 
+def _remove_scratch(path):
+    """Remove a parser scratch tree after Windows releases the child handle."""
+    last = None
+    for _ in range(20):
+        try:
+            shutil.rmtree(path)
+            return
+        except PermissionError as error:
+            last = error
+            time.sleep(.1)
+    if last is not None:
+        raise last
+
+
 def parse_isolated_pdf(path,config=None,*,process_root=None):
     cfg=config or DoclingConfig()
     try:source=_assert_local_pdf(Path(path))
     except DoclingUnavailableError:
-        return DoclingParseResult(input_path=str(path),status='unavailable',error='input_unavailable',sections=cfg.sections,max_chars=cfg.max_chars)
+        return DoclingParseResult(input_path=str(path), parser_version='runtime-'+parser_fingerprint()[:32],
+            status='unavailable',error='input_unavailable',sections=cfg.sections,max_chars=cfg.max_chars)
     source_hash=hashlib.sha256(source.read_bytes()).hexdigest()
     root=Path(process_root) if process_root is not None else Path(tempfile.gettempdir())/'edara-pdf-processes'
     from .agent.store_v2 import _checked_path
@@ -116,10 +235,12 @@ def parse_isolated_pdf(path,config=None,*,process_root=None):
         timeout_seconds=TIMEOUT_SECONDS,child_peak_working_set_bytes=None,child_process_ids=[],
         parent_peak_working_set_bytes=_peak_memory(),memory_scope='Largest process peak working set in the fixed parser job, including venv interpreter; sampled.')
     process=None;life=None;start=time.monotonic()
-    result=DoclingParseResult(input_path=str(path),input_sha256=source_hash,status='failed',error='parser_process_failed',sections=cfg.sections,max_chars=cfg.max_chars)
+    result=DoclingParseResult(input_path=str(path),input_sha256=source_hash,
+        parser_version='runtime-'+parser_fingerprint()[:32], status='failed',
+        error='parser_process_failed',sections=cfg.sections,max_chars=cfg.max_chars)
     try:
         with (root/(identifier+'.log')).open('wb') as log:
-            process=subprocess.Popen([sys.executable,'-I','-B','-m','edara.pdf_worker'],stdin=subprocess.PIPE,
+            process=subprocess.Popen(_worker_command(),stdin=subprocess.PIPE,
                 stdout=log,stderr=subprocess.STDOUT,cwd=scratch,
                 env=_environment(scratch,os.environ.get('EDARA_DOCLING_ARTIFACTS_PATH','')),
                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform=='win32' else 0)
@@ -165,5 +286,5 @@ def parse_isolated_pdf(path,config=None,*,process_root=None):
         record.update(elapsed_seconds=time.monotonic()-start,status=result.status,error=result.error,
             parent_peak_working_set_bytes=_peak_memory(),child_exited=process is None or process.poll() is not None)
         atomic_write_json(root/(identifier+'.json'),record)
-        shutil.rmtree(scratch)
+        _remove_scratch(scratch)
     return result

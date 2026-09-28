@@ -15,7 +15,21 @@ def original_view(state, query):
     body = json.loads(query)
     if 'catalogue_page' in body:
         return state.read_object(ObjectRef.parse(body['catalogue_page']['view_ref']))
+    if 'policy_view_ref' in body:
+        ref = ObjectRef.parse(body['policy_view_ref'])
+        if ref.kind != 'policy_view':
+            raise StateStoreError('Policy projection lacks its complete decision view.')
+        return state.read_object(ref)
     return body['policy_view']
+
+
+def selection_view(state, query):
+    """Restore Kernel bindings, restricted to the page actually presented."""
+    body = json.loads(query)
+    fixed = original_view(state, query)
+    if 'catalogue_page' in body:
+        return fixed | {'materials': pages(state, fixed)[body['catalogue_page']['page']]}
+    return fixed
 
 
 def pending_catalogues(state):
@@ -50,8 +64,9 @@ def pages(state, fixed):
     limit = context_budget_for_role(state, 'policy')['input_limit']
     target = min(read_model_authorization(state)['roles']['policy'].get('context_batch_target', 6000), limit // 4)
     result, current, size = [], [], core + 1024
+    from .parameterized_planning import model_materials
     for material in materials:
-        amount = len(canonical_json_bytes(material))
+        amount = len(canonical_json_bytes(model_materials([material])[0]))
         if current and size + amount > target:
             result.append(current)
             current, size = [], core + 1024
@@ -66,6 +81,7 @@ def page_prompt(state, fixed, ref, partitions, page, attempt, previous):
     from .exploration_design import native_policy_messages
     system, prompt = native_policy_messages(state, fixed | {'materials': partitions[page]})
     body = json.loads(prompt)
+    body['policy_view_ref'] = ref.as_dict()
     body['catalogue_page'] = dict(view_ref=ref.as_dict(), page=page, total_pages=len(partitions),
         total_materials=len(fixed['materials']), attempt=attempt, previous_call_id=previous,
         instruction='The complete immutable catalogue is paginated, not summarized. '

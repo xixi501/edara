@@ -102,6 +102,7 @@ def execute(args):
         experiment_probe = None
         experiment_error = None
         require_formal_executor = True
+        config = {}
         if args.config is not None:
             config = json.loads(args.config.read_text(encoding='utf-8'))
             require_formal_executor = config.get('control', {}).get('target') not in {
@@ -117,7 +118,17 @@ def execute(args):
                     experiment_error = str(error)
         result = build_preflight(summary, campaign_ready=campaign_ready,
                                  require_formal_executor=require_formal_executor,
+                                 model_call_recovery=config.get('model_call_recovery'),
                                  experiment_probe=experiment_probe)
+        from ..pdf_process import parser_runtime_preflight
+        parser_root = None
+        if isinstance(config.get('parser'), dict):
+            parser_root = Path(str(config['parser'].get('artifacts_path', '')))
+        parser_probe = parser_runtime_preflight(parser_root)
+        result['parser_worker'] = parser_probe
+        if parser_probe.get('status') != 'available':
+            result['status'] = 'resources_pending'
+            result.setdefault('reasons', []).append('parser_worker_unavailable')
         if experiment_error is not None:
             result['status'] = 'resources_pending'
             result['reasons'].append('experiment_image_unavailable')

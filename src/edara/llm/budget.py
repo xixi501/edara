@@ -146,8 +146,31 @@ def policy_sha256(policy: Mapping[str, object]) -> str:
     return hashlib.sha256(_canonical_bytes(policy)).hexdigest()
 
 
+def pricing_extends(frozen: object, current: object) -> bool:
+    """Allow an unchanged pricing table with explicitly appended identities."""
+    if not isinstance(frozen, list) or not isinstance(current, list):
+        return False
+    frozen_rows = {}
+    current_rows = {}
+    for row in frozen:
+        if not isinstance(row, Mapping):
+            return False
+        key = (row.get("base_url"), row.get("model"))
+        if key in frozen_rows:
+            return False
+        frozen_rows[key] = row
+    for row in current:
+        if not isinstance(row, Mapping):
+            return False
+        key = (row.get("base_url"), row.get("model"))
+        if key in current_rows:
+            return False
+        current_rows[key] = row
+    return all(current_rows.get(key) == row for key, row in frozen_rows.items())
+
+
 def policy_extends(frozen: Mapping[str, object], current: Mapping[str, object]) -> bool:
-    """Allow only monotonic limits with unchanged pricing identities."""
+    """Allow monotonic limits and explicitly appended pricing identities."""
     if frozen == current:
         return True
     if (
@@ -162,7 +185,7 @@ def policy_extends(frozen: Mapping[str, object], current: Mapping[str, object]) 
         for field in ("max_calls", "max_cost_microusd", "max_total_tokens")
     ):
         return False
-    return frozen.get("pricing") == current.get("pricing")
+    return pricing_extends(frozen.get("pricing"), current.get("pricing"))
 
 
 def _positive_int(value: object, *, allow_zero: bool = False) -> bool:

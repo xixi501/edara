@@ -396,7 +396,8 @@
         },
         "output_schema": {
           "parsed_count": "integer",
-          "parsed_index_sha256": "sha256"
+          "parsed_index_sha256": "sha256",
+          "parser_config_sha256": "sha256"
         },
         "required_permissions": [
           "filesystem_read",
@@ -410,7 +411,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": "literature.fulltext.acquire",
-        "skill_spec_id": "skill-spec-e9e3cb20e2bc5ade49433b6576d0e877d542a82d089a65d3bd6e5d7d8fbdfc2c"
+        "skill_spec_id": "skill-spec-a30dd302a8c077deca195927901e3fb33fa155e0ef15ace250d9cf33bad55604"
       },
       "execution_mode": "kernel_auto",
       "model_role": null,
@@ -814,7 +815,7 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.research.evidence-relation-review",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "evidence.relation.review",
         "input_schema": {
           "atom_set_sha256": "sha256",
@@ -840,7 +841,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": "evidence.statement.extract",
-        "skill_spec_id": "skill-spec-59a918db08bc01d7f6bcf9777bb672d4140a50f90747a68b53a5700f41069cc5"
+        "skill_spec_id": "skill-spec-0d239cf935ac83df90eec2b9743998fd09247e9ae8a9bd895d865d445f41dd47"
       },
       "execution_mode": "reviewer_gate",
       "model_role": "scientific_reviewer",
@@ -869,9 +870,10 @@
       "spec": {
         "schema_version": "edara.agent-skill-spec/v1",
         "skill_id": "skill.research.evidence-graph-build",
-        "skill_version": "v1",
+        "skill_version": "v2",
         "capability_id": "evidence.graph.build",
         "input_schema": {
+          "evidence_plan_sha256": "sha256",
           "focus_portfolio_sha256": "sha256",
           "prior_evidence_graph_sha256": "sha256",
           "relation_index_sha256": "sha256",
@@ -892,7 +894,7 @@
         ],
         "idempotency": "content_hash",
         "compensation_action": "evidence.relation.review",
-        "skill_spec_id": "skill-spec-4fc11dbace688b8ae2713a3104ac58b5ac289553b5ee8bcfc7c08f88e8a34a7f"
+        "skill_spec_id": "skill-spec-3fa9ff3642068181991bcdeb23b4dd1b8a52c126faaad9520ace0b41316ec648"
       },
       "execution_mode": "kernel_auto",
       "model_role": null,
@@ -1189,6 +1191,58 @@
         "idempotency": "content_hash",
         "compensation_action": null,
         "skill_spec_id": "skill-spec-2b3f7d1e9a55fecc2750eacd5809ba96a045d163c81868b017ffd13392a29ec0"
+      },
+      "execution_mode": "policy_choice",
+      "model_role": "proposer",
+      "executor_kind": "model_port",
+      "tests": [
+        "tests/proposal_fixture.py",
+        "tests/test_agent_proposal_model_ports.py",
+        "tests/test_agent_proposal_skills.py",
+        "tests/test_agent_skill_registry.py"
+      ],
+      "integration": "Native Policy/Kernel/Coordinator loop through joint design review; local revisions use actual input dependencies.",
+      "source_and_review_requirement": "hash-bound inputs and outputs; exact reviewer identity, provenance and failure fields as declared by spec/validators"
+    },
+    {
+      "capability_id": "proposal.experiment.design",
+      "stage": 3,
+      "pack": "ProposalDesignCapabilityPack",
+      "coordinator": "ProposalDesignCoordinator",
+      "implementation": "src/edara/agent/proposal_skills.py",
+      "class": "MinimumExperimentDesignSkill",
+      "spec": {
+        "schema_version": "edara.agent-skill-spec/v1",
+        "skill_id": "skill.proposal.experiment-design",
+        "skill_version": "v6",
+        "capability_id": "proposal.experiment.design",
+        "input_schema": {
+          "candidate_sha256": "sha256",
+          "evidence_view_sha256": "sha256",
+          "experiment_scope": "string",
+          "method_sha256": "sha256",
+          "policy_view_sha256": "sha256",
+          "scope_reason": "string",
+          "scope_state_ref_sha256": "sha256"
+        },
+        "output_schema": {
+          "experiment_plan_sha256": "sha256"
+        },
+        "required_permissions": [
+          "filesystem_read",
+          "filesystem_write",
+          "model_calls"
+        ],
+        "evidence_requirement": "independent_evaluator",
+        "failure_classes": [
+          "budget_exhausted",
+          "harness_failure",
+          "plan_error",
+          "resource_unavailable"
+        ],
+        "idempotency": "content_hash",
+        "compensation_action": null,
+        "skill_spec_id": "skill-spec-81c78af93b08adce7d7990255d7e0b449fafa31d54dedd3de4bf539e06d52efe"
       },
       "execution_mode": "policy_choice",
       "model_role": "proposer",

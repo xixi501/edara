@@ -192,15 +192,16 @@ class StateReadView:
     or another consumer's view. This is an API boundary, not an OS sandbox.
     """
 
-    __slots__ = ("__store", "__reference", "__state", "__allowed")
+    __slots__ = ("__store", "__reference", "__state", "__allowed", "__pending")
 
     def __init__(self, store: "AgentStateStoreV2", state_ref: StateRef,
                  state: Mapping[tuple[str, str], ObjectRef],
-                 staged_refs: Sequence[ObjectRef] = ()) -> None:
+                 staged_refs: Sequence[ObjectRef] = (), *, pending_keys=()) -> None:
         self.__store = store
         self.__reference = state_ref
         self.__state = MappingProxyType(dict(state))
         self.__allowed = frozenset((*state.values(), *staged_refs))
+        self.__pending = frozenset(pending_keys)
 
     @property
     def state_ref(self) -> StateRef:
@@ -222,9 +223,35 @@ class StateReadView:
         _key(collection)
         return tuple((key, ref) for (group, key), ref in sorted(self.__state.items()) if group == collection)
 
+    def version_ref(self, collection: str, key: str) -> StateRef | None:
+        """Return the commit that supplied the current value for a key."""
+        return self.__store.version_ref(self.state_ref, collection, key)
+
+    def version_sequence(self, collection: str, key: str) -> int:
+        """Order a summary preview without inventing a future event hash."""
+        if (collection, key) in self.__pending:
+            return self.state_ref.sequence + 1
+        reference = self.version_ref(collection, key)
+        return -1 if reference is None else reference.sequence
+
+    def preview_updates(self, updates: Sequence[StateUpdate]) -> "StateReadView":
+        """Read a proposed delta; state_ref still identifies its committed base."""
+        if self.__pending:
+            raise StateStoreError('A state preview cannot be projected twice.')
+        result = self.__store._apply(self.__state, CommitBatch(tuple(updates), reason='summary_preview'))
+        for update in updates:
+            self.__store._verified_content(update.value)
+        return StateReadView(self.__store, self.state_ref, result, tuple(self.__allowed),
+                             pending_keys=((item.collection, item.key) for item in updates))
+
+    def state_ref_at(self, sequence: int) -> StateRef:
+        """Resolve a committed event sequence into its complete StateRef."""
+        return self.__store.state_ref_at(sequence)
+
     def changed_keys(self, from_ref: StateRef, collections: Sequence[str]) -> tuple[tuple[str, str], ...]:
         """Committed changes ending at this fixed view, never at a later head."""
-        return self.__store.changed_keys(from_ref, self.state_ref, collections)
+        committed = self.__store.changed_keys(from_ref, self.state_ref, collections)
+        return tuple(sorted(set(committed) | {item for item in self.__pending if item[0] in collections}))
 
     def read_object(self, reference: ObjectRef) -> dict[str, object]:
         if reference not in self.__allowed:
@@ -567,6 +594,11 @@ class AgentStateStoreV2:
             raise StateStoreError("State has no genesis event.")
         return self._event(row[0])[0]
 
+    def state_ref_at(self, sequence: int) -> StateRef:
+        """Return the hash-bound StateRef for one committed event sequence."""
+        sequence = _sequence(sequence)
+        return self._event(sequence)[0]
+
     def history(self, reference: StateRef | None = None) -> tuple[dict[str, object], ...]:
         """Return committed events up to a fixed state, never staged objects."""
         reference = self.view(reference).state_ref
@@ -580,6 +612,13 @@ class AgentStateStoreV2:
             'SELECT MIN(sequence) FROM state_versions WHERE collection=? AND item_key=?',
             (_key(collection), _key(key))).fetchone()
         return None if row[0] is None else self._event(row[0])[0]
+
+    def version_ref(self, reference: StateRef, collection: str, key: str) -> StateRef | None:
+        reference = self.view(reference).state_ref
+        row = self._connection.execute(
+            'SELECT MAX(sequence) FROM state_versions WHERE collection=? AND item_key=? AND sequence<=?',
+            (_key(collection), _key(key), reference.sequence)).fetchone()
+        return None if row[0] is None else self._event(int(row[0]))[0]
 
     def changed_keys(self, from_ref: StateRef, to_ref: StateRef,
                      collections: Sequence[str]) -> tuple[tuple[str, str], ...]:
@@ -686,6 +725,13 @@ class AgentStateStoreV2:
             for validator in self._validators.values():
                 validator(old_view, batch)
             sequence = expected_head.sequence + 1
+            for update in batch.updates:
+                if update.collection != 'run_summaries':
+                    continue
+                summary = self.read_object(update.value)
+                target_sequence = summary.get('target_state_sequence')
+                if target_sequence is not None and target_sequence != sequence:
+                    raise StateStoreError('Run summary target sequence differs from the submitted event.')
             event = {"schema_version": EVENT_SCHEMA, "run_id": self.run_id, "sequence": sequence,
                      "previous": expected_head.as_dict(), "metadata_sha256": digest(self._metadata),
                      "updates": [item.as_dict() for item in batch.updates],

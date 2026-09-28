@@ -47,6 +47,32 @@ def test_missing_campaign_is_reported_before_live_execution():
     assert "campaign_missing" in result["reasons"]
 
 
+@pytest.mark.parametrize('enabled', [False, True])
+def test_preflight_reports_explicit_model_recovery_without_enabling_legacy_config(enabled):
+    from edara.agent.model_recovery import DEFAULT_POLICY
+    policy = DEFAULT_POLICY if enabled else None
+    result = build_preflight(summary({'status': 'available'}), model_call_recovery=policy)
+    assert result['status'] == 'ready'
+    assert result['model_call_recovery'] == {
+        'status': 'enabled' if enabled else 'disabled',
+        'retry_delays_seconds': [5, 30] if enabled else [], 'automatic_retry': False}
+
+
+@pytest.mark.parametrize('target', ['evidence-prefix', 'proposal-prefix', 'exploratory-experiment'])
+def test_public_configs_explicitly_allow_bounded_recovery_and_legacy_config_remains_valid(target):
+    from pathlib import Path
+    from edara.agent.model_recovery import DEFAULT_POLICY
+    from edara.agent.runtime_config import validate_config
+    config = json.loads((Path(__file__).resolve().parents[1] / 'configs' / (target + '.json')).read_text())
+    assert config['model_call_recovery'] == DEFAULT_POLICY
+    # Public templates have no live billing or local resources. Validate their
+    # recovery contract in the supported offline fixture profile.
+    config['network']['mode'] = 'offline'
+    assert validate_config(config)['model_call_recovery'] == DEFAULT_POLICY
+    config.pop('model_call_recovery')
+    assert 'model_call_recovery' not in validate_config(config)
+
+
 @pytest.mark.parametrize('target', ['evidence-prefix', 'proposal-prefix', 'exploratory-experiment'])
 def test_cli_preflight_requires_experiment_resources_only_for_experiments(tmp_path, monkeypatch, target):
     from edara.agent.cli import execute, parser
@@ -55,12 +81,16 @@ def test_cli_preflight_requires_experiment_resources_only_for_experiments(tmp_pa
     import edara.agent.runtime_preflight as preflight
 
     config = template(target)
+    from edara.agent.model_recovery import DEFAULT_POLICY
+    config['model_call_recovery'] = DEFAULT_POLICY
     config['campaign'] = {'fixture': True}
     config_path = tmp_path / 'config.json'
     config_path.write_text(json.dumps(config), encoding='utf-8')
     summary_path = tmp_path / 'summary.json'
     summary_path.write_text(json.dumps(summary({'status': 'unavailable'})), encoding='utf-8')
     monkeypatch.setattr(campaign, 'read_campaign_report', lambda _: {'remaining_cny': '10'})
+    monkeypatch.setattr('edara.pdf_process.parser_runtime_preflight',
+                        lambda _: {'status': 'available'})
     probes = []
 
     def probe(value):
@@ -70,6 +100,8 @@ def test_cli_preflight_requires_experiment_resources_only_for_experiments(tmp_pa
     monkeypatch.setattr(preflight, 'probe_experiment_image', probe)
     result, code = execute(parser().parse_args([
         'preflight', '--config', str(config_path), '--summary', str(summary_path)]))
+    assert result['model_call_recovery'] == {
+        'status': 'enabled', 'retry_delays_seconds': [5, 30], 'automatic_retry': False}
     if target == 'exploratory-experiment':
         assert code == 2 and len(probes) == 1
         assert 'experiment_image_unavailable' in result['reasons']

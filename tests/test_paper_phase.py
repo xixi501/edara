@@ -5,11 +5,13 @@ import hashlib
 import json
 from types import SimpleNamespace
 import pytest
+from edara.errors import ArtifactValidationError
 
 from edara.agent.paper_phase import (
     MANUSCRIPT_SECTIONS,
     PAPER_MANUSCRIPT_SCHEMA,
     PAPER_MATERIALS_SCHEMA,
+    PAPER_EXPORT_SCHEMA,
     build_paper_materials,
     manuscript_tex,
     paper_evidence_issues,
@@ -98,7 +100,8 @@ def _manuscript(materials, *, evidence=None):
         "language": "en",
         "title": "A bounded correction reduces accumulated error",
         "abstract": "A fixed local comparison evaluates the correction.",
-        "sections": {name: f"Content for {name}." for name in MANUSCRIPT_SECTIONS},
+        "sections": {name: ("The corrected condition reduced the measured error." if name == "results"
+                            else f"Content for {name}.") for name in MANUSCRIPT_SECTIONS},
         "claims": [
             {
                 "claim_id": "claim-1",
@@ -106,6 +109,10 @@ def _manuscript(materials, *, evidence=None):
                 "status": "supported",
                 "evidence_sha256": list(evidence or []),
                 "citation_ids": [materials["sources"][0]["source_id"]],
+                "locations": [{"section": "results", "paragraph": 1}],
+                "result_refs": [{"execution_sha256": materials["bindings"]["primary_execution_sha256"],
+                                 "quantity_key": "mean", "unit": "fraction", "value": 0.1,
+                                 "lower_bound": None, "upper_bound": None}],
             }
         ],
     }
@@ -133,6 +140,50 @@ def test_paper_claim_without_committed_evidence_is_rejected():
     manuscript = _manuscript(materials, evidence=["f" * 64])
     issues = paper_evidence_issues(manuscript, materials)
     assert any(issue["kind"] == "unsupported_claim" for issue in issues)
+
+
+def test_a61_claim_binds_body_location_and_exact_result_quantity():
+    materials = validate_paper_materials(build_paper_materials(_paper_payload()))
+    manuscript = _manuscript(materials, evidence=[materials["bindings"]["primary_execution_sha256"]])
+    manuscript["claims"][0]["result_refs"][0]["value"] = 0.2
+    manuscript["manuscript_id"] = _content_id("paper-manuscript", {
+        key: manuscript[key] for key in manuscript if key not in {"manuscript_id", "schema_version"}
+    })
+    issues = paper_evidence_issues(manuscript, materials)
+    assert any(issue["kind"] == "numeric_mismatch" for issue in issues)
+
+
+@pytest.mark.parametrize("lower,upper", [(0.0, None), (0.3, 0.2)])
+def test_claim_range_binding_is_fail_closed(lower, upper):
+    materials = validate_paper_materials(build_paper_materials(_paper_payload()))
+    manuscript = _manuscript(materials, evidence=[materials["bindings"]["primary_execution_sha256"]])
+    ref = manuscript["claims"][0]["result_refs"][0]
+    ref.update(value=None, lower_bound=lower, upper_bound=upper)
+    body = {key: manuscript[key] for key in manuscript if key not in {"manuscript_id", "schema_version"}}
+    manuscript["manuscript_id"] = _content_id("paper-manuscript", body)
+    with pytest.raises(ArtifactValidationError):
+        validate_paper_manuscript(manuscript)
+
+
+def test_claim_unit_and_review_binding_mismatches_remain_structural():
+    materials = validate_paper_materials(build_paper_materials(_paper_payload()))
+    manuscript = _manuscript(materials, evidence=[materials["bindings"]["primary_execution_sha256"]])
+    manuscript["claims"][0]["result_refs"][0]["unit"] = "percent"
+    body = {key: manuscript[key] for key in manuscript if key not in {"manuscript_id", "schema_version"}}
+    manuscript["manuscript_id"] = _content_id("paper-manuscript", body)
+    issues = paper_evidence_issues(manuscript, materials)
+    assert any(issue["kind"] == "numeric_mismatch" for issue in issues)
+
+
+def test_a62_exploratory_hypothesis_cannot_be_marked_as_verified_fact():
+    materials = validate_paper_materials(build_paper_materials(_paper_payload()))
+    manuscript = _manuscript(materials, evidence=[materials["bindings"]["primary_execution_sha256"]])
+    manuscript["claims"][0]["text"] = "The exploratory hypothesis is verified by this sample."
+    manuscript["manuscript_id"] = _content_id("paper-manuscript", {
+        key: manuscript[key] for key in manuscript if key not in {"manuscript_id", "schema_version"}
+    })
+    issues = paper_evidence_issues(manuscript, materials)
+    assert any(issue["kind"] == "overclaim" for issue in issues)
 
 
 class _AcceptedReviewerModel:
@@ -405,6 +456,24 @@ def test_paper_export_delivers_exact_compiled_bytes(compiled_paper, tmp_path):
         assert data == (root / name).read_bytes()
         assert hashlib.sha256(data).hexdigest() == export[field]
     assert output['pdf_sha256'] == export['pdf_sha256']
+
+
+def test_paper_export_requires_explicit_version_when_fixed_view_has_multiple_exports(compiled_paper, tmp_path):
+    store, workspace, result, _ = compiled_paper
+    view = store.view(None)
+    original_references = view.references
+    export_ref = next(ref for _, ref in original_references("research_artifacts")
+                      if ref.object_schema == PAPER_EXPORT_SCHEMA)
+    alternate_ref = SimpleNamespace(sha256="f" * 64, object_schema=PAPER_EXPORT_SCHEMA)
+    workspace.values[alternate_ref.sha256] = workspace.values[export_ref.sha256]
+    view.references = lambda collection: (*original_references(collection),
+                                           ("historical-version", alternate_ref)) if collection == "research_artifacts" else original_references(collection)
+    with pytest.raises(StateStoreError, match="explicitly selected"):
+        export_accepted_paper(store, tmp_path / "ambiguous")
+    destination = tmp_path / "selected"
+    output = export_accepted_paper(store, destination,
+                                   export_sha256=export_ref.sha256)
+    assert output["paper_export_sha256"] == export_ref.sha256
 
 
 @pytest.mark.parametrize('name', ['paper.tex', 'references.bib', 'claim-evidence.json', 'paper.pdf'])

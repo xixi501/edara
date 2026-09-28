@@ -264,9 +264,12 @@ def validate_transition(view, batch):
                 or request['execution_ref'] != expected['execution_ref'] or request['request_id'] != update.key
                 or view.reference('revision_requests', update.key) is not None):
             raise StateStoreError('Revision request differs from its current preview.')
-        if {(u.collection,u.key) for u in batch.updates} != {
-                ('revision_requests', update.key), ('run_control','current'),
-                *[(u.collection,u.key) for u in batch.updates if u.collection == 'control_events']}:
+        allowed = {
+            ('revision_requests', update.key), ('run_control', 'current'),
+            *[(u.collection, u.key) for u in batch.updates if u.collection == 'control_events'],
+            *[(u.collection, u.key) for u in batch.updates if u.collection == 'run_summaries'],
+        }
+        if {(u.collection,u.key) for u in batch.updates} != allowed:
             raise StateStoreError('Revision submission cannot modify research artifacts.')
         controls = [view.read_object(u.value) for u in batch.updates if u.collection == 'run_control']
         if len(controls) != 1 or controls[0]['status'] != 'paused' or controls[0]['reason_code'] != 'revision_requested':

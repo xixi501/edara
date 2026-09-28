@@ -69,9 +69,15 @@ def evaluate_evidence_state(view, *, graph_ref, coverage_ref, evaluator_identity
         ]
         if not owners:
             raise StateStoreError("Evidence completion material has no active completed source attempt.")
-    evidence = read_evidence(view)
+    all_evidence = read_evidence(view, include_invalidated=True)
+    evidence = [item for item in all_evidence if item["status"] == "active"]
     required = set(graph["accepted_relation_sha256"])
     available = {e["artifact"]["sha256"] for e in evidence}
+    invalidated = {
+        item["artifact"]["sha256"]
+        for item in all_evidence if item["status"] == "invalidated"
+    }
+    historical_only = bool(required - available) and required - available <= invalidated
     relation_refs = {
         ref.sha256: ref
         for _, ref in view.references("research_artifacts")
@@ -100,6 +106,7 @@ def evaluate_evidence_state(view, *, graph_ref, coverage_ref, evaluator_identity
         and (
             coverage["open_gap_sha256"]
             or any(not item["complete"] for item in coverage["items"])
+            or historical_only
         )
     )
     status = (
@@ -174,15 +181,21 @@ def evaluate_evidence_materials(*, graph, coverage, evidence, attempts, read_jso
             raise ArtifactValidationError("Evidence relation content differs from its hash.")
         relations.append(value)
     attempts_by_hash = {_hash(item): item for item in attempts}
-    valid = bool(evidence) and all(
-        item["status"] == "active" and item["integrity_status"] == "verified"
+    verified = [item for item in evidence if (
+        item["integrity_status"] == "verified"
         and item["scientific_validity"] == "established"
         and item["artifact"]["sha256"] in graph["accepted_relation_sha256"]
         and item["source_attempt"] is not None
         and item["source_attempt"]["sha256"] in attempts_by_hash
         and attempts_by_hash[item["source_attempt"]["sha256"]]["action_type"] == EVIDENCE_RELATION_CAPABILITY
-        for item in evidence
-    )
+    )]
+    required = set(graph["accepted_relation_sha256"])
+    available = {item["artifact"]["sha256"] for item in verified if item["status"] == "active"}
+    invalidated = {item["artifact"]["sha256"] for item in verified if item["status"] == "invalidated"}
+    valid = bool(evidence) and len(verified) == len(evidence) and all(
+        item["status"] == "active" for item in evidence
+    ) and required <= available
+    historical_only = bool(required - available) and required - available <= invalidated
     independent = all(item["reviewer_identity"] == scientific_reviewer_identity for item in relations)
     evidence_base = (
         coverage["graph_sha256"] == _hash(graph)
@@ -200,6 +213,7 @@ def evaluate_evidence_materials(*, graph, coverage, evidence, attempts, read_jso
         and (
             coverage["open_gap_sha256"]
             or any(not item["complete"] for item in coverage["items"])
+            or historical_only
         )
     )
     return build_evidence_prefix_verdict(

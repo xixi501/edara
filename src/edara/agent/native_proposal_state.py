@@ -30,7 +30,13 @@ PROPOSAL_VALIDATORS = {
     contracts.HYPOTHESIS_SET_SCHEMA: contracts.validate_hypothesis_set,
     contracts.METHOD_DESIGN_SCHEMA: contracts.validate_method_design,
     contracts.COMPLETE_EXPERIMENT_PLAN_SCHEMA: contracts.validate_complete_experiment_plan,
+    contracts.EXPERIMENT_PLAN_SCHEMA: contracts.validate_experiment_plan_v1,
     contracts.PROPOSAL_ISSUE_LEDGER_SCHEMA: contracts.validate_proposal_issue_ledger,
+    contracts.PROPOSAL_ISSUE_LEDGER_V2_SCHEMA: contracts.validate_proposal_issue_ledger_v2,
+    contracts.PROPOSAL_RESPONSE_SCHEMA: contracts.validate_proposal_response_v1,
+    contracts.PROPOSAL_REVIEW_ROUND_SCHEMA: contracts.validate_proposal_review_round_v1,
+    contracts.PROPOSAL_REVIEW_BUDGET_V2_SCHEMA: contracts.validate_proposal_review_budget_v2,
+    contracts.PROPOSAL_ADJUDICATION_V2_SCHEMA: contracts.validate_proposal_adjudication_v2,
     contracts.COMPLETE_EXECUTION_CARD_SCHEMA: contracts.validate_complete_execution_card,
     PAPER_MATERIALS_SCHEMA: validate_paper_materials,
     PAPER_MANUSCRIPT_SCHEMA: validate_paper_manuscript,
@@ -107,6 +113,23 @@ def derive_native_evidence_view(view, completion_ref, *, source_state_ref=None):
                 f"Unresolved coverage for {atom_id}"
                 for atom_id in issues
             )
+        graph = view.read_object(ObjectRef.parse(completion['graph_ref']))
+        required = set(graph['accepted_relation_sha256'])
+        active = {item['artifact']['sha256'] for item in read_evidence(view)}
+        inactive = sorted({
+            (item['target_atom_id'], item['artifact']['sha256'])
+            for item in read_evidence(view, include_invalidated=True)
+            if item['status'] == 'invalidated'
+            and item['artifact']['sha256'] in required - active
+        })
+        open_questions += tuple(
+            f"Historical accepted relation {sha} for {atom_id} lacks active Evidence; independent revalidation remains open."
+            for atom_id, sha in inactive
+        )
+        limitations += tuple(
+            f"Invalidated Evidence for {atom_id} ({sha}) cannot support an established claim."
+            for atom_id, sha in inactive
+        )
     return contracts.build_native_proposal_evidence_view(
         source_state_ref=view.state_ref.as_dict() if source_state_ref is None else source_state_ref,
         completion_ref=ref.as_dict(), evidence_prefix_verdict=completion['verdict'],
@@ -385,20 +408,41 @@ def proposal_observations(view, execution_ref, output_refs):
 
 def proposal_pivot(context, *, call, result, attempt_sha256):
     from dataclasses import replace
-    from .proposal_capability_routing import ProposalDesignCoordinator, REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX
-    from .proposal_skills import DESIGN_REVISE_CAPABILITY
+    from .proposal_capability_routing import (
+        ProposalDesignCoordinator,
+        REQUEST_EVIDENCE_PREFIX,
+        REOPEN_SEARCH_PREFIX,
+    )
+    from .proposal_skills import DESIGN_REVISE_CAPABILITY, EVIDENCE_BIND_CAPABILITY
     from .research_evidence_skills import EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY
     capability, node_id = call['capability_id'], call['plan_node_id']
-    if capability != DESIGN_REVISE_CAPABILITY and not node_id.startswith((REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX)):
+    recovery_prefix = node_id.startswith((REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX))
+    if (capability not in {DESIGN_REVISE_CAPABILITY, EVIDENCE_BIND_CAPABILITY}
+            and not recovery_prefix):
         return None
     owner = ProposalDesignCoordinator(context)
     if capability == DESIGN_REVISE_CAPABILITY:
         revision = contracts.validate_proposal_revision(context.workspace.read_json(result['outputs']['revision_sha256']))
         return owner.revision_reduction(context,node_id=node_id,attempt_sha256=attempt_sha256,
             namespaces=set(revision['changes']))
+    if capability == EVIDENCE_BIND_CAPABILITY:
+        reduction = owner.recovery_evidence_reduction(
+            context,
+            node_id=node_id,
+            evidence_view_sha256=result['outputs']['evidence_view_sha256'],
+        )
+        if reduction is None:
+            return None
+        return reduction
     if node_id.startswith(REQUEST_EVIDENCE_PREFIX):
-        reduction = owner.recovery_query_reduction(context,node_id=node_id,attempt_sha256=attempt_sha256,
-                                                   query_plan_sha256=result['outputs']['query_plan_sha256'])
+        # A query plan only declares how evidence will be sought.  It must not
+        # retire design work before any new source-bound material exists.
+        return owner.recovery_query_reduction(
+            context,
+            node_id=node_id,
+            attempt_sha256=attempt_sha256,
+            query_plan_sha256=result['outputs']['query_plan_sha256'],
+        )
     else:
         node = next(n for n in context.plan['nodes'] if n['node_id'] == node_id)
         reduction = owner.recovery_reinspect_reduction(context,node_id=node_id,attempt_sha256=attempt_sha256,

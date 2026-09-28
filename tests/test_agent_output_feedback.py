@@ -70,7 +70,7 @@ def attach_proposer(store, loop, responses, capability=TOPIC_FRAME_CAPABILITY):
 
 def choose_repair(prompt):
     view = json.loads(prompt)['policy_view']
-    material = next(m for m in view['materials'] if any(i.startswith('repair:') for i in m['binding']['material_ids']))
+    material = next(m for m in view['materials'] if m['description'].startswith('Repair the failed output'))
     intent = {k:v for k,v in view['research_intent'].items() if k not in {'schema_version','intent_id'}}
     return json.dumps(dict(schema_version='edara.agent-skill-selection/v1',capability_id=material['capability_id'],
         reason_code='repair_invalid_fields',material_ids=[material['material_id']],research_intent=intent))
@@ -338,13 +338,15 @@ def test_partial_reviewer_repair_creates_evidence_from_audited_composition(tmp_p
         base = prompt.split('\n<output_correction>\n')[0]
         pairs = json.loads(base)['pairs']
         return [dict(target_atom_id=p['target_atom']['atom_id'],statement_sha256=p['statement']['statement_sha256'],
-            relation=p['expected_relation'],status='accepted',source_entailment=True,relation_entailment=True,
-            scope_consistent=True,reason_code='synthetic_source_support') for p in pairs]
+            requested_need=p['requested_need'], relation=p['expected_relation'],status='accepted',
+            quote_location_accurate=True, proposition_supported=True,
+            condition_mechanism_sufficient=True, cross_sentence_complete=True,
+            reason_code='synthetic_source_support') for p in pairs]
     def invalid(prompt):
         rows = assessments(prompt)
         assert len(rows)>1
         if defect=='invalid_field':
-            rows[-1]['scope_consistent']='true'
+            rows[-1]['cross_sentence_complete']='true'
         else:
             rows.pop()
         return json.dumps(dict(relations=rows))
@@ -663,7 +665,8 @@ def test_proposal_repairs_and_ready_skills_share_policy_menu(monkeypatch):
     context.store = SimpleNamespace(view=object())
     kernel.proposal_coordinator=SimpleNamespace(_validate_context=lambda _:None,
         capability_ids={capability,ready['capability_id']},prepare_actions=lambda _:[draft],
-        joint_review_choices=lambda _:[])
+        joint_review_choices=lambda _:[], adjudication_choice=lambda _:None,
+        research_request_choices=lambda _:[])
     kernel._obligation_sha=lambda _:'0'*64
     import edara.agent.proposal_kernel as module
     monkeypatch.setattr(module,'_proposal_policy_obligations',lambda _:[])

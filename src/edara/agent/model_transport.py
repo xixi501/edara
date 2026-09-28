@@ -433,6 +433,14 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         if _operation is None:
             system = revision_system(view, self._operation_prefix, system, role=self.role)
         feedback = None if prepared is None or _operation is not None else repair_feedback(view, prepared['invocation'])
+        capacity_feedback = None
+        if ':output:' in operation:
+            _original, plan_sha = operation.rsplit(':output:', 1)
+            plan_ref = view.reference('context_plans', plan_sha)
+            if plan_ref is not None:
+                plan = view.read_object(plan_ref)
+                if plan.get('cause') == 'output_truncated':
+                    capacity_feedback = {'call_ids': [plan['call_id']]}
         if feedback is not None:
             from .output_composition import reuse_output
             reused = reuse_output(view,feedback,role=self.role,ordinal=self._ordinal,
@@ -491,13 +499,17 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         if (context["role"] != self.role or context["messages"][0]["content"] != system
                 or not (managed or prompt_matches(context, prompt))):
             raise StateStoreError("Research prompt differs from its captured operation context.")
-        from .model_budget_state import repair_parameters, affordable_parameters
+        from .model_budget_state import repair_parameters, repair_audit, affordable_parameters
         parameters = (request['parameters'] if existing is not None else
-            repair_parameters(journal.store.view(),self.parameters,role=self.role,feedback=feedback))
+            repair_parameters(journal.store.view(),self.parameters,role=self.role,
+                feedback=feedback or capacity_feedback))
         if existing is None:
             parameters = affordable_parameters(self.transport,context,operation,parameters,
                 default_limit=self.parameters['max_tokens'])
-        call_id = journal.prepare(operation, context, parameters=parameters)
+        capacity_adjustment = repair_audit(view, parameters, role=self.role,
+            feedback=capacity_feedback)
+        call_id = journal.prepare(operation, context, parameters=parameters,
+            parameter_adjustment=capacity_adjustment)
         self.last_receipt = None
         self.last_usage = None
         output_error = None

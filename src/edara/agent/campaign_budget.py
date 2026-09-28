@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Mapping
 
 from edara.artifacts import atomic_write_bytes, atomic_write_json
-from edara.llm.budget import LLMBudgetLedger, LLMBudgetError, POLICY_SCHEMA_VERSION, policy_sha256, validate_budget_receipt
+from edara.llm.budget import (LLMBudgetLedger, LLMBudgetError, POLICY_SCHEMA_VERSION,
+    policy_sha256, pricing_extends, validate_budget_receipt)
 from .store_v2 import StateStoreError, ObjectRef, _checked_path
 
 SCHEMA = 'edara.acceptance-campaign/v1'
@@ -18,6 +19,7 @@ BUCKETS = {'research': 9000, 'judge': 1000}
 LIMIT_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v1'
 FUNDING_AMENDMENT_SCHEMA = 'edara.campaign-limit-amendment/v2'
 JUDGE_MODEL_AMENDMENT_SCHEMA = 'edara.campaign-judge-model-amendment/v1'
+RESEARCH_MODEL_AMENDMENT_SCHEMA = 'edara.campaign-research-model-amendment/v1'
 OPERATIONAL_LIMITS = ('max_calls', 'max_total_tokens')
 
 
@@ -128,6 +130,11 @@ def _effective_campaign(root, manifest, binding, receipt):
     policy = receipt['policy']
     if policy == base:
         return policy, BUCKETS[binding['bucket']]
+    if binding['bucket'] == 'research':
+        archive = _checked_path(root / 'research-model-amendments')
+        amendment_path = archive / (str(receipt['policy_sha256']) + '.json')
+        if amendment_path.is_file():
+            return _effective_research_model(root, manifest, binding, receipt, base)
     if binding['bucket'] == 'judge':
         return _effective_judge_model(root, manifest, binding, receipt, base)
     archive = _checked_path(root/'limit-amendments')
@@ -163,6 +170,84 @@ def _effective_campaign(root, manifest, binding, receipt):
             or receipt['attempts'][:len(previous['attempts'])] != previous['attempts']):
         raise StateStoreError('Campaign amendment changed prior attempts or fees.')
     return policy, target_fen
+
+
+def _research_model_policy(manifest, base, price):
+    """Append the current official research model without rewriting old pricing."""
+    if (price.get('model') != 'deepseek-flash'
+            or price.get('base_url') != 'https://api.deepseek.com'
+            or price.get('response_model_aliases') != ['deepseek-flash']
+            or not str(price.get('source_url', '')).startswith('https://api-docs.deepseek.com/')):
+        raise StateStoreError('Research model amendment requires the authorized current model and official price source.')
+    if any(row.get('model') == price['model'] and row.get('base_url') == price['base_url']
+           for row in base['pricing']):
+        raise StateStoreError('Research model amendment is already present.')
+    policy = dict(base, pricing=[*base['pricing'], _price_row(price, Decimal(manifest['conversion']['cny_per_usd']))])
+    policy_sha256(policy)
+    return policy
+
+
+def _effective_research_model(root, manifest, binding, receipt, base):
+    archive = _checked_path(root / 'research-model-amendments')
+    amendment_path = _checked_path(archive / (str(receipt['policy_sha256']) + '.json'))
+    amendment = json.loads(amendment_path.read_bytes())
+    if (amendment.get('schema_version') != RESEARCH_MODEL_AMENDMENT_SCHEMA
+            or amendment.get('binding') != binding or not amendment.get('reason')
+            or amendment.get('target_policy') != receipt['policy']):
+        raise StateStoreError('Research model lacks its bound amendment.')
+    previous_sha = amendment.get('previous_receipt_sha256')
+    if not isinstance(previous_sha, str) or len(previous_sha) != 64 or any(c not in '0123456789abcdef' for c in previous_sha):
+        raise StateStoreError('Invalid prior research receipt identity.')
+    snapshot = _checked_path(archive / (previous_sha + '.receipt.json'))
+    raw = snapshot.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != previous_sha:
+        raise StateStoreError('Prior research receipt snapshot changed.')
+    previous = json.loads(raw)
+    previous_policy, previous_fen = _effective_campaign(root, manifest, binding, previous)
+    if amendment.get('budget_fen') != previous_fen or receipt['policy'] != _research_model_policy(
+            manifest, previous_policy, amendment['price']):
+        raise StateStoreError('Research model amendment changed its allocation or sourced price.')
+    return receipt['policy'], previous_fen
+
+
+def amend_research_model(binding, *, price, expected_receipt_sha256, reason):
+    """Append an explicitly sourced current model while retaining all prior attempts."""
+    if (set(binding) != {'directory', 'manifest_sha256', 'bucket'}
+            or binding['bucket'] != 'research' or not isinstance(reason, str) or not reason.strip()):
+        raise StateStoreError('A research model amendment requires a research binding and explicit reason.')
+    root = _directory(binding['directory'])
+    handle = _lock(root)
+    try:
+        manifest_raw = _checked_path(root / 'campaign.json').read_bytes()
+        if hashlib.sha256(manifest_raw).hexdigest() != binding['manifest_sha256']:
+            raise StateStoreError('Frozen campaign manifest changed.')
+        manifest = json.loads(manifest_raw)
+        path = _checked_path(root / 'research.json')
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected_receipt_sha256:
+            raise StateStoreError('Research receipt changed before model amendment.')
+        previous = json.loads(raw)
+        previous_policy, previous_fen = _effective_campaign(root, manifest, binding, previous)
+        target = _research_model_policy(manifest, previous_policy, price)
+        target_sha = policy_sha256(target)
+        updated = dict(previous, policy=target, policy_sha256=target_sha)
+        validate_budget_receipt(updated)
+        archive = _checked_path(root / 'research-model-amendments')
+        archive.mkdir(exist_ok=True)
+        snapshot = _checked_path(archive / (expected_receipt_sha256 + '.receipt.json'))
+        amendment_path = _checked_path(archive / (target_sha + '.json'))
+        if snapshot.exists() or amendment_path.exists():
+            raise StateStoreError('Research model amendment already staged; inspect its retained records.')
+        amendment = dict(schema_version=RESEARCH_MODEL_AMENDMENT_SCHEMA, binding=dict(binding),
+            reason=reason, previous_receipt_sha256=expected_receipt_sha256,
+            target_policy=target, price=dict(price), budget_fen=previous_fen)
+        atomic_write_bytes(snapshot, raw)
+        atomic_write_json(amendment_path, amendment)
+        _effective_campaign(root, manifest, binding, updated)
+        atomic_write_json(path, updated)
+        return amendment
+    finally:
+        handle.close()
 
 
 def _judge_model_policy(manifest, base, price):
@@ -257,7 +342,7 @@ def policy_extends(frozen, current):
         for field in ('max_calls', 'max_cost_microusd', 'max_total_tokens')
     ):
         return False
-    return frozen.get('pricing') == current.get('pricing')
+    return pricing_extends(frozen.get('pricing'), current.get('pricing'))
 
 
 def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_receipt_sha256, reason,

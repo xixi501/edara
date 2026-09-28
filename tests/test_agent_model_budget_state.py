@@ -5,15 +5,17 @@ from copy import deepcopy
 import pytest
 from edara.agent.call_journal import ModelCallJournal
 from edara.agent.contracts import canonical_json_bytes
-from edara.agent.model_budget_state import model_budget_usage, validate_model_authorization
+from edara.agent.model_budget_state import model_budget_usage, validate_model_authorization, repair_parameters, repair_audit
 from edara.agent.store_v2 import AgentStateStoreV2, ObjectRef, StateStoreError, StateUpdate
 from edara.agent.task_state import CAPSULE_SCHEMA, initialize_task
 from test_agent_task_state import CODECS, VALIDATORS, create, payload, capsule
 
-def initialize(store, *, calls=4, input_tokens=1000, output_tokens=100):
+def initialize(store, *, calls=4, input_tokens=1000, output_tokens=100, request_output_bound=None):
     root = payload(store, allow_models=True)
     policy = json.loads(store.read_blob(ObjectRef.parse(root["budget_capsule"])))
     policy["roles"]["proposer"].update(max_calls=calls, max_input_tokens=input_tokens, max_output_tokens=output_tokens)
+    if request_output_bound is not None:
+        policy["roles"]["proposer"]["request_output_token_bound"] = request_output_bound
     root["hard_budget"].update(max_model_calls=calls, max_input_tokens=input_tokens, max_output_tokens=output_tokens)
     root["budget_capsule"] = store.put_blob("run_capsule", CAPSULE_SCHEMA, canonical_json_bytes(policy)).as_dict()
     initialize_task(store, root)
@@ -117,3 +119,31 @@ def test_response_over_request_limit_is_preserved_even_with_spare_budget(tmp_pat
         assert journal.record(call)['phase'] == 'received'
         assert journal.saved_response(call)[0] == b'provider overrun'
         assert store.verify()['verdict'] == 'passed'
+
+
+def test_confirmed_truncation_repairs_only_new_request_with_audited_capacity(tmp_path, monkeypatch):
+    with create(tmp_path) as store:
+        initialize(store, output_tokens=1000, request_output_bound=100)
+        journal = ModelCallJournal(store)
+        original = {
+            'max_tokens': 20, 'temperature': 0, 'json_mode': True,
+            'request_options': {}, 'response_format_json': True,
+        }
+        call = journal.prepare('truncated-source', capsule(store), parameters=original)
+        journal.dispatch(call)
+        journal.save_response(call, b'saved', usage={
+            'input_tokens': 10, 'output_tokens': 20, 'total_tokens': 30,
+        })
+        monkeypatch.setattr(
+            'edara.agent.model_transport.read_provider_delivery',
+            lambda *args, **kwargs: ({'choices': [{'finish_reason': 'length'}]}, None),
+        )
+        feedback = {'call_ids': [call]}
+        repaired = repair_parameters(store.view(), original, role='proposer', feedback=feedback)
+        assert repaired['max_tokens'] > original['max_tokens']
+        assert repaired['max_tokens'] <= 100
+        audit = repair_audit(store.view(), repaired, role='proposer', feedback=feedback)
+        assert audit['reason'] == 'provider_confirmed_output_truncation'
+        assert audit['source_call_id'] == call
+        assert audit['adjusted_parameters'] == repaired
+        assert journal.record(call)['phase'] == 'received'

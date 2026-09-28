@@ -375,6 +375,54 @@ def test_glm_screen_uses_compact_source_bound_projection() -> None:
     assert "secret-id" not in messages["prompt"]
 
 
+def test_glm_screen_returns_a_receipt_for_every_list_partition() -> None:
+    class Model:
+        call_ids = []
+
+        def list_calls(self, *, system, prompt):
+            body = json.loads(prompt)
+            candidates = body["candidates"]
+            for index, selected in enumerate((candidates[:2], candidates[2:])):
+                partition = dict(body, candidates=selected)
+                yield (
+                    partition,
+                    {
+                        "items": [
+                            {
+                                "candidate_id": item["candidate_id"],
+                                "verdict": "support_only",
+                                "reason_code": "transferable_mechanism",
+                            }
+                            for item in selected
+                        ],
+                        "revision_requests": [],
+                        "status": "accepted",
+                        "reason_code": "screening_completed",
+                    },
+                    {"partition": index},
+                    {"cost_microusd": 0, "model_calls": 1, "executor_calls": 0, "network_requests": 1},
+                )
+
+    candidates = [
+        {
+            "candidate_id": f"candidate-{index}",
+            "title": f"Paper {index}",
+            "year": 2024,
+            "abstract": "A transferable mechanism.",
+            "retrieval_origins": [],
+        }
+        for index in range(4)
+    ]
+    review, receipts, usage = GLMEvidenceReviewer(Model()).review(
+        scope={}, candidate_set={"candidates": candidates}, query_context=[]
+    )
+
+    assert review["status"] == "accepted"
+    assert len(review["items"]) == 4
+    assert receipts == [{"partition": 0}, {"partition": 1}]
+    assert usage["model_calls"] == 2
+
+
 def test_atom_source_clause_choices_require_two_informative_grounding_terms() -> None:
     choices = _source_clause_options(
         "MRI.\nIterative correction reduces accumulated approximation error."
@@ -397,11 +445,13 @@ def test_relation_review_uses_bounded_payload_and_exact_statement_coverage() -> 
                         {
                             "target_atom_id": "atom-a",
                             "statement_sha256": "a" * 64,
+                            "requested_need": "direct_validation",
                             "relation": "supports",
                             "status": "accepted",
-                            "source_entailment": True,
-                            "relation_entailment": True,
-                            "scope_consistent": True,
+                            "quote_location_accurate": True,
+                            "proposition_supported": True,
+                            "condition_mechanism_sufficient": True,
+                            "cross_sentence_complete": True,
                             "reason_code": "direct_support",
                         }
                     ]
@@ -458,11 +508,13 @@ def test_relation_review_rejects_accepted_relation_outside_requested_need() -> N
                         {
                             "target_atom_id": "atom-a",
                             "statement_sha256": "a" * 64,
+                            "requested_need": "boundary_condition",
                             "relation": "supports",
                             "status": "accepted",
-                            "source_entailment": True,
-                            "relation_entailment": True,
-                            "scope_consistent": True,
+                            "quote_location_accurate": True,
+                            "proposition_supported": True,
+                            "condition_mechanism_sufficient": True,
+                            "cross_sentence_complete": True,
                             "reason_code": "wrong_relation_for_need",
                         }
                     ]
@@ -757,6 +809,45 @@ def test_query_planner_receives_user_reference_leads_as_unverified_context() -> 
     )
     assert "https://example.org/lead-paper" in model.prompt
     assert "unverified" in model.prompt.lower()
+
+
+def test_query_planner_uses_the_current_provider_capability_view() -> None:
+    class _Model:
+        def __init__(self):
+            self.calls = 0
+
+        def call(self, **_kwargs):
+            self.calls += 1
+            query = {
+                "text": "bounded retrieval",
+                "purpose": "direct_validation",
+                "providers": ["arxiv"],
+                "coverage_targets": ["mechanism"],
+                "parent_query_id": None,
+            }
+            return {"queries": [query]}, None, {}
+
+    model = _Model()
+    proposer = DeepSeekEvidenceProposer(
+        model,
+        providers=["arxiv", "openalex", "crossref"],
+        provider_availability=lambda: ("arxiv",),
+    )
+    queries, _, _ = proposer.plan_queries(
+        scope={"topic": "bounded retrieval"}, revision=1, parent_plan=None,
+        evidence_gap=None, revision_source=None, prior_model_failure=None,
+    )
+    assert queries[0]["providers"] == ["arxiv"]
+    assert proposer.available_providers() == ("arxiv",)
+
+    proposer.provider_availability = lambda: ()
+    queries, _, _ = proposer.plan_queries(
+        scope={"topic": "bounded retrieval"}, revision=2,
+        parent_plan={"queries": []}, evidence_gap=None,
+        revision_source=None, prior_model_failure=None,
+    )
+    assert queries == []
+    assert model.calls == 1
 
 
 def test_live_fulltext_reads_only_run_mounted_local_pdf(tmp_path: Path) -> None:

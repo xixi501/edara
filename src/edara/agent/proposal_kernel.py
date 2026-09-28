@@ -2,6 +2,7 @@
 from __future__ import annotations
 from typing import Mapping
 from edara.errors import ArtifactValidationError
+from .store_v2 import StateStoreError
 from .capability_routing import CapabilityActionDraft, CapabilityRoutingContext
 from .kernel_types import PreparedAgentTurn
 from .research_kernel import ResearchEvidenceAgentKernel
@@ -81,6 +82,24 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         revision = self.prepare_revision_turn(plan)
         if revision is not None:
             return revision
+        # A bounded request is a continuation of its discovery route.  A
+        # ready request-bound query must therefore take precedence over an
+        # active failed Proposal repair node; otherwise Proposal routing can
+        # hide the query forever and the loop reports a false no-legal-action.
+        from .task_control import research_request_for_node
+        from .discovery_planning import CAPABILITIES as DISCOVERY_CAPABILITIES
+        from .research_evidence_skills import TOPIC_FRAME_CAPABILITY
+        request_nodes = []
+        if self.context is not None and hasattr(self.context, "store"):
+            discovery_capabilities = set(DISCOVERY_CAPABILITIES) | {TOPIC_FRAME_CAPABILITY}
+            request_nodes = [
+                node for node in plan["nodes"]
+                if node.get("state") == "ready"
+                and str(node.get("capability_id")) in discovery_capabilities
+                and research_request_for_node(self.context.store.view, str(node["node_id"])) is not None
+            ]
+        if request_nodes:
+            return super().prepare_turn(plan=plan, _skip_context_management=True)
         from .research_revision import supplementing
         if supplementing(self.context.store.view):
             return super().prepare_turn(plan=plan, _skip_context_management=True)
@@ -90,7 +109,11 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         active = _active_nodes(plan)
         from .output_feedback import repair_choices
         repairs = repair_choices(self.context)
-        review_choices = self.proposal_coordinator.joint_review_choices(self.context)
+        adjudication = self.proposal_coordinator.adjudication_choice(self.context)
+        review_choices = [] if adjudication is not None else self.proposal_coordinator.joint_review_choices(self.context)
+        request_choices = [] if adjudication is not None else self.proposal_coordinator.research_request_choices(self.context)
+        cycle_actions = [action for action in review_choices if action.get('cycle_action')]
+        review_choices = [action for action in review_choices if not action.get('cycle_action')]
         materials = None
         repair_actions = []
         if repairs or review_choices:
@@ -98,6 +121,14 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             repair_actions, materials = catalogue([*repairs, *review_choices])
         proposal = [item for item in active
                     if item["capability_id"] in self.proposal_coordinator.capability_ids]
+        if not proposal and self._cycle_review() is not None:
+            completed = [
+                item for item in plan["nodes"]
+                if item["capability_id"] in self.proposal_coordinator.capability_ids
+                and item["state"] == "verified"
+            ]
+            if completed:
+                proposal = [sorted(completed, key=lambda item: str(item["node_id"]))[-1]]
         if not proposal:
             return super().prepare_turn(plan=plan, _skip_context_management=True)
         drafts = list(
@@ -107,6 +138,27 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         )
         nodes = {str(item["node_id"]): item for item in plan["nodes"]}
         obligation_sha = self._obligation_sha(plan)
+        if adjudication is not None and not repairs:
+            action = dict(adjudication)
+            focus = nodes[str(action["plan_node_id"])]
+            pause = {
+                "action_type": "pause",
+                "capability_id": "agent.control.pause",
+                "plan_node_id": focus["node_id"],
+                "description": "Pause without deciding the finite Proposal review.",
+            }
+            actions = [
+                {"action_id": self._proposal_legal_id(action), **action},
+                {"action_id": self._proposal_legal_id(pause), **pause},
+            ]
+            from .task_control import diagnose_actions
+            return PreparedAgentTurn(
+                plan_node=dict(focus),
+                legal_actions=tuple(actions),
+                obligation_state_sha256=obligation_sha,
+                obligation_state={"obligations": _proposal_policy_obligations(plan)},
+                diagnostics=diagnose_actions(actions, route_exhausted=True),
+            )
         if drafts and not repairs and all(
             draft.execution_mode in {"kernel_auto", "reviewer_gate"}
             for draft in drafts
@@ -132,19 +184,29 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         actions: list[dict[str, object]] = [
             {"action_id": self._proposal_legal_id(action), **action} for action in repair_actions
         ]
+        actions.extend(
+            {"action_id": self._proposal_legal_id(action), **action}
+            for action in request_choices
+        )
         for draft in drafts:
             action = draft.as_mapping()
             actions.append(
                 {"action_id": self._proposal_legal_id(action), **action}
             )
-        can_finish = not drafts and not review_choices and active and all(item["state"] == "verified" for item in active)
+        actions.extend(
+            {"action_id": self._proposal_legal_id(action), **action}
+            for action in cycle_actions
+        )
+        if adjudication is not None and not drafts and not repairs:
+            actions.append({"action_id": self._proposal_legal_id(adjudication), **adjudication})
+        can_finish = (not drafts and not review_choices and not request_choices
+                      and active and all(item["state"] == "verified" for item in active))
         from .research_revision import pending_requests
         can_finish = can_finish and not pending_requests(self.context.store.view)
         if can_finish:
             from .run_control import control_config
             if control_config(self.context.store.view)['target'] == 'proposal-prefix':
                 from .native_proposal_state import derive_proposal_completion
-                from .store_v2 import StateStoreError
                 try:
                     derive_proposal_completion(self.context.store.view)
                 except (ArtifactValidationError, StateStoreError):
@@ -160,9 +222,76 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
                 "plan_node_id": selected["node_id"],
                 "description": "Verify the committed materials required by the task target.",
             }
+            cycle_review = self._cycle_review()
+            if cycle_review is not None:
+                finish.update(
+                    cycle_action="stop",
+                    next_objective=None,
+                    cycle_reason="The valid result answers the current task or supports a bounded final report.",
+                    cycle_parent_result_review_sha256=cycle_review["review_sha256"],
+                    cycle_preserved_prefix=[cycle_review["review_sha256"]],
+                    cycle_invalidated_suffix=[],
+                    cycle_completion_conditions=[
+                        "Report the valid result, its limitations and unresolved questions.",
+                    ],
+                )
             actions.append(
                 {"action_id": self._proposal_legal_id(finish), **finish}
             )
+        direction_actions = []
+        cycle_review = self._cycle_review()
+        if (cycle_review is not None and not drafts and not review_choices
+                and hasattr(self.context.store, "view")):
+            from .task_control import control_action, direction_control_options
+            direction_actions = direction_control_options(
+                self.context.store.view, plan_node_id=sorted(proposal, key=lambda item: str(item["node_id"]))[-1]["node_id"],
+                route_exhausted=True)
+            for action in direction_actions:
+                if cycle_review is not None:
+                    kind = action["control_kind"]
+                    if kind in {"close_direction", "switch_direction"}:
+                        action = {
+                            **action,
+                            "cycle_action": kind,
+                            "next_objective": "Select a replacement research direction under the same task objective.",
+                            "cycle_reason": "The valid result changes whether the current direction remains worth pursuing.",
+                            "cycle_parent_result_review_sha256": cycle_review["review_sha256"],
+                            "cycle_preserved_prefix": [cycle_review["review_sha256"]],
+                            "cycle_invalidated_suffix": [],
+                            "cycle_completion_conditions": [
+                                "A successor plan is bound to the selected active direction.",
+                            ],
+                        }
+                    elif kind == "finish_exploration":
+                        review = cycle_review["review"]
+                        preserved = []
+                        for sha in (
+                            cycle_review["review_sha256"],
+                            review["primary_execution_sha256"],
+                            review["execution_card_sha256"],
+                            review["collection_sha256"],
+                        ):
+                            ref = self.context.store.view.reference("research_artifacts", sha)
+                            if ref is not None:
+                                preserved.append(ref.as_dict())
+                        summary = "; ".join(review["conclusions"]) or (
+                            "The valid result supports an explicit task-level stop."
+                        )
+                        action = control_action(
+                            control_kind=kind,
+                            plan_node_id=action["plan_node_id"],
+                            description=action["description"],
+                            outcome="valid_result_reported",
+                            reason_code="research_cycle_stop",
+                            summary=summary,
+                            limitations=review["limitations"],
+                            preserved_refs=preserved,
+                            cycle_action="stop",
+                            next_objective=None,
+                            cycle_reason="The valid result is sufficient for a task-level report without a paper.",
+                            cycle_parent_result_review_sha256=cycle_review["review_sha256"],
+                        )
+                actions.append({"action_id": self._proposal_legal_id(action), **action})
         focus = (
             nodes[drafts[0].plan_node_id]
             if drafts
@@ -192,10 +321,40 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             ),
         }
         actions.append({"action_id": self._proposal_legal_id(pause), **pause})
+        from .task_control import diagnose_actions
+        excluded_candidates = []
+        offered_nodes = {str(action.get("plan_node_id")) for action in actions}
+        for item in proposal:
+            node_id = str(item["node_id"])
+            if node_id in offered_nodes:
+                continue
+            state = str(item.get("state", ""))
+            reason = "duplicate_or_exhausted" if state in {"verified", "failed", "rejected"} else (
+                "waiting_subtask" if state in {"running", "pending"} else "route_not_covered"
+            )
+            excluded_candidates.append({"action_id": f"proposal-node-{node_id}", "excluded_reason": reason})
         return PreparedAgentTurn(
             plan_node=dict(focus),
             legal_actions=tuple(actions),
             obligation_state_sha256=obligation_sha,
             obligation_state={"obligations": _proposal_policy_obligations(plan)},
             materials=materials,
+            diagnostics=diagnose_actions(actions, excluded=excluded_candidates,
+                                         route_exhausted=bool(direction_actions)),
         )
+
+    def _cycle_review(self):
+        from .research_cycle import committed_result_review
+        view = self.context.store.view
+        if not hasattr(view, "references"):
+            return None
+        context = committed_result_review(view)
+        if context is None or context["review"]["scientifically_valid"] is not True:
+            return None
+        if any(
+            view.read_object(ref)["parent_result_review_sha256"]
+            == context["review_sha256"]
+            for _, ref in view.references("research_cycles")
+        ):
+            return None
+        return context

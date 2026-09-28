@@ -101,13 +101,28 @@ def request_messages(view, ref, plan, route):
 def routes(view, ref, plan):
     if work.work(plan) is None:
         return ()
+    if plan['implementation'] == 'context-manager/v3':
+        return capacity_routes(view, ref, plan)
     rows = records(view, ref)
     pending, _ = frontier(view, ref, plan)
     if not pending:
         return ()
     interval, attempt, previous = next_work(view, ref, plan)
     candidates = []
-    if work.split(plan, *interval):
+    # Preflight the first frozen batch before any provider request.  The
+    # source order and IDs stay in ``plan``; only the deterministic parent /
+    # child partition is committed when the capability-specific response
+    # envelope cannot fit the provider output budget.
+    requires_split = (previous is not None and previous['batch_status'] == 'truncated') or (
+        plan['capability_id'] == 'literature.screen'
+        and work.output_token_upper_bound(plan, *interval) > int(
+            plan['budget'].get('output_reserve', plan['budget'].get('request_bound', 0))))
+    # Existing extraction/review contracts already use the list split route as
+    # their deterministic first action; retain that behavior while applying
+    # the new capacity preflight to the previously unbounded screen list.
+    if plan['capability_id'] != 'literature.screen' and previous is None:
+        requires_split = True
+    if work.split(plan, *interval) and requires_split:
         candidates.append('context.split')
     if rows:
         from .research_memory import ContextBudgetExceeded
@@ -121,6 +136,40 @@ def routes(view, ref, plan):
             else:
                 candidates.append(route)
     return tuple(candidates)
+
+
+def capacity_routes(view, ref, plan):
+    """Versioned list capacity policy; v2 replay keeps its original routes."""
+    from .research_memory import ContextBudgetExceeded
+    next_item = next_work(view, ref, plan)
+    if next_item is None:
+        return ()
+    interval, attempt, previous = next_item
+    children = work.split(plan, *interval)
+    original_truncated = not records(view, ref) and plan['cause'] == 'output_truncated'
+    truncated = original_truncated or previous is not None and previous['batch_status'] == 'truncated'
+    if truncated and children:
+        return ('context.split',)
+    if original_truncated:
+        # A single original response is consumed by the existing bounded
+        # output_compact transaction; no list partition has been created yet.
+        return ()
+    if attempt >= 3:
+        return ()
+    route = 'context.list_compact' if truncated else 'context.continue_batch'
+    try:
+        request_context(view, ref, plan, route)
+    except ContextBudgetExceeded:
+        # Splitting correction feedback would lose the accepted-item contract.
+        correcting = previous is not None and previous['batch_status'] == 'invalid'
+        return ('context.split',) if children and not correcting else ()
+    if children and work.workload_size(plan, *interval) > plan['batch_target']:
+        return ('context.split',)
+    if (children and plan['capability_id'] == 'literature.screen'
+            and work.output_token_upper_bound(plan, *interval) > int(
+                plan['budget'].get('output_reserve', plan['budget'].get('request_bound', 0)))):
+        return ('context.split',)
+    return (route,)
 
 
 def response(view, call_id):
@@ -230,8 +279,12 @@ def validate_request(view, request, captured):
     operation_id = request['operation_id']
     if ':list:' not in operation_id:
         return False
+    # A compacted invocation can leave a resolved parent plan with the same
+    # operation prefix as the new unfinished list plan.  Resolved plans remain
+    # part of the immutable history, but cannot own a new list request.
     matches = [(ref, view.read_object(ref)) for _, ref in view.references('context_plans')
-               if operation_id.startswith(view.read_object(ref)['operation_id'] + ':list:')]
+               if view.reference('context_resolutions', ref.sha256) is None
+               and operation_id.startswith(view.read_object(ref)['operation_id'] + ':list:')]
     if len(matches) != 1:
         raise StateStoreError('List request lacks its unique parent context plan.')
     ref, plan = matches[0]
@@ -271,9 +324,10 @@ def validate_transition(view, batch, update):
     if len(consumed) != expected or any(u.key != row['call_id'] or view.read_object(u.value)['phase'] != 'committed' for u in consumed):
         raise StateStoreError('List work consumed the wrong response or consumed successful science early.')
     resolutions = [u for u in batch.updates if u.collection == 'context_resolutions']
+    summary_updates = [u for u in batch.updates if u.collection == 'run_summaries']
     if (len(resolutions) != int(row['status'] == 'completed')
             or any(u.key != ref.sha256 or u.value != update.value for u in resolutions)
-            or len(batch.updates) != 2 + len(consumed) + len(resolutions)):
+            or len(batch.updates) - len(summary_updates) != 2 + len(consumed) + len(resolutions)):
         raise StateStoreError('List completion requires exact full coverage and atomic release.')
 
 

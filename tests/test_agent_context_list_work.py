@@ -39,6 +39,32 @@ def test_statement_partition_keeps_global_source_indices():
         work.validate_payload(original, 2, 4, {'statements': [{'source_index': 0}]})
 
 
+def test_literature_screen_partitions_candidates_and_preserves_global_context():
+    candidates = [
+        {'candidate_id': f'c{i}', 'abstract': f'abstract {i}', 'title': f'title {i}', 'year': 2024}
+        for i in range(4)
+    ]
+    original = plan('literature.screen', scope={'topic': 'risk'},
+                    query_context=[{'query_id': 'q1', 'purpose': 'candidate_discovery'}],
+                    candidates=candidates)
+    assert work.split(original, 0, 4) == ((0, 2), (2, 4))
+    left = work.partition(original, 0, 2)
+    assert left['scope'] == original_body(original)['scope']
+    assert left['query_context'] == original_body(original)['query_context']
+    assert [item['candidate_id'] for item in left['candidates']] == ['c0', 'c1']
+    work.validate_payload(original, 0, 2, {
+        'items': [
+            {'candidate_id': 'c1', 'verdict': 'support_only', 'reason_code': 'transferable'},
+            {'candidate_id': 'c0', 'verdict': 'rejected', 'reason_code': 'off_topic'},
+        ],
+        'revision_requests': [], 'status': 'accepted', 'reason_code': 'screening_completed',
+    })
+
+
+def original_body(value):
+    return json.loads(value['prompt'])
+
+
 @pytest.mark.parametrize('rows', [[], [{'atom_id': 'a'}, {'atom_id': 'a'}], [{'atom_id': 'z'}]])
 def test_review_requires_exact_frozen_coverage(rows):
     original = plan('literature.atom.review', atoms=[{'atom_id': 'a'}, {'atom_id': 'b'}])
@@ -48,12 +74,17 @@ def test_review_requires_exact_frozen_coverage(rows):
 
 def test_relation_partition_never_repairs_pairs_by_repairing_selection():
     pairs = [dict(target_atom={'atom_id': f'a{i}'}, statement={'statement_sha256': str(i)},
-                  expected_relation='contradicts') for i in range(3)]
+                  requested_need='conflict_failure', expected_relation='contradicts') for i in range(3)]
     original = plan('evidence.relation.review', pairs=pairs)
     assert work.partition(original, 1, 3)['pairs'] == pairs[1:]
-    work.validate_payload(original, 1, 3, {'relations': [dict(target_atom_id=f'a{i}', statement_sha256=str(i)) for i in (2, 1)]})
+    work.validate_payload(original, 1, 3, {'relations': [
+        dict(target_atom_id=f'a{i}', statement_sha256=str(i), requested_need='conflict_failure')
+        for i in (2, 1)
+    ]})
     with pytest.raises(ModelOutputError):
-        work.validate_payload(original, 1, 3, {'relations': [dict(target_atom_id='a1', statement_sha256='2')]})
+        work.validate_payload(original, 1, 3, {'relations': [
+            dict(target_atom_id='a1', statement_sha256='2', requested_need='conflict_failure')
+        ]})
 
 
 def test_duplicate_source_work_is_a_program_error():

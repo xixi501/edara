@@ -70,14 +70,34 @@ def validate_materials(values):
     return json.loads(canonical_json_bytes(values))
 
 
+def model_materials(values):
+    """Expose selectable entries; the Kernel retains their internal bindings."""
+    result = []
+    for item in values:
+        entry = {key: item[key] for key in ('material_id', 'capability_id', 'description')}
+        if item['capability_id'] == 'literature.atom.focus':
+            entry['compatibility_group'] = 'review-' + digest(sorted(item['binding']['dependencies']))[:16]
+        result.append(entry)
+    return result
+
+
 def bind_selection(view, action, ids):
     from .research_capability_routing import research_node
     if (not isinstance(ids, list) or not ids or any(not isinstance(x, str) for x in ids)
             or len(ids) != len(set(ids))):
         raise ArtifactValidationError('Skill selection requires distinct material_ids.')
     available = {m['material_id']: m for m in view['materials']}
-    if any(key not in available or available[key]['capability_id'] != action['capability_id'] for key in ids):
-        raise ArtifactValidationError('Selected material is unavailable for this Skill in the fixed view.')
+    rejected = [key for key in ids
+                if key not in available or available[key]['capability_id'] != action['capability_id']]
+    if rejected:
+        allowed = sorted(key for key, item in available.items()
+                         if item['capability_id'] == action['capability_id'])
+        raise ArtifactValidationError(
+            'Selected material is unavailable for this Skill in the fixed view. '
+            + json.dumps(dict(capability_id=action['capability_id'],
+                              rejected_material_ids=rejected, allowed_material_ids=allowed),
+                         ensure_ascii=True, sort_keys=True)
+            + ' Copy exact materials[].material_id values for this Skill; internal binding references are not selectable.')
     selected = [available[key] for key in sorted(ids)]
     capability = action['capability_id']
     revisions = [m for m in selected if any(v.startswith('revision:') for v in m['binding']['material_ids'])]

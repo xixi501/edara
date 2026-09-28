@@ -277,7 +277,10 @@ def test_native_proposal_uses_role_scoped_research_context(tmp_path):
                 assert json.loads(query)['review_history']==[]
                 assert capsule['source_refs'] and capsule['required_ids']
                 sources=[ref['object_schema'] for ref in capsule['source_refs']]
-                assert 'edara.evidence-statement/v1' in sources
+                # Proposal carries the complete evidence projection in its
+                # direct model input; retrieval must not inject the same
+                # statement/quote source a second time.
+                assert 'edara.evidence-statement/v1' not in sources
                 assert 'edara.proposal-issue-ledger/v1' not in sources
                 assert 'edara.hypothesis-review/v1' not in sources
                 captured.append(capsule)

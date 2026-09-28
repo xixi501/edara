@@ -146,7 +146,7 @@ def test_reviewer_correction_uses_only_its_saved_feedback(tmp_path, monkeypatch)
 def test_screen_correction_matches_source_binding_and_rejects_forgery(tmp_path):
     def accepted_screen(prompt):
         base = prompt.split('\n<output_correction>')[0]
-        candidates = json.loads(base.split(' Candidates: ', 1)[1])
+        candidates = json.loads(base)['candidates']
         return json.dumps(dict(items=[dict(candidate_id=c['candidate_id'],
             verdict='accepted', reason_code='synthetic_relevant') for c in candidates],
             revision_requests=[], status='accepted', reason_code='synthetic_relevant'))

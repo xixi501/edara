@@ -1,10 +1,52 @@
 from copy import deepcopy
+import json
 
 import pytest
 import control_fixture as f
-from edara.agent.store_v2 import CommitBatch, StateStoreError, StateUpdate
+from edara.agent.store_v2 import CommitBatch, ObjectRef, StateStoreError, StateUpdate
 from edara.agent.run_control import control_batch, derive_completion
 from edara.agent.turn_state import pending_turn
+
+
+def test_run_summary_is_versioned_and_exposes_action_diagnostics(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, *_ = f.setup(store, initialize=True)
+        summary = loop.status()['summary']
+        assert summary['schema_version'] == 'edara.agent-run-summary/v1'
+        assert summary['task']['task_id']
+        assert set(summary['progress']) == {
+            'event_write', 'engineering_recovery', 'valid_material_update',
+            'research_decision', 'problem_solved'}
+        assert 'candidates' in summary['candidate_actions']
+        assert summary['budget']['remaining']['model_calls'] >= 0
+        assert (status_target := loop.status()['summary_target_state_ref'])
+        assert status_target['sequence'] == summary['target_state_sequence']
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_pause_summary_preserves_the_prepared_candidate_snapshot(tmp_path):
+    with f.open_store(tmp_path, create=True) as store:
+        loop, *_ = f.setup(store, initialize=True)
+        snapshot = {
+            'schema_version': 'edara.agent-action-diagnosis/v1',
+            'candidates': [
+                {'candidate_id': 'research-request-action', 'excluded_reason': None, 'eligible': True},
+            ],
+            'route_exhausted': False,
+            'safety_blockers': [],
+            'safe_to_offer_direction_control': False,
+            'pause_required': False,
+        }
+        loop.pause(
+            created_at=f.NOW,
+            reason_code='no_legal_action',
+            diagnostic={
+                'error_type': 'no_legal_action_diagnostic',
+                'message': json.dumps(snapshot, sort_keys=True),
+            },
+        )
+        assert loop.status()['summary']['candidate_actions'] == snapshot
+        assert store.verify()['verdict'] == 'passed'
 
 
 def test_continuous_w11_completes_with_independent_current_evidence(tmp_path):
@@ -19,6 +61,27 @@ def test_continuous_w11_completes_with_independent_current_evidence(tmp_path):
         assert len(records) == 1
         completed = store.view().read_object(records[0][1])
         assert completed['verdict']['status'] == 'accepted' and completed['evidence_refs']
+        # The summary is part of the same execution/turn commit.  It must
+        # expose the material produced by that commit, rather than lagging by
+        # one event until the next control transition.
+        for event in store.history():
+            execution_updates = [row for row in event['updates'] if row['collection'] == 'executions']
+            if not execution_updates:
+                continue
+            summary_updates = [row for row in event['updates'] if row['collection'] == 'run_summaries']
+            assert summary_updates
+            summary = store.read_object(ObjectRef.parse(summary_updates[0]['value']))
+            latest = {row['collection']: row['sha256'] for row in summary['latest_valid_materials']}
+            assert latest['executions'] == execution_updates[-1]['value']['sha256']
+            assert summary['target_state_sequence'] == event['sequence']
+        for event in store.history():
+            if not any(row['collection'] == 'completions' for row in event['updates']):
+                continue
+            summary_updates = [row for row in event['updates'] if row['collection'] == 'run_summaries']
+            assert summary_updates
+            summary = store.read_object(ObjectRef.parse(summary_updates[0]['value']))
+            assert summary['target_state_sequence'] == event['sequence']
+            assert summary['problem_solved'] is True
         assert store.verify()['verdict'] == 'passed'
     with f.open_store(tmp_path) as store:
         loop,*_ = f.setup(store)
@@ -81,6 +144,26 @@ def test_campaign_limit_pause_preserves_its_reason(tmp_path,monkeypatch,limit,re
         assert state['status']=='paused' and state['reason_code']==reason
         assert transport.sends==0
         assert store.verify()['verdict']=='passed'
+
+
+def test_unknown_model_outcome_pauses_with_diagnostic_without_feedback(tmp_path, monkeypatch):
+    from edara.agent.call_journal import CallOutcomeUnknown
+
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+
+        def unknown_delivery(**kwargs):
+            raise CallOutcomeUnknown('provider outcome is unknown')
+
+        monkeypatch.setattr(loop, '_step', unknown_delivery)
+        result = loop.step(created_at=f.NOW, policy_model=policy)
+        assert result['status'] == 'paused'
+        assert result['reason_code'] == 'model_response_uncertain'
+        assert result['engineering_failure']['error_type'] == 'CallOutcomeUnknown'
+        assert 'provider outcome is unknown' in result['engineering_failure']['message']
+        assert transport.sends == 0
+        assert not store.view().references('output_feedback')
+        assert store.verify()['verdict'] == 'passed'
 
 
 def test_truncated_policy_output_exhausts_management_without_scientific_completion(tmp_path, monkeypatch):

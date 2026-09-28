@@ -59,9 +59,9 @@ class NativePolicyModel:
         system, prompt = native_policy_messages(journal.store.view(), view)
         operation = "policy:" + digest(view)
         from . import policy_input_context
-        if journal.store.view().reference('policy_catalogues', digest(view)) is not None:
-            return policy_input_context.decide(self, view)
         existing = journal.find_operation(operation)
+        if existing is None and journal.store.view().reference('policy_catalogues', digest(view)) is not None:
+            return policy_input_context.decide(self, view)
         if existing is None:
             source = StateRef.parse(view["source_state_ref"])
             if source != journal.store.head():
@@ -91,7 +91,10 @@ class NativePolicyModel:
         if existing is None:
             parameters = affordable_parameters(self.transport,context,operation,parameters,
                 default_limit=self.parameters['max_tokens'])
-        self.last_call_id = journal.prepare(operation, context, parameters=parameters)
+        # Commit the complete binding into the request's read scope. The
+        # model sees only its projection, including on recovery.
+        policy_ref = journal.store.put_object('policy_view', view) if 'materials' in view else None
+        self.last_call_id = journal.prepare(operation, context, parameters=parameters, policy_view_ref=policy_ref)
         from .model_transport import ProviderOutputEmpty,ProviderOutputTruncated
         from .output_feedback import ModelOutputError
         from .policy_output_context import (call_chain, compact_prompt, MAX_REGENERATIONS,
@@ -110,10 +113,17 @@ class NativePolicyModel:
                     managed_prompt = compact_prompt(prompt, self.last_call_id, attempt + 1)
                     managed_context = self.context_factory(journal.store.view(), role='policy',
                         system=system, prompt=managed_prompt, identity=self.transport.identity)
+                    from .model_budget_state import repair_parameters, repair_audit
+                    capacity_feedback = {'call_ids': [self.last_call_id]}
+                    managed_parameters = repair_parameters(journal.store.view(), self.parameters,
+                        role='policy', feedback=capacity_feedback)
                     managed_parameters = affordable_parameters(self.transport, managed_context,
-                        managed_operation, self.parameters, default_limit=self.parameters['max_tokens'])
+                        managed_operation, managed_parameters, default_limit=self.parameters['max_tokens'])
+                    adjustment = repair_audit(journal.store.view(), managed_parameters,
+                        role='policy', feedback=capacity_feedback)
                     self.last_call_id = journal.prepare(managed_operation, managed_context,
-                                                       parameters=managed_parameters)
+                                                       parameters=managed_parameters,
+                                                       parameter_adjustment=adjustment)
                 else:
                     self.last_call_id = existing_managed['call_id']
                 call_chain(journal.store.view(), self.last_call_id, view)

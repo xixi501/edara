@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from .contracts import canonical_json_bytes
-from .research_evidence_contracts import validate_evidence_gap
+from .research_evidence_contracts import validate_evidence_coverage, validate_evidence_gap
 from .research_evidence_skills import (
     ATOM_FOCUS_CAPABILITY,
     ATOM_REVIEW_CAPABILITY,
@@ -25,6 +25,16 @@ CAPABILITIES = frozenset(
 # loop.  Count revisions by the semantic gap (atom + required relation), not
 # by the content hash: every new graph produces a new gap artifact hash.
 MAX_EVIDENCE_GAP_QUERY_REVISIONS = 3
+MAX_EVIDENCE_GAP_NO_PROGRESS_INSPECTIONS = 2
+
+
+def _coverage_accepted_pairs(coverage):
+    """Return the accepted atom/relation pairs represented by coverage."""
+    return frozenset(
+        (str(item["atom_id"]), str(relation))
+        for item in coverage["items"]
+        for relation in item["accepted_relations"]
+    )
 
 
 def evidence_gap_query_revision_count(context, gap):
@@ -57,27 +67,29 @@ def supplementation_exhausted(context):
     """Bound repeated unresolved coverage as well as query-only loops."""
     from .research_capability_routing import execution_history
 
+    best_accepted = set()
+    no_progress = 0
+    for execution in execution_history(context.store):
+        call, result = execution["skill_invocation"], execution["skill_result"]
+        if (call["capability_id"] != EVIDENCE_COVERAGE_CAPABILITY
+                or result["status"] != "completed"):
+            continue
+        coverage = validate_evidence_coverage(
+            context.workspace.read_json(result["outputs"]["coverage_sha256"])
+        )
+        accepted = _coverage_accepted_pairs(coverage)
+        if accepted - best_accepted:
+            best_accepted.update(accepted)
+            no_progress = 0
+        else:
+            no_progress += 1
+    if no_progress >= MAX_EVIDENCE_GAP_NO_PROGRESS_INSPECTIONS:
+        return True
+
     gap = current_gap(context)
     if gap is None:
         return False
-    if not evidence_gap_query_revision_available(context, gap):
-        return True
-    key = (gap['atom_id'], gap['required_relation'])
-    unchanged = 0
-    for execution in reversed(execution_history(context.store)):
-        call, result = execution['skill_invocation'], execution['skill_result']
-        if call['capability_id'] != EVIDENCE_COVERAGE_CAPABILITY or result['status'] != 'completed':
-            continue
-        coverage = context.workspace.read_json(result['outputs']['coverage_sha256'])
-        gaps = [validate_evidence_gap(context.workspace.read_json(sha))
-                for sha in coverage['open_gap_sha256']]
-        if key not in {(item['atom_id'], item['required_relation']) for item in gaps}:
-            break
-        unchanged += 1
-        # Initial inspection plus three supplemental inspections.
-        if unchanged > MAX_EVIDENCE_GAP_QUERY_REVISIONS:
-            return True
-    return False
+    return not evidence_gap_query_revision_available(context, gap)
 
 
 def _latest_gap(context):
@@ -99,9 +111,24 @@ def _latest_gap(context):
             and result["status"] == "completed"
             and int(result["outputs"]["open_gap_count"]) > 0
         ):
-            gap_sha = result["outputs"]["first_gap_sha256"]
-            return gap_sha, validate_evidence_gap(
-                context.workspace.read_json(gap_sha)
+            gaps = [
+                (
+                    gap_sha,
+                    validate_evidence_gap(context.workspace.read_json(gap_sha)),
+                )
+                for gap_sha in context.workspace.read_json(
+                    result["outputs"]["coverage_sha256"]
+                )["open_gap_sha256"]
+            ]
+            if not gaps:
+                return None
+            return min(
+                gaps,
+                key=lambda item: (
+                    str(item[1]["atom_id"]),
+                    str(item[1]["required_relation"]),
+                    item[0],
+                ),
             )
         if (
             call["capability_id"] == EVIDENCE_COVERAGE_CAPABILITY
@@ -239,12 +266,20 @@ def choices(context):
         if node["capability_id"] != PDF_PARSE_CAPABILITY:
             continue
         parsed_sha = outputs[key]["parsed_index_sha256"]
+        papers = [context.workspace.read_json(sha)
+                  for sha in context.workspace.read_json(parsed_sha)["items"]]
+        sources = [{"candidate_id": paper["candidate_id"], "status": paper["status"],
+                    "sections": sorted({chunk["section"] for chunk in
+                        context.workspace.read_json(paper["chunk_index_sha256"])["chunks"]})
+                    if paper["status"] == "parsed" else []}
+                   for paper in papers]
         add(
             EVIDENCE_STATEMENT_CAPABILITY,
             sorted({node for node in (key, evidence_query_node) if node is not None}
                    | {item for item in recovery if nodes[item]['capability_id'] == QUERY_PLAN_CAPABILITY}),
             "Reinspect this already parsed source collection and revise source-bound statements for the gap: "
-            + compact_gap,
+            + compact_gap + " Sources: "
+            + json.dumps(sources, ensure_ascii=True, separators=(",", ":")),
             ["gap:" + gap_sha, "parsed:" + parsed_sha],
         )
 

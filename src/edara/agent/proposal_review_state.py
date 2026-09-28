@@ -22,8 +22,6 @@ def design_review_feedback(workspace, inputs):
     review = workspace.read_json(reference)
     if review.get('schema_version') == REVIEW_SCHEMA:
         review = validate_review(review)
-        if review['scientifically_valid']:
-            raise StateStoreError('Design feedback requires a rejected scientific result.')
         card_sha = review['execution_card_sha256']
         context = dict(analysis=validate_execution(workspace.read_json(review['primary_execution_sha256'])))
     elif review.get('schema_version') == PAPER_REVIEW_SCHEMA:
@@ -75,7 +73,9 @@ def validate_proposal_review_response(view, execution, batch):
     feedback = design_review_feedback(workspace, call['inputs'])
     if feedback is not None:
         inputs['research_feedback'] = feedback
-    if (request['messages'][0]['content']!=_REVIEWER_SYSTEM or prompt['inputs']!=inputs
+    model_inputs = dict(inputs)
+    model_inputs['evidence_view'] = contracts.build_proposal_model_input(inputs['evidence_view'])
+    if (request['messages'][0]['content']!=_REVIEWER_SYSTEM or prompt['inputs']!=model_inputs
             or prompt['operation'] != 'review_design'):
         raise StateStoreError('Proposal review request differs from its bound candidate and sources.')
     roles=read_model_authorization(view)['roles']

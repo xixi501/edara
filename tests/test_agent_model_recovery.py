@@ -21,7 +21,7 @@ def budget_scope():
     LLMClient.clear_budget()
 
 
-def setup(path, monkeypatch, *, extra_config=None):
+def setup(path, monkeypatch, *, extra_config=None, enable_recovery=True, call_limit=8):
     codecs = (*c.CODECS, unsent.CODEC, *recovery.CODECS)
     validators = c.VALIDATORS | {'connection_recovery': unsent.validate_recovery_transition,
                                 'model_recovery': recovery.validate_transition}
@@ -31,17 +31,19 @@ def setup(path, monkeypatch, *, extra_config=None):
         limits=dict(max_steps=96, max_executor_calls=88, max_network_requests=120, max_download_bytes=10000)),
         model_call_recovery=recovery.DEFAULT_POLICY, billing_policy=c.model._policy())
     config.update(extra_config or {})
+    if not enable_recovery:
+        config.pop('model_call_recovery')
     original = c.model.create
     monkeypatch.setattr(c.model, 'create', lambda path: original(path, config=config))
     original_payload = c.model.payload
     def payload(store, **kwargs):
         root = original_payload(store, **kwargs)
-        root['hard_budget'].update(max_model_calls=8, max_input_tokens=20000, max_output_tokens=1000)
+        root['hard_budget'].update(max_model_calls=call_limit, max_input_tokens=20000, max_output_tokens=1000)
         from edara.agent.store_v2 import ObjectRef
         from edara.agent.task_state import CAPSULE_SCHEMA
         authorization = json.loads(store.read_blob(ObjectRef.parse(root['budget_capsule'])))
         for role in authorization['roles'].values():
-            role.update(max_calls=8, max_input_tokens=20000, max_output_tokens=1000)
+            role.update(max_calls=call_limit, max_input_tokens=20000, max_output_tokens=1000)
         root['budget_capsule'] = store.put_blob('run_capsule', CAPSULE_SCHEMA, json.dumps(authorization).encode()).as_dict()
         return root
     monkeypatch.setattr(c.model, 'payload', payload)
@@ -252,6 +254,105 @@ def test_explicit_unknown_dispatch_recovery_creates_one_bounded_replacement(tmp_
         assert c.transport(store, ledger).obtain(call) == value
         assert state['connects'] == 1
         assert store.verify()['verdict'] == 'passed'
+
+
+@pytest.mark.parametrize('failure,match', [
+    ('no_policy', 'does not authorize'),
+    ('no_validator', 'interruption validator'),
+    ('missing_call', 'captured model call'),
+    ('prepared', 'unresolved dispatched call'),
+    ('received', 'unresolved dispatched call'),
+    ('committed', 'unresolved dispatched call'),
+    ('stale_head', 'Run state changed'),
+    ('ineligible', 'eligible transfer'),
+    ('exhausted', 'allowance is exhausted'),
+    ('call_budget', 'calls budget is exhausted'),
+    ('cost_budget', 'monetary budget is exhausted'),
+])
+def test_recovery_preflight_rejection_preserves_state(tmp_path, monkeypatch, failure, match):
+    if failure == 'cost_budget':
+        original = c.model._policy
+        monkeypatch.setattr(c.model, '_policy', lambda: dict(original(), max_cost_microusd=600))
+    configured = ({'model_call_recovery': dict(recovery.DEFAULT_POLICY, retry_delays_seconds=[5])}
+                  if failure == 'exhausted' else None)
+    store, ledger, call, now = setup(tmp_path, monkeypatch,
+        enable_recovery=failure != 'no_policy', call_limit=1 if failure == 'call_budget' else 8,
+        extra_config=configured)
+    with store:
+        journal = ModelCallJournal(store)
+        if failure in {'received', 'committed'}:
+            c.sockets(monkeypatch, 'none')
+            c.transport(store, ledger).obtain(call)
+            if failure == 'committed':
+                from edara.agent.store_v2 import ObjectRef
+                from edara.agent.task_state import read_task_root
+                ref = ObjectRef.parse(read_task_root(store.view())['initial_input_capsules'][0])
+                journal.commit_science(call, [StateUpdate('fixture_results', 'saved', ref)])
+        elif failure == 'exhausted':
+            c.sockets(monkeypatch, 'body')
+            call = interrupt_and_replace(store, ledger, call, now)
+            with pytest.raises(LLMError):
+                c.transport(store, ledger).obtain(call)
+        elif failure != 'prepared':
+            journal.dispatch(call)
+        if failure == 'ineligible':
+            import hashlib
+            recovery.record_interruption(store, dict(call_id=call,
+                request_ref=journal.record(call)['request_ref'], status='interrupted',
+                model_request_write_started=True, phase='response_headers', http_status=401,
+                errors=[{'type': 'HTTPError'}], received_bytes=0,
+                received_sha256=hashlib.sha256(b'').hexdigest(), partial_response_base64=''))
+        store.commit(store.head(), control_batch(store, status='paused',
+            reason_code='model_response_uncertain', created_at=c.NOW))
+        if failure == 'no_validator':
+            monkeypatch.delitem(store._validators, 'model_recovery')
+        before = store.head()
+        control = store.view().get('run_control', 'current')
+        calls = store.view().references('model_calls')
+        receipt = ledger.receipt()
+        def forbidden(*args, **kwargs):
+            raise AssertionError('Rejected recovery must not attempt writes or model calls.')
+        with monkeypatch.context() as guard:
+            for method in ('put_object', 'put_blob', 'commit'):
+                guard.setattr(store, method, forbidden)
+            guard.setattr(LLMClient, 'chat', forbidden)
+            with pytest.raises(StateStoreError, match=match):
+                recovery.recover_unknown_dispatch(store,
+                    'missing-call' if failure == 'missing_call' else call,
+                    reason='explicit offline fixture authorization',
+                    expected_state_sha256='0' * 64 if failure == 'stale_head' else before.sha256)
+        assert store.head() == before
+        assert store.view().get('run_control', 'current') == control
+        assert store.view().references('model_calls') == calls
+        assert ledger.receipt() == receipt
+
+
+@pytest.mark.parametrize('replacement_phase', ['prepared', 'received'])
+def test_recovery_of_existing_replacement_does_not_resume_another_pause(tmp_path, monkeypatch, replacement_phase):
+    store, ledger, call, now = setup(tmp_path, monkeypatch)
+    c.sockets(monkeypatch, 'none')
+    with store:
+        ModelCallJournal(store).dispatch(call)
+        replacement = recovery.recover_unknown_dispatch(store, call,
+            reason='initial explicit fixture authorization', clock=lambda: now[0], created_at=c.NOW)
+        if replacement_phase == 'received':
+            c.transport(store, ledger).obtain(call)
+        store.commit(store.head(), control_batch(store, status='paused',
+            reason_code='user_paused', created_at=c.NOW))
+        before = store.head()
+        control = store.view().get('run_control', 'current')
+        receipt = ledger.receipt()
+        def forbidden(*args, **kwargs):
+            raise AssertionError('Idempotent recovery must not write or call a model.')
+        with monkeypatch.context() as guard:
+            for method in ('put_object', 'put_blob', 'commit'):
+                guard.setattr(store, method, forbidden)
+            guard.setattr(LLMClient, 'chat', forbidden)
+            assert recovery.recover_unknown_dispatch(store, call,
+                reason='repeat initial recovery', expected_state_sha256=before.sha256) == replacement
+        assert store.head() == before
+        assert store.view().get('run_control', 'current') == control
+        assert ledger.receipt() == receipt
 
 
 @pytest.mark.parametrize('error,status', [('SSLCertVerificationError',None), ('HTTPError',429), ('HTTPError',401), ('ValueError',200)])

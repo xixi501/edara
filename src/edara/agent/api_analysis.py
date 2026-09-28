@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import json
 from collections.abc import Mapping
 
 from edara.errors import ArtifactValidationError
@@ -15,6 +16,30 @@ EXECUTION_SCHEMA = 'edara.api-analysis-execution/v1'
 VERIFICATION_SCHEMA = 'edara.api-analysis-verification/v1'
 REVIEW_SCHEMA = 'edara.api-analysis-review/v1'
 MANIFEST_SCHEMA = 'edara.api-analysis-input/v1'
+ORACLE_REGISTRY_SCHEMA = 'edara.api-analysis-oracle-registry/v1'
+ORACLE_REGISTRY_ID = 'mean-judgment-v1'
+
+
+def oracle_capability(plan):
+    """Describe the fixed oracle coverage without changing the scientific plan."""
+    plan = validate_plan(plan)
+    registry_id = plan.get('oracle_registry_id')
+    keys = sorted(item['key'] for item in plan['critical_quantities'])
+    if registry_id is None:
+        reason = 'missing_oracle_registry'
+    elif registry_id != ORACLE_REGISTRY_ID:
+        reason = 'unsupported_oracle_registry'
+    elif keys != ['mean'] or len(plan['critical_quantities']) != 1:
+        reason = 'unsupported_quantity_shape'
+    else:
+        reason = None
+    return {
+        'supported': reason is None,
+        'registry_id': registry_id,
+        'supported_registry_ids': [ORACLE_REGISTRY_ID],
+        'required_quantity_keys': keys,
+        'reason': reason,
+    }
 
 
 def _fields(value, fields, schema):
@@ -40,9 +65,107 @@ def _number(value):
     return type(value) in {int, float} and math.isfinite(value)
 
 
+def model_visible_plan(plan):
+    """Remove harness answers from every implementation-facing plan copy."""
+    visible = dict(plan)
+    cases = []
+    for case in plan.get('external_validation_cases', ()):
+        cases.append({
+            'name': case['name'],
+            'observations': [dict(row) for row in case['observations']],
+            'expected': 'harness-owned; withheld from the implementation model',
+        })
+    if cases:
+        visible['external_validation_cases'] = cases
+    return visible
+
+
+def fixed_oracle_registry(plan):
+    """Generate the small fixed reference registry used by active W10 plans."""
+    plan = validate_plan(plan)
+    capability = oracle_capability(plan)
+    if not capability['supported']:
+        raise ArtifactValidationError(
+            'Oracle capability gap: ' + str(capability['reason'])
+        )
+    quantity = plan['critical_quantities'][0]
+    cases = []
+    for case in plan.get('external_validation_cases', ()):
+        values = []
+        for row in case['observations']:
+            try:
+                payload = json.loads(row['model_content'])
+                value = payload['judgment']
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
+                raise ArtifactValidationError('Fixed oracle observations lack a numeric judgment.') from error
+            if not _number(value):
+                raise ArtifactValidationError('Fixed oracle observations must contain finite judgments.')
+            values.append(value)
+        expected = dict(schema_version=RESULT_SCHEMA, quantities=[dict(
+            key='mean', value=None if not values else sum(values) / len(values),
+            unit=quantity['unit'], n=len(values),
+            missing_reason='No judgment observations.' if not values else None)], limitations=[])
+        cases.append(dict(name=case['name'], observations=[dict(row) for row in case['observations']], expected=expected))
+    body = dict(schema_version=ORACLE_REGISTRY_SCHEMA, registry_id=ORACLE_REGISTRY_ID,
+                version=1, source='edara.api-analysis.reference-oracle.mean.v1',
+                generated_at='2026-09-25T00:00:00Z',
+                analysis_plan_sha256=_sha256_json(plan), cases=cases)
+    return {**body, 'registry_sha256': _sha256_json(body)}
+
+
+def _sha256_json(value):
+    from .contracts import canonical_json_bytes
+    import hashlib
+    return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+
+
+def validation_cases(plan, registry=None):
+    if registry is None:
+        return list(plan.get('external_validation_cases', ()))
+    validate_oracle_registry(registry)
+    if registry.get('analysis_plan_sha256') != _sha256_json(plan):
+        raise ArtifactValidationError('Oracle registry belongs to another analysis plan.')
+    return list(registry['cases'])
+
+
+def validate_oracle_registry(value):
+    fields = {'registry_id', 'version', 'source', 'generated_at',
+              'analysis_plan_sha256', 'cases', 'registry_sha256'}
+    _fields(value, fields, ORACLE_REGISTRY_SCHEMA)
+    if value['registry_id'] != ORACLE_REGISTRY_ID or value['version'] != 1:
+        raise ArtifactValidationError('Oracle registry identity differs.')
+    _text(value['source'], 'Oracle registry source')
+    _text(value['generated_at'], 'Oracle registry generation time')
+    _sha(value['analysis_plan_sha256'])
+    if not isinstance(value['cases'], list) or not value['cases']:
+        raise ArtifactValidationError('Oracle registry has no cases.')
+    for case in value['cases']:
+        if not isinstance(case, Mapping) or set(case) != {'name', 'observations', 'expected'}:
+            raise ArtifactValidationError('Oracle registry case fields differ.')
+        _text(case['name'], 'Oracle registry case name')
+        if not isinstance(case['observations'], list) or not case['observations']:
+            raise ArtifactValidationError('Oracle registry observations are invalid.')
+        validate_result(case['expected'])
+    _sha(value['registry_sha256'])
+    body = {key: value[key] for key in fields if key != 'registry_sha256'}
+    body['schema_version'] = ORACLE_REGISTRY_SCHEMA
+    if value['registry_sha256'] != _sha256_json(body):
+        raise ArtifactValidationError('Oracle registry hash differs.')
+    return dict(value)
+
+
 def validate_plan(value):
-    _fields(value, {'question', 'unit_of_analysis', 'metrics', 'comparisons',
-                    'uncertainty', 'missing_data_rule', 'critical_quantities'}, PLAN_SCHEMA)
+    base_fields = {'question', 'unit_of_analysis', 'metrics', 'comparisons',
+                   'uncertainty', 'missing_data_rule', 'critical_quantities'}
+    allowed_fields = (base_fields | {'schema_version'},
+                      base_fields | {'schema_version', 'external_validation_cases'},
+                      base_fields | {'schema_version', 'external_validation_cases', 'oracle_registry_id'})
+    if not isinstance(value, Mapping) or not any(set(value) == fields for fields in allowed_fields):
+        raise ArtifactValidationError(f'{PLAN_SCHEMA} fields differ.')
+    if value['schema_version'] != PLAN_SCHEMA:
+        raise ArtifactValidationError(f'Expected {PLAN_SCHEMA}.')
+    if 'oracle_registry_id' in value:
+        _text(value['oracle_registry_id'], 'Analysis oracle registry')
     for name in ('question', 'unit_of_analysis', 'metrics', 'comparisons', 'uncertainty', 'missing_data_rule'):
         _text(value[name], name)
     quantities = value['critical_quantities']
@@ -61,7 +184,46 @@ def validate_plan(value):
                 raise ArtifactValidationError('Comparison tolerances must be finite and nonnegative.')
     if len(keys) != len(set(keys)):
         raise ArtifactValidationError('Critical quantity keys must be unique.')
+    cases = value.get('external_validation_cases')
+    if cases is None:
+        # Historical v1 proposal artifacts remain readable; active analysis execution
+        # rejects a plan without the harness-owned cases before any code runs.
+        return dict(value)
+    if not isinstance(cases, list) or not cases:
+        raise ArtifactValidationError('Analysis requires harness-owned external validation cases.')
+    names = []
+    for case in cases:
+        if not isinstance(case, Mapping) or set(case) != {'name', 'observations', 'expected'}:
+            raise ArtifactValidationError('External validation case fields differ.')
+        names.append(_text(case['name'], 'External validation case name'))
+        observations = case['observations']
+        if not isinstance(observations, list) or not observations:
+            raise ArtifactValidationError('External validation case needs observations.')
+        for row in observations:
+            if not isinstance(row, Mapping):
+                raise ArtifactValidationError('External validation observations must be objects.')
+        expected = validate_result(case['expected'])
+        expected_by_key = {item['key']: item for item in expected['quantities']}
+        if set(expected_by_key) != set(keys):
+            raise ArtifactValidationError('External validation expected quantities differ from the plan.')
+        for rule in quantities:
+            item = expected_by_key[rule['key']]
+            if item['unit'] != rule['unit']:
+                raise ArtifactValidationError('External validation quantity unit differs from the plan.')
+    if len(names) != len(set(names)):
+        raise ArtifactValidationError('External validation case names must be unique.')
     return dict(value)
+
+
+def external_validation_manifests(plan, registry=None):
+    """Build immutable harness inputs; reviewer supplied ``known_cases`` are never used."""
+    plan = validate_plan(plan)
+    cases = validation_cases(plan, registry)
+    if not cases:
+        raise ArtifactValidationError('Active analysis requires harness-owned external validation cases.')
+    return [dict(schema_version=MANIFEST_SCHEMA, analysis_plan=model_visible_plan(plan),
+                 collection_sha256='0' * 64, collection={}, observations=[dict(row) for row in case['observations']])
+            for case in cases]
 
 
 def validate_result(value):
@@ -131,7 +293,7 @@ def input_manifest(workspace, collection_sha256, plan):
         rows.append({**dict(item), 'response': response,
             'provider_raw': None if raw_sha is None else workspace.read_bytes(raw_sha, suffix='experiment').decode('utf-8'),
             'model_content': None if content_sha is None else workspace.read_bytes(content_sha, suffix='experiment').decode('utf-8')})
-    return dict(schema_version=MANIFEST_SCHEMA, analysis_plan=validate_plan(plan),
+    return dict(schema_version=MANIFEST_SCHEMA, analysis_plan=model_visible_plan(validate_plan(plan)),
         collection_sha256=_sha(collection_sha256), collection=collection, observations=rows)
 
 
@@ -174,8 +336,8 @@ def validate_code_review(value):
         raise ArtifactValidationError('Code review verdict is invalid.')
     for issue in value['issues']:
         _text(issue, 'Code review issue')
-    if value['accepted'] and (value['issues'] or not value['known_cases']):
-        raise ArtifactValidationError('Accepted code requires known-answer cases and no unresolved issues.')
+    if value['accepted'] and value['issues']:
+        raise ArtifactValidationError('Accepted code requires no unresolved issues.')
     for case in value['known_cases']:
         if not isinstance(case, Mapping) or set(case) != {'name', 'input', 'expected'}:
             raise ArtifactValidationError('Known-answer case fields differ.')
@@ -189,12 +351,19 @@ def validate_code_review(value):
 
 
 def validate_execution(value):
-    _fields(value, {'analysis_plan_sha256', 'collection_sha256', 'implementation_sha256',
-                    'code_review_sha256', 'manifest_sha256', 'environment_image', 'known_case_checks',
-                    'operation_sha256', 'result', 'passed'}, EXECUTION_SCHEMA)
+    fields = {'analysis_plan_sha256', 'collection_sha256', 'implementation_sha256',
+              'code_review_sha256', 'manifest_sha256', 'environment_image', 'known_case_checks',
+              'operation_sha256', 'result', 'passed'}
+    if not isinstance(value, Mapping) or set(value) not in (
+            fields | {'schema_version'}, fields | {'schema_version', 'oracle_registry_sha256'}):
+        raise ArtifactValidationError(f'{EXECUTION_SCHEMA} fields differ.')
+    if value['schema_version'] != EXECUTION_SCHEMA:
+        raise ArtifactValidationError(f'Expected {EXECUTION_SCHEMA}.')
     for key in ('analysis_plan_sha256', 'collection_sha256', 'implementation_sha256',
                 'code_review_sha256', 'manifest_sha256', 'operation_sha256'):
         _sha(value[key])
+    if 'oracle_registry_sha256' in value:
+        _sha(value['oracle_registry_sha256'])
     if type(value['passed']) is not bool or not isinstance(value['known_case_checks'], list):
         raise ArtifactValidationError('Analysis execution checks differ.')
     for check in value['known_case_checks']:
@@ -265,6 +434,6 @@ def validate_review(value):
 VALIDATORS = {PLAN_SCHEMA: validate_plan, RESULT_SCHEMA: validate_result,
     IMPLEMENTATION_SCHEMA: validate_implementation, CODE_REVIEW_SCHEMA: validate_code_review,
     EXECUTION_SCHEMA: validate_execution, VERIFICATION_SCHEMA: validate_verification,
-    REVIEW_SCHEMA: validate_review}
+    REVIEW_SCHEMA: validate_review, ORACLE_REGISTRY_SCHEMA: validate_oracle_registry}
 CODECS = tuple(ObjectCodec('research_artifact', schema, validator, 'artifact_json')
                for schema, validator in VALIDATORS.items())

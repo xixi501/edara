@@ -35,11 +35,44 @@ pytest 统一通过 `python tools/test_runner.py run -- ...`，先执行相关�
 
 ## 后续工作
 
+## S4/W07：输出修复、上下文管理与调用恢复闭环
+
+W07 收口已有的 `call_journal`、`model_recovery`、`connection_recovery`、`output_feedback`、`output_composition`、`context_management` 和 `model_budget_state` 生产链。结构化输出错误才进入固定输入修复；输入超限和服务商确认的截断进入独立上下文管理；已保存响应、已完成批次和提交前中断按原调用身份恢复，不重复发送或计费。已发送但结果未知的调用保留不确定性，只有显式授权才能创建有界替换调用。容量调整只作用于新请求，并同时受 provider 能力、角色授权、上下文窗口和任务预算约束，不改变实验参数。服务商确认截断产生带参数调整审计的 v2 model request，旧请求保持只读。W08 已完成实验后研究循环的正式接入。
+
+## S5/W08：实验结果后的研究循环与有效结果收尾
+
+有效 `analysis.result.review` 作为任务级 Policy 输入，继续使用现有 `propose_finish`、`research_request`、`propose_plan_delta` 和 `task_control` 菜单，不增加第二套调度器。实验设计统一使用 `proposal.experiment.design`/`edara.experiment-plan/v1`，由 Policy 在 `exploratory` 与 `complete` 中按当前不确定性、证据缺口和成本选择；旧 minimum schema 只兼容读取。范围、理由、scope_state_ref_sha256、源 StateRef 和 Policy view hash 贯穿 Proposal、执行卡、结果评审和研究循环。Policy 可显式选择结果补证、诊断实验、研究修订、论文、关闭或切换方向，以及结束并报告结果；`scientifically_valid` 与 `positive`/`negative`/`inconclusive` 分离，`prepare_paper` 需通过 `paper_ready`。有效阴性结果属于正常科研结果，可直接形成任务级报告，不要求修改结论或强制进入论文。所有继续研究的 `research_cycle` 记录绑定父结果 StateRef、具体 `next_objective`、理由、保留前缀、受影响后缀和完成条件，并与选中 turn 原子提交。新执行设计形成新的实验版本、执行卡、调用和结果；旧结果、旧分析、旧执行卡和旧论文材料保持只读。论文准备始终是 Policy 的显式动作。
+
+## S6/W09：证据关系 v2 与独立配对
+
+新运行的 Evidence relation 使用 `edara.evidence-relation/v2`。每个 evidence need 独立从声明集合中选择最多三个候选，同一声明可以针对多个 need 分别审查；pair 身份包含 `target_atom_id`、`statement_sha256` 和 `requested_need`，不再使用全局一次性声明分配。v2 relation 显式记录引用位置、命题支持、条件与机制充分性、跨句跨段完整性四项检查；accepted 要求四项通过并匹配 need，insufficient 只影响当前 pair。coverage 按 `(atom_id, requested_need)` 判断，未满足 need 继续形成明确 gap。历史 v1 run 不迁移、不改写，由其冻结 runtime 读取；当前新链只生成和消费 v2。
+
+## W10：分析 Oracle 与论文 Claim 绑定
+
+活动 API analysis plan 必须声明固定 `oracle_registry_id`，并包含 harness-owned `external_validation_cases`。当前 registry 是 `mean-judgment-v1`：由固定参考实现从冻结 observations 生成 expected，记录版本、来源、生成时间、分析 plan hash 和 registry hash；实现模型、Reviewer 和执行 manifest 只看到去掉 expected 的 plan。Reviewer 生成的 `known_cases` 只作诊断，不能定义期望值或绕过 registry。至少一个案例要能区分两个实现共同犯的简单错误；不一致时保留两份执行结果和具体差异。历史 v1 plan 仍可由旧消费者读取，活动分析缺少 registry 时直接阻塞。
+
+Paper claim 同时绑定正文 `section`/`paragraph`、`execution_sha256`、`quantity_key`、unit 和具体值或允许范围。确定性检查验证定位和结果量仍在冻结材料中；探索假设、`accept_limited` 或范围外表述不能通过 `supported`/`refuted` 伪装成已验证事实。写作问题只产生局部 revision，研究问题则返回科学修订路径。
+
+## W11：状态摘要、策略操作表与首个真实 Run
+
+StateStore 继续使用现有 `running`、`paused`、`completed` 控制和唯一 Policy/Kernel/Skill 调度链；`edara.agent-run-summary/v1` 作为同一 StateStore 的版本化摘要，与 control、turn 和 execution 提交一起写入。摘要记录任务、方向、阶段、等待原因、下一条件、最近有效材料、研究决定、实际问题状态、争议回合、未解决调用、候选动作及排除原因、预算和进度分类。摘要同时记录本次提交的 `target_state_sequence`；提交层要求它等于实际事件序号，status 再从事件链解析完整 StateRef，避免摘要正文和最终 StateRef 形成自引用。`diagnose_actions()` 仍是统一诊断入口；Policy 选择、Kernel 合法性、Harness 恢复和开发修复保持分层，STR-01～STR-24 没有对应能力的项标记为能力缺口。连续三次相同语义错误的既有暂停规则不变。
+
+W09、W10、W11 受影响定点测试、状态审计/恢复、fake provider 的 evidence→proposal 链路、compileall、diff 检查和 JSON 解析通过后即可准备真实 Run；只有跨大量模块修改或出现新的未解释失败才扩大为全量回归。首个真实闭环使用新的 ASCII-only 空目录、现有 API topic 和 12 USD 预算上限，从 Evidence/Proposal 进入 `exploratory-experiment`；具体实验范围由 Policy 每次在 `exploratory` 与 `complete` 中选择。真实 provider、权限、预算、未知发送或工程条件触发时立即暂停并保存完整状态；scope、理由、Proposal 版本、实验执行、独立 Review 和下一动作均绑定 StateRef。此 Run 只验证工程闭环和真实阶段推进，不宣称科学结论成立。进入实验前另行通过冻结 Docker digest、断网、资源限制、身份和结果审计探针；Docker 不可用时暂停，不提供宿主机 fallback。
+
+## S3/W06：Proposal-prefix 有限评审与阶段准入
+
+W06 只处理 Proposal-prefix 的有限 Reviewer 回合、异议回应、Policy 裁决和阶段准入。每个争议最多三组 Reviewer→回应/修订，之后最多一次 `proposal_adjudicate`；评审、回应、裁决都绑定用途、用户约束、争议 fingerprint、来源 StateRef 和累计预算。旧版本制品只读保留。`accept_limited` 只开放现有探索实验设计节点，保留限制，不进入 Evidence、不产生科学有效结论；硬阻断、权限、来源、预算和状态完整性错误只能暂停。W07 的输出/传输恢复和 W08 的实验结果闭环不属于本阶段。
+
+## S2/W04-W05：任务控制与主动信息需求
+
+W04 使用单活动方向记录，支持重新考虑、关闭、切换和结束探索；方向控制与未执行节点处置、下一 planning request 和 run control 原子提交，任务预算继续沿用原 TaskRoot。W05 通过 Policy 可见的 `research_request` 动作连接 Proposal、实验分析和论文安全点，复用现有检索与证据 Skill，只把具体材料、候选或 source-bound Evidence 返回父任务，不自动关闭 gap 或重跑父研究。
+
 ## P24-X12：稳定论文检索与补充证据
 
-P24-X12 在新 run 中引入四源 provider registry、主题范围 SQLite 索引、显式 stale
-fallback、跨进程 provider 健康记录和有界检索阶梯。先精确查询，再做术语变体/有限放宽，
-最多进行一次引用扩展；单源故障继续其他来源，所有来源故障标记
+P24-X12 在新 run 中引入可配置 provider registry、主题范围 SQLite 索引、显式 stale
+fallback、跨进程 provider 健康记录和有界检索阶梯。当前新 run 默认使用 arXiv、OpenAlex
+和 Crossref；Semantic Scholar 在有效凭据恢复前不加入配置。先精确查询，再做术语变体/有限放宽，
+最多进行一次引用扩展；单源故障继续其他来源，认证或权限故障在当前 run 隔离，所有来源故障标记
 `inconclusive_provider`，不能写成没有论文。OpenAlex 使用可选免费 key/mailto；arXiv、
 Crossref 和 Semantic Scholar 使用各自的限速与 Retry-After 规则。MCP 只作为工具接口，
 不承担上游配额或召回保证。
@@ -51,7 +84,8 @@ Crossref 和 Semantic Scholar 使用各自的限速与 Retry-After 规则。MCP 
 旧 Reviewer 结论不可变，只重算实际依赖变化的下游节点。
 
 P0 先验证契约和 fake provider 的失败终止；P1 稳定现有 arXiv/OpenAlex；P2 接入
-Crossref/Semantic Scholar；P3 接通 gap retrieval 到 atom/relation/coverage 的补证闭环。
+Crossref；Semantic Scholar 仅在重新验证凭据后恢复；P3 接通 gap retrieval 到
+atom/relation/coverage 的补证闭环。
 全程不增加 campaign 预算、不采集实验、不写论文。验收只执行与改动相称的 targeted tests，
 并分别报告工程进展、科学评审和真实费用。
 

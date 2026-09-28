@@ -65,9 +65,9 @@ def test_repeated_provider_outage_retires_only_the_unchanged_query(monkeypatch, 
     offered = choices(context)
     searches = [selected_node(a)['node_id'] for a in offered if a['capability_id'] == SEARCH_CAPABILITY]
     assert any(n.endswith('-q1') for n in searches)
-    # A later zero-result mixed with outages remains retryable; only three
-    # equivalent all-provider outages retire the unchanged query.
-    assert any(n.endswith('-q0') for n in searches) == (change != 'request_hash')
+    # Retry retirement is based on the outcome class, so unstable provider
+    # wording cannot keep an unchanged query alive indefinitely.
+    assert any(n.endswith('-q0') for n in searches) == (change in {'candidate', 'zero_results'})
     assert (QUERY_PLAN_CAPABILITY in {a['capability_id'] for a in offered}) == (change == 'zero_results')
     assert len(history) == 4 and len(nodes) == 5  # The menu does not rewrite failures.
 

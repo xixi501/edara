@@ -5,7 +5,7 @@ from typing import Mapping, Sequence
 from .research_contracts import RESEARCH_ARTIFACT_VALIDATORS, RESEARCH_SCOPE_SCHEMA, RESEARCH_SCOPE_SCHEMA_V2, RESEARCH_MODEL_CALL_SCHEMA, RESEARCH_MODEL_CALL_SCHEMA_V2, RESEARCH_MODEL_FAILED_CALL_SCHEMA
 from .research_evidence_contracts import STAGE0_V2_VALIDATORS, STAGE1_VALIDATORS, STAGE2_VALIDATORS, RESEARCH_MODEL_FAILURE_SCHEMA, validate_research_model_failure
 from .research_evidence_skills import RESEARCH_TOPIC_INPUT_SCHEMA, RESEARCH_TOPIC_INPUT_SCHEMA_V3, validate_research_topic_input
-from .store_v2 import AgentStateStoreV2, ObjectCodec, ObjectRef, StateReadView, StateStoreError
+from .store_v2 import AgentStateStoreV2, ObjectCodec, ObjectRef, StateReadView, StateRef, StateStoreError
 from .discovery_planning import REQUEST_SCHEMA, validate_discovery_request
 
 def _raw_bytes(value: object) -> bytes:
@@ -26,8 +26,17 @@ from .reading_selection import SCHEMA as READING_SCHEMA, validate_reading_select
 from .output_feedback import REQUEST_SCHEMA as REPAIR_SCHEMA, validate_request
 from .research_design import REQUEST_SCHEMA as DESIGN_REQUEST_SCHEMA, validate_request as validate_design_request
 from .research_revision import SELECTION_SCHEMA as REVISION_SELECTION_SCHEMA, validate_selection
+from .retrieval_availability import SNAPSHOT_SCHEMA, DECISION_SCHEMA, validate_snapshot, validate_decision
+from .task_control import (
+    DIRECTION_SCHEMA, DIRECTION_CONTROL_SCHEMA, RESEARCH_REQUEST_SCHEMA,
+    RESEARCH_REQUEST_RESULT_SCHEMA, RESEARCH_REQUEST_PARENT_RETURN_SCHEMA,
+    validate_direction, validate_direction_control, validate_research_request,
+    validate_research_request_result, validate_research_request_parent_return,
+)
 
 RESEARCH_VALIDATORS = {
+    SNAPSHOT_SCHEMA: validate_snapshot,
+    DECISION_SCHEMA: validate_decision,
     REVISION_SELECTION_SCHEMA: validate_selection,
     DESIGN_REQUEST_SCHEMA: validate_design_request,
     REPAIR_SCHEMA: validate_request,
@@ -42,6 +51,11 @@ RESEARCH_VALIDATORS = {
     RESEARCH_MODEL_FAILURE_SCHEMA: validate_research_model_failure,
     RESEARCH_TOPIC_INPUT_SCHEMA: validate_research_topic_input,
     RESEARCH_TOPIC_INPUT_SCHEMA_V3: validate_research_topic_input,
+    DIRECTION_SCHEMA: validate_direction,
+    DIRECTION_CONTROL_SCHEMA: validate_direction_control,
+    RESEARCH_REQUEST_SCHEMA: validate_research_request,
+    RESEARCH_REQUEST_RESULT_SCHEMA: validate_research_request_result,
+    RESEARCH_REQUEST_PARENT_RETURN_SCHEMA: validate_research_request_parent_return,
 }
 
 
@@ -78,6 +92,15 @@ class ResearchWorkspaceV2:
 
     def write_json(self, value: Mapping[str, object]) -> dict[str, object]:
         return self.store.put_object("research_artifact", dict(value)).as_dict()
+
+    def create_research_request(self, **kwargs) -> dict[str, object]:
+        """Create a request through the single request codec."""
+        from .task_control import build_research_request
+        return self.write_json(build_research_request(**kwargs))
+
+    def create_research_request_result(self, *, request: Mapping[str, object], **kwargs) -> dict[str, object]:
+        from .task_control import build_research_request_result
+        return self.write_json(build_research_request_result(request=request, **kwargs))
 
     def read_json(self, digest: str) -> dict[str, object]:
         ref = self.store.object_ref(digest)
@@ -121,7 +144,8 @@ class ResearchArtifactReadView:
         self.__view = view
         self.__refs = {
             ref.sha256: ref
-            for collection in ("inputs", "research_artifacts")
+            for collection in ("inputs", "research_artifacts", "research_requests", "research_request_results",
+                               "research_request_bindings", "research_request_parent_returns")
             for _, ref in view.references(collection)
             if ref.kind == "research_artifact"
         }
@@ -140,6 +164,57 @@ class ResearchArtifactReadView:
         if ref is None:
             raise StateStoreError("Research artifact is outside the fixed routing view.")
         return self.__view.read_object(ref)
+
+    def read_request(self, request_id: str, *, parent_task_id: str | None = None,
+                     direction_id: str | None = None, source_state_ref: Mapping[str, object] | None = None) -> dict[str, object]:
+        from .task_control import validate_research_request
+        ref = self.__view.reference("research_requests", request_id)
+        if ref is None or ref.sha256 not in self.__refs:
+            raise StateStoreError("Research request is outside the fixed routing view.")
+        request = validate_research_request(self.__view.read_object(ref))
+        if parent_task_id is not None and request["parent_task_id"] != parent_task_id:
+            raise StateStoreError("Research request belongs to another parent task.")
+        if direction_id is not None and request["direction_id"] != direction_id:
+            raise StateStoreError("Research request belongs to another direction.")
+        if source_state_ref is not None and request["source_state_ref"] != source_state_ref:
+            raise StateStoreError("Research request belongs to another StateRef.")
+        if request["source_state_ref"]["run_id"] != self.__view.state_ref.run_id:
+            raise StateStoreError("Research request belongs to another run.")
+        if request["source_state_ref"]["sequence"] > self.__view.state_ref.sequence:
+            raise StateStoreError("Research request is from a future StateRef.")
+        self.__view.changed_keys(StateRef.parse(request["source_state_ref"]), ())
+        return request
+
+    def read_request_result(self, result_id: str, *, request: Mapping[str, object] | None = None) -> dict[str, object]:
+        from .task_control import validate_research_request_result
+        ref = self.__view.reference("research_request_results", result_id)
+        if ref is None or ref.sha256 not in self.__refs:
+            raise StateStoreError("Research request result is outside the fixed routing view.")
+        result = validate_research_request_result(self.__view.read_object(ref))
+        if request is not None:
+            from .task_control import validate_request_result_for_request
+            result = validate_request_result_for_request(request, result)
+        if result["source_state_ref"]["run_id"] != self.__view.state_ref.run_id:
+            raise StateStoreError("Research request result belongs to another run.")
+        if result["source_state_ref"]["sequence"] > self.__view.state_ref.sequence:
+            raise StateStoreError("Research request result is from a future StateRef.")
+        self.__view.changed_keys(StateRef.parse(result["source_state_ref"]), ())
+        return result
+
+    def read_request_parent_return(self, request_id: str) -> dict[str, object]:
+        from .task_control import validate_research_request_parent_return
+        ref = self.__view.reference("research_request_parent_returns", request_id)
+        if ref is None or ref.sha256 not in self.__refs:
+            raise StateStoreError("Research parent return is outside the fixed routing view.")
+        result = validate_research_request_parent_return(self.__view.read_object(ref))
+        if result["request_id"] != request_id:
+            raise StateStoreError("Research parent return request identity differs.")
+        if result["source_state_ref"]["run_id"] != self.__view.state_ref.run_id:
+            raise StateStoreError("Research parent return belongs to another run.")
+        if result["source_state_ref"]["sequence"] > self.__view.state_ref.sequence:
+            raise StateStoreError("Research parent return is from a future StateRef.")
+        self.__view.changed_keys(StateRef.parse(result["source_state_ref"]), ())
+        return result
 
     def active_evidence_relation_sha256s(self) -> set[str]:
         from .evidence_state import read_evidence

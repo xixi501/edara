@@ -31,6 +31,17 @@ ANALYSIS_CAPABILITIES = (PRIMARY_GENERATE, PRIMARY_REVIEW, PRIMARY_RUN,
 BASE = ('execution_card_sha256', 'collection_sha256', 'analysis_plan_sha256')
 
 
+def create_research_request(**kwargs):
+    """Experiment/analysis safe point using the common request codec."""
+    from .task_control import research_request_batch, research_request_entrypoint
+    store = kwargs.pop('store', None)
+    plan_node_id = kwargs.pop('plan_node_id', None)
+    request = research_request_entrypoint('experiment_analysis', **kwargs)
+    if store is not None:
+        store.commit(store.head(), research_request_batch(store, request, plan_node_id=plan_node_id))
+    return request
+
+
 def _sha(value):
     return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
 
@@ -39,6 +50,11 @@ def _exact(value, fields):
     if not isinstance(value, dict) or set(value) != set(fields):
         raise ArtifactValidationError('Analysis model output fields differ from the contract.')
     return value
+
+
+def _model_visible_plan(plan):
+    """Expose analysis intent without leaking harness oracle expected values."""
+    return contract.model_visible_plan(plan)
 
 
 class _AnalysisSkill(_ProposalSkill):
@@ -61,10 +77,16 @@ class _AnalysisSkill(_ProposalSkill):
     def base(self, call):
         base = {key: call['inputs'][key] for key in BASE}
         plan = contract.validate_plan(self.workspace.read_json(base['analysis_plan_sha256']))
+        capability = contract.oracle_capability(plan)
+        if not capability['supported']:
+            raise ArtifactValidationError(
+                'Oracle capability gap: ' + str(capability['reason'])
+            )
         card = validate_complete_execution_card(self.workspace.read_json(base['execution_card_sha256']))
         if card.get('analysis_plan') != plan:
             raise ArtifactValidationError('Analysis plan differs from the reviewed execution card.')
         manifest = contract.input_manifest(self.workspace, base['collection_sha256'], plan)
+        self._oracle_registry = contract.fixed_oracle_registry(plan)
         collection = manifest['collection']
         contract.validate_collection_binding(card, collection,
             self.workspace.read_json(collection['execution_card_sha256']))
@@ -139,7 +161,13 @@ class AnalysisGenerateSkill(_AnalysisSkill):
             raise ArtifactValidationError('Analysis revision differs from its frozen plan or role.')
         if material.get('execution', {}).get('implementation_sha256', review['implementation_sha256']) != review['implementation_sha256']:
             raise ArtifactValidationError('Analysis revision execution and review differ.')
-        material['code_review'] = review
+        # Reviewer diagnostics are useful for revision, but its expected values
+        # are model-supplied and must never become implementation input.
+        material['code_review'] = dict(
+            review,
+            known_cases=[dict(case, expected='harness-owned; withheld from the implementation model')
+                         for case in review['known_cases']],
+        )
         material['previous_code'] = self.workspace.read_bytes(
             implementation['code_sha256'], suffix='experiment').decode('utf-8')
         return material
@@ -147,7 +175,9 @@ class AnalysisGenerateSkill(_AnalysisSkill):
     def execute(self, invocation):
         call = self._call(invocation)
         base, plan, manifest = self.base(call)
-        material = dict(analysis_plan=plan, raw_data=manifest)
+        if not contract.validation_cases(plan, self._oracle_registry):
+            raise ArtifactValidationError('Active analysis requires harness-owned external validation cases.')
+        material = dict(analysis_plan=_model_visible_plan(plan), raw_data=manifest)
         revision = self.revision_material(base, call['inputs']['revision_feedback_sha256'])
         if revision is not None:
             material['revision'] = revision
@@ -189,28 +219,35 @@ class AnalysisCodeReviewSkill(_AnalysisSkill):
     def execute(self, invocation):
         call = self._call(invocation)
         base, plan, manifest = self.base(call)
+        if not contract.validation_cases(plan, self._oracle_registry):
+            raise ArtifactValidationError('Active analysis requires harness-owned external validation cases.')
         implementation_sha = call['inputs'][self.role + '_implementation_sha256']
         implementation = contract.validate_implementation(self.workspace.read_json(implementation_sha))
         if (implementation['analysis_plan_sha256'] != base['analysis_plan_sha256']
                 or implementation['role'] != self.role):
             raise ArtifactValidationError('Code review implementation differs from its frozen plan and role.')
         source = self.workspace.read_bytes(implementation['code_sha256'], suffix='experiment').decode('utf-8')
-        payload, receipt, usage = self.ask('review_' + self.role + '_analysis_code',
-            dict(analysis_plan=plan, input_shape=manifest, code=source),
+        payload, receipt, usage = self.ask(
+            'review_' + self.role + '_analysis_code',
+            dict(analysis_plan=_model_visible_plan(plan), input_shape=manifest,
+                 external_validation_cases=[
+                     {"name": case["name"], "observations": [dict(row) for row in case["observations"]],
+                      "expected": "harness-owned; withheld from the reviewer"}
+                     for case in plan['external_validation_cases']], code=source),
             dict(accepted='boolean', issues=['unresolved code or statistical problems'],
                 known_cases=[dict(name='small hand-computable case',
                     input='complete synthetic manifest with the same analysis plan and schema',
-                    expected='complete api-analysis-result/v1 with all critical quantities')]))
+                    expected='diagnostic only; harness-owned external cases define acceptance')]))
         def validate_output():
             _exact(payload, {'accepted', 'issues', 'known_cases'})
             record = contract.validate_code_review(contract.record(contract.CODE_REVIEW_SCHEMA,
                 analysis_plan_sha256=base['analysis_plan_sha256'], implementation_sha256=implementation_sha,
                 reviewer_identity=self._bound_model_identity, receipt_sha256=receipt, **payload))
             for case in record['known_cases']:
-                if case['input'].get('analysis_plan') != plan or case['input'].get('schema_version') != contract.MANIFEST_SCHEMA:
-                    raise ArtifactValidationError('Known-answer case changes the frozen analysis plan or input schema.')
-                if not contract.compare_results(plan, case['expected'], case['expected'], known_case=True)['passed']:
-                    raise ArtifactValidationError('Known-answer cases must cover every frozen critical quantity.')
+                if (not isinstance(case['input'], dict)
+                        or case['input'].get('analysis_plan') != _model_visible_plan(plan)
+                        or case['input'].get('schema_version') != contract.MANIFEST_SCHEMA):
+                    raise ArtifactValidationError('Diagnostic known-answer case changes the frozen analysis plan or input schema.')
             return record
         record = self.generated(validate_output)
         return self.save(call, base, record, self.role + '_code_review_sha256',
@@ -279,14 +316,16 @@ class AnalysisRunSkill(_AnalysisSkill):
                 or implementation['role'] != self.role):
             raise ArtifactValidationError('Analysis execution requires its independently accepted code.')
         checks = []
-        for case in review['known_cases']:
-            if case['input'].get('analysis_plan') != plan:
-                raise ArtifactValidationError('Known-answer input changes the frozen analysis plan.')
-            result, operation_sha, manifest_sha = self.run(base, implementation, case['input'], 'trial')
+        operation_sha = ZERO_SHA256
+        manifest_sha = ZERO_SHA256
+        cases = contract.validation_cases(plan, self._oracle_registry)
+        for case, fixed_manifest in zip(cases, contract.external_validation_manifests(plan, self._oracle_registry)):
+            result, operation_sha, manifest_sha = self.run(base, implementation, fixed_manifest, 'trial')
             comparison = (dict(passed=False, checks=[]) if result is None
                 else contract.compare_results(plan, result, case['expected'], known_case=True))
             checks.append(dict(name=case['name'], operation_sha256=operation_sha, **comparison))
         result = None
+        registry_ref = self.workspace.write_json(self._oracle_registry)
         if all(check['passed'] for check in checks):
             result, operation_sha, manifest_sha = self.run(base, implementation, manifest,
                 'formal' if self.role == 'primary' else 'verification')
@@ -295,6 +334,7 @@ class AnalysisRunSkill(_AnalysisSkill):
             implementation_sha256=implementation_sha, code_review_sha256=review_sha,
             manifest_sha256=manifest_sha, environment_image=self.executor.image,
             known_case_checks=checks, operation_sha256=operation_sha, result=result,
+            oracle_registry_sha256=registry_ref['sha256'],
             passed=result is not None and all(check['passed'] for check in checks)))
         return self.save(call, base, record, self.role + '_execution_sha256', passed=record['passed'])
 
@@ -309,6 +349,10 @@ def verified_inputs(workspace, inputs):
                 or execution['collection_sha256'] != inputs['collection_sha256']
                 or implementation['role'] != role):
             raise ArtifactValidationError('Independent verification inputs belong to different analyses.')
+        if execution.get('oracle_registry_sha256') is None:
+            raise ArtifactValidationError('Analysis execution lacks its oracle registry binding.')
+    if primary.get('oracle_registry_sha256') != independent.get('oracle_registry_sha256'):
+        raise ArtifactValidationError('Independent analyses use different oracle registries.')
     if primary['environment_image'] != independent['environment_image']:
         raise ArtifactValidationError('Independent analyses must use the same frozen environment.')
     comparison = (contract.compare_results(plan, primary['result'], independent['result'])
@@ -351,7 +395,7 @@ class AnalysisResultReviewSkill(_AnalysisSkill):
         if not verification['passed'] or comparison != {key: verification[key] for key in ('passed', 'checks')}:
             raise ArtifactValidationError('Scientific review requires reproducible, matching critical quantities.')
         payload, receipt, usage = self.ask('review_scientific_results',
-            dict(analysis_plan=plan, collection=manifest['collection'], primary=primary['result'],
+            dict(analysis_plan=_model_visible_plan(plan), collection=manifest['collection'], primary=primary['result'],
                  independent=independent['result'], verification=verification),
             dict(scientifically_valid='boolean: false for unresolved missing data or methodological defects',
                  outcome='positive, negative or inconclusive', conclusions=['bounded scientific conclusions'],

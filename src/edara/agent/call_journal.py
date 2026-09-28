@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
+
 from typing import Mapping, Sequence
 from .research_memory import CAPSULE_CODEC, CAPSULE_V2_CODEC, CAPSULE_V3_CODEC, CAPSULE_V4_CODEC, validate_context_capsule, validate_context_transition
 from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectCodec, ObjectRef, StateReadView, StateRef, StateStoreError, StateUpdate, _key, canonical_bytes, digest
 
 REQUEST_SCHEMA = "edara.agent-model-request/v1"
+REQUEST_SCHEMA_V2 = "edara.agent-model-request/v2"
 
 
 CALL_SCHEMA = "edara.agent-model-call/v1"
@@ -42,7 +45,11 @@ def validate_usage(value: object) -> dict[str, int] | None:
 
 def validate_request(value: object) -> dict[str, object]:
     fields = {"schema_version", "operation_id", "context_ref", "model_identity", "messages", "parameters"}
-    if not isinstance(value, dict) or set(value) != fields or value["schema_version"] != REQUEST_SCHEMA:
+    if not isinstance(value, dict) or value.get("schema_version") not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2}:
+        raise StateStoreError("Model request fields differ.")
+    if value["schema_version"] == REQUEST_SCHEMA_V2:
+        fields.add('parameter_adjustment')
+    if set(value) != fields:
         raise StateStoreError("Model request fields differ.")
     _key(value["operation_id"])
     ref = ObjectRef.parse(value["context_ref"])
@@ -55,6 +62,28 @@ def validate_request(value: object) -> dict[str, object]:
     if set(value["parameters"]) & {"model", "messages", "api_key", "authorization", "headers", "base_url"}:
         raise StateStoreError("Request parameters cannot replace identity, context or authentication.")
     _positive(value["parameters"].get("max_tokens"))
+    if value["schema_version"] == REQUEST_SCHEMA_V2:
+        adjustment = value['parameter_adjustment']
+        if not isinstance(adjustment, dict) or set(adjustment) != {
+                'source_call_id', 'source_request_parameters', 'adjusted_parameters',
+                'reason', 'role', 'model_identity', 'authorization_bound',
+                'context_window', 'safety_margin'}:
+            raise StateStoreError('Model parameter adjustment audit is invalid.')
+        if adjustment['reason'] != 'provider_confirmed_output_truncation' or not isinstance(adjustment['source_call_id'], str):
+            raise StateStoreError('Model parameter adjustment reason is invalid.')
+        if (not isinstance(adjustment['source_request_parameters'], dict)
+                or not isinstance(adjustment['adjusted_parameters'], dict)
+                or not isinstance(adjustment['model_identity'], dict)
+                or not isinstance(adjustment['role'], str)
+                or type(adjustment['authorization_bound']) is not int
+                or adjustment['authorization_bound'] <= 0
+                or (adjustment['context_window'] is not None
+                    and (type(adjustment['context_window']) is not int or adjustment['context_window'] <= 0))
+                or type(adjustment['safety_margin']) is not int
+                or adjustment['safety_margin'] <= 0):
+            raise StateStoreError('Model parameter adjustment bounds are invalid.')
+        if adjustment['adjusted_parameters'] != value['parameters']:
+            raise StateStoreError('Model parameter adjustment does not match the request.')
     canonical_bytes(value)
     return value
 
@@ -81,7 +110,7 @@ def validate_call(value: object) -> dict[str, object]:
     _key(value["call_id"])
     StateRef.parse(value["prepared_state_ref"])
     request = ObjectRef.parse(value["request_ref"])
-    if request.kind != "model_request" or request.object_schema != REQUEST_SCHEMA or value["phase"] not in PHASES:
+    if request.kind != "model_request" or request.object_schema not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2} or value["phase"] not in PHASES:
         raise StateStoreError("Model call request or phase is invalid.")
     has_result = value["phase"] in {"received", "committed"}
     if has_result != (value["response_ref"] is not None):
@@ -105,6 +134,7 @@ def validate_call(value: object) -> dict[str, object]:
 
 
 REQUEST_CODEC = ObjectCodec("model_request", REQUEST_SCHEMA, validate_request)
+REQUEST_CODEC_V2 = ObjectCodec("model_request", REQUEST_SCHEMA_V2, validate_request)
 
 
 CALL_CODEC = ObjectCodec("model_call", CALL_SCHEMA, validate_call)
@@ -115,7 +145,9 @@ RESPONSE_CODEC = ObjectCodec("model_response", RESPONSE_SCHEMA, lambda value: va
 
 from .model_recovery import CALL_SCHEMA as RETRY_CALL_SCHEMA
 RETRY_CALL_CODEC = ObjectCodec('model_call', RETRY_CALL_SCHEMA, validate_call)
-CALL_CODECS = (REQUEST_CODEC, CALL_CODEC, RESPONSE_CODEC, RETRY_CALL_CODEC)
+# Keep the original tuple order for callers that use the stable codec slots;
+# the additive v2 request codec is appended for read compatibility.
+CALL_CODECS = (REQUEST_CODEC, CALL_CODEC, RESPONSE_CODEC, RETRY_CALL_CODEC, REQUEST_CODEC_V2)
 
 
 def _call_id(run_id: str, operation_id: str) -> str:
@@ -174,6 +206,19 @@ def validate_call_transition(view: StateReadView, batch: CommitBatch) -> None:
         expected[("model_requests", item.key)] = request_ref
         if not retry:
             expected[("contexts", capsule["capsule_sha256"])] = capsule_ref
+            if capsule['role'] == 'policy':
+                from .research_memory import context_query
+                try:
+                    query = json.loads(context_query(capsule))
+                except json.JSONDecodeError:
+                    query = None
+                binding = query.get('policy_view_ref') if isinstance(query, dict) else None
+                if binding is not None:
+                    policy_ref = ObjectRef.parse(binding)
+                    fixed = view.read_object(policy_ref)
+                    key = digest(fixed)
+                    if view.reference('policy_catalogues', key) is None:
+                        expected[('policy_catalogues', key)] = policy_ref
             validate_context_transition(view, batch)
     elif view.reference("model_requests", item.key) != request_ref:
         raise StateStoreError("Prepared request was replaced or is unavailable.")
@@ -211,15 +256,19 @@ class ModelCallJournal:
         return None if value is None else validate_call(value)
 
     def prepare(self, operation_id: str, capsule: Mapping[str, object], *,
-                parameters: Mapping[str, object]) -> str:
+                parameters: Mapping[str, object], parameter_adjustment: Mapping[str, object] | None = None,
+                policy_view_ref: ObjectRef | None = None) -> str:
         _key(operation_id)
         capsule = validate_context_capsule(dict(capsule))
         identifier = _call_id(self.store.run_id, operation_id)
         old = self.store.view().get("model_calls", identifier)
         context_ref = self.store.put_object("context_capsule", capsule)
-        request = {"schema_version": REQUEST_SCHEMA, "operation_id": operation_id,
+        request = {"schema_version": REQUEST_SCHEMA_V2 if parameter_adjustment is not None else REQUEST_SCHEMA,
+            "operation_id": operation_id,
             "context_ref": context_ref.as_dict(), "model_identity": capsule["model_identity"],
             "messages": capsule["messages"], "parameters": dict(parameters)}
+        if parameter_adjustment is not None:
+            request['parameter_adjustment'] = dict(parameter_adjustment)
         request_ref = self.store.put_object("model_request", request)
         if old is not None:
             if old["request_ref"] != request_ref.as_dict():
@@ -230,9 +279,13 @@ class ModelCallJournal:
             "prepared_state_ref": head.as_dict(), "request_ref": request_ref.as_dict(),
             "phase": "prepared", "response_ref": None, "usage": None, "science_updates": []}
         ref = self.store.put_object("model_call", record)
-        self.store.commit(head, CommitBatch((StateUpdate("contexts", capsule["capsule_sha256"], context_ref),
-            StateUpdate("model_requests", identifier, request_ref), StateUpdate("model_calls", identifier, ref)),
-            reason="model_call_prepared"))
+        updates = [StateUpdate("contexts", capsule["capsule_sha256"], context_ref),
+            StateUpdate("model_requests", identifier, request_ref), StateUpdate("model_calls", identifier, ref)]
+        if policy_view_ref is not None:
+            key = digest(self.store.read_object(policy_view_ref))
+            if self.store.view().reference('policy_catalogues', key) is None:
+                updates.append(StateUpdate('policy_catalogues', key, policy_view_ref))
+        self.store.commit(head, CommitBatch(tuple(updates), reason="model_call_prepared"))
         return identifier
 
     def record(self, identifier: str) -> dict[str, object]:

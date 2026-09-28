@@ -28,9 +28,10 @@ from .research_evidence_contracts import (build_evidence_gap, validate_evidence_
     validate_evidence_relation, validate_evidence_statement, validate_literature_query_plan_v2)
 from .research_evidence_skills import (ATOM_FOCUS_CAPABILITY, EVIDENCE_GRAPH_CAPABILITY,
     EVIDENCE_QUERY_CAPABILITY, EVIDENCE_RELATION_CAPABILITY, PDF_PARSE_CAPABILITY,
-    QUERY_PLAN_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY)
+    QUERY_PLAN_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY, TOPIC_FRAME_CAPABILITY)
 from .native_routing import NativeRoutingState
 from .research_workspace_v2 import ResearchArtifactReadView
+from .store_v2 import StateStoreError
 
 REQUEST_EVIDENCE_PREFIX = "node-proposal-request-evidence-"
 REOPEN_SEARCH_PREFIX = "node-proposal-reopen-search-"
@@ -143,12 +144,35 @@ class ProposalDesignCoordinator:
 
     def prepare_actions(self, context):
         self._validate_context(context)
-        return [CapabilityActionDraft(action_type="execute_skill", capability_id=n['capability_id'],
-            plan_node_id=n['node_id'], description="Execute the selected research action.",
-            execution_mode="kernel_auto") for n in active_nodes(context.plan)
-            if n['state'] == 'ready' and (n['capability_id'] in self.capability_ids
-                or n['node_id'].startswith((REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX)))
-            and not self.scientific_rejection_exhausted(context, n)]
+        actions = []
+        for node in active_nodes(context.plan):
+            if (node['state'] != 'ready'
+                    or not (node['capability_id'] in self.capability_ids
+                            or node['node_id'].startswith((REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX)))
+                    or self.scientific_rejection_exhausted(context, node)):
+                continue
+            if node['capability_id'] == EXPERIMENT_DESIGN_CAPABILITY:
+                # Scope is a Policy decision, not a runtime target setting.  A
+                # fixed reason is carried with each legal action so the choice
+                # is auditable even when the model only returns an action ID.
+                for scope, reason in (
+                    ('exploratory', 'Bound the highest-impact uncertainty before committing to a complete experiment.'),
+                    ('complete', 'Current evidence and execution prerequisites justify the complete experiment now.'),
+                ):
+                    actions.append(CapabilityActionDraft(
+                        action_type='execute_skill',
+                        capability_id=node['capability_id'],
+                        plan_node_id=node['node_id'],
+                        description=f'Execute the {scope} experiment design selected by Policy.',
+                        execution_mode='policy',
+                        fields={'experiment_scope': scope, 'scope_reason': reason},
+                    ))
+            else:
+                actions.append(CapabilityActionDraft(
+                    action_type='execute_skill', capability_id=node['capability_id'],
+                    plan_node_id=node['node_id'], description='Execute the selected research action.',
+                    execution_mode='kernel_auto'))
+        return actions
 
     def scientific_rejection_exhausted(self, context, node, *, inputs=None):
         capability = node['capability_id']
@@ -182,12 +206,160 @@ class ProposalDesignCoordinator:
         return False
 
     @staticmethod
-    def choice(node, description):
+    def choice(node, description, **cycle):
         fields = {key:node[key] for key in ('node_id','capability_id','dependencies','state')}
-        return dict(action_type='propose_plan_delta', capability_id=node['capability_id'],
+        action = dict(action_type='propose_plan_delta', capability_id=node['capability_id'],
             plan_node_id=node['node_id'], description=description + '\n<node>\n'
             + canonical_json_bytes(fields).decode().strip() + '\n</node>\n<materials>\n'
             + json.dumps(['proposal:' + node['node_id']]) + '\n</materials>')
+        action.update(cycle)
+        return action
+
+    def result_cycle_choices(self, context):
+        reviews = [
+            item for item in execution_history(context.store)
+            if item['skill_invocation']['capability_id'] == RESULT_REVIEW
+            and item['skill_result']['status'] == 'completed'
+        ]
+        if not reviews:
+            return []
+        source = reviews[-1]
+        outputs = source['skill_result']['outputs']
+        review_sha = outputs['result_review_sha256']
+        review = self.workspace.read_json(review_sha)
+        if review['scientifically_valid'] is not True:
+            return []
+        if any(
+            self.workspace.read_json(ref.sha256)['parent_result_review_sha256'] == review_sha
+            for _, ref in context.store.view.references('research_cycles')
+        ):
+            return []
+        node_id = source['skill_invocation']['plan_node_id']
+        common = dict(
+            cycle_parent_result_review_sha256=review_sha,
+            cycle_preserved_prefix=[review_sha],
+            cycle_invalidated_suffix=[],
+        )
+        paper = research_node(
+            PAPER_COMPOSE_CAPABILITY,
+            [node_id],
+            {'result_review_sha256': review_sha, 'w08_action': 'prepare_paper'},
+            state='pending',
+        )
+        revise = research_node(
+            DESIGN_REVIEW_CAPABILITY,
+            [node_id],
+            {'result_review_sha256': review_sha, 'w08_action': 'revise_proposal'},
+            state='pending',
+        )
+        expand = research_node(
+            DESIGN_REVIEW_CAPABILITY,
+            [node_id],
+            {'result_review_sha256': review_sha, 'w08_action': 'expand_experiment'},
+            state='pending',
+        )
+        supplement = research_node(
+            DESIGN_REVIEW_CAPABILITY,
+            [node_id],
+            {'result_review_sha256': review_sha, 'w08_action': 'supplement_evidence'},
+            state='pending',
+        )
+        choices = []
+        from .research_cycle import paper_ready
+        if paper_ready(context.store.view, {
+                'review_sha256': review_sha,
+                'review': review,
+                'execution_card': self.workspace.read_json(review['execution_card_sha256']),
+        }):
+            choices.append(self.choice(
+                    paper,
+                    'Prepare a paper from this scientifically valid result. Limitations and unresolved issues remain visible.',
+                    cycle_action='prepare_paper',
+                    next_objective='Prepare a traceable paper from this valid result and its limitations.',
+                    cycle_reason='Valid result is ready for an explicit publication decision.',
+                    cycle_completion_conditions=[
+                        'An accepted paper export binds this result and its limitations.',
+                    ],
+                    **common,
+                ))
+        choices.extend([
+            self.choice(
+                supplement,
+                'Supplement the evidence supporting this valid result before changing the proposal. ',
+                cycle_action='supplement_evidence',
+                question='Which declared limitation or unresolved comparison in this result requires source-bound evidence?',
+                purpose='Resolve the result limitation with source-bound evidence before changing the proposal.',
+                next_objective='Add bounded evidence for the result limitation or unresolved comparison.',
+                cycle_reason='The result is valid but its evidence boundary remains narrower than the research question.',
+                cycle_completion_conditions=[
+                    'A new evidence review resolves or records the declared limitation.',
+                ],
+                **common,
+            ),
+            self.choice(
+                revise,
+                'Reassess the design against this valid result and revise only the affected scientific scope.',
+                cycle_action='revise_proposal',
+                next_objective='Use the valid result to revise the affected hypothesis, method or design.',
+                cycle_reason='A valid result changes the evidence basis for the current design.',
+                cycle_completion_conditions=[
+                    'A reviewed design revision states the affected hypotheses and execution preconditions.',
+                ],
+                **common,
+            ),
+            self.choice(
+                expand,
+                'Create a bounded diagnostic experiment with a specific purpose derived from this valid result.',
+                cycle_action='expand_experiment',
+                next_objective='Run one bounded diagnostic experiment with a stated decision purpose.',
+                cycle_reason='The current result leaves one specific research question unresolved.',
+                cycle_completion_conditions=[
+                    'A new execution card completes and its analysis result is independently reviewed.',
+                ],
+                **common,
+            ),
+        ])
+        return choices
+
+    def research_request_choices(self, context):
+        """Expose a bounded request only for an actual reviewed evidence gap."""
+        from .task_control import research_request_action, research_request_for_node
+        from .discovery_planning import CAPABILITIES as DISCOVERY_CAPABILITIES
+        nodes = {str(item['node_id']): item for item in context.plan['nodes']}
+        reviews = [
+            item for item in execution_history(context.store)
+            if item['skill_invocation']['capability_id'] == DESIGN_REVIEW_CAPABILITY
+            and item['skill_result']['status'] == 'completed'
+        ]
+        if not reviews:
+            return []
+        latest = reviews[-1]
+        ledger_sha = latest['skill_result']['outputs'].get('ledger_sha256')
+        if not isinstance(ledger_sha, str):
+            return []
+        ledger = validate_proposal_issue_ledger(self.workspace.read_json(ledger_sha))
+        gaps = [issue for issue in ledger['issues']
+                if issue['status'] == 'open' and issue['required_action'] == 'request_evidence']
+        if not gaps:
+            return []
+        discovery = [node for node in nodes.values()
+                     if node['state'] == 'verified'
+                     and node['capability_id'] in set(DISCOVERY_CAPABILITIES) | {TOPIC_FRAME_CAPABILITY}
+                     and research_request_for_node(context.store.view, node['node_id']) is None]
+        if not discovery:
+            return []
+        focus = sorted(discovery, key=lambda item: str(item['node_id']))[-1]
+        issue = sorted(gaps, key=lambda item: str(item['issue_id']))[0]
+        question = str(issue['message']).strip()
+        if not question:
+            question = 'Which source-bound observation resolves the reviewed evidence gap?'
+        return [research_request_action(
+            plan_node_id=focus['node_id'],
+            request_kind='evidence_need',
+            question=question,
+            purpose='Resolve the reviewed evidence gap before changing the Proposal.',
+            description='Request one bounded source-bound evidence search for the open design-review gap.',
+        )]
 
     def progression_choices(self, context):
         nodes = {n['node_id']:n for n in context.plan['nodes']}
@@ -238,6 +410,9 @@ class ProposalDesignCoordinator:
         reviews = [e for e in execution_history(context.store)
                    if e['skill_invocation']['capability_id'] == DESIGN_REVIEW_CAPABILITY
                    and nodes[e['skill_invocation']['plan_node_id']]['state'] == 'verified']
+        cycles = self.result_cycle_choices(context)
+        if cycles:
+            return cycles
         progression = self.progression_choices(context)
         if progression:
             return progression
@@ -305,6 +480,11 @@ class ProposalDesignCoordinator:
                   f'node-proposal-revise-{strategy}-',
                   f'Revise the {strategy} issue recorded by the independent joint design review.')
         return choices
+
+    def adjudication_choice(self, context):
+        """Return one Policy route only after three committed response rounds."""
+        from .proposal_w06 import adjudication_available
+        return adjudication_available(context.store.view)
 
     @staticmethod
     def execution_by_node(
@@ -617,9 +797,51 @@ class ProposalDesignCoordinator:
                 evidence_view_sha256=inp(selection,'evidence_view_sha256'),
                 hypothesis_set_sha256=out(selection,'selected_hypothesis_set_sha256'))
         if capability == EXPERIMENT_DESIGN_CAPABILITY:
+            from .turn_state import pending_turn
+            pending = pending_turn(context.store.view)
+            if pending is None:
+                raise StateStoreError('Experiment design requires a committed Policy turn.')
+            selected = pending.get('selected_action', {})
+            if (selected.get('capability_id') != EXPERIMENT_DESIGN_CAPABILITY
+                    or selected.get('plan_node_id') != node['node_id']
+                    or selected.get('experiment_scope') not in {'exploratory', 'complete'}
+                    or not isinstance(selected.get('scope_reason'), str)
+                    or not selected.get('scope_reason', '').strip()):
+                raise StateStoreError('Experiment design lacks the selected Policy scope.')
+            scope = selected['experiment_scope']
+            scope_reason = selected['scope_reason']
+            source_state_ref = dict(pending['source_state_ref'])
+            policy_view = pending.get('policy_view_ref')
+            if not isinstance(policy_view, Mapping) or not isinstance(policy_view.get('sha256'), str):
+                raise StateStoreError('Experiment design lacks its Policy view binding.')
+            policy_view_sha256 = policy_view['sha256']
+            from .skill_contracts import canonical_sha256
+            scope_state_ref_sha256 = canonical_sha256(source_state_ref)
+            if node['node_id'].startswith('node-proposal-w06-experiment-'):
+                adjudications = [
+                    self.workspace.read_json(ref.sha256)
+                    for _, ref in context.store.view.references('proposal_adjudications')
+                ]
+                if len(adjudications) != 1:
+                    raise ArtifactValidationError(
+                        'W06 experimental handoff requires one adjudication.'
+                    )
+                adjudication = adjudications[0]
+                return dict(
+                    candidate_sha256=adjudication['candidate_sha256'],
+                    evidence_view_sha256=adjudication['evidence_view_sha256'],
+                    method_sha256=adjudication['method_sha256'],
+                    experiment_scope=scope,
+                    scope_reason=scope_reason,
+                    policy_view_sha256=policy_view_sha256,
+                    scope_state_ref_sha256=scope_state_ref_sha256,
+                )
             method = ancestor(METHOD_DESIGN_CAPABILITY)
             return dict(candidate_sha256=inp(method,'candidate_sha256'),
-                evidence_view_sha256=inp(method,'evidence_view_sha256'), method_sha256=out(method,'method_sha256'))
+                evidence_view_sha256=inp(method,'evidence_view_sha256'), method_sha256=out(method,'method_sha256'),
+                experiment_scope=scope, scope_reason=scope_reason,
+                policy_view_sha256=policy_view_sha256,
+                scope_state_ref_sha256=scope_state_ref_sha256)
         if capability == DESIGN_REVIEW_CAPABILITY:
             research_review_sha = ZERO_SHA256
             if node['node_id'].startswith(REVISION_CONTINUATION_PREFIX):
@@ -729,6 +951,17 @@ class ProposalDesignCoordinator:
             nodes, source_hashes, replaced_nodes=(node_id, source['skill_invocation']['plan_node_id']),
             view=context.store.view)
         invalidated = tuple(impact['invalidated_nodes'])
+        from .proposal_w06 import revision_successor_allowed
+        if not revision_successor_allowed(context, nodes[node_id]):
+            return CapabilityReduction(
+                node_states=tuple((key, 'invalidated') for key in invalidated),
+                invalidation_candidates=invalidated,
+                pivot_candidate=dict(
+                    pivot_kind='proposal_local_revision',
+                    pivot_node_id=node_id,
+                    resolution_reason_code='proposal_review_budget_exhausted',
+                ),
+            )
         anchor = next(n for n in nodes.values()
                       if n['capability_id'] == PROBLEM_ANCHOR_CAPABILITY and n['state'] == 'verified')
         successor = research_node(DESIGN_REVIEW_CAPABILITY,
@@ -748,11 +981,7 @@ class ProposalDesignCoordinator:
     def recovery_query_reduction(self, context, *, node_id, attempt_sha256, query_plan_sha256):
         self._validate_context(context)
         validate_literature_query_plan_v2(self.workspace.read_json(query_plan_sha256))
-        nodes = {n['node_id']:n for n in context.plan['nodes']}
-        invalidated = tuple(key for key in self._recovery_invalidation_candidates(nodes,include_node_id=None)
-                            if key != node_id)
-        return CapabilityReduction(node_states=tuple((key,'invalidated') for key in invalidated),
-            invalidation_candidates=invalidated,
+        return CapabilityReduction(
             pivot_candidate=dict(pivot_kind='proposal_evidence_gap', pivot_node_id=node_id,
                 resolution_reason_code='proposal_gap_returned_to_discovery'))
 
@@ -768,6 +997,61 @@ class ProposalDesignCoordinator:
             continuations=(relation,), invalidation_candidates=invalidated,
             pivot_candidate=dict(pivot_kind='proposal_evidence_gap', pivot_node_id=node_id,
                 resolution_reason_code='proposal_gap_reinspected_in_w11'))
+
+    def recovery_evidence_reduction(self, context, *, node_id, evidence_view_sha256):
+        """Retire only Proposal work that consumed the replaced Evidence view."""
+        self._validate_context(context)
+        nodes = {n['node_id']: n for n in context.plan['nodes']}
+        history = execution_history(context.store)
+        prior_bindings = [
+            item for item in history
+            if item['skill_invocation']['capability_id'] == EVIDENCE_BIND_CAPABILITY
+            and item['skill_invocation']['plan_node_id'] != node_id
+            and nodes.get(item['skill_invocation']['plan_node_id'], {}).get('state') == 'verified'
+            and item['skill_result']['status'] == 'completed'
+        ]
+        if not prior_bindings:
+            return None
+        targets = {
+            sha
+            for item in prior_bindings
+            for sha in item['skill_result']['output_artifact_sha256']
+        }
+        if not targets:
+            return None
+        from .research_impact import revision_impact
+        impact = revision_impact(
+            history,
+            nodes,
+            targets,
+            replaced_nodes=(node_id,),
+            producer_nodes={item['skill_invocation']['plan_node_id'] for item in prior_bindings},
+            view=context.store.view,
+        )
+        invalidated = tuple(
+            key for key in impact['invalidated_nodes']
+            if key != node_id and nodes[key]['capability_id'] in self.capability_ids
+        )
+        anchor = research_node(
+            PROBLEM_ANCHOR_CAPABILITY,
+            [node_id],
+            {'recovery_evidence_view_sha256': evidence_view_sha256},
+            state='ready',
+        )
+        anchor['node_id'] = 'node-proposal-recovery-anchor-' + canonical_sha256({
+            'evidence_bind_node': node_id,
+            'evidence_view_sha256': evidence_view_sha256,
+        })
+        return CapabilityReduction(
+            node_states=tuple((key, 'invalidated') for key in invalidated),
+            continuations=(anchor,),
+            invalidation_candidates=invalidated,
+            pivot_candidate=dict(
+                pivot_kind='proposal_evidence_gap',
+                pivot_node_id=node_id,
+                resolution_reason_code='proposal_evidence_committed',
+            ),
+        )
 
     def successors(self, context, execution):
         capability = execution['skill_invocation']['capability_id']
@@ -790,7 +1074,6 @@ class ProposalDesignCoordinator:
             INDEPENDENT_REVIEW:INDEPENDENT_RUN,
             INDEPENDENT_RUN:VERIFY,
             VERIFY:RESULT_REVIEW,
-            RESULT_REVIEW:PAPER_COMPOSE_CAPABILITY,
             PAPER_COMPOSE_CAPABILITY:PAPER_REVIEW_CAPABILITY,
         }
         next_capability = edges.get(capability)
@@ -807,8 +1090,8 @@ class ProposalDesignCoordinator:
             next_capability = PRIMARY_GENERATE if capability == PRIMARY_REVIEW else INDEPENDENT_GENERATE
         if capability in {PRIMARY_RUN,INDEPENDENT_RUN,VERIFY} and not outputs['passed']:
             next_capability = PRIMARY_GENERATE if capability != INDEPENDENT_RUN else INDEPENDENT_GENERATE
-        if capability == RESULT_REVIEW and not outputs['scientifically_valid']:
-            next_capability = DESIGN_REVIEW_CAPABILITY
+        if capability == RESULT_REVIEW:
+            next_capability = None if outputs['scientifically_valid'] else DESIGN_REVIEW_CAPABILITY
         if capability == PAPER_REVIEW_CAPABILITY:
             review = self.workspace.read_json(outputs['paper_review_sha256'])
             next_capability = (PAPER_EXPORT_CAPABILITY if outputs['accepted'] else
@@ -822,6 +1105,11 @@ class ProposalDesignCoordinator:
 
     def reduce_execution(self, context, execution):
         self._validate_context(context)
+        if execution['skill_invocation']['capability_id'] == DESIGN_REVISE_CAPABILITY:
+            from .proposal_w06 import derive_round_observations
+            return CapabilityReduction(
+                observations=derive_round_observations(context, execution)
+            )
         if execution['skill_invocation']['capability_id'] == EXECUTION_CARD_CAPABILITY:
             card = self.workspace.read_json(execution['skill_result']['outputs']['execution_card_sha256'])
             return CapabilityReduction(observations=(card['analysis_plan'],))

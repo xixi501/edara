@@ -47,6 +47,18 @@ def test_large_proposal_uses_exact_references_with_capsule_v4():
     assert capsule['token_count'] <= 22000
 
 
+def test_proposal_model_projection_is_not_rewritten_as_generic_excerpts(monkeypatch):
+    from edara.agent import context_management
+    text = 'Exact source statement. ' * 80
+    document = {'query': {'inputs': {'evidence_view': {
+        'schema_version': 'edara.proposal-model-input/v1',
+        'evidence': [{'source_statement': text, 'source_quote': text}],
+    }}}, 'required_sources': []}
+    monkeypatch.setattr(context_management, 'document', lambda _plan: document)
+    plan = {'capacity_diagnostic': None, 'capability_id': 'proposal.hypothesis.compose'}
+    assert context_management.compressible_fields(plan) == []
+
+
 @pytest.mark.parametrize('window,bound,expected', [(131072, 120000, 96256), (200000, 120000, 120000)])
 def test_context_budget_reserves_output_before_assigning_input(window, bound, expected):
     budget = build_context_budget(role='proposer', model_identity={'model': 'fixture'},
@@ -445,6 +457,11 @@ def test_truncated_output_gets_policy_management_and_resumes_without_failed_scie
             loop.step(created_at=f.NOW, policy_model=policy)
         assert transport.sends == 2
         assert not read_skill_executions(store.view())
+        repaired_requests = [store.read_object(ref) for _, ref in store.view().references('model_requests')
+                             if store.read_object(ref).get('schema_version') == 'edara.agent-model-request/v2']
+        assert repaired_requests and all(
+            request['parameter_adjustment']['reason'] == 'provider_confirmed_output_truncation'
+            for request in repaired_requests)
         assert store.verify()['verdict'] == 'passed'
 
     with f.open_store(tmp_path) as store:

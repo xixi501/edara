@@ -63,10 +63,10 @@ def test_native_skill_and_policy_reject_snapshot_requests(tmp_path):
 
 
 def test_proposal_scientific_payload_matches_t1():
-    from proposal_fixture import MemoryWorkspace, _base_artifacts
+    from proposal_fixture import _legacy_base_artifacts
     baseline = json.loads((ROOT / "tests/fixtures/t1-proposal-semantics.json").read_text(encoding="utf-8"))
     assert baseline["fixture_only"] is True
-    assert _base_artifacts(MemoryWorkspace()) == baseline["expected"]
+    assert _legacy_base_artifacts() == baseline["expected"]
 
 
 def test_migration_source_map_matches_current_files():

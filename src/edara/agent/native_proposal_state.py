@@ -219,9 +219,12 @@ def validate_native_proposal_transition(view, batch):
     for update in batch.updates:
         if update.collection == 'skill_invocations':
             from .research_kernel import native_kernel
-            call = view.read_object(update.value)['invocation']
+            from .execution_state import validate_prepared_skill
+            prepared = validate_prepared_skill(view.read_object(update.value))
+            call = prepared['invocation']
             expected_inputs = native_kernel(view).prepare_native_invocation(view=view,
-                capability_id=call['capability_id'],plan_node_id=call['plan_node_id']).inputs
+                capability_id=call['capability_id'],plan_node_id=call['plan_node_id'],
+                skill_spec=prepared['skill_spec']).inputs
             if call['inputs'] != expected_inputs:
                 raise StateStoreError('Skill inputs differ from the fixed coordinator sources.')
         if update.collection != 'model_requests':

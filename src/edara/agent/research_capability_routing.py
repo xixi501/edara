@@ -1372,6 +1372,7 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
         self,
         context: CapabilityRoutingContext,
         node: Mapping[str, object],
+        *, relation_version: str | None = None,
     ) -> Mapping[str, object]:
         capability_id = str(node["capability_id"])
         if not self.owns(capability_id):
@@ -1464,6 +1465,26 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                 inputs["evidence_gap_sha256"] = gap_sha256 or ZERO_SHA256
             return inputs
         if capability_id == EVIDENCE_RELATION_CAPABILITY:
+            if relation_version not in {None, "v2", "v3"}:
+                raise ArtifactValidationError("Evidence relation Skill version is unsupported.")
+            if (relation_version != "v2"
+                    and context.store.view.get("run_control", "current") is not None):
+                # Carry the exact extraction binding through this dependency;
+                # a later current_gap or unrelated latest plan cannot retarget it.
+                producers = [execution for execution in execution_history(store)
+                    if execution["skill_invocation"]["capability_id"] == EVIDENCE_STATEMENT_CAPABILITY
+                    and execution["skill_invocation"]["plan_node_id"] in node["dependencies"]
+                    and execution["skill_result"]["status"] == "completed"]
+                if len(producers) != 1:
+                    raise ArtifactValidationError("Evidence relation review lacks its unique completed extraction dependency.")
+                producer = producers[0]
+                bound = producer["skill_invocation"]["inputs"]
+                return {
+                    "atom_set_sha256": str(bound["atom_set_sha256"]),
+                    "evidence_plan_sha256": str(bound["evidence_plan_sha256"]),
+                    "evidence_gap_sha256": str(bound.get("evidence_gap_sha256", ZERO_SHA256)),
+                    "statement_index_sha256": str(producer["skill_result"]["outputs"]["statement_index_sha256"]),
+                }
             if node_id.startswith(_PROPOSAL_RECOVERY_RELATION_PREFIX):
                 digest = node_id.removeprefix(
                     _PROPOSAL_RECOVERY_RELATION_PREFIX

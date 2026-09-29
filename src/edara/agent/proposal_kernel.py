@@ -36,8 +36,9 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             return super().policy_obligations(prepared)
         return list(prepared.obligation_state['obligations'])
 
-    def prepare_native_invocation(self, *, view, capability_id, plan_node_id):
-        prepared = super().prepare_native_invocation(view=view,capability_id=capability_id,plan_node_id=plan_node_id)
+    def prepare_native_invocation(self, *, view, capability_id, plan_node_id, skill_spec=None):
+        prepared = super().prepare_native_invocation(view=view,capability_id=capability_id,
+            plan_node_id=plan_node_id,skill_spec=skill_spec)
         if capability_id in self.proposal_coordinator.capability_ids:
             from .native_routing import native_routing_context
             context = native_routing_context(view)

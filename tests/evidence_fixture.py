@@ -64,20 +64,28 @@ class Reviewer:
         self.include_bounds = False
 
     def review_relations(self, *, evidence_plan, atom_set, statements):
+        from edara.agent.research_model_ports import GLMEvidenceReviewer
+        pairs, _ = GLMEvidenceReviewer.relation_messages(
+            evidence_plan=evidence_plan, atom_set=atom_set, statements=statements)
+        # Keep the original synthetic scientific scenario: only the first
+        # statement from another source is trusted for each atom. Other legal
+        # candidates still receive an explicit insufficient assessment.
+        trusted = {atom["atom_id"]: next((row["artifact_sha256"] for row in statements
+            if row["candidate_id"] != atom["candidate_id"]), None) for atom in atom_set["atoms"]}
+        accepted_needs = {"direct_validation", "conflict_failure"}
+        if self.include_bounds:
+            accepted_needs.add("boundary_condition")
         relations = []
-        need_for_relation = {
-            "supports": "direct_validation",
-            "contradicts": "conflict_failure",
-            "bounds": "boundary_condition",
-        }
-        for atom in atom_set["atoms"]:
-            source = next(item for item in statements if item["candidate_id"] != atom["candidate_id"])
-            for relation in (("supports", "contradicts", "bounds") if self.include_bounds else ("supports", "contradicts")):
-                relations.append(dict(target_atom_id=atom["atom_id"], statement_sha256=source["artifact_sha256"],
-                    requested_need=need_for_relation[relation], relation=relation, status="accepted",
-                    quote_location_accurate=True, proposition_supported=True,
-                    condition_mechanism_sufficient=True, cross_sentence_complete=True,
-                    reason_code="synthetic_review_" + relation))
+        for pair in pairs:
+            accepted = (pair["requested_need"] in accepted_needs
+                and pair["statement"]["statement_sha256"] == trusted[pair["target_atom"]["atom_id"]])
+            relation = pair["expected_relation"] if accepted else "insufficient"
+            relations.append(dict(target_atom_id=pair["target_atom"]["atom_id"],
+                statement_sha256=pair["statement"]["statement_sha256"], requested_need=pair["requested_need"],
+                relation=relation, status="accepted" if accepted else "insufficient",
+                quote_location_accurate=True, proposition_supported=accepted,
+                condition_mechanism_sufficient=accepted, cross_sentence_complete=True,
+                reason_code="synthetic_review_" + relation))
         if self.insufficient:
             for relation in relations:
                 relation.update(relation="insufficient", status="insufficient", quote_location_accurate=False,
@@ -145,6 +153,8 @@ def complete_native_inputs(skill, inputs):
     if skill.skill_spec["capability_id"] == EVIDENCE_STATEMENT_CAPABILITY and "evidence_gap_sha256" in skill.skill_spec["input_schema"]:
         inputs.setdefault("evidence_gap_sha256", ZERO_SHA256)
         inputs.setdefault("parsed_index_sha256s", [inputs["parsed_index_sha256"]])
+    if skill.skill_spec["capability_id"] == EVIDENCE_RELATION_CAPABILITY and "evidence_gap_sha256" in skill.skill_spec["input_schema"]:
+        inputs.setdefault("evidence_gap_sha256", ZERO_SHA256)
     return inputs
 
 

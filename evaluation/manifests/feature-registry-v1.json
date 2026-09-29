@@ -6842,6 +6842,201 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_evidence_planning.py::test_policy_selected_statement_can_close_gap_without_research_route_duplication",
+          "tests/test_agent_evidence_gap_scope.py::test_extraction_and_review_receive_only_the_explicit_scope",
+          "tests/test_agent_evidence_gap_scope.py::test_invalid_supplement_scope_is_rejected_before_any_model_call",
+          "tests/test_agent_evidence_gap_scope.py::test_review_rejects_a_statement_collection_from_another_plan",
+          "tests/test_agent_evidence_gap_scope.py::test_scoped_review_retains_other_relations_and_coverage_checks_the_full_plan",
+          "tests/test_agent_evidence_gap_scope.py::test_relation_route_uses_its_extraction_dependency_not_latest_gap",
+          "tests/test_agent_evidence_gap_scope.py::test_old_skill_contracts_remain_self_contained_but_cannot_execute_as_new",
+          "tests/test_agent_evidence_gap_scope.py::test_result_audit_rejects_an_unrequested_pair_but_preserves_old_contracts",
+          "tests/test_agent_evidence_gap_scope.py::test_new_review_result_requires_all_frozen_pairs",
+          "tests/test_agent_evidence_gap_scope.py::test_historical_native_preparation_uses_its_persisted_spec"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs remain immutable; fixture coverage and an explicit audited continuation will validate retained evidence."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.targeted_evidence_supplement",
+            "metric_id": "targeted_evidence_supplement",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "744d9976dc0cc4ce55ddb24a2eaa9832332f949e",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "bf5855d701cc617f78a71e05e5f65faeb092bd9c7ca5043f935814ef2f3c179d",
+        "inputs": [
+          {
+            "path": "src/edara/agent/research_evidence_skills.py",
+            "sha256": "8c50778bed6405d8c661c39109d47f01b0d7084db6311c4305ee924686453895"
+          },
+          {
+            "path": "src/edara/agent/research_model_ports.py",
+            "sha256": "70bb22b1cb124f3bb02a72e59aa30fb5c37a246eb1c7f76c72fe3a77b332984f"
+          },
+          {
+            "path": "src/edara/agent/evidence_planning.py",
+            "sha256": "2c2a56c692118830988cbca6dc109d8a042b6193174eadc8911166d6370e59f9"
+          }
+        ],
+        "observation": "Observed a single-gap supplement expanding to 63 relation pairs and no stable evidence prefix after atoms_reviewed; user authorized fixing demonstrated inefficiencies and resuming the real design-only study."
+      },
+      "consumers": [
+        "Native evidence workflow",
+        "Checkpoint preview and audited continuation"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X16",
+          "P24-X17"
+        ]
+      },
+      "expected_behavior": "New gap-bound extraction and review select only the matching atom and need, retain existing reviewed evidence, and evaluate full scientific coverage without treating missing evidence as support.",
+      "feature_id": "P24-X20",
+      "implementation": {
+        "boundary": "Preserve old invocation contracts and all historical scientific judgments; new behavior is explicitly bound and audited.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/evidence_scope.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/proposal_kernel.py",
+          "src/edara/agent/native_proposal_state.py"
+        ]
+      },
+      "non_goals": [
+        "Weakening scientific coverage or overriding Reviewer judgments",
+        "Rewriting historical runs, resetting budgets, or collecting Subject data before design release"
+      ],
+      "problem": "A supplement for one evidence gap re-extracts and reviews the full evidence plan, repeating unrelated work.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Gap-bound evidence supplementation"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_stage_checkpoints.py::test_later_scientific_invalidation_prevents_resurrection",
+          "tests/test_agent_stage_checkpoints.py::test_checkpoint_inherits_controls_added_after_the_retained_prefix",
+          "tests/test_agent_processing_checkpoints.py::test_v2_discovery_preserves_legacy_descriptors_and_scientific_gap",
+          "tests/test_agent_processing_checkpoints.py::test_restore_processing_prefix_keeps_rejection_controls_and_budget",
+          "tests/test_agent_processing_checkpoints.py::test_processing_impact_is_not_lowered",
+          "tests/test_agent_processing_checkpoints.py::test_partial_execution_and_later_quiet_event_are_not_processing_points",
+          "tests/test_agent_processing_checkpoints.py::test_processing_point_rejects_unconsumed_call",
+          "tests/test_agent_processing_checkpoints.py::test_processing_point_cannot_resurrect_later_invalidation",
+          "tests/test_agent_processing_checkpoints.py::test_processing_boundary_retains_previous_analysis_impact",
+          "tests/test_agent_store_v2.py::test_replay_shares_one_fixed_view_without_sharing_consumer_mutations"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs remain immutable; fixture coverage and an explicit audited continuation will validate retained evidence."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.intermediate_evidence_checkpoints",
+            "metric_id": "intermediate_evidence_checkpoints",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "744d9976dc0cc4ce55ddb24a2eaa9832332f949e",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "643cb6b72f237a1a5658feb715c31887f72e342bd1aa896900b8ff05a6fea701",
+        "inputs": [
+          {
+            "path": "src/edara/agent/stage_checkpoints.py",
+            "sha256": "707df9871c3879ba98dc6d8fc52e892a48c16f222d1cd6ffc75ca08ea447d3ee"
+          },
+          {
+            "path": "src/edara/agent/store_v2.py",
+            "sha256": "44db060108b996321a9b706e21c38cc1ef12d5161a9df1b704f83b17168f323b"
+          }
+        ],
+        "observation": "Observed a single-gap supplement expanding to 63 relation pairs and no stable evidence prefix after atoms_reviewed; user authorized fixing demonstrated inefficiencies and resuming the real design-only study."
+      },
+      "consumers": [
+        "Native evidence workflow",
+        "Checkpoint preview and audited continuation"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X17",
+          "P24-X18",
+          "P24-X19"
+        ]
+      },
+      "expected_behavior": "Derive explicit quiet evidence preparation and review boundaries from immutable history; restore only a reviewed compatible prefix with controls, calls, scientific rejections and campaign costs preserved.",
+      "feature_id": "P24-X21",
+      "implementation": {
+        "boundary": "Preserve old invocation contracts and all historical scientific judgments; new behavior is explicitly bound and audited.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/stage_checkpoints.py",
+          "src/edara/agent/store_v2.py"
+        ]
+      },
+      "non_goals": [
+        "Weakening scientific coverage or overriding Reviewer judgments",
+        "Rewriting historical runs, resetting budgets, or collecting Subject data before design release"
+      ],
+      "problem": "A cross-version continuation cannot retain completed statement extraction and relation reviews before full proposal evidence admission.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Stable intermediate evidence checkpoints"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
           "tests/test_agent_native_proposal.py::test_exploratory_design_gap_keeps_local_revision_without_w11_recovery",

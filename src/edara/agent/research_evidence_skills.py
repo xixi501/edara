@@ -2611,7 +2611,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-statement-extract",
-            skill_version="v3" if native_gaps else "v1",
+            skill_version="v4" if native_gaps else "v1",
             capability_id=EVIDENCE_STATEMENT_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",
@@ -2647,6 +2647,9 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         atom_set = validate_technical_atom_set(
             self.workspace.read_json(str(inputs["atom_set_sha256"]))
         )
+        if self.native_gaps:
+            from .evidence_scope import model_evidence_scope
+            plan, atom_set = model_evidence_scope(plan, atom_set, gap)
         source_indexes = inputs["parsed_index_sha256s"] if self.native_gaps else [inputs["parsed_index_sha256"]]
         if inputs["parsed_index_sha256"] not in source_indexes:
             raise ArtifactValidationError("Evidence primary source is outside its explicit source pool.")
@@ -2820,19 +2823,21 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
         workspace: ResearchWorkspace,
         reviewer: EvidenceReviewerPort,
         reviewer_identity: Mapping[str, object],
+        *, native_gaps: bool = False,
     ) -> None:
         super().__init__(workspace)
         self.reviewer = reviewer
         self.reviewer_identity = dict(reviewer_identity)
+        self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-relation-review",
-            skill_version="v2",
+            skill_version="v3" if native_gaps else "v2",
             capability_id=EVIDENCE_RELATION_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",
                 "evidence_plan_sha256": "sha256",
                 "statement_index_sha256": "sha256",
-            },
+            } | ({"evidence_gap_sha256": "sha256"} if native_gaps else {}),
             output_schema={
                 "accepted_count": "integer",
                 "relation_index_sha256": "sha256",
@@ -2866,6 +2871,14 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
             raise ArtifactValidationError(
                 "Evidence relation review requires statements."
             )
+        if self.native_gaps:
+            from .evidence_scope import model_evidence_scope
+            from .research_evidence_contracts import validate_evidence_gap
+            if statement_index["source_sha256"] != inputs["evidence_plan_sha256"]:
+                raise ArtifactValidationError("Evidence statements belong to another complete evidence plan.")
+            gap_sha = inputs["evidence_gap_sha256"]
+            gap = None if gap_sha == ZERO_SHA256 else validate_evidence_gap(self.workspace.read_json(gap_sha))
+            plan, atom_set = model_evidence_scope(plan, atom_set, gap)
         statements = [
             {
                 **validate_evidence_statement(self.workspace.read_json(str(item))),
@@ -3177,7 +3190,7 @@ class EvidenceGraphCapabilityPack:
             EvidenceQueryPlanSkill(self.workspace, self.proposer),
             EvidenceStatementExtractSkill(self.workspace, self.proposer, native_gaps=self.native_gaps),
             EvidenceRelationReviewSkill(
-                self.workspace, self.reviewer, self.reviewer_identity
+                self.workspace, self.reviewer, self.reviewer_identity, native_gaps=self.native_gaps
             ),
             EvidenceGraphBuildSkill(self.workspace),
             EvidenceCoverageInspectSkill(self.workspace),

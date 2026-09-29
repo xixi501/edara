@@ -233,6 +233,68 @@ def test_required_validator_runs_on_commit_and_audit(tmp_path):
             put(store, 1)
         assert store.head() == before
         assert store.verify()["verdict"] == "passed"
+
+
+def test_replay_shares_one_fixed_view_without_sharing_consumer_mutations(tmp_path, monkeypatch):
+    from edara.agent import store_v2
+
+    observed = []
+    base_views = []
+    orphan = None
+
+    def first(view, batch):
+        transition(view, batch)
+        if not view.replaying:
+            return
+        observed.append(('first', view))
+        old = view.get('records', 'one')
+        if old is not None:
+            old['number'] = -99
+        view.read_object(batch.updates[0].value)['number'] = -99
+        preview = view.preview_updates(batch.updates)
+        assert preview.get('records', 'one')['number'] == view.state_ref.sequence + 1
+
+    def second(view, batch):
+        transition(view, batch)
+        if not view.replaying:
+            return
+        observed.append(('second', view))
+        number = view.state_ref.sequence
+        old = view.get('records', 'one')
+        assert old is None if number == 0 else old['number'] == number
+        assert view.read_object(batch.updates[0].value)['number'] == number + 1
+        with pytest.raises(StateStoreError, match='scope'):
+            view.read_object(orphan)
+
+    validators = {'first': first, 'second': second}
+    with AgentStateStoreV2.create(tmp_path, codecs=CODECS, validators=validators,
+            source_manifest={'fixture': 'shared-replay-view'}) as store:
+        for number in (1, 2, 3):
+            put(store, number)
+        orphan = store.put_object('record', {'schema_version': 'fixture.record/v1',
+                                            'number': 4, 'text': 'outside every event'})
+        head = store.head()
+
+    original_init = store_v2.StateReadView.__init__
+
+    def tracked_init(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        if kwargs.get('version_refs') is not None and 'pending_keys' not in kwargs:
+            base_views.append(self)
+
+    monkeypatch.setattr(store_v2.StateReadView, '__init__', tracked_init)
+    with AgentStateStoreV2.open(tmp_path, codecs=CODECS, validators=validators,
+            expected_head=head) as store:
+        assert store.opening_audit['verdict'] == 'passed'
+    assert [name for name, _ in observed] == ['first', 'second'] * 3
+    assert len(base_views) == 3
+    for index, view in enumerate(base_views):
+        assert observed[2 * index][1] is observed[2 * index + 1][1] is view
+        assert view.state_ref.sequence == index
+        if index == 0:
+            assert view.get('records', 'one') is None
+        else:
+            assert view.version_ref('records', 'one') == view.state_ref
     with pytest.raises(StateStoreError, match="validators"):
         AgentStateStoreV2.open(tmp_path, codecs=CODECS, validators={})
     with pytest.raises(StateStoreError, match="Frozen"):

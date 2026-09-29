@@ -13,18 +13,25 @@ from .store_v2 import (AgentStateStoreV2, CommitBatch, StateRef,
                       StateStoreError, StateUpdate, canonical_bytes, digest, _checked_path)
 
 SCHEMA = 'edara.stage-checkpoint/v1'
+SCHEMA_V2 = 'edara.stage-checkpoint/v2'
 CONTINUATION = 'edara.checkpoint-continuation/v1'
 CONTINUATION_V2 = 'edara.checkpoint-continuation/v2'
 CHANGES = 'edara.checkpoint-changes/v1'
 PREVIEW = 'edara.checkpoint-preview/v2'
 STAGES = ('parsed', 'atoms_reviewed', 'evidence_ready', 'design_ready', 'data_collected')
 IMPACT_STAGES = (*STAGES, 'analysis')
+# Processing boundaries do not change the historical scientific impact order.
+PROCESSING_BOUNDARIES = {
+    'evidence.statement.extract': 'statements_extracted',
+    'evidence.graph.build': 'relation_graph_built',
+}
 BOUNDARIES = {
     'literature.pdf.parse': 'parsed',
     'literature.atom.review': 'atoms_reviewed',
     'proposal.evidence.bind': 'evidence_ready',
     'proposal.execution_card.compile': 'design_ready',
     'experiment.subject_api.run': 'data_collected',
+    **PROCESSING_BOUNDARIES,
 }
 
 
@@ -129,7 +136,8 @@ def descriptor(view, execution_id):
         if collection['status'] != 'complete':
             raise StateStoreError('An incomplete collection cannot be a data checkpoint.')
     root = read_task_root(view)
-    body = dict(schema_version=SCHEMA, stage=stage, retained_through=retained_through(view),
+    schema = SCHEMA_V2 if call['capability_id'] in PROCESSING_BOUNDARIES else SCHEMA
+    body = dict(schema_version=schema, stage=stage, retained_through=retained_through(view),
                 state_ref=view.state_ref.as_dict(),
                 producer_ref=ref.as_dict(), execution_id=execution_id,
                 source_scope=execution_scope(view), sources=effective_sources(view),

@@ -387,8 +387,21 @@ class ResearchEvidenceAgentKernel:
             materials=materials, obligation_state=obligations,
             obligation_state_sha256=obligation_state_sha256(obligations))
 
-    def prepare_native_invocation(self, *, view, capability_id: str, plan_node_id: str) -> PreparedSkillInvocation:
+    def prepare_native_invocation(self, *, view, capability_id: str, plan_node_id: str,
+                                  skill_spec=None) -> PreparedSkillInvocation:
         from .native_routing import native_routing_context
+        # Auditing a preparation replays its persisted contract, not the
+        # current registry. Live preparation omits this argument.
+        relation_version = None
+        if skill_spec is not None:
+            from .skill_contracts import validate_skill_spec
+            spec = validate_skill_spec(skill_spec)
+            if spec["capability_id"] != capability_id:
+                raise ArtifactValidationError("Prepared Skill capability differs from its coordinator.")
+            if capability_id == "evidence.relation.review":
+                relation_version = spec["skill_version"]
+                if relation_version not in {"v2", "v3"}:
+                    raise ArtifactValidationError("Evidence relation Skill version is unsupported.")
 
         def bound(inputs):
             values = dict(inputs)
@@ -432,7 +445,8 @@ class ResearchEvidenceAgentKernel:
                     raise ArtifactValidationError('Repair capability differs from its original attempt.')
                 return PreparedSkillInvocation(inputs=bound(original['inputs']))
         owner = self.coordinator_for(context, capability_id)
-        return PreparedSkillInvocation(inputs=bound(owner.prepare_invocation(context, ready[0])))
+        options = {"relation_version": relation_version} if capability_id == "evidence.relation.review" else {}
+        return PreparedSkillInvocation(inputs=bound(owner.prepare_invocation(context, ready[0], **options)))
 
     def reduce_native_execution(self, *, view, invocation_id: str, result, output_refs):
         """Derive continuations from a prepared Skill without exposing a writer."""

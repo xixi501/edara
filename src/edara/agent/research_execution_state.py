@@ -416,6 +416,8 @@ def _derive_attempt(view, execution_ref, output_refs):
     refs = {ref.sha256: ref for ref in output_refs}
     workspace = ResearchArtifactReadView(view, staged_refs=tuple(ref for ref in refs.values()
                                                                if ref.kind == "research_artifact"))
+    from .evidence_scope import validate_result_scope
+    validate_result_scope(prepared, result, workspace.read_json)
     if result['status'] == 'completed' and call['capability_id'] == QUERY_PLAN_CAPABILITY and result['outputs']['query_count'] == 0:
         if (result['reason_code'] != 'query_plan_no_new_queries'
                 or result['outputs']['query_plan_sha256'] != call['inputs']['parent_plan_sha256']):

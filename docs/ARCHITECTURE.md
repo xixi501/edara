@@ -8,6 +8,8 @@
 
 AgentStateStoreV2 是唯一权威：SQLite 追加事件、历史版本、当前引用与 CAS 保存状态及不可变内容。StateRef 固定每次读取与提交依据；文件已落盘不等于制品已提交。完整审计包含领域验证；快速 status 的 full_audit_not_run 不代表审计通过。检索索引、引用投影和数据库内部 checkpoint 可以重建。
 
+完整重放为每个事件构造一个固定前态视图，按原顺序交给全部校验器。返回的 JSON 各自解码，preview 使用独立视图；共享视图不跳过对象、来源、科学或状态哈希校验。
+
 研究角色为 policy、proposer、scientific_reviewer。Jev 是限权辅助判断服务；Subject 是被测端口。检索器、摘要和模型评分不能授予权限、改变费用、关闭 EvidenceGap 或认定科学有效性。任务请求、局部修订、结果后动作和暂停都经过现有 Policy/Kernel 与提交事务，不建立第二套调度器。
 
 ## 文献、段落与证据
@@ -29,6 +31,8 @@ Jev 仅增强未指定章节的自由选段。每篇不超过六段时全选，�
 ### 关系、补证与有限评审
 
 活动关系为 edara.evidence-relation/v2。每个 need 最多选三个候选声明，pair 身份为 atom、statement、requested_need；引用位置、命题、条件/机制和跨句跨段完整性四项全部通过才 accepted。insufficient 只影响当前 pair，coverage 按 (atom_id, requested_need) 计算。
+
+P24-X20 的新提取与关系评审显式绑定 evidence_gap_sha256。非空缺口必须匹配完整 evidence plan 中的 atom 和 need，只把匹配需求交给本轮提取与候选配对；初始无缺口调用仍使用全计划。关系评审沿用其唯一已完成提取依赖的绑定，结果必须逐一覆盖完整确定候选，包括 insufficient，不能漏项或重复。历史已完成调用按保存的 Skill 版本及原路由审计，旧未完成调用不被新版本接管。范围外仍有效的 accepted 关系由原图合并机制保留，coverage 始终核对完整计划；旧 insufficient 判断保留在不可变历史中，不保证进入新图，也不算补证进展。同引文下不同 statement 或限定不能共享科学结论。
 
 Supplement 可由设计、原子、关系或 coverage 的缺口触发。triage、identity、proxy 不能关闭科学缺口；evidence 必须经过全文、解析、原子及关系复核。缺口区分 provider 不可用、无种子、无相关候选、全文不全、计划错误和带缺口接受。查询、放宽、引用扩展及重试都有上限。
 
@@ -94,11 +98,15 @@ USD campaign v2 汇总研究、Jev、Reviewer 与 Subject，局部 scope 上限�
 |---|---|
 | parsed | literature.pdf.parse |
 | atoms_reviewed | literature.atom.review |
+| statements_extracted | evidence.statement.extract，完整提取 |
+| relation_graph_built | evidence.graph.build，完整关系图 |
 | evidence_ready | proposal.evidence.bind |
 | design_ready | proposal.execution_card.compile |
 | data_collected | experiment.subject_api.run，collection 完整 |
 
 检查点绑定生产执行的准确提交，要求 completed 执行、verified 节点、无未完成决策或在途调用；完整的阴性原子评审允许保留 failed 节点和 revision_required，不改成接受。它不同于数据库内部加速 checkpoint，索引只是派生记录。
+
+两个证据中间点使用 stage-checkpoint/v2，旧五阶段仍使用 v1，旧描述符和 checkpoint ID 不变。中间点的兼容影响仍按 evidence_ready 检查，包括前缀中的失败和较早循环；名称不代表证据足够，也不放行设计或采集。可从满足同样条件的旧提交只读推导，不能把任意 quiet 事件登记为检查点。
 
 stage_checkpoints.py 的影响声明逐文件绑定前后 hash、最早失效阶段及理由。兼容性检查整个前缀的最远已执行阶段，包括较早研究循环；后续已作废成果不能复活。未知已发送 Subject 阻止续接，源写锁排除仍活动的进程。
 

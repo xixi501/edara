@@ -793,8 +793,8 @@ class GLMEvidenceReviewer:
         from .research_list import call_list
         return call_list(self.model, atom_review_messages(atom_set), decode)
 
+    @staticmethod
     def relation_messages(
-        self,
         *,
         evidence_plan: Mapping[str, object],
         atom_set: Mapping[str, object],
@@ -907,7 +907,7 @@ class GLMEvidenceReviewer:
                 "Do not perform extended analysis. "
                 "Return exact JSON immediately."
             ),
-            prompt=self._json(dict(instructions=(
+            prompt=GLMEvidenceReviewer._json(dict(instructions=(
                 'Return exactly {"relations":[...]}. Each item has target_atom_id,statement_sha256,requested_need,relation,status,'
                 "quote_location_accurate,proposition_supported,condition_mechanism_sufficient,cross_sentence_complete,reason_code. "
                 "Copy identities. relation is supports,contradicts,extends,bounds only when status=accepted and all four checks "

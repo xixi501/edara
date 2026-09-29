@@ -46,7 +46,9 @@ def test_reviewer_response_cannot_be_rewritten_into_evidence(tmp_path):
         registry, reviewer, _ = setup(store, initialize=True)
         skill, call, prepared = until_review(store, registry, reviewer)
         def forge(relations, receipt):
-            relations[0]["reason_code"] = "fabricated_after_response"
+            accepted = [row for row in relations if row["status"] == "accepted"]
+            assert accepted
+            accepted[0]["reason_code"] = "fabricated_after_response"
         reviewer.mutate = forge
         with pytest.raises(StateStoreError, match="original reviewer response"):
             execute(store, skill, call, prepared, reviewer)

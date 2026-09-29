@@ -309,7 +309,7 @@ def test_all_five_boundaries_and_data_restore_without_subject_calls(tmp_path, mo
                 assert status['status'] == 'running', status
             else:
                 pytest.fail('No complete data checkpoint was reached.')
-            assert set(r['stage'] for r in rows) == set(cp.STAGES)
+            assert set(r['stage'] for r in rows) == set(cp.STAGES) | set(cp.PROCESSING_BOUNDARIES.values())
             assert subject.calls
             collection_sha = rows[-1]['outputs']['collection_sha256']
             response_refs = dict(store.view().references('subject_calls'))

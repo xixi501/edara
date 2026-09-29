@@ -794,10 +794,11 @@ class AgentStateStoreV2:
                     if item not in verified_objects:
                         self._verified_content(item)
                         verified_objects.add(item)
+                old_view = StateReadView(self, previous, state,
+                                         [*(item.value for item in batch.updates), *batch.audit_refs],
+                                         version_refs=version_refs)
                 for validator in self._validators.values():
-                    validator(StateReadView(self, previous, state,
-                              [*(item.value for item in batch.updates), *batch.audit_refs],
-                              version_refs=version_refs), batch)
+                    validator(old_view, batch)
             state = self._apply(state, batch)
             if _state_digest(state) != event["state_sha256"]:
                 raise StateStoreError("Replayed state digest differs.")

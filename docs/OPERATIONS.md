@@ -66,12 +66,14 @@ edara-agent research checkpoint preview --run-dir <source-run> --changes <change
 edara-agent research checkpoint restore --run-dir <source-run> --preview <preview.json> --output <new-branch-directory>
 ~~~
 
-1. list 从已提交历史识别解析、原子评审、证据就绪、设计就绪和完整采集点，旧运行也可只读识别。
+1. list 从已提交历史识别解析、原子评审、陈述提取完成、关系图构建完成、证据就绪、设计就绪和完整采集点，旧运行也可只读识别。两个证据中间点只保留处理成果，不表示科学准入通过。
 2. 编辑 changes，为每个源码差异填写 invalidates_from 和具体理由；可用值为五个阶段、后续 analysis 或 none。它记录开发者的影响判断，不能让模型自行认定科研兼容。
 3. preview 检查全部前缀、后续失效、未完成调用和实际重做范围，推荐最近兼容点；可用 --checkpoint 指定兼容点。源码、源状态或声明变化后重新预览。
 4. restore 持有源写锁，复制前缀与可达材料，以当前验证器完整重放后追加唯一执行分支；新目录保持 paused。检查后再显式 resume，不自动发请求。
 
 原 run_id/StateRef 表示继承历史，execution_branch_id 区分新执行和计费 scope。原目录保留稳定点之后的失败；祖先回执不重复计费，新调用仍计入同一 campaign。兼容性考虑较早研究轮次已经执行的最远阶段，不能只看检查点名称。
+
+statements_extracted 和 relation_graph_built 使用 v2 检查点描述符，影响声明仍归入 evidence_ready 阶段。新增 Skill 版本只处理后继新操作；已完成前缀必须按其原版本完整审计，不能用新版本继续旧的 prepared invocation。
 
 preview 的 inherited_controls 显示设计边界的继承结果。源分支已有当前有效放行、选定检查点保留同一有效执行卡及生产执行/StateRef、依赖仍有效且当前 oracle 支持时，restore 继承该放行；其他情况保留停止条件并清除旧放行，记录原因。子分支无论是否继承放行都保持 paused，须显式 resume。
 
@@ -134,6 +136,8 @@ Jev 只增强自由选段；完整章节请求保持全文。每篇最多六段�
 已观察到的 score/概率分别保留两位小数，验证按每项 ±0.005 的舍入区间检查可行分布与均值；排序保留原 score。局部评价可在新目录按原请求/响应 hash 只读 replay；截断调用的显式容量补做保留旧失败及全部费用，完整成功或未知调用不能借此重发。
 
 证据提取输入的 parsed_index_sha256s 决定完整来源范围：初始提取绑定所有有效解析集合，定向补读仅绑定选定集合。诊断漏读时检查依赖和这份清单，不能只看最近的解析结果。
+
+单缺口补证还须核对新提取与关系评审中的 evidence_gap_sha256，以及它在原计划中匹配的 atom 和 need。新调用只评审该范围，旧版调用仍可能评审全计划；范围外仍有效的 accepted 关系继续用于 coverage，旧 insufficient 判断保留在历史中。新结果必须覆盖绑定候选全集，不能省略不足的配对。不能把候选池缩小误报为完整计划已满足，也不能按原文相同继承不同陈述的 Reviewer 结论。
 
 provider 认证失败 quarantine，限流与暂时故障有界等待；发现和全文能力分开。补证区分 provider 不可用、无种子、无相关候选和全文不全。连续两次无新增 accepted pair 后停止该路线，带开放问题进入设计评审；材料充分、收益低和预算耗尽不能混成一个成功状态。
 

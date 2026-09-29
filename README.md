@@ -1,49 +1,48 @@
 # E-DARA-autoresearch
 
-当前开发包括 P24-X13 Jev 原生段落选择和 P24-X14 采集前分析准入。Jev 使用显式 `JEV` 变量和 Decisions 协议，只辅助固定来源的相关性评分；科学 Gate 仍由原研究流程负责。新增配置使用一个 campaign 累计研究与 Subject 费用。验收状态见 Feature Registry；离线通过、真实对照和研究闭环分别报告，长期路线见 [后续演进计划](docs/plan.md)。
+E-DARA 是可回溯的科研 Agent，从原始 topic 进入文献、技术原子、证据关系、Proposal、实验设计、API 采集、分析和独立结果评审。Policy 选择动作与材料，Kernel 检查权限、预算及契约，Coordinator 绑定输入并处理结果。
 
-E-DARA 是可回溯的科研 Agent。当前 P24-X10 优先稳定原始 topic、检索、技术原子、证据关系、Proposal、实验设计与联合评审。实验和论文不作为第一阶段工程验收的必要条件。工程验收后再评价 Skill 方法，并开展小规模 API 课题或无需实验的调研课题。
+系统保留三个研究角色。Jev 通过 OpenRouter Decisions 辅助固定来源的段落相关性评分；科学接受、完成状态和预算仍由原研究流程及代码控制。原始材料、未选段落、响应和失败记录继续保留，StateStore 是唯一权威，检索索引可以重建。
 
-Policy 选择科研动作和材料；Kernel 统一校验、执行和记录；Coordinator 绑定参数并处理结果。检索、解析、原子提取、证据关系、假设、方法和实验设计仍是细粒度 Skill。假设、方法、实验设计与分析计划接受一次联合评审，问题返回 Policy 选择局部修订、补证、收窄或停止。
+来源不足时可以带着明确的开放问题进入设计评审；支持、反证、条件和限制都须保留。采集前检查分析参考实现的支持能力；主分析与独立复算隔离，结果接受独立 Review。正面、阴性和不确定结果均可推进研究，论文不是强制终点。代码存在、离线通过、真实流程完成和科学有效性分别报告。
 
-来源和证据关系通过有效性检查后，可以带明确的开放问题进入 Proposal。联合评审判断这些证据是否足以支撑拟议实验。缺少数据、复算失败或程序执行成功不能直接成为科学完成；有效的正面、负面和不确定结果均可进入论文。
+## 恢复
 
-新 run 的论文发现支持 arXiv、OpenAlex、Crossref 和 Semantic Scholar。来源各自限速、缓存和记录失败；补充检索可以从任何证据缺口触发。标题、摘要或 DOI 只能作为 triage/identity 线索，只有经过全文、技术原子和证据关系复核的补充论文才能支撑设计结论。限流或全文失败会保留为可审计缺口，不会被解释成没有相关论文。
+普通 resume 要求原冻结源码。P24-X17 提供五个稳定阶段检查点：解析、原子评审、证据就绪、设计就绪和数据采集完成。修复后先检查影响范围，再从最近兼容点建立独立执行分支；阶段内部允许重做，原运行不改写，费用继续累计，恢复不自动发起模型调用。
 
-普通 resume 要求原冻结源码。P24-X17 提供五个稳定阶段检查点：修复后先预览兼容范围，再在独立执行分支中继承经过完整核验的前置成果；历史 run 不改写，预算累计，恢复不自动发起模型调用。它不支持任意旧实验导入或存储 Schema 迁移。操作见 [恢复说明](docs/OPERATIONS.md)。唯一权威 StateStore 保留内容存储、追加事件和历史版本；记忆使用可重建增量索引。超限时 Policy 可选择受审摘要、任务拆分、续批或完整紧凑重生成；研究目标和整体联合评审要求保持不变。验收以 Feature Registry 和实际运行证据为准，离线工程通过不代表真实科研完成。
+第一版要求配置、存储和 Skill 契约兼容；不支持任意旧实验导入、训练实验或存储 Schema 迁移。具体命令与拒绝条件见 [操作说明](docs/OPERATIONS.md#暂停与恢复)。
 
-## 安装
+## 安装与运行
 
 需要 Python 3.10 或以上，分发名为 `e-dara-autoresearch`，Python 包名为 `edara`。
 
-```powershell
+~~~powershell
 python -m venv .venv
 .venv/Scripts/python -m pip install -e . -r requirements-dev.txt
-.venv/Scripts/python tools/test_runner.py run -- tests -q
-```
+~~~
 
-基础安装不包含模型和 PDF 解析资源；可选依赖为 `agent-memory` 和 `pdf`。Windows 的运行、环境、模型和缓存放在 D 盘仓库外。分析使用预先准备并按 digest 冻结的 Docker 镜像，运行时断网且不安装依赖。论文 PDF 使用配置中明确指定的 Tectonic。
+基础安装不含模型和 PDF 解析资源；可选依赖为 `agent-memory` 和 `pdf`。分析需要预先准备、按 digest 冻结的 Docker 镜像；论文 PDF 使用显式配置的 Tectonic。Windows 的运行与资源放在 D 盘仓库外，运行目录使用 ASCII 路径。
 
-## 运行
+将 [研究配置模板](configs/exploratory-experiment.json) 复制到仓库外，填写模型与被测端口、环境变量名、资源、已核实费率、预算和分析镜像。模板不能直接用于付费运行。
 
-将 [API 研究配置模板](configs/exploratory-experiment.json) 放到仓库外，填写资源位置、研究模型与被测模型端口、已核实费率、预算、分析镜像和论文编译器。模板缺少本机资源与计费授权，不能直接用于付费运行。
-
-```powershell
+~~~powershell
 edara-agent preflight --config <config.json>
 edara-agent research run --topic <topic.md> --config <config.json> --run-dir <new-run>
 edara-agent research status --run-dir <run>
+edara-agent research pause --run-dir <run> --reason <reason>
 edara-agent research resume --run-dir <run>
-edara-agent research export --run-dir <run> --output <export.json> --paper-output <paper-dir>
-```
+~~~
 
-topic 中的 URL 和 `--reference URL` 是未核验线索，经过来源获取和独立核查后才可成为证据。恢复只能使用创建 run 时的源码、配置、模型和 Skill 契约；已完成的调用复用保存响应，发送结果不明的被测请求不自动重发。
+topic 中的 URL 和 `--reference URL` 只是未核验线索。发现支持 arXiv、OpenAlex、Crossref 和 Semantic Scholar；限流、全文失败和没有相关候选分别记录。已保存响应按日志复用，发送结果未知的请求不自动重发。
 
-## 文档
+## 文档与验证
 
-- [架构与制品契约](docs/ARCHITECTURE.md)
-- [配置、操作、恢复与审计](docs/OPERATIONS.md)
-- [实施范围与后续路线](docs/plan.md)
-- [评价与验收边界](evaluation/README.md)
-- [贡献流程](CONTRIBUTING.md)
+| 文档 | 职责 |
+|---|---|
+| [架构](docs/ARCHITECTURE.md) | 模块职责、科学 Gate、制品和恢复契约 |
+| [操作](docs/OPERATIONS.md) | 配置、启动、暂停、恢复、审计与排障 |
+| [长期计划](docs/plan.md) | 当前顺序、研究目标与后续路线 |
+| [评价与验收](evaluation/README.md) | 验证方法、证据与历史结果 |
+| [贡献流程](CONTRIBUTING.md)、[代理规则](AGENTS.md) | 开发、文档和交付要求 |
 
-迁移来源与历史验收保存在 `evaluation/manifests`，不作为当前源码已经完成科研流程的证明。许可证为 MIT，第三方来源见 `THIRD_PARTY_NOTICES`。
+所有 pytest 通过 `python tools/test_runner.py run -- ...` 执行。功能状态以 [Feature Registry](evaluation/manifests/feature-registry-v1.json) 及其绑定证据为准。历史验收不替代当前验证；许可证为 MIT，第三方来源见 `THIRD_PARTY_NOTICES`。

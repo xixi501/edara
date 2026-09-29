@@ -124,12 +124,16 @@ def test_external_baseline_cannot_silently_change():
 def test_docs_describe_components_and_unfinished_integration():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
-    assert "实验和论文不作为第一阶段工程验收的必要条件" in readme
-    assert "不支持旧实验导入、训练实验或跨源码续跑" in readme
+    assert "论文不是强制终点" in readme
+    assert "普通 resume 要求原冻结源码" in readme
+    assert "五个稳定阶段检查点" in readme
+    assert "恢复不自动发起模型调用" in readme
+    assert "不支持任意旧实验导入、训练实验或存储 Schema 迁移" in readme
     assert "唯一权威" in architecture
     assert "完整审计" in architecture
     assert "Policy" in architecture and "Kernel" in architecture and "Coordinator" in architecture
     security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    assert "本地研究 CLI" in security
     assert "canonical controller" not in security
     assert "127.0.0.1:5000" not in security
 

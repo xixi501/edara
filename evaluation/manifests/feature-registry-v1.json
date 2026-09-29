@@ -6912,7 +6912,9 @@
       "feature_id": "P24-X20",
       "implementation": {
         "boundary": "Preserve old invocation contracts and all historical scientific judgments; new behavior is explicitly bound and audited.",
-        "commits": [],
+        "commits": [
+          "11534d40f5a51ed9119074542e1146f40234583d"
+        ],
         "paths": [
           "src/edara/agent/evidence_scope.py",
           "src/edara/agent/research_evidence_skills.py",
@@ -6929,16 +6931,26 @@
         "Rewriting historical runs, resetting budgets, or collecting Subject data before design release"
       ],
       "problem": "A supplement for one evidence gap re-extracts and reviews the full evidence plan, repeating unrelated work.",
-      "result": null,
+      "result": {
+        "bound_commit": "11534d40f5a51ed9119074542e1146f40234583d",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x20-x21-evidence-recovery-acceptance-v1.json",
+        "schema_version": "edara.evidence-recovery-engineering-acceptance/v1",
+        "sha256": "8ff87197676249814f87eef9f8d791085d07644922ea7a6858730cf7c45875ce",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "11534d40f5a51ed9119074542e1146f40234583d"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Gap-bound evidence supplementation"
     },
     {
@@ -7011,7 +7023,9 @@
       "feature_id": "P24-X21",
       "implementation": {
         "boundary": "Preserve old invocation contracts and all historical scientific judgments; new behavior is explicitly bound and audited.",
-        "commits": [],
+        "commits": [
+          "11534d40f5a51ed9119074542e1146f40234583d"
+        ],
         "paths": [
           "src/edara/agent/stage_checkpoints.py",
           "src/edara/agent/store_v2.py"
@@ -7022,16 +7036,26 @@
         "Rewriting historical runs, resetting budgets, or collecting Subject data before design release"
       ],
       "problem": "A cross-version continuation cannot retain completed statement extraction and relation reviews before full proposal evidence admission.",
-      "result": null,
+      "result": {
+        "bound_commit": "11534d40f5a51ed9119074542e1146f40234583d",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x20-x21-evidence-recovery-acceptance-v1.json",
+        "schema_version": "edara.evidence-recovery-engineering-acceptance/v1",
+        "sha256": "8ff87197676249814f87eef9f8d791085d07644922ea7a6858730cf7c45875ce",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "11534d40f5a51ed9119074542e1146f40234583d"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Stable intermediate evidence checkpoints"
     },
     {

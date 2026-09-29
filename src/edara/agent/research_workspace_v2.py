@@ -84,6 +84,10 @@ class ResearchWorkspaceV2:
             store.read_object(ref)
         self.local_pdf_catalog = tuple(dict(item) for item in local_pdf_catalog)
 
+    def accepts_review_response(self, identity, response_model):
+        from .model_transport import reviewer_response_matches
+        return reviewer_response_matches(self.store.view(), identity, response_model)
+
     def read_topic(self, digest: str) -> dict[str, object]:
         ref = self._inputs.get(digest)
         if ref is None:
@@ -158,6 +162,10 @@ class ResearchArtifactReadView:
     @property
     def state_ref(self):
         return self.__view.state_ref
+
+    def accepts_review_response(self, identity, response_model):
+        from .model_transport import reviewer_response_matches
+        return reviewer_response_matches(self.__view, identity, response_model)
 
     def read_json(self, digest: str) -> dict[str, object]:
         ref = self.__refs.get(digest)

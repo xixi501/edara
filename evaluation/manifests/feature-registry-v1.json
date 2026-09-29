@@ -6012,7 +6012,8 @@
           "tests/test_agent_campaign_budget.py::test_usd_pricing_amendment_preserves_funding_and_old_attempts",
           "tests/test_agent_cli.py::test_autodl_reviewer_requires_exact_explicit_binding",
           "tests/test_agent_campaign_budget.py::test_usd_alias_amendment_preserves_previous_drift_and_limits",
-          "tests/test_agent_model_transport.py::test_response_alias_requires_frozen_endpoint_and_model_binding"
+          "tests/test_agent_model_transport.py::test_response_alias_requires_frozen_endpoint_and_model_binding",
+          "tests/test_agent_completion_checks.py::test_proposal_consumers_use_frozen_reviewer_alias_without_weakening_lineage"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -6105,17 +6106,22 @@
         "paths": [
           "src/edara/agent/campaign_budget.py",
           "src/edara/agent/campaign_pricing.py",
+          "src/edara/agent/completion_checks.py",
           "src/edara/agent/kernel_contracts.py",
           "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_proposal_state.py",
           "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_skills.py",
           "src/edara/agent/research_contracts.py",
           "src/edara/agent/research_evidence_contracts.py",
           "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_workspace_v2.py",
           "src/edara/agent/runtime.py",
           "src/edara/agent/runtime_config.py",
           "src/edara/llm/budget.py",
           "tests/test_agent_campaign_budget.py",
           "tests/test_agent_cli.py",
+          "tests/test_agent_completion_checks.py",
           "tests/test_agent_model_transport.py"
         ]
       },

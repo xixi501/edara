@@ -244,7 +244,9 @@ def _validate_bound_reviewer_receipt(
         or receipt["role"] != "research_reviewer"
         or receipt["endpoint_id"] != identity["provider_endpoint_id"]
         or receipt["configured_model"] != identity["model_id"]
-        or receipt["response_model"] != identity["model_id"]
+        or (receipt["response_model"] != identity["model_id"]
+            and not (callable(getattr(workspace, 'accepts_review_response', None))
+                     and workspace.accepts_review_response(identity, receipt['response_model'])))
     ):
         raise ArtifactValidationError(
             "Proposal reviewer receipt differs from its bound identity."

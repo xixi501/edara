@@ -61,6 +61,18 @@ def _frozen_response_alias(view, *, base_url, model_id, response_model):
                for row in policy.get('pricing', []))
 
 
+def reviewer_response_matches(view, identity, response_model):
+    if response_model == identity['model_id']:
+        return True
+    if view is None:
+        return False
+    config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+    role = config.get('roles', {}).get('scientific_reviewer')
+    return (role is not None and role['identity'] == identity
+            and _frozen_response_alias(view, base_url=role['base_url'], model_id=identity['model_id'],
+                                       response_model=response_model))
+
+
 def read_provider_delivery(saved: bytes, *, model_id: str, usage, view=None):
     """Validate saved bytes identically during response reuse and state audit."""
     try:

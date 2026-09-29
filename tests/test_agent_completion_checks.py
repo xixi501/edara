@@ -206,3 +206,48 @@ def test_review_causality_requires_one_native_sibling_and_active_lineage():
     attempt["source_state_ref"] = StateRef("run-fixture", 2, "b" * 64).as_dict()
     with pytest.raises(ArtifactValidationError, match="sibling"):
         validate_review_causality(**args)
+
+
+@pytest.mark.parametrize('authorized',[True,False])
+def test_proposal_consumers_use_frozen_reviewer_alias_without_weakening_lineage(tmp_path, monkeypatch, authorized):
+    from edara.agent.research_contracts import build_research_model_call
+    from edara.agent.research_workspace_v2 import ResearchWorkspaceV2, ResearchArtifactReadView
+    from edara.agent.proposal_skills import _validate_bound_reviewer_receipt
+    from test_agent_model_transport import create
+    from budget_fixture import _policy, BASE_URL
+    identity = dict(REVIEWER_IDENTITY,model_id='GLM-5.3-flash')
+    policy = _policy()
+    policy['pricing'][0].update(model=identity['model_id'],response_model_aliases=[identity['model_id']]+(['glm-5.3-flash'] if authorized else []))
+    config = dict(schema_version='edara.api-research-config/v2',billing_policy=policy,
+                  roles={'scientific_reviewer':dict(identity=identity,base_url=BASE_URL)})
+    receipt = build_research_model_call(role='research_reviewer',endpoint_id=identity['provider_endpoint_id'],
+        configured_model=identity['model_id'],response_model='glm-5.3-flash',request_sha256='a'*64,
+        response_sha256='b'*64,input_tokens=2,output_tokens=3,cost_microusd=1,pricing_source='fixture',status='completed')
+    review = dict(reviewer_identity=identity,reviewer_receipt_sha256=_digest(receipt))
+    sha, receipt_sha = _digest(review), _digest(receipt)
+    with create(tmp_path,config=config) as store:
+        view = store.view()
+        for workspace in (ResearchWorkspaceV2(store,input_refs=[]),ResearchArtifactReadView(view)):
+            assert workspace.accepts_review_response(identity,'glm-5.3-flash') is authorized
+            assert not workspace.accepts_review_response(dict(identity,provider_endpoint_id='wrong-endpoint'),'glm-5.3-flash')
+        workspace = ResearchWorkspaceV2(store,input_refs=[])
+        monkeypatch.setattr(workspace,'read_json',lambda digest:receipt)
+        if authorized:
+            assert _validate_bound_reviewer_receipt(workspace,receipt_sha,identity)==receipt
+        else:
+            with pytest.raises(ArtifactValidationError,match='bound identity'):
+                _validate_bound_reviewer_receipt(workspace,receipt_sha,identity)
+        state=view.state_ref.as_dict()
+        execution={'skill_invocation':dict(capability_id='review',plan_node_id='review',source_state_ref=state),
+            'skill_result':dict(status='completed',outputs={'review_sha256':sha},output_artifact_sha256=[sha,receipt_sha])}
+        attempt=dict(plan_node_id='review',action_type='review',source_state_ref=state,
+            result={'state':'completed'},output_artifacts=[{'sha256':sha},{'sha256':receipt_sha}])
+        args=dict(plan={'nodes':[dict(node_id='review',state='verified')]},executions=[execution],attempts=[attempt],
+            review=review,review_sha256=sha,receipt=receipt,capability='review',output_name='review_sha256',state_view=view)
+        if authorized:
+            validate_review_causality(**args)
+            for changed in ({'attempts':[]},{'attempts':[attempt,attempt]}, {'executions':[]}, {'state_view':None}):
+                with pytest.raises(ArtifactValidationError): validate_review_causality(**(args|changed))
+        else:
+            with pytest.raises(ArtifactValidationError,match='identity differs'):
+                validate_review_causality(**args)

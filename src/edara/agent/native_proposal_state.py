@@ -317,7 +317,7 @@ def derive_proposal_completion(view):
         attempts=[view.read_object(ref) for _,ref in view.references('action_attempts')],
         review=ledger, review_sha256=hashes['issue_ledger'],
         receipt=workspace.read_json(ledger['reviewer_receipt_sha256']),
-        capability=DESIGN_REVIEW_CAPABILITY, output_name='ledger_sha256')
+        capability=DESIGN_REVIEW_CAPABILITY, output_name='ledger_sha256', state_view=view)
     return validate_proposal_completion(dict(schema_version=COMPLETION_SCHEMA,
         source_state_ref=view.state_ref.as_dict(),material_refs={key:ref.as_dict() for key,ref in refs.items()},
         verdict='proposal_design_completed'))

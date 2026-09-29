@@ -434,6 +434,7 @@ def resume_run(
     path,
     *,
     ports_builder=None,
+    until=None,
 ):
     store = open_store(
         path,
@@ -452,6 +453,12 @@ def resume_run(
         skills_match = store.read_blob(ObjectRef.parse(root['skill_capsule'])) == actual
         if not skills_match:
             raise StateStoreError('Resumed registry differs from the frozen Skill specifications.')
+        if until is not None:
+            if until != 'design_ready':
+                raise StateStoreError('Unknown research stage boundary.')
+            from .stage_boundary import arm
+            arm(store, expected_state_ref=store.head(), created_at=now(),
+                reason='Stop for design discussion before Subject collection.')
         runtime.loop.resume(created_at=now(), verify=False)
         return runtime
     except BaseException:

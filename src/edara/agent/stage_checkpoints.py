@@ -14,8 +14,9 @@ from .store_v2 import (AgentStateStoreV2, CommitBatch, StateRef,
 
 SCHEMA = 'edara.stage-checkpoint/v1'
 CONTINUATION = 'edara.checkpoint-continuation/v1'
+CONTINUATION_V2 = 'edara.checkpoint-continuation/v2'
 CHANGES = 'edara.checkpoint-changes/v1'
-PREVIEW = 'edara.checkpoint-preview/v1'
+PREVIEW = 'edara.checkpoint-preview/v2'
 STAGES = ('parsed', 'atoms_reviewed', 'evidence_ready', 'design_ready', 'data_collected')
 IMPACT_STAGES = (*STAGES, 'analysis')
 BOUNDARIES = {
@@ -240,8 +241,13 @@ def preview(store, changes, new_sources, *, checkpoint_id=None):
                 suffix.append(dict(sequence=sequence, capability=row['skill_invocation']['capability_id'],
                                    status=row['skill_result']['status'], execution_id=key))
         suffix.sort(key=lambda row: row['sequence'])
+    from . import model_recovery, stage_boundary
+    inherited_controls = dict(model_recovery=model_recovery.continuation_snapshot(head),
+                              stage_boundary=stage_boundary.continuation_snapshot(head,
+                                  retained_view=None if chosen is None else store.view(StateRef.parse(chosen['state_ref']))))
     body = dict(schema_version=PREVIEW, source_head=store.head().as_dict(), candidates=reports,
                 selected=chosen, changes=changes, new_sources=new_sources,
+                inherited_controls=inherited_controls,
                 work_after_checkpoint=suffix, unfinished_source_calls=unfinished,
                 rerun='Only the retained prefix is inherited; all later work remains in the source run.',
                 audit_required=True, automatic_dispatch=False)
@@ -258,7 +264,9 @@ def validate_continuation_transition(view, batch):
     row = json.loads(view.read_blob(item.value))
     fields = {'schema_version', 'branch_id', 'checkpoint', 'source_head', 'changes',
               'new_sources', 'parent_scope', 'created_at'}
-    if (set(row) != fields or row['schema_version'] != CONTINUATION
+    if row.get('schema_version') == CONTINUATION_V2:
+        fields.add('inherited_controls')
+    if (set(row) != fields or row['schema_version'] not in {CONTINUATION, CONTINUATION_V2}
             or item.key != row['branch_id'] or not item.key.startswith('continuation-')
             or view.reference('checkpoint_continuations', item.key) is not None
             or row['parent_scope'] != execution_scope(view)):
@@ -271,7 +279,17 @@ def validate_continuation_transition(view, batch):
         raise StateStoreError('Continuation source head precedes its checkpoint.')
     if check_changes(row['changes'], checkpoint['sources'], row['new_sources'], checkpoint['retained_through']):
         raise StateStoreError('Continuation reuses an invalidated stage.')
-    if any(u.collection not in {'checkpoint_continuations', 'run_control', 'control_events', 'run_summaries'} for u in batch.updates):
+    allowed = {'checkpoint_continuations', 'run_control', 'control_events', 'run_summaries'}
+    if row['schema_version'] == CONTINUATION_V2:
+        snapshots = row['inherited_controls']
+        if not isinstance(snapshots, dict) or set(snapshots) != {'model_recovery', 'stage_boundary'}:
+            raise StateStoreError('Continuation must bind both inherited operational controls explicitly.')
+        for name, collection in [('model_recovery', 'model_recovery'), ('stage_boundary', 'stage_boundaries')]:
+            inherited = [u for u in batch.updates if u.collection == collection]
+            if len(inherited) != (0 if snapshots[name] is None else 1):
+                raise StateStoreError('Inherited operational controls must be committed with their continuation.')
+        allowed.update({'model_recovery', 'stage_boundaries'})
+    if any(u.collection not in allowed for u in batch.updates):
         raise StateStoreError('Continuation cannot change inherited scientific state.')
     controls = [view.read_object(u.value) for u in batch.updates if u.collection == 'run_control']
     if len(controls) != 1 or controls[0]['status'] != 'paused':
@@ -311,18 +329,28 @@ def _restore_locked(store, report, destination, *, created_at):
                                 rebuild_projections=True, expected_head=reference) as child:
         audit = child.opening_audit
         branch_id = 'continuation-' + uuid.uuid4().hex
-        record = dict(schema_version=CONTINUATION, branch_id=branch_id, checkpoint=checkpoint,
+        from . import model_recovery, stage_boundary
+        snapshots = report['inherited_controls']
+        inherited = [model_recovery.prepare_inherited_grant(child,
+                        snapshot=snapshots['model_recovery'], branch_id=branch_id,
+                        source_head=report['source_head'], created_at=created_at),
+                     stage_boundary.prepare_inherited_boundary(child,
+                        snapshot=snapshots['stage_boundary'], branch_id=branch_id,
+                        source_head=report['source_head'], created_at=created_at)]
+        record = dict(schema_version=CONTINUATION_V2, branch_id=branch_id, checkpoint=checkpoint,
                       source_head=report['source_head'], changes=report['changes'],
                       new_sources=report['new_sources'], parent_scope=execution_scope(child.view()),
-                      created_at=created_at)
+                      inherited_controls=snapshots, created_at=created_at)
         ref = child.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_bytes(record))
         paused = control_batch(child, status='paused', reason_code='checkpoint_restored', created_at=created_at)
         child.commit(reference, CommitBatch((*paused.updates,
-            StateUpdate('checkpoint_continuations', branch_id, ref)), reason='checkpoint_restored'))
+            StateUpdate('checkpoint_continuations', branch_id, ref),
+            *(update for update in inherited if update is not None)), reason='checkpoint_restored'))
         final_audit = child.verify()
         result = dict(branch_id=branch_id, research_run_id=child.run_id,
                       checkpoint=checkpoint, state_ref=child.head().as_dict(),
                       status='paused', prefix_audit=audit, audit=final_audit,
+                      inherited_controls=snapshots,
                       inherited_calls=len(child.view().references('model_calls')), new_model_calls=0)
     from edara.artifacts import atomic_write_json
     target = _checked_path(Path(destination))

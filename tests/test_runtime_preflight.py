@@ -61,14 +61,14 @@ def test_preflight_reports_explicit_model_recovery_without_enabling_legacy_confi
 @pytest.mark.parametrize('target', ['evidence-prefix', 'proposal-prefix', 'exploratory-experiment'])
 def test_public_configs_explicitly_allow_bounded_recovery_and_legacy_config_remains_valid(target):
     from pathlib import Path
-    from edara.agent.model_recovery import DEFAULT_POLICY
+    from edara.agent.model_recovery import AUTOMATIC_POLICY
     from edara.agent.runtime_config import validate_config
     config = json.loads((Path(__file__).resolve().parents[1] / 'configs' / (target + '.json')).read_text())
-    assert config['model_call_recovery'] == DEFAULT_POLICY
+    assert config['model_call_recovery'] == AUTOMATIC_POLICY
     # Public templates have no live billing or local resources. Validate their
     # recovery contract in the supported offline fixture profile.
     config['network']['mode'] = 'offline'
-    assert validate_config(config)['model_call_recovery'] == DEFAULT_POLICY
+    assert validate_config(config)['model_call_recovery'] == AUTOMATIC_POLICY
     config.pop('model_call_recovery')
     assert 'model_call_recovery' not in validate_config(config)
 
@@ -138,3 +138,15 @@ def test_frozen_analysis_image_requires_fixed_python_libraries(monkeypatch):
     completed.stdout = __import__("json").dumps(dict(expected, scipy=None))
     with pytest.raises(ValueError, match="requires Python, numpy and scipy"):
         probe_experiment_image(config)
+
+
+def test_new_template_preflight_reports_automatic_recovery():
+    from edara.agent.runtime_config import template, validate_config
+    from edara.agent.model_recovery import AUTOMATIC_POLICY
+    config = template()
+    assert config['model_call_recovery'] == AUTOMATIC_POLICY
+    report = build_preflight(summary({'status': 'available'}), model_call_recovery=config['model_call_recovery'])
+    assert report['model_call_recovery']['automatic_retry'] is True
+    config['network']['mode'] = 'offline'
+    config.pop('model_call_recovery')
+    assert 'model_call_recovery' not in validate_config(config)

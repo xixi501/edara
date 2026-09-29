@@ -192,16 +192,17 @@ class StateReadView:
     or another consumer's view. This is an API boundary, not an OS sandbox.
     """
 
-    __slots__ = ("__store", "__reference", "__state", "__allowed", "__pending")
+    __slots__ = ("__store", "__reference", "__state", "__allowed", "__pending", "__version_refs")
 
     def __init__(self, store: "AgentStateStoreV2", state_ref: StateRef,
                  state: Mapping[tuple[str, str], ObjectRef],
-                 staged_refs: Sequence[ObjectRef] = (), *, pending_keys=()) -> None:
+                 staged_refs: Sequence[ObjectRef] = (), *, pending_keys=(), version_refs=None) -> None:
         self.__store = store
         self.__reference = state_ref
         self.__state = MappingProxyType(dict(state))
         self.__allowed = frozenset((*state.values(), *staged_refs))
         self.__pending = frozenset(pending_keys)
+        self.__version_refs = None if version_refs is None else MappingProxyType(dict(version_refs))
 
     @property
     def state_ref(self) -> StateRef:
@@ -230,6 +231,8 @@ class StateReadView:
 
     def version_ref(self, collection: str, key: str) -> StateRef | None:
         """Return the commit that supplied the current value for a key."""
+        if self.__version_refs is not None:
+            return self.__version_refs.get((_key(collection), _key(key)))
         return self.__store.version_ref(self.state_ref, collection, key)
 
     def version_sequence(self, collection: str, key: str) -> int:
@@ -247,7 +250,8 @@ class StateReadView:
         for update in updates:
             self.__store._verified_content(update.value)
         return StateReadView(self.__store, self.state_ref, result, tuple(self.__allowed),
-                             pending_keys=((item.collection, item.key) for item in updates))
+                             pending_keys=((item.collection, item.key) for item in updates),
+                             version_refs=self.__version_refs)
 
     def state_ref_at(self, sequence: int) -> StateRef:
         """Resolve a committed event sequence into its complete StateRef."""
@@ -765,6 +769,7 @@ class AgentStateStoreV2:
     def _replay(self) -> tuple[StateRef, dict[tuple[str, str], ObjectRef], list[tuple[str, str, int, str]]]:
         state: dict[tuple[str, str], ObjectRef] = {}
         versions = []
+        version_refs: dict[tuple[str, str], StateRef] = {}
         previous = None
         terminal = False
         verified_objects: set[ObjectRef] = set()
@@ -786,11 +791,13 @@ class AgentStateStoreV2:
                         verified_objects.add(item)
                 for validator in self._validators.values():
                     validator(StateReadView(self, previous, state,
-                              [*(item.value for item in batch.updates), *batch.audit_refs]), batch)
+                              [*(item.value for item in batch.updates), *batch.audit_refs],
+                              version_refs=version_refs), batch)
             state = self._apply(state, batch)
             if _state_digest(state) != event["state_sha256"]:
                 raise StateStoreError("Replayed state digest differs.")
             versions.extend((item.collection, item.key, sequence, item.value.sha256) for item in batch.updates)
+            version_refs.update(((item.collection, item.key), reference) for item in batch.updates)
             previous, terminal = reference, batch.terminal
         return previous, state, versions
 

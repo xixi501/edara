@@ -15,7 +15,9 @@ def frozen_atoms(tmp_path_factory):
     topic = directory/'topic.md'
     topic.write_text('Study bounded iterative correction.', encoding='utf-8')
     run = directory/'original'
-    with runtime.create_run(run, topic_path=topic, config=fixture.configuration('evidence-prefix'),
+    config = fixture.configuration('evidence-prefix')
+    config.pop('model_call_recovery', None)  # Historical runs lacked this authorization.
+    with runtime.create_run(run, topic_path=topic, config=config,
                             target='evidence-prefix', ports_builder=fixture.build_ports) as task:
         for _ in range(80):
             status = task.loop.step(created_at=runtime.now(), policy_model=task.policy)
@@ -239,6 +241,34 @@ def test_repeated_restore_has_distinct_branch_without_copying_suffix(frozen_atom
         assert len(cp.continuations(store.view())) == 1
         assert store.view().get('run_control','current')['reason_code'] == 'checkpoint_restored'
         assert store.head().sequence == report['selected']['state_ref']['sequence'] + 1
+
+
+def test_checkpoint_inherits_controls_added_after_the_retained_prefix(frozen_atoms, tmp_path, monkeypatch):
+    from edara.agent import model_recovery, stage_boundary
+    with cp.open_checkpoint_source(frozen_atoms[0]) as source:
+        new, report = changed_report(source)
+        monkeypatch.setattr(runtime, 'package_sources', lambda: new)
+        cp.restore(source, report, tmp_path/'authorized-source', created_at=runtime.now())
+    with runtime.open_store(tmp_path/'authorized-source', writable=True) as source:
+        assert model_recovery.policy(source.view()) is None
+        model_recovery.enable_recovery(source, reason='Explicitly allow bounded network recovery.',
+                                       expected_state_ref=source.head().as_dict(), created_at=runtime.now())
+        stage_boundary.arm(source, created_at=runtime.now())
+        before = source.head()
+        fresh = cp.preview(source, report['changes'], new)
+        assert fresh['selected']['state_ref']['sequence'] < before.sequence
+        assert fresh['inherited_controls']['model_recovery'] is not None
+        assert fresh['inherited_controls']['stage_boundary']['release_reset'] is True
+        prefix = source.view(StateRef.parse(fresh['selected']['state_ref']))
+        calls = dict(prefix.references('model_calls'))
+        cp.restore(source, fresh, tmp_path/'authorized-child', created_at=runtime.now())
+        assert source.head() == before
+    with runtime.open_store(tmp_path/'authorized-child') as store:
+        assert model_recovery.policy(store.view()) == model_recovery.AUTOMATIC_POLICY
+        assert stage_boundary.status(store.view())['state'] == 'waiting_for_design'
+        assert store.view().get('run_control', 'current')['status'] == 'paused'
+        assert dict(store.view().references('model_calls')) == calls
+        assert store.verify()['verdict'] == 'passed'
 
 
 def test_campaign_inherited_response_and_new_branch_charges_are_distinct(tmp_path):

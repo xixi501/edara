@@ -41,7 +41,8 @@ def export_payload(store, *, reference=None):
         output_feedback=[view.read_object(r) for _,r in view.references('output_feedback')],
         audit_references={name:[r.as_dict() for _,r in view.references(name)] for name in
             ('action_attempts','model_calls','contexts','control_events','completions','output_feedback',
-             'output_receipts','output_compositions','output_reuses','subject_calls')},
+             'output_receipts','output_compositions','output_reuses','subject_calls',
+             'stage_boundaries','model_recovery','model_interruptions','model_replacement_authorizations')},
         scientific_boundary=('Scientific completion requires the frozen analysis, independent recomputation and '
             'result review. Each artifact retains its failures, missing data and limitations.'))
 

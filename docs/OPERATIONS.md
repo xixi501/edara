@@ -1,6 +1,6 @@
 # 配置、运行、恢复与审计
 
-本文件说明当前操作方式；研究顺序及授权预算见 [长期计划](plan.md)，领域规则见 [架构](ARCHITECTURE.md)。原始 run、来源、响应和费用放在仓库外。当前真实研究保持暂停，文档整理和离线验收不会自动启动新请求。
+本文件说明操作方式；研究顺序及授权预算见 [长期计划](plan.md)，领域规则见 [架构](ARCHITECTURE.md)。原始 run、来源、响应和费用放在仓库外。P24-X18/P24-X19 正在实现，尚未完成工程验收或真实续接；相关新命令与行为按下述批准方案验收后使用。工程验收通过后，本轮从 run06 #547 独立续接至设计讨论暂停，新增 Subject 调用必须为零。
 
 ## 冻结配置
 
@@ -25,11 +25,11 @@ $env:DEEPSEEK_API_KEY = [Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY'
 | memory / parser | 显式选择 hybrid 资源或 lexical_baseline，固定资源路径、清单 hash 和 parser 身份 |
 | analysis.container | 固定 Docker executable/context、image digest、CPU、内存、PID 与超时；镜像预装依赖，执行断网 |
 | paper | 需要 PDF 时显式配置 Tectonic，缺少编译器不能以草稿冒充 PDF |
-| model_call_recovery | 模板冻结有界延迟 [5, 30]，preflight 报 enabled/disabled 和 automatic_retry=false；历史缺项不回填授权 |
+| model_call_recovery | P24-X18 恢复策略 v2 自动处理符合条件的研究调用，最多两次同输入替代，延迟 [5, 30]；v1 仍须显式恢复。preflight 展示实际有效授权；历史缺项不回填旧 config |
 
 USD campaign v2 中 Subject 的 billing_policy/ledger_path 指向同一研究账本。局部比较额度包含于总额，旧独立账本按其原契约读取；跨版本付费续接要求共享 campaign。发送前预留，响应后结算，未知调用保留预留，重启不清零。
 
-已授权的供应商价格或返回别名变更通过 campaign_pricing 的 amend_usd_campaign_pricing / amend_usd_response_alias 保存旧账本及绑定 hash，只追加记录，不改旧费率、总额或旧 run 权限。模型/配置变化需要新冻结配置；当前检查点机制不迁移配置。
+已授权的供应商价格或返回别名变更通过 campaign_pricing 的 amend_usd_campaign_pricing / amend_usd_response_alias 保存旧账本及绑定 hash，只追加记录，不改旧费率、总额或旧 run 权限。模型/配置变化需要新冻结配置；检查点机制不做通用配置迁移。P24-X18 的恢复授权单独追加在独立 continuation 中，旧冻结 config 保持原样。
 
 ## 启动
 
@@ -73,21 +73,57 @@ edara-agent research checkpoint restore --run-dir <source-run> --preview <previe
 
 原 run_id/StateRef 表示继承历史，execution_branch_id 区分新执行和计费 scope。原目录保留稳定点之后的失败；祖先回执不重复计费，新调用仍计入同一 campaign。兼容性考虑较早研究轮次已经执行的最远阶段，不能只看检查点名称。
 
+preview 的 inherited_controls 显示设计边界的继承结果。源分支已有当前有效放行、选定检查点保留同一有效执行卡及生产执行/StateRef、依赖仍有效且当前 oracle 支持时，restore 继承该放行；其他情况保留停止条件并清除旧放行，记录原因。子分支无论是否继承放行都保持 paused，须显式 resume。
+
 以下情况须先处理：不兼容的配置/存储/Skill 契约、损坏材料、后续已作废成果、未知已发送 Subject，以及仍活动的源写入者。恢复中断留下 checkpoint-building.json 时禁止 resume，不手动删标记冒充成功。没有兼容点时再从原 topic 新建 run；当前机制不做任意 Schema 迁移。
 
-### 调用状态与明确恢复
+### 自动有界恢复（P24-X18，进行中）
+
+确认未发送的可恢复连接故障自动等待，沿原请求和预留累计最多 600 秒；等待窗口持久化，重启不清零。符合条件的未知研究调用可在有效恢复策略 v2 下自动建立最多两次同输入替代，分别等待 5、30 秒。旧策略 v1 仍走显式恢复；Subject 未知调用不自动重采样。预算或次数耗尽、非适用故障时保留暂停和诊断。
+
+旧运行先按检查点流程建立独立 continuation，再在 paused 状态追加明确恢复授权；该入口不改祖先 config，不扩大原总预算，也不解除设计讨论边界或自动 resume。每次自动替代记录原因、原请求和替代链；保留未知调用的原预留，新请求独立计费。
+
+~~~powershell
+$recoveryStatus = edara-agent research status --run-dir <continuation> | ConvertFrom-Json
+$recoveryStateRef = $recoveryStatus.state_ref | ConvertTo-Json -Compress
+edara-agent research recovery enable --run-dir <continuation> --expected-state-ref $recoveryStateRef --reason 'Enable the approved bounded recovery policy on this continuation.'
+~~~
+
+--expected-state-ref 必须传入完整 JSON，包含 schema_version、run_id、sequence、sha256；此处使用 status 顶层的当前 state_ref，不能只传 hash。状态变化后重新检查并获取 StateRef。
+
+### 调用状态与恢复
 
 | 状态 | 处理 |
 |---|---|
-| 确认未发送 | 按持久等待窗口和原预留恢复连接 |
+| 确认未发送 | 可恢复连接故障自动等待，沿持久窗口与原预留，最多 600 秒 |
 | prepared | 依 journal 继续合法发送 |
-| dispatched 且无完整响应 | 结果未知，保留预留，不自动重发 |
+| dispatched 且无完整响应 | 保留未知状态与预留；研究调用按有效 v2 授权有界替代，v1 显式恢复；Subject 不自动重采样 |
 | captured / received | 复用已保存原字节或规范响应，继续校验、结算和归约 |
 | committed | 复用已提交消费结果，不重复消费 |
 
-recover-unknown-model-call 仅处理明确的研究模型调用，要求原状态 hash、call ID、理由和冻结恢复授权。先检查角色、替代链及预算；拒绝不写替代、预留或运行状态。已有替代幂等复用，不解除其他暂停。该入口不授权重发未知 Subject。
+recover-unknown-model-call 保留显式研究调用恢复入口，要求原状态 hash、call ID、理由和有效恢复授权。先检查调用种类、替代链及预算；拒绝不写替代或新预留。已有替代幂等复用，不解除其他暂停。该入口不授权重采样未知 Subject。
 
 HTTP 200 不保证正文完整。错误字节、空正文、非法 JSON 和实际费用保留；只有服务商明确截断才进入有界完整重生成，不能拼接半截 JSON。Docker 恢复核对既有操作与容器身份，不因暂时查不到状态就另建容器。
+
+### 停在设计讨论点（P24-X19，进行中）
+
+~~~powershell
+edara-agent research resume --run-dir <continuation> --until design_ready
+~~~
+
+该边界持久化；当前受审执行卡就绪后暂停并报告 oracle 支持情况，不发 Subject 请求。重启或普通 resume 不解除它。设计讨论并确认放行后，使用当前状态和执行卡提交授权：
+
+~~~powershell
+$releaseStatus = edara-agent research status --run-dir <continuation> | ConvertFrom-Json
+$releaseStateRef = $releaseStatus.state_ref | ConvertTo-Json -Compress
+$executionCardSha256 = $releaseStatus.stage_boundary.design.execution_card_sha256
+edara-agent research stage release --run-dir <continuation> --execution-card-sha256 $executionCardSha256 --expected-state-ref $releaseStateRef --reason 'Release the reviewed current design after discussion.'
+edara-agent research resume --run-dir <continuation>
+~~~
+
+--expected-state-ref 使用 status 顶层完整 StateRef JSON，不使用 stage_boundary.design.state_ref 中的生产状态。release 自身保持 paused；随后 resume 才继续原有采集准入。提交 release 时卡或当前 StateRef 已变化则拒绝，卡修订后旧 release 不放行新卡。检查点继承规则见上文；释放边界不覆盖预算、oracle 能力缺口或科学拒绝。
+
+本轮真实步骤在恢复工程验收通过后执行：核对 run06 #547 → 独立 continuation → 追加恢复授权 → resume --until design_ready → 核对设计卡、暂停原因、累计费用和新增 Subject 调用为零。所有后继与原运行共用已授权的 20 USD campaign，局部验证 1 USD 包含于总额，不能重建账本清零。目前没有将真实续接或设计就绪登记为完成。
 
 ## 材料与上下文排障
 

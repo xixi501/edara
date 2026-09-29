@@ -227,12 +227,15 @@ def run_model_cost(view):
 
 def run_status(view, *, fast=False):
     from .connection_recovery import connection_status
-    from .model_recovery import recovery_status
+    from .model_recovery import recovery_status, policy as recovery_policy
+    from .stage_boundary import status as stage_status
     record = view.get('run_control', 'current')
     result = {'state_ref': view.state_ref.as_dict(), 'status': 'uninitialized' if record is None else record['status'],
             'reason_code': None if record is None else record['reason_code'],
             'connections': connection_status(view),
-            'model_recoveries': recovery_status(view)}
+            'model_recoveries': recovery_status(view),
+            'recovery_policy': recovery_policy(view) if view.get('task', 'root') else None,
+            'stage_boundary': stage_status(view)}
     summary = view.get('run_summaries', 'current')
     if summary is not None:
         result['summary'] = summary
@@ -566,6 +569,8 @@ def validate_control_transition(view, batch):
     from .turn_state import pending_turn
     if view.get('task', 'root') is None:
         return  # The task validator owns the single immutable initialization.
+    from .stage_boundary import validate_transition as validate_stage_boundary
+    validate_stage_boundary(view, batch)
     config = control_config(view)
     old = view.get('run_control', 'current')
     controls = [u for u in batch.updates if u.collection == 'run_control']
@@ -788,6 +793,14 @@ def validate_control_transition(view, batch):
     elif events or completions or direction_controls or directions or batch.terminal:
         raise StateStoreError("Control events and completion cannot bypass the control transaction.")
     for update in batch.updates:
+        if update.collection == 'subject_calls':
+            subject_call = view.read_object(update.value)
+            if subject_call['phase'] in {'prepared', 'dispatched'}:
+                from .stage_boundary import assert_subject_allowed
+                subject_request = view.read_object(ObjectRef.parse(subject_call['request_ref']))
+                assert_subject_allowed(view, subject_request['execution_card_sha256'])
+                if old is None or old['status'] != 'running':
+                    raise StateStoreError('Only a running task may dispatch a Subject request.')
         if update.collection == 'subject_calls' and view.reference('subject_calls', update.key) is None:
             if old is None or old['status'] != 'running':
                 raise StateStoreError('Only an initialized running task may request a subject model.')
@@ -818,7 +831,17 @@ def validate_control_transition(view, batch):
         if update.collection == 'model_calls':
             call = view.read_object(update.value)
             if call['phase'] == 'prepared' and (old is None or old['status'] != 'running'):
-                raise StateStoreError('Only an initialized running task may request a model.')
+                from .model_recovery import CALL_SCHEMA as RETRY_SCHEMA
+                allowed = (old is not None and old['status'] == 'paused'
+                    and call['schema_version'] == RETRY_SCHEMA
+                    and view.reference('model_calls', update.key) is None
+                    and {u.collection for u in batch.updates} == {
+                        'model_calls', 'model_requests', 'model_replacement_authorizations'}
+                    and len(batch.updates) == 3)
+                if not allowed:
+                    raise StateStoreError('Only an initialized running task may request a model.')
+            if call['phase'] == 'dispatched' and (old is None or old['status'] != 'running'):
+                raise StateStoreError('Only a running task may dispatch a model request.')
             validate_model_call_cost(view, call)
         if update.collection in {'turn_decisions', 'skill_invocations'}:
             if old is None or old['status'] != 'running':

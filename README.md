@@ -8,9 +8,11 @@ E-DARA 是可回溯的科研 Agent，从原始 topic 进入文献、技术原子
 
 ## 恢复
 
-普通 resume 要求原冻结源码。P24-X17 提供五个稳定阶段检查点：解析、原子评审、证据就绪、设计就绪和数据采集完成。修复后先检查影响范围，再从最近兼容点建立独立执行分支；阶段内部允许重做，原运行不改写，费用继续累计，恢复不自动发起模型调用。
+普通 resume 要求原冻结源码。P24-X17 提供五个稳定阶段检查点：解析、原子评审、证据就绪、设计就绪和数据采集完成。修复后先检查影响范围，再从最近兼容点建立独立执行分支；阶段内部允许重做，原运行不改写，费用继续累计，检查点 restore 本身不自动发起模型调用。
 
-第一版要求配置、存储和 Skill 契约兼容；不支持任意旧实验导入、训练实验或存储 Schema 迁移。具体命令与拒绝条件见 [操作说明](docs/OPERATIONS.md#暂停与恢复)。
+P24-X18/P24-X19 正在实现，尚未完成工程验收或真实续接：可恢复的发送前连接故障自动等待最多 600 秒；恢复策略 v2 在授权内最多两次同输入研究调用替代，延迟 5、30 秒，v1 保留显式恢复。旧 run 在独立 continuation 追加授权，原配置与累计费用不改写；Subject 未知调用不自动重采样。
+
+resume --until design_ready 将运行停在当前受审执行卡就绪处，继续采集须有绑定该卡和 StateRef 的 stage release。检查点只为同一仍有效且当前 oracle 支持的设计继承放行，否则保留停止条件、清除旧放行；新分支始终 paused。本轮目标是工程验收后从 run06 #547 续接至该暂停点，新增 Subject 调用为零。配置、存储和 Skill 契约仍须兼容；具体状态、命令与拒绝条件见 [操作说明](docs/OPERATIONS.md#暂停与恢复)。
 
 ## 安装与运行
 
@@ -33,7 +35,7 @@ edara-agent research pause --run-dir <run> --reason <reason>
 edara-agent research resume --run-dir <run>
 ~~~
 
-topic 中的 URL 和 `--reference URL` 只是未核验线索。发现支持 arXiv、OpenAlex、Crossref 和 Semantic Scholar；限流、全文失败和没有相关候选分别记录。已保存响应按日志复用，发送结果未知的请求不自动重发。
+topic 中的 URL 和 `--reference URL` 只是未核验线索。发现支持 arXiv、OpenAlex、Crossref 和 Semantic Scholar；限流、全文失败和没有相关候选分别记录。已保存响应按日志复用，未知调用按其有效恢复授权处理，原响应、预留和替代费用保留。
 
 ## 文档与验证
 

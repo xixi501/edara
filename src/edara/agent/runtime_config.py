@@ -58,6 +58,8 @@ def template(target='exploratory-experiment'):
         }[target],
             constraints=['Stay within the captured topic and frozen permissions.'],
             uncertainties=['Scientific feasibility requires independent review.']), billing_policy=None, campaign=None)
+    from .model_recovery import AUTOMATIC_POLICY
+    result['model_call_recovery'] = copy.deepcopy(AUTOMATIC_POLICY)
     return result
 
 
@@ -79,7 +81,7 @@ def validate_config(value, *, target=None):
     from edara.agent.model_transport import PARAMETERS
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
-    fields = set(template('evidence-prefix'))
+    fields = set(template('evidence-prefix')) - {'model_call_recovery'}
     if isinstance(value, dict) and 'model_call_recovery' in value:
         from .model_recovery import validate_policy
         validate_policy(value['model_call_recovery'])

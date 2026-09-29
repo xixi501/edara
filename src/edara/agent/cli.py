@@ -40,6 +40,20 @@ def parser():
     research_run.add_argument('--run-dir', required=True, type=Path)
     research_resume = research_commands.add_parser('resume', help='完整审计后恢复 run')
     research_resume.add_argument('--run-dir', required=True, type=Path)
+    research_resume.add_argument('--until', choices=['design_ready'])
+    recovery = research_commands.add_parser('recovery', help='Explicit bounded research-call recovery authorization')
+    recovery_commands = recovery.add_subparsers(dest='recovery_command', required=True)
+    enable = recovery_commands.add_parser('enable')
+    enable.add_argument('--run-dir', required=True, type=Path)
+    enable.add_argument('--expected-state-ref', required=True)
+    enable.add_argument('--reason', required=True)
+    stage = research_commands.add_parser('stage', help='Release one reviewed design boundary')
+    stage_commands = stage.add_subparsers(dest='stage_command', required=True)
+    release = stage_commands.add_parser('release')
+    release.add_argument('--run-dir', required=True, type=Path)
+    release.add_argument('--execution-card-sha256', required=True)
+    release.add_argument('--expected-state-ref', required=True)
+    release.add_argument('--reason', required=True)
     research_pause = research_commands.add_parser('pause', help='在当前响应落盘后暂停后台研究')
     research_pause.add_argument('--run-dir', required=True, type=Path)
     research_pause.add_argument('--reason', required=True)
@@ -101,6 +115,20 @@ def execute(args):
     action = args.command
     if args.command == 'research':
         action = getattr(args, f'{args.command}_command')
+    if action in {'recovery', 'stage'}:
+        with runtime.open_store(args.run_dir, writable=True) as store:
+            expected = StateRef.parse(json.loads(args.expected_state_ref))
+            if expected != store.head():
+                raise StateStoreError('Run state changed before control authorization.')
+            if action == 'recovery':
+                from .model_recovery import enable_recovery
+                result = enable_recovery(store, reason=args.reason,
+                    expected_state_sha256=expected.sha256, created_at=runtime.now())
+            else:
+                from .stage_boundary import release
+                result = release(store, execution_card_sha256=args.execution_card_sha256,
+                    expected_state_ref=expected, created_at=runtime.now(), reason=args.reason)
+            return result, 0
     if action == 'pause':
         from .cooperative_pause import request_pause
         with runtime.open_store(args.run_dir, audit_on_open=False) as store:
@@ -201,7 +229,7 @@ def execute(args):
             )
         else:
             task = runtime.resume_run(
-                args.run_dir,
+                args.run_dir, until=args.until,
             )
         with task:
             try:

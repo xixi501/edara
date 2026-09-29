@@ -6381,6 +6381,255 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_automatic_recovery.py::test_automatic_exhaustion_reopen_keeps_three_calls_and_unknown_charges",
+          "tests/test_agent_automatic_recovery.py::test_automatic_preparation_preserves_request_response_and_budget",
+          "tests/test_agent_automatic_recovery.py::test_connection_wait_pause_keeps_deadline_and_does_not_attempt",
+          "tests/test_agent_automatic_recovery.py::test_enable_paused_branch_is_explicit_idempotent_and_preserves_config",
+          "tests/test_agent_automatic_recovery.py::test_enabling_v2_does_not_reset_existing_manual_replacement_chain",
+          "tests/test_agent_automatic_recovery.py::test_frozen_config_snapshot_keeps_original_json_bytes",
+          "tests/test_agent_automatic_recovery.py::test_invalid_failure_bytes_are_not_reclassified_as_a_provider_rejection",
+          "tests/test_agent_automatic_recovery.py::test_loop_restores_known_failure_diagnosis_instead_of_unknown",
+          "tests/test_agent_automatic_recovery.py::test_native_jev_replacement_keeps_candidate_pool_charges_and_saved_response",
+          "tests/test_agent_automatic_recovery.py::test_prepared_replacement_offline_wait_does_not_spend_another_retry",
+          "tests/test_agent_automatic_recovery.py::test_prepared_replacement_reopen_does_not_allocate_again",
+          "tests/test_agent_automatic_recovery.py::test_side_file_interruption_is_recovered_after_crash_before_event",
+          "tests/test_agent_automatic_recovery.py::test_side_file_rejection_never_becomes_unknown",
+          "tests/test_agent_automatic_recovery.py::test_stale_enable_rejected_without_authorization_write",
+          "tests/test_agent_automatic_recovery.py::test_transport_error_classifier_accepts_only_network_failures",
+          "tests/test_agent_automatic_recovery.py::test_transport_error_classifier_does_not_hide_local_failures",
+          "tests/test_agent_automatic_recovery.py::test_v2_budget_failure_creates_no_interruption_or_replacement",
+          "tests/test_agent_automatic_recovery.py::test_v2_fixed_cap_and_v1_manual_policy",
+          "tests/test_agent_recovery_cli.py::test_cli_recovery_enable_persists_authority_without_resume_or_refresh",
+          "tests/test_agent_recovery_cli.py::test_cli_recovery_rejects_bad_authority_before_state_change",
+          "tests/test_agent_recovery_cli.py::test_cli_resume_until_arms_real_boundary_before_loop_resume",
+          "tests/test_agent_recovery_cli.py::test_cli_stage_release_binds_card_and_state_without_resuming",
+          "tests/test_agent_recovery_cli.py::test_cli_stage_release_cannot_bypass_design_admission",
+          "tests/test_agent_recovery_loop.py::test_native_loop_recovers_captured_policy_proposer_and_reviewer",
+          "tests/test_agent_recovery_loop.py::test_uncertain_call_does_not_hide_an_unrelated_storage_failure"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs are read-only; historical checkpoint export is separately audited."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.automatic_model_recovery",
+            "metric_id": "automatic_model_recovery",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "README.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "1f94f9b093cf2e657ef3c649bbc9a10b714386fb",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "8fac6e31026d167ec40b540ccd461b218850691ce4ae36c5a287156ea71f6f68",
+        "inputs": [
+          {
+            "path": "src/edara/agent/model_recovery.py",
+            "sha256": "e4d9ddcc07105be17f138be653aa6e0275061d8ccbff2171d754752578ce8d6b"
+          },
+          {
+            "path": "src/edara/agent/connection_recovery.py",
+            "sha256": "a7b7ac683db0df45fab17eb33b5ec570c723b50bc8b406d47376b8ebb30a20cc"
+          },
+          {
+            "path": "src/edara/agent/model_transport.py",
+            "sha256": "1be8345f6c4a036bf39f81383fa9a5020eb9959c2ead9fc059080c0efc57fc78"
+          },
+          {
+            "path": "src/edara/agent/decision_transport.py",
+            "sha256": "3214014158f71af9ff870e23e08713a86774f763d1e9962761b71189fdb76cf4"
+          },
+          {
+            "path": "src/edara/agent/native_loop.py",
+            "sha256": "293349d0f07b79c4e6b4707a63b370078c3c832f706ef2b7c3ea30d03ee8b678"
+          }
+        ],
+        "observation": "User approved automatic network recovery followed by design review with zero Subject collection."
+      },
+      "consumers": [
+        "Research runtime",
+        "Operator checkpoint preview and continuation",
+        "Campaign budget"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X17"
+        ]
+      },
+      "expected_behavior": "Wait for pre-send connectivity; automatically replace eligible unknown research calls at most twice, preserving requests, responses, controls and all campaign costs.",
+      "feature_id": "P24-X18",
+      "implementation": {
+        "boundary": "Reuse existing StateStore, journal, campaign and runtime control. Preserve original runs and scientific gates.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/cli.py",
+          "src/edara/agent/connection_recovery.py",
+          "src/edara/agent/decision_transport.py",
+          "src/edara/agent/model_recovery.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/agent/runtime_export.py",
+          "src/edara/agent/runtime_preflight.py",
+          "tests/test_agent_automatic_recovery.py",
+          "tests/test_agent_model_recovery.py",
+          "tests/test_agent_recovery_cli.py",
+          "tests/test_agent_recovery_loop.py",
+          "tests/test_runtime_preflight.py"
+        ]
+      },
+      "non_goals": [
+        "Unknown Subject resampling",
+        "Rewriting historical evidence or resetting budgets",
+        "General configuration migration"
+      ],
+      "problem": "Short network interruptions require manual recovery and legacy runs cannot opt into automatic bounded replacement.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Automatic bounded recovery for research model transfers"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_recovery_cli.py::test_cli_recovery_enable_persists_authority_without_resume_or_refresh",
+          "tests/test_agent_recovery_cli.py::test_cli_recovery_rejects_bad_authority_before_state_change",
+          "tests/test_agent_recovery_cli.py::test_cli_resume_until_arms_real_boundary_before_loop_resume",
+          "tests/test_agent_recovery_cli.py::test_cli_stage_release_binds_card_and_state_without_resuming",
+          "tests/test_agent_recovery_cli.py::test_cli_stage_release_cannot_bypass_design_admission",
+          "tests/test_agent_stage_boundary.py::test_checkpoint_before_design_does_not_inherit_later_release",
+          "tests/test_agent_stage_boundary.py::test_checkpoint_preserves_only_the_same_current_released_design",
+          "tests/test_agent_stage_boundary.py::test_crash_after_compile_is_caught_before_policy",
+          "tests/test_agent_stage_boundary.py::test_design_boundary_survives_resume_and_blocks_subject",
+          "tests/test_agent_stage_boundary.py::test_explicit_release_binds_design_and_allows_collection",
+          "tests/test_agent_stage_boundary.py::test_invalidated_design_does_not_reuse_its_release",
+          "tests/test_agent_stage_boundary.py::test_oracle_report_has_no_expected_answers_and_reports_gap",
+          "tests/test_agent_store_v2.py::test_replay_version_bindings_do_not_depend_on_projections"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs are read-only; historical checkpoint export is separately audited."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.persistent_design_boundary",
+            "metric_id": "persistent_design_boundary",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "README.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "1f94f9b093cf2e657ef3c649bbc9a10b714386fb",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "c9e741d8465a5d34f8bee1b3f6a4a88cebfcc64be90c8befc5bb0d92df22cd59",
+        "inputs": [
+          {
+            "path": "src/edara/agent/native_loop.py",
+            "sha256": "293349d0f07b79c4e6b4707a63b370078c3c832f706ef2b7c3ea30d03ee8b678"
+          },
+          {
+            "path": "src/edara/agent/run_control.py",
+            "sha256": "871d158883d1411bbe6e74c0e81a2894972f0ffebabae91338823e72e385e153"
+          },
+          {
+            "path": "src/edara/agent/stage_checkpoints.py",
+            "sha256": "617758e1d665ab7117559b694c1d3e1fcb46ff9d4a7ba940c8dc1dd332234a52"
+          },
+          {
+            "path": "src/edara/agent/cli.py",
+            "sha256": "7dafd03f7dd5580c0b9ae1e41ec1834b3975ef3156d892833b2eeeab1ce18188"
+          }
+        ],
+        "observation": "User approved automatic network recovery followed by design review with zero Subject collection."
+      },
+      "consumers": [
+        "Research runtime",
+        "Operator checkpoint preview and continuation",
+        "Campaign budget"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X17"
+        ]
+      },
+      "expected_behavior": "Persist a design boundary, pause on the current reviewed execution card, report oracle capability without Subject calls, and require card-bound release.",
+      "feature_id": "P24-X19",
+      "implementation": {
+        "boundary": "Reuse existing StateStore, journal, campaign and runtime control. Preserve original runs and scientific gates.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/cli.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_export.py",
+          "src/edara/agent/stage_boundary.py",
+          "src/edara/agent/stage_checkpoints.py",
+          "src/edara/agent/store_v2.py",
+          "tests/test_agent_recovery_cli.py",
+          "tests/test_agent_stage_boundary.py",
+          "tests/test_agent_stage_checkpoints.py",
+          "tests/test_agent_store_v2.py"
+        ]
+      },
+      "non_goals": [
+        "Unknown Subject resampling",
+        "Rewriting historical evidence or resetting budgets",
+        "General configuration migration"
+      ],
+      "problem": "A design checkpoint does not stop scheduling before Subject collection.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Persistent design discussion boundary"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_experiment_handoff.py::test_https_fetcher_writes_into_precreated_temporary_file",
           "tests/test_experiment_handoff.py::test_resource_skill_reuses_local_acquires_public_and_defers_generated",

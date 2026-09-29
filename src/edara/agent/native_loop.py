@@ -422,6 +422,9 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .connection_recovery import connection_status
         if verify:
             self.store.verify()
+        from .stage_boundary import pause_if_reached
+        if pause_if_reached(self.store, created_at=created_at):
+            return self.status()
         status=self.status()['status']
         if status == 'paused' or status == 'running' and connection_status(self.store.view()):
             self.store.commit(self.store.head(), control_batch(self.store, status='running',
@@ -430,6 +433,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
 
     def step(self, *, created_at, policy_model=None):
         from .cooperative_pause import PauseRequested
+        from .stage_boundary import StageBoundaryReached
         from .call_journal import CallOutcomeUnknown
         from .connection_recovery import ConnectionUnavailable
         from .model_budget_state import ModelBudgetExceeded
@@ -444,6 +448,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .policy_output_context import PolicyOutputManagementBlocked
         try:
             result = self._step(created_at=created_at, policy_model=policy_model)
+        except StageBoundaryReached:
+            return self._finish(self.pause(created_at=created_at, reason_code='stage_boundary_reached'), created_at)
         except PauseRequested:
             return self._finish(self.pause(created_at=created_at, reason_code='user_paused'), created_at)
         except ExecutorUnavailable as error:
@@ -465,6 +471,9 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             return self._finish(self.pause(created_at=created_at,
                 reason_code='context_management_blocked'), created_at)
         except CallOutcomeUnknown as error:
+            recovered = self._recover_pending_models(created_at=created_at)
+            if recovered is not None:
+                return self._finish(recovered, created_at)
             return self._finish(self.pause(
                 created_at=created_at,
                 reason_code='model_response_uncertain',
@@ -486,9 +495,15 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             reason = {'calls':'campaign_call_limit_reached', 'tokens':'campaign_token_limit_reached'}.get(
                 error.limit, 'monetary_budget_exhausted')
             return self._finish(self.pause(created_at=created_at, reason_code=reason), created_at)
-        except Exception:
-            # An uncertain delivery is a persisted external-call fact. Other
-            # exceptions, especially integrity failures, remain failures.
+        except Exception as error:
+            from .model_recovery import is_recovery_error
+            # A pending call must not hide an unrelated storage or validation
+            # failure. Only a classified transport error can enter recovery.
+            if not is_recovery_error(error):
+                raise
+            recovered = self._recover_pending_models(created_at=created_at)
+            if recovered is not None:
+                return self._finish(recovered, created_at)
             if self._uncertain_delivery() is None:
                 raise
             return self._finish(
@@ -499,8 +514,49 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
 
     def _finish(self, result, created_at):
         from .stage_checkpoints import record_latest
+        from .stage_boundary import pause_if_reached
         record_latest(self.store)
+        if pause_if_reached(self.store, created_at=created_at):
+            return self.status()
         return result
+
+    def _recover_pending_models(self, *, created_at):
+        from .cooperative_pause import check_pause, PauseRequested
+        from .model_budget_state import ModelBudgetExceeded
+        from edara.llm.budget import LLMBudgetError
+        from .model_recovery import active_calls, auto_prepare
+        from .stage_boundary import pause_if_reached
+        try:
+            check_pause()
+        except PauseRequested:
+            return self.pause(created_at=created_at, reason_code='user_paused')
+        if self.store.view().get('run_control', 'current')['status'] != 'running':
+            return None
+        if pause_if_reached(self.store, created_at=created_at):
+            return self.status()
+        changed = False
+        for key, call in active_calls(self.store.view()):
+            if call['phase'] != 'dispatched':
+                continue
+            try:
+                result = auto_prepare(self.store, key)
+            except PauseRequested:
+                return self.pause(created_at=created_at, reason_code='user_paused')
+            except ModelBudgetExceeded:
+                return self.pause(created_at=created_at, reason_code='model_budget_exhausted')
+            except LLMBudgetError as error:
+                if error.code != 'budget_exhausted':
+                    raise
+                reason = {'calls': 'campaign_call_limit_reached', 'tokens': 'campaign_token_limit_reached'}.get(
+                    error.limit, 'monetary_budget_exhausted')
+                return self.pause(created_at=created_at, reason_code=reason)
+            if result['status'] == 'ineligible':
+                return self.pause(created_at=created_at, reason_code=result['pause_reason'],
+                                  diagnostic=result['diagnostic'])
+            if result['status'] == 'exhausted':
+                return self.pause(created_at=created_at, reason_code='model_recovery_exhausted')
+            changed = changed or result['status'] == 'prepared'
+        return self.status() if changed else None
 
     def _uncertain_delivery(self):
         view = self.store.view()
@@ -519,6 +575,14 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         state = self.status()
         if state['status'] != 'running':
             return state
+        from .cooperative_pause import check_pause
+        from .stage_boundary import pause_if_reached
+        check_pause()
+        if pause_if_reached(self.store, created_at=created_at):
+            return self.status()
+        recovered = self._recover_pending_models(created_at=created_at)
+        if recovered is not None:
+            return recovered
         if self._uncertain_delivery() is not None:
             return self.pause(created_at=created_at, reason_code=self._uncertain_delivery())
         turn = pending_turn(self.store.view())

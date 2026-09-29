@@ -117,6 +117,8 @@ class ConnectionRecovery:
         return reservation
 
     def before_attempt(self):
+        from .cooperative_pause import check_pause
+        check_pause()
         row=self.row()
         now=self.clock()
         control=self.store.view().get('run_control','current')
@@ -135,10 +137,12 @@ class ConnectionRecovery:
             self.save(row)
         if not self.manual and row['next_attempt_at'] is not None:
             while self.clock()<min(row['next_attempt_at'],row['deadline']):
+                check_pause()
                 self.sleep(min(1,min(row['next_attempt_at'],row['deadline'])-self.clock()))
             if self.clock()>=row['deadline']:
                 self.save(row | dict(phase='exhausted'))
                 raise ConnectionUnavailable('Automatic connection waiting window exhausted.')
+        check_pause()
         # A process may die during a handshake. No model dispatch means its
         # unfinished network reservation cannot authorize HTTP request replay.
         rows=[self.store.view().read_object(r) for _,r in self.store.view().references('network_operations')

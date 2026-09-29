@@ -448,3 +448,34 @@ def test_deep_run_path_preserves_logical_identity_and_blob_recovery(tmp_path):
     with reopen(run_dir, expected_head=head) as recovered:
         assert recovered.verify()["verdict"] == "passed"
         assert recovered.view().get("records", "one")["number"] == 1
+
+
+def test_replay_version_bindings_do_not_depend_on_projections(tmp_path):
+    observed = []
+
+    def binding_validator(view, batch):
+        preview = view.preview_updates(batch.updates)
+        observed.append((view.state_ref, view.version_ref('records', 'one'),
+                         view.version_sequence('records', 'one'),
+                         preview.version_ref('records', 'one'),
+                         preview.version_sequence('records', 'one')))
+
+    validators = dict(VALIDATORS, version_binding_v1=binding_validator)
+    with AgentStateStoreV2.create(tmp_path, codecs=CODECS, validators=validators,
+                                 source_manifest={'fixture': 'version-bindings'}) as store:
+        first, _ = put(store, 1)
+        second, _ = put(store, 1, key='two')
+        head, _ = put(store, 2)
+        expected = list(observed)
+        assert expected[-1][1] == first and expected[-1][0] == second
+        authority = store._connection.execute('SELECT * FROM events').fetchall()
+        store._connection.execute('DELETE FROM state_versions')
+        store._connection.execute('DELETE FROM current_state')
+    observed.clear()
+    with AgentStateStoreV2.open(tmp_path, codecs=CODECS, validators=validators,
+                               writable=True, rebuild_projections=True, expected_head=head) as store:
+        assert observed and len(observed) % len(expected) == 0
+        assert all(observed[i:i+len(expected)] == expected for i in range(0, len(observed), len(expected)))
+        assert store.view().version_ref('records', 'one') == head
+        assert store.view().version_ref('records', 'two') == second
+        assert store._connection.execute('SELECT * FROM events').fetchall() == authority

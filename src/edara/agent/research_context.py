@@ -462,6 +462,31 @@ def validate_native_context_transition(view, batch):
             if request['operation_id'] != capsule['invocation_id'] + ':model:' + SERVICE + ':' + str(capsule['batch_index']):
                 raise StateStoreError('Decisions operation does not bind its batch.')
             continue
+        calls = [item for item in batch.updates
+                 if item.collection == 'model_calls' and item.key == update.key]
+        if len(calls) > 1:
+            raise StateStoreError('Replacement request has ambiguous call bindings.')
+        call = view.read_object(calls[0].value) if calls else None
+        from .model_recovery import CALL_SCHEMA as RETRY_SCHEMA, validate_retry
+        if call is not None and call['schema_version'] == RETRY_SCHEMA:
+            from .call_journal import validate_call
+            from .research_memory import validate_context_capsule
+            from .store_v2 import digest
+            validate_call(call)
+            if (call['phase'] != 'prepared' or call['call_id'] != update.key
+                    or call['request_ref'] != update.value.as_dict()
+                    or view.reference('model_calls', update.key) is not None):
+                raise StateStoreError('Replacement request differs from its new prepared call.')
+            validate_retry(view, call)
+            validate_context_capsule(capsule)
+            if view.reference('contexts', capsule['capsule_sha256']) != ObjectRef.parse(request['context_ref']):
+                raise StateStoreError('Replacement context is not its original committed capture.')
+            # The immutable request retains its original StateRef. Only this
+            # validation projection uses the current state, so current work,
+            # routes and source constraints remain checked without rewriting it.
+            capsule = dict(capsule, state_ref=view.state_ref.as_dict())
+            capsule['capsule_sha256'] = digest({key: value for key, value in capsule.items()
+                                                if key != 'capsule_sha256'})
         from .context_management import validate_managed_request
         if validate_managed_request(view, request, capsule):
             continue

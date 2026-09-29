@@ -6490,6 +6490,7 @@
           "src/edara/agent/model_recovery.py",
           "src/edara/agent/model_transport.py",
           "src/edara/agent/native_loop.py",
+          "src/edara/agent/research_context.py",
           "src/edara/agent/run_control.py",
           "src/edara/agent/runtime.py",
           "src/edara/agent/runtime_config.py",
@@ -6497,9 +6498,11 @@
           "src/edara/agent/runtime_preflight.py",
           "src/edara/agent/stage_checkpoints.py",
           "tests/test_agent_automatic_recovery.py",
+          "tests/test_agent_managed_recovery.py",
           "tests/test_agent_model_recovery.py",
           "tests/test_agent_recovery_cli.py",
           "tests/test_agent_recovery_loop.py",
+          "tests/test_agent_retry_context_validation.py",
           "tests/test_agent_stage_checkpoints.py",
           "tests/test_runtime_preflight.py"
         ]

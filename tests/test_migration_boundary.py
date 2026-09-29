@@ -127,7 +127,7 @@ def test_docs_describe_components_and_unfinished_integration():
     assert "论文不是强制终点" in readme
     assert "普通 resume 要求原冻结源码" in readme
     assert "五个稳定阶段检查点" in readme
-    assert "恢复不自动发起模型调用" in readme
+    assert "检查点 restore 本身不自动发起模型调用" in readme
     assert "不支持任意旧实验导入、训练实验或存储 Schema 迁移" in readme
     assert "唯一权威" in architecture
     assert "完整审计" in architecture

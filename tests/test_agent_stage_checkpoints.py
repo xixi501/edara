@@ -342,3 +342,80 @@ def test_all_five_boundaries_and_data_restore_without_subject_calls(tmp_path, mo
             assert store.verify()['verdict'] == 'passed'
         finally:
             loop.research_context.close()
+
+
+def test_checkpoint_preserves_consumed_replacement_chain(tmp_path, monkeypatch):
+    from edara.agent import model_recovery as recovery, stage_boundary
+    from edara.agent.model_budget_state import model_budget_usage
+    from edara.errors import LLMError
+    original = fixture.c.PolicyTransport.obtain
+    interrupted = []
+    root_request = None
+
+    def obtain(self, identifier):
+        nonlocal root_request
+        call = self.journal.latest(identifier)
+        if root_request is None:
+            root_request = call['request_ref']
+        if call['phase'] == 'prepared' and call['request_ref'] == root_request and len(interrupted) < 2:
+            self.journal.dispatch(call['call_id'])
+            interrupted.append(call['call_id'])
+            recovery.record_interruption(self.journal.store, dict(
+                call_id=call['call_id'], request_ref=call['request_ref'], status='interrupted',
+                model_request_write_started=True, phase='body', http_status=200,
+                errors=[{'type': 'ConnectionResetError', 'errno': 10054}],
+                partial_response_base64=None, received_bytes=0, received_sha256='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'), clock=lambda: 0)
+            raise LLMError('Injected network interruption before the stable checkpoint') from ConnectionResetError()
+        return original(self, call['call_id'])
+
+    monkeypatch.setattr(fixture.c.PolicyTransport, 'obtain', obtain)
+    topic = tmp_path/'topic.md'
+    topic.write_text('Study bounded iterative correction.', encoding='utf-8')
+    with runtime.create_run(tmp_path/'original', topic_path=topic,
+                            config=fixture.configuration('evidence-prefix'), target='evidence-prefix',
+                            ports_builder=fixture.build_ports) as task:
+        for _ in range(100):
+            status = task.loop.step(created_at=runtime.now(), policy_model=task.policy)
+            points = cp.list_checkpoints(task.store)
+            if points and points[-1]['stage'] == 'atoms_reviewed':
+                break
+            assert status['status'] == 'running', status
+        else:
+            pytest.fail('No atom checkpoint after the bounded replacements.')
+        assert len(interrupted) == 2
+        point = points[-1]
+        prefix = task.store.view(StateRef.parse(point['state_ref']))
+        calls = dict(prefix.references('model_calls'))
+        chain = [prefix.read_object(ref) for _, ref in calls.items()
+                 if prefix.read_object(ref)['request_ref'] == root_request]
+        assert sorted(row.get('retry', {}).get('index', 0) for row in chain) == [0, 1, 2]
+        assert sum(row['phase'] == 'committed' for row in chain) == 1
+        assert sum(row['phase'] == 'dispatched' for row in chain) == 2
+        usage = model_budget_usage(prefix)
+        # This suffix Policy request must stay solely in the parent.
+        for _ in range(4):
+            task.loop.step(created_at=runtime.now(), policy_model=task.policy)
+            if len(task.store.view().references('model_calls')) > len(calls):
+                break
+        task.loop.pause(created_at=runtime.now(), reason_code='user_paused')
+        stage_boundary.arm(task.store, created_at=runtime.now())
+        assert len(task.store.view().references('model_calls')) > len(calls)
+    with cp.open_checkpoint_source(tmp_path/'original') as source:
+        new, preview = changed_report(source)
+        assert preview['selected']['state_ref'] == point['state_ref']
+        before = source.head()
+        monkeypatch.setattr(runtime, 'package_sources', lambda: new)
+        cp.restore(source, preview, tmp_path/'continued', created_at=runtime.now())
+        assert source.head() == before
+    with runtime.open_store(tmp_path/'continued', writable=True) as child:
+        assert dict(child.view().references('model_calls')) == calls
+        assert model_budget_usage(child.view()) == usage
+        assert child.view().get('run_control', 'current')['status'] == 'paused'
+        assert stage_boundary.status(child.view())['state'] == 'waiting_for_design'
+        assert recovery.policy(child.view()) == recovery.AUTOMATIC_POLICY
+        head = child.head()
+        latest = recovery.latest_call(child.view(), interrupted[0])
+        assert latest['retry']['index'] == 2 and latest['phase'] == 'committed'
+        assert latest['request_ref'] == root_request
+        assert child.head() == head
+        assert child.verify()['verdict'] == 'passed'

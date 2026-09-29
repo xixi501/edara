@@ -6404,8 +6404,10 @@
           "tests/test_agent_recovery_cli.py::test_cli_resume_until_arms_real_boundary_before_loop_resume",
           "tests/test_agent_recovery_cli.py::test_cli_stage_release_binds_card_and_state_without_resuming",
           "tests/test_agent_recovery_cli.py::test_cli_stage_release_cannot_bypass_design_admission",
+          "tests/test_agent_recovery_loop.py::test_native_loop_jev_recovery_commits_complete_selection",
           "tests/test_agent_recovery_loop.py::test_native_loop_recovers_captured_policy_proposer_and_reviewer",
-          "tests/test_agent_recovery_loop.py::test_uncertain_call_does_not_hide_an_unrelated_storage_failure"
+          "tests/test_agent_recovery_loop.py::test_uncertain_call_does_not_hide_an_unrelated_storage_failure",
+          "tests/test_agent_stage_checkpoints.py::test_checkpoint_preserves_consumed_replacement_chain"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -6484,13 +6486,16 @@
           "src/edara/agent/model_transport.py",
           "src/edara/agent/native_loop.py",
           "src/edara/agent/run_control.py",
+          "src/edara/agent/runtime.py",
           "src/edara/agent/runtime_config.py",
           "src/edara/agent/runtime_export.py",
           "src/edara/agent/runtime_preflight.py",
+          "src/edara/agent/stage_checkpoints.py",
           "tests/test_agent_automatic_recovery.py",
           "tests/test_agent_model_recovery.py",
           "tests/test_agent_recovery_cli.py",
           "tests/test_agent_recovery_loop.py",
+          "tests/test_agent_stage_checkpoints.py",
           "tests/test_runtime_preflight.py"
         ]
       },
@@ -6522,11 +6527,13 @@
           "tests/test_agent_recovery_cli.py::test_cli_stage_release_cannot_bypass_design_admission",
           "tests/test_agent_stage_boundary.py::test_checkpoint_before_design_does_not_inherit_later_release",
           "tests/test_agent_stage_boundary.py::test_checkpoint_preserves_only_the_same_current_released_design",
-          "tests/test_agent_stage_boundary.py::test_crash_after_compile_is_caught_before_policy",
+          "tests/test_agent_stage_boundary.py::test_crash_around_compile_is_caught_before_policy",
           "tests/test_agent_stage_boundary.py::test_design_boundary_survives_resume_and_blocks_subject",
           "tests/test_agent_stage_boundary.py::test_explicit_release_binds_design_and_allows_collection",
           "tests/test_agent_stage_boundary.py::test_invalidated_design_does_not_reuse_its_release",
           "tests/test_agent_stage_boundary.py::test_oracle_report_has_no_expected_answers_and_reports_gap",
+          "tests/test_agent_stage_boundary.py::test_pending_collection_cannot_cross_unreleased_design",
+          "tests/test_agent_stage_boundary.py::test_reviewed_design_revision_requires_new_card_release",
           "tests/test_agent_store_v2.py::test_replay_version_bindings_do_not_depend_on_projections"
         ],
         "historical_backtest": {

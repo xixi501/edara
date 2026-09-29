@@ -165,22 +165,30 @@ def test_invalidated_design_does_not_reuse_its_release(ready_design, tmp_path, i
         assert store.verify(incremental=True)['verdict'] == 'passed'
 
 
-def test_crash_after_compile_is_caught_before_policy(ready_design, tmp_path, monkeypatch):
-    # Copy only the science completion prefix, omitting the later pause record.
+@pytest.mark.parametrize('crash_boundary', ['before_commit', 'after_commit'])
+def test_crash_around_compile_is_caught_before_policy(ready_design, tmp_path, monkeypatch, crash_boundary):
+    # Replay the exact durable prefix on either side of science completion,
+    # omitting the later operator pause. The earlier case retains its invocation.
     with AgentStateStoreV2.open(ready_design, codecs=CODECS, validators=VALIDATORS,
                               incremental_audit=True) as source:
         checkpoint = cp.list_checkpoints(source)[-1]
         from edara.agent.store_v2 import StateRef
-        source.copy_prefix_for_replay(tmp_path/'compile-crash', StateRef.parse(checkpoint['state_ref']))
+        completed = StateRef.parse(checkpoint['state_ref'])
+        retained = (source.view().state_ref_at(completed.sequence - 1)
+                    if crash_boundary == 'before_commit' else completed)
+        source.copy_prefix_for_replay(tmp_path/'compile-crash', retained)
     with AgentStateStoreV2.open(tmp_path/'compile-crash', codecs=CODECS, validators=VALIDATORS,
                               writable=True, rebuild_projections=True) as store:
         assert store.view().get('run_control', 'current')['status'] == 'running'
+        expected = 'waiting_for_design' if crash_boundary == 'before_commit' else 'awaiting_release'
+        assert boundary.status(store.view())['state'] == expected
         loop, policy, subject, _ = api.setup(store, tmp_path/'unused-compiler', initialize=False)
         try:
-            monkeypatch.setattr(policy, 'decide', lambda *_: pytest.fail('No post-design Policy request is allowed.'))
+            monkeypatch.setattr(policy, 'decide', lambda *_: pytest.fail('The captured compile requires no new Policy request.'))
             state = loop.step(created_at=api.NOW, policy_model=policy)
             assert state['status'] == 'paused' and state['reason_code'] == 'stage_boundary_reached'
-            assert not subject.calls
+            assert not subject.calls and not store.view().references('subject_calls')
+            assert boundary.status(store.view())['design']['execution_card_sha256'] == checkpoint['outputs']['execution_card_sha256']
             assert store.verify(incremental=True)['verdict'] == 'passed'
         finally:
             loop.research_context.close()
@@ -242,3 +250,112 @@ def test_checkpoint_before_design_does_not_inherit_later_release(ready_design, t
         assert store.view().get('run_control', 'current')['status'] == 'paused'
         with pytest.raises(boundary.StageBoundaryReached):
             boundary.assert_subject_allowed(store.view(), design['execution_card_sha256'])
+
+
+@pytest.mark.parametrize('binding', ['turn', 'invocation'])
+def test_pending_collection_cannot_cross_unreleased_design(ready_design, tmp_path, monkeypatch, binding):
+    from edara.agent.run_control import control_batch
+    from edara.agent.turn_state import pending_turn
+    from edara.agent.subject_api_skills import CAPABILITY
+
+    path = tmp_path/'pending-collection'
+    with open_copy(ready_design, path) as store:
+        # Reproduce a captured collection action from a writer which had already
+        # selected its next step. All state transitions retain the real validators.
+        store.commit(store.head(), control_batch(store, status='running', reason_code='resumed',
+                                                created_at=api.NOW))
+        loop, policy, subject, _ = api.setup(store, tmp_path/'unused-compiler', initialize=False)
+        try:
+            turn = loop.select_next(created_at=api.NOW, policy_model=policy)
+            assert turn['selected_action']['capability_id'] == CAPABILITY
+            turn_id = turn['turn_id']
+            if binding == 'invocation':
+                skill = loop.registry.resolve(CAPABILITY)
+                def interrupted(_):
+                    raise KeyboardInterrupt('Exit after collection invocation binding, before execution.')
+                with monkeypatch.context() as patch:
+                    patch.setattr(skill, 'execute', interrupted)
+                    with pytest.raises(KeyboardInterrupt):
+                        loop.execute_pending(created_at=api.NOW)
+                assert store.view().reference('turn_invocations', turn_id) is not None
+                # Even direct execution of a previously prepared Skill must hit
+                # the Subject preparation gate before its port is invoked.
+                with pytest.raises(boundary.StageBoundaryReached):
+                    loop.execute_pending(created_at=api.NOW)
+            saved_invocation = store.view().reference('turn_invocations', turn_id)
+            assert not subject.calls and not store.view().references('subject_calls')
+        finally:
+            loop.research_context.close()
+    with AgentStateStoreV2.open(path, codecs=CODECS, validators=VALIDATORS,
+                              writable=True, incremental_audit=True) as store:
+        loop, policy, subject, _ = api.setup(store, tmp_path/'unused-compiler', initialize=False)
+        try:
+            monkeypatch.setattr(policy, 'decide', lambda *_: pytest.fail('Do not replace the captured collection action.'))
+            state = loop.step(created_at=api.NOW, policy_model=policy)
+            assert state['status'] == 'paused' and state['reason_code'] == 'stage_boundary_reached'
+            assert pending_turn(store.view())['turn_id'] == turn_id
+            assert store.view().reference('turn_invocations', turn_id) == saved_invocation
+            assert not subject.calls and not store.view().references('subject_calls')
+            paused = store.head()
+            assert loop.resume(created_at=api.NOW, verify=False)['status'] == 'paused'
+            assert store.head() == paused
+            assert store.verify()['verdict'] == 'passed'
+        finally:
+            loop.research_context.close()
+
+
+def test_reviewed_design_revision_requires_new_card_release(ready_design, tmp_path, monkeypatch):
+    from edara.agent.native_proposal_state import derive_proposal_completion
+    from edara.agent.research_revision import apply
+    from edara.agent.store_v2 import ObjectRef
+
+    with open_copy(ready_design, tmp_path/'revised-design') as store:
+        original = boundary.status(store.view())['design']
+        boundary.release(store, execution_card_sha256=original['execution_card_sha256'],
+                         expected_state_ref=store.head(), created_at=api.NOW,
+                         reason='Discussion approved the original design only.')
+        old_release = boundary.status(store.view())['control_ref']
+        target = derive_proposal_completion(store.view())['material_refs']['experiment_plan']['sha256']
+        submitted = apply(store, expected=store.head(), target=target,
+                          instructions='Clarify the sample uncertainty without changing collection or the metric.',
+                          created_at=api.NOW)
+        monkeypatch.setattr(api, 'plan', native_plan)
+        loop, policy, subject, transports = api.setup(store, tmp_path/'unused-compiler', initialize=False)
+        try:
+            transports[0].delegate.experiment_extra['inconclusive_interpretation'] = (
+                'The revised bounded design describes these observations without population inference.')
+            policy.transport.preferred_prefix = 'node-' + submitted['request']['request_id']
+            assert loop.resume(created_at=api.NOW, verify=False)['status'] == 'running'
+            for _ in range(24):
+                state = loop.step(created_at=api.NOW, policy_model=policy)
+                assert not subject.calls and not store.view().references('subject_calls')
+                if state['status'] == 'paused':
+                    assert state['reason_code'] == 'stage_boundary_reached', state
+                    break
+            else:
+                pytest.fail('The actual design revision did not return to its operator boundary.')
+            current = boundary.status(store.view())['design']
+            assert current['execution_card_sha256'] != original['execution_card_sha256']
+            assert current['execution_id'] != original['execution_id']
+            assert current['state_ref'] != original['state_ref']
+            assert store.view().get('revision_outcomes', submitted['request']['request_id']) is not None
+            assert store.read_blob(ObjectRef.parse(old_release))
+            with pytest.raises(boundary.StageBoundaryReached):
+                boundary.assert_subject_allowed(store.view(), current['execution_card_sha256'])
+            before = store.head()
+            with pytest.raises(StateStoreError, match='current execution card'):
+                boundary.release(store, execution_card_sha256=original['execution_card_sha256'],
+                                 expected_state_ref=before, created_at=api.NOW,
+                                 reason='The old card is not authorization for this revision.')
+            assert store.head() == before
+            assert loop.resume(created_at=api.NOW, verify=False)['status'] == 'paused'
+            assert store.head() == before
+            boundary.release(store, execution_card_sha256=current['execution_card_sha256'],
+                             expected_state_ref=before, created_at=api.NOW,
+                             reason='Discussion separately approved the revised design.')
+            boundary.assert_subject_allowed(store.view(), current['execution_card_sha256'])
+            assert store.view().get('run_control', 'current')['status'] == 'paused'
+            assert not subject.calls and not store.view().references('subject_calls')
+            assert store.verify()['verdict'] == 'passed'
+        finally:
+            loop.research_context.close()

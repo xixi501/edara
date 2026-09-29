@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "3cffde830a53743326101dcc8479d88a5e64bd93f09fc975c4a1c7cfad11b477",
+    "feature_registry_fixed_tests_sha256": "533dedd25d3681cd6841fb77ff21efd41129f1aea5249196e27cd547fe42b62e",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -2779,8 +2779,10 @@
     {
       "current_file_path": "tests/test_agent_managed_recovery.py",
       "current_pytest_node_id": "tests/test_agent_managed_recovery.py::test_list_recovery_keeps_completed_partition_and_original_capsule",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X18"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "7283b47ad53a96f2769f4448170597ba2ae20582ff20ea960295b21ae807789a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
@@ -2793,8 +2795,10 @@
     {
       "current_file_path": "tests/test_agent_managed_recovery.py",
       "current_pytest_node_id": "tests/test_agent_managed_recovery.py::test_summary_recovery_keeps_saved_partition_and_pending_coverage",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X18"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "7283b47ad53a96f2769f4448170597ba2ae20582ff20ea960295b21ae807789a",
       "historical_node_ids": [],
       "historical_source_sha256": [],
@@ -6494,8 +6498,10 @@
     {
       "current_file_path": "tests/test_agent_retry_context_validation.py",
       "current_pytest_node_id": "tests/test_agent_retry_context_validation.py::test_old_capsule_is_still_rejected_without_a_bound_replacement",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X18"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "e0c83de38822909eed2b381107117c57377880d20734156fc4b9f797f626a02e",
       "historical_node_ids": [],
       "historical_source_sha256": [],
@@ -6508,8 +6514,10 @@
     {
       "current_file_path": "tests/test_agent_retry_context_validation.py",
       "current_pytest_node_id": "tests/test_agent_retry_context_validation.py::test_retry_cannot_bypass_current_list_admission",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X18"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "e0c83de38822909eed2b381107117c57377880d20734156fc4b9f797f626a02e",
       "historical_node_ids": [],
       "historical_source_sha256": [],
@@ -6522,8 +6530,10 @@
     {
       "current_file_path": "tests/test_agent_retry_context_validation.py",
       "current_pytest_node_id": "tests/test_agent_retry_context_validation.py::test_retry_projection_does_not_hide_untrusted_binding",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X18"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "e0c83de38822909eed2b381107117c57377880d20734156fc4b9f797f626a02e",
       "historical_node_ids": [],
       "historical_source_sha256": [],
@@ -6536,8 +6546,10 @@
     {
       "current_file_path": "tests/test_agent_retry_context_validation.py",
       "current_pytest_node_id": "tests/test_agent_retry_context_validation.py::test_retry_requires_the_exact_prior_request",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X18"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "e0c83de38822909eed2b381107117c57377880d20734156fc4b9f797f626a02e",
       "historical_node_ids": [],
       "historical_source_sha256": [],
@@ -6550,8 +6562,10 @@
     {
       "current_file_path": "tests/test_agent_retry_context_validation.py",
       "current_pytest_node_id": "tests/test_agent_retry_context_validation.py::test_retry_validates_current_work_without_rewriting_original_capsule",
-      "feature_registry_feature_ids": [],
-      "feature_registry_referenced": false,
+      "feature_registry_feature_ids": [
+        "P24-X18"
+      ],
+      "feature_registry_referenced": true,
       "file_sha256": "e0c83de38822909eed2b381107117c57377880d20734156fc4b9f797f626a02e",
       "historical_node_ids": [],
       "historical_source_sha256": [],

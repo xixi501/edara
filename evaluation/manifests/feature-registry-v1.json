@@ -6399,6 +6399,8 @@
           "tests/test_agent_automatic_recovery.py::test_transport_error_classifier_does_not_hide_local_failures",
           "tests/test_agent_automatic_recovery.py::test_v2_budget_failure_creates_no_interruption_or_replacement",
           "tests/test_agent_automatic_recovery.py::test_v2_fixed_cap_and_v1_manual_policy",
+          "tests/test_agent_managed_recovery.py::test_list_recovery_keeps_completed_partition_and_original_capsule",
+          "tests/test_agent_managed_recovery.py::test_summary_recovery_keeps_saved_partition_and_pending_coverage",
           "tests/test_agent_recovery_cli.py::test_cli_recovery_enable_persists_authority_without_resume_or_refresh",
           "tests/test_agent_recovery_cli.py::test_cli_recovery_rejects_bad_authority_before_state_change",
           "tests/test_agent_recovery_cli.py::test_cli_resume_until_arms_real_boundary_before_loop_resume",
@@ -6407,6 +6409,11 @@
           "tests/test_agent_recovery_loop.py::test_native_loop_jev_recovery_commits_complete_selection",
           "tests/test_agent_recovery_loop.py::test_native_loop_recovers_captured_policy_proposer_and_reviewer",
           "tests/test_agent_recovery_loop.py::test_uncertain_call_does_not_hide_an_unrelated_storage_failure",
+          "tests/test_agent_retry_context_validation.py::test_old_capsule_is_still_rejected_without_a_bound_replacement",
+          "tests/test_agent_retry_context_validation.py::test_retry_cannot_bypass_current_list_admission",
+          "tests/test_agent_retry_context_validation.py::test_retry_projection_does_not_hide_untrusted_binding",
+          "tests/test_agent_retry_context_validation.py::test_retry_requires_the_exact_prior_request",
+          "tests/test_agent_retry_context_validation.py::test_retry_validates_current_work_without_rewriting_original_capsule",
           "tests/test_agent_stage_checkpoints.py::test_checkpoint_preserves_consumed_replacement_chain"
         ],
         "historical_backtest": {
@@ -6481,7 +6488,8 @@
           "349f4509c40d85a4de153829a2a265c45ccfcc10",
           "654c4987304d44443957933b05775e01e4fe5dbb",
           "95688e16339d55e0978aa84b5c029e259fa0f3f6",
-          "d222ee81096a0a88b5aafe730066842dd77593cb"
+          "d222ee81096a0a88b5aafe730066842dd77593cb",
+          "ec75b12d5d9241296abbed3e4b59d2a8b193e92a"
         ],
         "paths": [
           "src/edara/agent/cli.py",
@@ -6514,11 +6522,11 @@
       ],
       "problem": "Short network interruptions require manual recovery and legacy runs cannot opt into automatic bounded replacement.",
       "result": {
-        "bound_commit": "d222ee81096a0a88b5aafe730066842dd77593cb",
+        "bound_commit": "ec75b12d5d9241296abbed3e4b59d2a8b193e92a",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/p24-x18-x19-recovery-acceptance-v1.json",
-        "schema_version": "edara.recovery-engineering-acceptance/v1",
-        "sha256": "9bca90c2f995e8dc4cc211cc4e5fc9085c4890e6d7b69136e4690751186fd588",
+        "location": "evaluation/manifests/p24-x18-managed-recovery-fix-v1.json",
+        "schema_version": "edara.managed-recovery-fix-acceptance/v1",
+        "sha256": "764da1b08524c1c9306c58c18257a42456a0536093dc8426722e4660a139e4d5",
         "verdict": "passed",
         "verdict_field": "verdict"
       },
@@ -6527,7 +6535,8 @@
           "349f4509c40d85a4de153829a2a265c45ccfcc10",
           "654c4987304d44443957933b05775e01e4fe5dbb",
           "95688e16339d55e0978aa84b5c029e259fa0f3f6",
-          "d222ee81096a0a88b5aafe730066842dd77593cb"
+          "d222ee81096a0a88b5aafe730066842dd77593cb",
+          "ec75b12d5d9241296abbed3e4b59d2a8b193e92a"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"

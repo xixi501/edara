@@ -44,6 +44,23 @@ def _provider_usage(raw: bytes):
         return None
 
 
+def _frozen_response_alias(view, *, base_url, model_id, response_model):
+    try:
+        config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+    except (ValueError, UnicodeError):
+        return False
+    if not isinstance(config, dict) or config.get('schema_version') != 'edara.api-research-config/v2':
+        return False
+    # A campaign may grow, but only this run's captured role and aliases authorize consumption.
+    if not any(role['base_url'] == base_url and role['identity']['model_id'] == model_id
+               for role in config['roles'].values()):
+        return False
+    policy = config.get('billing_policy') or {}
+    return any(row['base_url'] == base_url and row['model'] == model_id
+               and response_model in row.get('response_model_aliases', [model_id])
+               for row in policy.get('pricing', []))
+
+
 def read_provider_delivery(saved: bytes, *, model_id: str, usage, view=None):
     """Validate saved bytes identically during response reuse and state audit."""
     try:
@@ -78,7 +95,13 @@ def read_provider_delivery(saved: bytes, *, model_id: str, usage, view=None):
                 and attempt.get('model') == model_id == RESPONSE_MODEL_EXCEPTION['requested_model']
                 and response.get('model') == RESPONSE_MODEL_EXCEPTION['response_model']):
             exception = RESPONSE_MODEL_EXCEPTION
-    if not isinstance(response, dict) or response.get("model") != model_id and exception is None:
+    attempt = envelope['budget_attempt']
+    alias = (isinstance(response, dict) and response.get('model') != model_id
+        and view is not None and isinstance(attempt, dict)
+        and attempt.get('model') == model_id
+        and _frozen_response_alias(view, base_url=attempt.get('base_url'), model_id=model_id,
+                                   response_model=response.get('model')))
+    if not isinstance(response, dict) or response.get("model") != model_id and exception is None and not alias:
         raise StateStoreError("Saved provider response model identity is missing or differs.")
     if _provider_usage(raw) != usage:
         raise StateStoreError("Saved provider usage differs from its journal record.")
@@ -363,6 +386,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
         view = self.transport.journal.store.view()
         config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+        if _frozen_response_alias(view, base_url=self.transport.client.base_url,
+                model_id=self.transport.identity['model_id'], response_model=model):
+            return True
         return (config.get('response_model_exception') == RESPONSE_MODEL_EXCEPTION
                 and self.transport.client.base_url == RESPONSE_MODEL_EXCEPTION['base_url']
                 and self.transport.identity['model_id'] == RESPONSE_MODEL_EXCEPTION['requested_model']

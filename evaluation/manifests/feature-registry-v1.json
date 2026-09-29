@@ -6010,7 +6010,9 @@
       "acceptance": {
         "fixed_tests": [
           "tests/test_agent_campaign_budget.py::test_usd_pricing_amendment_preserves_funding_and_old_attempts",
-          "tests/test_agent_cli.py::test_autodl_reviewer_requires_exact_explicit_binding"
+          "tests/test_agent_cli.py::test_autodl_reviewer_requires_exact_explicit_binding",
+          "tests/test_agent_campaign_budget.py::test_usd_alias_amendment_preserves_previous_drift_and_limits",
+          "tests/test_agent_model_transport.py::test_response_alias_requires_frozen_endpoint_and_model_binding"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -6095,7 +6097,7 @@
           "P24-X13"
         ]
       },
-      "expected_behavior": "Explicit AutoDL reviewer identity and credential binding; append one sourced provider price with a hashed prior receipt, unchanged limits, scopes and all previous charges.",
+      "expected_behavior": "Explicit AutoDL reviewer identity and credential binding; append one sourced provider price with a hashed prior receipt, unchanged limits, scopes and all previous charges. Explicit response aliases can be appended with an immutable prior receipt; native delivery acceptance is limited to the endpoint, requested model and aliases captured in the new run configuration.",
       "feature_id": "P24-X15",
       "implementation": {
         "boundary": "New configurations and new runs only; no historical model, response, cost or scientific-state rewriting.",
@@ -6104,14 +6106,17 @@
           "src/edara/agent/campaign_budget.py",
           "src/edara/agent/campaign_pricing.py",
           "src/edara/agent/kernel_contracts.py",
+          "src/edara/agent/model_transport.py",
           "src/edara/agent/proposal_contracts.py",
           "src/edara/agent/research_contracts.py",
           "src/edara/agent/research_evidence_contracts.py",
           "src/edara/agent/research_model_ports.py",
           "src/edara/agent/runtime.py",
           "src/edara/agent/runtime_config.py",
+          "src/edara/llm/budget.py",
           "tests/test_agent_campaign_budget.py",
-          "tests/test_agent_cli.py"
+          "tests/test_agent_cli.py",
+          "tests/test_agent_model_transport.py"
         ]
       },
       "non_goals": [

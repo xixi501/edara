@@ -709,3 +709,60 @@ def test_usd_pricing_amendment_preserves_funding_and_old_attempts(tmp_path, monk
         with pytest.raises((StateStoreError, OSError, ValueError)):
             read_campaign_report(binding)
         (root/'research.json').write_bytes(current)
+
+
+def test_usd_alias_amendment_preserves_previous_drift_and_limits(tmp_path):
+    import hashlib
+    from edara.agent.campaign_budget import create_usd_campaign
+    from edara.agent.campaign_pricing import amend_usd_response_alias
+    from edara.llm.budget import pricing_extends
+    from budget_fixture import _policy, BASE_URL, MODEL
+    root = tmp_path/'usd'
+    binding = create_usd_campaign(root, policy=_policy(max_cost=20000000),
+                                  scope_limits_microusd={'local-comparison':100})
+    with CampaignLedger(binding, scope_id='prior') as ledger:
+        ledger.bind_request('old', 'a'*64)
+        reservation = ledger.reserve(base_url=BASE_URL, model=MODEL,
+                                     input_token_upper_bound=50, output_token_limit=10)
+        with pytest.raises(LLMBudgetError):
+            ledger.reconcile(reservation, response_model='Model-A', prompt_tokens=5,
+                             completion_tokens=2, total_tokens=7)
+    raw = (root/'research.json').read_bytes()
+    previous = json.loads(raw)
+    alias = dict(base_url=BASE_URL, model=MODEL, response_model='Model-A')
+    args = dict(alias=alias, expected_receipt_sha256=hashlib.sha256(raw).hexdigest(),
+                reason='Observed request/response case difference.')
+    amendment = amend_usd_response_alias(binding, **args)
+    with CampaignLedger(binding, scope_id='new') as ledger:
+        current = ledger.receipt()
+        assert current['attempts'] == previous['attempts']
+        assert current['totals'] == previous['totals']
+        assert current['attempts'][0]['status'] == 'billing_uncertain'
+        assert current['policy']['max_cost_microusd'] == 20000000
+        assert pricing_extends(previous['policy']['pricing'], current['policy']['pricing'])
+        ledger.bind_request('new', 'b'*64)
+        reservation = ledger.reserve(base_url=BASE_URL, model=MODEL,
+                                     input_token_upper_bound=50, output_token_limit=10)
+        ledger.reconcile(reservation, response_model='Model-A', prompt_tokens=5,
+                         completion_tokens=2, total_tokens=7)
+        assert ledger.attempt_record(reservation)['response_model'] == 'Model-A'
+    assert (root/'pricing-amendments'/(amendment['previous_receipt_sha256']+'.receipt.json')).read_bytes() == raw
+    current = (root/'research.json').read_bytes()
+    args['expected_receipt_sha256'] = hashlib.sha256(current).hexdigest()
+    with pytest.raises(StateStoreError, match='new explicit identity'):
+        amend_usd_response_alias(binding, **args)
+    target = json.loads(current)['policy']['pricing']
+    original = previous['policy']['pricing']
+    assert not pricing_extends(target, original)
+    target[0]['input_microusd_per_million_tokens'] += 1
+    assert not pricing_extends(original, target)
+    assert (root/'research.json').read_bytes() == current
+
+    forged = json.loads(current)
+    forged['pricing_epochs'][0]['policy'] = forged['policy']
+    forged['pricing_epochs'][0]['policy_sha256'] = forged['policy_sha256']
+    (root/'research.json').write_text(json.dumps(forged))
+    from edara.agent.campaign_budget import read_campaign_report
+    with pytest.raises((StateStoreError, LLMBudgetError)):
+        read_campaign_report(binding)
+    (root/'research.json').write_bytes(current)

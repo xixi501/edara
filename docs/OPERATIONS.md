@@ -194,3 +194,5 @@ PDF parser 子进程保持 `-I -B` 隔离，并由当前加载的 runtime 解析
 大型 literature list 在首个模型请求前按冻结 work IDs 和 capability-specific 输出预算进行容量预检，超限时先提交稳定 parent/child partitions；顺序、source refs、hash、coverage 和 StateRef 不变。小列表保持单次请求，已完成批次恢复时不重发。
 
 Parser retry identity now includes the acquired full-text index hash and parser configuration hash in the durable PDF parse execution, alongside the PDF hash, parser fingerprint, and source StateRef. A matching identity is terminal; only an audited input, configuration, or parser change can expose a new parse action.
+
+P24-X15 的响应别名可通过 `amend_usd_response_alias` 显式追加：必须绑定准确端点、请求模型与返回模型，保留修改前账本及原因，不变更价格、预算或旧调用。原生消费与恢复仅接受该 run 冻结配置中的角色绑定和 `response_model_aliases`；共享账本后续增加别名不会扩大旧 run 的消费权限。AutoDL 请求保留 `GLM-5.3-flash`，其已观察到的返回名 `glm-5.3-flash` 需显式列入新配置；原始返回名始终保留，禁止自动转换大小写。

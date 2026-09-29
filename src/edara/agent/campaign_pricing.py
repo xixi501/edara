@@ -1,6 +1,7 @@
 """Explicit additions to a USD campaign; never replace prices or renew funds."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 
@@ -9,12 +10,49 @@ from edara.llm.budget import policy_sha256, validate_budget_receipt
 from .store_v2 import StateStoreError, _checked_path
 
 SCHEMA = 'edara.campaign-pricing-amendment/v1'
+ALIAS_SCHEMA = 'edara.campaign-response-alias-amendment/v1'
 
 
 def _append(policy, price):
     target = dict(policy, pricing=[*policy['pricing'], price])
     policy_sha256(target)  # Includes duplicate endpoint/model and price validation.
     return target
+
+
+def _append_alias(policy, alias):
+    if not isinstance(alias, dict) or set(alias) != {'base_url', 'model', 'response_model'}:
+        raise StateStoreError('Response alias requires an exact endpoint, request and response model.')
+    rows = [dict(row) for row in policy['pricing']]
+    matches = [row for row in rows if (row['base_url'], row['model']) == (alias['base_url'], alias['model'])]
+    if len(matches) != 1 or alias['response_model'] in matches[0]['response_model_aliases']:
+        raise StateStoreError('Response alias requires an existing price and a new explicit identity.')
+    matches[0]['response_model_aliases'] = [*matches[0]['response_model_aliases'], alias['response_model']]
+    target = dict(policy, pricing=rows)
+    policy_sha256(target)
+    return target
+
+
+def _size(policy):
+    return len(policy['pricing']) + sum(len(row.get('response_model_aliases', [])) for row in policy['pricing'])
+
+
+def _with_policy(previous, target, *, is_alias):
+    updated = dict(previous, policy=target, policy_sha256=policy_sha256(target))
+    if previous['attempts'] and (is_alias or 'pricing_epochs' in previous):
+        from edara.llm.budget import REPRICED_RECEIPT_SCHEMA_VERSION
+        count = len(previous['attempts'])
+        if 'pricing_epochs' in previous:
+            epochs = copy.deepcopy(previous['pricing_epochs'])
+            if epochs[-1]['first_attempt'] > count:
+                raise StateStoreError('The current policy epoch must have a call before another amendment.')
+            epochs[-1]['last_attempt'] = count
+        else:
+            epochs = [dict(first_attempt=1, last_attempt=count, policy=previous['policy'],
+                           policy_sha256=previous['policy_sha256'])]
+        epochs.append(dict(first_attempt=count+1, last_attempt=None, policy=target,
+                           policy_sha256=updated['policy_sha256']))
+        updated.update(schema_version=REPRICED_RECEIPT_SCHEMA_VERSION, pricing_epochs=epochs)
+    return updated
 
 
 def effective_policy(root, manifest, binding, receipt):
@@ -25,8 +63,10 @@ def effective_policy(root, manifest, binding, receipt):
         return policy
     archive = _checked_path(root / 'pricing-amendments')
     amendment = json.loads(_checked_path(archive / (receipt['policy_sha256'] + '.json')).read_bytes())
-    if (set(amendment) != {'schema_version', 'binding', 'reason', 'previous_receipt_sha256', 'target_policy', 'price'}
-            or amendment['schema_version'] != SCHEMA or amendment['binding'] != binding
+    is_alias = amendment.get('schema_version') == ALIAS_SCHEMA
+    field, extend = ('alias', _append_alias) if is_alias else ('price', _append)
+    if (set(amendment) != {'schema_version', 'binding', 'reason', 'previous_receipt_sha256', 'target_policy', field}
+            or amendment['schema_version'] not in {SCHEMA, ALIAS_SCHEMA} or amendment['binding'] != binding
             or not isinstance(amendment['reason'], str) or not amendment['reason'].strip()
             or amendment['target_policy'] != policy):
         raise StateStoreError('USD pricing change lacks its explicit bound amendment.')
@@ -39,17 +79,33 @@ def effective_policy(root, manifest, binding, receipt):
     previous = json.loads(raw)
     validate_budget_receipt(previous)
     # Check strict growth before following the chain, so it cannot cycle.
-    if (len(policy['pricing']) != len(previous['policy']['pricing']) + 1
-            or policy != _append(previous['policy'], amendment['price'])
+    if (_size(policy) <= _size(previous['policy'])
+            or policy != extend(previous['policy'], amendment[field])
             or receipt['attempts'][:len(previous['attempts'])] != previous['attempts']):
         raise StateStoreError('USD pricing amendment changed limits, prices or previous attempts.')
+    expected = _with_policy(previous, policy, is_alias=is_alias)
+    if (receipt['schema_version'] != expected['schema_version']
+            or receipt.get('pricing_epochs') != expected.get('pricing_epochs')):
+        raise StateStoreError('USD amendment changed historical policy epochs.')
     effective_policy(root, manifest, binding, previous)
     return policy
 
 
 def amend_usd_campaign_pricing(binding, *, price, expected_receipt_sha256, reason):
     """Append one authorized price while preserving the manifest and all charges."""
+    return _amend(binding, change=price, expected_receipt_sha256=expected_receipt_sha256,
+                  reason=reason, is_alias=False)
+
+
+def amend_usd_response_alias(binding, *, alias, expected_receipt_sha256, reason):
+    """Append one observed response identity; retain historical failures and costs."""
+    return _amend(binding, change=alias, expected_receipt_sha256=expected_receipt_sha256,
+                  reason=reason, is_alias=True)
+
+
+def _amend(binding, *, change, expected_receipt_sha256, reason, is_alias):
     from .campaign_budget import USD_SCHEMA, _directory, _lock, _effective_campaign
+    field, extend = ('alias', _append_alias) if is_alias else ('price', _append)
     if (set(binding) != {'directory', 'manifest_sha256', 'bucket'} or binding['bucket'] != 'research'
             or not isinstance(reason, str) or not reason.strip()):
         raise StateStoreError('Pricing addition needs an explicit research binding and reason.')
@@ -69,11 +125,11 @@ def amend_usd_campaign_pricing(binding, *, price, expected_receipt_sha256, reaso
         policy, _ = _effective_campaign(root, manifest, binding, previous)
         if any(row['status'] == 'reserved' for row in previous['attempts']):
             raise StateStoreError('Resolve or retain interrupted reservations before adding a price.')
-        target = _append(policy, price)
-        updated = dict(previous, policy=target, policy_sha256=policy_sha256(target))
+        target = extend(policy, change)
+        updated = _with_policy(previous, target, is_alias=is_alias)
         validate_budget_receipt(updated)
-        amendment = dict(schema_version=SCHEMA, binding=dict(binding), reason=reason,
-            previous_receipt_sha256=expected_receipt_sha256, target_policy=target, price=dict(price))
+        amendment = dict(schema_version=ALIAS_SCHEMA if is_alias else SCHEMA, binding=dict(binding), reason=reason,
+            previous_receipt_sha256=expected_receipt_sha256, target_policy=target, **{field:dict(change)})
         archive = _checked_path(root / 'pricing-amendments')
         archive.mkdir(exist_ok=True)
         snapshot = _checked_path(archive / (expected_receipt_sha256 + '.receipt.json'))

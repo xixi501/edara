@@ -604,3 +604,55 @@ def test_provider_model_names_preserve_case_without_relaxing_endpoint_ids():
     assert read_provider_delivery(saved, model_id='GLM-5.3-flash', usage=usage)[0]['model'] == 'GLM-5.3-flash'
     with pytest.raises(StateStoreError, match='identity'):
         read_provider_delivery(saved, model_id='glm-5.3-flash', usage=usage)
+
+
+@pytest.mark.parametrize('binding', ['allowed', 'old_schema', 'missing_alias', 'wrong_endpoint', 'wrong_requested_model'])
+def test_response_alias_requires_frozen_endpoint_and_model_binding(tmp_path, monkeypatch, binding):
+    import copy
+    from edara.agent.model_transport import read_provider_delivery, NativeResearchJSONModel
+    policy = _policy()
+    policy['pricing'][0]['response_model_aliases'].append('Model-A')
+    config = dict(schema_version='edara.api-research-config/v2', billing_policy=copy.deepcopy(policy),
+                  roles={'proposer':dict(identity=IDENTITY, base_url=BASE_URL)})
+    if binding == 'old_schema': config['schema_version'] = 'edara.api-research-config/v1'
+    if binding == 'missing_alias': config['billing_policy']['pricing'][0]['response_model_aliases'] = [MODEL]
+    if binding == 'wrong_endpoint': config['roles']['proposer']['base_url'] = 'https://different.test'
+    if binding == 'wrong_requested_model': config['roles']['proposer']['identity'] = dict(IDENTITY,model_id='other')
+    raw = response_bytes(model='Model-A')
+    usage = dict(input_tokens=5,output_tokens=2,total_tokens=7)
+    attempt = dict(base_url=BASE_URL,model=MODEL)
+    saved = json.dumps(dict(schema_version='edara.agent-provider-delivery/v1',
+        provider_response_base64=base64.b64encode(raw).decode(),budget_attempt=attempt)).encode()
+    with create(tmp_path,config=config) as store:
+        runner = transport(store,LLMBudgetLedger(_policy(),tmp_path/'billing.json'))
+        native = NativeResearchJSONModel(runner,role='proposer',context_factory=None,parameters=PARAMETERS)
+        assert native.accepts_response_model('Model-A') is (binding == 'allowed')
+        assert not native.accepts_response_model('unrelated')
+        if binding == 'allowed':
+            response, _ = read_provider_delivery(saved,model_id=MODEL,usage=usage,view=store.view())
+            assert response['model'] == 'Model-A'
+        else:
+            with pytest.raises(StateStoreError,match='model identity'):
+                read_provider_delivery(saved,model_id=MODEL,usage=usage,view=store.view())
+
+
+def test_explicit_alias_response_reopens_without_call_or_fee_duplication(tmp_path,monkeypatch):
+    import sys
+    policy = _policy()
+    policy['pricing'][0]['response_model_aliases'].append('Model-A')
+    monkeypatch.setattr(sys.modules[__name__], '_policy', lambda: policy)
+    config = dict(schema_version='edara.api-research-config/v2',billing_policy=policy,
+                  roles={'proposer':dict(identity=IDENTITY,base_url=BASE_URL)})
+    ledger = LLMBudgetLedger(policy,tmp_path/'billing.json')
+    requests=[]
+    fake_http(monkeypatch,response_bytes(model='Model-A'),requests)
+    with create(tmp_path,config=config) as store:
+        call,_ = prepare(store)
+        result=transport(store,ledger).obtain(call)
+        receipt=ledger.receipt()
+        assert receipt['attempts'][0]['response_model']=='Model-A'
+    with reopen(tmp_path) as store:
+        assert transport(store,ledger).obtain(call)==result
+        assert ledger.receipt()==receipt
+        assert len(requests)==1 and requests[0]['model']==MODEL
+        assert store.verify()['verdict']=='passed'

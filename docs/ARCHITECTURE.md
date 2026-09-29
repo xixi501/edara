@@ -12,7 +12,7 @@ P24-X14 的 `edara.api-analysis-plan/v2` 不允许模型提供 expected。oracle
 
 USD campaign v2 用一个不可重置的价格账本覆盖研究角色、辅助判断与 Subject。局部比较 scope 上限属于同一总额；旧 CNY campaign 和 Subject 独立账本仍按其原契约处理。
 
-P24-X15 允许显式授权后为同一 USD campaign 追加一个供应商价格。`campaign_pricing.py` 保存原账本快照和带哈希的变更记录，只追加端点与模型，不改变总额度、scope、原费率或历史调用。更新前要求处理在途 reservation；提交中断仅能复用完全相同的变更记录。新 Reviewer 配置可绑定 AutoDL 的 `GLM-5.3-flash`、端点与 `AUTODL_API_KEY`；模型名保留供应商大小写，能力和端点标识仍遵守原格式。新配置用于新 run，旧 run 不迁移。
+P24-X15 允许显式授权后为同一 USD campaign 追加一个供应商价格。`campaign_pricing.py` 保存原账本快照和带哈希的变更记录，只追加端点、模型或明确返回别名，不改变总额度、scope、原费率或历史调用。更新前要求处理在途 reservation；提交中断仅能复用完全相同的变更记录。新 Reviewer 配置可绑定 AutoDL 的 `GLM-5.3-flash`、端点与 `AUTODL_API_KEY`；模型名保留供应商大小写，能力和端点标识仍遵守原格式。新配置用于新 run，旧 run 不迁移。
 
 统一入口是原始 topic。原文及用户参考 URL 按 edara.research-topic-input/v3 捕获；URL 是未核验线索，必须取得来源、原文片段和独立评审后才可进入 Evidence。
 
@@ -206,3 +206,5 @@ PDF 解析使用同一固定隔离 bootstrap 做 worker preflight 和真实子�
 冻结 list work 在第一次调用前检查 capability-specific 输出上界。超限时先提交二分 parent/child partition，再执行子批次；每个 child 继续引用完整原始字段和原 StateRef。这个预检只解决已知的必然截断，不改变上下文窗口、研究目标或证据字段。
 
 PDF parse observations bind the source PDF, full-text index, parser fingerprint, parser configuration hash, and source StateRef through the execution record. The Policy router suppresses a retry when that identity is unchanged and preserves the failed observation for provenance.
+
+P24-X15 的响应别名可通过 `amend_usd_response_alias` 显式追加：必须绑定准确端点、请求模型与返回模型，保留修改前账本及原因，不变更价格、预算或旧调用。原生消费与恢复仅接受该 run 冻结配置中的角色绑定和 `response_model_aliases`；共享账本后续增加别名不会扩大旧 run 的消费权限。AutoDL 请求保留 `GLM-5.3-flash`，其已观察到的返回名 `glm-5.3-flash` 需显式列入新配置；原始返回名始终保留，禁止自动转换大小写。

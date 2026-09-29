@@ -147,7 +147,7 @@ def policy_sha256(policy: Mapping[str, object]) -> str:
 
 
 def pricing_extends(frozen: object, current: object) -> bool:
-    """Allow an unchanged pricing table with explicitly appended identities."""
+    """Allow unchanged prices with explicitly appended identities and aliases."""
     if not isinstance(frozen, list) or not isinstance(current, list):
         return False
     frozen_rows = {}
@@ -166,7 +166,19 @@ def pricing_extends(frozen: object, current: object) -> bool:
         if key in current_rows:
             return False
         current_rows[key] = row
-    return all(current_rows.get(key) == row for key, row in frozen_rows.items())
+    for key, row in frozen_rows.items():
+        updated = current_rows.get(key)
+        if updated == row:
+            continue
+        if not isinstance(updated, Mapping):
+            return False
+        old_aliases, new_aliases = row.get('response_model_aliases'), updated.get('response_model_aliases')
+        if (not isinstance(old_aliases, list) or not isinstance(new_aliases, list)
+                or new_aliases[:len(old_aliases)] != old_aliases
+                or {k:v for k,v in row.items() if k != 'response_model_aliases'}
+                   != {k:v for k,v in updated.items() if k != 'response_model_aliases'}):
+            return False
+    return True
 
 
 def policy_extends(frozen: Mapping[str, object], current: Mapping[str, object]) -> bool:

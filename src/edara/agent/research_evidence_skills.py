@@ -2611,13 +2611,13 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-statement-extract",
-            skill_version="v2" if native_gaps else "v1",
+            skill_version="v3" if native_gaps else "v1",
             capability_id=EVIDENCE_STATEMENT_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",
                 "evidence_plan_sha256": "sha256",
                 "parsed_index_sha256": "sha256",
-            } | ({"evidence_gap_sha256": "sha256"} if native_gaps else {}),
+            } | ({"evidence_gap_sha256": "sha256", "parsed_index_sha256s": "sha256_list"} if native_gaps else {}),
             output_schema={
                 "statement_count": "integer",
                 "statement_index_sha256": "sha256",
@@ -2647,14 +2647,13 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         atom_set = validate_technical_atom_set(
             self.workspace.read_json(str(inputs["atom_set_sha256"]))
         )
-        parsed_collection = validate_research_artifact_collection(
-            self.workspace.read_json(str(inputs["parsed_index_sha256"]))
-        )
-        if parsed_collection["collection_kind"] != "parsed_papers":
-            raise ArtifactValidationError("Evidence extraction requires parsed papers.")
+        source_indexes = inputs["parsed_index_sha256s"] if self.native_gaps else [inputs["parsed_index_sha256"]]
+        if inputs["parsed_index_sha256"] not in source_indexes:
+            raise ArtifactValidationError("Evidence primary source is outside its explicit source pool.")
+        parsed_items = _collection_items(self.workspace, source_indexes, "parsed_papers")
         parsed_papers = [
             validate_parsed_paper(self.workspace.read_json(str(item)))
-            for item in parsed_collection["items"]
+            for item in parsed_items
         ]
         chunk_indexes = [
             validate_source_chunk_index(
@@ -2725,7 +2724,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
                 if name != 'executor_calls':
                     usage[name] += int(batch_usage[name])
         parsed_by_candidate = {
-            str(item["candidate_id"]): (str(parsed_collection["items"][index]), item)
+            str(item["candidate_id"]): (str(parsed_items[index]), item)
             for index, item in enumerate(parsed_papers)
         }
         chunks = {

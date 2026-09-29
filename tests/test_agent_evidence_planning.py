@@ -622,3 +622,70 @@ def test_policy_admits_open_questions_through_the_native_loop(tmp_path):
         loop.step(created_at=fixture.NOW, policy_model=policy)
         assert any(n['capability_id'] == EVIDENCE_BIND_CAPABILITY and n['state'] == 'verified' for n in read_plan(store.view())['nodes'])
         assert store.verify()['verdict'] == 'passed'
+
+
+def test_initial_evidence_binds_all_active_parsed_sources(monkeypatch):
+    from edara.agent import research_capability_routing as routing
+    from edara.agent.research_evidence_skills import PDF_PARSE_CAPABILITY, EVIDENCE_QUERY_CAPABILITY
+    nodes = [dict(node_id=name, capability_id=PDF_PARSE_CAPABILITY, state=state, dependencies=[])
+             for name, state in [('earlier', 'verified'), ('latest', 'verified'), ('retired', 'invalidated')]]
+    context = SimpleNamespace(plan=dict(nodes=nodes),
+        store=SimpleNamespace(view=SimpleNamespace(get=lambda *_: {'status': 'running'})))
+    outputs = dict(earlier=dict(parsed_index_sha256='a'*64), latest=dict(parsed_index_sha256='b'*64),
+                   retired=dict(parsed_index_sha256='c'*64), query=dict(evidence_plan_sha256='d'*64))
+    coordinator = EvidenceGraphCoordinator()
+    reduction = coordinator.reduce_execution(context, dict(
+        skill_invocation=dict(capability_id=EVIDENCE_QUERY_CAPABILITY, plan_node_id='query'),
+        skill_result=dict(outputs=dict(evidence_plan_sha256='d'*64))))
+    node, = reduction.continuations
+    assert node['dependencies'] == ['earlier', 'latest', 'query']
+    nodes.append(dict(node_id='query', capability_id=EVIDENCE_QUERY_CAPABILITY, state='verified', dependencies=[]))
+    monkeypatch.setattr(routing, '_validated_store', lambda _: context.store)
+    monkeypatch.setattr(routing, 'outputs_by_node', lambda _: outputs)
+    monkeypatch.setattr(routing, 'latest_output', lambda _s, _c, field: {
+        'atom_set_sha256': 'e'*64, 'evidence_plan_sha256': 'd'*64, 'parsed_index_sha256': 'b'*64}[field])
+    inputs = coordinator.prepare_invocation(context, node)
+    assert inputs['parsed_index_sha256s'] == ['a'*64, 'b'*64]
+    assert inputs['parsed_index_sha256'] == 'a'*64
+    selected = dict(node, node_id='node-evidence-supplement-fixture', dependencies=['latest', 'query'])
+    monkeypatch.setattr('edara.agent.evidence_planning.current_gap_sha256', lambda _: 'f'*64)
+    inputs = coordinator.prepare_invocation(context, selected)
+    assert inputs['parsed_index_sha256s'] == ['b'*64]
+    assert inputs['evidence_gap_sha256'] == 'f'*64
+
+
+def test_explicit_evidence_source_pool_is_consumed_without_duplicates(tmp_path):
+    import evidence_fixture as f
+    from edara.agent.research_evidence_contracts import build_research_artifact_collection
+    from edara.agent.skill_contracts import build_skill_invocation
+    with f.open_store(tmp_path, create=True) as store:
+        registry, reviewer, _ = f.setup(store, initialize=True)
+        for _ in range(40):
+            skill, call, prepared = f.next_invocation(store, registry)
+            if call['capability_id'] == EVIDENCE_STATEMENT_CAPABILITY:
+                break
+            f.execute(store, skill, call, prepared, reviewer)
+        else:
+            pytest.fail('Fixture did not reach statement extraction.')
+        workspace = skill.workspace
+        original = workspace.read_json(call['inputs']['parsed_index_sha256'])
+        assert len(original['items']) > 1
+        split = [workspace.write_json(build_research_artifact_collection(
+            collection_kind='parsed_papers', source_sha256=original['source_sha256'], items=[item]))['sha256']
+            for item in original['items']]
+        # Include an overlapping collection. Each source is still consumed once.
+        inputs = dict(call['inputs'], parsed_index_sha256=split[-1],
+                      parsed_index_sha256s=[*split, call['inputs']['parsed_index_sha256']])
+        consumed = []
+        extract = skill.proposer.extract_statements
+        def observe(**kwargs):
+            consumed.extend(p['candidate_id'] for p in kwargs['parsed_papers'])
+            return extract(**kwargs)
+        skill.proposer.extract_statements = observe
+        invocation = build_skill_invocation(skill_spec=skill.skill_spec, source_state_ref=store.head().as_dict(),
+            plan_node_id=call['plan_node_id'], inputs=inputs,
+            granted_permissions=call['granted_permissions'], created_at=f.NOW)
+        result = skill.execute(invocation)
+        expected = [workspace.read_json(item)['candidate_id'] for item in original['items']]
+        assert sorted(consumed) == sorted(expected)
+        assert result['outputs']['statement_count'] > 0

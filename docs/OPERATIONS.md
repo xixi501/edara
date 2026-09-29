@@ -1,5 +1,7 @@
 # 配置、运行、恢复与审计
 
+原生证据提取 v3 的 `parsed_index_sha256s` 是完整且固定的来源范围。初始提取列出全部有效解析集合；定向补读仅列出已选择的集合。诊断漏读时同时检查计划依赖和这份列表，不以“最后一次解析结果”代替全部来源。已有运行继续使用原冻结源码；本次契约变更必须新建 run。
+
 ## Jev 新运行
 
 启用 Jev 使用 `edara.api-research-config/v2`，在 `decision_services.jev_passage_selector` 显式冻结 `typesafe/jev-1.13`、端点 `https://openrouter.ai/api`、协议 `openrouter_decisions`、变量名 `JEV`、返回身份允许列表及批次预算。调用为非流式 `POST /alpha/decisions`，请求不使用 chat messages、temperature 或 max_tokens。32k 窗口分配为输入 24k、输出核算 4k、安全余量 4k，每批最多十六个评分问题。[官方接口](https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request)

@@ -6144,6 +6144,96 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_evidence_planning.py::test_initial_evidence_binds_all_active_parsed_sources",
+          "tests/test_agent_evidence_planning.py::test_explicit_evidence_source_pool_is_consumed_without_duplicates"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs remain under their frozen runtime; new contracts use new runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.contracts",
+            "metric_id": "p24-x16-contracts",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "94546b8129c124667fe848d71d894a6bd7206778",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "a6735d036a45f0eb17a34572fb96c1567dd8d8958d4ca7403ae1cfbde5e519ba",
+        "inputs": [
+          {
+            "path": "src/edara/agent/research_capability_routing.py",
+            "sha256": "20480b3d71c89ec2914c5b63c1b7a9ebfe875a6fb32778e024768b09b7790730"
+          },
+          {
+            "path": "src/edara/agent/research_evidence_skills.py",
+            "sha256": "b35b99c930a9096c59c58e7751775e9e7746d679f246112dca047749f36bf7b1"
+          },
+          {
+            "path": "tests/evidence_fixture.py",
+            "sha256": "30ddab459f90734c50acbe3c49c43409ea1db08168a93feb42f25ae1aca6233c"
+          },
+          {
+            "path": "tests/test_agent_evidence_planning.py",
+            "sha256": "873a9e2465e2e99f0508ba704e94d9b2393e2d531b905edae2019b48c38cb85c"
+          }
+        ],
+        "observation": "Run 05 paused after four valid empty extraction responses from only the last peripheral source; earlier parsed sources were omitted."
+      },
+      "consumers": [
+        "Native research CLI, Policy, Skills, analysis and paper export"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X13"
+        ]
+      },
+      "expected_behavior": "The initial evidence extraction binds every verified parsed collection as plan dependencies and explicit v3 Skill inputs. A selected supplementary read remains restricted to its selected sources. Deduplicate identical source artifacts; retain independent relation review and scientific Gates.",
+      "feature_id": "P24-X16",
+      "implementation": {
+        "boundary": "New source-frozen runs only; historical empty responses and failed runs remain unchanged.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "tests/evidence_fixture.py",
+          "tests/test_agent_evidence_planning.py"
+        ]
+      },
+      "non_goals": [
+        "No model-written evidence authority, automatic scientific acceptance, or historical run migration."
+      ],
+      "problem": "Initial evidence extraction binds only the last parsed collection and silently excludes earlier active sources.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Explicit complete initial evidence source binding"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_experiment_handoff.py::test_https_fetcher_writes_into_precreated_temporary_file",
           "tests/test_experiment_handoff.py::test_resource_skill_reuses_local_acquires_public_and_defers_generated",

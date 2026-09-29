@@ -144,6 +144,7 @@ def complete_native_inputs(skill, inputs):
     inputs = dict(inputs)
     if skill.skill_spec["capability_id"] == EVIDENCE_STATEMENT_CAPABILITY and "evidence_gap_sha256" in skill.skill_spec["input_schema"]:
         inputs.setdefault("evidence_gap_sha256", ZERO_SHA256)
+        inputs.setdefault("parsed_index_sha256s", [inputs["parsed_index_sha256"]])
     return inputs
 
 

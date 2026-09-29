@@ -1274,11 +1274,17 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                 EVIDENCE_COVERAGE_CAPABILITY,
                 result["outputs"]["evidence_graph_sha256"],
             )
+        dependencies = [node_id]
+        if capability_id == EVIDENCE_QUERY_CAPABILITY and context.store.view.get("run_control", "current") is not None:
+            # Initial evidence uses the retained, active source pool. Freeze its
+            # provenance in the plan; a later source must not replace this pool.
+            dependencies.extend(item["node_id"] for item in context.plan["nodes"]
+                if item["capability_id"] == PDF_PARSE_CAPABILITY and item["state"] == "verified")
         return CapabilityReduction(
             continuations=(
                 ()
                 if successor is None
-                else (self._continuation(successor[0], [node_id], successor[1]),)
+                else (self._continuation(successor[0], dependencies, successor[1]),)
             )
         )
 
@@ -1397,6 +1403,12 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                 "focus_portfolio_sha256": focus_sha256,
             }
         if capability_id == EVIDENCE_STATEMENT_CAPABILITY:
+            # Selected supplemental reads already carry only their selected
+            # parse dependency. Initial extraction carries the complete pool.
+            parsed_sources = sorted({str(by_node[item["node_id"]]["parsed_index_sha256"])
+                for item in context.plan["nodes"] if item["node_id"] in node["dependencies"]
+                and item["capability_id"] == PDF_PARSE_CAPABILITY and item["state"] == "verified"})
+            native = context.store.view.get("run_control", "current") is not None
             from .evidence_planning import current_gap_sha256
             gap_sha256 = (
                 current_gap_sha256(context)
@@ -1423,6 +1435,7 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                     "evidence_gap_sha256": _latest_active_typed_artifact(
                         context, validate_evidence_gap
                     ),
+                    **({"parsed_index_sha256s": parsed_sources} if native else {}),
                 }
             inputs = {
                 "atom_set_sha256": str(
@@ -1443,7 +1456,11 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                     )
                 ),
             }
-            if context.store.view.get("run_control", "current") is not None:
+            if native:
+                if not parsed_sources:
+                    raise ArtifactValidationError("Native evidence extraction lacks explicit parsed source dependencies.")
+                inputs["parsed_index_sha256"] = parsed_sources[0]
+                inputs["parsed_index_sha256s"] = parsed_sources
                 inputs["evidence_gap_sha256"] = gap_sha256 or ZERO_SHA256
             return inputs
         if capability_id == EVIDENCE_RELATION_CAPABILITY:

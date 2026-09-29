@@ -6477,7 +6477,12 @@
       "feature_id": "P24-X18",
       "implementation": {
         "boundary": "Reuse existing StateStore, journal, campaign and runtime control. Preserve original runs and scientific gates.",
-        "commits": [],
+        "commits": [
+          "349f4509c40d85a4de153829a2a265c45ccfcc10",
+          "654c4987304d44443957933b05775e01e4fe5dbb",
+          "95688e16339d55e0978aa84b5c029e259fa0f3f6",
+          "d222ee81096a0a88b5aafe730066842dd77593cb"
+        ],
         "paths": [
           "src/edara/agent/cli.py",
           "src/edara/agent/connection_recovery.py",
@@ -6505,16 +6510,29 @@
         "General configuration migration"
       ],
       "problem": "Short network interruptions require manual recovery and legacy runs cannot opt into automatic bounded replacement.",
-      "result": null,
+      "result": {
+        "bound_commit": "d222ee81096a0a88b5aafe730066842dd77593cb",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x18-x19-recovery-acceptance-v1.json",
+        "schema_version": "edara.recovery-engineering-acceptance/v1",
+        "sha256": "9bca90c2f995e8dc4cc211cc4e5fc9085c4890e6d7b69136e4690751186fd588",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "349f4509c40d85a4de153829a2a265c45ccfcc10",
+          "654c4987304d44443957933b05775e01e4fe5dbb",
+          "95688e16339d55e0978aa84b5c029e259fa0f3f6",
+          "d222ee81096a0a88b5aafe730066842dd77593cb"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Automatic bounded recovery for research model transfers"
     },
     {
@@ -6600,7 +6618,12 @@
       "feature_id": "P24-X19",
       "implementation": {
         "boundary": "Reuse existing StateStore, journal, campaign and runtime control. Preserve original runs and scientific gates.",
-        "commits": [],
+        "commits": [
+          "349f4509c40d85a4de153829a2a265c45ccfcc10",
+          "654c4987304d44443957933b05775e01e4fe5dbb",
+          "95688e16339d55e0978aa84b5c029e259fa0f3f6",
+          "d222ee81096a0a88b5aafe730066842dd77593cb"
+        ],
         "paths": [
           "src/edara/agent/cli.py",
           "src/edara/agent/native_loop.py",
@@ -6622,16 +6645,29 @@
         "General configuration migration"
       ],
       "problem": "A design checkpoint does not stop scheduling before Subject collection.",
-      "result": null,
+      "result": {
+        "bound_commit": "d222ee81096a0a88b5aafe730066842dd77593cb",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x18-x19-recovery-acceptance-v1.json",
+        "schema_version": "edara.recovery-engineering-acceptance/v1",
+        "sha256": "9bca90c2f995e8dc4cc211cc4e5fc9085c4890e6d7b69136e4690751186fd588",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "349f4509c40d85a4de153829a2a265c45ccfcc10",
+          "654c4987304d44443957933b05775e01e4fe5dbb",
+          "95688e16339d55e0978aa84b5c029e259fa0f3f6",
+          "d222ee81096a0a88b5aafe730066842dd77593cb"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Persistent design discussion boundary"
     },
     {

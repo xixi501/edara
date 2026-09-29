@@ -142,6 +142,16 @@ def test_native_loop_jev_recovery_commits_complete_selection(tmp_path, monkeypat
     initialize = flow.initialize_task
 
     def initialize_jev(store, root):
+        auth = json.loads(store.read_blob(ObjectRef.parse(root['budget_capsule'])))
+        # The surrounding native roles are free fixture transports, but the
+        # priced run summary still needs an explicit price for each identity.
+        for role in auth['roles'].values():
+            identity = (role['base_url'], role['identity']['model_id'])
+            if not any((row['base_url'], row['model']) == identity for row in billing['pricing']):
+                billing['pricing'].append(dict(base_url=identity[0], model=identity[1],
+                    response_model_aliases=[identity[1]], input_microusd_per_million_tokens=0,
+                    output_microusd_per_million_tokens=0, source_checked_on='2026-09-29',
+                    source_url='https://offline.invalid/pricing'))
         config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
         config.update(billing_policy=billing, model_call_recovery=dict(recovery.AUTOMATIC_POLICY))
         root['config_capsule'] = store.put_blob('run_capsule', CAPSULE_SCHEMA,

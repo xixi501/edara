@@ -266,8 +266,16 @@ def test_pending_collection_cannot_cross_unreleased_design(ready_design, tmp_pat
                                                 created_at=api.NOW))
         loop, policy, subject, _ = api.setup(store, tmp_path/'unused-compiler', initialize=False)
         try:
-            turn = loop.select_next(created_at=api.NOW, policy_model=policy)
-            assert turn['selected_action']['capability_id'] == CAPABILITY
+            from edara.agent.discovery_planning import prepare_discovery_batch
+            for _ in range(4):
+                turn = loop.select_next(created_at=api.NOW, policy_model=policy)
+                assert turn['selected_action']['capability_id'] == CAPABILITY
+                if turn['selected_action']['action_type'] == 'execute_skill':
+                    break
+                assert turn['selected_action']['action_type'] == 'propose_plan_delta'
+                store.commit(store.head(), prepare_discovery_batch(store, turn, created_at=api.NOW))
+            else:
+                pytest.fail('No actual pending collection execution was selected.')
             turn_id = turn['turn_id']
             if binding == 'invocation':
                 skill = loop.registry.resolve(CAPABILITY)

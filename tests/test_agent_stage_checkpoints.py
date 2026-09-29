@@ -1,0 +1,314 @@
+import copy
+import json
+
+import pytest
+
+import runtime_fixture as fixture
+from edara.agent import runtime, stage_checkpoints as cp
+from edara.agent.execution_state import read_skill_executions
+from edara.agent.store_v2 import StateRef, StateStoreError
+
+
+@pytest.fixture(scope='module')
+def frozen_atoms(tmp_path_factory):
+    directory = tmp_path_factory.mktemp('stable-checkpoints')
+    topic = directory/'topic.md'
+    topic.write_text('Study bounded iterative correction.', encoding='utf-8')
+    run = directory/'original'
+    with runtime.create_run(run, topic_path=topic, config=fixture.configuration('evidence-prefix'),
+                            target='evidence-prefix', ports_builder=fixture.build_ports) as task:
+        for _ in range(80):
+            status = task.loop.step(created_at=runtime.now(), policy_model=task.policy)
+            rows = cp.list_checkpoints(task.store)
+            if rows and rows[-1]['stage'] == 'atoms_reviewed':
+                break
+            assert status['status'] == 'running', status
+        else:
+            pytest.fail('No stable atom checkpoint was produced.')
+        # Simulate a later engineering failure. It must remain in the old run.
+        task.loop.pause(created_at=runtime.now(), reason_code='engineering_failure',
+                        diagnostic={'error_type': 'FixtureFailure', 'message': 'Fail after atom review.'})
+        head = task.store.head()
+    return run, head
+
+
+def changed_report(store, *, impact='evidence_ready'):
+    before = cp.list_checkpoints(store)[-1]['sources']
+    after = dict(before, **{'agent/future_analysis_fix.py': 'a'*64})
+    changes = cp.change_template(before, after)
+    changes['changes'][0].update(invalidates_from=impact, reason='Synthetic later-stage fix.')
+    return after, cp.preview(store, changes, after)
+
+
+def test_negative_atom_review_is_a_stable_result(tmp_path, monkeypatch):
+    from edara.agent.research_list import single_batch
+    def reject(self, atom_set):
+        return single_batch([dict(atom_id=item['atom_id'], verdict='rejected',
+                                  reason_code='unsupported_source') for item in atom_set['atoms']],
+                            None, fixture.r.ZERO_USAGE)
+    monkeypatch.setattr(fixture.r.FakeAtomReviewer, 'review_atoms', reject)
+    topic = tmp_path/'topic.md'
+    topic.write_text('Study bounded iterative correction.', encoding='utf-8')
+    with runtime.create_run(tmp_path/'negative-review', topic_path=topic,
+                            config=fixture.configuration('evidence-prefix'), target='evidence-prefix',
+                            ports_builder=fixture.build_ports) as task:
+        for _ in range(80):
+            status = task.loop.step(created_at=runtime.now(), policy_model=task.policy)
+            points = cp.list_checkpoints(task.store)
+            reviews = [row for row in read_skill_executions(task.store.view())
+                       if row['skill_invocation']['capability_id'] == 'literature.atom.review']
+            if reviews:
+                assert points and points[-1]['stage'] == 'atoms_reviewed'
+                point = points[-1]
+                assert point['outputs']['accepted_count'] == 0
+                review = task.store.view().get('research_artifacts', point['outputs']['atom_review_sha256'])
+                assert review['status'] == 'revision_required'
+                assert all(item['verdict'] == 'rejected' for item in review['items'])
+                node = task.store.view().get('plan_nodes', reviews[-1]['skill_invocation']['plan_node_id'])
+                assert node['node']['state'] == 'failed'
+                assert changed_report(task.store)[1]['selected'] == point
+                break
+            assert status['status'] == 'running', status
+        else:
+            pytest.fail('The negative review was not preserved as a stable result.')
+
+
+def test_restore_atom_checkpoint_skips_finished_prefix(frozen_atoms, tmp_path, monkeypatch):
+    run, head = frozen_atoms
+    with cp.open_checkpoint_source(run) as source:
+        before, report = changed_report(source)
+        assert report['selected']['stage'] == 'atoms_reviewed'
+        monkeypatch.setattr(runtime, 'package_sources', lambda: before)
+        result = cp.restore(source, report, tmp_path/'continued', created_at=runtime.now())
+        assert source.head() == head
+        assert result['new_model_calls'] == 0
+        inherited = dict(source.view(StateRef.parse(report['selected']['state_ref'])).references('executions'))
+    with runtime.resume_run(tmp_path/'continued', ports_builder=fixture.build_ports) as task:
+        assert cp.execution_scope(task.store.view()) == result['branch_id']
+        task.loop.step(created_at=runtime.now(), policy_model=task.policy)
+        current = dict(task.store.view().references('executions'))
+        assert all(current[k] == ref for k, ref in inherited.items())
+        later = [e['skill_invocation']['capability_id'] for e in read_skill_executions(task.store.view())
+                 if e['skill_invocation']['invocation_id'] not in inherited]
+        assert not set(later) & {'literature.search', 'literature.pdf.parse', 'literature.passage.rank',
+                                'literature.atom.plan', 'literature.atom.extract', 'literature.atom.review'}
+        assert task.store.verify()['verdict'] == 'passed'
+
+
+def test_impact_falls_back_and_unreviewed_changes_block(frozen_atoms):
+    with cp.open_checkpoint_source(frozen_atoms[0]) as store:
+        _, report = changed_report(store, impact='atoms_reviewed')
+        assert report['selected']['stage'] == 'parsed'
+        _, blocked = changed_report(store, impact='parsed')
+        assert blocked['selected'] is None
+        new, original = changed_report(store)
+        incomplete = copy.deepcopy(original['changes'])
+        incomplete['changes'][0]['reason'] = ''
+        assert cp.preview(store, incomplete, new)['selected'] is None
+
+
+def test_active_writer_blocks_restore_before_creating_directory(frozen_atoms, tmp_path, monkeypatch):
+    with runtime.open_store(frozen_atoms[0], writable=True):
+        with cp.open_checkpoint_source(frozen_atoms[0]) as source:
+            new, report = changed_report(source)
+            monkeypatch.setattr(runtime, 'package_sources', lambda: new)
+            with pytest.raises(StateStoreError, match='writer lock'):
+                cp.restore(source, report, tmp_path/'active-source', created_at=runtime.now())
+            assert not (tmp_path/'active-source').exists()
+
+
+def test_later_scientific_invalidation_prevents_resurrection(frozen_atoms, tmp_path, monkeypatch):
+    from edara.agent.plan_state import read_plan, prepare_plan_updates
+    from edara.agent.run_control import control_batch
+    from edara.agent.store_v2 import CommitBatch
+    with cp.open_checkpoint_source(frozen_atoms[0]) as source:
+        new, report = changed_report(source)
+        monkeypatch.setattr(runtime, 'package_sources', lambda: new)
+        cp.restore(source, report, tmp_path/'revised', created_at=runtime.now())
+    with runtime.open_store(tmp_path/'revised', writable=True) as store:
+        store.commit(store.head(), control_batch(store, status='running', reason_code='resumed',
+                                               created_at=runtime.now()))
+        plan = read_plan(store.view())
+        for node in plan['nodes']:
+            if node['capability_id'] == 'literature.atom.review':
+                node['state'] = 'invalidated'
+        updates = prepare_plan_updates(store, expected_head=store.head(), plan_id=plan['plan_id'],
+                                       nodes=plan['nodes'], created_at=runtime.now())
+        control = control_batch(store, status='paused', reason_code='fixture_scientific_revision',
+                                created_at=runtime.now())
+        store.commit(store.head(), CommitBatch((*updates, *control.updates), reason='fixture_scientific_revision'))
+        fresh = cp.preview(store, report['changes'], new)
+        assert fresh['selected']['stage'] == 'parsed'
+        rejected = next(r for r in fresh['candidates'] if r['checkpoint']['stage'] == 'atoms_reviewed')
+        assert not rejected['compatible'] and 'invalidated' in rejected['error']
+
+
+def test_later_material_cycle_retains_prior_analysis_impact():
+    class View:
+        def references(self, collection):
+            return [('earlier-analysis', 'analysis.primary.run'), ('later-parse', 'literature.pdf.parse')]
+        def read_object(self, ref):
+            return {'invocation': {'capability_id': ref}}
+    through = cp.retained_through(View())
+    assert through == 'analysis'
+    changes = cp.change_template({}, {'agent/analysis.py': 'a'*64})
+    changes['changes'][0].update(invalidates_from='analysis', reason='Correct the analysis implementation.')
+    assert cp.check_changes(changes, {}, {'agent/analysis.py': 'a'*64}, through)
+    assert not cp.check_changes(changes, {}, {'agent/analysis.py': 'a'*64}, 'data_collected')
+
+
+def test_unknown_subject_suffix_blocks_continuation(frozen_atoms, monkeypatch):
+    with cp.open_checkpoint_source(frozen_atoms[0]) as store:
+        view = store.view
+        head = view()
+        class UnknownSubjectHead:
+            def __getattr__(self, name): return getattr(head, name)
+            def references(self, collection):
+                return [('uncertain-subject', 'unknown-ref')] if collection == 'subject_calls' else head.references(collection)
+            def read_object(self, ref):
+                return {'phase': 'dispatched'} if ref == 'unknown-ref' else head.read_object(ref)
+        monkeypatch.setattr(store, 'view', lambda reference=None: UnknownSubjectHead() if reference is None else view(reference))
+        _, report = changed_report(store)
+        assert report['selected'] is None
+        assert report['unfinished_source_calls'][-1]['call_id'] == 'uncertain-subject'
+        assert all('Unknown dispatched Subject' in row['error'] for row in report['candidates'])
+
+
+def test_tampered_preview_refused_without_destination(frozen_atoms, tmp_path, monkeypatch):
+    with cp.open_checkpoint_source(frozen_atoms[0]) as store:
+        new, report = changed_report(store)
+        monkeypatch.setattr(runtime, 'package_sources', lambda: new)
+        report['selected']['outputs'] = {}
+        with pytest.raises(StateStoreError, match='preview changed'):
+            cp.restore(store, report, tmp_path/'bad', created_at=runtime.now())
+        assert not (tmp_path/'bad').exists()
+
+
+@pytest.mark.parametrize('boundary', ['before_commit', 'after_commit'])
+def test_prefix_copy_failure_stays_nonresumable(frozen_atoms, tmp_path, monkeypatch, boundary):
+    with cp.open_checkpoint_source(frozen_atoms[0]) as source:
+        new, report = changed_report(source)
+        monkeypatch.setattr(runtime, 'package_sources', lambda: new)
+        if boundary == 'before_commit':
+            original = cp.validate_continuation_transition
+            def fail(view, batch):
+                original(view, batch)
+                if any(u.collection == 'checkpoint_continuations' for u in batch.updates):
+                    raise StateStoreError('Injected interruption before handoff commit')
+            monkeypatch.setattr(cp, 'validate_continuation_transition', fail)
+        else:
+            import edara.artifacts as artifacts
+            original = artifacts.atomic_write_json
+            def fail(path, value):
+                if path.name == 'checkpoint-restored.json':
+                    raise StateStoreError('Injected interruption after handoff commit')
+                return original(path, value)
+            monkeypatch.setattr(artifacts, 'atomic_write_json', fail)
+        with pytest.raises(StateStoreError, match='Injected'):
+            cp.restore(source, report, tmp_path/'partial', created_at=runtime.now())
+    with pytest.raises(StateStoreError, match='incomplete'):
+        runtime.open_store(tmp_path/'partial', writable=True)
+
+
+def test_corrupt_inherited_blob_fails_full_replay(frozen_atoms, tmp_path, monkeypatch):
+    from edara.agent.store_v2 import AgentStateStoreV2, ROOT_NAME
+    original = AgentStateStoreV2.copy_prefix_for_replay
+    def corrupt(store, destination, reference):
+        original(store, destination, reference)
+        blob = next((destination/ROOT_NAME/'blobs').iterdir())
+        blob.write_bytes(b'injected corruption')
+    with cp.open_checkpoint_source(frozen_atoms[0]) as source:
+        new, report = changed_report(source)
+        monkeypatch.setattr(runtime, 'package_sources', lambda: new)
+        monkeypatch.setattr(AgentStateStoreV2, 'copy_prefix_for_replay', corrupt)
+        with pytest.raises(StateStoreError):
+            cp.restore(source, report, tmp_path/'corrupt', created_at=runtime.now())
+        assert source.head() == frozen_atoms[1]
+        assert (tmp_path/'corrupt/control/checkpoint-building.json').exists()
+
+
+def test_repeated_restore_has_distinct_branch_without_copying_suffix(frozen_atoms, tmp_path, monkeypatch):
+    with cp.open_checkpoint_source(frozen_atoms[0]) as source:
+        new, report = changed_report(source)
+        monkeypatch.setattr(runtime, 'package_sources', lambda: new)
+        first = cp.restore(source, report, tmp_path/'one', created_at=runtime.now())
+        second = cp.restore(source, report, tmp_path/'two', created_at=runtime.now())
+        assert first['branch_id'] != second['branch_id']
+        assert first['research_run_id'] == second['research_run_id'] == source.run_id
+    with runtime.open_store(tmp_path/'one') as store:
+        assert len(cp.continuations(store.view())) == 1
+        assert store.view().get('run_control','current')['reason_code'] == 'checkpoint_restored'
+        assert store.head().sequence == report['selected']['state_ref']['sequence'] + 1
+
+
+def test_campaign_inherited_response_and_new_branch_charges_are_distinct(tmp_path):
+    from edara.agent.campaign_budget import CampaignLedger, create_usd_campaign
+    from budget_fixture import _policy, BASE_URL, MODEL
+    binding = create_usd_campaign(tmp_path/'campaign', policy=_policy(max_cost=20000000),
+                                  scope_limits_microusd={})
+    with CampaignLedger(binding, scope_id='original') as ledger:
+        ledger.bind_request('same-logical-call', 'a'*64)
+        old = ledger.reserve(base_url=BASE_URL, model=MODEL, input_token_upper_bound=10, output_token_limit=10)
+        old_row = ledger.attempt_record(old)
+        old_cost = ledger.report()['charged_cost_microusd']
+    with CampaignLedger(binding, scope_id='branch', ancestor_scopes=['original']) as ledger:
+        ledger.check_request(old_row, request_id='same-logical-call', request_sha256='a'*64)
+        assert ledger.report()['charged_cost_microusd'] == old_cost
+        ledger.bind_request('same-logical-call', 'b'*64)
+        new = ledger.reserve(base_url=BASE_URL, model=MODEL, input_token_upper_bound=10, output_token_limit=10)
+        assert new.reservation_id != old.reservation_id
+        assert ledger.report()['charged_cost_microusd'] > old_cost
+        with pytest.raises(StateStoreError, match='another campaign'):
+            ledger.check_request(old_row, request_id='same-logical-call', request_sha256='b'*64)
+
+
+def test_all_five_boundaries_and_data_restore_without_subject_calls(tmp_path, monkeypatch):
+    import api_research_fixture as api
+    from edara.agent.store_v2 import AgentStateStoreV2
+    source_path = tmp_path/'collected'
+    with api.open_store(source_path,
+            source_manifest={'runtime_schema':'edara.agent-runtime/v1', 'package_sources':runtime.package_sources()}) as store:
+        codecs, validators = tuple(store._codecs.values()), store._validators
+        loop, policy, subject, _ = api.setup(store, tmp_path/'unused-compiler')
+        try:
+            for _ in range(180):
+                status = loop.step(created_at=api.NOW, policy_model=policy)
+                rows = cp.list_checkpoints(store)
+                if rows and rows[-1]['stage'] == 'data_collected':
+                    break
+                assert status['status'] == 'running', status
+            else:
+                pytest.fail('No complete data checkpoint was reached.')
+            assert set(r['stage'] for r in rows) == set(cp.STAGES)
+            assert subject.calls
+            collection_sha = rows[-1]['outputs']['collection_sha256']
+            response_refs = dict(store.view().references('subject_calls'))
+            loop.pause(created_at=api.NOW)
+            new_sources = dict(runtime.package_sources(), **{'agent/analysis_fix.py':'c'*64})
+            change = cp.change_template(rows[-1]['sources'], new_sources)
+            change['changes'][0].update(invalidates_from='analysis', reason='Only analysis after complete collection changes.')
+            report = cp.preview(store, change, new_sources)
+            monkeypatch.setattr(runtime, 'package_sources', lambda: new_sources)
+            cp.restore(store, report, tmp_path/'analysis-retry', created_at=api.NOW)
+        finally:
+            loop.research_context.close()
+    with AgentStateStoreV2.open(tmp_path/'analysis-retry', codecs=codecs, validators=validators, writable=True) as store:
+        loop, policy, subject, _ = api.setup(store, tmp_path/'unused-compiler', initialize=False)
+        try:
+            loop.resume(created_at=api.NOW)
+            for _ in range(8):
+                status = loop.step(created_at=api.NOW, policy_model=policy)
+                new = [e for e in read_skill_executions(store.view())
+                       if e['skill_invocation']['source_state_ref']['sequence'] > report['selected']['state_ref']['sequence']]
+                if new:
+                    assert new[0]['skill_invocation']['capability_id'].startswith('analysis.')
+                    break
+                assert status['status'] == 'running', status
+            else:
+                pytest.fail('Restored data did not reach analysis.')
+            assert not subject.calls
+            assert dict(store.view().references('subject_calls')) == response_refs
+            assert store.view().reference('research_artifacts', collection_sha) is not None
+            assert store.verify()['verdict'] == 'passed'
+        finally:
+            loop.research_context.close()

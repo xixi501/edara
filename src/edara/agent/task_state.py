@@ -90,6 +90,8 @@ def validate_task_transition(view: StateReadView, batch: CommitBatch) -> None:
             raise StateStoreError("Task initialization must capture only its declared inputs and root.")
         return
     root = read_task_root(view)
+    from .stage_checkpoints import validate_continuation_transition
+    validate_continuation_transition(view, batch)
     if any(update.collection in {"inputs", "run_capsules"} for update in batch.updates):
         raise StateStoreError("Captured task inputs cannot change after initialization.")
     nodes = {key for key, _ in view.references("plan_nodes")}

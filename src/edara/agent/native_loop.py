@@ -498,6 +498,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         return self._finish(result, created_at)
 
     def _finish(self, result, created_at):
+        from .stage_checkpoints import record_latest
+        record_latest(self.store)
         return result
 
     def _uncertain_delivery(self):

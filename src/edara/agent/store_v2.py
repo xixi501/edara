@@ -210,7 +210,12 @@ class StateReadView:
     @property
     def source_manifest(self) -> Mapping[str, object]:
         """The immutable source binding, for compatibility-gated reducers."""
-        return MappingProxyType(dict(self.__store._metadata.get("source_manifest", {})))
+        manifest = dict(self.__store._metadata.get("source_manifest", {}))
+        rows = self.references('checkpoint_continuations')
+        if rows:
+            key, ref = max(rows, key=lambda row: self.version_sequence('checkpoint_continuations', row[0]))
+            manifest['package_sources'] = json.loads(self.read_blob(ref))['new_sources']
+        return MappingProxyType(manifest)
 
     def reference(self, collection: str, key: str) -> ObjectRef | None:
         return self.__state.get((_key(collection), _key(key)))
@@ -390,7 +395,7 @@ class AgentStateStoreV2:
             if rebuild_projections:
                 store.rebuild_projections(expected_head=expected_head)
             if audit_on_open:
-                store.verify(expected_head=expected_head, incremental=incremental_audit)
+                store.opening_audit = store.verify(expected_head=expected_head, incremental=incremental_audit)
             else:
                 head = store.head()
                 if expected_head is not None and head != expected_head:
@@ -989,3 +994,63 @@ class AgentStateStoreV2:
         except BaseException:
             connection.rollback()
             raise
+
+    def copy_prefix_for_replay(self, destination: Path, reference: StateRef):
+        """Copy an immutable prefix into an empty continuation directory.
+
+        References retain their research identity. A separate, audited execution
+        branch must be appended before this directory can be resumed.
+        """
+        from shutil import copyfile
+        target = _checked_path(destination)
+        if target == self.run_dir or self.run_dir in target.parents:
+            raise StateStoreError('A continuation must be outside its source run.')
+        if target.exists() and any(target.iterdir()):
+            raise StateStoreError('A continuation requires an empty destination.')
+        self.view(reference)
+        target.mkdir(parents=True, exist_ok=True)
+        root = target / ROOT_NAME
+        root.mkdir(parents=True, exist_ok=True)
+        marker = target / 'control' / 'checkpoint-building.json'
+        marker.write_bytes(canonical_bytes(reference.as_dict()))
+        database = root / 'state.sqlite3'
+        with open(filesystem_path(database), 'xb'):
+            pass
+        copied = sqlite3.connect(filesystem_path(database), isolation_level=None)
+        try:
+            self._connection.backup(copied)
+            copied.execute('BEGIN IMMEDIATE')
+            copied.execute('DELETE FROM current_state')
+            copied.execute('DELETE FROM state_versions')
+            copied.execute('DELETE FROM checkpoints')
+            copied.execute('DELETE FROM events WHERE sequence>?', (reference.sequence,))
+            # Only content reachable from retained events may enter the branch.
+            objects = {r[0]: r for r in copied.execute('SELECT * FROM objects')}
+            keep, pending = set(), []
+            for raw, in copied.execute('SELECT payload FROM events'):
+                pending.extend(re.findall(rb'\b[0-9a-f]{64}\b', raw))
+            while pending:
+                sha = pending.pop().decode('ascii')
+                if sha in keep or sha not in objects:
+                    continue
+                keep.add(sha)
+                row = objects[sha]
+                ref = ObjectRef(self.run_id, row[1], row[2], sha, row[3])
+                self._verified_content(ref)
+                raw = row[4] if row[4] is not None else self._blob_path(sha).read_bytes()
+                if row[5] is not None:
+                    path = root / 'blobs' / sha
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    copyfile(filesystem_path(self._blob_path(sha)), filesystem_path(path))
+                pending.extend(re.findall(rb'\b[0-9a-f]{64}\b', raw))
+            copied.executemany('DELETE FROM objects WHERE digest=?',
+                               [(sha,) for sha in objects if sha not in keep])
+            copied.commit()
+        finally:
+            copied.close()
+        topic = _checked_path(self.run_dir / 'inputs' / 'topic.md')
+        if topic.is_file():
+            (target / 'inputs').mkdir()
+            copyfile(filesystem_path(topic), filesystem_path(target / 'inputs' / 'topic.md'))
+        # Projections deliberately remain empty. The caller must open with
+        # rebuild_projections and a full audit before publishing the branch.

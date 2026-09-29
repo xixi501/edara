@@ -1,5 +1,13 @@
 # 架构与制品契约
 
+P24-X17 在既有 StateStore 之上定义五种阶段检查点：`literature.pdf.parse`、`literature.atom.review`、`proposal.evidence.bind`、`proposal.execution_card.compile` 和完整的 `experiment.subject_api.run`。检查点绑定生产执行的准确提交，要求执行 completed、节点 verified、决策完成、研究调用 committed、网络及 Subject 响应 received。原子全部被拒绝时，允许保存 completed 执行及科学拒绝导致的 failed 节点，供后续研究决策继续；不得把失败改为通过。它不是数据库用于加速重放的内部 checkpoint，也不由检索索引决定。
+
+稳定检查点保留实际评审结果，包括全部原子被拒绝的结果；工程执行完成不等于科学接受。恢复不会把 `revision_required` 改成 accepted，后续科学 Gate 仍然适用。
+
+`stage_checkpoints.py` 从权威历史导出检查点，绑定全部源码、配置及材料引用；`changes` 和 `preview` 显式记录修复影响。恢复复制准确事件前缀和可达 CAS，保留原引用身份，以当前 codecs 和全部领域 validators 完整重放并重建投影。只在独立目录追加 `checkpoint_continuations` capsule 和 paused 控制事务，不改写已存在的任务权限、预算、评审或状态。
+
+研究 `run_id` 与旧 StateRef 保持不变，新 `branch_id` 区分执行和 campaign scope。当前视图使用最近续接记录的源码绑定，历史视图使用其当时绑定。跨分支响应复用必须匹配原调用、请求 hash 和祖先费用 scope；新增请求单独预留，原失败及预留仍在同一 campaign。恢复完成标记发布前禁止 resume，发布后只允许被冻结的新源码继续。`cooperative_pause.py` 的持久请求在既有发送边界和调度循环中处理，不另建调度器。
+
 P24-X16 将原生 `evidence.statement.extract` 升为 Skill v3。初始证据查询完成后，代码把当前有效的全部解析节点冻结为提取节点的直接依赖，调用输入显式记录 `parsed_index_sha256s`；Skill 只读取这组集合并按制品哈希去重。定向补读仅绑定选中的解析依赖，失效或后来新增的来源不会隐式进入已准备调用。来源范围由状态和调用契约确定，关系仍须独立 Reviewer 审查。
 
 本文描述 P24-X10 工程稳定化的主线与代码职责，并保留后续 API 实验能力的契约。当前离线验收范围包含联合设计评审和实验结果循环契约；实施状态及验收结果见 Feature Registry，历史 run 的行为由其冻结 runtime 定义。

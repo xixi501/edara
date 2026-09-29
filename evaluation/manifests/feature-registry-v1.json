@@ -6234,6 +6234,139 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_cooperative_pause.py::test_pause_waits_for_response_boundary_and_acknowledges_once",
+          "tests/test_agent_cooperative_pause.py::test_new_pause_during_acknowledgement_survives",
+          "tests/test_agent_cooperative_pause.py::test_pause_for_wrong_run_and_second_interrupt",
+          "tests/test_agent_stage_checkpoints.py::test_negative_atom_review_is_a_stable_result",
+          "tests/test_agent_stage_checkpoints.py::test_restore_atom_checkpoint_skips_finished_prefix",
+          "tests/test_agent_stage_checkpoints.py::test_impact_falls_back_and_unreviewed_changes_block",
+          "tests/test_agent_stage_checkpoints.py::test_active_writer_blocks_restore_before_creating_directory",
+          "tests/test_agent_stage_checkpoints.py::test_later_scientific_invalidation_prevents_resurrection",
+          "tests/test_agent_stage_checkpoints.py::test_later_material_cycle_retains_prior_analysis_impact",
+          "tests/test_agent_stage_checkpoints.py::test_unknown_subject_suffix_blocks_continuation",
+          "tests/test_agent_stage_checkpoints.py::test_tampered_preview_refused_without_destination",
+          "tests/test_agent_stage_checkpoints.py::test_prefix_copy_failure_stays_nonresumable",
+          "tests/test_agent_stage_checkpoints.py::test_corrupt_inherited_blob_fails_full_replay",
+          "tests/test_agent_stage_checkpoints.py::test_repeated_restore_has_distinct_branch_without_copying_suffix",
+          "tests/test_agent_stage_checkpoints.py::test_campaign_inherited_response_and_new_branch_charges_are_distinct",
+          "tests/test_agent_stage_checkpoints.py::test_all_five_boundaries_and_data_restore_without_subject_calls"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs are read-only; historical checkpoint export is separately audited."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.stable_checkpoint_recovery",
+            "metric_id": "stable_checkpoint_recovery",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "README.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "e0ba45550386ef012eba529a6641648433df6439",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "a9d5290b3bf4da5b7ef8f26da53a2ca8c223384fcd0d8398b4630be8c3034846",
+        "inputs": [
+          {
+            "path": "src/edara/agent/cooperative_pause.py",
+            "sha256": "6c26286a4607908f8051d186170ad48d8c40248aaaeee4565650867f96694105"
+          },
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "c9fd9494f62d7c3abf6dbdf358edc51b240b80e8ccdd1e7ad71cc78eac5006e7"
+          },
+          {
+            "path": "src/edara/agent/cli.py",
+            "sha256": "33ce1bbc3e2572f80057f304811993e42ffd49cbca31f59b237b2236272c1acd"
+          },
+          {
+            "path": "src/edara/agent/store_v2.py",
+            "sha256": "b736a8f54d3683cdfc6af709ff0d5b2ba86ba696d756622e269da517e45e80f3"
+          },
+          {
+            "path": "src/edara/agent/task_state.py",
+            "sha256": "b0d16e1c4cd2cb192fa4aacd32bfa152ad970db640d4556e8db927c6c58ad893"
+          },
+          {
+            "path": "src/edara/agent/campaign_budget.py",
+            "sha256": "a6e885a489688a0ef5e0491e04626ddcc9d1a5f8661855bcbdb5373ade651a39"
+          },
+          {
+            "path": "src/edara/agent/native_loop.py",
+            "sha256": "17f16dfe47505d7ba41ab9da058657c68f7f8b77568cb855bccf2a4b344d77f0"
+          }
+        ],
+        "observation": "User paused real research and approved five stable stage checkpoints before further runs."
+      },
+      "consumers": [
+        "Research runtime",
+        "Operator checkpoint preview and continuation",
+        "Campaign budget"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X13",
+          "P24-X14",
+          "P24-X16"
+        ]
+      },
+      "expected_behavior": "Save five stable stage boundaries; preview compatibility, preserve immutable provenance and costs, and continue a separately identified execution branch after full prefix audit. Pause background work after durable responses.",
+      "feature_id": "P24-X17",
+      "implementation": {
+        "boundary": "Five stable stage boundaries with explicit source-impact declarations, compatible storage and unchanged Skill/configuration contracts; live continuations retain the shared campaign. No paid research during development.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/stage_checkpoints.py",
+          "src/edara/agent/cooperative_pause.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/cli.py",
+          "src/edara/agent/store_v2.py",
+          "src/edara/agent/task_state.py",
+          "src/edara/agent/campaign_budget.py",
+          "src/edara/agent/native_loop.py",
+          "tests/test_agent_stage_checkpoints.py",
+          "tests/test_agent_cooperative_pause.py",
+          "src/edara/agent/runtime_export.py",
+          "tests/api_research_fixture.py"
+        ]
+      },
+      "non_goals": [
+        "Automatic scientific compatibility judgments",
+        "In-place rewriting of historical runs",
+        "Arbitrary-point resume under changed code",
+        "Automatic resending of unknown requests"
+      ],
+      "problem": "System fixes currently force repeated research prefixes; background pause lacks a durable command.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Stable research checkpoints and explicit compatible continuation"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_experiment_handoff.py::test_https_fetcher_writes_into_precreated_temporary_file",
           "tests/test_experiment_handoff.py::test_resource_skill_reuses_local_acquires_public_and_defers_generated",

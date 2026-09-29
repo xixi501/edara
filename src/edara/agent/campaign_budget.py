@@ -430,7 +430,7 @@ def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_rec
 class CampaignLedger(LLMBudgetLedger):
     """A bucket writer lock lasts for the caller's run or isolated probe."""
 
-    def __init__(self, binding, *, scope_id, response_model_exception=None):
+    def __init__(self, binding, *, scope_id, response_model_exception=None, ancestor_scopes=()):
         from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
         if response_model_exception is not None and (response_model_exception != RESPONSE_MODEL_EXCEPTION or binding.get('bucket') != 'research'):
             raise StateStoreError('Campaign response exception differs from its authorized research scope.')
@@ -439,6 +439,7 @@ class CampaignLedger(LLMBudgetLedger):
             raise StateStoreError('Invalid campaign binding.')
         self.binding = dict(binding)
         self.scope_id = scope_id
+        self.ancestor_scopes = tuple(ancestor_scopes)
         self.root = _directory(binding['directory'])
         self._campaign_handle = _lock(self.root, binding['bucket'])
         self._request = None
@@ -473,11 +474,14 @@ class CampaignLedger(LLMBudgetLedger):
         self.close()
 
     def permits_store(self, store):
+        from .stage_checkpoints import execution_scope, ancestor_scopes
         from .task_state import read_task_root
         root = read_task_root(store.view())
         config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
         return (self._campaign_handle is not None and self.binding['bucket']=='research'
-            and self.scope_id==store.head().run_id and config.get('campaign')==self.binding
+            and self.scope_id==execution_scope(store.view())
+            and self.ancestor_scopes==tuple(ancestor_scopes(store.view()))
+            and config.get('campaign')==self.binding
             and config.get('response_model_exception')==self.response_model_exception)
 
     def bind_request(self, request_id, request_sha256):
@@ -545,7 +549,9 @@ class CampaignLedger(LLMBudgetLedger):
     def check_request(self, attempt, *, request_id, request_sha256):
         path = _checked_path(self._binding_root/(attempt['reservation_id']+'.json'))
         expected = dict(scope_id=self.scope_id, request_id=request_id, request_sha256=request_sha256)
-        if json.loads(path.read_bytes()) != expected:
+        saved = json.loads(path.read_bytes())
+        if (saved != expected and not (saved.get('scope_id') in self.ancestor_scopes
+                and saved == dict(expected, scope_id=saved.get('scope_id')))):
             raise StateStoreError('Saved response belongs to another campaign request.')
 
     def report(self):

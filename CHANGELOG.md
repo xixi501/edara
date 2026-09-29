@@ -1,5 +1,7 @@
 # 变更记录
 
+P24-X17 增加五种稳定阶段检查点及后台暂停请求。跨版本继续先声明源码影响、预览可复用前缀，再在独立目录完整重放科学 Gate，保持 paused。原研究引用、失败历史和共享 campaign 费用保留，新增执行使用唯一分支 ID；失效成果、活跃源进程和未完成恢复均阻止继续。第一版不迁移配置、存储或 Skill 契约。
+
 P24-X13 新运行支持原生 Jev Decisions 辅助选段，保留完整候选、原始评分和请求恢复记录，选择与调用消费原子提交。P24-X14 将权威分析 expected 留给固定参考代码，并在 Subject 采集前检查分析能力。新 USD campaign 汇总研究、辅助判断、Reviewer 和 Subject 的全部调用，局部评估设独立子上限。实现及真实验收状态以 Feature Registry 和运行记录为准。
 
 新上下文管理计划的 `implementation` 升级为 `context-manager/v3`，schema 保持 `edara.agent-context-plan/v3`；支持的结构化列表优先按工作量分批。批次目标只衡量可变列表负载，完整请求仍受冻结输入和输出容量限制；全部来源、评审配对和已接受条目约束保持完整，无法容纳时明确阻塞。历史 `context-manager/v2` 计划及旧 run 不迁移。

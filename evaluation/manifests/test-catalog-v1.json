@@ -1,6 +1,6 @@
 {
   "bindings": {
-    "feature_registry_fixed_tests_sha256": "bfe4078605dd92c60877f84c6a7ade35fef934ac028d81b88117cc1f513a1a0d",
+    "feature_registry_fixed_tests_sha256": "b12f1edc332adfe6d0becbde8e113ba8a9355a6d43f76520839fa9c83eeb6502",
     "feature_registry_path": "evaluation/manifests/feature-registry-v1.json",
     "test_source_root": "tests"
   },
@@ -31,8 +31,8 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 94,
-    "test_record_count": 759
+    "test_file_count": 96,
+    "test_record_count": 775
   },
   "tests": [
     {
@@ -1576,6 +1576,54 @@
       "owner": "component_owner",
       "source_sha256": "c9bc1c3bfe48e1977b3b84ca14b7aae6c6fbf846a8fa2c356da802e0b06f9d78",
       "stable_test_id": "test-a3e992176956a0ff7a30",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_cooperative_pause.py",
+      "current_pytest_node_id": "tests/test_agent_cooperative_pause.py::test_new_pause_during_acknowledgement_survives",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "b1b25ff558fca3befb93269b7e0d86c5ab6ed65a0d773718ddfda30c6512c555",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "3d3022f68d8dad762b80b7fc7c7fa605e7635b12382a3759543a5a5133389456",
+      "stable_test_id": "test-4c9c03a4edd78439dbd2",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_cooperative_pause.py",
+      "current_pytest_node_id": "tests/test_agent_cooperative_pause.py::test_pause_for_wrong_run_and_second_interrupt",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "b1b25ff558fca3befb93269b7e0d86c5ab6ed65a0d773718ddfda30c6512c555",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "e4df12a404a2cabad1ebab96c6a52155904177800c50da223080dc677c4f2da6",
+      "stable_test_id": "test-a5b8c41a43442c000800",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_cooperative_pause.py",
+      "current_pytest_node_id": "tests/test_agent_cooperative_pause.py::test_pause_waits_for_response_boundary_and_acknowledges_once",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "b1b25ff558fca3befb93269b7e0d86c5ab6ed65a0d773718ddfda30c6512c555",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "ae69490817de4f3a92b00020643dc4369ed8e0c6fb300313e1ae43da1fb3bbe6",
+      "stable_test_id": "test-a2c37251a4aa529cdc19",
       "suite": "unit"
     },
     {
@@ -6269,6 +6317,216 @@
       "source_sha256": "9dbf80e13593f7044e24b1be055a377e30f34d5c610a300ba8877e32171e0543",
       "stable_test_id": "test-85fc4caea07240c4932e",
       "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_active_writer_blocks_restore_before_creating_directory",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "4eb72b0042431fda4188a8748a3add26b716ff6b69783af47b04efe4fd41d76f",
+      "stable_test_id": "test-2270993b014d0a954f9f",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_all_five_boundaries_and_data_restore_without_subject_calls",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "10f070dff919840e2e4377df71d06b9ba5555a0c4b56e552e1206b7617836956",
+      "stable_test_id": "test-d6e6fef834e06c9370e2",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_campaign_inherited_response_and_new_branch_charges_are_distinct",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "e39af520396a87350dbb5674aa7a5c936d6f86bb24401651c393b7c70fe00d28",
+      "stable_test_id": "test-f27fe7a22a390334af62",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_corrupt_inherited_blob_fails_full_replay",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "158e920acf5848128537cc264023fb3898d3fdfcea804766d2d44198fff8e487",
+      "stable_test_id": "test-ed0b212c5b4a9b4082eb",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_impact_falls_back_and_unreviewed_changes_block",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "d9a10cf4f8800224a2d045fcf74d6de283a5ce83183a3ff591304db4b2c0122a",
+      "stable_test_id": "test-bac744be7d04f97f9b61",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_later_material_cycle_retains_prior_analysis_impact",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "cefd462b4101e6d7669c034a85d16fcb039f9557893d201b7bc96495d059fde3",
+      "stable_test_id": "test-b75f4fc27ce01a3bdc64",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_later_scientific_invalidation_prevents_resurrection",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "41f4355d6d4c16d316fb51b52778c441f955fc9645b7607ffb668ad559d97779",
+      "stable_test_id": "test-c91d98f1aebab168cff0",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_negative_atom_review_is_a_stable_result",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [
+        "c65d3e8d2ecc9a417454d377119e3e4cae2e47f06b3283d6820af694b47d22a7"
+      ],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "089f0d11d6bf2941a11b2e2f2141072d9a12a5500ea8791e80eb417b376e5ef8",
+      "stable_test_id": "test-549fd12fc94dccacaba8",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_prefix_copy_failure_stays_nonresumable",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "68612ac2bd027e457ad80606e9daa400f85b597f4399e5459c0d82b83cbbb338",
+      "stable_test_id": "test-2cdbc74d9f8fdeffa3d2",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_repeated_restore_has_distinct_branch_without_copying_suffix",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "65712eda68e0d017fa9a3ccb28c6ce2c2ed18bd0dc6d2a124d4c450f88238c63",
+      "stable_test_id": "test-1529d1e1c09974ca7f3f",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_restore_atom_checkpoint_skips_finished_prefix",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "cfa2947e1c315e541dd98f7a8b3f23f8eedabbc65fc05ecf28095105ff6ff5c6",
+      "stable_test_id": "test-f9ccdd0a249f771c7a99",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_tampered_preview_refused_without_destination",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "960a380563d003944e5e7d815c09037d96e94e0c5a65b88133a8030f99406ce0",
+      "stable_test_id": "test-5b39e45596fa26f4af3c",
+      "suite": "recovery"
+    },
+    {
+      "current_file_path": "tests/test_agent_stage_checkpoints.py",
+      "current_pytest_node_id": "tests/test_agent_stage_checkpoints.py::test_unknown_subject_suffix_blocks_continuation",
+      "feature_registry_feature_ids": [
+        "P24-X17"
+      ],
+      "feature_registry_referenced": true,
+      "file_sha256": "cbe0e1a4b7d158a95155cf2f88d657bc0b479bb65990e2fbc2548135e2a2e59a",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "runtime_operations_owner",
+      "source_sha256": "f9ae50ab217e0865bd11bd63551d8563af2debec64067474c0dc24d875c77e83",
+      "stable_test_id": "test-7eea90ca7b9044a27131",
+      "suite": "recovery"
     },
     {
       "current_file_path": "tests/test_agent_store_v2.py",

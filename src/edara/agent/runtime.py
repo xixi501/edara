@@ -124,10 +124,15 @@ def build_live_ports(store, workspace, config, context):
     literature_index = LiteratureIndex(network.cache_root / 'literature.sqlite3')
     model_network = RawResponsePolicy(**network.__dict__)
     if config['campaign'] is None:
+        from .stage_checkpoints import continuations
+        if continuations(store.view()):
+            raise StateStoreError('Live checkpoint continuations require the original shared campaign ledger.')
         ledger = LLMBudgetLedger(config['billing_policy'],store.run_dir/'model-budget.json')
     else:
         from .campaign_budget import CampaignLedger
-        ledger = CampaignLedger(config['campaign'],scope_id=store.head().run_id,
+        from .stage_checkpoints import execution_scope, ancestor_scopes
+        ledger = CampaignLedger(config['campaign'],scope_id=execution_scope(store.view()),
+            ancestor_scopes=ancestor_scopes(store.view()),
             response_model_exception=config.get('response_model_exception'))
         from .campaign_budget import policy_extends
 
@@ -307,10 +312,13 @@ def open_store(
     audit_on_open=True,
     incremental_audit=False,
 ):
+    if writable and (Path(path) / 'control' / 'checkpoint-building.json').exists():
+        raise StateStoreError('Checkpoint restoration is incomplete; cannot resume it.')
     store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,
         writable=writable,audit_on_open=audit_on_open,
         incremental_audit=incremental_audit)
-    source_matches = store._metadata['source_manifest'] == {'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()}
+    source_matches = store.view().source_manifest == {
+        'runtime_schema':'edara.agent-runtime/v1', 'package_sources':package_sources()}
     if not source_matches:
         store.close()
         raise StateStoreError('Run requires its original frozen package source; no implicit code migration.')

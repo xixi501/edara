@@ -138,14 +138,14 @@ class ResearchTransport(native.ProposalTransport):
         return super().response(prompt_text)
 
 
-def open_store(path):
+def open_store(path, *, source_manifest=None):
     codecs = tuple({(codec.kind, codec.schema): codec for codec in (*CODECS, *native.CODECS)}.values())
     return AgentStateStoreV2.create(path, codecs=codecs, validators=VALIDATORS,
-        source_manifest={'fixture': 'Offline native topic-to-paper; synthetic evidence and judgments.'})
+        source_manifest=source_manifest or {'fixture': 'Offline native topic-to-paper; synthetic evidence and judgments.'})
 
 
 def setup(store, compiler, *, topic='correction', revise=False, reject_code=False, gap_mode=None,
-          target='exploratory-experiment', role_limits=None):
+          target='exploratory-experiment', role_limits=None, initialize=True):
     original_payload = native.c.f.payload
 
     def task_payload(store, **kwargs):
@@ -197,7 +197,7 @@ def setup(store, compiler, *, topic='correction', revise=False, reject_code=Fals
                     ('FakeEvidenceProposer', ConcentrationEvidence)]:
                 patches.enter_context(patch.object(research, name, replacement))
             patches.enter_context(patch.object(native.c.f, 'Parser', ConcentrationParser))
-        loop, policy, transports = native.setup(store, initialize=True)
+        loop, policy, transports = native.setup(store, initialize=initialize)
     if gap_mode is not None:
         evidence_reviewer = loop.registry.resolve('evidence.relation.review').reviewer
         evidence_reviewer.include_bounds = False

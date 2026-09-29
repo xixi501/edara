@@ -85,16 +85,26 @@ W09–W11 收口后，首个真实闭环只允许使用新的 ASCII-only 空 run
 
 进入 `exploratory-experiment` 前必须另行通过 Docker daemon、冻结 image digest、UID、只读源码、断网、资源限制、退出状态、stdout/stderr 和结果文件探针，并将 `analysis.container` 从 `null` 改为冻结镜像配置。Docker 不可用只能暂停并记录诊断，禁止宿主机 fallback。
 
-新运行捕获完整源码清单、配置、模型及 Skill 契约。修改源码后应创建新 run；本轮不提供跨版本迁移。历史 P24-X8 等运行始终使用原冻结 runtime。
+新运行捕获完整源码清单、配置、模型及 Skill 契约。普通 resume 只接受原冻结源码；修改源码后可以显式使用 P24-X17 阶段检查点创建独立执行分支，或从头新建 run。历史运行目录不被迁移或改写。
 
 ## 恢复
+
+P24-X17 的 `research checkpoint list --run-dir <run>` 从已提交历史识别五种稳定点，也可识别未曾生成检查点索引的旧运行。索引是派生文件；权威依据仍为完整 StateRef、事件和 CAS。`research checkpoint changes --run-dir <run> --output <changes.json>` 生成源码差异清单。为每项填写 `invalidates_from`（检查点阶段名、后续 `analysis` 或 `none`）及具体理由；未填写的声明不能通过。兼容性按整个保留前缀已执行的最远阶段判断，包含较早研究轮次；后续修订已作废的节点或 Evidence 不能复活。
+
+用 `research checkpoint preview --run-dir <run> --changes <changes.json> --output <preview.json>` 查看候选、失效原因、推荐点、检查点之后的执行和未完成请求；可加 `--checkpoint <id>` 指定兼容点。预览不发模型请求。未知已发送 Subject 调用阻止跨检查点继续，不能借此自动重做采集。`research checkpoint restore --run-dir <run> --preview <preview.json> --output <empty-directory>` 复制稳定前缀，在当前验证器下完整重放后追加唯一执行分支，并保持 paused；只有随后显式 `research resume` 才继续运行。预览后源码、源状态或声明变化时必须重新预览。
+
+原 `run_id` 表示继承的研究历史；`execution_branch_id` 区分后继执行。源目录保留检查点之后的全部失败。新增调用使用分支 campaign scope，祖先收据不重复计费；campaign 不重置。恢复不会修改冻结配置、增加权限或把未知请求变成未发送。恢复中断留下 `checkpoint-building.json` 时，该目录禁止 resume；不得手动删除标记冒充恢复完成。
+
+恢复期间持有源运行写锁以排除仍活跃的进程；崩溃后未记录 paused 不妨碍取得该锁。第一版要求存储、对象与 Skill 契约兼容，真实后继执行必须沿用原共享 campaign；不支持仅有独立 `model-budget.json` 的运行跨版本付费继续。更改配置、权限或契约需要另行实现显式迁移。
+
+`research pause --run-dir <run> --reason <reason>` 向后台进程提交持久暂停请求。当前外部响应照常保存，下一次发送或调度边界停止。请求和确认按 ID 区分，新请求不会被旧确认吞掉。该入口适用于已包含此机制的 runtime；不会给正在运行的旧进程热补代码。
 
 ```powershell
 edara-agent research resume --run-dir <run>
 edara-agent research audit --run-dir <run>
 ```
 
-只在原源码和配置下恢复，恢复默认完整重放审计并执行领域验证。已完成模型调用和已保存响应复用原记录，不重复付费。Subject journal 中 prepared 表示尚未发送；dispatched 无完整响应表示结果不明，不能自动重发；captured 已保存服务商字节，可继续完成提取与结算；received 可复用规范响应。
+普通 resume 只接受该执行分支已冻结的源码和配置，恢复默认完整重放审计并执行领域验证。已完成模型调用和已保存响应复用原记录，不重复付费。Subject journal 中 prepared 表示尚未发送；dispatched 无完整响应表示结果不明，不能自动重发；captured 已保存服务商字节，可继续完成提取与结算；received 可复用规范响应。
 
 研究模型的已发送未知调用同样不盲重试。现有 recover-unknown-model-call 只处理其明确的研究模型调用，要求原状态 hash、调用 ID、理由及冻结恢复授权；它不授权重发未知 Subject 调用。操作前查看实际诊断，不通过改写 journal 解除状态。服务商确认截断后才允许创建新的容量请求；该请求保留原逻辑调用关联，并在 v2 model request 中记录旧参数、新参数、授权上限、上下文窗口和调整原因，旧请求不可改写。
 

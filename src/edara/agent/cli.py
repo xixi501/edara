@@ -40,6 +40,22 @@ def parser():
     research_run.add_argument('--run-dir', required=True, type=Path)
     research_resume = research_commands.add_parser('resume', help='完整审计后恢复 run')
     research_resume.add_argument('--run-dir', required=True, type=Path)
+    research_pause = research_commands.add_parser('pause', help='在当前响应落盘后暂停后台研究')
+    research_pause.add_argument('--run-dir', required=True, type=Path)
+    research_pause.add_argument('--reason', required=True)
+    checkpoint = research_commands.add_parser('checkpoint', help='稳定阶段检查点与跨版本继续')
+    checkpoint_commands = checkpoint.add_subparsers(dest='checkpoint_command', required=True)
+    for name in ('list', 'changes', 'preview', 'restore'):
+        command = checkpoint_commands.add_parser(name)
+        command.add_argument('--run-dir', required=True, type=Path)
+        if name in ('changes', 'preview'):
+            command.add_argument('--output', required=True, type=Path)
+        if name == 'preview':
+            command.add_argument('--changes', required=True, type=Path)
+            command.add_argument('--checkpoint')
+        if name == 'restore':
+            command.add_argument('--preview', required=True, type=Path)
+            command.add_argument('--output', required=True, type=Path)
     research_status = research_commands.add_parser('status', help='快速读取指定状态；不代表完整审计')
     add_read_command(research_status)
     research_audit = research_commands.add_parser('audit', help='完整审计 run')
@@ -85,6 +101,30 @@ def execute(args):
     action = args.command
     if args.command == 'research':
         action = getattr(args, f'{args.command}_command')
+    if action == 'pause':
+        from .cooperative_pause import request_pause
+        with runtime.open_store(args.run_dir, audit_on_open=False) as store:
+            return request_pause(args.run_dir, run_id=store.run_id, reason=args.reason), 0
+    if action == 'checkpoint':
+        from . import stage_checkpoints as cp
+        from edara.artifacts import atomic_write_json
+        with cp.open_checkpoint_source(args.run_dir) as store:
+            name = args.checkpoint_command
+            if name == 'list':
+                return {'checkpoints': cp.list_checkpoints(store)}, 0
+            if name == 'changes':
+                rows = cp.list_checkpoints(store)
+                if not rows:
+                    raise StateStoreError('No stable checkpoint exists.')
+                report = cp.change_template(rows[-1]['sources'], runtime.package_sources())
+            elif name == 'preview':
+                report = cp.preview(store, json.loads(args.changes.read_bytes()), runtime.package_sources(),
+                                    checkpoint_id=args.checkpoint)
+            else:
+                return cp.restore(store, json.loads(args.preview.read_bytes()), args.output,
+                                  created_at=runtime.now()), 0
+            atomic_write_json(args.output, report)
+            return report, 0
     if args.command == 'probe-resources':
         from .environment_probe import probe_environment
         summary = probe_environment(resource_root=args.resource_root)
@@ -166,7 +206,7 @@ def execute(args):
         with task:
             try:
                 from .cooperative_pause import interrupt_scope
-                with interrupt_scope() as stop_requested:
+                with interrupt_scope(args.run_dir, run_id=task.store.run_id) as stop_requested:
                     status = task.loop.run(clock=runtime.now,policy_model=task.policy,
                                            stop_requested=stop_requested)
             except KeyboardInterrupt:
@@ -223,7 +263,11 @@ def execute(args):
             return explain_report(store, args.artifact, reference), 0
         if action=='status':
             status=run_status(store.view(reference), fast=True)
-            status['source_manifest_matches']=getattr(store,'source_manifest_matches',True)
+            from .stage_checkpoints import execution_scope, continuations
+            status['execution_branch_id'] = execution_scope(store.view(reference))
+            status['checkpoint_continuations'] = continuations(store.view(reference))
+            status['source_manifest_matches'] = store.view(reference).source_manifest == {
+                'runtime_schema':'edara.agent-runtime/v1', 'package_sources':runtime.package_sources()}
             status['integrity_scope']='fixed_state_and_requested_objects; full_audit_not_run'
             binding=runtime.stored_config(store).get('campaign') if reference is None else None
             if binding is not None:

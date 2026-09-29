@@ -385,7 +385,9 @@ class DeepSeekEvidenceProposer:
                 + self._json(available)
                 + " Gap: "
                 + self._json(evidence_gap)
-                + " Budget: "
+                + " Remaining run allowance (available to spend, not spending to date; "
+                "1 USD = 1,000,000 cost_microusd; model_calls and tokens are also remaining "
+                "allowances). The transport separately enforces the cumulative campaign ceiling: "
                 + self._json(remaining_budget)
             ),
         )

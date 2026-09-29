@@ -61,7 +61,8 @@ def test_design_boundary_survives_resume_and_blocks_subject(ready_design, tmp_pa
             loop.research_context.close()
 
 
-def test_explicit_release_binds_design_and_allows_collection(ready_design, tmp_path, monkeypatch):
+@pytest.mark.parametrize('current_oracle_supported', [True, False])
+def test_explicit_release_binds_design_and_allows_collection(ready_design, tmp_path, monkeypatch, current_oracle_supported):
     with open_copy(ready_design, tmp_path/'released') as store:
         before = store.head()
         design = boundary.status(store.view())['design']
@@ -87,10 +88,20 @@ def test_explicit_release_binds_design_and_allows_collection(ready_design, tmp_p
             assert len(subject.calls) == 2
             points = cp.list_checkpoints(store)
             assert points[-1]['stage'] == 'data_collected'
+            if not current_oracle_supported:
+                original_oracle = boundary.oracle_diagnostic
+                monkeypatch.setattr(boundary, 'oracle_diagnostic',
+                                    lambda card: dict(original_oracle(card), supported=False,
+                                                      reason='unsupported_metric_definition'))
+                # The new limitation blocks future work without invalidating lawful past collection.
+                assert boundary.status(store.view())['state'] == 'awaiting_release'
+                assert store.verify()['verdict'] == 'passed'
+                with pytest.raises(boundary.StageBoundaryReached):
+                    boundary.assert_subject_allowed(store.view(), design['execution_card_sha256'])
             sources = cp.effective_sources(store.view())
             preview = cp.preview(store, cp.change_template(sources, sources), sources)
             assert preview['selected']['stage'] == 'data_collected'
-            assert not preview['inherited_controls']['stage_boundary']['release_reset']
+            assert preview['inherited_controls']['stage_boundary']['release_reset'] is not current_oracle_supported
             monkeypatch.setattr(runtime, 'package_sources', lambda: sources)
             cp.restore(store, preview, tmp_path/'analysis-continuation', created_at=api.NOW)
             assert store.verify(incremental=True)['verdict'] == 'passed'
@@ -98,9 +109,16 @@ def test_explicit_release_binds_design_and_allows_collection(ready_design, tmp_p
             loop.research_context.close()
     with AgentStateStoreV2.open(tmp_path/'analysis-continuation', codecs=CODECS, validators=VALIDATORS,
                               incremental_audit=True) as store:
-        assert boundary.status(store.view())['state'] == 'released'
+        expected = 'released' if current_oracle_supported else 'awaiting_release'
+        assert boundary.status(store.view())['state'] == expected
         assert store.view().get('run_control', 'current')['status'] == 'paused'
         assert len(store.view().references('subject_calls')) == 2
+        if not current_oracle_supported:
+            with pytest.raises(boundary.StageBoundaryReached):
+                boundary.assert_subject_allowed(store.view(), design['execution_card_sha256'])
+            with pytest.raises(StateStoreError, match='Analysis capability'):
+                boundary.release(store, execution_card_sha256=design['execution_card_sha256'],
+                                 expected_state_ref=store.head(), created_at=api.NOW, reason='Still unsupported.')
 
 
 def test_oracle_report_has_no_expected_answers_and_reports_gap(ready_design, tmp_path, monkeypatch):

@@ -325,12 +325,33 @@ def test_native_jev_replacement_keeps_candidate_pool_charges_and_saved_response(
         resume(store)
         selector.bind_execution(call['invocation_id'])
         plan = build_plan(skill.workspace, call, selector.setting)
+        baseline = recovery.delivery_status(store.view())
         with pytest.raises(TimeoutError):
             skill.execute(call)
         old = next(row for _, row in recovery.active_calls(store.view()) if row['phase'] == 'dispatched')
         replacement = recovery.auto_prepare(store, old['call_id'], clock=lambda:now[0])
         assert replacement['status'] == 'prepared'
         assert ModelCallJournal(store).record(replacement['call_id'])['request_ref'] == old['request_ref']
+        prepared_counts = recovery.delivery_status(store.view())
+        assert prepared_counts['replacement_requests'] == baseline['replacement_requests'] + 1
+        assert prepared_counts['replacement_dispatches'] == baseline['replacement_dispatches']
+        assert prepared_counts['prepared_requests'] == baseline['prepared_requests'] + 1
+        selector.bind_execution(call['invocation_id'])
+        first_answer = selector.call(plan, 0)
+        first_counts = recovery.delivery_status(store.view())
+        assert len(sent) == 2
+        for field, extra in {'connection_attempts':2, 'recorded_model_dispatches':2,
+                             'unresolved_model_dispatches':1, 'replacement_requests':1,
+                             'replacement_dispatches':1, 'saved_responses':1,
+                             'saved_responses_pending_consumption':1}.items():
+            assert first_counts[field] == baseline[field] + extra
+        assert first_counts['prepared_requests'] == baseline['prepared_requests']
+        assert first_counts['committed_output_reuses'] == baseline['committed_output_reuses']
+        assert first_counts['same_call_response_replays'] == 'unknown'
+        before_replay = store.head()
+        assert selector.call(plan, 0) == first_answer
+        assert recovery.delivery_status(store.view()) == first_counts
+        assert store.head() == before_replay and len(sent) == 2
         selector.bind_execution(call['invocation_id'])
         result = skill.execute(call)
         assert sent[0] == sent[1] == plan['batches'][0]['payload']
@@ -339,8 +360,10 @@ def test_native_jev_replacement_keeps_candidate_pool_charges_and_saved_response(
         assert attempts[0]['status'] == 'billing_uncertain'
         assert all(a['status'] == 'completed' for a in attempts[1:])
         count = len(sent)
+        final_counts = recovery.delivery_status(store.view())
         selector.bind_execution(call['invocation_id'])
         assert skill.execute(call) == result and len(sent) == count
+        assert recovery.delivery_status(store.view()) == final_counts
         assert store.verify()['verdict'] == 'passed'
         codecs, validators = tuple(store._codecs.values()), store._validators
     with AgentStateStoreV2.open(tmp_path, codecs=codecs, validators=validators, writable=True) as reopened:
@@ -349,6 +372,7 @@ def test_native_jev_replacement_keeps_candidate_pool_charges_and_saved_response(
         selector2.bind_execution(call['invocation_id'])
         selector2.call(plan, 0)
         assert len(sent) == count and selector.ledger.receipt()['attempts'] == attempts
+        assert recovery.delivery_status(reopened.view()) == final_counts
 
 
 

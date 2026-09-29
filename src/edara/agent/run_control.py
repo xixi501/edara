@@ -227,13 +227,14 @@ def run_model_cost(view):
 
 def run_status(view, *, fast=False):
     from .connection_recovery import connection_status
-    from .model_recovery import recovery_status, policy as recovery_policy
+    from .model_recovery import recovery_status, delivery_status, policy as recovery_policy
     from .stage_boundary import status as stage_status
     record = view.get('run_control', 'current')
     result = {'state_ref': view.state_ref.as_dict(), 'status': 'uninitialized' if record is None else record['status'],
             'reason_code': None if record is None else record['reason_code'],
             'connections': connection_status(view),
             'model_recoveries': recovery_status(view),
+            'model_delivery': delivery_status(view),
             'recovery_policy': recovery_policy(view) if view.get('task', 'root') else None,
             'stage_boundary': stage_status(view)}
     summary = view.get('run_summaries', 'current')

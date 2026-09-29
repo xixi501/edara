@@ -625,3 +625,25 @@ def wait_for_call(call, *, clock=time.time, sleep=time.sleep):
 def recovery_status(view):
     return [dict(call_id=key, phase=call['phase'], retry=call['retry'])
             for key, call in active_calls(view) if call['schema_version'] == CALL_SCHEMA]
+
+
+
+def delivery_status(view):
+    """Derive delivery facts from durable records, including replaced attempts.
+
+    A dispatch is the persisted write boundary, not proof of provider receipt.
+    Reading a saved response has no durable counter and must remain unknown.
+    """
+    calls = [view.read_object(ref) for _, ref in view.references('model_calls')]
+    return dict(
+        connection_attempts=sum(view.read_object(ref)['attempts']
+                                for _, ref in view.references('connection_recovery')),
+        prepared_requests=sum(call['phase'] == 'prepared' for call in calls),
+        recorded_model_dispatches=sum(call['phase'] != 'prepared' for call in calls),
+        unresolved_model_dispatches=sum(call['phase'] == 'dispatched' for call in calls),
+        replacement_requests=sum('retry' in call for call in calls),
+        replacement_dispatches=sum('retry' in call and call['phase'] != 'prepared' for call in calls),
+        saved_responses=sum(call['phase'] in {'received', 'committed'} for call in calls),
+        saved_responses_pending_consumption=sum(call['phase'] == 'received' for call in calls),
+        committed_output_reuses=len(view.references('output_reuses')),
+        same_call_response_replays='unknown')

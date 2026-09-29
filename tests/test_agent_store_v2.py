@@ -452,9 +452,12 @@ def test_deep_run_path_preserves_logical_identity_and_blob_recovery(tmp_path):
 
 def test_replay_version_bindings_do_not_depend_on_projections(tmp_path):
     observed = []
+    replay_modes = []
 
     def binding_validator(view, batch):
         preview = view.preview_updates(batch.updates)
+        replay_modes.append(view.replaying)
+        assert preview.replaying == view.replaying
         observed.append((view.state_ref, view.version_ref('records', 'one'),
                          view.version_sequence('records', 'one'),
                          preview.version_ref('records', 'one'),
@@ -467,6 +470,8 @@ def test_replay_version_bindings_do_not_depend_on_projections(tmp_path):
         second, _ = put(store, 1, key='two')
         head, _ = put(store, 2)
         expected = list(observed)
+        assert replay_modes == [False] * 3
+        replay_modes.clear()
         assert expected[-1][1] == first and expected[-1][0] == second
         authority = store._connection.execute('SELECT * FROM events').fetchall()
         store._connection.execute('DELETE FROM state_versions')
@@ -475,6 +480,8 @@ def test_replay_version_bindings_do_not_depend_on_projections(tmp_path):
     with AgentStateStoreV2.open(tmp_path, codecs=CODECS, validators=validators,
                                writable=True, rebuild_projections=True, expected_head=head) as store:
         assert observed and len(observed) % len(expected) == 0
+        assert replay_modes and all(replay_modes)
+        assert not store.view().replaying
         assert all(observed[i:i+len(expected)] == expected for i in range(0, len(observed), len(expected)))
         assert store.view().version_ref('records', 'one') == head
         assert store.view().version_ref('records', 'two') == second

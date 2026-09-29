@@ -209,6 +209,11 @@ class StateReadView:
         return self.__reference
 
     @property
+    def replaying(self) -> bool:
+        """Historical control authorization is checked against its saved facts."""
+        return self.__version_refs is not None
+
+    @property
     def source_manifest(self) -> Mapping[str, object]:
         """The immutable source binding, for compatibility-gated reducers."""
         manifest = dict(self.__store._metadata.get("source_manifest", {}))

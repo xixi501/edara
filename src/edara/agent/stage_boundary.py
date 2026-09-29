@@ -176,6 +176,19 @@ def pause_if_reached(store, *, created_at):
 
 
 def assert_subject_allowed(view, execution_card_sha256):
+    if view.replaying:
+        # An updated reference implementation cannot undo a past, valid authorization.
+        _, row = _latest(view)
+        if row is None:
+            return
+        design = current_design(view)
+        released = (row['action'] in {'release', 'inherit'} and row['design'] is not None
+                    and row['design']['oracle']['supported'] is True
+                    and design is not None and _binding(row['design']) == _binding(design)
+                    and design['execution_card_sha256'] == execution_card_sha256)
+        if not released:
+            raise StageBoundaryReached('Historical Subject collection lacks its bound design release.')
+        return
     result = status(view)
     if result['enabled'] and (result['state'] != 'released'
             or result['design']['execution_card_sha256'] != execution_card_sha256):
@@ -286,7 +299,8 @@ def validate_transition(view, batch):
             design = current_design(view)
             if (source['action'] not in {'release', 'inherit'} or design is None
                     or _binding(source['design']) != _binding(design)
-                    or _binding(row['design']) != _binding(design) or not design['oracle']['supported']
+                    or _binding(row['design']) != _binding(design)
+                    or (not view.replaying and not design['oracle']['supported'])
                     or snapshot['reason'] != 'same_current_reviewed_design'):
                 raise StateStoreError('Inherited release requires the same still-valid reviewed design.')
         return
@@ -301,7 +315,7 @@ def validate_transition(view, batch):
         if old is None or design is None or _binding(row['design']) != _binding(design):
             raise StateStoreError('Stage boundary must bind its current reviewed design and oracle report.')
         if row['action'] == 'release':
-            if control['status'] != 'paused' or not design['oracle']['supported']:
+            if control['status'] != 'paused' or (not view.replaying and not design['oracle']['supported']):
                 raise StateStoreError('Stage release requires a paused, supported design.')
         else:
             controls = [view.read_object(u.value) for u in batch.updates if u.collection == 'run_control']

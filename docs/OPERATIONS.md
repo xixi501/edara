@@ -1,6 +1,6 @@
 # 配置、运行、恢复与审计
 
-本文件说明操作方式；研究顺序及授权预算见 [长期计划](plan.md)，领域规则见 [架构](ARCHITECTURE.md)。原始 run、来源、响应和费用放在仓库外。P24-X18/P24-X19 正在实现，尚未完成工程验收或真实续接；相关新命令与行为按下述批准方案验收后使用。工程验收通过后，本轮从 run06 #547 独立续接至设计讨论暂停，新增 Subject 调用必须为零。
+本文件说明操作方式；研究顺序及授权预算见 [长期计划](plan.md)，领域规则见 [架构](ARCHITECTURE.md)。原始 run、来源、响应和费用放在仓库外。P24-X18/P24-X19 仍在进行中，尚待完整离线回归和工程验收。本轮仅完成恢复工程、设计暂停、离线验收与只读恢复预览，工程验收后停止；下述真实恢复命令供后续安排使用，本轮不创建或启动真实后继，不新增 API 费用或 Subject 调用。
 
 ## 冻结配置
 
@@ -20,7 +20,7 @@ $env:DEEPSEEK_API_KEY = [Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY'
 
 | 配置项 | 操作要求 |
 |---|---|
-| campaign / hard_budget / control.limits | 共享 campaign 汇总本轮研究、辅助判断和 Subject；同时核对 run 的调用、token、费用、执行及网络限制 |
+| campaign / hard_budget / control.limits | 共享 campaign 汇总研究、辅助判断和 Subject；同时核对 run 的调用、token、费用、执行及网络限制 |
 | model limits | 输入预算取配置上界和窗口扣除输出/余量后的较小值；保守估计包含消息封装，不当作实际 tokenizer |
 | memory / parser | 显式选择 hybrid 资源或 lexical_baseline，固定资源路径、清单 hash 和 parser 身份 |
 | analysis.container | 固定 Docker executable/context、image digest、CPU、内存、PID 与超时；镜像预装依赖，执行断网 |
@@ -93,6 +93,8 @@ edara-agent research recovery enable --run-dir <continuation> --expected-state-r
 
 ### 调用状态与恢复
 
+状态中的 `model_delivery` 分开报告累计连接尝试、已准备请求、记录的发送、替代请求/发送、已保存回答及待消费回答。`committed_output_reuses` 只统计已提交的输出复用记录；同一次调用的回答重复读取没有独立持久计数，`same_call_response_replays` 保持 `unknown`，不得拿已保存回答数代替复用次数。
+
 | 状态 | 处理 |
 |---|---|
 | 确认未发送 | 可恢复连接故障自动等待，沿持久窗口与原预留，最多 600 秒 |
@@ -123,7 +125,7 @@ edara-agent research resume --run-dir <continuation>
 
 --expected-state-ref 使用 status 顶层完整 StateRef JSON，不使用 stage_boundary.design.state_ref 中的生产状态。release 自身保持 paused；随后 resume 才继续原有采集准入。提交 release 时卡或当前 StateRef 已变化则拒绝，卡修订后旧 release 不放行新卡。检查点继承规则见上文；释放边界不覆盖预算、oracle 能力缺口或科学拒绝。
 
-本轮真实步骤在恢复工程验收通过后执行：核对 run06 #547 → 独立 continuation → 追加恢复授权 → resume --until design_ready → 核对设计卡、暂停原因、累计费用和新增 Subject 调用为零。所有后继与原运行共用已授权的 20 USD campaign，局部验证 1 USD 包含于总额，不能重建账本清零。目前没有将真实续接或设计就绪登记为完成。
+本轮保留 run06 #547 的只读恢复预览，完成工程验收后停止，不执行 restore、恢复授权或真实 resume。真实续接待后续安排，届时再核对独立 continuation、设计暂停、累计费用与新增 Subject 调用。后续真实运行继续共用原 20 USD campaign，局部验证 1 USD 包含于总额，不能重建账本清零；本轮离线验收不新增 API 费用。真实续接或设计就绪未登记为完成。
 
 ## 材料与上下文排障
 

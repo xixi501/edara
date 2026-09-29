@@ -152,9 +152,8 @@ def _effective_campaign(root, manifest, binding, receipt):
     base = campaign_policy(manifest, binding['bucket'])
     policy = receipt['policy']
     if manifest.get('schema_version') == USD_SCHEMA:
-        if policy != base:
-            raise StateStoreError('Frozen USD campaign cannot change its policy or reset funding.')
-        return policy, None
+        from .campaign_pricing import effective_policy
+        return effective_policy(root, manifest, binding, receipt), None
     if policy == base:
         return policy, BUCKETS[binding['bucket']]
     if binding['bucket'] == 'research':

@@ -313,3 +313,31 @@ def test_live_ports_are_explicit_without_calls_or_hidden_cache(tmp_path,monkeypa
     with pytest.raises(StateStoreError, match='frozen campaign'):
         runtime.create_run(tmp_path/'run',topic_path=topic,config=config,target='proposal-prefix')
     assert LLMClient._budget_ledger is None
+
+
+def test_autodl_reviewer_requires_exact_explicit_binding():
+    import copy
+    from edara.agent.runtime_config import template, validate_config
+    from edara.agent.decisions import SERVICE, service_config
+    from edara.agent.research_model_ports import GLMEvidenceReviewer
+    from budget_fixture import _policy
+    config = template('evidence-prefix')
+    config.update(schema_version='edara.api-research-config/v2',
+        decision_services={SERVICE:service_config()}, billing_policy=_policy())
+    config['network']['mode'] = 'offline'
+    config['hard_budget']['max_cost_microusd'] = config['billing_policy']['max_cost_microusd']
+    role = config['roles']['scientific_reviewer']
+    identity = dict(adapter_id='openai-compatible-research-reviewer-v1', model_id='GLM-5.3-flash',
+        provider_endpoint_id='autodl-openai')
+    role.update(base_url='https://www.autodl.art/api/v1', api_key_env='AUTODL_API_KEY', identity=identity)
+    assert validate_config(config)['roles']['scientific_reviewer'] == role
+    assert GLMEvidenceReviewer(object(), identity=identity).identity == identity
+    for key, value in [('base_url','https://other.invalid'),('api_key_env','GLM_API_KEY'),
+            ('identity',dict(identity, model_id='another-model'))]:
+        bad = copy.deepcopy(config); bad['roles']['scientific_reviewer'][key] = value
+        with pytest.raises(StateStoreError, match='credential names'):
+            validate_config(bad)
+    bad = copy.deepcopy(config)
+    bad['roles']['proposer'].update(base_url=role['base_url'],api_key_env=role['api_key_env'],identity=identity)
+    with pytest.raises(StateStoreError):
+        validate_config(bad)

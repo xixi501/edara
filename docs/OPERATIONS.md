@@ -175,6 +175,8 @@ rebuild-index 从权威记录生成新的本地检索索引，完成后原子替
 
 原生模型 HTTP 错误在 `control/provider_errors/<native-call-id>.json` 保存请求引用、账本调用 ID 和最多 64 KiB 的错误正文样本及哈希；共用 campaign 时也写入对应 run。此诊断不会将调用标为成功、释放未确认费用或授权重发。旧 run 缺少的正文记为不可观察，不通过再次请求补造。
 
+用户明确切换到 AutoDL Reviewer 时，新配置 v2 使用 `https://www.autodl.art/api/v1`、模型 `GLM-5.3-flash`、`provider_endpoint_id=autodl-openai` 和变量名 `AUTODL_API_KEY`；凭据显式注入进程，不保存密钥。先核对官方模型目录和价格，再通过 `amend_usd_campaign_pricing` 传入新价格、当前账本 SHA-256 和授权原因。该操作只追加价格并保留旧账本快照，不能更新旧费率或增加预算；旧失败费用继续计入。冻结新配置后从原研究目标新建 run。返回身份和 usage 仍按原协议严格核对，不隐式回退至其他端点。
+
 新运行使用 edara.agent-run-control/v2。程序异常的类型和消息与 engineering_failure 暂停一起提交；重启后 status 仍能读取诊断。恢复不删除该历史控制事件，旧状态查看仍能看到当时的错误。
 
 2026-09-18 风险课题真实 run 在证据响应已收到、归约尚未提交时因重复 qualifiers 暂停。该 run 保持冻结且监测关闭；工作树中的输出规范化修复仅用于新源码的新 run，不能写入旧冻结包或修改 source manifest。再次真实验证应从原 topic 创建新 run，先核对共享 campaign 的累计费用和剩余授权；旧 run 的费用和失败不重置。本轮工程修复先完成离线验收，不自动启动真实请求。

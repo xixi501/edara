@@ -644,3 +644,68 @@ def test_aggregate_budget_errors_identify_exhausted_dimension(tmp_path,limit):
     with pytest.raises(LLMBudgetError) as error:
         ledger.reserve(**kwargs)
     assert error.value.code == 'budget_exhausted' and error.value.limit == limit
+
+
+def test_usd_pricing_amendment_preserves_funding_and_old_attempts(tmp_path, monkeypatch):
+    import hashlib
+    from edara.agent.campaign_budget import create_usd_campaign, read_campaign_report
+    from edara.agent.campaign_pricing import amend_usd_campaign_pricing
+    from budget_fixture import _policy, BASE_URL, MODEL
+    binding = create_usd_campaign(tmp_path/'usd', policy=_policy(max_cost=20000000),
+        scope_limits_microusd={'local-comparison':100})
+    root = tmp_path/'usd'
+    manifest = (root/'campaign.json').read_bytes()
+    with CampaignLedger(binding, scope_id='prior-run') as ledger:
+        ledger.bind_request('old-call', 'a'*64)
+        old_call = ledger.reserve(base_url=BASE_URL, model=MODEL, input_token_upper_bound=50, output_token_limit=10)
+        ledger.retain_uncertain(old_call, 'provider_error')
+    before = (root/'research.json').read_bytes()
+    old = json.loads(before)
+    price = dict(old['policy']['pricing'][0], base_url='https://second.invalid/api/v1', model='second',
+        response_model_aliases=['second'])
+    arguments = dict(price=price, expected_receipt_sha256=hashlib.sha256(before).hexdigest(),
+        reason='Explicit user-requested provider change.')
+    import edara.agent.campaign_pricing as implementation
+    write = implementation.atomic_write_json
+    def interrupt(path, value):
+        if path == root/'research.json': raise OSError('before atomic commit')
+        return write(path, value)
+    monkeypatch.setattr(implementation, 'atomic_write_json', interrupt)
+    with pytest.raises(OSError, match='before atomic commit'):
+        amend_usd_campaign_pricing(binding, **arguments)
+    assert (root/'research.json').read_bytes() == before
+    monkeypatch.setattr(implementation, 'atomic_write_json', write)
+    amendment = amend_usd_campaign_pricing(binding, **arguments)
+    assert (root/'campaign.json').read_bytes() == manifest
+    assert (root/'pricing-amendments'/(arguments['expected_receipt_sha256']+'.receipt.json')).read_bytes() == before
+    with CampaignLedger(binding, scope_id='new-run') as ledger:
+        assert ledger.receipt()['attempts'] == old['attempts']
+        assert ledger.receipt()['totals'] == old['totals']
+        assert ledger.receipt()['policy']['max_cost_microusd'] == 20000000
+        ledger.bind_request('new-call', 'b'*64)
+        r = ledger.reserve(base_url=price['base_url'], model=price['model'], input_token_upper_bound=5, output_token_limit=2)
+        ledger.reconcile(r, response_model=price['model'], prompt_tokens=5, completion_tokens=2, total_tokens=7)
+    report = read_campaign_report(binding)
+    assert report['attempted_calls'] == 2
+    assert report['scope_limits_microusd'] == {'local-comparison':100}
+    assert amendment['target_policy']['pricing'][:-1] == old['policy']['pricing']
+    with pytest.raises(StateStoreError, match='receipt changed'):
+        amend_usd_campaign_pricing(binding, **arguments)
+    current = (root/'research.json').read_bytes()
+    duplicate = dict(arguments, expected_receipt_sha256=hashlib.sha256(current).hexdigest())
+    with pytest.raises(LLMBudgetError):
+        amend_usd_campaign_pricing(binding, **duplicate)
+    assert (root/'research.json').read_bytes() == current
+    # Neither a zeroed old reservation nor raised funding can be justified by the amendment.
+    for change in ('attempts', 'ceiling'):
+        forged = json.loads(current)
+        if change == 'attempts':
+            forged['attempts'][0]['error_category'] = 'rate_limited'
+        else:
+            forged['policy']['max_cost_microusd'] += 1
+            from edara.llm.budget import policy_sha256
+            forged['policy_sha256'] = policy_sha256(forged['policy'])
+        (root/'research.json').write_text(json.dumps(forged))
+        with pytest.raises((StateStoreError, OSError, ValueError)):
+            read_campaign_report(binding)
+        (root/'research.json').write_bytes(current)

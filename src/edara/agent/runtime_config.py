@@ -137,7 +137,17 @@ def validate_config(value, *, target=None):
         item = config['roles'][role]
         if set(item) != set(defaults['roles'][role]) or set(item['parameters']) != PARAMETERS:
             raise StateStoreError('Model role configuration is incomplete.')
-        if item['api_key_env'] != defaults['roles'][role]['api_key_env']:
+        autodl_reviewer = (role == 'scientific_reviewer'
+            and config['schema_version'] == 'edara.api-research-config/v2'
+            and item['base_url'] == 'https://www.autodl.art/api/v1'
+            and item['identity'] == dict(adapter_id='openai-compatible-research-reviewer-v1',
+                model_id='GLM-5.3-flash', provider_endpoint_id='autodl-openai')
+            and item['api_key_env'] == 'AUTODL_API_KEY')
+        is_autodl_binding = (item['api_key_env'] == 'AUTODL_API_KEY'
+            or item['base_url'] == 'https://www.autodl.art/api/v1'
+            or item['identity'].get('provider_endpoint_id') == 'autodl-openai')
+        if ((is_autodl_binding and not autodl_reviewer) or
+                (not is_autodl_binding and item['api_key_env'] != defaults['roles'][role]['api_key_env'])):
             raise StateStoreError('Runtime credential names differ from the authorized role names.')
         params = item['parameters']
         if (type(params['max_tokens']) is not int or not 0 < params['max_tokens'] <= item['limits']['request_output_token_bound']

@@ -677,9 +677,9 @@ def atom_review_messages(atom_set):
 
 
 class GLMEvidenceReviewer:
-    def __init__(self, model: ResearchJSONModel) -> None:
+    def __init__(self, model: ResearchJSONModel, *, identity=None) -> None:
         self.model = model
-        self.identity = dict(RESEARCH_REVIEWER_IDENTITY)
+        self.identity = dict(RESEARCH_REVIEWER_IDENTITY if identity is None else identity)
 
     @staticmethod
     def _json(value: object) -> str:

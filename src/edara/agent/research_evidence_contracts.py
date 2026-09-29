@@ -6,6 +6,7 @@ import urllib.parse
 from pathlib import PurePosixPath
 from typing import Mapping, Sequence
 from edara.errors import ArtifactValidationError
+from .kernel_contracts import _model_name
 from .contracts import canonical_json_bytes
 
 LITERATURE_QUERY_PLAN_V2_SCHEMA = "edara.literature-query-plan/v2"
@@ -1266,7 +1267,7 @@ def validate_candidate_review_v2(value: object) -> dict[str, object]:
             raw["candidate_set_sha256"], "CandidateReview v2 candidate set"
         ),
         "reviewer_identity": {
-            key: _identifier(identity[key], f"CandidateReview v2 {key}")
+            key: (_model_name if key == "model_id" else _identifier)(identity[key], f"CandidateReview v2 {key}")
             for key in sorted(identity)
         },
         "items": sorted(items, key=lambda item: str(item["candidate_id"])),
@@ -2225,7 +2226,7 @@ def validate_atom_review(value: object) -> dict[str, object]:
         "review_id": _identifier(raw["review_id"], "AtomReview ID"),
         "atom_set_sha256": _sha(raw["atom_set_sha256"], "AtomReview atom set"),
         "reviewer_identity": {
-            key: _identifier(identity[key], f"AtomReview {key}")
+            key: (_model_name if key == "model_id" else _identifier)(identity[key], f"AtomReview {key}")
             for key in sorted(identity)
         },
         "items": sorted(items, key=lambda item: str(item["atom_id"])),
@@ -2636,7 +2637,7 @@ def validate_evidence_relation(value: object) -> dict[str, object]:
         "relation_id": _identifier(raw["relation_id"], "EvidenceRelation ID"),
         **assessment,
         "reviewer_identity": {
-            key: _identifier(identity[key], f"EvidenceRelation {key}")
+            key: (_model_name if key == "model_id" else _identifier)(identity[key], f"EvidenceRelation {key}")
             for key in sorted(identity)
         },
         "reviewer_receipt_sha256": _sha(

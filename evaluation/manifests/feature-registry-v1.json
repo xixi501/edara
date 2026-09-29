@@ -6009,6 +6009,130 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_campaign_budget.py::test_usd_pricing_amendment_preserves_funding_and_old_attempts",
+          "tests/test_agent_cli.py::test_autodl_reviewer_requires_exact_explicit_binding"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs remain under their frozen runtime; new contracts use new runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.contracts",
+            "metric_id": "p24-x15-contracts",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "d9ea3f55c2e63766d35dd67adbb2468431b7a85b",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "dd7b6e1e240e84eb763306ce84dcf08557567cafb915b0206bcbd98f16c31af6",
+        "inputs": [
+          {
+            "path": "src/edara/agent/campaign_budget.py",
+            "sha256": "8e804857680917b2554c0e3b7131b6048217468391dd3173d5db0c5f81de3774"
+          },
+          {
+            "path": "src/edara/agent/kernel_contracts.py",
+            "sha256": "eb5376b51feb985f1210e5ffeacef2b6049f2069c3653e993f213b65d39e8ce8"
+          },
+          {
+            "path": "src/edara/agent/proposal_contracts.py",
+            "sha256": "0cd6097101a75c177d9858f1411d6b83ac6d11789d1902037f16479c87d092bd"
+          },
+          {
+            "path": "src/edara/agent/research_contracts.py",
+            "sha256": "548ac8da967539d1159e5b21a412c77e8d5dfac878aed878e8550680d82d8c5c"
+          },
+          {
+            "path": "src/edara/agent/research_evidence_contracts.py",
+            "sha256": "9485adcd626cb38c196a689b961a13cd5f95462147f1eb2de5601a42b4b065f5"
+          },
+          {
+            "path": "src/edara/agent/research_model_ports.py",
+            "sha256": "742cdff239803009a48f4b0c83b6af7eb05375de0048dbb23ef5f9e70660ae9d"
+          },
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "6dd44206d4caa6cf48bc04fbb108ed336606353e339ba3b29ef9d07135080f3c"
+          },
+          {
+            "path": "src/edara/agent/runtime_config.py",
+            "sha256": "cc45654c7fd0e331276c3999e1ac26b6a1609a339112ff85863ae4394fb1c454"
+          },
+          {
+            "path": "tests/test_agent_campaign_budget.py",
+            "sha256": "9c9d1ebab340b8c3ac6929c1be530c86c0554bd00be5edfeacb701d86873f1a3"
+          },
+          {
+            "path": "tests/test_agent_cli.py",
+            "sha256": "43fcd4d598d0f9887e2d191923a2126b82c7e8f5cc0e85b7829c67b232dac1fb"
+          }
+        ],
+        "observation": "User explicitly selected AutoDL GLM after the official GLM endpoint rejected calls for insufficient account balance."
+      },
+      "consumers": [
+        "Native research CLI, Policy, Skills, analysis and paper export"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X13"
+        ]
+      },
+      "expected_behavior": "Explicit AutoDL reviewer identity and credential binding; append one sourced provider price with a hashed prior receipt, unchanged limits, scopes and all previous charges.",
+      "feature_id": "P24-X15",
+      "implementation": {
+        "boundary": "New configurations and new runs only; no historical model, response, cost or scientific-state rewriting.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/campaign_budget.py",
+          "src/edara/agent/campaign_pricing.py",
+          "src/edara/agent/kernel_contracts.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/research_contracts.py",
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "tests/test_agent_campaign_budget.py",
+          "tests/test_agent_cli.py"
+        ]
+      },
+      "non_goals": [
+        "No budget expansion, silent provider fallback, or old-run migration."
+      ],
+      "problem": "A user-authorized reviewer provider change cannot be represented without resetting the frozen USD campaign or spoofing role credentials.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Explicit AutoDL reviewer and append-only USD campaign pricing"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_experiment_handoff.py::test_https_fetcher_writes_into_precreated_temporary_file",
           "tests/test_experiment_handoff.py::test_resource_skill_reuses_local_acquires_public_and_defers_generated",

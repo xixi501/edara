@@ -587,3 +587,20 @@ def test_explicit_response_alias_survives_journal_reopen_without_resend(tmp_path
             store.verify()
     assert len(requests)==1
     assert requests[0]['model']=='deepseek-v4-flash'
+
+
+def test_provider_model_names_preserve_case_without_relaxing_endpoint_ids():
+    from edara.agent.kernel_contracts import _model_identity
+    from edara.agent.model_transport import read_provider_delivery, DELIVERY_SCHEMA
+    from edara.errors import ArtifactValidationError
+    identity = dict(IDENTITY, model_id='GLM-5.3-flash')
+    assert _model_identity(identity, 'reviewer') == identity
+    with pytest.raises(ArtifactValidationError):
+        _model_identity(dict(identity, provider_endpoint_id='AUTODL'), 'reviewer')
+    raw = response_bytes(model='GLM-5.3-flash')
+    saved = json.dumps(dict(schema_version=DELIVERY_SCHEMA, budget_attempt=None,
+        provider_response_base64=base64.b64encode(raw).decode())).encode()
+    usage = dict(input_tokens=5, output_tokens=2, total_tokens=7)
+    assert read_provider_delivery(saved, model_id='GLM-5.3-flash', usage=usage)[0]['model'] == 'GLM-5.3-flash'
+    with pytest.raises(StateStoreError, match='identity'):
+        read_provider_delivery(saved, model_id='glm-5.3-flash', usage=usage)

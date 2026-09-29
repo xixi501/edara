@@ -6,6 +6,7 @@ import unicodedata
 from types import MappingProxyType
 from typing import Mapping, Sequence
 from edara.errors import ArtifactValidationError
+from .kernel_contracts import _model_name
 from .contracts import canonical_json_bytes, validate_evidence
 from .research_evidence_contracts import validate_evidence_prefix_verdict, validate_evidence_relation, validate_evidence_statement
 
@@ -303,7 +304,7 @@ def _identity(value: object, context: str) -> dict[str, str]:
         context,
     )
     return {
-        name: _identifier(raw[name], f"{context} {name}")
+        name: (_model_name if name == "model_id" else _identifier)(raw[name], f"{context} {name}")
         for name in ("adapter_id", "model_id", "provider_endpoint_id")
     }
 
@@ -2709,6 +2710,7 @@ def build_agent_proposal_package(**fields: object) -> dict[str, object]:
 from typing import Mapping, Sequence
 
 from edara.errors import ArtifactValidationError
+from .kernel_contracts import _model_name
 
 PROPOSAL_OBLIGATION_STATE_SCHEMA = "edara.proposal-obligation-state/v1"
 
@@ -3056,6 +3058,7 @@ def evaluate_proposal_prefix(
 from typing import Mapping
 
 from edara.errors import ArtifactValidationError
+from .kernel_contracts import _model_name
 
 PROPOSAL_MODEL_ROLE_BINDING_SCHEMA = "edara.proposal-model-role-binding/v1"
 

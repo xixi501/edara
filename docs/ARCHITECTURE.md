@@ -12,6 +12,8 @@ P24-X14 的 `edara.api-analysis-plan/v2` 不允许模型提供 expected。oracle
 
 USD campaign v2 用一个不可重置的价格账本覆盖研究角色、辅助判断与 Subject。局部比较 scope 上限属于同一总额；旧 CNY campaign 和 Subject 独立账本仍按其原契约处理。
 
+P24-X15 允许显式授权后为同一 USD campaign 追加一个供应商价格。`campaign_pricing.py` 保存原账本快照和带哈希的变更记录，只追加端点与模型，不改变总额度、scope、原费率或历史调用。更新前要求处理在途 reservation；提交中断仅能复用完全相同的变更记录。新 Reviewer 配置可绑定 AutoDL 的 `GLM-5.3-flash`、端点与 `AUTODL_API_KEY`；模型名保留供应商大小写，能力和端点标识仍遵守原格式。新配置用于新 run，旧 run 不迁移。
+
 统一入口是原始 topic。原文及用户参考 URL 按 edara.research-topic-input/v3 捕获；URL 是未核验线索，必须取得来源、原文片段和独立评审后才可进入 Evidence。
 
 Policy 在当前固定状态下选择科研动作、材料和目的。Kernel 统一检查权限、预算、前置契约，执行 Skill 并记录结果。候选动作在一个选择周期内只生成一次；选择后才建立执行节点。Coordinator 负责绑定输入及根据实际结果形成后续候选，不代替 Policy 决定研究方向。

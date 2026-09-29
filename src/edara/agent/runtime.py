@@ -169,9 +169,8 @@ def build_live_ports(store, workspace, config, context):
         providers=sources,
         provider_availability=lambda: adapter.available_providers(sources, operation="search"),
     )
-    reviewer = GLMEvidenceReviewer(models['scientific_reviewer'])
-    if reviewer.identity != config['roles']['scientific_reviewer']['identity']:
-        raise StateStoreError('Scientific reviewer differs from the configured native role.')
+    reviewer = GLMEvidenceReviewer(models['scientific_reviewer'],
+        identity=config['roles']['scientific_reviewer']['identity'])
     target = config['control']['target']
     proposal = target in {'proposal-prefix', 'exploratory-experiment'}
     literature_provider = LiveLiteratureProvider(adapter,providers=sources)

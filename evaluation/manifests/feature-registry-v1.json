@@ -6329,7 +6329,10 @@
       "feature_id": "P24-X17",
       "implementation": {
         "boundary": "Five stable stage boundaries with explicit source-impact declarations, compatible storage and unchanged Skill/configuration contracts; live continuations retain the shared campaign. No paid research during development.",
-        "commits": [],
+        "commits": [
+          "bde955767eb2fc4362fdb619adae153bed9e9b83",
+          "0e21d730cf710e399b6445afb3013cc106cb1f3d"
+        ],
         "paths": [
           "src/edara/agent/stage_checkpoints.py",
           "src/edara/agent/cooperative_pause.py",
@@ -6352,16 +6355,27 @@
         "Automatic resending of unknown requests"
       ],
       "problem": "System fixes currently force repeated research prefixes; background pause lacks a durable command.",
-      "result": null,
+      "result": {
+        "bound_commit": "0e21d730cf710e399b6445afb3013cc106cb1f3d",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x17-checkpoint-acceptance-v1.json",
+        "schema_version": "edara.checkpoint-acceptance/v1",
+        "sha256": "5ce8a469d609de43dea94a9b53f212c11f1020c8236226f28c414b7e0526ec95",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "bde955767eb2fc4362fdb619adae153bed9e9b83",
+          "0e21d730cf710e399b6445afb3013cc106cb1f3d"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Stable research checkpoints and explicit compatible continuation"
     },
     {

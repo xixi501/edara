@@ -7284,7 +7284,8 @@
       "implementation": {
         "boundary": "Only new explicitly versioned collection and native Skill invocations admit valid gap-bound empty results. Preserve historical contracts and failed attempts; use audited checkpoint continuation for new behavior and preserve cumulative costs and scientific gates.",
         "commits": [
-          "072f874294f71f8d71d532f03939ba1765ec4c02"
+          "072f874294f71f8d71d532f03939ba1765ec4c02",
+          "8fd05e27804e5601c3dbd53a0de0adb4603da152"
         ],
         "paths": [
           "src/edara/agent/research_evidence_contracts.py",
@@ -7305,17 +7306,18 @@
       ],
       "problem": "The recorded explicit open-gap extraction received eight valid empty statements responses but the aggregate Skill raised an engineering failure, preventing a no-new-evidence observation from reaching existing novelty planning. The first real continuation preview also rejected the newly added collection codec because checkpoint and runtime open paths did not enable the existing additive-codec compatibility option.",
       "result": {
-        "bound_commit": "072f874294f71f8d71d532f03939ba1765ec4c02",
+        "bound_commit": "8fd05e27804e5601c3dbd53a0de0adb4603da152",
         "evidence_boundary": "repository",
-        "location": "evaluation/manifests/p24-x23-empty-evidence-acceptance-v1.json",
-        "schema_version": "edara.empty-evidence-observation-acceptance/v1",
-        "sha256": "13816fb78f177548593a399038a1b87e121fa0dbf418c83d291b18cdf129ac8e",
+        "location": "evaluation/manifests/p24-x23-codec-continuation-acceptance-v1.json",
+        "schema_version": "edara.codec-continuation-acceptance/v1",
+        "sha256": "8c57e9edaf8c3fa493a9134b62d460c6b0986125c4f844e5a0b05e90a75770e2",
         "verdict": "passed",
         "verdict_field": "verdict"
       },
       "rollback": {
         "commits": [
-          "072f874294f71f8d71d532f03939ba1765ec4c02"
+          "072f874294f71f8d71d532f03939ba1765ec4c02",
+          "8fd05e27804e5601c3dbd53a0de0adb4603da152"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"
@@ -7323,7 +7325,7 @@
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Explicit gap-bound empty evidence observations"
     },
     {

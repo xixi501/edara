@@ -312,7 +312,10 @@ def test_result_audit_rejects_an_unrequested_pair_but_preserves_old_contracts(so
     # The original v2 broad contract has no gap scope; it remains auditable by
     # its existing full-plan and original Reviewer-response validators.
     legacy = dict(prepared, skill_spec=dict(prepared["skill_spec"], skill_version="v2"))
-    validate_result_scope(legacy, forged_result, lambda _: pytest.fail("Must not reinterpret an old contract"))
+    def old_indexes_only(sha):
+        assert sha in {inputs["statement_index_sha256"], forged_index}
+        return workspace.read_json(sha)
+    validate_result_scope(legacy, forged_result, old_indexes_only)
 
 
 @pytest.mark.parametrize("mutation", ["missing", "duplicate_pair", "unselected_statement", "false_count"])

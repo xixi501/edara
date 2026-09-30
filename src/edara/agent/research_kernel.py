@@ -400,7 +400,7 @@ class ResearchEvidenceAgentKernel:
                 raise ArtifactValidationError("Prepared Skill capability differs from its coordinator.")
             if capability_id == "evidence.relation.review":
                 relation_version = spec["skill_version"]
-                if relation_version not in {"v2", "v3"}:
+                if relation_version not in {"v2", "v3", "v4"}:
                     raise ArtifactValidationError("Evidence relation Skill version is unsupported.")
 
         def bound(inputs):

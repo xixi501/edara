@@ -103,7 +103,7 @@ def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
 
     def legacy_ports(store, workspace, config, context):
         registry, policy, models, network = fixture.build_ports(store, workspace, config, context)
-        # The first extraction has no gap, so its v3 and v4 execution is identical.
+        # The first extraction has no gap, so its v3 and v5 execution is identical.
         # Keep the old persisted specification rather than editing any saved event.
         extraction = registry.resolve('evidence.statement.extract')
         body = {key: value for key, value in extraction.skill_spec.items()
@@ -149,8 +149,8 @@ def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
         report = cp.preview(source, change, new_sources, checkpoint_id=point['checkpoint_id'])
         assert report['selected'] == point
         specs = {row['capability_id']: row for row in report['new_skill_specs']}
-        assert specs['evidence.statement.extract']['skill_version'] == 'v4'
-        assert specs['evidence.relation.review']['skill_version'] == 'v3'
+        assert specs['evidence.statement.extract']['skill_version'] == 'v5'
+        assert specs['evidence.relation.review']['skill_version'] == 'v4'
         monkeypatch.setattr(runtime, 'package_sources', lambda: new_sources)
         tampered = copy.deepcopy(report)
         tampered['new_skill_specs'][0]['skill_version'] = 'tampered'
@@ -176,7 +176,7 @@ def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
             assert status['status'] == 'running', status
         else:
             pytest.fail('Restored extraction did not reach the new relation reviewer.')
-        assert len(reviews) == 1 and reviews[0]['skill_spec']['skill_version'] == 'v3'
+        assert len(reviews) == 1 and reviews[0]['skill_spec']['skill_version'] == 'v4'
         assert reviews[0]['skill_result']['status'] == 'completed'
         assert [row for row in history
                 if row['skill_invocation']['capability_id'] == 'evidence.statement.extract'] == extractions

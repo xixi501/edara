@@ -71,6 +71,7 @@ ATOM_FOCUS_PORTFOLIO_SCHEMA = "edara.atom-focus-portfolio/v1"
 
 
 RESEARCH_ARTIFACT_COLLECTION_SCHEMA = "edara.research-artifact-collection/v1"
+RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA = "edara.research-artifact-collection/v2"
 
 
 EVIDENCE_QUERY_PLAN_SCHEMA = "edara.evidence-query-plan/v1"
@@ -2315,7 +2316,8 @@ def validate_research_artifact_collection(value: object) -> dict[str, object]:
         },
         "ResearchArtifactCollection",
     )
-    if raw["schema_version"] != RESEARCH_ARTIFACT_COLLECTION_SCHEMA or raw[
+    schema = raw["schema_version"]
+    if schema not in {RESEARCH_ARTIFACT_COLLECTION_SCHEMA, RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA} or raw[
         "collection_kind"
     ] not in {
         "atom_reviews",
@@ -2328,15 +2330,15 @@ def validate_research_artifact_collection(value: object) -> dict[str, object]:
         raise ArtifactValidationError(
             "ResearchArtifactCollection schema or kind is invalid."
         )
-    items = (
-        sorted(_sha(item, "ResearchArtifactCollection item") for item in raw["items"])
-        if isinstance(raw["items"], list)
-        else []
-    )
-    if not items or len(items) != len(set(items)):
+    if (not isinstance(raw["items"], list)
+            or (schema == RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA
+                and raw["collection_kind"] not in {"evidence_statements", "evidence_relations"})):
+        raise ArtifactValidationError("ResearchArtifactCollection items or v2 kind are invalid.")
+    items = sorted(_sha(item, "ResearchArtifactCollection item") for item in raw["items"])
+    if (not items and schema == RESEARCH_ARTIFACT_COLLECTION_SCHEMA) or len(items) != len(set(items)):
         raise ArtifactValidationError("ResearchArtifactCollection items are invalid.")
     normalized = {
-        "schema_version": RESEARCH_ARTIFACT_COLLECTION_SCHEMA,
+        "schema_version": schema,
         "collection_id": _identifier(
             raw["collection_id"], "ResearchArtifactCollection ID"
         ),
@@ -3016,6 +3018,7 @@ STAGE1_VALIDATORS = {
     ATOM_REVIEW_SCHEMA: validate_atom_review,
     ATOM_FOCUS_PORTFOLIO_SCHEMA: validate_atom_focus_portfolio,
     RESEARCH_ARTIFACT_COLLECTION_SCHEMA: validate_research_artifact_collection,
+    RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA: validate_research_artifact_collection,
 }
 
 

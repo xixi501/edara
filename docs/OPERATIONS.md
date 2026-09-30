@@ -139,6 +139,8 @@ Jev 只增强自由选段；完整章节请求保持全文。每篇最多六段�
 
 单缺口补证还须核对新提取与关系评审中的 evidence_gap_sha256，以及它在原计划中匹配的 atom 和 need。新调用只评审该范围，旧版调用仍可能评审全计划；范围外仍有效的 accepted 关系继续用于 coverage，旧 insufficient 判断保留在历史中。新结果必须覆盖绑定候选全集，不能省略不足的配对。不能把候选池缩小误报为完整计划已满足，也不能按原文相同继承不同陈述的 Reviewer 结论。
 
+显式缺口提取返回空 statements 时，先核对 prepared 中的 gap、atom、need、parsed_index_sha256s、实际批次及已保存响应。合法空结果与来源绑定错误、非法响应、截断或 provider 故障分别诊断。P24-X23 的新提取 v5 可将合法 open gap 的空结果保存为集合 v2；关系评审 v4 以 no_statement_candidates_to_review/inconclusive 返回，不发送 Reviewer 请求。既有有效图参与完整 coverage，连续两次无新增仍按原机制停止该补证路线，缺口不关闭。旧版提取的同版本恢复可复用已 received 响应，但仍会因旧非空契约失败；实现变化须从兼容检查点建立独立后继，旧失败、响应与费用保留。
+
 provider 认证失败 quarantine，限流与暂时故障有界等待；发现和全文能力分开。补证区分 provider 不可用、无种子、无相关候选和全文不全。连续两次无新增 accepted pair 后停止该路线，带开放问题进入设计评审；材料充分、收益低和预算耗尽不能混成一个成功状态。
 
 context-manager/v3 保持 schema v3，优先对支持的列表拆分/续批。history 的 work_coverage 显示工作项、来源与成功/剩余批次；received 批次等待父 Skill 提交，不代表应重发。完整请求仍需满足硬上限，成功批次不能丢失，全部覆盖后才提交父结果。

@@ -34,6 +34,8 @@ Jev 仅增强未指定章节的自由选段。每篇不超过六段时全选，�
 
 P24-X20 的新提取与关系评审显式绑定 evidence_gap_sha256。非空缺口必须匹配完整 evidence plan 中的 atom 和 need，只把匹配需求交给本轮提取与候选配对；初始无缺口调用仍使用全计划。关系评审沿用其唯一已完成提取依赖的绑定，结果必须逐一覆盖完整确定候选，包括 insufficient，不能漏项或重复。历史已完成调用按保存的 Skill 版本及原路由审计，旧未完成调用不被新版本接管。范围外仍有效的 accepted 关系由原图合并机制保留，coverage 始终核对完整计划；旧 insufficient 判断保留在不可变历史中，不保证进入新图，也不算补证进展。同引文下不同 statement 或限定不能共享科学结论。
 
+P24-X23 使用 edara.research-artifact-collection/v2，仅 evidence_statements 和 evidence_relations 可为空；v1 及其他集合仍要求非空。新 evidence.statement.extract v5 只在显式绑定且匹配完整计划的合法 open gap 下提交空集合，初始全计划提取仍拒绝空结果。evidence.relation.review v4 没有声明候选时不调用 Reviewer，提交空关系集合及 no_statement_candidates_to_review 的 inconclusive 观察。该观察仅记录本次没有新增证据，不证明文献不存在相关证据；既有有效 accepted 图继续合并，完整 coverage 与原 novelty 机制决定后续动作，缺口保持开放。
+
 Supplement 可由设计、原子、关系或 coverage 的缺口触发。triage、identity、proxy 不能关闭科学缺口；evidence 必须经过全文、解析、原子及关系复核。缺口区分 provider 不可用、无种子、无相关候选、全文不全、计划错误和带缺口接受。查询、放宽、引用扩展及重试都有上限。
 
 补证按历史累计 accepted (atom_id, relation) pair 的严格新增计算进展。连续两次无净新增后停止该补证路线，交由设计评审处理 open questions；重复解析、gap 顺序或 hash 变化不算进展。材料足够、继续搜索收益低和预算耗尽是不同状态。

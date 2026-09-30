@@ -1465,7 +1465,7 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                 inputs["evidence_gap_sha256"] = gap_sha256 or ZERO_SHA256
             return inputs
         if capability_id == EVIDENCE_RELATION_CAPABILITY:
-            if relation_version not in {None, "v2", "v3"}:
+            if relation_version not in {None, "v2", "v3", "v4"}:
                 raise ArtifactValidationError("Evidence relation Skill version is unsupported.")
             if (relation_version != "v2"
                     and context.store.view.get("run_control", "current") is not None):

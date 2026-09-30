@@ -7166,6 +7166,139 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_evidence_gap_scope.py::test_extraction_and_review_receive_only_the_explicit_scope",
+          "tests/test_agent_evidence_gap_scope.py::test_invalid_supplement_scope_is_rejected_before_any_model_call",
+          "tests/test_agent_evidence_gap_scope.py::test_historical_native_preparation_uses_its_persisted_spec",
+          "tests/test_agent_evidence_planning.py::test_unchanged_coverage_semantics_exhaust_supplementation"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Keep historical runs and responses immutable; use the recorded failure as diagnosis and new fake-provider regression coverage for the explicitly versioned contract."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.gap_bound_empty_observation_returns_to_policy",
+            "metric_id": "gap_bound_empty_observation_returns_to_policy",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.empty_candidates_do_not_call_reviewer",
+            "metric_id": "empty_candidates_do_not_call_reviewer",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.historical_nonempty_collection_contract_preserved",
+            "metric_id": "historical_nonempty_collection_contract_preserved",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.two_no_progress_observations_stop_supplementation",
+            "metric_id": "two_no_progress_observations_stop_supplementation",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "50f4aee11f0fcf845c2245457da6651fa9a2bb84",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "59d73c069f5cf6af4e953a6dcae8e54155523f628e8969571ceaebc2925a9c03",
+        "inputs": [
+          {
+            "path": "src/edara/agent/research_evidence_contracts.py",
+            "sha256": "638eb498a686e01009401cddee039dd889ba16ca16e6c32ba047ca0305e47184"
+          },
+          {
+            "path": "src/edara/agent/research_evidence_skills.py",
+            "sha256": "efdff48b568df57962c04c111490fbbd84ac393a941d48eaaf2e022d83df2f9a"
+          },
+          {
+            "path": "src/edara/agent/evidence_scope.py",
+            "sha256": "f8658cc7b6d064c997e96a23e4425a69ad3562487dea26d1256efe0e0353f13d"
+          },
+          {
+            "path": "src/edara/agent/research_execution_state.py",
+            "sha256": "b34db45f279c9f86ef827ba2779c32c0eeba64570b3e83433558119d071d7a4c"
+          },
+          {
+            "path": "src/edara/agent/research_kernel.py",
+            "sha256": "f02c246c7f7461cd7bc86ae31fa3feb3131e049bc5fc12e6f50919a0613951fe"
+          },
+          {
+            "path": "src/edara/agent/research_capability_routing.py",
+            "sha256": "a6a9f3d7fa259eb18ddb83e4afa07d5119590ffef574e03e15f7f0641a0e8a11"
+          },
+          {
+            "path": "src/edara/agent/research_impact.py",
+            "sha256": "57dc1743509d2f3eb9fa645a046dae174e156defccd4f71ecc7e576b70fd89fa"
+          }
+        ],
+        "observation": "Clean source baseline 50f4aee1. Real run11 stopped at StateRef #2515/abaf58c36d986115669fbfe67a092f09c83e7a6606785595bd3ae15f2c0689be with ArtifactValidationError after eight received proposer responses containing statements=[]. The source-bound open-gap invocation was prepared at #2441/5e31592a1f254cd3bada31d564ea69596a78d37c88b815ba2909055eab058535. Read-only failure-diagnosis.json SHA-256: 6063683436158e2f5b50ecc44a488bcf148b4db52878e1a5072d38d16005c885. No provider or response-structure failure was observed; the diagnosis does not establish that relevant literature contains no evidence."
+      },
+      "consumers": [
+        "Gap-bound evidence extraction and relation review",
+        "Accepted evidence graph, full-plan coverage, novelty planning and Policy"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X12",
+          "P24-X20",
+          "P24-X22"
+        ]
+      },
+      "expected_behavior": "A new collection contract v2 permits empty evidence_statements and evidence_relations only. Native extraction v5 permits emptiness only for a valid explicit open gap. Native relation v4 with zero candidates emits no_statement_candidates_to_review and an inconclusive observation without a Reviewer call. Graph construction preserves the existing valid accepted graph; full-plan coverage and existing novelty planning return control to Policy and stop supplementation after two observations without new accepted coverage, leaving the scientific gap open.",
+      "feature_id": "P24-X23",
+      "implementation": {
+        "boundary": "Only new explicitly versioned collection and native Skill invocations admit valid gap-bound empty results. Preserve historical contracts and failed attempts; use audited checkpoint continuation for new behavior and preserve cumulative costs and scientific gates.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/research_evidence_contracts.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/evidence_scope.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_impact.py"
+        ]
+      },
+      "non_goals": [
+        "Changing historical nonempty collection or saved Skill contracts, source bytes, responses, judgments, invocations, or run state",
+        "Closing scientific gaps from empty model responses or treating changed hashes and event counts as scientific progress",
+        "Starting Subject collection, stage release, push, or resetting the original cumulative budget"
+      ],
+      "problem": "The recorded explicit open-gap extraction received eight valid empty statements responses but the aggregate Skill raised an engineering failure, preventing a no-new-evidence observation from reaching existing novelty planning.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "planned",
+      "title": "Explicit gap-bound empty evidence observations"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
           "tests/test_agent_native_proposal.py::test_exploratory_design_gap_keeps_local_revision_without_w11_recovery",

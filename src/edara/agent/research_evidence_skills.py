@@ -10,6 +10,7 @@ from edara.errors import ArtifactValidationError, SearchAPIError
 from .contracts import canonical_json_bytes
 from .research_contracts import validate_research_model_call, validate_research_scope
 from .research_evidence_contracts import build_atom_extraction_plan, build_atom_focus_portfolio, build_atom_record, build_atom_review, build_evidence_coverage, build_evidence_gap, build_evidence_graph, build_evidence_query_plan, build_evidence_relation, build_evidence_statement, build_fulltext_acquisition_plan, build_fulltext_receipt_v2, build_literature_query, build_literature_query_plan_v2, build_literature_search_receipt_v2, build_literature_shortlist_v2, build_paper_candidate_set_v2, build_paper_candidate_v2, build_parsed_paper, build_passage_selection, build_research_artifact_collection, build_source_chunk, build_source_chunk_index, build_technical_atom_set, build_literature_retrieval_request_v2, build_supplement_retrieval_state_v2, validate_atom_extraction_plan, validate_atom_focus_portfolio, validate_atom_review, validate_candidate_review_v2, validate_evidence_graph, validate_evidence_query_plan, validate_evidence_relation, validate_evidence_statement, validate_fulltext_receipt, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_literature_shortlist_v2, validate_paper_candidate_set_v2, validate_paper_candidate_v2, validate_parsed_paper, validate_passage_selection, validate_research_artifact_collection, validate_research_model_failure, validate_source_chunk_index, validate_technical_atom_set, validate_evidence_gap
+from .research_evidence_contracts import RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA
 from .retrieval_availability import record_decision
 from .skill import SkillPort
 from .skill_contracts import build_skill_result, build_skill_spec, validate_skill_invocation
@@ -2611,7 +2612,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-statement-extract",
-            skill_version="v4" if native_gaps else "v1",
+            skill_version="v5" if native_gaps else "v1",
             capability_id=EVIDENCE_STATEMENT_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",
@@ -2792,7 +2793,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
             reference = self.workspace.write_json(statement)
             statement_refs.append(str(reference["sha256"]))
             artifacts.append(str(reference["sha256"]))
-        if not statement_refs:
+        if not statement_refs and gap is None:
             raise ArtifactValidationError(
                 "Evidence statement extraction produced no source-bound statement."
             )
@@ -2800,6 +2801,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
             collection_kind="evidence_statements",
             source_sha256=str(inputs["evidence_plan_sha256"]),
             items=statement_refs,
+            **({"schema_version": RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA} if not statement_refs else {}),
         )
         collection_ref = self.workspace.write_json(collection)
         artifacts.append(str(collection_ref["sha256"]))
@@ -2807,12 +2809,13 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
             artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
         return self._complete(
             call,
-            reason="source_bound_evidence_statements_extracted",
+            reason="source_bound_evidence_statements_extracted" if statement_refs else "no_source_bound_statement_candidates",
             outputs={
                 "statement_count": len(statement_refs),
                 "statement_index_sha256": collection_ref["sha256"],
             },
             artifacts=artifacts,
+            outcome="not_assessed" if statement_refs else "inconclusive",
             usage=usage,
         )
 
@@ -2831,7 +2834,7 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
         self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-relation-review",
-            skill_version="v3" if native_gaps else "v2",
+            skill_version="v4" if native_gaps else "v2",
             capability_id=EVIDENCE_RELATION_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",
@@ -2871,6 +2874,7 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
             raise ArtifactValidationError(
                 "Evidence relation review requires statements."
             )
+        gap = None
         if self.native_gaps:
             from .evidence_scope import model_evidence_scope
             from .research_evidence_contracts import validate_evidence_gap
@@ -2879,6 +2883,20 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
             gap_sha = inputs["evidence_gap_sha256"]
             gap = None if gap_sha == ZERO_SHA256 else validate_evidence_gap(self.workspace.read_json(gap_sha))
             plan, atom_set = model_evidence_scope(plan, atom_set, gap)
+        if not statement_index["items"]:
+            if (gap is None or statement_index["schema_version"] != RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA):
+                raise ArtifactValidationError("Empty evidence review requires a gap-bound v2 statement collection.")
+            collection = build_research_artifact_collection(
+                schema_version=RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA,
+                collection_kind="evidence_relations",
+                source_sha256=str(inputs["statement_index_sha256"]), items=[],
+            )
+            reference = self.workspace.write_json(collection)
+            return self._complete(
+                call, reason="no_statement_candidates_to_review",
+                outputs={"accepted_count": 0, "relation_index_sha256": reference["sha256"]},
+                artifacts=[str(reference["sha256"])], outcome="inconclusive",
+            )
         statements = [
             {
                 **validate_evidence_statement(self.workspace.read_json(str(item))),

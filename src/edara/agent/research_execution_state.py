@@ -128,6 +128,12 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
         ATOM_REVIEW_CAPABILITY: "accepted_count", ATOM_FOCUS_CAPABILITY: "core_count",
         EVIDENCE_GRAPH_CAPABILITY: "accepted_relation_count",
     }
+    if (capability == EVIDENCE_RELATION_CAPABILITY
+            and result.get("reason_code") == "no_statement_candidates_to_review"):
+        return {"failed": False, "provider_fault": False, "query_revision": False,
+                "screen_revision": False, "evidence_gap": False,
+                "result": _validate_result({"state": "completed", "failure_class": None,
+                    "outcome": "inconclusive", "reason_code": "no_statement_candidates_to_review"})}
     # A completed independent review may legitimately find that every
     # relation is insufficient.  That is a scientific inconclusive result,
     # not a provider or execution failure.

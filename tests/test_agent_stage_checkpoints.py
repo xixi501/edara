@@ -97,6 +97,93 @@ def test_restore_atom_checkpoint_skips_finished_prefix(frozen_atoms, tmp_path, m
         assert task.store.verify()['verdict'] == 'passed'
 
 
+def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
+    from edara.agent.research_evidence_skills import EvidenceRelationReviewSkill
+    from edara.agent.skill_contracts import build_skill_spec
+
+    def legacy_ports(store, workspace, config, context):
+        registry, policy, models, network = fixture.build_ports(store, workspace, config, context)
+        # The first extraction has no gap, so its v3 and v4 execution is identical.
+        # Keep the old persisted specification rather than editing any saved event.
+        extraction = registry.resolve('evidence.statement.extract')
+        body = {key: value for key, value in extraction.skill_spec.items()
+                if key not in {'schema_version', 'skill_spec_id'}}
+        extraction._spec = build_skill_spec(**dict(body, skill_version='v3'))
+        relation = registry.resolve('evidence.relation.review')
+        registry._skills['evidence.relation.review'] = EvidenceRelationReviewSkill(
+            workspace, relation.reviewer, relation.reviewer_identity, native_gaps=False)
+        return registry, policy, models, network
+
+    topic = tmp_path/'topic.md'
+    topic.write_text('Study bounded iterative correction.', encoding='utf-8')
+    original = tmp_path/'old-skills'
+    config = fixture.configuration('evidence-prefix')
+    with runtime.create_run(original, topic_path=topic, config=config,
+                            target='evidence-prefix', ports_builder=legacy_ports) as task:
+        for _ in range(90):
+            status = task.loop.step(created_at=runtime.now(), policy_model=task.policy)
+            points = cp.list_checkpoints(task.store)
+            if points and points[-1]['stage'] == 'statements_extracted':
+                break
+            assert status['status'] == 'running', status
+        else:
+            pytest.fail('No completed legacy extraction checkpoint was produced.')
+        point = points[-1]
+        extractions = [row for row in read_skill_executions(task.store.view())
+                       if row['skill_invocation']['capability_id'] == 'evidence.statement.extract']
+        assert len(extractions) == 1 and extractions[0]['skill_spec']['skill_version'] == 'v3'
+        assert extractions[0]['skill_invocation']['inputs']['evidence_gap_sha256'] == '0'*64
+        task.loop.pause(created_at=runtime.now(), reason_code='engineering_failure',
+                        diagnostic={'error_type': 'FixtureFailure', 'message': 'Fail after statement extraction.'})
+        head = task.store.head()
+
+    # Ordinary resume cannot silently replace the original frozen registry.
+    with pytest.raises(StateStoreError, match='frozen Skill specifications'):
+        runtime.resume_run(original, ports_builder=fixture.build_ports)
+    with cp.open_checkpoint_source(original) as source:
+        assert source.head() == head
+        new_sources = dict(point['sources'], **{'agent/skill_registry_fix.py': 'b'*64})
+        change = cp.change_template(point['sources'], new_sources)
+        change['changes'][0].update(invalidates_from='none',
+            reason='Freeze the successor registry while retaining completed historical contracts.')
+        report = cp.preview(source, change, new_sources, checkpoint_id=point['checkpoint_id'])
+        assert report['selected'] == point
+        specs = {row['capability_id']: row for row in report['new_skill_specs']}
+        assert specs['evidence.statement.extract']['skill_version'] == 'v4'
+        assert specs['evidence.relation.review']['skill_version'] == 'v3'
+        monkeypatch.setattr(runtime, 'package_sources', lambda: new_sources)
+        tampered = copy.deepcopy(report)
+        tampered['new_skill_specs'][0]['skill_version'] = 'tampered'
+        with pytest.raises(StateStoreError, match='preview changed'):
+            cp.restore(source, tampered, tmp_path/'tampered', created_at=runtime.now())
+        assert not (tmp_path/'tampered').exists()
+        result = cp.restore(source, report, tmp_path/'new-skills', created_at=runtime.now())
+        assert result['new_model_calls'] == 0 and source.head() == head
+        assert result['prefix_audit']['verdict'] == result['audit']['verdict'] == 'passed'
+
+    # A restored branch remains strict about its own registry as well.
+    with pytest.raises(StateStoreError, match='frozen Skill specifications'):
+        runtime.resume_run(tmp_path/'new-skills', ports_builder=legacy_ports)
+    with runtime.resume_run(tmp_path/'new-skills', ports_builder=fixture.build_ports) as task:
+        assert [skill.skill_spec for _, skill in sorted(task.loop.registry._skills.items())] == report['new_skill_specs']
+        for _ in range(12):
+            status = task.loop.step(created_at=runtime.now(), policy_model=task.policy)
+            history = read_skill_executions(task.store.view())
+            reviews = [row for row in history
+                       if row['skill_invocation']['capability_id'] == 'evidence.relation.review']
+            if reviews:
+                break
+            assert status['status'] == 'running', status
+        else:
+            pytest.fail('Restored extraction did not reach the new relation reviewer.')
+        assert len(reviews) == 1 and reviews[0]['skill_spec']['skill_version'] == 'v3'
+        assert reviews[0]['skill_result']['status'] == 'completed'
+        assert [row for row in history
+                if row['skill_invocation']['capability_id'] == 'evidence.statement.extract'] == extractions
+        assert cp.execution_scope(task.store.view()) == result['branch_id']
+        assert task.store.verify()['verdict'] == 'passed'
+
+
 def test_impact_falls_back_and_unreviewed_changes_block(frozen_atoms):
     with cp.open_checkpoint_source(frozen_atoms[0]) as store:
         _, report = changed_report(store, impact='atoms_reviewed')
@@ -300,6 +387,9 @@ def test_all_five_boundaries_and_data_restore_without_subject_calls(tmp_path, mo
             source_manifest={'runtime_schema':'edara.agent-runtime/v1', 'package_sources':runtime.package_sources()}) as store:
         codecs, validators = tuple(store._codecs.values()), store._validators
         loop, policy, subject, _ = api.setup(store, tmp_path/'unused-compiler')
+        synthetic_specs = [skill.skill_spec for _, skill in sorted(loop.registry._skills.items())]
+        monkeypatch.setattr(runtime, 'skill_specs', lambda config: synthetic_specs)
+        monkeypatch.setattr(cp, 'effective_skill_specs', lambda view: synthetic_specs)
         try:
             for _ in range(180):
                 status = loop.step(created_at=api.NOW, policy_model=policy)

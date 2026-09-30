@@ -9,15 +9,16 @@ import json
 import uuid
 from pathlib import Path
 
-from .store_v2 import (AgentStateStoreV2, CommitBatch, StateRef,
+from .store_v2 import (AgentStateStoreV2, CommitBatch, ObjectRef, StateRef,
                       StateStoreError, StateUpdate, canonical_bytes, digest, _checked_path)
 
 SCHEMA = 'edara.stage-checkpoint/v1'
 SCHEMA_V2 = 'edara.stage-checkpoint/v2'
 CONTINUATION = 'edara.checkpoint-continuation/v1'
 CONTINUATION_V2 = 'edara.checkpoint-continuation/v2'
+CONTINUATION_V3 = 'edara.checkpoint-continuation/v3'
 CHANGES = 'edara.checkpoint-changes/v1'
-PREVIEW = 'edara.checkpoint-preview/v2'
+PREVIEW = 'edara.checkpoint-preview/v3'
 STAGES = ('parsed', 'atoms_reviewed', 'evidence_ready', 'design_ready', 'data_collected')
 IMPACT_STAGES = (*STAGES, 'analysis')
 # Processing boundaries do not change the historical scientific impact order.
@@ -55,6 +56,40 @@ def ancestor_scopes(view):
 def effective_sources(view):
     rows = continuations(view)
     return rows[-1]['new_sources'] if rows else dict(view.source_manifest).get('package_sources', {})
+
+
+def continued_skill_specs(view):
+    """Saved branch contracts, independent of the currently installed Skills."""
+    for row in reversed(continuations(view)):
+        if row['schema_version'] == CONTINUATION_V3:
+            return row['skill_specs']
+    return None
+
+
+def effective_skill_specs(view):
+    from .task_state import read_task_root
+    specs = continued_skill_specs(view)
+    if specs is not None:
+        return specs
+    return json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['skill_capsule'])))
+
+
+def validate_skill_specs(specs):
+    from .skill_contracts import validate_skill_spec
+    if not isinstance(specs, list) or not specs:
+        raise StateStoreError('Continuation requires a complete Skill registry.')
+    checked = [validate_skill_spec(spec) for spec in specs]
+    names = [spec['capability_id'] for spec in checked]
+    if checked != specs or names != sorted(set(names)):
+        raise StateStoreError('Continuation Skill registry must be canonical and unique.')
+    return checked
+
+
+def skill_changes(before, after):
+    old = {spec['capability_id']: spec for spec in before}
+    new = {spec['capability_id']: spec for spec in after}
+    return [dict(capability_id=name, before=old.get(name), after=new.get(name))
+            for name in sorted(set(old) | set(new)) if old.get(name) != new.get(name)]
 
 
 def quiet(view):
@@ -253,9 +288,14 @@ def preview(store, changes, new_sources, *, checkpoint_id=None):
     inherited_controls = dict(model_recovery=model_recovery.continuation_snapshot(head),
                               stage_boundary=stage_boundary.continuation_snapshot(head,
                                   retained_view=None if chosen is None else store.view(StateRef.parse(chosen['state_ref']))))
+    from .runtime import skill_specs
+    from .task_state import read_task_root
+    config = json.loads(head.read_blob(ObjectRef.parse(read_task_root(head)['config_capsule'])))
+    new_skill_specs = validate_skill_specs(skill_specs(config))
     body = dict(schema_version=PREVIEW, source_head=store.head().as_dict(), candidates=reports,
                 selected=chosen, changes=changes, new_sources=new_sources,
-                inherited_controls=inherited_controls,
+                inherited_controls=inherited_controls, new_skill_specs=new_skill_specs,
+                skill_changes=skill_changes(effective_skill_specs(head), new_skill_specs),
                 work_after_checkpoint=suffix, unfinished_source_calls=unfinished,
                 rerun='Only the retained prefix is inherited; all later work remains in the source run.',
                 audit_required=True, automatic_dispatch=False)
@@ -272,9 +312,11 @@ def validate_continuation_transition(view, batch):
     row = json.loads(view.read_blob(item.value))
     fields = {'schema_version', 'branch_id', 'checkpoint', 'source_head', 'changes',
               'new_sources', 'parent_scope', 'created_at'}
-    if row.get('schema_version') == CONTINUATION_V2:
+    if row.get('schema_version') in {CONTINUATION_V2, CONTINUATION_V3}:
         fields.add('inherited_controls')
-    if (set(row) != fields or row['schema_version'] not in {CONTINUATION, CONTINUATION_V2}
+    if row.get('schema_version') == CONTINUATION_V3:
+        fields.add('skill_specs')
+    if (set(row) != fields or row['schema_version'] not in {CONTINUATION, CONTINUATION_V2, CONTINUATION_V3}
             or item.key != row['branch_id'] or not item.key.startswith('continuation-')
             or view.reference('checkpoint_continuations', item.key) is not None
             or row['parent_scope'] != execution_scope(view)):
@@ -287,8 +329,10 @@ def validate_continuation_transition(view, batch):
         raise StateStoreError('Continuation source head precedes its checkpoint.')
     if check_changes(row['changes'], checkpoint['sources'], row['new_sources'], checkpoint['retained_through']):
         raise StateStoreError('Continuation reuses an invalidated stage.')
+    if row['schema_version'] == CONTINUATION_V3:
+        validate_skill_specs(row['skill_specs'])
     allowed = {'checkpoint_continuations', 'run_control', 'control_events', 'run_summaries'}
-    if row['schema_version'] == CONTINUATION_V2:
+    if row['schema_version'] in {CONTINUATION_V2, CONTINUATION_V3}:
         snapshots = row['inherited_controls']
         if not isinstance(snapshots, dict) or set(snapshots) != {'model_recovery', 'stage_boundary'}:
             raise StateStoreError('Continuation must bind both inherited operational controls explicitly.')
@@ -323,6 +367,8 @@ def _restore_locked(store, report, destination, *, created_at):
     from .runtime import package_sources
     from .run_control import control_batch
     from .task_state import CAPSULE_SCHEMA
+    if report.get('schema_version') != PREVIEW:
+        raise StateStoreError('Checkpoint preview version changed; preview again.')
     if report.get('selected') is None:
         raise StateStoreError('No compatible checkpoint was selected.')
     expected = preview(store, report['changes'], package_sources(),
@@ -345,10 +391,11 @@ def _restore_locked(store, report, destination, *, created_at):
                      stage_boundary.prepare_inherited_boundary(child,
                         snapshot=snapshots['stage_boundary'], branch_id=branch_id,
                         source_head=report['source_head'], created_at=created_at)]
-        record = dict(schema_version=CONTINUATION_V2, branch_id=branch_id, checkpoint=checkpoint,
+        record = dict(schema_version=CONTINUATION_V3, branch_id=branch_id, checkpoint=checkpoint,
                       source_head=report['source_head'], changes=report['changes'],
                       new_sources=report['new_sources'], parent_scope=execution_scope(child.view()),
-                      inherited_controls=snapshots, created_at=created_at)
+                      inherited_controls=snapshots, skill_specs=report['new_skill_specs'],
+                      created_at=created_at)
         ref = child.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_bytes(record))
         paused = control_batch(child, status='paused', reason_code='checkpoint_restored', created_at=created_at)
         child.commit(reference, CommitBatch((*paused.updates,

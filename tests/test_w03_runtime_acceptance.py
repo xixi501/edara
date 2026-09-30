@@ -89,6 +89,7 @@ def test_live_ports_share_cache_root_and_isolate_provider_health(tmp_path, monke
                 store, workspace, config, context
             )
             ledger = getattr(policy.transport, "ledger", None)
+            assert runtime.skill_specs(config) == [s.skill_spec for _, s in sorted(registry._skills.items())]
             adapter = registry.resolve(SEARCH_CAPABILITY).search_port.adapter
 
             assert adapter.network_cache.root == adapter.literature_index.path.parent

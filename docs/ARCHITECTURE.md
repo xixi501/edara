@@ -112,6 +112,8 @@ stage_checkpoints.py 的影响声明逐文件绑定前后 hash、最早失效阶
 
 恢复把准确事件前缀及可达 CAS 复制到独立目录，以当前 codecs 和所有领域 validators 完整重放、重建投影，再追加 checkpoint_continuations 与 paused 事务。run_id 和原 StateRef 保持不变，新 branch_id 区分执行与 campaign scope；历史视图读取当时源码，当前视图读取最近续接绑定。祖先回执不重复计费，后续请求单独预留。
 
+P24-X22 的 checkpoint-preview/v3 冻结完整 new_skill_specs 并展示 skill_changes；checkpoint-continuation/v3 将 skill_specs 与同一记录中的源码、配置检查点和 branch_id 绑定。预览与运行共用 pack 装配，不初始化外部运行资源。resume 精确核对当前有效清单；新分支准备调用时也核对保存的规格。历史 v1/v2 及其旧调用仍按原规则回放，原 task root 不改写，历史审计不使用当前构造器重算旧规格。
+
 恢复完成标记发布前禁止 resume，发布后仍需显式继续。配置、存储、对象和 Skill 契约须兼容；P24-X18 可在独立 continuation 追加恢复授权，绑定来源分支与状态，不改写祖先冻结 config。真实后继沿用共享 campaign，不支持独立 model-budget 账本续接或任意 Schema 迁移。持久 pause 请求按 ID 在现有发送/调度边界确认，当前响应先保存。
 
 ## 设计讨论边界（P24-X19）

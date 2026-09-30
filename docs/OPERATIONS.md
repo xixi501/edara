@@ -68,8 +68,8 @@ edara-agent research checkpoint restore --run-dir <source-run> --preview <previe
 
 1. list 从已提交历史识别解析、原子评审、陈述提取完成、关系图构建完成、证据就绪、设计就绪和完整采集点，旧运行也可只读识别。两个证据中间点只保留处理成果，不表示科学准入通过。
 2. 编辑 changes，为每个源码差异填写 invalidates_from 和具体理由；可用值为五个阶段、后续 analysis 或 none。它记录开发者的影响判断，不能让模型自行认定科研兼容。
-3. preview 检查全部前缀、后续失效、未完成调用和实际重做范围，推荐最近兼容点；可用 --checkpoint 指定兼容点。源码、源状态或声明变化后重新预览。
-4. restore 持有源写锁，复制前缀与可达材料，以当前验证器完整重放后追加唯一执行分支；新目录保持 paused。检查后再显式 resume，不自动发请求。
+3. preview 检查全部前缀、后续失效、未完成调用和实际重做范围，推荐最近兼容点；可用 --checkpoint 指定兼容点。v3 还冻结完整 new_skill_specs，并在 skill_changes 列出变化前后规格。源码、源状态、声明或清单变化后重新预览；旧版本 preview 不能直接用于新恢复。
+4. restore 持有源写锁，重新计算并核对预览，再复制前缀与可达材料，以当前验证器完整重放后追加冻结新 Skill 清单的执行分支；新目录保持 paused。检查后再显式 resume，不自动发请求。
 
 原 run_id/StateRef 表示继承历史，execution_branch_id 区分新执行和计费 scope。原目录保留稳定点之后的失败；祖先回执不重复计费，新调用仍计入同一 campaign。兼容性考虑较早研究轮次已经执行的最远阶段，不能只看检查点名称。
 

@@ -12,13 +12,14 @@ CODECS = tuple({(codec.kind, codec.schema): codec for codec in (*CODECS, *api.na
 
 
 @pytest.fixture(scope='module')
-def ready_design(tmp_path_factory):
+def design_fixture(tmp_path_factory):
     directory = tmp_path_factory.mktemp('stage-boundary-design')
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(api, 'plan', native_plan)
         with api.open_store(directory/'source', source_manifest={
                 'runtime_schema': 'edara.agent-runtime/v1', 'package_sources': runtime.package_sources()}) as store:
             loop, policy, subject, _ = api.setup(store, directory/'unused-compiler')
+            specs = [skill.skill_spec for _, skill in sorted(loop.registry._skills.items())]
             try:
                 boundary.arm(store, created_at=api.NOW)
                 for _ in range(180):
@@ -35,7 +36,22 @@ def ready_design(tmp_path_factory):
                 assert store.verify()['verdict'] == 'passed'
             finally:
                 loop.research_context.close()
-    return directory/'source'
+    return directory/'source', specs
+
+
+@pytest.fixture(scope='module')
+def ready_design(design_fixture):
+    return design_fixture[0]
+
+
+@pytest.fixture
+def preview_registry(design_fixture, monkeypatch):
+    # This low-level fixture has no production config or root registry capsule.
+    specs = design_fixture[1]
+    original = cp.effective_skill_specs
+    monkeypatch.setattr(runtime, 'skill_specs', lambda config: specs)
+    monkeypatch.setattr(cp, 'effective_skill_specs',
+        lambda view: original(view) if cp.continued_skill_specs(view) is not None else specs)
 
 
 def open_copy(source, destination):
@@ -62,7 +78,7 @@ def test_design_boundary_survives_resume_and_blocks_subject(ready_design, tmp_pa
 
 
 @pytest.mark.parametrize('current_oracle_supported', [True, False])
-def test_explicit_release_binds_design_and_allows_collection(ready_design, tmp_path, monkeypatch, current_oracle_supported):
+def test_explicit_release_binds_design_and_allows_collection(preview_registry, ready_design, tmp_path, monkeypatch, current_oracle_supported):
     with open_copy(ready_design, tmp_path/'released') as store:
         before = store.head()
         design = boundary.status(store.view())['design']
@@ -194,7 +210,7 @@ def test_crash_around_compile_is_caught_before_policy(ready_design, tmp_path, mo
             loop.research_context.close()
 
 
-def test_checkpoint_preserves_only_the_same_current_released_design(ready_design, tmp_path, monkeypatch):
+def test_checkpoint_preserves_only_the_same_current_released_design(preview_registry, ready_design, tmp_path, monkeypatch):
     with open_copy(ready_design, tmp_path/'released-source') as store:
         design = boundary.status(store.view())['design']
         boundary.release(store, execution_card_sha256=design['execution_card_sha256'],
@@ -231,7 +247,7 @@ def test_checkpoint_preserves_only_the_same_current_released_design(ready_design
             boundary.assert_subject_allowed(store.view(), design['execution_card_sha256'])
 
 
-def test_checkpoint_before_design_does_not_inherit_later_release(ready_design, tmp_path, monkeypatch):
+def test_checkpoint_before_design_does_not_inherit_later_release(preview_registry, ready_design, tmp_path, monkeypatch):
     with open_copy(ready_design, tmp_path/'released-later') as store:
         design = boundary.status(store.view())['design']
         boundary.release(store, execution_card_sha256=design['execution_card_sha256'],

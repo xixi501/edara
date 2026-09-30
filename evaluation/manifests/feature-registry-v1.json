@@ -7061,6 +7061,99 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_stage_checkpoints.py::test_changed_skill_registry_restores_and_resumes"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Use the real failure as diagnosis and an offline reproduction; actual successor restore is deferred to the receiving conversation."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.changed_skill_registry_restores_and_resumes",
+            "metric_id": "changed_skill_registry_restores_and_resumes",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "CHANGELOG.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "eaa54feccbb003f23d60eb5a61b307fa38c6ed4e",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "e602dc83db9a5ecfd828dd79d2c3e969abba13f6671806d734db284a2823031a",
+        "inputs": [
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "099ebd2abd2b7e142d212023afdb280e8c9c13bfad8cc1ed55a879b45e86d447"
+          },
+          {
+            "path": "src/edara/agent/stage_checkpoints.py",
+            "sha256": "6656b4d61092ffc777569ce01f70eac363de52f267a79b714f0a925311959b5e"
+          },
+          {
+            "path": "src/edara/agent/execution_state.py",
+            "sha256": "604b4d1d6c3e12e0a040fba99ba5f1e1cd4f1bebf3d7a187e14192b52687a82b"
+          }
+        ],
+        "observation": "A real restored continuation passed historical replay but resume failed because its original root Skill capsule retained older extraction and relation-review versions."
+      },
+      "consumers": [
+        "Checkpoint preview and audited continuation",
+        "Native runtime resume and Skill preparation"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": [
+          "P24-X17",
+          "P24-X18",
+          "P24-X19",
+          "P24-X20",
+          "P24-X21"
+        ]
+      },
+      "expected_behavior": "Preview and restore bind the complete new Skill registry to the continuation. Historical invocations keep their saved contracts; new invocations and resume use the effective branch registry without live provider initialization during preview.",
+      "feature_id": "P24-X22",
+      "implementation": {
+        "boundary": "Bind only the new continuation registry; preserve original task roots, historical contracts, scientific judgments, controls and cumulative costs.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/stage_checkpoints.py",
+          "src/edara/agent/execution_state.py"
+        ]
+      },
+      "non_goals": [
+        "Automatic upgrades or arbitrary configuration/storage migration",
+        "Starting a real successor or collecting Subject data in this repair"
+      ],
+      "problem": "A compatible checkpoint continuation freezes new source but resume still compares the original root Skill registry, rejecting changed Skill versions before new work.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Frozen Skill registry for compatible execution continuations"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
           "tests/test_agent_native_proposal.py::test_exploratory_design_gap_keeps_local_revision_without_w11_recovery",

@@ -73,6 +73,75 @@ def create_context(config):
     return NativeResearchContext(encoder=None, chunk_spans=lambda text:[(0,len(text))], mode='lexical_baseline')
 
 
+def _skill_registry(workspace, config, *, proposer, reviewer, literature_provider,
+                    acquisition, parser, models, selector, proposal_proposer,
+                    proposal_reviewer, executor, analysis_root):
+    """Assemble the same contracts for live ports and metadata-only preview."""
+    from .native_proposal_state import NativeEvidenceBindSkill
+    from .proposal_skills import ProposalDesignCapabilityPack
+    from .research_evidence_skills import (LiteratureDiscoveryCapabilityPack,
+        FullTextAtomizationCapabilityPack, EvidenceGraphCapabilityPack,
+        PassageRankSkill, PASSAGE_RANK_CAPABILITY)
+    from .skill import SkillRegistry
+    packs = [LiteratureDiscoveryCapabilityPack(workspace,proposer,literature_provider,reviewer,reviewer.identity),
+        FullTextAtomizationCapabilityPack(workspace,acquisition,proposer,reviewer,reviewer.identity,parser),
+        EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=True)]
+    skills = [skill for pack in packs for skill in pack.skills()]
+    if selector is not None:
+        skills = [PassageRankSkill(workspace, selector) if s.skill_spec['capability_id'] == PASSAGE_RANK_CAPABILITY else s for s in skills]
+    target = config['control']['target']
+    if target in {'proposal-prefix', 'exploratory-experiment'}:
+        from .subject_api import subject_api_ports
+        subject_setting = config.get('subject_api')
+        subject_planning_catalog = tuple(
+            {'port': name, 'identity': setting['identity'], 'limits': setting['limits']}
+            for name, setting in subject_api_ports(subject_setting)
+        ) if subject_setting is not None else ()
+        skills.extend([NativeEvidenceBindSkill(workspace),
+            *ProposalDesignCapabilityPack(workspace, proposal_proposer, proposal_reviewer,
+                subject_api_catalog=subject_planning_catalog).skills()])
+    if target == 'exploratory-experiment':
+        from .api_analysis_skills import APIAnalysisCapabilityPack
+        from .paper_skills import PaperCapabilityPack, PaperModelPort
+        skills.extend(APIAnalysisCapabilityPack(
+            workspace, models['proposer'], models['scientific_reviewer'],
+            config['roles']['proposer']['identity'], reviewer.identity,
+            executor, analysis_root).skills())
+        writer = PaperModelPort(models['proposer'], config['roles']['proposer']['identity'], role='proposer')
+        paper_reviewer = PaperModelPort(models['scientific_reviewer'], reviewer.identity, role='scientific_reviewer')
+        skills.extend(PaperCapabilityPack(workspace, writer.model, paper_reviewer.model,
+            writer.identity, paper_reviewer.identity).skills())
+    return SkillRegistry(skills)
+
+
+def _with_subject_skill(registry, workspace, subject_port, config):
+    if subject_port is not None:
+        from .subject_api_skills import SubjectAPIBatchExperimentSkill
+        return registry.extend((SubjectAPIBatchExperimentSkill(workspace, subject_port,
+            require_structured_plan=config['schema_version'] != 'edara.api-research-config/v1'),))
+    return registry
+
+
+def skill_specs(config):
+    """Return current native contracts without opening runtime resources or ports."""
+    from types import SimpleNamespace
+    config = validate_config(config)
+    # Skill constructors bind these identities and inspect non-None model/selector
+    # presence only. Assembly opens no provider, parser, execution or workspace resources.
+    unused = object()
+    proposer = SimpleNamespace(identity=config['roles']['proposer']['identity'], model=unused)
+    reviewer = SimpleNamespace(identity=config['roles']['scientific_reviewer']['identity'], model=unused)
+    registry = _skill_registry(unused, config, proposer=proposer, reviewer=reviewer,
+        literature_provider=unused, acquisition=unused, parser=unused,
+        models={'proposer': unused, 'scientific_reviewer': unused},
+        selector=unused if config.get('decision_services') else None,
+        proposal_proposer=proposer, proposal_reviewer=reviewer,
+        executor=unused, analysis_root=Path('.'))
+    registry = _with_subject_skill(registry, unused,
+        unused if config.get('subject_api') is not None else None, config)
+    return [skill.skill_spec for _, skill in sorted(registry._skills.items())]
+
+
 def build_live_ports(store, workspace, config, context):
     from edara.llm.budget import LLMBudgetLedger
     from edara.llm.client import LLMClient
@@ -83,14 +152,11 @@ def build_live_ports(store, workspace, config, context):
     from .call_journal import ModelCallJournal
     from .model_transport import JournalModelTransport, NativeResearchJSONModel
     from .network_state import NetworkTransport
-    from .native_proposal_state import NativeEvidenceBindSkill, proposal_review_history
+    from .native_proposal_state import proposal_review_history
     from .proposal_model_ports import ProposalModelProposer, ProposalModelReviewer
-    from .proposal_skills import ProposalDesignCapabilityPack
-    from .research_evidence_skills import (LiteratureDiscoveryCapabilityPack, FullTextAtomizationCapabilityPack,
-        EvidenceGraphCapabilityPack, DoclingDocumentParser)
+    from .research_evidence_skills import DoclingDocumentParser
     from .research_model_ports import DeepSeekEvidenceProposer, GLMEvidenceReviewer
     from .research_providers import LiveLiteratureProvider, LiveFullTextAcquisition
-    from .skill import SkillRegistry
     from importlib.metadata import version, PackageNotFoundError
     if config['network']['mode'] == 'offline':
         raise StateStoreError('Offline CLI cannot dispatch live providers; synthetic ports belong to the test harness.')
@@ -177,59 +243,38 @@ def build_live_ports(store, workspace, config, context):
     reviewer = GLMEvidenceReviewer(models['scientific_reviewer'],
         identity=config['roles']['scientific_reviewer']['identity'])
     target = config['control']['target']
-    proposal = target in {'proposal-prefix', 'exploratory-experiment'}
     literature_provider = LiveLiteratureProvider(adapter,providers=sources)
-    packs = [LiteratureDiscoveryCapabilityPack(workspace,proposer,literature_provider,reviewer,reviewer.identity),
-        FullTextAtomizationCapabilityPack(workspace,LiveFullTextAcquisition(adapter,store.run_dir),proposer,reviewer,reviewer.identity,DoclingDocumentParser(store.run_dir/'control'/'parser_processes')),
-        EvidenceGraphCapabilityPack(workspace,proposer,reviewer,reviewer.identity,native_gaps=True)]
-    skills = [skill for pack in packs for skill in pack.skills()]
+    acquisition = LiveFullTextAcquisition(adapter,store.run_dir)
+    parser = DoclingDocumentParser(store.run_dir/'control'/'parser_processes')
+    selector = None
     if config.get('decision_services'):
         from .decisions import SERVICE
         from .decision_transport import NativeDecisionModel
-        from .research_evidence_skills import PassageRankSkill, PASSAGE_RANK_CAPABILITY
         setting = config['decision_services'][SERVICE]
         client = LLMClient(setting['base_url'], '', model=setting['identity']['model_id'],
             api_key_env=setting['api_key_env'], max_retries=0, timeout=setting['timeout_seconds'],
             network_policy=model_network, billing_mode='priced')
         selector = NativeDecisionModel(ModelCallJournal(store), client=client, ledger=ledger, setting=setting)
         models[SERVICE] = selector
-        skills = [PassageRankSkill(workspace, selector) if s.skill_spec['capability_id'] == PASSAGE_RANK_CAPABILITY else s for s in skills]
-    if proposal:
+    proposal_proposer = proposal_reviewer = None
+    if target in {'proposal-prefix', 'exploratory-experiment'}:
         resource_summary = None
-        from .subject_api import subject_api_ports
-        subject_setting = config.get('subject_api')
-        subject_planning_catalog = tuple(
-            {
-                'port': name,
-                'identity': setting['identity'],
-                'limits': setting['limits'],
-            }
-            for name, setting in subject_api_ports(subject_setting)
-        ) if subject_setting is not None else ()
         proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'],
             resource_summary=resource_summary)
         proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
             review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix),
             resource_summary=resource_summary)
-        skills.extend([NativeEvidenceBindSkill(workspace),
-            *ProposalDesignCapabilityPack(workspace, proposal_proposer, proposal_reviewer,
-                subject_api_catalog=subject_planning_catalog).skills()])
+    executor = None
     if target == 'exploratory-experiment':
-        from .api_analysis_skills import APIAnalysisCapabilityPack
         from .container_execution import DockerExperimentExecutor
-        from .paper_skills import PaperCapabilityPack, PaperModelPort
         analysis = config['analysis']
         executor = DockerExperimentExecutor(**{
             **analysis['container'], 'executable': Path(analysis['container']['executable']),
             'timeout_seconds': analysis['timeout_seconds']})
-        skills.extend(APIAnalysisCapabilityPack(
-            workspace, models['proposer'], models['scientific_reviewer'],
-            config['roles']['proposer']['identity'], reviewer.identity,
-            executor, store.run_dir/'analysis').skills())
-        writer = PaperModelPort(models['proposer'], config['roles']['proposer']['identity'], role='proposer')
-        paper_reviewer = PaperModelPort(models['scientific_reviewer'], reviewer.identity, role='scientific_reviewer')
-        skills.extend(PaperCapabilityPack(workspace, writer.model, paper_reviewer.model,
-            writer.identity, paper_reviewer.identity).skills())
+    registry = _skill_registry(workspace, config, proposer=proposer, reviewer=reviewer,
+        literature_provider=literature_provider, acquisition=acquisition, parser=parser,
+        models=models, selector=selector, proposal_proposer=proposal_proposer,
+        proposal_reviewer=proposal_reviewer, executor=executor, analysis_root=store.run_dir/'analysis')
     # The model-under-test is an explicit, independently budgeted Harness
     # port.  It is never inferred from the research roles and is only built
     # when the frozen run configuration contains a subject_api section.
@@ -266,8 +311,8 @@ def build_live_ports(store, workspace, config, context):
                 subject_client, identity=setting['identity'], ledger=subject_ledger)
         subject_port = SubjectModelCatalog(subject_ports)
     if subject_port is None:
-        return SkillRegistry(skills),policy,tuple(models.values()),network_transport
-    return SkillRegistry(skills),policy,tuple(models.values()),network_transport,subject_port
+        return registry,policy,tuple(models.values()),network_transport
+    return registry,policy,tuple(models.values()),network_transport,subject_port
 
 
 @dataclass
@@ -346,10 +391,7 @@ def _assemble(store, config, input_refs, context, ports_builder):
             raise StateStoreError('Port builder must return (registry, policy, models, network[, subject_port]).')
         registry,policy,models,network = supplied[:4]
         subject_port = supplied[4] if len(supplied) == 5 else None
-        if subject_port is not None:
-            from .subject_api_skills import SubjectAPIBatchExperimentSkill
-            registry = registry.extend((SubjectAPIBatchExperimentSkill(workspace, subject_port,
-                require_structured_plan=config['schema_version'] != 'edara.api-research-config/v1'),))
+        registry = _with_subject_skill(registry, workspace, subject_port, config)
         loop = NativeResearchLoop(
             store,
             registry=registry,
@@ -450,7 +492,8 @@ def resume_run(
                             [ObjectRef.parse(r) for r in root['initial_input_capsules']],
                             context, ports_builder or build_live_ports)
         actual = canonical_json_bytes([s.skill_spec for _,s in sorted(runtime.loop.registry._skills.items())])
-        skills_match = store.read_blob(ObjectRef.parse(root['skill_capsule'])) == actual
+        from .stage_checkpoints import effective_skill_specs
+        skills_match = canonical_json_bytes(effective_skill_specs(store.view())) == actual
         if not skills_match:
             raise StateStoreError('Resumed registry differs from the frozen Skill specifications.')
         if until is not None:

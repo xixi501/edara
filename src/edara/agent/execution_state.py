@@ -59,6 +59,10 @@ def validate_execution_transition(view: StateReadView, batch: CommitBatch) -> No
         if update.value.kind != "prepared_skill":
             raise StateStoreError("Preparation contains another object kind.")
         prepared = validate_prepared_skill(view.read_object(update.value))
+        from .stage_checkpoints import continued_skill_specs
+        frozen = continued_skill_specs(view)
+        if frozen is not None and prepared['skill_spec'] not in frozen:
+            raise StateStoreError('Prepared Skill differs from the frozen continuation registry.')
         call = prepared["invocation"]
         if call["source_state_ref"] != view.state_ref.as_dict():
             raise StateStoreError("Skill preparation uses another source state.")

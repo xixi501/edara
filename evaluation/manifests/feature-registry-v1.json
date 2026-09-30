@@ -7146,7 +7146,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p24-x22-skill-registry-recovery-acceptance-v1.json",
         "schema_version": "edara.skill-registry-recovery-acceptance/v1",
-        "sha256": "e9659b1f1960a44e29fda554b5153194cb5a0013e05693ad88c1573726f59e1a",
+        "sha256": "29a45a347bb602a7e0195dc2b11f8b91e6399d2f7780b6aad2b5e7dda0ef9c84",
         "verdict": "passed",
         "verdict_field": "verdict"
       },

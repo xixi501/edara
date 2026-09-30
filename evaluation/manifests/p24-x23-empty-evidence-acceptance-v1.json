@@ -1,0 +1,194 @@
+{
+  "bound_commit": "072f874294f71f8d71d532f03939ba1765ec4c02",
+  "boundaries": {
+    "fake_provider_only": true,
+    "full_suite_repeated": false,
+    "repaired_runtime_real_restore_performed": false,
+    "scientific_design_ready": false,
+    "wheel_tested": false
+  },
+  "checks": {
+    "empty_candidates_do_not_call_reviewer": true,
+    "gap_bound_empty_observation_returns_to_policy": true,
+    "historical_nonempty_collection_contract_preserved": true,
+    "independent_code_review_no_open_findings": true,
+    "old_checkpoint_replay_and_new_registry_passed": true,
+    "paid_empty_responses_committed_with_receipts": true,
+    "scientific_gap_remains_open": true,
+    "subject_calls_zero": true,
+    "two_no_progress_observations_stop_supplementation": true
+  },
+  "created_at": "2026-09-30T15:43:35.630091+00:00",
+  "evidence_files": [
+    {
+      "name": "core-01.xml",
+      "sha256": "adf5b5b9fee0d8a0036f95acb4b25cdf669285983626af7082b0e61762d1982a",
+      "size_bytes": 17894
+    },
+    {
+      "name": "core-01.log",
+      "sha256": "d35e1c0d1ccedbac7d746fd4b76cfd7cf5b45058f024544f28906536da128471",
+      "size_bytes": 11770
+    },
+    {
+      "name": "affected-02.xml",
+      "sha256": "d16b2abcdeed1ec05003dc9b18fe7be3e4899b086cc88068bacb24c4b001d363",
+      "size_bytes": 9643
+    },
+    {
+      "name": "affected-02.log",
+      "sha256": "ebe1b31619dbc50305f8251dbc3bf85c342edefd358caa586e3a1ff5a3c5ea67",
+      "size_bytes": 9639
+    },
+    {
+      "name": "affected-03.xml",
+      "sha256": "41d3dec0d1b33cede0b1dcdd8e66add231559aa02a5fd81df61b4bcf9a82e28d",
+      "size_bytes": 10212
+    },
+    {
+      "name": "affected-03.log",
+      "sha256": "a5d7d75577f4d2c5f00ace54c2f6c08de5c41548254d1998116c8d9db2df57a0",
+      "size_bytes": 3671
+    },
+    {
+      "name": "scope-04.xml",
+      "sha256": "fb5d713104254b24737f24b90ffeb32d651e1512eff76655d09d1f875519f6da",
+      "size_bytes": 374
+    },
+    {
+      "name": "scope-04.log",
+      "sha256": "fea9905254b894343fad6660c7b027678709649a02de5e3eaa65ed1d0a12ce4d",
+      "size_bytes": 199
+    },
+    {
+      "name": "test-source-01.json",
+      "sha256": "d67c796010bb62f29d416e8d547b2958117047f6fcf1ef72542ccc7972739191",
+      "size_bytes": 13766
+    },
+    {
+      "name": "test-source-03.json",
+      "sha256": "8e8689220754eb99f5205a0892e304d118a74d23b03d7854a409041315db4e57",
+      "size_bytes": 13766
+    },
+    {
+      "name": "independent-review-initial.json",
+      "sha256": "7e4988d91c3bc47cb2bb07ea42ea76752154e06564a112baecb894cb2fad35cb",
+      "size_bytes": 9215
+    },
+    {
+      "name": "independent-review.json",
+      "sha256": "c98f3811e9419fee8933762848ab05879c04f54809bf6770c6ced09cb96beb98",
+      "size_bytes": 12427
+    },
+    {
+      "name": "independent-review-final.json",
+      "sha256": "78a0e2400548db4491e55f1af8386172e836146e4add8c6a013e47cfda39f68a",
+      "size_bytes": 19067
+    }
+  ],
+  "feature_id": "P24-X23",
+  "final_distinct_affected_cases": 46,
+  "schema_version": "edara.empty-evidence-observation-acceptance/v1",
+  "source_binding": {
+    "file_count": 131,
+    "line_ending_bindings": [
+      {
+        "committed_sha256": "17c2e0f91d78275b564cd1248acfb8f0200790999d4c1233bb0286f744f5124a",
+        "equivalence": "CRLF_to_LF_only",
+        "path": "src/edara/agent/campaign_pricing.py",
+        "tested_raw_sha256": "64e509579e14f9e142bad276308c7ea7db1d034f37b3b0f0159145f77fec359e"
+      },
+      {
+        "committed_sha256": "f0018279a3050cc54d067f45ccc9c07a735999652e92c7b940f99b5608e9d119",
+        "equivalence": "CRLF_to_LF_only",
+        "path": "src/edara/agent/completion_checks.py",
+        "tested_raw_sha256": "e2ce1f2cdf473a9eee3d7fdaab0fd9c220294153cfb439995ea00e7f1ed43e00"
+      },
+      {
+        "committed_sha256": "1be8345f6c4a036bf39f81383fa9a5020eb9959c2ead9fc059080c0efc57fc78",
+        "equivalence": "CRLF_to_LF_only",
+        "path": "src/edara/agent/model_transport.py",
+        "tested_raw_sha256": "039e50ad3a5c48594f67bc23fc63ce592b8c8e935e8f978e5424a56adbac13a9"
+      },
+      {
+        "committed_sha256": "cb7ebe5b7c58808ae379bea509fc022147fba5b5db8ba548eb8d662198204c58",
+        "equivalence": "CRLF_to_LF_only",
+        "path": "src/edara/agent/native_proposal_state.py",
+        "tested_raw_sha256": "26711285452f31bf1759c684f6fc22b2a4c2837d16224bbcbb0bcf677b883498"
+      },
+      {
+        "committed_sha256": "649c5572849572ae516ce476c93341acb60b950165792630386cf65beb81a6c7",
+        "equivalence": "CRLF_to_LF_only",
+        "path": "src/edara/agent/proposal_kernel.py",
+        "tested_raw_sha256": "0a8589d4eccfb7932b4bd41e8c88b8f1bdc084368916c8beab1619be397793f1"
+      },
+      {
+        "committed_sha256": "e9c266d030b8edf49b60e922161401b5446bd4b610a631b7666f22d5a19c70b4",
+        "equivalence": "CRLF_to_LF_only",
+        "path": "src/edara/agent/proposal_skills.py",
+        "tested_raw_sha256": "6705f5e97e9d3c3a563c93811150e9794be5eab376c87af1fdb43fbc67954268"
+      },
+      {
+        "committed_sha256": "9f8d7cff64ffea3f6663f93e4c19c5fbfcdbc4c5f181783810a7f7e3dbec3691",
+        "equivalence": "CRLF_to_LF_only",
+        "path": "src/edara/agent/research_model_ports.py",
+        "tested_raw_sha256": "081220fd73f252f35ae3bd402f41700bc81e90ed48c153a8355d2a3d4fd08b2f"
+      },
+      {
+        "committed_sha256": "6b3d3bc23fbc906c763bb283b03fd90b41488b4cd06a30dba80445529cb848ee",
+        "equivalence": "CRLF_to_LF_only",
+        "path": "src/edara/agent/research_workspace_v2.py",
+        "tested_raw_sha256": "3fa3d7c6db044418fea73fb9489b62c48d2b3f0b832ec05a4b334d27ff58f71e"
+      },
+      {
+        "committed_sha256": "ee442010198ae66ee775b0af79df57a9dd0002e2df23aa637ab1cace6ceaeb32",
+        "equivalence": "CRLF_to_LF_only",
+        "path": "src/edara/agent/runtime.py",
+        "tested_raw_sha256": "421adc30a20fbf57ee20896b0f4277447c79ae4cac998c3823ae4dbc0cf93b55"
+      },
+      {
+        "committed_sha256": "3499ff99f9efd525c5154bae5041928e935641166e715682ed3ae9bc5ab6d977",
+        "equivalence": "CRLF_to_LF_only",
+        "path": "src/edara/llm/budget.py",
+        "tested_raw_sha256": "16ef51b94eb4b1aa1bbf8cd996f6a5ae7948b5e7996ef58f4ead6d7be4c0a03b"
+      }
+    ],
+    "package_sources_sha256": "8b02395449c7f4e584eb19afc176b897b0490436b4ef965551ae480cdaeafa92",
+    "test_source_snapshot": "test-source-03.json"
+  },
+  "test_runs": [
+    {
+      "disposition": "41 passed; priced fixture omitted billing policy and the checkpoint test used a non-ASCII Windows temporary directory.",
+      "errors": 0,
+      "evidence": "core-01.xml",
+      "failures": 2,
+      "skipped": 0,
+      "tests": 43
+    },
+    {
+      "disposition": "Checkpoint passed; the priced fixture also needed explicit zero-rate rows for its existing fake roles.",
+      "errors": 0,
+      "evidence": "affected-02.xml",
+      "failures": 1,
+      "skipped": 0,
+      "tests": 2
+    },
+    {
+      "disposition": "45 passed including the priced loop, old empty-contract guards and checkpoint replay. One old scope test still forbade all index reads.",
+      "errors": 0,
+      "evidence": "affected-03.xml",
+      "failures": 1,
+      "skipped": 0,
+      "tests": 46
+    },
+    {
+      "disposition": "Updated that test to permit only the two historical collection reads, while forbidding gap reinterpretation; passed with unchanged runtime source.",
+      "errors": 0,
+      "evidence": "scope-04.xml",
+      "failures": 0,
+      "skipped": 0,
+      "tests": 1
+    }
+  ],
+  "verdict": "passed"
+}

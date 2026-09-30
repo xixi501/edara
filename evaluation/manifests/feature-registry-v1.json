@@ -7166,10 +7166,12 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/test_agent_evidence_gap_scope.py::test_extraction_and_review_receive_only_the_explicit_scope",
-          "tests/test_agent_evidence_gap_scope.py::test_invalid_supplement_scope_is_rejected_before_any_model_call",
-          "tests/test_agent_evidence_gap_scope.py::test_historical_native_preparation_uses_its_persisted_spec",
-          "tests/test_agent_evidence_planning.py::test_unchanged_coverage_semantics_exhaust_supplementation"
+          "tests/test_agent_empty_evidence.py::test_priced_empty_supplements_commit_receipts_and_return_bounded_policy",
+          "tests/test_agent_empty_evidence.py::test_old_broad_contracts_reject_new_empty_indexes",
+          "tests/test_agent_empty_evidence.py::test_empty_collection_requires_its_new_explicit_contract",
+          "tests/test_agent_empty_evidence.py::test_new_collection_keeps_plan_and_member_invalidation_dependencies",
+          "tests/test_agent_evidence_gap_scope.py::test_result_audit_rejects_an_unrequested_pair_but_preserves_old_contracts",
+          "tests/test_agent_stage_checkpoints.py::test_changed_skill_registry_restores_and_resumes"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -7267,7 +7269,9 @@
       "feature_id": "P24-X23",
       "implementation": {
         "boundary": "Only new explicitly versioned collection and native Skill invocations admit valid gap-bound empty results. Preserve historical contracts and failed attempts; use audited checkpoint continuation for new behavior and preserve cumulative costs and scientific gates.",
-        "commits": [],
+        "commits": [
+          "072f874294f71f8d71d532f03939ba1765ec4c02"
+        ],
         "paths": [
           "src/edara/agent/research_evidence_contracts.py",
           "src/edara/agent/research_evidence_skills.py",
@@ -7284,16 +7288,26 @@
         "Starting Subject collection, stage release, push, or resetting the original cumulative budget"
       ],
       "problem": "The recorded explicit open-gap extraction received eight valid empty statements responses but the aggregate Skill raised an engineering failure, preventing a no-new-evidence observation from reaching existing novelty planning.",
-      "result": null,
+      "result": {
+        "bound_commit": "072f874294f71f8d71d532f03939ba1765ec4c02",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x23-empty-evidence-acceptance-v1.json",
+        "schema_version": "edara.empty-evidence-observation-acceptance/v1",
+        "sha256": "13816fb78f177548593a399038a1b87e121fa0dbf418c83d291b18cdf129ac8e",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "072f874294f71f8d71d532f03939ba1765ec4c02"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "planned",
+      "status": "accepted",
       "title": "Explicit gap-bound empty evidence observations"
     },
     {

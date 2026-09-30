@@ -7127,7 +7127,9 @@
       "feature_id": "P24-X22",
       "implementation": {
         "boundary": "Bind only the new continuation registry; preserve original task roots, historical contracts, scientific judgments, controls and cumulative costs.",
-        "commits": [],
+        "commits": [
+          "71cd485cbb81630a3164460e616771424aa56a34"
+        ],
         "paths": [
           "src/edara/agent/runtime.py",
           "src/edara/agent/stage_checkpoints.py",
@@ -7139,16 +7141,26 @@
         "Starting a real successor or collecting Subject data in this repair"
       ],
       "problem": "A compatible checkpoint continuation freezes new source but resume still compares the original root Skill registry, rejecting changed Skill versions before new work.",
-      "result": null,
+      "result": {
+        "bound_commit": "71cd485cbb81630a3164460e616771424aa56a34",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x22-skill-registry-recovery-acceptance-v1.json",
+        "schema_version": "edara.skill-registry-recovery-acceptance/v1",
+        "sha256": "e9659b1f1960a44e29fda554b5153194cb5a0013e05693ad88c1573726f59e1a",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "71cd485cbb81630a3164460e616771424aa56a34"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Frozen Skill registry for compatible execution continuations"
     },
     {

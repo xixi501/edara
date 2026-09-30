@@ -149,6 +149,8 @@ context-manager/v3 保持 schema v3，优先对支持的列表拆分/续批。hi
 
 Policy 选择只能使用所选 Skill 的目录 material_id；compatibility_group 不是 ID。失败反馈应核对 frozen fixed view，不把内部 gap/parsed 引用自动改成目录 ID。相同计划、材料和动作下三次输出错误进入 policy_output_stagnation。
 
+Proposal 实验的结构输出 repair 保持原先冻结的 experiment_scope、scope_reason 及来源绑定，菜单仅提供对应原范围。改变 scope 应通过新的设计决策，不在格式修复中改写。
+
 PDF parser 使用同一固定 bootstrap 做预检和 -I -B 隔离运行，不依赖 PYTHONPATH。重试身份绑定 PDF、获取索引、配置、parser fingerprint 与来源状态；相同失败不反复建立新解析节点。部分成功只消费成功子集，失败继续作为缺口。
 
 ## 科学修订、分析与结果

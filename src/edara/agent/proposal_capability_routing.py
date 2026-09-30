@@ -155,15 +155,30 @@ class ProposalDesignCoordinator:
                 # Scope is a Policy decision, not a runtime target setting.  A
                 # fixed reason is carried with each legal action so the choice
                 # is auditable even when the model only returns an action ID.
-                for scope, reason in (
+                scopes = (
                     ('exploratory', 'Bound the highest-impact uncertainty before committing to a complete experiment.'),
                     ('complete', 'Current evidence and execution prerequisites justify the complete experiment now.'),
-                ):
+                )
+                view = context.store.view
+                request = view.get('repair_requests', node['node_id'])
+                frozen_repair = False
+                if request is not None:
+                    from .output_feedback import feedback_applicable
+                    from .store_v2 import ObjectRef
+                    feedback = view.get('output_feedback', request['feedback_id'])
+                    if feedback_applicable(view, feedback, selected_repair_node=node['node_id']):
+                        original = view.read_object(ObjectRef.parse(feedback['prepared_ref']))['invocation']
+                        if original['capability_id'] != node['capability_id']:
+                            raise ArtifactValidationError('Repair capability differs from its original attempt.')
+                        scopes = ((original['inputs']['experiment_scope'], original['inputs']['scope_reason']),)
+                        frozen_repair = True
+                for scope, reason in scopes:
                     actions.append(CapabilityActionDraft(
                         action_type='execute_skill',
                         capability_id=node['capability_id'],
                         plan_node_id=node['node_id'],
-                        description=f'Execute the {scope} experiment design selected by Policy.',
+                        description=(f'Repair the frozen {scope} experiment output without changing its scope.'
+                                     if frozen_repair else f'Execute the {scope} experiment design selected by Policy.'),
                         execution_mode='policy',
                         fields={'experiment_scope': scope, 'scope_reason': reason},
                     ))

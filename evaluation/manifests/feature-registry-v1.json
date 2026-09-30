@@ -7331,6 +7331,104 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_proposal_routing.py::test_experiment_repair_menu_preserves_frozen_scope",
+          "tests/test_agent_proposal_model_ports.py::test_model_ports_preserve_inputs_and_metered_results",
+          "tests/test_agent_proposal_model_ports.py::test_model_ports_flow_through_existing_skills_and_reviewer_rejection"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs and responses remain immutable; recorded failures motivate new fake-provider regression checks without rewriting or rerunning historical acceptance."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.repair_menu_matches_frozen_inputs",
+            "metric_id": "repair_menu_matches_frozen_inputs",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.experiment_contract_matches_existing_field_types",
+            "metric_id": "experiment_contract_matches_existing_field_types",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "e9b8b91a97fe07ecba8df45ec3ba70621845fd63",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "594d7fdc74a50aede90a170e6167c99d6a93e170a8507b1946e40669c9f7579f",
+        "inputs": [
+          {
+            "path": "src/edara/agent/proposal_model_ports.py",
+            "sha256": "91e2de2705fcbd9a7c35dc04e6bbf44f581356e5f2c48dd1511d0974e0a7553f"
+          },
+          {
+            "path": "src/edara/agent/proposal_capability_routing.py",
+            "sha256": "7b093bf9295c3ad2e7ea8d288c4238597344a12ac27083eb61f3048005470b0d"
+          },
+          {
+            "path": "tests/test_agent_proposal_routing.py",
+            "sha256": "ab7e59d240b9cb65546cd2c2e50453453c6e40363d1d3978405079ede30f5e09"
+          },
+          {
+            "path": "tests/test_agent_proposal_model_ports.py",
+            "sha256": "8ee4514bcab4d583fd4785dca5d21f3ebe0c3dba2a3e336926f3272ce5cf9227"
+          }
+        ],
+        "observation": "Clean tracked and untracked baseline e9b8b91a. Read-only run12 diagnosis at #3382/9d7c73a64244e46bd2d986001d03cb51a3d7a32f049b69e6848cb65c54c4bdd1 found three same-semantic-key model_output_invalid results and the existing bounded no_legal_action pause. Registration is planned only and carries no acceptance claim."
+      },
+      "consumers": [
+        "Proposal experiment Model ports",
+        "Policy experiment-scope menu and existing frozen output repair"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_capability_routing.py"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "Proposal Model port instructions explicitly distinguish contract metadata from output fields and state the existing nested analysis_plan text types. For an applicable frozen experiment repair, capability routing offers only the original experiment_scope and scope_reason; ordinary experiment design retains both exploratory and complete choices.",
+      "feature_id": "P24-X24",
+      "implementation": {
+        "boundary": "Limit source changes to proposal_model_ports.py contract guidance and proposal_capability_routing.py repair-menu filtering. Preserve existing fixed repair inputs, normal two-scope selection, validation, failure limits, scientific Gates and historical evidence.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "tests/test_agent_proposal_routing.py",
+          "tests/test_agent_proposal_model_ports.py"
+        ]
+      },
+      "non_goals": [
+        "Changing Kernel behavior, validators, failure counters, scientific Gates or independent design review.",
+        "Changing historical runs, failed responses, scope bindings, costs or reviewer conclusions.",
+        "Starting Subject collection, stage release, push or resetting the original cumulative budget."
+      ],
+      "problem": "Real run12 paused at StateRef #3382 after three structural experiment-output failures: an extra exact_fields member, invalid metrics text, and a root object containing only type. During the final repair, Policy was offered and selected complete scope while the existing repair invocation correctly retained the original exploratory inputs and scope bindings.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-3"
+      ],
+      "status": "planned",
+      "title": "Experiment output contracts and frozen repair scope menus"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
           "tests/test_agent_native_proposal.py::test_exploratory_design_gap_keeps_local_revision_without_w11_recovery",

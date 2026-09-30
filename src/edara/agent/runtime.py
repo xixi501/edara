@@ -361,7 +361,9 @@ def open_store(
         raise StateStoreError('Checkpoint restoration is incomplete; cannot resume it.')
     store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,
         writable=writable,audit_on_open=audit_on_open,
-        incremental_audit=incremental_audit)
+        incremental_audit=incremental_audit, allow_codec_superset=True)
+    # Additive codecs do not authorize a source change; the effective branch
+    # must still bind this exact frozen runtime.
     source_matches = store.view().source_manifest == {
         'runtime_schema':'edara.agent-runtime/v1', 'package_sources':package_sources()}
     if not source_matches:

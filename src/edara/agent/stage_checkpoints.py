@@ -380,7 +380,8 @@ def _restore_locked(store, report, destination, *, created_at):
     store.copy_prefix_for_replay(Path(destination), reference)
     with AgentStateStoreV2.open(Path(destination), codecs=tuple(store._codecs.values()),
                                 validators=store._validators, writable=True,
-                                rebuild_projections=True, expected_head=reference) as child:
+                                rebuild_projections=True, expected_head=reference,
+                                allow_codec_superset=True) as child:
         audit = child.opening_audit
         branch_id = 'continuation-' + uuid.uuid4().hex
         from . import model_recovery, stage_boundary
@@ -418,4 +419,4 @@ def open_checkpoint_source(path):
     """Read-only old-source inspection. Full current Gate audit occurs on restore."""
     from .runtime_registration import CODECS, VALIDATORS
     return AgentStateStoreV2.open(Path(path), codecs=CODECS, validators=VALIDATORS,
-                                  audit_on_open=False)
+                                  audit_on_open=False, allow_codec_superset=True)

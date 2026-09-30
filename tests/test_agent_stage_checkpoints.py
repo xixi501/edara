@@ -100,6 +100,16 @@ def test_restore_atom_checkpoint_skips_finished_prefix(frozen_atoms, tmp_path, m
 def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
     from edara.agent.research_evidence_skills import EvidenceRelationReviewSkill
     from edara.agent.skill_contracts import build_skill_spec
+    from edara.agent import runtime_registration
+    from edara.agent.research_evidence_contracts import (
+        RESEARCH_ARTIFACT_COLLECTION_SCHEMA, RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA,
+        build_research_artifact_collection,
+    )
+
+    current_codecs = runtime.CODECS
+    legacy_codecs = tuple(codec for codec in current_codecs
+                          if codec.schema != RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA)
+    assert len(legacy_codecs) == len(current_codecs) - 1
 
     def legacy_ports(store, workspace, config, context):
         registry, policy, models, network = fixture.build_ports(store, workspace, config, context)
@@ -118,6 +128,7 @@ def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
     topic.write_text('Study bounded iterative correction.', encoding='utf-8')
     original = tmp_path/'old-skills'
     config = fixture.configuration('evidence-prefix')
+    monkeypatch.setattr(runtime, 'CODECS', legacy_codecs)
     with runtime.create_run(original, topic_path=topic, config=config,
                             target='evidence-prefix', ports_builder=legacy_ports) as task:
         for _ in range(90):
@@ -137,6 +148,13 @@ def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
                         diagnostic={'error_type': 'FixtureFailure', 'message': 'Fail after statement extraction.'})
         head = task.store.head()
 
+    monkeypatch.setattr(runtime, 'CODECS', current_codecs)
+    # An additive codec does not authorize an implicit package or Skill migration.
+    with monkeypatch.context() as different_source:
+        different_source.setattr(runtime, 'package_sources', lambda: dict(
+            point['sources'], **{'agent/codec_migration_fixture.py': 'c' * 64}))
+        with pytest.raises(StateStoreError, match='original frozen package source'):
+            runtime.resume_run(original, ports_builder=legacy_ports)
     # Ordinary resume cannot silently replace the original frozen registry.
     with pytest.raises(StateStoreError, match='frozen Skill specifications'):
         runtime.resume_run(original, ports_builder=fixture.build_ports)
@@ -181,7 +199,31 @@ def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
         assert [row for row in history
                 if row['skill_invocation']['capability_id'] == 'evidence.statement.extract'] == extractions
         assert cp.execution_scope(task.store.view()) == result['branch_id']
+        empty = build_research_artifact_collection(
+            schema_version=RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA,
+            collection_kind='evidence_statements',
+            source_sha256=extractions[0]['skill_invocation']['inputs']['evidence_plan_sha256'],
+            items=[])
+        empty_ref = task.store.put_object('research_artifact', empty)
+        assert task.store.read_object(empty_ref) == empty
+        continued_head = task.store.head()
         assert task.store.verify()['verdict'] == 'passed'
+
+    # The child retains the source metadata and can persist the additive codec.
+    with runtime.open_store(tmp_path/'new-skills') as reopened:
+        assert reopened.head() == continued_head
+        assert reopened.read_object(empty_ref) == empty
+        assert reopened.opening_audit['verdict'] == 'passed'
+
+    missing_legacy = tuple(codec for codec in current_codecs
+                           if codec.schema != RESEARCH_ARTIFACT_COLLECTION_SCHEMA)
+    with monkeypatch.context() as incompatible:
+        incompatible.setattr(runtime, 'CODECS', missing_legacy)
+        incompatible.setattr(runtime_registration, 'CODECS', missing_legacy)
+        for opener, path in ((cp.open_checkpoint_source, original),
+                             (runtime.open_store, tmp_path/'new-skills')):
+            with pytest.raises(StateStoreError, match='Frozen codecs'):
+                opener(path)
 
 
 def test_impact_falls_back_and_unreviewed_changes_block(frozen_atoms):

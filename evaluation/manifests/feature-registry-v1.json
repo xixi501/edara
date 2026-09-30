@@ -7203,6 +7203,12 @@
             "metric_id": "two_no_progress_observations_stop_supplementation",
             "operator": "eq",
             "target": true
+          },
+          {
+            "evidence_field": "checks.old_codec_prefix_accepts_only_additive_continuation",
+            "metric_id": "old_codec_prefix_accepts_only_additive_continuation",
+            "operator": "eq",
+            "target": true
           }
         ]
       },
@@ -7218,7 +7224,7 @@
         "commit": "50f4aee11f0fcf845c2245457da6651fa9a2bb84",
         "dirty": false,
         "dirty_patch_sha256": null,
-        "input_bundle_sha256": "59d73c069f5cf6af4e953a6dcae8e54155523f628e8969571ceaebc2925a9c03",
+        "input_bundle_sha256": "f36e6c73bce8eeb56851487ff715b5cbdfb4dab0282b568900d09df864638566",
         "inputs": [
           {
             "path": "src/edara/agent/research_evidence_contracts.py",
@@ -7247,6 +7253,14 @@
           {
             "path": "src/edara/agent/research_impact.py",
             "sha256": "57dc1743509d2f3eb9fa645a046dae174e156defccd4f71ecc7e576b70fd89fa"
+          },
+          {
+            "path": "src/edara/agent/stage_checkpoints.py",
+            "sha256": "d1f99eeea51bec93230f2b1d7cfb9c7400d381d07024a713c9f641f468d818a0"
+          },
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "ee442010198ae66ee775b0af79df57a9dd0002e2df23aa637ab1cace6ceaeb32"
           }
         ],
         "observation": "Clean source baseline 50f4aee1. Real run11 stopped at StateRef #2515/abaf58c36d986115669fbfe67a092f09c83e7a6606785595bd3ae15f2c0689be with ArtifactValidationError after eight received proposer responses containing statements=[]. The source-bound open-gap invocation was prepared at #2441/5e31592a1f254cd3bada31d564ea69596a78d37c88b815ba2909055eab058535. Read-only failure-diagnosis.json SHA-256: 6063683436158e2f5b50ecc44a488bcf148b4db52878e1a5072d38d16005c885. No provider or response-structure failure was observed; the diagnosis does not establish that relevant literature contains no evidence."
@@ -7265,7 +7279,7 @@
           "P24-X22"
         ]
       },
-      "expected_behavior": "A new collection contract v2 permits empty evidence_statements and evidence_relations only. Native extraction v5 permits emptiness only for a valid explicit open gap. Native relation v4 with zero candidates emits no_statement_candidates_to_review and an inconclusive observation without a Reviewer call. Graph construction preserves the existing valid accepted graph; full-plan coverage and existing novelty planning return control to Policy and stop supplementation after two observations without new accepted coverage, leaving the scientific gap open.",
+      "expected_behavior": "A new collection contract v2 permits empty evidence_statements and evidence_relations only. Native extraction v5 permits emptiness only for a valid explicit open gap. Native relation v4 with zero candidates emits no_statement_candidates_to_review and an inconclusive observation without a Reviewer call. Graph construction preserves the existing valid accepted graph; full-plan coverage and existing novelty planning return control to Policy and stop supplementation after two observations without new accepted coverage, leaving the scientific gap open. Read-only checkpoint inspection, audited child replay and source-bound runtime reopening use the existing codec-superset check without changing stored metadata, old codecs, validator identities, durability or exact continuation source binding.",
       "feature_id": "P24-X23",
       "implementation": {
         "boundary": "Only new explicitly versioned collection and native Skill invocations admit valid gap-bound empty results. Preserve historical contracts and failed attempts; use audited checkpoint continuation for new behavior and preserve cumulative costs and scientific gates.",
@@ -7279,7 +7293,9 @@
           "src/edara/agent/research_execution_state.py",
           "src/edara/agent/research_kernel.py",
           "src/edara/agent/research_capability_routing.py",
-          "src/edara/agent/research_impact.py"
+          "src/edara/agent/research_impact.py",
+          "src/edara/agent/stage_checkpoints.py",
+          "src/edara/agent/runtime.py"
         ]
       },
       "non_goals": [
@@ -7287,7 +7303,7 @@
         "Closing scientific gaps from empty model responses or treating changed hashes and event counts as scientific progress",
         "Starting Subject collection, stage release, push, or resetting the original cumulative budget"
       ],
-      "problem": "The recorded explicit open-gap extraction received eight valid empty statements responses but the aggregate Skill raised an engineering failure, preventing a no-new-evidence observation from reaching existing novelty planning.",
+      "problem": "The recorded explicit open-gap extraction received eight valid empty statements responses but the aggregate Skill raised an engineering failure, preventing a no-new-evidence observation from reaching existing novelty planning. The first real continuation preview also rejected the newly added collection codec because checkpoint and runtime open paths did not enable the existing additive-codec compatibility option.",
       "result": {
         "bound_commit": "072f874294f71f8d71d532f03939ba1765ec4c02",
         "evidence_boundary": "repository",
@@ -7307,7 +7323,7 @@
       "stages": [
         "cross-stage"
       ],
-      "status": "accepted",
+      "status": "in_progress",
       "title": "Explicit gap-bound empty evidence observations"
     },
     {

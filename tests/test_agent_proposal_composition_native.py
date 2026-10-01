@@ -167,12 +167,21 @@ def test_native_parts_tampered_composition_cannot_commit(tmp_path, monkeypatch):
         assert not composition_records(store)
 
 
-def test_native_v2_parts_commit_and_preflight_review_replay(tmp_path, monkeypatch):
+@pytest.mark.parametrize('feedback_version', [None, 'explicit-contract/v1'])
+def test_native_v2_parts_commit_and_preflight_review_replay(tmp_path, monkeypatch, feedback_version):
     configure_root(monkeypatch, allocation=True)
     from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY
     with f.open_store(tmp_path, create=True) as store:
         loop, policy, transports = f.setup(store, initialize=True)
-        bind_parts(loop, transports, monkeypatch, version='v2')
+        parts = bind_parts(loop, transports, monkeypatch, version='v2')
+        loop.registry.resolve(EXPERIMENT_DESIGN_CAPABILITY).proposer.composition_feedback_version = feedback_version
+        adapt = parts.fault
+        def extra_field(node, request, payload):
+            outcome = adapt(node, request, payload)
+            if node == 'core' and request['inputs']['composition']['attempt'] == 1:
+                payload['schema_version'] = 'full-artifact-not-part/v1'
+            return outcome
+        parts.fault = extra_field
         from test_experiment_commitment import commitment
         policy.transport.decision_transform = lambda view, action, decision: (
             decision | {'experiment_commitment': commitment(collection_call_limit=50)}
@@ -183,6 +192,9 @@ def test_native_v2_parts_commit_and_preflight_review_replay(tmp_path, monkeypatc
         records = composition_records(store)
         assert len(records) == 1
         assert records[0]['implementation'] == 'proposal-parts/v2'
+        core = [a for a in records[0]['attempts'] if a['node_id'] == 'core']
+        assert [a['status'] for a in core] == ['invalid', 'completed']
+        assert ('extra fields' in core[0]['error']) == (feedback_version is not None)
         from edara.agent.experiment_commitment import commitment_for_inputs
         from edara.agent.execution_state import read_skill_executions
         execution = next(e for e in reversed(read_skill_executions(store.view()))

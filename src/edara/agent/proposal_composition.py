@@ -16,6 +16,7 @@ from .output_feedback import ModelOutputError
 SCHEMA = 'edara.proposal-composition/v1'
 IMPLEMENTATION = 'proposal-parts/v1'
 IMPLEMENTATION_V2 = 'proposal-parts/v2'
+FEEDBACK_VERSION = 'explicit-contract/v1'
 LIMITS = (32768, 65536, 131072)
 MAX_EXTRA = 12
 CORE = frozenset({'ablations', 'baselines', 'claim', 'comparators', 'control_variables',
@@ -79,9 +80,14 @@ def validate_composition(value):
     return value
 
 
-def _exact(value, fields, context):
+def _exact(value, fields, context, *, details=False):
     if not isinstance(value, dict) or set(value) != set(fields):
-        raise ArtifactValidationError(f'{context} requires exactly {sorted(fields)}.')
+        detail = ''
+        if details:
+            detail = (f' Missing fields: {sorted(set(fields) - set(value))}; '
+                      f'extra fields: {sorted(set(value) - set(fields))}.' if isinstance(value, dict)
+                      else f' Received {type(value).__name__}, expected an object.')
+        raise ArtifactValidationError(f'{context} requires exactly {sorted(fields)}.' + detail)
     return value
 
 
@@ -103,9 +109,13 @@ def _rows(rows, key, fields, context):
     return rows
 
 
-def _core(payload, *, strict=False):
-    _exact(payload, CORE | {'upgrade_conditions', 'execution_target', 'scientific_manifest'}, 'Experiment skeleton')
+def _core(payload, *, strict=False, details=False):
+    _exact(payload, CORE | {'upgrade_conditions', 'execution_target', 'scientific_manifest'}, 'Experiment skeleton', details=details)
     if payload['execution_target'] not in {'subject_api', 'local_code'}:
+        if details:
+            raise ArtifactValidationError(
+                f"execution_target received {payload['execution_target']!r}; expected the exact string "
+                "'subject_api' or 'local_code'. Put catalog port identities in subject_api.agents[].port, not execution_target.")
         raise ArtifactValidationError('Proposal parts require an explicit supported execution target.')
     lists = {'ablations', 'baselines', 'comparators', 'control_variables', 'dependent_variables',
         'independent_variables', 'metrics', 'non_goals', 'stop_conditions', 'upgrade_conditions'}
@@ -252,6 +262,7 @@ class _Runner:
         self.port, self.operation, self.inputs = port, operation, deepcopy(inputs)
         self.implementation = IMPLEMENTATION_V2 if getattr(port, 'parts_version', 'v1') == 'v2' else IMPLEMENTATION
         self.strict = self.implementation == IMPLEMENTATION_V2
+        self.explicit_feedback = self.strict and getattr(port, 'composition_feedback_version', FEEDBACK_VERSION) == FEEDBACK_VERSION
         self.attempts, self.receipts, self.usages = [], [], []
         self.extra = 0
         self.root = digest(dict(implementation=self.implementation, operation=operation, inputs=inputs))
@@ -276,6 +287,8 @@ class _Runner:
             request_inputs = dict(original_inputs=self.inputs, dependencies=dependencies,
                 composition=dict(implementation=self.implementation, root_sha256=self.root, node_id=node,
                     attempt=attempt, parent_id=parent, dependencies_sha256=digest(dependencies)))
+            if self.explicit_feedback:
+                request_inputs['composition']['feedback_version'] = FEEDBACK_VERSION
             if work is not None:
                 request_inputs['work'] = work
             if previous is not None:
@@ -283,6 +296,9 @@ class _Runner:
             if previous and previous['status'] == 'truncated':
                 limit = LIMITS[min(LIMITS.index(limit) + 1, len(LIMITS) - 1)]
             payload, status, error = None, 'completed', None
+            schema_instruction = ('Include schema_version only where this part contract explicitly requires it; '
+                'never add it to other objects or copy a full-artifact schema into a part. ' if self.explicit_feedback
+                else 'include all required schema_version fields. ')
             try:
                 payload, receipt, usage = self.port._call(system=_PROPOSER_SYSTEM,
                     operation='proposal.composition.' + node.split('/')[0], contract=contract,
@@ -290,7 +306,7 @@ class _Runner:
                     instruction='Generate only this complete JSON part. All supplied dependencies, identities, '
                         'shared definitions and scientific boundaries are frozen. Copy shared fields exactly; '
                         'do not change the original goals or claim a completed experiment. Follow any revision '
-                        'field authorization; preserve unaffected scientific content. Do not return contract-description metadata such as exact_fields; include all required schema_version fields. '
+                        'field authorization; preserve unaffected scientific content. Do not return contract-description metadata such as exact_fields; ' + schema_instruction +
                         'On correction, repair only the reported structural error. A shorter description must '
                         'retain every scientific condition. Return a complete object, never a continuation.')
                 validate(payload)
@@ -402,11 +418,15 @@ def _experiment(runner, inputs, *, base=None, authorized=None, scientific_overri
             'rounds and scientific protocol. sampling is {unit_of_analysis,planned_item_count}, with 1..256 items. '
             'measurements is one {metric,definition} per top-level metric in the same order. Freeze exact names, '
             'definitions, conditions and sample count; later parts must match. These are internal bindings.')
+        if runner.explicit_feedback:
+            core_contract['execution_target'] = ('Exactly subject_api or local_code. When choosing subject_api, '
+                'require an explicitly listed subject_api_catalog port; never append it to execution_target. '
+                'Select that port later in subject_api.agents[].port. This skeleton has no schema_version field.')
         if runner.strict:
             core_contract['scientific_manifest'] += ' condition_id must use 1..128 characters from [a-z0-9_-]. Include only arms selected for this experiment, not optional alternatives.'
         core_contract['string_lists'] = [x for x in contract['string_lists'] if x in CORE]
         def validate_core(payload):
-            _core(payload, strict=runner.strict)
+            _core(payload, strict=runner.strict, details=runner.explicit_feedback)
             if scientific_override is not None and payload['scientific_manifest'] != scientific_override:
                 raise ArtifactValidationError('Skeleton changed the authorized revised scientific manifest.')
             if base is not None:

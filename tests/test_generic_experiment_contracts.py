@@ -168,3 +168,29 @@ def test_revision_and_preflight_reject_unavailable_subject_port():
     report=execution_preflight(experiment,subject_config=dict(schema_version=SUBJECT_CATALOG_SCHEMA,
         ports={'authorized-only':_subject_runtime_config()}))
     assert any(row['kind']=='subject_port_unavailable' and row['blocks']=='design' for row in report['issues'])
+
+
+def test_core_feedback_names_extra_field_and_wrong_target_without_topic_rules():
+    def fault(node, request, payload):
+        if node != 'core':
+            return
+        attempt = request['inputs']['composition']['attempt']
+        if attempt == 1:
+            payload['schema_version'] = 'invented-full-artifact/v1'
+        elif attempt == 2:
+            message = request['inputs']['previous_error']['diagnostic']
+            assert "extra fields: ['schema_version']" in message and 'Missing fields: []' in message
+            payload['execution_target'] = 'subject_api:arbitrary-provider'
+        else:
+            message = request['inputs']['previous_error']['diagnostic']
+            assert 'subject_api:arbitrary-provider' in message and "'subject_api' or 'local_code'" in message
+    _, _, model, port, args = parts_v2(fault=fault)
+    result = port.design_experiment_parts(**args)
+    core = [row for row in result.composition['attempts'] if row['node_id'] == 'core']
+    assert [row['status'] for row in core] == ['invalid', 'invalid', 'completed']
+    assert result.composition['extra_attempts'] == 2
+    assert result.payload['execution_target'] == 'subject_api'
+    assert 'schema_version only where' in model.requests[0]['instruction']
+    assert 'schema_version' not in model.requests[0]['output_contract']['exact_fields']
+    assert 'Exactly subject_api or local_code.' in model.requests[0]['output_contract']['execution_target']
+    assert result.payload['subject_api']['schema_version'] == 'edara.subject-api-experiment/v2'

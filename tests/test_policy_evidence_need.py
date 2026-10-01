@@ -46,7 +46,7 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
     from edara.agent.task_control import research_request_for_lineage
     configure_root(monkeypatch,allocation=True)
     with f.open_store(tmp_path,create=True) as store:
-        loop,policy,_=f.setup(store,initialize=True)
+        loop,policy,transports=f.setup(store,initialize=True)
         loop.initialize_direction(created_at=f.NOW)
         advance_to(loop,policy,HYPOTHESIS_COMPOSE_CAPABILITY)
         loop.step(created_at=f.NOW,policy_model=policy)
@@ -124,12 +124,34 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
         seen=[]
         proposer=loop.registry.resolve('literature.query.plan').proposer
         original=proposer.plan_queries
+        from edara.agent.research_model_ports import DeepSeekEvidenceProposer
+        model=loop.registry.resolve(HYPOTHESIS_COMPOSE_CAPABILITY).proposer.model
+        journaled=DeepSeekEvidenceProposer(model)
         def queries(**kwargs):
             seen.append(kwargs.get('research_intent'))
-            return original(**kwargs)
+            # Preserve the fixed scientific fixture, but deliver it through the
+            # actual model journal so request timing matches the paid transport.
+            payload=original(**kwargs)[0]
+            with monkeypatch.context() as patch:
+                patch.setattr(transports[0], 'response', lambda prompt: {'queries':payload})
+                return journaled.plan_queries(**kwargs)
         monkeypatch.setattr(proposer,'plan_queries',queries)
         loop.step(created_at=f.NOW,policy_model=policy)
         assert seen[-1]['question']==chosen['question']
+        from edara.agent.policy_evidence_need import query_at_call
+        from edara.agent.store_v2 import ObjectRef, StateRef
+        query_calls = []
+        for _, ref in store.view().references('model_calls'):
+            record = store.view().read_object(ref)
+            query_id = query_at_call(store, record)
+            if query_id is not None:
+                original_view = store.view(StateRef.parse(record['prepared_state_ref']))
+                with pytest.raises(StateStoreError, match='fixed read scope'):
+                    original_view.read_object(ObjectRef.parse(record['request_ref']))
+                invocation = original_view.get('skill_invocations', query_id)['invocation']
+                assert invocation['plan_node_id'] == query['node_id']
+                query_calls.append((record, query_id))
+        assert query_calls
         assert store.view().reference('research_request_parent_returns',request['request_id']) is None
         for _ in range(160):
             if feedback(store.view()):
@@ -138,6 +160,9 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
             assert loop.status()['status']=='running', loop.status()
         returned=feedback(store.view())
         assert len(returned)==1 and returned[0]['return_consumer']==caller
+        # Later completion must not erase the allowance/query identity at preparation.
+        for record, query_id in query_calls:
+            assert query_at_call(store, record) == query_id
         assert audited==[True]
         request_ref=store.view().reference('research_requests',request['request_id'])
         overwrite=CommitBatch((StateUpdate('research_requests',request['request_id'],request_ref),))

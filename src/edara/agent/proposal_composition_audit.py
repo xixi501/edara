@@ -149,6 +149,15 @@ def audit_composition(view, batch, prepared, result):
     port = ProposalModelProposer(model, read_model_authorization(view)['roles']['proposer']['identity'],
                                 resource_summary=frozen_resources(view),
                                 parts_version='v2' if version in {'v8', 'v4'} else 'v1')
+    # Older parts have no feedback marker. Reconstruct their exact instructions
+    # and diagnostic text instead of applying the current generation wording.
+    from .output_context import scientific_prompt
+    from .proposal_composition import FEEDBACK_VERSION
+    versions = {json.loads(scientific_prompt(view, row[2]))['inputs']['composition'].get('feedback_version')
+                for row in model.rows.values()}
+    if len(versions) != 1 or not versions <= {None, FEEDBACK_VERSION}:
+        raise StateStoreError('Proposal parts have mixed or unsupported feedback versions.')
+    port.composition_feedback_version = next(iter(versions))
     inputs = call['inputs']
     candidate = workspace.read_json(inputs['candidate_sha256'])
     method = workspace.read_json(inputs['method_sha256'])

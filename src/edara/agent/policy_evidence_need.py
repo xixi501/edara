@@ -336,7 +336,9 @@ def query_at_call(store, record):
     view=store.view(StateRef.parse(record['prepared_state_ref']))
     if not pending(view):
         return None
-    request=view.read_object(ObjectRef.parse(record['request_ref']))
+    # The request is committed after prepared_state_ref. Keep scientific lookup
+    # at that fixed state, but read the exact journal-bound request from storage.
+    request=store.read_object(ObjectRef.parse(record['request_ref']))
     matches=[view.read_object(ref)['invocation'] for _,ref in view.references('skill_invocations')
              if request['operation_id'].startswith(view.read_object(ref)['invocation']['invocation_id']+':model:')]
     if len(matches)>1:

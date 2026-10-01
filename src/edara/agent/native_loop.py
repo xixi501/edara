@@ -214,6 +214,14 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             observations = [{key: item["observation"][key] for key in fields}
                             for item in read_skill_executions(view)[-8:]]
             saved_view = policy_model.pending_view()
+            effective_budget = None
+            if saved_view is None:
+                from .effective_budget import capture
+                ledger = getattr(getattr(policy_model, 'transport', None), 'ledger', None)
+                effective_budget = capture(self.store, ledger)
+                if effective_budget is not None:
+                    view = self.store.view()
+                    remaining_budget = effective_budget['remaining_budget']
             result_review = None
             if any(action.get("cycle_action") for action in prepared.legal_actions):
                 from .research_cycle import result_review_policy_input
@@ -229,6 +237,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 "plan_node": {key: prepared.plan_node[key] for key in ("node_id", "capability_id", "state")},
                 "observations": observations, "legal_actions": list(prepared.legal_actions),
                 "remaining_budget": dict(remaining_budget), "prior_policy_failure": prior_policy_failure(view),
+                **({"effective_budget": effective_budget} if effective_budget is not None else {}),
                 "research_intent": current_intent(view),
                 "obligations": self.kernel.policy_obligations(prepared)})
             if policy_view['prior_policy_failure'] is not None and policy_view['prior_policy_failure'].get('unchanged_attempts',0) >= 3:

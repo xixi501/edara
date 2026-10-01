@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from edara.agent.campaign_budget import CampaignLedger
-from edara.agent.decisions import SERVICE, MODEL, BASE_URL, DELIVERY_SCHEMA, provider_usage, read_delivery, scores, token_bound
+from edara.agent.decisions import SERVICE, MODEL, BASE_URL, DELIVERY_SCHEMA, provider_usage, read_delivery, scores, token_bound, request_bytes, LEGACY_ENCODING
 from edara.agent.passage_decisions import RUBRIC, select_ids
 from edara.agent.store_v2 import StateStoreError, digest
 from edara.artifacts import atomic_write_json
@@ -89,14 +89,32 @@ class RawPolicy(NetworkPolicy):
     def cache_write(self): return False
 
 
+def chat_body_text(body, *, canonical=False):
+    return json.dumps(body, ensure_ascii=False, sort_keys=canonical,
+                      separators=(',', ':') if canonical else None)
+
+
 class PilotCalls:
-    def __init__(self, root, config, ledger, replay_from=None, completion_limits=None):
+    def __init__(self, root, config, ledger, replay_from=None, completion_limits=None, *,
+                 native_encoding=LEGACY_ENCODING, native_input_bound=24000, native_output_bound=4000, canonical_chat=False, replay_only=False):
         self.root, self.config, self.ledger = root, config, ledger
         self.observations = []
         self.policy = RawPolicy(**load_network_policy(config).__dict__)
         self.replay_from = replay_from
         self.completion_limits = dict(completion_limits or {})
         self.limit_uses = set()
+        request_bytes({}, encoding=native_encoding)
+        if (type(native_input_bound) is not int or not 0 < native_input_bound <= 24000
+                or type(native_output_bound) is not int or not 0 < native_output_bound <= 4000):
+            raise StateStoreError('Pilot native request exceeds its authorized capacity.')
+        if type(canonical_chat) is not bool:
+            raise StateStoreError('Pilot chat encoding must be explicit.')
+        if type(replay_only) is not bool:
+            raise StateStoreError('Pilot replay mode must be explicit.')
+        self.replay_only = replay_only
+        self.canonical_chat = canonical_chat
+        self.native_encoding = native_encoding
+        self.native_input_bound, self.native_output_bound = native_input_bound, native_output_bound
 
     def call(self, name, setting, *, messages=None, native=None):
         started = time.perf_counter()
@@ -109,15 +127,19 @@ class PilotCalls:
             response_format_json=parameters['response_format_json'])
         payload = native or client._build_payload(messages, max_tokens=parameters['max_tokens'],
             temperature=parameters['temperature'], json_mode=True)
-        input_bound = 24000 if native is not None else token_bound(payload)
-        if native is not None and token_bound(payload) > input_bound:
+        input_bound = self.native_input_bound if native is not None else token_bound(payload)
+        if native is not None and token_bound(payload, encoding=self.native_encoding) > input_bound:
             raise StateStoreError('Frozen pilot native request exceeds its complete input limit.')
-        output_bound = 4000 if native is not None else parameters['max_tokens']
+        output_bound = self.native_output_bound if native is not None else parameters['max_tokens']
         client.billing_prompt_token_upper_bound = input_bound
         client.billing_completion_token_upper_bound = output_bound
         request = dict(name=name, protocol='decisions' if native else 'chat', payload=payload,
             identity=setting['identity'], base_url=setting['base_url'], api_key_env=setting['api_key_env'],
             input_bound=input_bound, output_bound=output_bound, campaign=self.config['campaign'])
+        if native is not None and self.native_encoding != LEGACY_ENCODING:
+            request.update(encoding=self.native_encoding,
+                wire_sha256=hashlib.sha256(request_bytes(native, encoding=self.native_encoding)).hexdigest(),
+                measured_input_token_upper_bound=token_bound(native, encoding=self.native_encoding))
         replacement = None
         if name in self.completion_limits:
             limit = self.completion_limits[name]
@@ -181,6 +203,8 @@ class PilotCalls:
             freeze(root/'reused-delivery.json',dict(source=str(original),request_sha256=request_sha,
                 delivery_sha256=hashlib.sha256((original/'delivery.json').read_bytes()).hexdigest()))
         replay = (read_root/'delivery.json').exists()
+        if self.replay_only and not replay:
+            raise StateStoreError('Replay-only evaluation cannot dispatch a missing response.')
         timing = dict(preparation_seconds=time.perf_counter()-started, network_seconds=None,
                       persistence_seconds=None, response_reused=replay)
         sent = None
@@ -219,7 +243,7 @@ class PilotCalls:
                     self.policy.require_live(NetworkOperation.LLM_COMPLETION)
                     reservation = self.ledger.reserve(base_url=BASE_URL, model=MODEL,
                         input_token_upper_bound=input_bound, output_token_limit=output_bound)
-                    wire = urllib.request.Request(BASE_URL+'/alpha/decisions', data=json.dumps(native).encode(),
+                    wire = urllib.request.Request(BASE_URL+'/alpha/decisions', data=request_bytes(native, encoding=self.native_encoding),
                         headers={'Authorization': 'Bearer '+client._require_api_key(), 'Content-Type': 'application/json'}, method='POST')
                     trace = ConnectionTrace(before_write=before_write)
                     try:
@@ -270,7 +294,7 @@ class PilotCalls:
 
     def chat(self, name, role, instruction, body):
         return self.call(name, self.config['roles'][role], messages=[dict(role='system',content=instruction),
-            dict(role='user',content=json.dumps(body,ensure_ascii=False))])
+            dict(role='user',content=chat_body_text(body,canonical=self.canonical_chat))])
 
 
 def require_items(value, ids, fields):

@@ -1,0 +1,519 @@
+"""Versioned structural contract shared by Proposal parts and their consumers.
+
+These rules describe representation and bindings, never scientific acceptance.
+Historical Proposal generators keep their original contract and validation path.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+import math
+import re
+
+from edara.errors import ArtifactValidationError
+
+VERSION = 'edara.proposal-part-contract/v1'
+STAGE_DEPENDENCIES = {
+    'core': (), 'analysis': ('core',), 'protocol': ('core', 'analysis'),
+    'items': ('core', 'analysis', 'protocol'),
+    'execution': ('core', 'analysis', 'protocol', 'items'),
+    'procedures': ('core', 'analysis', 'protocol', 'items', 'execution'),
+}
+CORE_FIELDS = frozenset({'ablations', 'baselines', 'claim', 'comparators', 'control_variables',
+    'dependent_variables', 'development_split', 'experiment_kind', 'failure_interpretation',
+    'inconclusive_interpretation', 'independent_variables', 'metrics', 'non_goals',
+    'repetitions', 'research_question', 'seeds', 'stop_conditions', 'success_rule',
+    'upgrade_conditions', 'execution_target'})
+OWNERS = {**dict.fromkeys(CORE_FIELDS, 'core'), 'scientific_manifest': 'core', 'analysis_plan': 'analysis',
+    'measurements': 'analysis', 'subject_api': 'protocol', 'subject_api.items': 'items',
+    'assets': 'execution', 'resource_requirements': 'execution',
+    'expected_artifacts': 'execution', 'procedures': 'procedures'}
+
+
+class PartContractError(ArtifactValidationError):
+    def __init__(self, issues):
+        self.issues = deepcopy(issues)
+        super().__init__('; '.join(f"{item['path']}: {item['message']}" for item in issues))
+
+
+def _text(limit=4096, *, pattern=None, enum=None):
+    result = dict(type='string', minLength=1, maxLength=limit, trimmed=True,
+                  disallow_control_characters=True)
+    if pattern is not None:
+        result['pattern'] = pattern
+    if enum is not None:
+        result['enum'] = list(enum)
+    return result
+
+
+def _array(items, minimum=1, maximum=None, *, unique=False, identity=None):
+    result = dict(type='array', items=items, minItems=minimum)
+    if maximum is not None:
+        result['maxItems'] = maximum
+    if unique:
+        result['uniqueItems'] = True
+    if identity:
+        result['identity'] = identity
+    return result
+
+
+def _object(properties, *, required=None):
+    return dict(type='object', properties=properties,
+        required=sorted(properties if required is None else required), additionalProperties=False)
+
+
+def _integer(minimum, maximum):
+    return dict(type='integer', minimum=minimum, maximum=maximum)
+
+
+def _nullable(schema):
+    return dict(schema, nullable=True)
+
+
+def _identifier():
+    from .proposal_contracts import _IDENTIFIER
+    return _text(160, pattern=_IDENTIFIER.pattern)
+
+
+def _subject_name():
+    return dict(type='string', minLength=1, maxLength=128, pattern=r'[a-z0-9_-]+\Z')
+
+
+def _texts(*, empty=False):
+    return _array(_text(2048), 0 if empty else 1, 32, unique=True)
+
+
+def _subject_text():
+    # Subject's public consumer permits surrounding spaces, unlike Proposal text.
+    return dict(type='string', minLength=1, maxLength=200000, nonblank=True)
+
+
+def _measurement():
+    return _object(dict(metric=_text(), definition=_text(8192), inputs=_texts(),
+        aggregation=_text(), interpretation=_text()))
+
+
+def _asset():
+    return _object(dict(asset_id=_identifier(), role=_text(enum=(
+        'dataset', 'model', 'code', 'evaluator', 'dependency', 'input')),
+        origin=_text(enum=('local', 'public_https', 'github', 'huggingface', 'generated')),
+        identity=_text(), version=_nullable(_text(512)), locator=_nullable(_text(8192)),
+        expected_sha256=_nullable(_text(64, pattern=r'[0-9a-f]{64}\Z')),
+        required=dict(type='boolean')))
+
+
+def _resource():
+    return _object(dict(resource_type=_text(enum=('cpu', 'gpu', 'memory', 'vram', 'disk', 'duration')),
+        amount=_text(), basis=_text(), status=_text(enum=('estimated', 'verified'))))
+
+
+def _procedure(*, manifest=False):
+    shared = dict(step_id=_identifier(), operation=_text(512),
+        depends_on=_array(_identifier(), 0, 64, unique=True), outputs=_texts(empty=True))
+    if manifest:
+        return _object(dict(shared, instruction=_text(8192)))
+    return _object(dict(shared, inputs=_texts(empty=True), procedure=_text(8192),
+        parameters=_array(_object(dict(name=_text(160), value=_text())), 0, 32, identity='name')))
+
+
+def _scientific_manifest():
+    return _object(dict(
+        conditions=_array(_object(dict(condition_id=_subject_name(), definition=_subject_text())),
+            1, 64, identity='condition_id'),
+        sampling=_object(dict(unit_of_analysis=dict(type='string', minLength=1, nonblank=True), planned_item_count=_integer(1, 256))),
+        measurements=_array(_object(dict(metric=_text(), definition=_text(8192))), identity='metric')))
+
+
+def _core_schema():
+    fields = {name: _text() for name in CORE_FIELDS}
+    for name in ('ablations', 'baselines', 'comparators', 'control_variables',
+                 'dependent_variables', 'independent_variables', 'metrics', 'non_goals',
+                 'stop_conditions', 'upgrade_conditions'):
+        fields[name] = _texts(empty=name in {'ablations', 'baselines', 'comparators',
+            'control_variables', 'non_goals', 'upgrade_conditions'})
+    fields.update(experiment_kind=_text(enum=('exploratory', 'validation', 'full')),
+        execution_target=_text(enum=('subject_api', 'local_code')),
+        seeds=_array(_integer(0, None), 1, 16, unique=True), repetitions=_integer(1, 64),
+        scientific_manifest=_scientific_manifest())
+    return _object(fields)
+
+
+def _analysis_schema():
+    from .api_analysis import PLAN_SCHEMA, PLAN_SCHEMA_V2
+    text = dict(type='string', minLength=1, nonblank=True)
+    properties = {key: dict(text) for key in ('question', 'unit_of_analysis', 'metrics',
+        'comparisons', 'uncertainty', 'missing_data_rule')}
+    properties['critical_quantities'] = _array(_object(dict(key=text, definition=text, unit=text,
+        absolute_tolerance=dict(type='number', minimum=0), relative_tolerance=dict(type='number', minimum=0))),
+        identity='key')
+    observations = _array(dict(type='object'))
+    case = dict(name=text, observations=observations)
+    old_case = _object(dict(case, expected=dict(type='object')))
+    variants = [_object(dict(properties, schema_version=dict(type='string', enum=[PLAN_SCHEMA])))]
+    for registry in (False, True):
+        old = dict(properties, schema_version=dict(type='string', enum=[PLAN_SCHEMA]),
+            external_validation_cases=_nullable(_array(old_case, identity='name')))
+        if registry:
+            old['oracle_registry_id'] = text
+        variants.append(_object(old))
+    variants.append(_object(dict(properties, schema_version=dict(type='string', enum=[PLAN_SCHEMA_V2]),
+        external_validation_cases=_nullable(_array(_object(case), 0, identity='name')),
+        oracle_registry_id=text, oracle_parameters=dict(type='object'))))
+    return _object(dict(analysis_plan=dict(oneOf=variants),
+        measurements=_array(_measurement(), identity='metric')))
+
+
+def _subject_schema(*, part=False):
+    from .subject_api import SUBJECT_EXPERIMENT_SCHEMA_V2, SUBJECT_PROTOCOLS
+    condition = dict(condition_id=_subject_name(), agent_ids=_array(_subject_name(), unique=True),
+        protocol=_text(enum=sorted(SUBJECT_PROTOCOLS)), rounds=_integer(1, 16))
+    if not part:
+        condition['instruction'] = _subject_text()
+    parameters = _object(dict(temperature=dict(type='number', minimum=0, maximum=2),
+        max_tokens=_integer(1, 131072), json_mode=dict(type='boolean'), request_options=dict(type='object')))
+    properties = dict(schema_version=dict(type='string', enum=[SUBJECT_EXPERIMENT_SCHEMA_V2]),
+        protocol=_text(enum=sorted(SUBJECT_PROTOCOLS)), prompt_template=_subject_text(),
+        materials=_array(_subject_text(), 1, 256), conditions=_array(_object(condition,
+            required=set(condition) if part else set(condition) - {'protocol', 'rounds'}), 1, 64, identity='condition_id'),
+        agents=_array(_object(dict(agent_id=_subject_name(), port=_subject_name(), role_prompt=_subject_text())),
+            1, 16, identity='agent_id'), rounds=_integer(1, 16), shared_initial_judgments=dict(type='boolean'),
+        random_parameters=parameters, response_fields=_array(_subject_name(), unique=True))
+    if not part:
+        properties.update(items=_array(_item(), 1, 256, identity='item_id'),
+            metrics=_array(_subject_text(), 1, 256), repetitions=_integer(1, 64),
+            stop_conditions=_array(_subject_text(), 1, 256))
+    return _object(properties)
+
+
+def _item():
+    return _object(dict(item_id=_subject_name(), prompt=_subject_text(), ground_truth=dict(type='any')))
+
+
+def describe_part(part, *, dependencies=None, work=None):
+    """Return the same machine-readable shape used by initial validation."""
+    kind = part.split('/')[0]
+    schemas = {
+        'core': _core_schema, 'analysis': _analysis_schema,
+        'protocol': lambda: _object(dict(protocol=_subject_schema(part=True),
+            item_manifest=_array(_object(dict(item_id=_subject_name(), instruction=_subject_text(),
+                ground_truth_rule=_subject_text())), 1, 256, identity='item_id'))),
+        'execution': lambda: _object(dict(assets=_array(_asset(), 1, 64, identity='asset_id'),
+            resource_requirements=_array(_resource(), identity='resource_type'),
+            expected_artifacts=_array(_object(dict(artifact_id=_identifier(), produced_by=_identifier(), contents=_text())),
+                identity='artifact_id'), procedure_manifest=_array(_procedure(manifest=True), 1, 64, identity='step_id'))),
+        'items': lambda: _object(dict(items=_array(_item(), 1, 256, identity='item_id'))),
+        'procedures': lambda: _object(dict(procedures=_array(_procedure(), 1, 64, identity='step_id'))),
+    }
+    if kind not in schemas:
+        raise ValueError('Unsupported Proposal part: ' + part)
+    schema = schemas[kind]()
+    if work is not None and kind in {'items', 'procedures'}:
+        schema['properties'][kind].update(minItems=len(work), maxItems=len(work))
+    description = dict(schema_version=VERSION, part=kind, output_schema=schema,
+        owns=sorted(field for field, owner in OWNERS.items() if owner == kind),
+        depends_on=list(STAGE_DEPENDENCIES[kind]),
+        acceptance='Structural validity only. The independent scientific review remains required.')
+    if kind == 'core':
+        description['conditional_requirements'] = [dict(
+            when={'experiment_kind': ['validation', 'full']}, nonempty=['baselines', 'comparators'])]
+    return description
+
+
+def _issue(issues, path, code, message, owner, *, kind='structural'):
+    issues.append(dict(path=path or '/', code=code, message=message, owner=owner, kind=kind))
+
+
+def _check(value, schema, path, owner, issues):
+    if value is None and schema.get('nullable'):
+        return
+    if 'oneOf' in schema:
+        alternatives = []
+        for branch in schema['oneOf']:
+            errors = []
+            _check(value, branch, path, owner, errors)
+            if not errors:
+                return
+            alternatives.append(errors)
+        issues.extend(min(alternatives, key=len))
+        return
+    kind = schema.get('type', 'any')
+    correct = {'object': isinstance(value, dict), 'array': isinstance(value, list),
+        'string': isinstance(value, str), 'integer': type(value) is int,
+        'number': type(value) in {int, float} and math.isfinite(value),
+        'boolean': type(value) is bool, 'any': True}[kind]
+    if not correct:
+        _issue(issues, path, 'type', f'Expected {kind}; received {type(value).__name__}.', owner)
+        return
+    if 'enum' in schema and value not in schema['enum']:
+        _issue(issues, path, 'enum', f"Received {value!r}; expected one of {schema['enum']!r}.", owner)
+    if kind == 'object':
+        properties = schema.get('properties', {})
+        for name in sorted(set(schema.get('required', ())) - set(value)):
+            _issue(issues, path + '/' + name, 'required', 'Required field is missing.', owner)
+        if schema.get('additionalProperties') is False:
+            for name in sorted(set(value) - set(properties)):
+                _issue(issues, path + '/' + name, 'extra_field', 'Field is not part of this object.', owner)
+        for name in sorted(set(value) & set(properties)):
+            _check(value[name], properties[name], path + '/' + name, owner, issues)
+    elif kind == 'array':
+        if len(value) < schema.get('minItems', 0) or len(value) > schema.get('maxItems', float('inf')):
+            _issue(issues, path, 'count', f"Received {len(value)} items; expected {schema.get('minItems', 0)}..{schema.get('maxItems', 'unbounded')}.", owner)
+        for index, item in enumerate(value):
+            _check(item, schema['items'], path + '/' + str(index), owner, issues)
+        values = value if schema.get('uniqueItems') else [v.get(schema['identity']) for v in value if isinstance(v, dict)] if 'identity' in schema else []
+        if any(item in values[:index] for index, item in enumerate(values)):
+            _issue(issues, path, 'duplicate', 'Identities or values must be unique.', owner)
+    elif kind == 'string':
+        valid = (schema.get('minLength', 0) <= len(value) <= schema.get('maxLength', float('inf'))
+            and (not schema.get('trimmed') or value == value.strip())
+            and (not schema.get('nonblank') or bool(value.strip()))
+            and (not schema.get('disallow_control_characters') or not any(ord(c) < 32 and c not in '\n\t' for c in value))
+            and (not schema.get('pattern') or re.fullmatch(schema['pattern'], value) is not None))
+        if not valid:
+            _issue(issues, path, 'string', f"Received {value!r}; expected {schema!r}.", owner)
+    elif kind in {'integer', 'number'}:
+        if value < schema.get('minimum', -float('inf')) or (schema.get('maximum') is not None and value > schema['maximum']):
+            _issue(issues, path, 'range', f"Received {value!r}; expected {schema.get('minimum', '-unbounded')}..{schema.get('maximum', 'unbounded')}.", owner)
+
+
+def _consumer(issues, function, value, path, owner):
+    # These relational rules have a precise structural correction. Keep their
+    # diagnostics narrower than the containing scientific asset record.
+    if function.__name__ == '_complete_asset':
+        before = len(issues)
+        if value['origin'] == 'generated' and value['locator'] is not None:
+            _issue(issues, path + '/locator', 'generated_locator',
+                'A generated asset requires locator=null; retain its declared origin.', owner)
+        if value['origin'] in {'public_https', 'github', 'huggingface'} and value['locator'] is None:
+            _issue(issues, path + '/locator', 'required_locator',
+                'This declared downloadable origin requires a nonempty locator.', owner)
+        if value['origin'] in {'github', 'huggingface'} and value['version'] is None:
+            _issue(issues, path + '/version', 'required_version',
+                'This declared repository origin requires a frozen nonempty version.', owner)
+        if len(issues) != before:
+            return
+    try:
+        function(value)
+    except (ArtifactValidationError, ValueError) as exc:
+        # An opaque consumer exception cannot license edits to its entire row.
+        # The ordinary scientific revision path must resolve this uncertainty.
+        _issue(issues, path, 'consumer_contract', str(exc), None, kind='scientific_revision')
+
+
+def _same(issues, actual, expected, path, owner):
+    if actual != expected:
+        _issue(issues, path, 'frozen_binding', 'Value differs from its frozen dependency.', owner)
+
+
+def _ordered_steps(issues, rows, path, owner):
+    prior = set()
+    for index, row in enumerate(rows):
+        if not set(row['depends_on']) <= prior:
+            _issue(issues, f'{path}/{index}/depends_on', 'reference', 'Dependencies must refer to earlier unique step_id values.', owner)
+        prior.add(row['step_id'])
+    return prior
+
+
+def _core_rules(payload, issues):
+    from .proposal_contracts import _development_split
+    _consumer(issues, lambda value: _development_split(value, 'Development split'),
+        payload['development_split'], '/development_split', 'core')
+    if payload['experiment_kind'] != 'exploratory':
+        for name in ('baselines', 'comparators'):
+            if not payload[name]:
+                _issue(issues, '/' + name, 'count', 'A validation or full experiment requires a nonempty list.', 'core')
+    if payload['execution_target'] == 'subject_api' and not payload['stop_conditions']:
+        _issue(issues, '/stop_conditions', 'count', 'Subject collection requires a nonempty stop list.', 'core')
+
+
+def _protocol_rules(payload, issues, *, owner='protocol', catalog=None):
+    from .subject_api import validate_collection_plan
+    before = len(issues)
+    agents = {row['agent_id'] for row in payload['agents']}
+    for index, row in enumerate(payload['conditions']):
+        if not set(row['agent_ids']) <= agents:
+            _issue(issues, f'/protocol/conditions/{index}/agent_ids', 'reference',
+                f'Agent references must belong to the declared agents: {sorted(agents)}.', owner)
+        if row.get('protocol', payload['protocol']) == 'independent' and row.get('rounds', payload['rounds']) != 1:
+            path = f'/protocol/conditions/{index}/rounds' if 'rounds' in row else '/protocol/rounds'
+            _issue(issues, path, 'independent_rounds', 'An independent condition requires exactly one round.', owner)
+    forbidden = {'model', 'messages', 'api_key', 'authorization', 'headers', 'base_url'}
+    for name in sorted(set(payload['random_parameters']['request_options']) & forbidden):
+        _issue(issues, '/protocol/random_parameters/request_options/' + name, 'identity_override',
+            'Remove this option: a Subject request cannot override its bound identity or credentials.', owner)
+    if len(issues) == before:
+        _consumer(issues, validate_collection_plan, payload, '/protocol', owner)
+    if catalog is not None:
+        allowed = {row.get('port', row.get('name')) if isinstance(row, dict) else row[0]
+            if isinstance(row, (list, tuple)) else row for row in catalog}
+        for index, row in enumerate(payload['agents']):
+            if row['port'] not in allowed:
+                _issue(issues, f'/protocol/agents/{index}/port', 'catalog', 'Port must belong to the frozen subject_api_catalog.', owner)
+
+
+def validate_part(part, payload, dependencies=None, *, work=None):
+    """Validate one complete candidate without changing any supplied object."""
+    kind = part.split('/')[0]
+    dependencies = dependencies or {}
+    issues = []
+    _check(payload, describe_part(kind, dependencies=dependencies, work=work)['output_schema'], '', kind, issues)
+    if issues:
+        raise PartContractError(issues)
+    from .proposal_contracts import _complete_asset, _complete_measurement, _complete_procedure, _resource_requirement
+    if kind == 'core':
+        _core_rules(payload, issues)
+        scientific = payload['scientific_manifest']
+        _same(issues, [m['metric'] for m in scientific['measurements']], payload['metrics'],
+            '/scientific_manifest/measurements', kind)
+        base = dependencies.get('revision_base')
+        allowed = dependencies.get('authorized_fields', ())
+        if base:
+            for name in CORE_FIELDS - set(allowed):
+                _same(issues, payload[name], base.get(name), '/' + name, kind)
+    elif kind == 'analysis':
+        from .api_analysis import validate_plan
+        _consumer(issues, validate_plan, payload['analysis_plan'], '/analysis_plan', kind)
+        for index, row in enumerate(payload['measurements']):
+            _consumer(issues, _complete_measurement, row, f'/measurements/{index}', kind)
+        scientific, basis = dependencies['scientific_manifest'], dependencies['basis']
+        _same(issues, payload['analysis_plan']['unit_of_analysis'], scientific['sampling']['unit_of_analysis'], '/analysis_plan/unit_of_analysis', kind)
+        _same(issues, [{k: r[k] for k in ('metric', 'definition')} for r in payload['measurements']],
+            scientific['measurements'], '/measurements', kind)
+        _same(issues, [r['metric'] for r in payload['measurements']], basis['metrics'], '/measurements', kind)
+    elif kind == 'protocol':
+        scientific, basis = dependencies['scientific_manifest'], dependencies['basis']
+        protocol, manifest = payload['protocol'], payload['item_manifest']
+        _same(issues, [r['condition_id'] for r in protocol['conditions']],
+            [r['condition_id'] for r in scientific['conditions']], '/protocol/conditions', kind)
+        _same(issues, len(manifest), scientific['sampling']['planned_item_count'], '/item_manifest', kind)
+        if not issues:
+            assembled = dict(protocol,
+                conditions=[dict(row, instruction=frozen['definition']) for row, frozen in zip(protocol['conditions'], scientific['conditions'])],
+                items=[dict(item_id=r['item_id'], prompt=r['instruction'], ground_truth=None) for r in manifest],
+                **{name: basis[name] for name in ('metrics', 'repetitions', 'stop_conditions')})
+            _protocol_rules(assembled, issues, catalog=dependencies.get('subject_api_catalog'))
+    elif kind == 'execution':
+        for field, consumer in (('assets', _complete_asset), ('resource_requirements', _resource_requirement)):
+            for index, row in enumerate(payload[field]):
+                _consumer(issues, consumer, row, f'/{field}/{index}', kind)
+        steps = _ordered_steps(issues, payload['procedure_manifest'], '/procedure_manifest', kind)
+        for index, row in enumerate(payload['expected_artifacts']):
+            if row['produced_by'] not in steps:
+                _issue(issues, f'/expected_artifacts/{index}/produced_by', 'reference', 'Producer must name a frozen procedure step.', kind)
+    elif kind in {'items', 'procedures'}:
+        field, identity = ('items', 'item_id') if kind == 'items' else ('procedures', 'step_id')
+        if work is None:
+            raise ValueError('Batched Proposal validation requires its frozen work manifest.')
+        _same(issues, [r[identity] for r in payload[field]], [r[identity] for r in work], '/' + field, kind)
+        if kind == 'procedures':
+            for index, (row, frozen) in enumerate(zip(payload[field], work)):
+                _consumer(issues, _complete_procedure, row, f'/{field}/{index}', kind)
+                for name in ('step_id', 'operation', 'depends_on', 'outputs'):
+                    _same(issues, row[name], frozen[name], f'/{field}/{index}/{name}', kind)
+        else:
+            from .skill_contracts import canonical_sha256
+            for index, row in enumerate(payload[field]):
+                _consumer(issues, canonical_sha256, row['ground_truth'], f'/items/{index}/ground_truth', kind)
+    if issues:
+        raise PartContractError(issues)
+    return payload
+
+
+def validate_subject_payload(value, *, contract_version=VERSION):
+    if contract_version != VERSION:
+        raise ArtifactValidationError('Unsupported Proposal part contract version.')
+    issues = []
+    _check(value, _subject_schema(), '/subject_api', 'protocol', issues)
+    if not issues:
+        _protocol_rules(value, issues)
+    if issues:
+        raise PartContractError(issues)
+    return value
+
+
+def affected_parts(fields):
+    """Return the deterministic dependency closure, without scheduling work."""
+    affected = {OWNERS[field] for field in fields if field in OWNERS}
+    changed = True
+    while changed:
+        added = {part for part, dependencies in STAGE_DEPENDENCIES.items() if set(dependencies) & affected}
+        changed = not added <= affected
+        affected |= added
+    return tuple(part for part in STAGE_DEPENDENCIES if part in affected)
+
+
+def diagnose_assembled(payload, *, candidate_sha256=None, method_sha256=None):
+    """Locate structural errors before the unchanged final artifact builder.
+
+    Unclassified final-consumer failures have no owner: callers must stop rather
+    than guess a repair target. No candidate or audit object is persisted here.
+    """
+    issues = []
+    if not isinstance(payload, dict):
+        _issue(issues, '/', 'type', 'Expected an assembled object.', None)
+        return issues
+    metadata = {'schema_version', 'plan_id', 'candidate_sha256', 'method_sha256',
+        'experiment_scope', 'scope_reason', 'source_state_ref', 'scope_state_ref_sha256', 'policy_view_sha256'}
+    for name in sorted(set(payload) - (set(OWNERS) - {'scientific_manifest', 'subject_api.items'}) - metadata):
+        _issue(issues, '/' + name, 'extra_field', 'Field is not part of the final experiment.', None)
+    core = _core_schema()['properties']
+    core.pop('scientific_manifest')
+    for name, schema in core.items():
+        if name not in payload:
+            _issue(issues, '/' + name, 'required', 'Required field is missing.', 'core')
+        else:
+            _check(payload[name], schema, '/' + name, 'core', issues)
+    if not issues:
+        _core_rules(payload, issues)
+    fields = {**_analysis_schema()['properties'],
+        'assets': _array(_asset(), 1, 64, identity='asset_id'),
+        'resource_requirements': _array(_resource(), identity='resource_type'),
+        'expected_artifacts': _array(_object(dict(artifact_id=_identifier(), produced_by=_identifier(), contents=_text())), identity='artifact_id'),
+        'procedures': _array(_procedure(), 1, 64, identity='step_id')}
+    for name, schema in fields.items():
+        if name not in payload:
+            _issue(issues, '/' + name, 'required', 'Required field is missing.', OWNERS[name])
+        else:
+            _check(payload[name], schema, '/' + name, OWNERS[name], issues)
+    if payload.get('execution_target') == 'subject_api':
+        _check(payload.get('subject_api'), _subject_schema(), '/subject_api', 'protocol', issues)
+    elif payload.get('execution_target') == 'local_code' and payload.get('subject_api') is not None:
+        _issue(issues, '/subject_api', 'execution_target', 'Local code cannot carry Subject collection settings.', 'protocol')
+    if issues:
+        return issues
+    from .api_analysis import validate_plan
+    from .proposal_contracts import _complete_asset, _complete_measurement, _complete_procedure, _resource_requirement, build_complete_experiment_plan
+    _consumer(issues, validate_plan, payload['analysis_plan'], '/analysis_plan', 'analysis')
+    for name, consumer in (('assets', _complete_asset), ('measurements', _complete_measurement),
+            ('procedures', _complete_procedure), ('resource_requirements', _resource_requirement)):
+        for index, row in enumerate(payload[name]):
+            _consumer(issues, consumer, row, f'/{name}/{index}', OWNERS[name])
+    steps = _ordered_steps(issues, payload['procedures'], '/procedures', 'procedures')
+    for index, row in enumerate(payload['expected_artifacts']):
+        if row['produced_by'] not in steps:
+            _issue(issues, f'/expected_artifacts/{index}/produced_by', 'reference', 'Unknown producer step.', 'execution')
+    _same(issues, {r['metric'] for r in payload['measurements']}, set(payload['metrics']), '/measurements', 'analysis')
+    if payload['execution_target'] == 'subject_api':
+        subject = payload['subject_api']
+        _protocol_rules(subject, issues)
+        for name in ('metrics', 'repetitions', 'stop_conditions'):
+            _same(issues, subject[name], payload[name], '/subject_api/' + name, 'protocol')
+    if issues:
+        return issues
+    body = {name: deepcopy(payload[name]) for name in CORE_FIELDS | set(fields) if name != 'upgrade_conditions'}
+    if payload['execution_target'] == 'subject_api':
+        body['subject_api'] = payload['subject_api']
+    else:
+        body.pop('execution_target')
+    try:
+        build_complete_experiment_plan(candidate_sha256=candidate_sha256 or payload.get('candidate_sha256', '0' * 64),
+            method_sha256=method_sha256 or payload.get('method_sha256', '0' * 64), **body)
+    except ArtifactValidationError as exc:
+        _issue(issues, '/', 'final_contract', str(exc), None)
+    return issues
+
+
+def validate_assembled(payload, *, candidate_sha256=None, method_sha256=None):
+    issues = diagnose_assembled(payload, candidate_sha256=candidate_sha256, method_sha256=method_sha256)
+    if issues:
+        raise PartContractError(issues)
+    return payload

@@ -494,6 +494,10 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 _operation=request['operation_id'], _captured=captured)
         self._ordinal = ordinal + 1
 
+    def save_proposal_draft(self, record, *, receipt=None):
+        from .proposal_drafts import save
+        return save(self, record, receipt=receipt)
+
     def call_proposal_part(self, *, system: str, prompt: str, max_tokens: int):
         """One journaled part; the compositor owns bounded structural recovery."""
         if self.role != 'proposer' or max_tokens not in {32768, 65536, 131072}:
@@ -503,7 +507,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         versions = {('proposal.experiment.design', 'v7'): 'proposal-parts/v1',
                     ('proposal.design.revise', 'v3'): 'proposal-parts/v1',
                     ('proposal.experiment.design', 'v8'): 'proposal-parts/v2',
-                    ('proposal.design.revise', 'v4'): 'proposal-parts/v2'}
+                    ('proposal.design.revise', 'v4'): 'proposal-parts/v2',
+                    ('proposal.experiment.design', 'v9'): 'proposal-parts/v3',
+                    ('proposal.design.revise', 'v5'): 'proposal-parts/v3'}
         expected = None if prepared is None else versions.get((
             prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']))
         if expected is None:

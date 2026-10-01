@@ -675,6 +675,8 @@ def _validate_research_policy_view(value: object) -> dict[str, object]:
     }
     if isinstance(value, Mapping) and "result_review" in value:
         fields.add("result_review")
+    if isinstance(value, Mapping) and "effective_budget" in value:
+        fields.add("effective_budget")
     payload = _exact(
         value,
         fields,
@@ -686,7 +688,7 @@ def _validate_research_policy_view(value: object) -> dict[str, object]:
         {
             key: item
             for key, item in payload.items()
-            if key not in {"obligations", "research_intent", "result_review"}
+            if key not in {"obligations", "research_intent", "result_review", "effective_budget"}
         }
         | {"schema_version": POLICY_VIEW_V3_SCHEMA},
     )
@@ -708,6 +710,11 @@ def _validate_research_policy_view(value: object) -> dict[str, object]:
     }
     if "result_review" in payload:
         normalized["result_review"] = _policy_result_review(payload["result_review"])
+    if "effective_budget" in payload:
+        from .effective_budget import validate_projection
+        normalized['effective_budget'] = validate_projection(payload['effective_budget'])
+        if normalized['remaining_budget'] != normalized['effective_budget']['remaining_budget']:
+            raise ArtifactValidationError('Policy remaining budget differs from its captured campaign authority.')
     copied = _copy_json(normalized)
     if not isinstance(copied, dict):  # pragma: no cover - internal invariant
         raise TypeError("Agent Policy view v2 copy must remain an object.")

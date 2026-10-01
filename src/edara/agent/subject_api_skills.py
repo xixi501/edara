@@ -191,6 +191,17 @@ class SubjectAPIBatchExperimentSkill:
             raise OracleUnavailable('Analysis capability unavailable before collection: ' + str(capability['reason']))
         # This also validates the harness-owned cases before any Subject call.
         fixed_oracle_registry(analysis_plan)
+        if self._experiment_commitment is not None and 'effective_budget' in self._experiment_commitment:
+            # Saved provider bytes can settle before a fresh funding admission;
+            # no new Subject dispatch is allowed by this recovery-only pass.
+            journal = SubjectCallJournal(self.workspace)
+            for _, ref in self.workspace.store.view().references('subject_calls'):
+                saved = self.workspace.store.read_object(ref)
+                request = self.workspace.store.read_object(ObjectRef.parse(saved['request_ref']))
+                if request['execution_card_sha256'] == card_sha and saved['phase'] in {'captured', 'dispatched'}:
+                    self._invoke(journal, request)
+            from .effective_budget import admit_collection
+            admit_collection(self.workspace.store, self.port, card, self._experiment_commitment, call)
         analysis_plan_ref = self.workspace.write_json(analysis_plan)
         plan = validate_collection_plan(card['subject_api'])
         plan = dict(plan, conditions=[dict(condition,

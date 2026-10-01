@@ -61,9 +61,22 @@ def validate_service(value):
     return value
 
 
-def token_bound(payload):
-    # Same conservative byte envelope used by the existing billing transport.
-    return len(json.dumps(payload, ensure_ascii=True).encode('utf-8')) + 1024
+LEGACY_ENCODING = 'json-ascii-bytes-plus-framing/v1'
+UTF8_ENCODING = 'json-utf8-bytes-plus-framing/v2'
+
+
+def request_bytes(payload, *, encoding=LEGACY_ENCODING):
+    """The encoding is part of new request identity; old native requests keep v1."""
+    if encoding == LEGACY_ENCODING:
+        return json.dumps(payload, ensure_ascii=True).encode('utf-8')
+    if encoding == UTF8_ENCODING:
+        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('utf-8')
+    raise StateStoreError('Unknown Decisions request encoding.')
+
+
+def token_bound(payload, *, encoding=LEGACY_ENCODING):
+    # Conservative bytes of the actual representation, not an exact tokenizer.
+    return len(request_bytes(payload, encoding=encoding)) + 1024
 
 
 def plan_reservation(plan, setting, policy):

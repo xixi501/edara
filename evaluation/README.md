@@ -62,7 +62,11 @@ Jev 验证完整候选、完整章节、合法 ID/评分/模型身份、同分�
 
 局部评价按原请求/响应 hash 只读复用；只有明确截断的调用可在新评价目录显式增加输出额度，保留替代关联与旧费用。完整成功或未知调用不得借此重发，缺失的历史计时保持 unknown。
 
-### 方向检查点旁路小试（P24-X26）
+### 方向检查点旁路小试（P24-X26/X27）
+
+新版 capture_v2/preview_v2/run_checkpoint_v2 区分完整权威快照和四维评价视图，记录每维必需材料、来源、覆盖与未包含内容。Evidence 共享一次，包含适用证据、反证、限制及未决问题；过去预检只取检查点当时保存的材料。Jev 与盲审使用同一冻结视图，当前 Policy 选择单独对照，评价不写生产状态。
+
+json-utf8-bytes-plus-framing/v2 无损编码用于发送、输入上界计算和回放，24K 授权不变，旧默认 ASCII 算法保留。只按独立完整评价问题分批，不把片段分数平均为整体判断；单问题必需材料装不下记 input_capacity_exceeded。missing_material、budget_insufficient、no_valid_response、low_confidence 分别保留。新旧版本共用原小试次数和费用身份，恢复不重置0.10 USD额度。首试先用一个检查点、一个实际候选，缺可执行材料不评分该维；没有后续实验结果不声称预测准确。
 
 `evaluation/direction_checkpoint.py` 从固定 StateRef 的已提交候选、方法、设计和分析提取当时可见材料；生产 Policy 选择单独保存，不进入 Jev 或独立盲审输入。四维评分分别保留分布、置信信息和分歧，缺必要材料标记 `not_evaluable`。调用设置须匹配来源 run 的冻结 campaign 和模型。
 

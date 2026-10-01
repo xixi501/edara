@@ -6,7 +6,7 @@ from .skill_contracts import canonical_sha256
 from .store_v2 import StateStoreError
 
 SCHEMA = 'edara.experiment-commitment/v1'
-BUDGET_STOP_CODES = frozenset({'experiment_call_limit', 'experiment_budget_exhausted', 'experiment_reserve_protected'})
+BUDGET_STOP_CODES = frozenset({'experiment_call_limit', 'experiment_budget_exhausted', 'experiment_reserve_protected', 'experiment_plan_unaffordable'})
 FIELDS = {'schema_version', 'key_uncertainty', 'scope_reason', 'collection_cost_limit_microusd',
           'collection_call_limit', 'analysis_review_reserve_microusd',
           'continue_conditions', 'upgrade_conditions', 'revise_conditions', 'shelve_conditions'}
@@ -53,7 +53,7 @@ def enabled(view):
         raw = view.read_blob(ObjectRef.parse(read_task_root(view)['skill_capsule']))
         if not raw.lstrip().startswith(b'['):
             return False
-    return any(spec['capability_id'] == 'proposal.experiment.design' and spec['skill_version'] == 'v8'
+    return any(spec['capability_id'] == 'proposal.experiment.design' and spec['skill_version'] in {'v8', 'v9'}
                for spec in effective_skill_specs(view))
 
 
@@ -85,7 +85,8 @@ def commitment_for_inputs(view, inputs):
     # These are the scientific inputs at the original decision, not mutable runtime defaults.
     return dict(commitment=value, turn_id=turn['turn_id'], source_state_ref=turn['source_state_ref'],
                 policy_view_sha256=digest, experiment_scope=selected['experiment_scope'],
-                materials=selected['commitment_materials'])
+                materials=selected['commitment_materials'],
+                **({'effective_budget': policy_view['effective_budget']} if 'effective_budget' in policy_view else {}))
 
 
 def design_materials(context, node):
@@ -128,9 +129,14 @@ def validate_bound_commitment(value):
     from .policy import _sha256, _identifier
     from .store_v2 import StateRef
     fields = {'commitment', 'turn_id', 'source_state_ref', 'policy_view_sha256', 'experiment_scope', 'materials'}
+    if isinstance(value, dict) and 'effective_budget' in value:
+        fields.add('effective_budget')
+        from .effective_budget import validate_projection
+        validate_projection(value['effective_budget'])
     if not isinstance(value, dict) or set(value) != fields:
         raise ArtifactValidationError('Bound experiment commitment fields differ.')
-    validate_commitment(value['commitment'])
+    validate_commitment(value['commitment'], remaining_microusd=(value['effective_budget']['remaining_budget']['cost_microusd']
+        if 'effective_budget' in value else None))
     StateRef.parse(value['source_state_ref'])
     _identifier(value['turn_id'], 'Commitment turn')
     _sha256(value['policy_view_sha256'], 'Commitment Policy view')

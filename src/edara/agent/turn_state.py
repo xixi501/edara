@@ -112,6 +112,8 @@ def validate_turn_transition(view, batch):
             if len(policy_views) != 1 or policy_views[0].value != policy_ref or policy_views[0].key != turn["turn_id"]:
                 raise StateStoreError("Policy turn must capture its complete decision view.")
             policy_view = validate_agent_policy_view_v3(view.read_object(policy_ref))
+            from .effective_budget import validate_policy_binding
+            validate_policy_binding(view, policy_view)
             from .output_feedback import prior_policy_failure
             if policy_view['prior_policy_failure'] != prior_policy_failure(view):
                 raise StateStoreError('Policy correction differs from its committed feedback.')

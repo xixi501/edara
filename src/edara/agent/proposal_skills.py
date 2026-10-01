@@ -872,7 +872,7 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
         self._spec = build_skill_spec(
             skill_id=("skill.proposal.experiment-design" if is_generic
                       else "skill.proposal.minimum-experiment"),
-            skill_version="v8" if composite == "v2" else "v7" if composite else "v6",
+            skill_version="v9" if composite == "v3" else "v8" if composite == "v2" else "v7" if composite else "v6",
             capability_id=capability_id,
             input_schema=(
                 {"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
@@ -948,7 +948,7 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
                              subject_api_catalog=self.subject_api_catalog)
         if self._generic:
             proposer_args.update(experiment_scope=selected_scope, scope_reason=selected_reason)
-        if self._composite == 'v2' and view is not None:
+        if self._composite in {'v2', 'v3'} and view is not None:
             from .experiment_commitment import commitment_for_inputs
             commitment = commitment_for_inputs(view, call['inputs'])
             if commitment is not None:
@@ -1065,9 +1065,12 @@ class ProposalDesignReviewSkill(_ProposalSkill):
         if self.execution_checks:
             from .experiment_commitment import commitment_for_inputs
             from .execution_preflight import execution_preflight, frozen_subject_config
+            from .effective_budget import budget_arguments
+            budget_view = self.workspace.store.view()
             preflight = execution_preflight(experiment,
-                subject_config=frozen_subject_config(self.workspace.store.view()),
-                experiment_commitment=commitment_for_inputs(self.workspace.store.view(), experiment))
+                subject_config=frozen_subject_config(budget_view),
+                experiment_commitment=commitment_for_inputs(budget_view, experiment),
+                **budget_arguments(budget_view, experiment, at_state_ref=call['source_state_ref']))
         drafts, receipt, usage = self.reviewer.review_design(candidate=candidate, method=method,
             experiment=experiment, evidence_view=view,
             **({'research_feedback': feedback} if feedback is not None else {}),
@@ -1126,7 +1129,7 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         self._composite = composite
         self._spec = build_skill_spec(
             skill_id="skill.proposal.design-revise",
-            skill_version="v4" if composite == "v2" else "v3" if composite else "v2",
+            skill_version="v5" if composite == "v3" else "v4" if composite == "v2" else "v3" if composite else "v2",
             capability_id=DESIGN_REVISE_CAPABILITY,
             input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256", "experiment_plan_sha256": "sha256", "ledger_sha256": "sha256", "method_sha256": "sha256", "strategy_code": "integer"},
             output_schema={"ledger_sha256": "sha256", "revised_candidate_sha256": "sha256", "revised_experiment_sha256": "sha256", "revised_method_sha256": "sha256", "revision_sha256": "sha256"},
@@ -1195,7 +1198,7 @@ class ProposalDesignReviseSkill(_ProposalSkill):
             raise ArtifactValidationError('Linked revision requires actual open issues.')
         arguments = dict(candidate=candidate, method=method, experiment=experiment,
                          issues=issues, strategy=strategy)
-        if self._composite == 'v2':
+        if self._composite in {'v2', 'v3'}:
             from .execution_preflight import frozen_subject_config
             from .subject_api import subject_api_ports
             setting = frozen_subject_config(self.workspace.store.view())
@@ -1307,7 +1310,7 @@ class ProposalDesignCapabilityPack:
             ),
             ProposalDesignReviewSkill(
                 self.workspace, self.reviewer, self.proposer.identity,
-                execution_checks=self.composite == 'v2',
+                execution_checks=self.composite in {'v2', 'v3'},
             ),
             ProposalDesignReviseSkill(self.workspace, self.proposer, composite=self.composite),
             ExecutionCardCompileSkill(self.workspace),

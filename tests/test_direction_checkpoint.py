@@ -42,7 +42,11 @@ def setup(tmp_path, monkeypatch):
     # ObjectRef fields mirror the actual immutable capsule reference.
     from edara.agent.store_v2 import ObjectRef
     capsule = ObjectRef('fixture', 'run_capsule', 'edara.run-capsule/v1', 'f'*64, 1).as_dict()
-    monkeypatch.setattr(task_state,'read_task_root',lambda state:{'config_capsule':capsule})
+    original_read = task_state.read_task_root
+    # Lazy imports in another module may retain this function after teardown.
+    # It must therefore delegate every real store to the original authority.
+    monkeypatch.setattr(task_state,'read_task_root',lambda state:
+        {'config_capsule':capsule} if state is view else original_read(state))
     frozen_bytes = json.dumps(config).encode()
     view.read_blob = lambda ref: frozen_bytes
     monkeypatch.setenv('JEV','fixture-only')

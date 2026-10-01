@@ -62,6 +62,22 @@ class SavedPartsModel:
         from .design_context_coverage import goal_context
         return goal_context(self.view)
 
+    def save_proposal_draft(self, record, *, receipt=None):
+        from .proposal_drafts import SCHEMA as DRAFT_SCHEMA, COLLECTION, validate
+        receipt = self.last_receipt if receipt is None else receipt
+        matches = [validate(self.view.read_object(ref)) for _, ref in self.view.references(COLLECTION)
+            if ref.object_schema == DRAFT_SCHEMA and self.view.read_object(ref)['invocation_id'] == self.invocation['invocation_id']
+            and all(self.view.read_object(ref)[key] == record[key] for key in ('node_id','ordinal','status','call_id'))]
+        if len(matches) != 1:
+            raise StateStoreError('Proposal replay lacks its unique persisted local draft.')
+        saved = matches[0]
+        expected = dict(schema_version=DRAFT_SCHEMA, implementation='proposal-parts/v3',
+            invocation_id=self.invocation['invocation_id'], source_state_ref=self.invocation['source_state_ref'],
+            receipt_ref=saved['receipt_ref'], **record)
+        if expected != saved or ObjectRef.parse(saved['receipt_ref']).sha256 != digest(receipt):
+            raise StateStoreError('Proposal local draft or diagnostic history changed during replay.')
+        return digest(saved)
+
     def call_proposal_part(self, *, system, prompt, max_tokens):
         from .model_transport import read_provider_delivery, provider_response_content, research_request_sha256
         from .research_memory import ContextBudgetExceeded
@@ -130,8 +146,8 @@ def audit_composition(view, batch, prepared, result):
     """Return recovery call IDs only after independent deterministic reconstruction."""
     from .proposal_skills import EXPERIMENT_DESIGN_CAPABILITY, DESIGN_REVISE_CAPABILITY
     call, version = prepared['invocation'], prepared['skill_spec']['skill_version']
-    initial = call['capability_id'] == EXPERIMENT_DESIGN_CAPABILITY and version in {'v7', 'v8'}
-    linked = call['capability_id'] == DESIGN_REVISE_CAPABILITY and version in {'v3', 'v4'}
+    initial = call['capability_id'] == EXPERIMENT_DESIGN_CAPABILITY and version in {'v7', 'v8', 'v9'}
+    linked = call['capability_id'] == DESIGN_REVISE_CAPABILITY and version in {'v3', 'v4', 'v5'}
     if not (initial or linked) or result['status'] != 'completed':
         return set()
     refs = [r for r in batch.audit_refs if r.object_schema == SCHEMA
@@ -148,14 +164,14 @@ def audit_composition(view, batch, prepared, result):
     model = SavedPartsModel(view, call, batch)
     port = ProposalModelProposer(model, read_model_authorization(view)['roles']['proposer']['identity'],
                                 resource_summary=frozen_resources(view),
-                                parts_version='v2' if version in {'v8', 'v4'} else 'v1')
+                                parts_version='v3' if version in {'v9', 'v5'} else 'v2' if version in {'v8', 'v4'} else 'v1')
     # Older parts have no feedback marker. Reconstruct their exact instructions
     # and diagnostic text instead of applying the current generation wording.
     from .output_context import scientific_prompt
-    from .proposal_composition import FEEDBACK_VERSION
+    from .proposal_composition import FEEDBACK_VERSION, DRAFT_FEEDBACK_VERSION
     versions = {json.loads(scientific_prompt(view, row[2]))['inputs']['composition'].get('feedback_version')
                 for row in model.rows.values()}
-    if len(versions) != 1 or not versions <= {None, FEEDBACK_VERSION}:
+    if len(versions) != 1 or not versions <= {None, FEEDBACK_VERSION, DRAFT_FEEDBACK_VERSION}:
         raise StateStoreError('Proposal parts have mixed or unsupported feedback versions.')
     port.composition_feedback_version = next(iter(versions))
     inputs = call['inputs']
@@ -168,7 +184,7 @@ def audit_composition(view, batch, prepared, result):
         catalog = [dict(port=name, identity=s['identity'], limits=s['limits'])
                    for name, s in subject_api_ports(setting)] if setting is not None else []
         extra = {}
-        if version == 'v8':
+        if version in {'v8', 'v9'}:
             from .experiment_commitment import commitment_for_inputs
             commitment = commitment_for_inputs(view, inputs)
             if commitment is not None:
@@ -199,7 +215,7 @@ def audit_composition(view, batch, prepared, result):
         issues = [i for i in ledger['issues'] if i['status'] == 'open']
         strategy = {0:'narrow_hypothesis', 1:'revise_method', 2:'revise_experiment'}[inputs['strategy_code']]
         extra = {}
-        if version == 'v4':
+        if version in {'v4', 'v5'}:
             from .execution_preflight import frozen_subject_config
             from .subject_api import subject_api_ports
             setting = frozen_subject_config(view)

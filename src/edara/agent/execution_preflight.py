@@ -26,7 +26,8 @@ def _input_fields(value):
             yield from _input_fields(child)
 
 
-def execution_preflight(experiment, *, subject_config=None, reusable_request_keys=(), experiment_commitment=None):
+def execution_preflight(experiment, *, subject_config=None, reusable_request_keys=(), experiment_commitment=None,
+                        effective_budget=None, allocation_spent=None):
     """Counts are exact; token-based prices remain explicitly conditional estimates."""
     result = dict(schema_version=SCHEMA, experiment_sha256=canonical_sha256(experiment),
         execution_target=experiment.get('execution_target', 'local_code'),
@@ -100,6 +101,12 @@ def execution_preflight(experiment, *, subject_config=None, reusable_request_key
         if (result['estimated_new_cost_microusd'] is not None
                 and result['estimated_new_cost_microusd'] > grant['collection_cost_limit_microusd']):
             result['issues'].append(dict(kind='experiment_estimate_exceeds_allocation', blocks='design'))
+    if effective_budget is not None:
+        from .effective_budget import admission_issues, validate_projection
+        result['effective_budget'] = validate_projection(effective_budget)
+        spent = allocation_spent or dict(model_calls=0, cost_microusd=0)
+        result['issues'].extend(dict(kind=kind, blocks='design') for kind in
+            admission_issues(result, effective_budget, experiment_commitment, spent))
     result['estimate_assumptions'] = [
         'Use frozen port prices, configured input assumptions and planned output limits.',
         'Later transcript lengths and retries are unknown; actual request reservations remain authoritative.',
@@ -166,8 +173,10 @@ def current_preflight(view):
     experiment = values[-1]
     card = next((c for c in reversed(cards) if c.get('experiment_plan_sha256') == canonical_sha256(experiment)), None)
     reused, issues = retained_request_keys(view, card) if card is not None else ((), [])
+    from .effective_budget import budget_arguments
     report = execution_preflight(experiment, subject_config=frozen_subject_config(view),
-        reusable_request_keys=reused, experiment_commitment=commitment_for_inputs(view, experiment))
+        reusable_request_keys=reused, experiment_commitment=commitment_for_inputs(view, experiment),
+        **budget_arguments(view, experiment))
     report['execution_card_sha256'] = None if card is None else canonical_sha256(card)
     report['issues'].extend(issues)
     return report

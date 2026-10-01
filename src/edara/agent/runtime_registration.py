@@ -40,3 +40,6 @@ VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     model_recovery=validate_model_recovery_transition, subject_calls=validate_subject_call_transition,
     revision=validate_revision_transition)
 VALIDATORS['context_plan'] = validate_management_plan
+from .proposal_drafts import CODEC as PROPOSAL_DRAFT_CODEC
+CODECS = (*CODECS, PROPOSAL_DRAFT_CODEC)
+# Draft transitions are checked by the existing research_execution validator.

@@ -472,6 +472,8 @@ def _derive_attempt(view, execution_ref, output_refs):
 
 
 def validate_research_execution_transition(view, batch):
+    from .proposal_drafts import validate_transition as validate_drafts
+    validate_drafts(view, batch)
     from .policy_evidence_need import validate_result_transition
     validate_result_transition(view, batch)
     from .supplement_lifecycle import validate_transition as validate_supplement_transition

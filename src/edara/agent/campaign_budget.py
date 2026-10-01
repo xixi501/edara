@@ -146,36 +146,46 @@ def create_usd_campaign(path, *, policy, scope_limits_microusd):
     return dict(directory=str(root), manifest_sha256=hashlib.sha256((root/'campaign.json').read_bytes()).hexdigest(), bucket='research')
 
 
-def _effective_campaign(root, manifest, binding, receipt):
+def _authority_read(root, name, reader=None, *, optional=False):
+    """Explicit I/O boundary shared by live validation and captured pure replay."""
+    if reader is not None:
+        value = reader(name)
+    else:
+        path = _checked_path(root / name)
+        value = path.read_bytes() if path.is_file() else None
+    if value is None and not optional:
+        raise StateStoreError('Campaign authorization evidence is missing: ' + name)
+    return value
+
+
+def _effective_campaign(root, manifest, binding, receipt, *, authority_reader=None):
     """Read an explicit limits amendment; original fees and attempts remain fixed."""
     validate_budget_receipt(receipt)
     base = campaign_policy(manifest, binding['bucket'])
     policy = receipt['policy']
     if manifest.get('schema_version') == USD_SCHEMA:
         from .campaign_pricing import effective_policy
-        return effective_policy(root, manifest, binding, receipt), None
+        return effective_policy(root, manifest, binding, receipt, authority_reader=authority_reader), None
     if policy == base:
         return policy, BUCKETS[binding['bucket']]
     if binding['bucket'] == 'research':
-        archive = _checked_path(root / 'research-model-amendments')
-        amendment_path = archive / (str(receipt['policy_sha256']) + '.json')
-        if amendment_path.is_file():
-            return _effective_research_model(root, manifest, binding, receipt, base)
+        name = 'research-model-amendments/' + receipt['policy_sha256'] + '.json'
+        if _authority_read(root, name, authority_reader, optional=True) is not None:
+            return _effective_research_model(root, manifest, binding, receipt, base, authority_reader=authority_reader)
     if binding['bucket'] == 'judge':
-        return _effective_judge_model(root, manifest, binding, receipt, base)
-    archive = _checked_path(root/'limit-amendments')
-    amendment = json.loads(_checked_path(archive/(receipt['policy_sha256']+'.json')).read_bytes())
+        return _effective_judge_model(root, manifest, binding, receipt, base, authority_reader=authority_reader)
+    amendment = json.loads(_authority_read(root, 'limit-amendments/' + receipt['policy_sha256'] + '.json', authority_reader))
     if (amendment.get('schema_version') not in {LIMIT_AMENDMENT_SCHEMA,FUNDING_AMENDMENT_SCHEMA}
             or amendment.get('binding') != binding or amendment.get('target_policy') != policy):
         raise StateStoreError('Campaign limits lack their bound amendment.')
     sha = amendment['previous_receipt_sha256']
     if not isinstance(sha, str) or len(sha) != 64 or any(c not in '0123456789abcdef' for c in sha):
         raise StateStoreError('Invalid prior campaign receipt identity.')
-    raw = _checked_path(archive/(sha+'.receipt.json')).read_bytes()
+    raw = _authority_read(root, 'limit-amendments/' + sha + '.receipt.json', authority_reader)
     if hashlib.sha256(raw).hexdigest() != sha:
         raise StateStoreError('Prior campaign receipt snapshot changed.')
     previous = json.loads(raw)
-    previous_policy, previous_fen = _effective_campaign(root,manifest,binding,previous)
+    previous_policy, previous_fen = _effective_campaign(root,manifest,binding,previous,authority_reader=authority_reader)
     target_fen = previous_fen
     mutable = set(OPERATIONAL_LIMITS)
     if amendment['schema_version'] == FUNDING_AMENDMENT_SCHEMA:
@@ -213,10 +223,8 @@ def _research_model_policy(manifest, base, price):
     return policy
 
 
-def _effective_research_model(root, manifest, binding, receipt, base):
-    archive = _checked_path(root / 'research-model-amendments')
-    amendment_path = _checked_path(archive / (str(receipt['policy_sha256']) + '.json'))
-    amendment = json.loads(amendment_path.read_bytes())
+def _effective_research_model(root, manifest, binding, receipt, base, *, authority_reader=None):
+    amendment = json.loads(_authority_read(root, 'research-model-amendments/' + receipt['policy_sha256'] + '.json', authority_reader))
     if (amendment.get('schema_version') != RESEARCH_MODEL_AMENDMENT_SCHEMA
             or amendment.get('binding') != binding or not amendment.get('reason')
             or amendment.get('target_policy') != receipt['policy']):
@@ -224,12 +232,11 @@ def _effective_research_model(root, manifest, binding, receipt, base):
     previous_sha = amendment.get('previous_receipt_sha256')
     if not isinstance(previous_sha, str) or len(previous_sha) != 64 or any(c not in '0123456789abcdef' for c in previous_sha):
         raise StateStoreError('Invalid prior research receipt identity.')
-    snapshot = _checked_path(archive / (previous_sha + '.receipt.json'))
-    raw = snapshot.read_bytes()
+    raw = _authority_read(root, 'research-model-amendments/' + previous_sha + '.receipt.json', authority_reader)
     if hashlib.sha256(raw).hexdigest() != previous_sha:
         raise StateStoreError('Prior research receipt snapshot changed.')
     previous = json.loads(raw)
-    previous_policy, previous_fen = _effective_campaign(root, manifest, binding, previous)
+    previous_policy, previous_fen = _effective_campaign(root, manifest, binding, previous, authority_reader=authority_reader)
     if amendment.get('budget_fen') != previous_fen or receipt['policy'] != _research_model_policy(
             manifest, previous_policy, amendment['price']):
         raise StateStoreError('Research model amendment changed its allocation or sourced price.')
@@ -287,9 +294,8 @@ def _judge_model_policy(manifest, base, price):
     return policy
 
 
-def _effective_judge_model(root, manifest, binding, receipt, base):
-    archive = _checked_path(root / 'judge-model-amendments')
-    amendment = json.loads(_checked_path(archive / (receipt['policy_sha256'] + '.json')).read_bytes())
+def _effective_judge_model(root, manifest, binding, receipt, base, *, authority_reader=None):
+    amendment = json.loads(_authority_read(root, 'judge-model-amendments/' + receipt['policy_sha256'] + '.json', authority_reader))
     if (amendment.get('schema_version') != JUDGE_MODEL_AMENDMENT_SCHEMA
             or amendment.get('binding') != binding or not amendment.get('reason')
             or amendment.get('target_policy') != receipt['policy']
@@ -298,7 +304,7 @@ def _effective_judge_model(root, manifest, binding, receipt, base):
     sha = amendment['previous_receipt_sha256']
     if not isinstance(sha, str) or len(sha) != 64 or any(c not in '0123456789abcdef' for c in sha):
         raise StateStoreError('Invalid prior Judge receipt identity.')
-    raw = _checked_path(archive / (sha + '.receipt.json')).read_bytes()
+    raw = _authority_read(root, 'judge-model-amendments/' + sha + '.receipt.json', authority_reader)
     if hashlib.sha256(raw).hexdigest() != sha:
         raise StateStoreError('Prior Judge receipt snapshot changed.')
     previous = json.loads(raw)
@@ -483,6 +489,30 @@ class CampaignLedger(LLMBudgetLedger):
             and self.ancestor_scopes==tuple(ancestor_scopes(store.view()))
             and config.get('campaign')==self.binding
             and config.get('response_model_exception')==self.response_model_exception)
+
+    def budget_evidence(self):
+        """Capture only through the already-owned writer, never during domain replay."""
+        from .effective_budget import EVIDENCE
+        if self._campaign_handle is None:
+            raise StateStoreError('Budget evidence requires the campaign writer lock.')
+        bindings, scopes = {}, {}
+        for path in self._binding_root.glob('*.json'):
+            row = json.loads(_checked_path(path).read_bytes())
+            bindings[path.stem] = (row.get('experiment_commitment') or {}).get('turn_id')
+            scopes[path.stem] = row['scope_id']
+        raw = _checked_path(self.root/'campaign.json').read_bytes()
+        if hashlib.sha256(raw).hexdigest() != self.binding['manifest_sha256']:
+            raise StateStoreError('Frozen campaign manifest changed before capture.')
+        files = {}
+        def optional_reader(name):
+            value = _authority_read(self.root, name, optional=True)
+            files[name] = None if value is None else value.decode('utf-8')
+            return value
+        receipt = self.receipt()
+        _effective_campaign(self.root, json.loads(raw), self.binding, receipt, authority_reader=optional_reader)
+        return dict(schema_version=EVIDENCE, campaign=dict(self.binding), scope_id=self.scope_id,
+                    manifest_utf8=raw.decode('utf-8'), policy_files=files,
+                    receipt=receipt, allocation_bindings=bindings, scope_bindings=scopes)
 
     def bind_request(self, request_id, request_sha256, *, experiment_commitment=None, research_allowance=None, research_query_id=None):
         if not request_id or not isinstance(request_sha256,str) or len(request_sha256)!=64:

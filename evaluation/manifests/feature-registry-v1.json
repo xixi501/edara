@@ -7768,6 +7768,165 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_proposal_part_contract.py::test_same_contract_accepts_complete_parts_and_final_consumer_across_topics",
+          "tests/test_proposal_local_drafts.py::test_v3_assembly_routes_owner_and_preserves_unrelated_receipts",
+          "tests/test_proposal_local_drafts_native.py::test_native_drafts_restart_reuses_responses_and_replays_sources",
+          "tests/test_agent_proposal_composition_native.py::test_native_v2_parts_commit_and_preflight_review_replay",
+          "tests/test_effective_budget.py::test_native_collection_rechecks_later_campaign_spend_before_any_subject",
+          "tests/test_direction_checkpoint_v2.py::test_native_utf8_both_evaluators_and_recovery"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Preserve historical runs; targeted fixtures and a compatible successor validate new behavior."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.architecture_contracts",
+            "metric_id": "architecture_contracts",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "b6267adb5ab448c39c84a650880d39f9a5bd8676",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "cc9db2673ade52397293ec08f24f48c824042f6de8ea02dcfc7ab1e1494dc349",
+        "inputs": [
+          {
+            "path": "src/edara/agent/proposal_composition.py",
+            "sha256": "eddb8c9b51950578a551a65b0aec9ae4bb710b404118cc5d394b93d0731f71f9"
+          },
+          {
+            "path": "src/edara/agent/proposal_composition_audit.py",
+            "sha256": "5af1890cc8ce2a8092c6cc465ab76d1e71a116427f1b254a53974f3d268d5686"
+          },
+          {
+            "path": "src/edara/agent/exploration_design.py",
+            "sha256": "28c0896d01f2438816a8210d75d7e5a3f3661971ae0ca3ba177833eb42b76b6a"
+          },
+          {
+            "path": "src/edara/agent/native_loop.py",
+            "sha256": "3372909d0e278338d31507d977196c44d446ca68f71623d51e4bfdd1db4d121d"
+          },
+          {
+            "path": "src/edara/agent/run_control.py",
+            "sha256": "e4bdcf74d93eb261766beeacda92d793d2fa19f68001c8efb31142eae6c37742"
+          },
+          {
+            "path": "src/edara/agent/campaign_budget.py",
+            "sha256": "769b16b5a850b7e7ad47b4ab33c2679ba53c74bcff5eeac48aa27394122f1f05"
+          },
+          {
+            "path": "evaluation/direction_checkpoint.py",
+            "sha256": "e2fccf546ccefa65b8d2836318aa075f122dbeb2145f4ede2710216532c6f52e"
+          },
+          {
+            "path": "src/edara/agent/decisions.py",
+            "sha256": "083b449c8bc8aecf3032673165592e6e50b7b5715ebf1de9cd0b44f26b5cf6dc"
+          }
+        ],
+        "observation": "Clean tested baseline; run15 paused at engineering failure, zero Subject. Register before architecture implementation; original cumulative USD 20 ceiling remains."
+      },
+      "consumers": [
+        "Policy, Proposal Skills, independent Reviewer and Subject preflight",
+        "Research requests, result cycles, direction planning and audit",
+        "Isolated Jev evaluation and original campaign ledger"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/proposal_composition.py",
+          "src/edara/agent/proposal_composition_audit.py",
+          "src/edara/agent/exploration_design.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/campaign_budget.py",
+          "evaluation/direction_checkpoint.py",
+          "src/edara/agent/decisions.py"
+        ],
+        "feature_ids": [
+          "P24-X26"
+        ]
+      },
+      "expected_behavior": "Versioned shared structural rules and durable provenance-bound drafts route recoverable errors without resetting limits; immutable campaign budget snapshots constrain decisions and whole-plan collection; frozen UTF-8 evaluation views preserve required evidence and old replay.",
+      "feature_id": "P24-X27",
+      "implementation": {
+        "boundary": "Generic contracts and fixed phase dependencies, not topic-specific logic or a second scheduler. New versions preserve original prompts, replay and costs. Real successor stops at design_ready.",
+        "commits": [],
+        "paths": [
+          "README.md",
+          "docs/ARCHITECTURE.md",
+          "docs/OPERATIONS.md",
+          "docs/plan.md",
+          "evaluation/README.md",
+          "evaluation/checkpoint_runner.py",
+          "evaluation/checkpoint_view.py",
+          "evaluation/direction_checkpoint.py",
+          "evaluation/manifests/feature-registry-v1.json",
+          "evaluation/passage_pilot.py",
+          "src/edara/agent/campaign_budget.py",
+          "src/edara/agent/campaign_pricing.py",
+          "src/edara/agent/decisions.py",
+          "src/edara/agent/effective_budget.py",
+          "src/edara/agent/execution_preflight.py",
+          "src/edara/agent/experiment_commitment.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/proposal_composition.py",
+          "src/edara/agent/proposal_composition_audit.py",
+          "src/edara/agent/proposal_drafts.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_part_contract.py",
+          "src/edara/agent/proposal_review_state.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_registration.py",
+          "src/edara/agent/subject_api.py",
+          "src/edara/agent/subject_api_skills.py",
+          "src/edara/agent/turn_state.py",
+          "tests/test_direction_checkpoint.py",
+          "tests/test_direction_checkpoint_v2.py",
+          "tests/test_effective_budget.py",
+          "tests/test_proposal_local_drafts.py",
+          "tests/test_proposal_local_drafts_native.py",
+          "tests/test_proposal_part_contract.py"
+        ]
+      },
+      "non_goals": [
+        "No topic-specific arm counts, metrics, sample sizes, stopping thresholds or topic-name branches.",
+        "No historical mutation, Gate bypass, budget reset, stage release, Subject collection or push before the separate design approval.",
+        "No second scheduler, parallel campaign writers or automatic Jev elimination."
+      ],
+      "problem": "Generation and final contracts diverge; assembly errors lose ownership; Policy ignores discarded campaign costs; Jev lacks dimension-specific material contracts.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Versioned Proposal drafts, shared campaign budget basis and checkpoint evaluation views"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
           "tests/test_agent_native_proposal.py::test_exploratory_design_gap_keeps_local_revision_without_w11_recovery",

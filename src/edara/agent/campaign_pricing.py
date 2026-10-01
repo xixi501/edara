@@ -55,14 +55,14 @@ def _with_policy(previous, target, *, is_alias):
     return updated
 
 
-def effective_policy(root, manifest, binding, receipt):
+def effective_policy(root, manifest, binding, receipt, *, authority_reader=None):
     """Verify the price-addition chain and its immutable historical receipts."""
     base = manifest['policy']
     policy = receipt['policy']
     if policy == base:
         return policy
-    archive = _checked_path(root / 'pricing-amendments')
-    amendment = json.loads(_checked_path(archive / (receipt['policy_sha256'] + '.json')).read_bytes())
+    from .campaign_budget import _authority_read
+    amendment = json.loads(_authority_read(root, 'pricing-amendments/' + receipt['policy_sha256'] + '.json', authority_reader))
     is_alias = amendment.get('schema_version') == ALIAS_SCHEMA
     field, extend = ('alias', _append_alias) if is_alias else ('price', _append)
     if (set(amendment) != {'schema_version', 'binding', 'reason', 'previous_receipt_sha256', 'target_policy', field}
@@ -73,7 +73,7 @@ def effective_policy(root, manifest, binding, receipt):
     sha = amendment['previous_receipt_sha256']
     if not isinstance(sha, str) or len(sha) != 64 or any(c not in '0123456789abcdef' for c in sha):
         raise StateStoreError('Invalid previous USD receipt hash.')
-    raw = _checked_path(archive / (sha + '.receipt.json')).read_bytes()
+    raw = _authority_read(root, 'pricing-amendments/' + sha + '.receipt.json', authority_reader)
     if hashlib.sha256(raw).hexdigest() != sha:
         raise StateStoreError('Previous USD receipt changed.')
     previous = json.loads(raw)
@@ -87,7 +87,7 @@ def effective_policy(root, manifest, binding, receipt):
     if (receipt['schema_version'] != expected['schema_version']
             or receipt.get('pricing_epochs') != expected.get('pricing_epochs')):
         raise StateStoreError('USD amendment changed historical policy epochs.')
-    effective_policy(root, manifest, binding, previous)
+    effective_policy(root, manifest, binding, previous, authority_reader=authority_reader)
     return policy
 
 

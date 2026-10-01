@@ -243,3 +243,19 @@ def run_checkpoint(snapshot, *, source_view, root, config, ledger, policy_choice
         return original
     freeze(report_path, report)
     return report
+
+
+def capture_v2(view, *, checkpoint_kind, candidates):
+    from evaluation.checkpoint_view import capture
+    return capture(view, checkpoint_kind=checkpoint_kind, candidates=candidates)
+
+
+def preview_v2(snapshot, *, config, policy, evaluation_view=None):
+    from evaluation.checkpoint_runner import preview
+    return preview(snapshot, config=config, policy=policy, evaluation_view=evaluation_view)
+
+
+def run_checkpoint_v2(snapshot, *, source_view, root, config, ledger, policy_choice=None, evaluation_view=None):
+    from evaluation.checkpoint_runner import run
+    return run(snapshot, source_view=source_view, root=root, config=config, ledger=ledger,
+               policy_choice=policy_choice, evaluation_view=evaluation_view)

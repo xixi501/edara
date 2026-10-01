@@ -16,6 +16,8 @@ from .output_feedback import ModelOutputError
 SCHEMA = 'edara.proposal-composition/v1'
 IMPLEMENTATION = 'proposal-parts/v1'
 IMPLEMENTATION_V2 = 'proposal-parts/v2'
+IMPLEMENTATION_V3 = 'proposal-parts/v3'
+DRAFT_FEEDBACK_VERSION = 'local-draft/v1'
 FEEDBACK_VERSION = 'explicit-contract/v1'
 LIMITS = (32768, 65536, 131072)
 MAX_EXTRA = 12
@@ -50,7 +52,7 @@ def validate_composition(value):
     fields = {'schema_version', 'implementation', 'operation', 'inputs_sha256', 'attempts',
               'recovery_call_ids', 'extra_attempts', 'payload_sha256'}
     if (not isinstance(value, dict) or set(value) != fields or value['schema_version'] != SCHEMA
-            or value['implementation'] not in {IMPLEMENTATION, IMPLEMENTATION_V2}
+            or value['implementation'] not in {IMPLEMENTATION, IMPLEMENTATION_V2, IMPLEMENTATION_V3}
             or value['operation'] not in {'design_experiment', 'revise_linked_design'}
             or not isinstance(value['attempts'], list) or not value['attempts']
             or type(value['extra_attempts']) is not int or not 0 <= value['extra_attempts'] <= MAX_EXTRA):
@@ -364,6 +366,183 @@ class _Runner:
         return CompositeProposalResult(payload, tuple(self.receipts), tuple(self.usages), composition)
 
 
+def _changed_paths(previous, current, path=''):
+    """Exact JSON field differences; structural repairs receive no silent field license."""
+    if type(previous) is not type(current):
+        return [path or '/']
+    if isinstance(previous, dict):
+        result = []
+        for key in sorted(set(previous) | set(current)):
+            child = path + '/' + key.replace('~', '~0').replace('/', '~1')
+            result.extend([child] if key not in previous or key not in current else
+                _changed_paths(previous[key], current[key], child))
+        return result
+    if isinstance(previous, list):
+        if len(previous) != len(current):
+            return [path or '/']
+        return [p for index, (a, b) in enumerate(zip(previous, current))
+            for p in _changed_paths(a, b, path + '/' + str(index))]
+    return [] if previous == current else [path or '/']
+
+
+class _DraftRunner(_Runner):
+    """New fixed workflow: retain complete candidates, ownership and call counters."""
+    def __init__(self, port, operation, inputs):
+        super().__init__(port, operation, inputs)
+        self.implementation = IMPLEMENTATION_V3
+        self.strict = self.explicit_feedback = True
+        self.root = digest(dict(implementation=self.implementation, operation=operation, inputs=inputs))
+        self.cache, self.counts, self.history, self.pending_repairs, self.splits = {}, {}, {}, {}, {}
+
+    def _save(self, node, dependencies, work, payload, status, issues, row, receipt, previous=None):
+        from .proposal_part_contract import VERSION
+        record = dict(contract_version=VERSION, root_sha256=self.root, node_id=node,
+            ordinal=row['ordinal'], attempt=row['attempt'], dependencies_sha256=digest(dependencies),
+            work_sha256=digest(work), call_id=row['call_id'], candidate=deepcopy(payload),
+            candidate_sha256=None if payload is None else digest(payload), status=status,
+            diagnostics=deepcopy(issues), error_history=deepcopy(self.history.get(node, [])),
+            previous_draft_sha256=previous)
+        hook = getattr(self.port.model, 'save_proposal_draft', None)
+        return hook(record, receipt=receipt) if hook is not None else digest(record)
+
+    def part(self, node, contract, dependencies, validate, *, work=None, parent=None):
+        from .proposal_model_ports import _PROPOSER_SYSTEM
+        from .proposal_part_contract import describe_part, validate_part, PartContractError
+        from .research_memory import ContextBudgetExceeded
+        kind = node.split('/')[0]
+        if kind == 'protocol':
+            dependencies = dict(dependencies, subject_api_catalog=self.inputs.get('subject_api_catalog', []))
+        binding = (digest(dependencies), digest(work))
+        cached = self.cache.get(node)
+        if cached is not None and cached['binding'] == binding:
+            return deepcopy(cached['payload'])
+        if cached is not None:
+            self._save(node, cached['dependencies'], cached['work'], cached['payload'], 'invalidated',
+                [dict(path='/', code='dependency_changed', message='A frozen upstream dependency changed.',
+                    owner=kind, kind='dependency', new_dependencies_sha256=binding[0])],
+                cached['row'], cached['receipt'], previous=cached['draft'])
+            del self.cache[node]
+        previous = self.pending_repairs.pop(node, None)
+        assembly_repair = deepcopy(previous) if previous and previous.get('assembly_repair') else None
+        limit = LIMITS[0]
+        if kind in {'core', 'analysis', 'protocol', 'execution', 'items', 'procedures'}:
+            contract = dict(scientific_instructions=contract,
+                structural_contract=describe_part(kind, dependencies=dependencies, work=work))
+        if previous is not None:
+            limit = previous.pop('requested_max_tokens')
+        while self.counts.get(node, 0) < 3:
+            attempt = self.counts.get(node, 0) + 1
+            extra = attempt > 1 or parent is not None
+            if extra and self.extra >= MAX_EXTRA:
+                self.fail('Proposal composition exhausted its twelve extra recovery calls.')
+            if previous and previous['status'] == 'truncated':
+                limit = LIMITS[min(LIMITS.index(limit) + 1, len(LIMITS)-1)]
+            body = dict(original_inputs=self.inputs, dependencies=dependencies,
+                composition=dict(implementation=self.implementation, root_sha256=self.root, node_id=node,
+                    attempt=attempt, parent_id=parent, dependencies_sha256=digest(dependencies),
+                    feedback_version=DRAFT_FEEDBACK_VERSION))
+            if work is not None:
+                body['work'] = work
+            if previous is not None:
+                body['previous_error'] = previous
+            if self.history.get(node):
+                body['error_history'] = deepcopy(self.history[node])
+            payload, status, error, issues = None, 'completed', None, []
+            try:
+                payload, receipt, usage = self.port._call(system=_PROPOSER_SYSTEM,
+                    operation='proposal.composition.' + kind, contract=contract, inputs=body, max_tokens=limit,
+                    instruction='Return only this complete JSON part, obeying structural_contract and the scientific '
+                        'instructions. Do not return contract-description metadata. Include schema_version only '
+                        'where explicitly required. Shared identities, definitions, scope and dependencies are frozen. '
+                        'For repair, start from the complete unvalidated_candidate and resolve the listed field '
+                        'diagnostics while retaining corrected fields from error_history. Never return a fragment. '
+                        'An assembly repair may change only fields owned by this part and reported diagnostics; '
+                        'do not change frozen scientific decisions or experiment commitments.')
+                if kind in {'core', 'analysis', 'protocol', 'execution', 'items', 'procedures'}:
+                    validate_part(kind, payload, dependencies, work=work)
+                validate(payload)
+                if assembly_repair is not None:
+                    accepted = assembly_repair['unvalidated_candidate']
+                    allowed = [i['path'] for i in assembly_repair['diagnostics']]
+                    changes = _changed_paths(accepted, payload)
+                    if (any(not any(path == permit or path.startswith(permit.rstrip('/') + '/') for permit in allowed) for path in changes)
+                            or (kind == 'core' and payload.get('scientific_manifest') != accepted.get('scientific_manifest'))):
+                        raise ArtifactValidationError('Assembly repair changed fields outside its reported structural diagnostics; select scientific revision.')
+            except PartCapacityUnavailable as exc:
+                self.fail(str(exc))
+            except ContextBudgetExceeded as exc:
+                if exc.management.get('cause') != 'output_truncated':
+                    raise
+                payload, status, error = None, 'truncated', 'provider_output_truncated'
+                receipt, usage = self.port.model.last_receipt, self.port.model.last_usage
+            except StateStoreError:
+                raise
+            except (ModelOutputError, ArtifactValidationError) as exc:
+                status, error = 'invalid', str(exc)
+                issues = deepcopy(exc.issues) if isinstance(exc, PartContractError) else [dict(
+                    path=kind, code='part_contract', message=error, owner=kind, kind='structural')]
+                receipt, usage = self.port.model.last_receipt, self.port.model.last_usage
+            if not isinstance(receipt, Mapping) or not isinstance(usage, Mapping):
+                raise StateStoreError('Proposal part lacks its actual provider receipt and usage.')
+            self.receipts.append(dict(receipt)); self.usages.append(dict(usage))
+            calls = getattr(self.port.model, 'call_ids', ())
+            call_id = calls[-1] if calls else receipt['call_id']
+            self.counts[node] = attempt; self.extra += int(extra)
+            row = dict(ordinal=len(self.attempts), node_id=node, attempt=attempt, parent_id=parent,
+                dependencies_sha256=digest(dependencies), requested_max_tokens=limit,
+                actual_max_tokens=getattr(self.port.model, 'last_request_max_tokens', limit),
+                call_id=call_id, receipt_sha256=digest(receipt),
+                payload_sha256=None if payload is None else digest(payload), status=status, error=error, extra=extra)
+            self.attempts.append(row)
+            if issues:
+                self.history.setdefault(node, []).extend(dict(issue, call_id=call_id) for issue in issues)
+            draft = self._save(node, dependencies, work, payload,
+                'validated' if status == 'completed' else 'unvalidated', issues, row, receipt)
+            if status == 'completed':
+                self.cache[node] = dict(binding=binding, payload=deepcopy(payload), dependencies=deepcopy(dependencies),
+                    work=deepcopy(work), row=row, receipt=dict(receipt), draft=draft)
+                return payload
+            if status == 'truncated' and work is not None and len(work) > 1:
+                self.splits[node] = binding
+                return None
+            previous = dict(status=status, diagnostic=error, diagnostics=issues,
+                unvalidated_candidate=deepcopy(payload), candidate_source_call_id=call_id)
+            if assembly_repair is not None:
+                previous['assembly_repair'] = True
+                previous['repair_baseline'] = assembly_repair
+        self.fail(f'Proposal part {node} exhausted three cumulative generation attempts.')
+
+    def batches(self, node, field, work, dependencies, validator, *, parent=None):
+        if self.splits.get(node) == (digest(dependencies), digest(work)):
+            middle = len(work) // 2
+            return (self.batches(node + '/0', field, work[:middle], dependencies, validator, parent=node)
+                + self.batches(node + '/1', field, work[middle:], dependencies, validator, parent=node))
+        return super().batches(node, field, work, dependencies, validator, parent=parent)
+
+    def reopen(self, issues):
+        """Return only responsible parts; call ordinals and per-node limits survive reopening."""
+        owners = {i.get('owner') for i in issues}
+        if not owners or None in owners or any(i.get('kind') != 'structural' for i in issues):
+            self.fail('Assembled Proposal requires scientific revision or has an unowned contract error: ' + str(issues))
+        matching = {node for node in self.cache if node.split('/')[0] in owners}
+        if not matching:
+            self.fail('Assembled Proposal error has no generated responsible part: ' + str(issues))
+        for node in sorted(matching):
+            cached = self.cache.pop(node)
+            local = [i for i in issues if i['owner'] == node.split('/')[0]]
+            self.history.setdefault(node, []).extend(dict(i, call_id=cached['row']['call_id']) for i in local)
+            self._save(node, cached['dependencies'], cached['work'], cached['payload'], 'invalidated',
+                local, cached['row'], cached['receipt'], previous=cached['draft'])
+            self.pending_repairs[node] = dict(status='invalid', diagnostic='Final assembly field conflict',
+                diagnostics=local, unvalidated_candidate=cached['payload'],
+                candidate_source_call_id=cached['row']['call_id'], assembly_repair=True,
+                requested_max_tokens=cached['row']['requested_max_tokens'])
+
+
+def _runner(port, operation, inputs):
+    return (_DraftRunner if getattr(port, 'parts_version', 'v1') == 'v3' else _Runner)(port, operation, inputs)
+
+
 def scientific_manifest_from_base(base):
     subject = base.get('subject_api') or {}
     return dict(conditions=[dict(condition_id=row['condition_id'], definition=row['instruction'])
@@ -494,15 +673,25 @@ def _experiment(runner, inputs, *, base=None, authorized=None, scientific_overri
         checked.pop('execution_target', None)
         checked.pop('subject_api', None)
     try:
+        if isinstance(runner, _DraftRunner):
+            from .proposal_part_contract import validate_assembled
+            validate_assembled(result, candidate_sha256=digest(inputs['candidate']), method_sha256=digest(inputs['method']))
         build_complete_experiment_plan(candidate_sha256=digest(inputs['candidate']),
             method_sha256=digest(inputs['method']), **checked)
     except ArtifactValidationError as error:
+        if isinstance(runner, _DraftRunner):
+            from .proposal_part_contract import diagnose_assembled
+            issues = diagnose_assembled(result, candidate_sha256=digest(inputs['candidate']), method_sha256=digest(inputs['method']))
+            if not issues:
+                issues = [dict(path='experiment', code='assembly', message=str(error), owner=None, kind='structural')]
+            runner.reopen(issues)
+            return _experiment(runner, inputs, base=base, authorized=authorized, scientific_override=scientific_override)
         runner.fail('Assembled Proposal does not satisfy the complete experiment contract: ' + str(error))
     return result
 
 
 def design_experiment_parts(port, **inputs):
-    runner = _Runner(port, 'design_experiment', inputs)
+    runner = _runner(port, 'design_experiment', inputs)
     return runner.result(_experiment(runner, inputs))
 
 
@@ -511,7 +700,7 @@ def revise_linked_parts(port, *, candidate, method, experiment, issues, strategy
     inputs = dict(candidate=candidate, method=method, experiment=experiment, issues=issues, strategy=strategy)
     if subject_api_catalog is not None:
         inputs['subject_api_catalog'] = list(subject_api_catalog)
-    runner = _Runner(port, 'revise_linked_design', inputs)
+    runner = _runner(port, 'revise_linked_design', inputs)
     allowed = {'hypothesis': _HYPOTHESIS_MODEL_FIELDS, 'method': _METHOD_MODEL_FIELDS, 'experiment': _EXPERIMENT_MODEL_FIELDS - {'experiment_scope', 'scope_reason'}}
     def validate_manifest(value):
         _exact(value, {'changed_fields', 'responses', 'reason'} | ({'scientific_manifest'} if isinstance(value, dict) and 'scientific_manifest' in value else set()), 'Linked revision manifest')

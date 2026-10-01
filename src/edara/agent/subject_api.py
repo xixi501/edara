@@ -206,8 +206,11 @@ def subject_api_ports(value):
     return [(name, checked['ports'][name]) for name in sorted(checked['ports'])]
 
 
-def validate_subject_experiment(value):
-    """Validate the frozen model-under-test section of an execution card."""
+def validate_subject_experiment(value, *, proposal_contract_version=None):
+    """Validate a Subject section, preserving the historical default reader."""
+    if proposal_contract_version is not None:
+        from .proposal_part_contract import validate_subject_payload
+        return validate_subject_payload(value, contract_version=proposal_contract_version)
     return validate_collection_plan(value)
 
 

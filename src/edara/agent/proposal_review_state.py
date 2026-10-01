@@ -92,9 +92,11 @@ def validate_proposal_review_response(view, execution, batch):
     if prepared['skill_spec']['skill_version'] == 'v2':
         from .experiment_commitment import commitment_for_inputs
         from .execution_preflight import execution_preflight, frozen_subject_config
+        from .effective_budget import budget_arguments
         inputs['execution_preflight'] = execution_preflight(inputs['experiment'],
             subject_config=frozen_subject_config(view),
-            experiment_commitment=commitment_for_inputs(view, inputs['experiment']))
+            experiment_commitment=commitment_for_inputs(view, inputs['experiment']),
+            **budget_arguments(view, inputs['experiment'], at_state_ref=call['source_state_ref']))
     model_inputs = dict(inputs)
     model_inputs['evidence_view'] = contracts.build_proposal_model_input(inputs['evidence_view'])
     if (request['messages'][0]['content']!=_REVIEWER_SYSTEM or prompt['inputs']!=model_inputs

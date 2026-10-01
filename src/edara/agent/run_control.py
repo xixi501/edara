@@ -239,6 +239,10 @@ def run_status(view, *, fast=False):
             'recovery_policy': recovery_policy(view) if view.get('task', 'root') else None,
             'stage_boundary': stage_status(view),
             'model_output_capacity': capacity_status(view)}
+    from .effective_budget import captured_status
+    captured_budget = captured_status(view)
+    if captured_budget is not None:
+        result['effective_budget'] = captured_budget
     summary = view.get('run_summaries', 'current')
     if summary is not None:
         result['summary'] = summary
@@ -576,6 +580,8 @@ def validate_control_transition(view, batch):
     from .turn_state import pending_turn
     if view.get('task', 'root') is None:
         return  # The task validator owns the single immutable initialization.
+    from .effective_budget import validate_transition as validate_effective_budget
+    validate_effective_budget(view, batch)
     from .stage_boundary import validate_transition as validate_stage_boundary
     validate_stage_boundary(view, batch)
     config = control_config(view)

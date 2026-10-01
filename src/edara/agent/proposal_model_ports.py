@@ -49,6 +49,12 @@ def _field_contract(fields, *, string_lists=(), integer_lists=(), integers=()):
     }
 
 
+def describe_proposal_part(part, *, dependencies=None, work=None):
+    """Expose the new internal contract without changing historical prompts."""
+    from .proposal_part_contract import describe_part
+    return describe_part(part, dependencies=dependencies, work=work)
+
+
 def _experiment_contract():
     return {
         "exact_fields": sorted(_EXPERIMENT_MODEL_REQUIRED_FIELDS),
@@ -147,7 +153,7 @@ class _ProposalModelPort:
         self.model = model
         self.identity = dict(identity)
         self.resource_summary = resource_summary
-        if parts_version not in {'v1', 'v2'}:
+        if parts_version not in {'v1', 'v2', 'v3'}:
             raise ValueError('Unsupported Proposal parts version.')
         self.parts_version = parts_version
 

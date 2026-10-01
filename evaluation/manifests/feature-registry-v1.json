@@ -7441,6 +7441,134 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_proposal_composition.py::test_complete_parts_have_exact_coverage_and_no_final_rewrite",
+          "tests/test_agent_proposal_composition.py::test_truncated_list_splits_before_increasing_output_and_preserves_prefix",
+          "tests/test_agent_proposal_composition.py::test_split_tree_cannot_reset_twelve_extra_call_allowance",
+          "tests/test_agent_proposal_composition.py::test_native_expanded_leaf_format_repair_keeps_original_truncation_evidence",
+          "tests/test_agent_proposal_composition_native.py::test_native_parts_split_restart_commit_and_independent_review",
+          "tests/test_agent_proposal_composition_native.py::test_native_parts_tampered_composition_cannot_commit",
+          "tests/test_agent_model_capacity.py::test_capacity_cli_preserves_history_and_same_branch_reopen",
+          "tests/test_agent_model_capacity.py::test_restore_replays_large_calls_without_inheriting_branch_grant",
+          "tests/test_agent_model_capacity.py::test_new_repairs_grow_but_old_unknown_request_reservation_stays_fixed"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Historical runs and responses remain immutable; recorded failures motivate new fake-provider regression checks without rewriting or rerunning historical acceptance."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.proposal_composition_and_capacity",
+            "metric_id": "proposal_composition_and_capacity",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "e417cf5c3188e25bf06a584106a1735a5b9fb97d",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "45961be250cd083556477424cc6d3120d7ab71ba138febf958afabbac47a8bd3",
+        "inputs": [
+          {
+            "path": "src/edara/agent/proposal_model_ports.py",
+            "sha256": "9485618d890ee737142ff2d26d33bc8d3f13f9884a2e52cd40c012213652dfd8"
+          },
+          {
+            "path": "src/edara/agent/proposal_skills.py",
+            "sha256": "e9c266d030b8edf49b60e922161401b5446bd4b610a631b7666f22d5a19c70b4"
+          },
+          {
+            "path": "src/edara/agent/model_transport.py",
+            "sha256": "1be8345f6c4a036bf39f81383fa9a5020eb9959c2ead9fc059080c0efc57fc78"
+          },
+          {
+            "path": "src/edara/agent/model_budget_state.py",
+            "sha256": "c0e43c840aa2e25e6dd4682ca3dd4f460a9d3dc7650d6fdb7c4e82544381c92e"
+          },
+          {
+            "path": "src/edara/agent/exploration_design.py",
+            "sha256": "32911fb23983ba7799e346cf75d9824e87fab7f4e4c286c934dbb9061b997723"
+          }
+        ],
+        "observation": "Clean baseline. Historical run13 remains paused and immutable; registration precedes implementation and makes no acceptance claim."
+      },
+      "consumers": [
+        "Proposal generators and independent Reviewer",
+        "Model authorization, journal, recovery, CLI and status"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/cli.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_capacity.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/output_feedback.py",
+          "src/edara/agent/proposal_composition.py",
+          "src/edara/agent/proposal_composition_audit.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/runtime.py"
+        ],
+        "feature_ids": [
+          "P24-X24",
+          "P24-X22"
+        ]
+      },
+      "expected_behavior": "Generate and recover complete Proposal pieces with real per-call receipts and deterministic assembly; bound splitting and output growth; apply explicit immutable branch capacity grants before independently audited continuation.",
+      "feature_id": "P24-X25",
+      "implementation": {
+        "boundary": "New Proposal Skill versions and scoped immutable capacity grants; preserve historical audit, model identity and reasoning effort, scientific Gates, original campaign budget and design_ready boundary.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/cli.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/model_capacity.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/output_feedback.py",
+          "src/edara/agent/proposal_composition.py",
+          "src/edara/agent/proposal_composition_audit.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_workspace_v2.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/runtime.py",
+          "tests/test_agent_model_capacity.py",
+          "tests/test_agent_proposal_composition.py",
+          "tests/test_agent_proposal_composition_native.py"
+        ]
+      },
+      "non_goals": [
+        "Jev expansion, prefix completion, unrelated stages or continuation-format migration.",
+        "Historical evidence changes, budget reset, Subject collection, stage release or push."
+      ],
+      "problem": "Run13 stopped at #3360 after four output truncations at 32768 tokens; experiment and linked revision have no output sharding and initial output equals the authorization ceiling.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Proposal composition and bounded branch output capacity"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
           "tests/test_agent_native_proposal.py::test_exploratory_design_gap_keeps_local_revision_without_w11_recovery",

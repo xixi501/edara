@@ -346,6 +346,8 @@ def _audit_model_consumption(view, batch, execution_ref):
     invocation = prepared["invocation"]["invocation_id"]
     result = execution["skill_result"]
     research_usage = dict(result['usage'])
+    from .proposal_composition_audit import audit_composition
+    proposal_recoveries = audit_composition(view, batch, prepared, result)
     from .subject_api_skills import CAPABILITY as SUBJECT_CAPABILITY, subject_execution_usage
     if prepared['invocation']['capability_id'] == SUBJECT_CAPABILITY:
         refs = {ref.sha256: ref for ref in batch.audit_refs}
@@ -390,7 +392,7 @@ def _audit_model_consumption(view, batch, execution_ref):
         else:
             response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call["response_ref"])),
                                                 model_id=identity["model_id"], usage=call["usage"], view=view)
-            content = provider_response_content(response,allow_incomplete=result['status']!='completed')
+            content = provider_response_content(response,allow_incomplete=result['status']!='completed' or key in proposal_recoveries)
             input_hash, output_hash = research_request_sha256(identity, request["messages"]), hashlib.sha256(content.encode()).hexdigest()
         binding = {"role": role, "configured_model": identity["model_id"], "response_model": response["model"],
             "endpoint_id": identity["provider_endpoint_id"],

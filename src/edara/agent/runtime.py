@@ -99,7 +99,7 @@ def _skill_registry(workspace, config, *, proposer, reviewer, literature_provide
         ) if subject_setting is not None else ()
         skills.extend([NativeEvidenceBindSkill(workspace),
             *ProposalDesignCapabilityPack(workspace, proposal_proposer, proposal_reviewer,
-                subject_api_catalog=subject_planning_catalog).skills()])
+                subject_api_catalog=subject_planning_catalog, composite=True).skills()])
     if target == 'exploratory-experiment':
         from .api_analysis_skills import APIAnalysisCapabilityPack
         from .paper_skills import PaperCapabilityPack, PaperModelPort
@@ -207,7 +207,8 @@ def build_live_ports(store, workspace, config, context):
             raise StateStoreError('Run billing policy differs from its frozen campaign.')
     LLMClient.configure_budget(ledger)
     models,transports = {},{}
-    for role, setting in config['roles'].items():
+    from .model_capacity import effective_role_settings
+    for role, setting in effective_role_settings(store.view(), config).items():
         parameters = setting['parameters']
         # A larger authorized response also needs time to arrive. Keep the
         # existing 15-minute allowance for each 64K block of output capacity.

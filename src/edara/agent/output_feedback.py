@@ -238,7 +238,7 @@ def exhausted_feedback(view, invocation):
                                              skill_spec_sha256=invocation['skill_spec_sha256'],
                                              invocation_id=invocation['invocation_id'])
         if value['semantic_key'] == keys[role]:
-            if same_failure_count(view,value) >= 3:
+            if same_failure_count(view,value) >= 3 or 'proposal_composition_exhausted' in value['errors']:
                 return value
             # Only the latest problem for a role defines a consecutive streak.
             keys[role] = None
@@ -447,7 +447,8 @@ def repair_choices(context):
             continue
         if original is None or original['state']!='failed':
             continue
-        repeated = same_failure_count(view, value) >= 3
+        repeated = (same_failure_count(view, value) >= 3
+                    or 'proposal_composition_exhausted' in value['errors'])
         if repeated:
             continue
         if not all(nodes[k]['state']=='verified' for k in original['dependencies']):

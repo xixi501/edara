@@ -1,0 +1,509 @@
+"""Bounded, journal-backed generation of complete Proposal parts.
+
+The final object is assembled deterministically; no model rewrites that object.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import Mapping
+
+from edara.errors import ArtifactValidationError
+from .store_v2 import StateStoreError
+from .skill_contracts import canonical_sha256 as digest
+from .output_feedback import ModelOutputError
+
+SCHEMA = 'edara.proposal-composition/v1'
+IMPLEMENTATION = 'proposal-parts/v1'
+LIMITS = (32768, 65536, 131072)
+MAX_EXTRA = 12
+CORE = frozenset({'ablations', 'baselines', 'claim', 'comparators', 'control_variables',
+    'dependent_variables', 'development_split', 'experiment_kind', 'failure_interpretation',
+    'inconclusive_interpretation', 'independent_variables', 'metrics', 'non_goals',
+    'repetitions', 'research_question', 'seeds', 'stop_conditions', 'success_rule'})
+ANALYSIS = frozenset({'analysis_plan', 'measurements'})
+EXECUTION = frozenset({'assets', 'resource_requirements', 'expected_artifacts', 'procedures'})
+SHARED = ('metrics', 'repetitions', 'stop_conditions')
+
+
+@dataclass(frozen=True)
+class CompositeProposalResult:
+    payload: dict
+    receipts: tuple
+    usages: tuple
+    composition: dict
+
+
+class PartCapacityUnavailable(StateStoreError):
+    """No distinct larger request fits the frozen capacity and budget."""
+
+
+class CompositeOutputExhausted(ModelOutputError):
+    def __init__(self, message, composition):
+        super().__init__(message, errors={'proposal_composition_exhausted': message})
+        self.composition = composition
+
+
+def validate_composition(value):
+    fields = {'schema_version', 'implementation', 'operation', 'inputs_sha256', 'attempts',
+              'recovery_call_ids', 'extra_attempts', 'payload_sha256'}
+    if (not isinstance(value, dict) or set(value) != fields or value['schema_version'] != SCHEMA
+            or value['implementation'] != IMPLEMENTATION
+            or value['operation'] not in {'design_experiment', 'revise_linked_design'}
+            or not isinstance(value['attempts'], list) or not value['attempts']
+            or type(value['extra_attempts']) is not int or not 0 <= value['extra_attempts'] <= MAX_EXTRA):
+        raise ArtifactValidationError('Proposal composition envelope differs.')
+    seen, recovery, extra = set(), [], 0
+    for ordinal, row in enumerate(value['attempts']):
+        if (not isinstance(row, dict) or set(row) != {'ordinal', 'node_id', 'attempt', 'parent_id',
+                'dependencies_sha256', 'requested_max_tokens', 'actual_max_tokens', 'call_id',
+                'receipt_sha256', 'payload_sha256', 'status', 'error', 'extra'}
+                or row['ordinal'] != ordinal or row['status'] not in {'completed', 'invalid', 'truncated'}
+                or type(row['attempt']) is not int or not 1 <= row['attempt'] <= 3
+                or row['requested_max_tokens'] not in LIMITS
+                or type(row['actual_max_tokens']) is not int or row['actual_max_tokens'] <= 0
+                or row['actual_max_tokens'] > row['requested_max_tokens']
+                or not isinstance(row['call_id'], str) or row['call_id'] in seen
+                or type(row['extra']) is not bool):
+            raise ArtifactValidationError('Proposal composition attempt differs.')
+        seen.add(row['call_id'])
+        extra += int(row['extra'])
+        if row['status'] != 'completed':
+            recovery.append(row['call_id'])
+    if value['recovery_call_ids'] != recovery or value['extra_attempts'] != extra:
+        raise ArtifactValidationError('Proposal composition recovery accounting differs.')
+    for key in ('inputs_sha256', 'payload_sha256'):
+        if not isinstance(value[key], str) or len(value[key]) != 64:
+            raise ArtifactValidationError('Proposal composition hash differs.')
+    return value
+
+
+def _exact(value, fields, context):
+    if not isinstance(value, dict) or set(value) != set(fields):
+        raise ArtifactValidationError(f'{context} requires exactly {sorted(fields)}.')
+    return value
+
+
+def _text(value, context):
+    if not isinstance(value, str) or not value.strip():
+        raise ArtifactValidationError(f'{context} must be nonempty text.')
+    return value
+
+
+def _rows(rows, key, fields, context):
+    if not isinstance(rows, list) or not rows:
+        raise ArtifactValidationError(f'{context} must be a nonempty list.')
+    ids = []
+    for row in rows:
+        _exact(row, fields, context)
+        ids.append(_text(row[key], context))
+    if len(set(ids)) != len(ids):
+        raise ArtifactValidationError(f'{context} repeats an identity.')
+    return rows
+
+
+def _core(payload):
+    _exact(payload, CORE | {'upgrade_conditions', 'execution_target', 'scientific_manifest'}, 'Experiment skeleton')
+    if payload['execution_target'] not in {'subject_api', 'local_code'}:
+        raise ArtifactValidationError('Proposal parts require an explicit supported execution target.')
+    lists = {'ablations', 'baselines', 'comparators', 'control_variables', 'dependent_variables',
+        'independent_variables', 'metrics', 'non_goals', 'stop_conditions', 'upgrade_conditions'}
+    for field in CORE | {'upgrade_conditions'}:
+        value = payload[field]
+        if field in lists:
+            if not isinstance(value, list) or any(not isinstance(v, str) or not v.strip() for v in value):
+                raise ArtifactValidationError(f'{field} must be a string list.')
+        elif field == 'seeds':
+            if (not isinstance(value, list) or not 1 <= len(value) <= 16 or any(type(v) is not int or v < 0 for v in value)
+                    or len(set(value)) != len(value)):
+                raise ArtifactValidationError('seeds must contain 1..16 unique nonnegative integers.')
+        elif field == 'repetitions':
+            if type(value) is not int or not 1 <= value <= 64:
+                raise ArtifactValidationError('repetitions must be in 1..64.')
+        else:
+            _text(value, field)
+    if payload['experiment_kind'] not in {'exploratory', 'validation', 'full'}:
+        raise ArtifactValidationError('Experiment kind differs.')
+    manifest = _exact(payload['scientific_manifest'], {'conditions', 'sampling', 'measurements'}, 'Scientific manifest')
+    conditions = _rows(manifest['conditions'], 'condition_id', {'condition_id', 'definition'}, 'Scientific conditions')
+    for row in conditions:
+        _text(row['definition'], 'Condition definition')
+    sampling = _exact(manifest['sampling'], {'unit_of_analysis', 'planned_item_count'}, 'Sampling definition')
+    _text(sampling['unit_of_analysis'], 'Analysis unit')
+    if type(sampling['planned_item_count']) is not int or not 1 <= sampling['planned_item_count'] <= 256:
+        raise ArtifactValidationError('Planned item count must be in 1..256.')
+    measures = _rows(manifest['measurements'], 'metric', {'metric', 'definition'}, 'Scientific measurements')
+    if [r['metric'] for r in measures] != payload['metrics']:
+        raise ArtifactValidationError('Scientific measurement identities differ from the skeleton.')
+    for row in measures:
+        _text(row['definition'], 'Metric definition')
+    return payload
+
+
+def _analysis(payload, basis, scientific):
+    from .api_analysis import validate_plan
+    from .proposal_contracts import _complete_measurement
+    _exact(payload, ANALYSIS, 'Experiment analysis')
+    validate_plan(payload['analysis_plan'])
+    if not isinstance(payload['measurements'], list) or not payload['measurements']:
+        raise ArtifactValidationError('Measurements must be a nonempty list.')
+    for row in payload['measurements']:
+        _complete_measurement(row)
+    if payload['analysis_plan']['unit_of_analysis'] != scientific['sampling']['unit_of_analysis']:
+        raise ArtifactValidationError('Analysis changed its frozen sampling unit.')
+    definitions = [{k: row[k] for k in ('metric', 'definition')} for row in payload['measurements']]
+    if definitions != scientific['measurements']:
+        raise ArtifactValidationError('Analysis changed the frozen metric definitions.')
+    names = [row['metric'] for row in payload['measurements']]
+    if names != basis['metrics']:
+        raise ArtifactValidationError('Measurement order and names must match the frozen metrics.')
+    return payload
+
+
+def _protocol(payload, basis, catalog, scientific):
+    from .subject_api import validate_subject_experiment
+    fields = {'schema_version', 'protocol', 'prompt_template', 'materials', 'conditions', 'agents',
+              'rounds', 'shared_initial_judgments', 'random_parameters'}
+    _exact(payload, {'protocol', 'item_manifest'}, 'Subject protocol part')
+    _exact(payload['protocol'], fields, 'Subject protocol')
+    rows = _rows(payload['item_manifest'], 'item_id', {'item_id', 'instruction', 'ground_truth_rule'}, 'Item manifest')
+    if len(rows) != scientific['sampling']['planned_item_count']:
+        raise ArtifactValidationError('Item manifest differs from the frozen sample count.')
+    conditions = payload['protocol']['conditions']
+    if (not isinstance(conditions, list) or any(not isinstance(r, dict) for r in conditions)
+            or [(r.get('condition_id'), r.get('instruction')) for r in conditions]
+                != [(r['condition_id'], r['definition']) for r in scientific['conditions']]):
+        raise ArtifactValidationError('Protocol changed its frozen condition identities, definitions or order.')
+    for row in rows:
+        _text(row['instruction'], 'Item instruction')
+        _text(row['ground_truth_rule'], 'Ground-truth rule')
+    body = dict(payload['protocol'], **{key: basis[key] for key in SHARED},
+        items=[dict(item_id=row['item_id'], prompt=row['instruction'], ground_truth=None) for row in rows])
+    validate_subject_experiment(body)
+    allowed = {row.get('port', row.get('name')) if isinstance(row, dict) else row[0] if isinstance(row, (list, tuple)) else row for row in catalog}
+    # Existing catalogs may describe named ports as objects; the original final
+    # experiment/Subject validator remains authoritative for runtime binding.
+    if allowed and all(isinstance(v, str) for v in allowed) and any(a['port'] not in allowed for a in body['agents']):
+        raise ArtifactValidationError('Subject protocol selected an unavailable port.')
+    return payload
+
+
+def _execution(payload):
+    from .proposal_contracts import _complete_asset, _resource_requirement
+    _exact(payload, {'assets', 'resource_requirements', 'expected_artifacts', 'procedure_manifest'}, 'Execution manifest')
+    if not isinstance(payload['assets'], list) or not payload['assets']:
+        raise ArtifactValidationError('Assets must be a nonempty list.')
+    for value in payload['assets']:
+        _complete_asset(value)
+    if not isinstance(payload['resource_requirements'], list) or not payload['resource_requirements']:
+        raise ArtifactValidationError('Resource requirements must be nonempty.')
+    for value in payload['resource_requirements']:
+        _resource_requirement(value)
+    rows = _rows(payload['procedure_manifest'], 'step_id',
+        {'step_id', 'operation', 'depends_on', 'outputs', 'instruction'}, 'Procedure manifest')
+    if len(rows) > 64:
+        raise ArtifactValidationError('Procedure manifest exceeds the complete experiment limit of 64.')
+    prior = set()
+    for row in rows:
+        _text(row['instruction'], 'Procedure instruction')
+        _text(row['operation'], 'Procedure operation')
+        if (not isinstance(row['depends_on'], list) or any(not isinstance(v, str) for v in row['depends_on'])
+                or not set(row['depends_on']) <= prior):
+            raise ArtifactValidationError('Procedure dependencies must refer to earlier frozen steps.')
+        if not isinstance(row['outputs'], list) or any(not isinstance(v, str) for v in row['outputs']):
+            raise ArtifactValidationError('Procedure outputs must be strings.')
+        prior.add(row['step_id'])
+    artifacts = _rows(payload['expected_artifacts'], 'artifact_id', {'artifact_id', 'produced_by', 'contents'}, 'Expected artifacts')
+    if any(row['produced_by'] not in prior for row in artifacts):
+        raise ArtifactValidationError('Expected artifact refers to an unknown procedure.')
+    return payload
+
+
+class _Runner:
+    def __init__(self, port, operation, inputs):
+        self.port, self.operation, self.inputs = port, operation, deepcopy(inputs)
+        self.attempts, self.receipts, self.usages = [], [], []
+        self.extra = 0
+        self.root = digest(dict(implementation=IMPLEMENTATION, operation=operation, inputs=inputs))
+
+    def composition(self, payload):
+        return dict(schema_version=SCHEMA, implementation=IMPLEMENTATION, operation=self.operation,
+            inputs_sha256=digest(self.inputs), attempts=deepcopy(self.attempts),
+            recovery_call_ids=[r['call_id'] for r in self.attempts if r['status'] != 'completed'],
+            extra_attempts=self.extra, payload_sha256=digest(payload))
+
+    def fail(self, message):
+        raise CompositeOutputExhausted(message, self.composition({}))
+
+    def part(self, node, contract, dependencies, validate, *, work=None, parent=None):
+        from .proposal_model_ports import _PROPOSER_SYSTEM
+        from .research_memory import ContextBudgetExceeded
+        previous, limit = None, LIMITS[0]
+        for attempt in range(1, 4):
+            extra = attempt > 1 or parent is not None
+            if extra and self.extra >= MAX_EXTRA:
+                self.fail('Proposal composition exhausted its twelve extra recovery calls.')
+            request_inputs = dict(original_inputs=self.inputs, dependencies=dependencies,
+                composition=dict(implementation=IMPLEMENTATION, root_sha256=self.root, node_id=node,
+                    attempt=attempt, parent_id=parent, dependencies_sha256=digest(dependencies)))
+            if work is not None:
+                request_inputs['work'] = work
+            if previous is not None:
+                request_inputs['previous_error'] = previous
+            if previous and previous['status'] == 'truncated':
+                limit = LIMITS[min(LIMITS.index(limit) + 1, len(LIMITS) - 1)]
+            payload, status, error = None, 'completed', None
+            try:
+                payload, receipt, usage = self.port._call(system=_PROPOSER_SYSTEM,
+                    operation='proposal.composition.' + node.split('/')[0], contract=contract,
+                    inputs=request_inputs, max_tokens=limit,
+                    instruction='Generate only this complete JSON part. All supplied dependencies, identities, '
+                        'shared definitions and scientific boundaries are frozen. Copy shared fields exactly; '
+                        'do not change the original goals or claim a completed experiment. Follow any revision '
+                        'field authorization; preserve unaffected scientific content. Do not return contract-description metadata such as exact_fields; include all required schema_version fields. '
+                        'On correction, repair only the reported structural error. A shorter description must '
+                        'retain every scientific condition. Return a complete object, never a continuation.')
+                validate(payload)
+            except PartCapacityUnavailable as exc:
+                self.fail(str(exc))
+            except ContextBudgetExceeded as exc:
+                if exc.management.get('cause') != 'output_truncated':
+                    raise
+                status, error = 'truncated', 'provider_output_truncated'
+                receipt, usage = self.port.model.last_receipt, self.port.model.last_usage
+            except StateStoreError:
+                raise
+            except (ModelOutputError, ArtifactValidationError) as exc:
+                status, error = 'invalid', str(exc)
+                receipt, usage = self.port.model.last_receipt, self.port.model.last_usage
+            if not isinstance(receipt, Mapping) or not isinstance(usage, Mapping):
+                raise StateStoreError('Proposal part lacks its actual provider receipt and usage.')
+            self.receipts.append(dict(receipt)); self.usages.append(dict(usage))
+            call_ids = getattr(self.port.model, 'call_ids', ())
+            call_id = call_ids[-1] if call_ids else receipt['call_id']
+            actual_limit = getattr(self.port.model, 'last_request_max_tokens', limit)
+            self.extra += int(extra)
+            self.attempts.append(dict(ordinal=len(self.attempts), node_id=node, attempt=attempt,
+                parent_id=parent, dependencies_sha256=digest(dependencies), requested_max_tokens=limit,
+                actual_max_tokens=actual_limit, call_id=call_id, receipt_sha256=digest(receipt),
+                payload_sha256=None if payload is None else digest(payload), status=status, error=error, extra=extra))
+            if status == 'completed':
+                return payload
+            if status == 'truncated' and work is not None and len(work) > 1:
+                return None
+            previous = dict(status=status, diagnostic=error)
+        self.fail(f'Proposal part {node} exhausted three generation attempts.')
+
+    def batches(self, node, field, work, dependencies, validator, *, parent=None):
+        contract = {field: 'One complete object for every supplied work identity, in the same order; '
+                    'return no other fields. ' + ('Each item has exactly item_id,prompt,ground_truth.'
+                    if field == 'items' else 'Each procedure has exactly step_id,operation,inputs,procedure,parameters,outputs,depends_on.')}
+        key = 'item_id' if field == 'items' else 'step_id'
+        def check(payload):
+            _exact(payload, {field}, node)
+            if (not isinstance(payload[field], list)
+                    or [v.get(key) if isinstance(v, dict) else None for v in payload[field]] != [v[key] for v in work]):
+                raise ArtifactValidationError('Part must cover its frozen identities exactly in order.')
+            for supplied, row in zip(work, payload[field]):
+                validator(supplied, row)
+        result = self.part(node, contract, dependencies, check, work=work, parent=parent)
+        if result is not None:
+            return result[field]
+        middle = len(work) // 2
+        return (self.batches(node + '/0', field, work[:middle], dependencies, validator, parent=node)
+                + self.batches(node + '/1', field, work[middle:], dependencies, validator, parent=node))
+
+    def result(self, payload):
+        composition = validate_composition(self.composition(payload))
+        return CompositeProposalResult(payload, tuple(self.receipts), tuple(self.usages), composition)
+
+
+def scientific_manifest_from_base(base):
+    subject = base.get('subject_api') or {}
+    return dict(conditions=[dict(condition_id=row['condition_id'], definition=row['instruction'])
+        for row in subject.get('conditions', [])], sampling=dict(
+            unit_of_analysis=base['analysis_plan']['unit_of_analysis'], planned_item_count=len(subject.get('items', []))),
+        measurements=[{k: row[k] for k in ('metric', 'definition')} for row in base['measurements']])
+
+
+def _shared_revision(value, base, selected):
+    """A revision may update only shared definitions owned by selected fields."""
+    old = scientific_manifest_from_base(base)
+    _exact(value, {'conditions', 'sampling', 'measurements'}, 'Revised scientific manifest')
+    _rows(value['conditions'], 'condition_id', {'condition_id', 'definition'}, 'Revised conditions')
+    _exact(value['sampling'], {'unit_of_analysis', 'planned_item_count'}, 'Revised sampling')
+    _rows(value['measurements'], 'metric', {'metric', 'definition'}, 'Revised measurements')
+    for row in value['conditions']:
+        _text(row['definition'], 'Revised condition definition')
+    for row in value['measurements']:
+        _text(row['definition'], 'Revised measurement definition')
+    sampling = value['sampling']
+    _text(sampling['unit_of_analysis'], 'Revised analysis unit')
+    if type(sampling['planned_item_count']) is not int or not 1 <= sampling['planned_item_count'] <= 256:
+        raise ArtifactValidationError('Revised sample count must be in 1..256.')
+    checks = [('subject_api', value['conditions'], old['conditions']),
+        ('subject_api', sampling['planned_item_count'], old['sampling']['planned_item_count']),
+        ('analysis_plan', sampling['unit_of_analysis'], old['sampling']['unit_of_analysis']),
+        ('measurements', value['measurements'], old['measurements'])]
+    for field, new, previous in checks:
+        if field not in selected and new != previous:
+            raise ArtifactValidationError('Unselected shared scientific definition changed: ' + field)
+    if 'metrics' not in selected and [r['metric'] for r in value['measurements']] != base['metrics']:
+        raise ArtifactValidationError('Revised metric names differ from the unselected top-level metrics.')
+    return value
+
+
+def _experiment(runner, inputs, *, base=None, authorized=None, scientific_override=None):
+    from .proposal_model_ports import _experiment_contract
+    from .proposal_contracts import _complete_procedure
+    contract = _experiment_contract()
+    result = {} if base is None else {k: deepcopy(v) for k, v in base.items()
+        if k in CORE | ANALYSIS | EXECUTION | {'subject_api', 'execution_target', 'upgrade_conditions'}}
+    selected = CORE | ANALYSIS | EXECUTION | {'subject_api', 'execution_target', 'upgrade_conditions'} if authorized is None else set(authorized)
+    scientific = (deepcopy(scientific_override) if scientific_override is not None else
+                  scientific_manifest_from_base(base) if base is not None else None)
+    if selected & (CORE | {'upgrade_conditions', 'execution_target'}):
+        core_contract = {k: v for k, v in contract.items() if k in CORE | {'upgrade_conditions', 'execution_target'}}
+        core_contract['exact_fields'] = sorted(CORE | {'upgrade_conditions', 'execution_target', 'scientific_manifest'})
+        core_contract['scientific_manifest'] = ('Exactly {conditions,sampling,measurements}. conditions is an ordered nonempty '
+            'list of {condition_id,definition}; definition specifies each comparison arm, shared initialization, '
+            'rounds and scientific protocol. sampling is {unit_of_analysis,planned_item_count}, with 1..256 items. '
+            'measurements is one {metric,definition} per top-level metric in the same order. Freeze exact names, '
+            'definitions, conditions and sample count; later parts must match. These are internal bindings.')
+        core_contract['string_lists'] = [x for x in contract['string_lists'] if x in CORE]
+        def validate_core(payload):
+            _core(payload)
+            if scientific_override is not None and payload['scientific_manifest'] != scientific_override:
+                raise ArtifactValidationError('Skeleton changed the authorized revised scientific manifest.')
+            if base is not None:
+                _shared_revision(payload['scientific_manifest'], base, selected)
+                for field in CORE | {'upgrade_conditions', 'execution_target'}:
+                    if field not in selected and payload[field] != result.get(field):
+                        raise ArtifactValidationError('Unselected core field changed during revision: ' + field)
+        core = runner.part('core', core_contract, dict(revision_base=result, authorized_fields=sorted(selected)), validate_core)
+        scientific = core['scientific_manifest']
+        result.update({k: v for k, v in core.items() if k != 'scientific_manifest'})
+    if selected & ANALYSIS:
+        analysis = runner.part('analysis', {k: contract[k] for k in ANALYSIS}, dict(basis=result, scientific_manifest=scientific),
+            lambda p: _analysis(p, result, scientific))
+        result.update(analysis)
+    if 'subject_api' in selected and result.get('execution_target') == 'subject_api':
+        protocol = runner.part('protocol', dict(protocol=contract['subject_api'] +
+            ' Omit items, metrics, repetitions and stop_conditions; the Harness adds them.',
+            item_manifest='nonempty list of exactly {item_id,instruction,ground_truth_rule}; '
+                'freeze every planned item and its truth rule, without omitting any planned comparison.'),
+            dict(basis=result, scientific_manifest=scientific), lambda p: _protocol(p, result, inputs.get('subject_api_catalog', ()), scientific))
+        def validate_item(supplied, row):
+            _exact(row, {'item_id', 'prompt', 'ground_truth'}, 'Subject item')
+            _text(row['prompt'], 'Subject prompt')
+        items = []
+        for first in range(0, len(protocol['item_manifest']), 4):
+            items.extend(runner.batches(f'items/{first}', 'items', protocol['item_manifest'][first:first + 4],
+                dict(basis=result, scientific_manifest=scientific, protocol=protocol['protocol']), validate_item))
+        result['subject_api'] = dict(protocol['protocol'], items=items, **{k: deepcopy(result[k]) for k in SHARED})
+    if selected & EXECUTION:
+        manifest = runner.part('execution', {k: contract[k] for k in EXECUTION if k != 'procedures'} | dict(
+            procedure_manifest='ordered nonempty list of exactly {step_id,operation,depends_on,outputs,instruction}; '
+                'freeze step identities, dependencies and outputs before the full procedures.'),
+            dict(design=result, scientific_manifest=scientific), _execution)
+        def validate_procedure(supplied, row):
+            _complete_procedure(row)
+            if any(row[k] != supplied[k] for k in ('step_id', 'operation', 'depends_on', 'outputs')):
+                raise ArtifactValidationError('Procedure changed its frozen manifest.')
+        procedures = []
+        for first in range(0, len(manifest['procedure_manifest']), 4):
+            procedures.extend(runner.batches(f'procedures/{first}', 'procedures', manifest['procedure_manifest'][first:first + 4],
+                dict(design=result, scientific_manifest=scientific, execution_manifest=manifest), validate_procedure))
+        result.update({k: manifest[k] for k in EXECUTION if k != 'procedures'}, procedures=procedures)
+    if result.get('execution_target') == 'local_code':
+        result['subject_api'] = None
+    from .proposal_contracts import build_complete_experiment_plan
+    checked = {key: value for key, value in result.items() if key != 'upgrade_conditions'}
+    if checked.get('execution_target') == 'local_code':
+        checked.pop('execution_target', None)
+        checked.pop('subject_api', None)
+    try:
+        build_complete_experiment_plan(candidate_sha256=digest(inputs['candidate']),
+            method_sha256=digest(inputs['method']), **checked)
+    except ArtifactValidationError as error:
+        runner.fail('Assembled Proposal does not satisfy the complete experiment contract: ' + str(error))
+    return result
+
+
+def design_experiment_parts(port, **inputs):
+    runner = _Runner(port, 'design_experiment', inputs)
+    return runner.result(_experiment(runner, inputs))
+
+
+def revise_linked_parts(port, *, candidate, method, experiment, issues, strategy):
+    from .proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
+    inputs = dict(candidate=candidate, method=method, experiment=experiment, issues=issues, strategy=strategy)
+    runner = _Runner(port, 'revise_linked_design', inputs)
+    allowed = {'hypothesis': _HYPOTHESIS_MODEL_FIELDS, 'method': _METHOD_MODEL_FIELDS, 'experiment': _EXPERIMENT_MODEL_FIELDS - {'experiment_scope', 'scope_reason'}}
+    def validate_manifest(value):
+        _exact(value, {'changed_fields', 'responses', 'reason'} | ({'scientific_manifest'} if isinstance(value, dict) and 'scientific_manifest' in value else set()), 'Linked revision manifest')
+        _exact(value['changed_fields'], allowed, 'Changed fields')
+        _text(value['reason'], 'Revision reason')
+        for name, fields in allowed.items():
+            keys = value['changed_fields'][name]
+            if (not isinstance(keys, list) or any(not isinstance(k, str) for k in keys)
+                    or len(set(keys)) != len(keys) or not set(keys) <= fields):
+                raise ArtifactValidationError('Revision changed fields are invalid.')
+        if not any(value['changed_fields'].values()):
+            raise ArtifactValidationError('Revision manifest must specify a scientific change.')
+        responses = value['responses']
+        if (not isinstance(responses, list) or any(not isinstance(r, dict) or set(r) != {'issue_id', 'response'} or not isinstance(r['issue_id'], str) for r in responses)
+                or len(responses) != len(issues) or {r['issue_id'] for r in responses} != {i['issue_id'] for i in issues}):
+            raise ArtifactValidationError('Revision must respond exactly once to every original issue.')
+        for row in responses:
+            _text(row['response'], 'Issue response')
+        selected = set(value['changed_fields']['experiment'])
+        if value.get('scientific_manifest') is not None:
+            _shared_revision(value['scientific_manifest'], experiment, selected)
+        required = set()
+        if value['changed_fields']['hypothesis'] or value['changed_fields']['method']:
+            required |= CORE | ANALYSIS | EXECUTION | {'subject_api'}
+        if selected & {'metrics', 'success_rule', 'failure_interpretation', 'inconclusive_interpretation'}:
+            required |= ANALYSIS | {'subject_api'} | EXECUTION
+        if selected & {'repetitions', 'stop_conditions', 'execution_target'}:
+            required |= {'subject_api'} | EXECUTION
+        if selected & ANALYSIS:
+            required |= ANALYSIS
+        if selected & EXECUTION:
+            required |= EXECUTION
+        if not required <= selected:
+            raise ArtifactValidationError('Revision must authorize dependent fields: ' + ','.join(sorted(required - selected)))
+        return value
+    manifest = runner.part('revision_manifest', dict(changed_fields={k: sorted(v) for k, v in allowed.items()},
+        responses='exactly one {issue_id,response} per original issue', reason='nonempty text',
+        scientific_manifest='optional complete revised {conditions,sampling,measurements}, same as the original scientific manifest; '
+            'include it when changing an authorized condition, sample count, analysis unit or measurement definition. '
+            'Unselected shared definitions must remain exactly unchanged.'),
+        dict(originals=inputs), validate_manifest)
+    effective = dict(candidate=deepcopy(candidate), method=deepcopy(method))
+    payload = dict(hypothesis=None, method=None, experiment=None, responses=manifest['responses'], reason=manifest['reason'])
+    for name, source in (('hypothesis', 'candidate'), ('method', 'method')):
+        fields = manifest['changed_fields'][name]
+        if fields:
+            patch = runner.part('revision_' + name, dict(exact_fields=fields,
+                instruction='Return only the complete replacement values for these authorized scientific fields.'),
+                dict(originals=inputs, manifest=manifest, effective=effective), lambda p, f=fields: _exact(p, f, 'Revision patch'))
+            payload[name] = patch
+            effective[source].update(patch)
+    selected = manifest['changed_fields']['experiment']
+    if selected:
+        # The original authorized ports remain fixed by the experiment; this
+        # stage performs design work only and never invokes them.
+        experimental_inputs = dict(candidate=effective['candidate'], method=effective['method'],
+            original_experiment=experiment, revision_manifest=manifest, issues=issues)
+        parts = _experiment(runner, experimental_inputs, base=experiment, authorized=selected,
+            scientific_override=manifest.get('scientific_manifest'))
+        payload['experiment'] = {key: parts[key] for key in selected if key in parts}
+    from .exploration_design import revise_linked_design
+    try:
+        revise_linked_design(candidate=candidate, method=method, experiment=experiment, payload=payload, issues=issues)
+    except StateStoreError:
+        raise
+    except ArtifactValidationError as error:
+        runner.fail('Assembled linked revision does not satisfy the complete contract: ' + str(error))
+    return runner.result(payload)

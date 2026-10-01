@@ -472,14 +472,30 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 _operation=request['operation_id'], _captured=captured)
         self._ordinal = ordinal + 1
 
-    def call(self, *, system: str, prompt: str, _operation=None, _captured=None):
+    def call_proposal_part(self, *, system: str, prompt: str, max_tokens: int):
+        """One journaled part; the compositor owns bounded structural recovery."""
+        if self.role != 'proposer' or max_tokens not in {32768, 65536, 131072}:
+            raise StateStoreError('Proposal part output capacity is not authorized.')
+        view = self.transport.journal.store.view()
+        prepared = view.get('skill_invocations', self._operation_prefix)
+        versions = {'proposal.experiment.design': 'v7', 'proposal.design.revise': 'v3'}
+        if (prepared is None or versions.get(prepared['invocation']['capability_id'])
+                != prepared['skill_spec']['skill_version']):
+            raise StateStoreError('Proposal parts require the versioned composite Skill.')
+        body = json.loads(prompt)
+        if (not body.get('operation', '').startswith('proposal.composition.')
+                or body.get('inputs', {}).get('composition', {}).get('implementation') != 'proposal-parts/v1'):
+            raise StateStoreError('Proposal part lacks its frozen composition request.')
+        return self.call(system=system, prompt=prompt, _proposal_max_tokens=max_tokens)
+
+    def call(self, *, system: str, prompt: str, _operation=None, _captured=None, _proposal_max_tokens=None):
         if self._operation_prefix is None:
             raise StateStoreError("Research model lacks its bound Skill invocation.")
         operation = _operation or f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
         journal = self.transport.journal
         original_operation = operation
         from .output_context import operation_for, context_for, scientific_prompt
-        if _operation is None:
+        if _operation is None and _proposal_max_tokens is None:
             operation = operation_for(journal.store.view(), operation)
         from .output_feedback import repair_feedback
         view = journal.store.view()
@@ -487,8 +503,33 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         from .research_revision import revision_system
         if _operation is None:
             system = revision_system(view, self._operation_prefix, system, role=self.role)
-        feedback = None if prepared is None or _operation is not None else repair_feedback(view, prepared['invocation'])
+        feedback = None if prepared is None or _operation is not None or _proposal_max_tokens is not None else repair_feedback(view, prepared['invocation'])
         capacity_feedback = None
+        if _proposal_max_tokens is not None and _proposal_max_tokens > self.parameters['max_tokens']:
+            if not self.call_ids:
+                raise StateStoreError('Proposal capacity increase lacks its preceding truncated call.')
+            source_id = self.call_ids[-1]
+            prior = view.get('model_calls', source_id)
+            prior_request = view.read_object(ObjectRef.parse(prior['request_ref']))
+            response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(prior['response_ref'])),
+                model_id=prior_request['model_identity']['model_id'], usage=prior['usage'], view=view)
+            # A formatting correction keeps the already-authorized larger
+            # envelope and its original truncation evidence. It must not
+            # misclassify a complete invalid JSON response as truncation.
+            if response['choices'][0].get('finish_reason') != 'length':
+                adjustment = prior_request.get('parameter_adjustment')
+                if adjustment is None:
+                    raise StateStoreError('Proposal capacity increase lacks confirmed truncation.')
+                source_id = adjustment['source_call_id']
+            source = view.get('model_calls', source_id)
+            source_request = view.read_object(ObjectRef.parse(source['request_ref']))
+            source_prompt = json.loads(scientific_prompt(view, source_request))
+            current_prompt = json.loads(prompt)
+            before = source_prompt['inputs']['composition']
+            after = current_prompt['inputs']['composition']
+            if any(before[key] != after[key] for key in ('root_sha256', 'node_id', 'dependencies_sha256')):
+                raise StateStoreError('Proposal capacity evidence belongs to another part.')
+            capacity_feedback = {'call_ids': [source_id]}
         if ':output:' in operation:
             _original, plan_sha = operation.rsplit(':output:', 1)
             plan_ref = view.reference('context_plans', plan_sha)
@@ -559,8 +600,18 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             repair_parameters(journal.store.view(),self.parameters,role=self.role,
                 feedback=feedback or capacity_feedback))
         if existing is None:
+            if _proposal_max_tokens is not None:
+                parameters = dict(parameters, max_tokens=min(parameters['max_tokens'], _proposal_max_tokens))
             parameters = affordable_parameters(self.transport,context,operation,parameters,
                 default_limit=self.parameters['max_tokens'])
+        if _proposal_max_tokens is not None:
+            self.last_request_max_tokens = parameters['max_tokens']
+            if existing is None and capacity_feedback is not None:
+                prior = view.get('model_calls', capacity_feedback['call_ids'][-1])
+                prior_request = view.read_object(ObjectRef.parse(prior['request_ref']))
+                if parameters['max_tokens'] <= prior_request['parameters']['max_tokens']:
+                    from .proposal_composition import PartCapacityUnavailable
+                    raise PartCapacityUnavailable('No larger Proposal leaf request fits its frozen capacity and remaining budget.')
         capacity_adjustment = repair_audit(view, parameters, role=self.role,
             feedback=capacity_feedback)
         call_id = journal.prepare(operation, context, parameters=parameters,

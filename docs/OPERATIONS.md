@@ -151,6 +151,13 @@ Policy 选择只能使用所选 Skill 的目录 material_id；compatibility_grou
 
 Proposal 实验的结构输出 repair 保持原先冻结的 experiment_scope、scope_reason 及来源绑定，菜单仅提供对应原范围。改变 scope 应通过新的设计决策，不在格式修复中改写。
 
+P24-X25 的新版 Proposal 先生成完整分片，材料和步骤批次截断时优先二分；不可再分的片段才在授权内提高请求额度。每个叶片最多三次实际生成，同一复合操作最多十二次额外恢复调用。叶片格式修复留在同一组合操作内，保留成功前缀；同一 invocation 重启从原日志复用响应，计数不清零、不重新付费。最后整体契约仍失败时标记耗尽，禁止相同科学输入重新生成整轮；本轮不新增跨 repair invocation 的整体契约重构。科学材料或修订输入改变后才能开启新组合。每次请求仍经过原日志、费用预留和响应保存；达到次数或额度上限时保留阻塞，不能重复相同请求期待通过。
+
+容量变化使用 `research model-capacity preview --run-dir <paused-successor> --profile <profile.json> --output <preview.json>`，再用 `research model-capacity apply --run-dir <paused-successor> --preview <preview.json> --expected-state-ref '<StateRef JSON>' --reason '<reason>'`。preview 不调用模型；apply 追加独立分支的不可变容量授权，不改冻结配置，也不自动启动。只允许暂停且无活动请求的新后继，绑定原配置、预算、模型身份、状态和能力来源。当前 profile 保留 Proposer 初始 32768，授权上限 131072，窗口 1048576、输出预留 131072、余量 512；输入上限、模型、推理参数、其他角色、Subject 及累计预算不变。
+
+授权、上下文、请求验证、预留、客户端超时和状态使用同一个有效额度入口。实际请求还受剩余上下文、role/任务 token 与 campaign 余额限制。历史状态按当时授权审计；同目录重启保留分支授权，跨目录 restore 后必须重新 preview/apply，不能隐式继承。状态 `model_output_capacity` 显示当前授权引用与有效 Proposer 额度。
+
+
 PDF parser 使用同一固定 bootstrap 做预检和 -I -B 隔离运行，不依赖 PYTHONPATH。重试身份绑定 PDF、获取索引、配置、parser fingerprint 与来源状态；相同失败不反复建立新解析节点。部分成功只消费成功子集，失败继续作为缺口。
 
 ## 科学修订、分析与结果

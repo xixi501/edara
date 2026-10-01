@@ -47,6 +47,18 @@ def parser():
     enable.add_argument('--run-dir', required=True, type=Path)
     enable.add_argument('--expected-state-ref', required=True)
     enable.add_argument('--reason', required=True)
+    capacity = research_commands.add_parser('model-capacity', help='Explicit branch-local Proposer output capacity')
+    capacity_commands = capacity.add_subparsers(dest='capacity_command', required=True)
+    for name in ('preview', 'apply'):
+        command = capacity_commands.add_parser(name)
+        command.add_argument('--run-dir', required=True, type=Path)
+        if name == 'preview':
+            command.add_argument('--profile', required=True, type=Path)
+            command.add_argument('--output', required=True, type=Path)
+        else:
+            command.add_argument('--preview', required=True, type=Path)
+            command.add_argument('--expected-state-ref', required=True)
+            command.add_argument('--reason', required=True)
     stage = research_commands.add_parser('stage', help='Release one reviewed design boundary')
     stage_commands = stage.add_subparsers(dest='stage_command', required=True)
     release = stage_commands.add_parser('release')
@@ -115,6 +127,19 @@ def execute(args):
     action = args.command
     if args.command == 'research':
         action = getattr(args, f'{args.command}_command')
+    if action == 'model-capacity':
+        from . import model_capacity
+        from edara.artifacts import atomic_write_json
+        applying = args.capacity_command == 'apply'
+        with runtime.open_store(args.run_dir, writable=applying, audit_on_open=applying,
+                                incremental_audit=applying) as store:
+            if applying:
+                result = model_capacity.apply(store, json.loads(args.preview.read_bytes()),
+                    expected_state_ref=json.loads(args.expected_state_ref), reason=args.reason, created_at=runtime.now())
+            else:
+                result = model_capacity.preview(store.view(), json.loads(args.profile.read_bytes()))
+                atomic_write_json(args.output, result)
+            return result, 0
     if action in {'recovery', 'stage'}:
         with runtime.open_store(args.run_dir, writable=True) as store:
             expected = StateRef.parse(json.loads(args.expected_state_ref))

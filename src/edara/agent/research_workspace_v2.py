@@ -34,7 +34,10 @@ from .task_control import (
     validate_research_request_result, validate_research_request_parent_return,
 )
 
+from .proposal_composition import SCHEMA as PROPOSAL_COMPOSITION_SCHEMA, validate_composition as validate_proposal_composition
+
 RESEARCH_VALIDATORS = {
+    PROPOSAL_COMPOSITION_SCHEMA: validate_proposal_composition,
     SNAPSHOT_SCHEMA: validate_snapshot,
     DECISION_SCHEMA: validate_decision,
     REVISION_SELECTION_SCHEMA: validate_selection,

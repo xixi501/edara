@@ -471,6 +471,32 @@ class _ProposalSkill:
         reference = self.workspace.write_json(validated)
         return str(reference["sha256"]), normalized_usage
 
+    def _write_proposal_result(self, result):
+        """Persist each real receipt; a composition is provenance, never a receipt."""
+        from .proposal_composition import CompositeProposalResult, validate_composition
+        if not isinstance(result, CompositeProposalResult):
+            raise ArtifactValidationError("Composite Proposal port requires its structured result.")
+        if not result.receipts or len(result.receipts) != len(result.usages):
+            raise ArtifactValidationError("Composite Proposal receipts and usage differ.")
+        refs = []
+        total = dict(cost_microusd=0, executor_calls=1, model_calls=0, network_requests=0)
+        for receipt, usage in zip(result.receipts, result.usages):
+            validated = self._validated_model_receipt(receipt)
+            # Native output reuse carries the real historical receipt and zero new usage.
+            if usage == dict(cost_microusd=0, executor_calls=1, model_calls=0, network_requests=0):
+                normalized = dict(usage)
+            else:
+                normalized = self._validated_model_usage(validated, usage)
+            refs.append(str(self.workspace.write_json(validated)["sha256"]))
+            for field in ("cost_microusd", "model_calls", "network_requests"):
+                total[field] += normalized[field]
+        composition = validate_composition(result.composition)
+        if (composition['payload_sha256'] != _digest(result.payload)
+                or [row['receipt_sha256'] for row in composition['attempts']] != refs):
+            raise ArtifactValidationError("Proposal composition differs from its payload or ordered receipts.")
+        refs.append(str(self.workspace.write_json(composition)["sha256"]))
+        return result.payload, refs, total
+
     def _complete(
         self,
         call: Mapping[str, object],
@@ -835,17 +861,18 @@ class MethodDesignSkill(_ProposalSkill):
 
 class MinimumExperimentDesignSkill(_ProposalSkill):
     def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *,
-                 subject_api_catalog=(), capability_id=EXPERIMENT_DESIGN_CAPABILITY) -> None:
+                 subject_api_catalog=(), capability_id=EXPERIMENT_DESIGN_CAPABILITY, composite=False) -> None:
         super().__init__(workspace)
         self.proposer = proposer
         self.subject_api_catalog = tuple(dict(item) for item in subject_api_catalog)
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
         is_generic = capability_id == EXPERIMENT_DESIGN_CAPABILITY
         self._generic = is_generic
+        self._composite = composite
         self._spec = build_skill_spec(
             skill_id=("skill.proposal.experiment-design" if is_generic
                       else "skill.proposal.minimum-experiment"),
-            skill_version="v6",
+            skill_version="v7" if composite else "v6",
             capability_id=capability_id,
             input_schema=(
                 {"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
@@ -921,8 +948,13 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
                              subject_api_catalog=self.subject_api_catalog)
         if self._generic:
             proposer_args.update(experiment_scope=selected_scope, scope_reason=selected_reason)
-        payload, receipt, usage = self.proposer.design_experiment(**proposer_args)
-        receipt_sha, usage = self._write_model_receipt(receipt, usage)
+        if self._composite:
+            payload, model_refs, usage = self._write_proposal_result(
+                self.proposer.design_experiment_parts(**proposer_args))
+        else:
+            payload, receipt, usage = self.proposer.design_experiment(**proposer_args)
+            receipt_sha, usage = self._write_model_receipt(receipt, usage)
+            model_refs = [receipt_sha]
         from .output_feedback import validate_generated
         payload = validate_generated(
             getattr(self.proposer, "model", None),
@@ -955,7 +987,7 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
             candidate_sha256=_digest(candidate), method_sha256=_digest(method), **payload,
         )
         reference = self.workspace.write_json(plan)
-        artifacts = [str(reference["sha256"]), receipt_sha]
+        artifacts = [str(reference["sha256"]), *model_refs]
         return self._complete(call, reason="experiment_designed", outputs={"experiment_plan_sha256": reference["sha256"]}, artifacts=artifacts, usage=usage)
 
 
@@ -1065,13 +1097,14 @@ class ProposalDesignReviewSkill(_ProposalSkill):
 
 
 class ProposalDesignReviseSkill(_ProposalSkill):
-    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort) -> None:
+    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *, composite=False) -> None:
         super().__init__(workspace)
         self.proposer = proposer
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
+        self._composite = composite
         self._spec = build_skill_spec(
             skill_id="skill.proposal.design-revise",
-            skill_version="v2",
+            skill_version="v3" if composite else "v2",
             capability_id=DESIGN_REVISE_CAPABILITY,
             input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256", "experiment_plan_sha256": "sha256", "ledger_sha256": "sha256", "method_sha256": "sha256", "strategy_code": "integer"},
             output_schema={"ledger_sha256": "sha256", "revised_candidate_sha256": "sha256", "revised_experiment_sha256": "sha256", "revised_method_sha256": "sha256", "revision_sha256": "sha256"},
@@ -1138,10 +1171,15 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         issues = [item for item in ledger['issues'] if item['status'] == 'open']
         if not issues:
             raise ArtifactValidationError('Linked revision requires actual open issues.')
-        payload, receipt, usage = self.proposer.revise_linked(
-            candidate=candidate, method=method, experiment=experiment,
-            issues=issues, strategy=strategy)
-        receipt_sha, usage = self._write_model_receipt(receipt, usage)
+        arguments = dict(candidate=candidate, method=method, experiment=experiment,
+                         issues=issues, strategy=strategy)
+        if self._composite:
+            payload, model_refs, usage = self._write_proposal_result(
+                self.proposer.revise_linked_parts(**arguments))
+        else:
+            payload, receipt, usage = self.proposer.revise_linked(**arguments)
+            receipt_sha, usage = self._write_model_receipt(receipt, usage)
+            model_refs = [receipt_sha]
         revision, revised = validate_generated(getattr(self.proposer, 'model', None),
             revise_linked_design, candidate=candidate, method=method, experiment=experiment,
             payload=payload, issues=issues)
@@ -1153,7 +1191,7 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         return self._complete(call, reason='linked_design_revision_prepared', outputs=dict(
             revision_sha256=refs[0], revised_candidate_sha256=refs[1], revised_method_sha256=refs[2],
             revised_experiment_sha256=refs[3], ledger_sha256=refs[4]),
-            artifacts=[*refs, receipt_sha], usage=usage)
+            artifacts=[*refs, *model_refs], usage=usage)
 
 
 class ExecutionCardCompileSkill(_ProposalSkill):
@@ -1221,6 +1259,7 @@ class ProposalDesignCapabilityPack:
     proposer: ProposalProposerPort
     reviewer: ProposalReviewerPort
     subject_api_catalog: tuple[Mapping[str, object], ...] = ()
+    composite: bool = False
 
     def skills(self) -> tuple[SkillPort, ...]:
         _independent_identities(self.proposer.identity, self.reviewer.identity)
@@ -1232,6 +1271,7 @@ class ProposalDesignCapabilityPack:
             MethodDesignSkill(self.workspace, self.proposer),
             MinimumExperimentDesignSkill(
                 self.workspace, self.proposer, subject_api_catalog=self.subject_api_catalog,
+                composite=self.composite,
             ),
             MinimumExperimentDesignSkill(
                 self.workspace, self.proposer, subject_api_catalog=self.subject_api_catalog,
@@ -1240,7 +1280,7 @@ class ProposalDesignCapabilityPack:
             ProposalDesignReviewSkill(
                 self.workspace, self.reviewer, self.proposer.identity
             ),
-            ProposalDesignReviseSkill(self.workspace, self.proposer),
+            ProposalDesignReviseSkill(self.workspace, self.proposer, composite=self.composite),
             ExecutionCardCompileSkill(self.workspace),
             ProposalPackageProjectSkill(self.workspace),
         )

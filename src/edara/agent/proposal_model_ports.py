@@ -148,7 +148,7 @@ class _ProposalModelPort:
         self.identity = dict(identity)
         self.resource_summary = resource_summary
 
-    def _call(self, *, system, operation, contract, inputs, instruction):
+    def _call(self, *, system, operation, contract, inputs, instruction, max_tokens=None):
         model_inputs = dict(inputs)
         if "evidence_view" in model_inputs:
             model_inputs["evidence_view"] = build_proposal_model_input(
@@ -182,10 +182,14 @@ class _ProposalModelPort:
         history = getattr(self, 'review_history', None)
         if history is not None:
             request['review_history'] = history()
-        result = self.model.call(
-            system=system,
-            prompt=canonical_json_bytes(request).decode("utf-8").strip(),
-        )
+        prompt = canonical_json_bytes(request).decode("utf-8").strip()
+        if max_tokens is None:
+            result = self.model.call(system=system, prompt=prompt)
+        else:
+            call_part = getattr(self.model, "call_proposal_part", None)
+            if not callable(call_part):
+                raise ModelOutputError("Proposal parts require a bound composite model adapter.")
+            result = call_part(system=system, prompt=prompt, max_tokens=max_tokens)
         if operation == 'review_design' and 'research_goal' in request:
             from .design_context_coverage import validate
             payload, receipt, usage = result
@@ -243,6 +247,18 @@ class ProposalModelProposer(_ProposalModelPort):
                          "execution_target=subject_api and freeze the selected port, prompts, materials, "
                          "conditions, random parameters, repetitions, metrics and stop conditions in subject_api."),
         )
+
+    def design_experiment_parts(self, *, candidate, method, subject_api_catalog=(),
+                                experiment_scope=None, scope_reason=None):
+        from .proposal_composition import design_experiment_parts
+        return design_experiment_parts(self, candidate=candidate, method=method,
+            subject_api_catalog=list(subject_api_catalog), experiment_scope=experiment_scope,
+            scope_reason=scope_reason)
+
+    def revise_linked_parts(self, *, candidate, method, experiment, issues, strategy):
+        from .proposal_composition import revise_linked_parts
+        return revise_linked_parts(self, candidate=candidate, method=method,
+            experiment=experiment, issues=issues, strategy=strategy)
 
     def revise_linked(self, *, candidate, method, experiment, issues, strategy):
         from .exploration_design import linked_revision_projection

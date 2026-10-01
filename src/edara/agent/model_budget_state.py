@@ -103,7 +103,8 @@ def read_model_authorization(view: StateReadView, root=None):
     policy = validate_model_authorization(value)
     if "policy" in policy["roles"] and policy["roles"]["policy"]["identity"] != root["policy_identity"]:
         raise StateStoreError("Policy role identity differs from TaskRoot.")
-    return policy
+    from .model_capacity import effective_authorization
+    return effective_authorization(view, policy)
 
 
 def _request_context(view: StateReadView, call):
@@ -296,6 +297,8 @@ def affordable_parameters(transport, context, operation, parameters, *, default_
 
 
 def validate_model_budget_transition(view: StateReadView, batch: CommitBatch) -> None:
+    from .model_capacity import validate_transition
+    validate_transition(view, batch)
     for update in batch.updates:
         if update.collection != "model_calls":
             continue

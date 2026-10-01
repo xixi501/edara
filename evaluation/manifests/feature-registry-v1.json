@@ -7529,7 +7529,9 @@
       "feature_id": "P24-X25",
       "implementation": {
         "boundary": "New Proposal Skill versions and scoped immutable capacity grants; preserve historical audit, model identity and reasoning effort, scientific Gates, original campaign budget and design_ready boundary.",
-        "commits": [],
+        "commits": [
+          "868035293aa11b7cf9499b687a450f839f4dbc0b"
+        ],
         "paths": [
           "src/edara/agent/cli.py",
           "src/edara/agent/model_budget_state.py",
@@ -7554,16 +7556,26 @@
         "Historical evidence changes, budget reset, Subject collection, stage release or push."
       ],
       "problem": "Run13 stopped at #3360 after four output truncations at 32768 tokens; experiment and linked revision have no output sharding and initial output equals the authorization ceiling.",
-      "result": null,
+      "result": {
+        "bound_commit": "868035293aa11b7cf9499b687a450f839f4dbc0b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x25-proposal-output-acceptance-v1.json",
+        "schema_version": "edara.proposal-output-acceptance/v1",
+        "sha256": "16240cab27883102051a69ccdf686b347a9f1d0791c91ae3a21c04f69c20450d",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "868035293aa11b7cf9499b687a450f839f4dbc0b"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Proposal composition and bounded branch output capacity"
     },
     {

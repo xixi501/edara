@@ -7773,7 +7773,8 @@
           "tests/test_proposal_local_drafts_native.py::test_native_drafts_restart_reuses_responses_and_replays_sources",
           "tests/test_agent_proposal_composition_native.py::test_native_v2_parts_commit_and_preflight_review_replay",
           "tests/test_effective_budget.py::test_native_collection_rechecks_later_campaign_spend_before_any_subject",
-          "tests/test_direction_checkpoint_v2.py::test_native_utf8_both_evaluators_and_recovery"
+          "tests/test_direction_checkpoint_v2.py::test_native_utf8_both_evaluators_and_recovery",
+          "tests/test_checkpoint_reviewer_alias.py::test_frozen_alias_recovers_saved_response_without_request_or_cost"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -7898,6 +7899,7 @@
           "src/edara/agent/subject_api.py",
           "src/edara/agent/subject_api_skills.py",
           "src/edara/agent/turn_state.py",
+          "tests/test_checkpoint_reviewer_alias.py",
           "tests/test_direction_checkpoint.py",
           "tests/test_direction_checkpoint_v2.py",
           "tests/test_effective_budget.py",

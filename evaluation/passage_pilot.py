@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from edara.agent.campaign_budget import CampaignLedger
-from edara.agent.decisions import SERVICE, MODEL, BASE_URL, DELIVERY_SCHEMA, provider_usage, read_delivery, scores, token_bound, request_bytes, LEGACY_ENCODING
+from edara.agent.decisions import SERVICE, MODEL, BASE_URL, DELIVERY_SCHEMA, provider_usage, read_delivery, scores, token_bound, request_bytes, LEGACY_ENCODING, UTF8_ENCODING
 from edara.agent.passage_decisions import RUBRIC, select_ids
 from edara.agent.store_v2 import StateStoreError, digest
 from edara.artifacts import atomic_write_json
@@ -115,6 +115,19 @@ class PilotCalls:
         self.canonical_chat = canonical_chat
         self.native_encoding = native_encoding
         self.native_input_bound, self.native_output_bound = native_input_bound, native_output_bound
+
+    def _chat_response_matches(self, setting, response_model):
+        if response_model == setting['identity']['model_id']:
+            return True
+        # Only the new checkpoint protocol consumes the source-frozen Reviewer's
+        # explicit aliases. The legacy pilot keeps exact identity semantics.
+        if (not self.canonical_chat or self.native_encoding != UTF8_ENCODING
+                or setting != self.config.get('roles', {}).get('scientific_reviewer')):
+            return False
+        return any(row['base_url'] == setting['base_url']
+            and row['model'] == setting['identity']['model_id']
+            and response_model in row.get('response_model_aliases', [row['model']])
+            for row in self.config.get('billing_policy', {}).get('pricing', []))
 
     def call(self, name, setting, *, messages=None, native=None):
         started = time.perf_counter()
@@ -264,7 +277,7 @@ class PilotCalls:
                 from edara.agent.model_transport import _provider_usage, provider_response_content
                 response = decode_chat_response(raw, streaming=bool(parameters['request_options'].get('stream')))
                 usage = _provider_usage(json.dumps(response).encode())
-                if response.get('model') != setting['identity']['model_id'] or usage is None:
+                if not self._chat_response_matches(setting, response.get('model')) or usage is None:
                     raise StateStoreError('Pilot response identity or usage is invalid.')
                 content = json.loads(provider_response_content(response))
             from edara.agent.model_transport import JournalModelTransport

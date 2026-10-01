@@ -139,7 +139,7 @@ def run(snapshot, *, source_view, root, config, ledger, policy_choice=None, eval
     from edara.agent.task_state import read_task_root
     root = Path(root)
     frozen_config = json.loads(source_view.read_blob(ObjectRef.parse(read_task_root(source_view)['config_capsule'])))
-    if any(config.get(key) != frozen_config.get(key) for key in ('campaign', 'roles', 'decision_services', 'network')):
+    if any(config.get(key) != frozen_config.get(key) for key in ('campaign', 'roles', 'decision_services', 'network', 'billing_policy')):
         raise StateStoreError('Checkpoint settings differ from the source run frozen campaign and models.')
     if not isinstance(ledger, CheckpointLedger) or ledger.binding != config['campaign']:
         raise StateStoreError('Checkpoint evaluation requires its original bounded campaign.')

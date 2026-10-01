@@ -80,6 +80,10 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         management = None if _skip_context_management else self.prepare_context_management_turn(plan)
         if management is not None:
             return management
+        from .direction_feedback import prepare_direction_turn
+        successor = prepare_direction_turn(self.context, plan)
+        if successor is not None:
+            return successor
         revision = self.prepare_revision_turn(plan)
         if revision is not None:
             return revision
@@ -292,6 +296,11 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
                             cycle_reason="The valid result is sufficient for a task-level report without a paper.",
                             cycle_parent_result_review_sha256=cycle_review["review_sha256"],
                         )
+                if self.context is not None:
+                    from .experiment_commitment import enabled
+                    if enabled(self.context.store.view):
+                        from .direction_feedback import SCHEMA as assessment_schema
+                        action['direction_assessment_schema'] = assessment_schema
                 actions.append({"action_id": self._proposal_legal_id(action), **action})
         focus = (
             nodes[drafts[0].plan_node_id]

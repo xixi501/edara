@@ -168,6 +168,30 @@ def native_policy_messages(state, policy_view):
     from .contracts import canonical_json_bytes
     system, prompt = policy_messages(policy_view)
     body = json.loads(prompt)
+    if any(a.get('evidence_need_schema') for a in policy_view['legal_actions']):
+        from .policy_evidence_need import INSTRUCTION as need_instruction
+        body['evidence_need_instruction'] = need_instruction
+    from .policy_evidence_need import feedback as request_feedback
+    returns = request_feedback(state)
+    if returns:
+        body['research_request_returns'] = returns
+    if any(a.get('result_action_intent_schema') for a in policy_view['legal_actions']):
+        from .result_action_intent import INSTRUCTION as result_instruction
+        body['result_action_intent_instruction'] = result_instruction
+    if any(a.get('experiment_commitment_schema') for a in policy_view['legal_actions']):
+        from .experiment_commitment import INSTRUCTION
+        body['experiment_commitment_instruction'] = INSTRUCTION
+    if any(a.get('direction_assessment_schema') for a in policy_view['legal_actions']):
+        from .direction_feedback import INSTRUCTION as assessment_instruction
+        body['direction_assessment_instruction'] = assessment_instruction
+    from .direction_feedback import history
+    feedback = history(state)
+    if feedback:
+        body['direction_feedback'] = feedback
+    from .execution_preflight import current_preflight
+    preflight = current_preflight(state)
+    if preflight is not None:
+        body['execution_preflight'] = preflight
     resources = frozen_resources(state)
     if resources is not None:
         body['available_resources'] = resources

@@ -255,6 +255,10 @@ def run_status(view, *, fast=False):
         result['engineering_failure'] = record['diagnostic']
     if not fast:
         result.update(usage=run_usage(view), remaining=remaining_budget(view))
+        from .execution_preflight import current_preflight
+        preflight = current_preflight(view)
+        if preflight is not None:
+            result['execution_preflight'] = preflight
     return result
 
 
@@ -694,16 +698,20 @@ def validate_control_transition(view, batch):
                     if old_plan is None:
                         raise StateStoreError('Direction control requires an initialized plan.')
                     changed = {u.key: view.read_object(u.value)['node'] for u in plan_changes}
+                    from .experiment_commitment import enabled
+                    retire_states = {'ready', 'pending'} | ({'verified'} if enabled(view) else set())
                     expected_superseded = {
                         node['node_id'] for node in old_plan['nodes']
-                        if node['state'] in {'ready', 'pending'}
+                        if node['state'] in retire_states
                     }
                     if any(changed.get(node_id, {}).get('state') != 'superseded'
                            for node_id in expected_superseded):
                         raise StateStoreError('Direction control must supersede unexecuted plan nodes.')
-                    if any(node['node_id'] in changed and node['state'] in {'failed', 'verified'}
-                           for node in old_plan['nodes']):
-                        raise StateStoreError('Direction control cannot rewrite failed or verified history.')
+                    for node in old_plan['nodes']:
+                        replacement_node = changed.get(node['node_id'])
+                        expected_node = dict(node, state='superseded') if node['state'] in retire_states else node
+                        if replacement_node is not None and replacement_node != expected_node:
+                            raise StateStoreError('Direction control can only retire its current direction projection.')
                     continuation = [
                         u for u in plan_changes
                         if view.read_object(u.value)['node']['capability_id'] == PLANNING_CAPABILITY_ID
@@ -751,6 +759,13 @@ def validate_control_transition(view, batch):
                         )
                         or record['status'] != 'running'):
                     raise StateStoreError('Research request is not bound to its selected planning continuation.')
+                if turn['selected_action'].get('evidence_need_schema'):
+                    from .task_control import derive_research_request
+                    expected_request = derive_research_request(view, turn, created_at=record['created_at'])
+                    if (request != expected_request or bindings[0].value != requests[0].value
+                            or view.reference('research_requests', requests[0].key) is not None
+                            or view.reference('research_request_bindings', bindings[0].key) is not None):
+                        raise StateStoreError('Policy evidence request differs from its immutable decision.')
         if record['completion_ref'] is not None:
             from .research_revision import pending_requests
             if record['status'] == 'completed' and pending_requests(view):

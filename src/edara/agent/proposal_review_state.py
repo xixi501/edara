@@ -12,12 +12,21 @@ from .store_v2 import ObjectRef, StateStoreError
 from .output_feedback import ModelOutputError
 
 
-def design_review_feedback(workspace, inputs):
+def design_review_feedback(workspace, inputs, *, cycle_view=None, intent_before_sequence=None):
     from .api_analysis import REVIEW_SCHEMA, validate_review, validate_execution
     from .paper_phase import (PAPER_REVIEW_SCHEMA, validate_paper_review,
         validate_paper_manuscript, validate_paper_materials)
     reference = inputs['research_review_sha256']
     if reference == contracts.ZERO_SHA256:
+        if cycle_view is not None:
+            from .result_action_intent import experiment_followup, revised_design_feedback
+            inherited = revised_design_feedback(cycle_view, inputs, before_sequence=intent_before_sequence)
+            if inherited is not None:
+                return dict(revised_from_feedback=inherited)
+            experiment = workspace.read_json(inputs['experiment_plan_sha256'])
+            followup = experiment_followup(cycle_view, experiment)
+            if followup is not None:
+                return dict(expansion_followup=followup)
         return None
     review = workspace.read_json(reference)
     if review.get('schema_version') == REVIEW_SCHEMA:
@@ -39,7 +48,13 @@ def design_review_feedback(workspace, inputs):
     for key in ('candidate_sha256', 'method_sha256', 'experiment_plan_sha256', 'evidence_view_sha256'):
         if card[key] != inputs[key]:
             raise StateStoreError('Scientific feedback belongs to another design.')
-    return dict(review_sha256=reference, review=review, **context)
+    feedback = dict(review_sha256=reference, review=review, **context)
+    if cycle_view is not None:
+        from .research_cycle import review_followup_intent
+        intent = review_followup_intent(cycle_view, reference, before_sequence=intent_before_sequence)
+        if intent is not None:
+            feedback['followup_intent'] = intent
+    return feedback
 
 
 def validate_proposal_review_response(view, execution, batch):
@@ -70,14 +85,27 @@ def validate_proposal_review_response(view, execution, batch):
             'evidence_view':workspace.read_json(call['inputs']['evidence_view_sha256'])}
     inputs.update(method=workspace.read_json(call['inputs']['method_sha256']),
                   experiment=workspace.read_json(call['inputs']['experiment_plan_sha256']))
-    feedback = design_review_feedback(workspace, call['inputs'])
+    feedback = design_review_feedback(workspace, call['inputs'],
+        cycle_view=view if prepared['skill_spec']['skill_version'] == 'v2' else None)
     if feedback is not None:
         inputs['research_feedback'] = feedback
+    if prepared['skill_spec']['skill_version'] == 'v2':
+        from .experiment_commitment import commitment_for_inputs
+        from .execution_preflight import execution_preflight, frozen_subject_config
+        inputs['execution_preflight'] = execution_preflight(inputs['experiment'],
+            subject_config=frozen_subject_config(view),
+            experiment_commitment=commitment_for_inputs(view, inputs['experiment']))
     model_inputs = dict(inputs)
     model_inputs['evidence_view'] = contracts.build_proposal_model_input(inputs['evidence_view'])
     if (request['messages'][0]['content']!=_REVIEWER_SYSTEM or prompt['inputs']!=model_inputs
             or prompt['operation'] != 'review_design'):
         raise StateStoreError('Proposal review request differs from its bound candidate and sources.')
+    from .direction_feedback import history
+    if prompt.get('direction_feedback', []) != history(view):
+        raise StateStoreError('Design review direction feedback differs from committed history.')
+    from .policy_evidence_need import feedback as evidence_feedback
+    if prompt.get('evidence_feedback', []) != evidence_feedback(view):
+        raise StateStoreError('Design review evidence returns differ from committed requests.')
     roles=read_model_authorization(view)['roles']
     reviewer=roles['scientific_reviewer']['identity'];proposer=roles['proposer']['identity']
     if request['model_identity']!=reviewer:

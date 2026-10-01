@@ -99,7 +99,7 @@ def _skill_registry(workspace, config, *, proposer, reviewer, literature_provide
         ) if subject_setting is not None else ()
         skills.extend([NativeEvidenceBindSkill(workspace),
             *ProposalDesignCapabilityPack(workspace, proposal_proposer, proposal_reviewer,
-                subject_api_catalog=subject_planning_catalog, composite=True).skills()])
+                subject_api_catalog=subject_planning_catalog, composite="v2").skills()])
     if target == 'exploratory-experiment':
         from .api_analysis_skills import APIAnalysisCapabilityPack
         from .paper_skills import PaperCapabilityPack, PaperModelPort
@@ -208,7 +208,13 @@ def build_live_ports(store, workspace, config, context):
     LLMClient.configure_budget(ledger)
     models,transports = {},{}
     from .model_capacity import effective_role_settings
-    for role, setting in effective_role_settings(store.view(), config).items():
+    initial_view = store.view()
+    # New-run assembly precedes the immutable task root; no calls can dispatch
+    # until initialization commits. Existing runs always use saved authority.
+    settings = (config['roles'] if initial_view.state_ref.sequence == 0
+                and initial_view.get('task', 'root') is None
+                else effective_role_settings(initial_view, config))
+    for role, setting in settings.items():
         parameters = setting['parameters']
         # A larger authorized response also needs time to arrive. Keep the
         # existing 15-minute allowance for each 64K block of output capacity.
@@ -261,7 +267,7 @@ def build_live_ports(store, workspace, config, context):
     if target in {'proposal-prefix', 'exploratory-experiment'}:
         resource_summary = None
         proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'],
-            resource_summary=resource_summary)
+            resource_summary=resource_summary, parts_version='v2')
         proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
             review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix),
             resource_summary=resource_summary)

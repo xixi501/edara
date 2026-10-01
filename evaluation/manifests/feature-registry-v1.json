@@ -7581,6 +7581,193 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_agent_proposal_composition_native.py::test_native_v2_parts_commit_and_preflight_review_replay",
+          "tests/test_direction_checkpoint.py::test_checkpoint_blind_inputs_replay_and_content_guard",
+          "tests/test_direction_checkpoint.py::test_checkpoint_count_cannot_reset_by_restarting_pilot",
+          "tests/test_direction_checkpoint.py::test_checkpoint_limit_preserves_unknown_cost_and_original_total",
+          "tests/test_direction_checkpoint.py::test_missing_material_is_not_a_negative_score",
+          "tests/test_direction_feedback.py::test_engineering_failure_cannot_be_promoted_to_scientific_negative",
+          "tests/test_direction_feedback.py::test_successor_executes_new_scientific_material_and_consumes_feedback",
+          "tests/test_experiment_commitment.py::test_allocation_survives_unknown_response_and_successor_scope",
+          "tests/test_experiment_commitment.py::test_budget_stop_saves_progress_and_does_not_attempt_remaining_grid",
+          "tests/test_experiment_commitment.py::test_collection_cannot_spend_followup_reserve",
+          "tests/test_experiment_commitment.py::test_parameterized_policy_preserves_allocation",
+          "tests/test_experiment_commitment.py::test_policy_requires_bounded_commitment_only_for_versioned_action",
+          "tests/test_experiment_commitment.py::test_subject_port_preserves_classified_budget_stop",
+          "tests/test_experiment_commitment.py::test_unbound_reservation_cannot_reset_experiment_allowance",
+          "tests/test_generic_experiment_contracts.py::test_collection_cannot_shrink_roster_before_sending_and_claim_complete",
+          "tests/test_generic_experiment_contracts.py::test_condition_subset_is_versioned_and_rejects_unknown_duplicate_agents",
+          "tests/test_generic_experiment_contracts.py::test_invalid_identifier_fails_at_first_owner_before_protocol",
+          "tests/test_generic_experiment_contracts.py::test_linked_revision_rejects_invalid_shared_identity_before_protocol",
+          "tests/test_generic_experiment_contracts.py::test_preflight_exposes_generic_analysis_input_and_parameter_gaps",
+          "tests/test_generic_experiment_contracts.py::test_preflight_matches_actual_mixed_roster_collection",
+          "tests/test_generic_experiment_contracts.py::test_revision_and_preflight_reject_unavailable_subject_port",
+          "tests/test_generic_experiment_contracts.py::test_v2_assembly_owns_frozen_definitions_and_keeps_actual_receipts",
+          "tests/test_policy_evidence_need.py::test_native_policy_need_reaches_query_and_returns_to_scientific_caller",
+          "tests/test_policy_evidence_need.py::test_request_allowance_counts_unknown_across_restart",
+          "tests/test_policy_evidence_need.py::test_saved_parsed_source_is_bound_to_current_request_without_redownload",
+          "tests/test_policy_evidence_need.py::test_semantic_query_cap_survives_earlier_prefix_restore",
+          "tests/test_result_action_intent.py::test_native_result_expands_design_and_independent_review_consumes_intent",
+          "tests/test_result_action_intent.py::test_policy_result_intent_is_separate_from_fixed_menu_and_legacy",
+          "tests/test_result_action_intent.py::test_revision_feedback_reverting_a_value_never_reads_a_future_revision"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Preserve historical runs; targeted fixtures and a compatible successor validate new behavior."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.generic_research_feedback",
+            "metric_id": "generic_research_feedback",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/jev-integration",
+        "commit": "4dba3eb7d0bfc5c862078b01db8f3fbb52406d21",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "09785558295a3d8fc2e4810fd4add6e6c32d9aa815f1952868a368483ab698d0",
+        "inputs": [
+          {
+            "path": "src/edara/agent/proposal_composition.py",
+            "sha256": "571b56044839d4a6377e539d8299cee42e29dc38f3ea17755cd804e4900a067b"
+          },
+          {
+            "path": "src/edara/agent/proposal_capability_routing.py",
+            "sha256": "8889a1219a0d049a09d09fbf1821fd9f0169545262909e47a17d97e4c99a66a2"
+          },
+          {
+            "path": "src/edara/agent/subject_api.py",
+            "sha256": "6a246f1bd623dfe8eaa81986ad99ffd05096405cdbd421c710caf46d1ed202aa"
+          },
+          {
+            "path": "src/edara/agent/policy.py",
+            "sha256": "93406c8f0ddc0a19f5d09e180a53a58c242a90f96ffe1797dbbe33be396cbf7f"
+          },
+          {
+            "path": "src/edara/agent/task_control.py",
+            "sha256": "527b2c0a2ce4154b32c5d09c7b43f1be4c48a0ed26791c8041779131656f52f0"
+          },
+          {
+            "path": "src/edara/agent/campaign_budget.py",
+            "sha256": "c7a311c93784bb245a580a7a63cc79eaf725453f9453a7928bf6764b82dcbee6"
+          },
+          {
+            "path": "evaluation/passage_pilot.py",
+            "sha256": "a13ffeaa741feff00309a8a90e122825fc606a849f642eb0c7c80707a9ffb7d1"
+          }
+        ],
+        "observation": "Clean baseline; run14 paused. Registration precedes implementation; real research remains bounded by design_ready."
+      },
+      "consumers": [
+        "Policy, Proposal Skills, independent Reviewer and Subject preflight",
+        "Research requests, result cycles, direction planning and audit",
+        "Isolated Jev evaluation and original campaign ledger"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/proposal_composition.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/subject_api.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/task_control.py",
+          "src/edara/agent/campaign_budget.py",
+          "evaluation/passage_pilot.py"
+        ],
+        "feature_ids": [
+          "P24-X25",
+          "P24-X12",
+          "P24-X13",
+          "P24-X14"
+        ]
+      },
+      "expected_behavior": "Topic-independent versioned contracts bind executable design, Policy spending commitments, bounded evidence requests, result-driven revisions and successor direction memory; Jev evaluates frozen checkpoints without controlling production research.",
+      "feature_id": "P24-X26",
+      "implementation": {
+        "boundary": "Generic behavior only; preserve old contract replay, source evidence and the original campaign. Current topic is a real acceptance sample, not an implementation rule.",
+        "commits": [],
+        "paths": [
+          "evaluation/direction_checkpoint.py",
+          "evaluation/passage_pilot.py",
+          "src/edara/agent/campaign_budget.py",
+          "src/edara/agent/decision_transport.py",
+          "src/edara/agent/direction_feedback.py",
+          "src/edara/agent/discovery_planning.py",
+          "src/edara/agent/evidence_planning.py",
+          "src/edara/agent/execution_preflight.py",
+          "src/edara/agent/experiment_commitment.py",
+          "src/edara/agent/exploration_design.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/policy.py",
+          "src/edara/agent/policy_evidence_need.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_composition.py",
+          "src/edara/agent/proposal_composition_audit.py",
+          "src/edara/agent/proposal_kernel.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_review_state.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/research_capability_routing.py",
+          "src/edara/agent/research_cycle.py",
+          "src/edara/agent/research_evidence_skills.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/research_model_ports.py",
+          "src/edara/agent/research_revision.py",
+          "src/edara/agent/result_action_intent.py",
+          "src/edara/agent/run_control.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/subject_api.py",
+          "src/edara/agent/subject_api_analysis.py",
+          "src/edara/agent/subject_api_skills.py",
+          "src/edara/agent/subject_grid.py",
+          "src/edara/agent/task_control.py",
+          "src/edara/agent/turn_state.py",
+          "tests/native_proposal_fixture.py",
+          "tests/test_agent_proposal_composition_native.py",
+          "tests/test_direction_checkpoint.py",
+          "tests/test_direction_feedback.py",
+          "tests/test_experiment_commitment.py",
+          "tests/test_generic_experiment_contracts.py",
+          "tests/test_policy_evidence_need.py",
+          "tests/test_result_action_intent.py",
+          "tests/test_subject_api.py"
+        ]
+      },
+      "non_goals": [
+        "No topic-specific arm counts, metrics, sample sizes, stopping thresholds or topic-name branches.",
+        "No historical mutation, Gate bypass, budget reset, stage release, Subject collection or push before the separate design approval.",
+        "No second scheduler, parallel campaign writers or automatic Jev elimination."
+      ],
+      "problem": "Proposal parts accept identities rejected by execution; scope choices lack experiment commitments; result intentions and direction evidence do not reach all consumers.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Generic Policy research feedback, experiment commitments and shadow checkpoint evaluation"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_exploratory_experiment.py::test_exploratory_materials_reach_one_reviewed_feedback_round",
           "tests/test_agent_native_proposal.py::test_common_json_parser_does_not_discard_text_after_a_fence",
           "tests/test_agent_native_proposal.py::test_exploratory_design_gap_keeps_local_revision_without_w11_recovery",

@@ -42,6 +42,10 @@ class ResearchEvidenceAgentKernel:
         management = None if _skip_context_management else self.prepare_context_management_turn(plan)
         if management is not None:
             return management
+        from .direction_feedback import prepare_direction_turn
+        successor = prepare_direction_turn(self.context, plan)
+        if successor is not None:
+            return successor
         revision = self.prepare_revision_turn(plan)
         if revision is not None:
             return revision
@@ -63,7 +67,11 @@ class ResearchEvidenceAgentKernel:
                     ('node-repair-', 'node-evidence-supplement-')
                 ) for n in plan['nodes']
             )
-            if active_discovery(plan) or active_atomization(plan) or supplement or human_supplement or repairs or designs or selected_material_node:
+            from .policy_evidence_need import feedback as evidence_returns
+            returned_to_proposal = bool(evidence_returns(self.context.store.view)) and not any(
+                n['capability_id'].startswith('proposal.') and n['state'] not in {'invalidated','superseded'}
+                for n in plan['nodes'])
+            if active_discovery(plan) or active_atomization(plan) or supplement or human_supplement or repairs or designs or selected_material_node or returned_to_proposal:
                 if human_supplement:
                     from .discovery_planning import proposal_recovery_nodes, selected_node
                     from .research_evidence_skills import EVIDENCE_COVERAGE_CAPABILITY
@@ -75,9 +83,8 @@ class ResearchEvidenceAgentKernel:
                     elif covered:
                         drafts = evidence_choices(self.context) if supplement else []
                     else:
-                        drafts = [a for a in atom_choices(self.context, supplement=True)
-                                  if a['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY
-                                  and set(selected_node(a)['dependencies']) & recovery]
+                        from .policy_evidence_need import reading_choices
+                        drafts = reading_choices(self.context, atom_choices(self.context, supplement=True), recovery)
                 else:
                     drafts = (evidence_choices(self.context) if supplement else
                           atom_choices(self.context) if active_atomization(plan) else choices(self.context))
@@ -106,7 +113,7 @@ class ResearchEvidenceAgentKernel:
                         obligation_state_sha256=obligation_state_sha256(obligations), obligation_state=obligations, materials=materials)
                 ready = [n for n in plan['nodes'] if n['state'] == 'ready']
                 if len(ready) == 1 and ready[0]['node_id'].startswith(
-                        ('node-discovery-', 'node-atomization-', 'node-repair-', 'node-evidence-supplement-', 'node-human-supplement-')):
+                        ('node-discovery-', 'node-atomization-', 'node-repair-', 'node-evidence-supplement-', 'node-human-supplement-', 'node-policy-supplement-')):
                     selected = ready[0]
                     obligations = derive_research_obligation_state(plan)
                     return PreparedAgentTurn(plan_node=selected, legal_actions=(),

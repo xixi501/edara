@@ -20,11 +20,23 @@ from .subject_api_analysis import check_collection_coverage
 CAPABILITY = 'experiment.subject_api.run'
 
 
-def subject_execution_usage(view, invocation, collection):
+def subject_execution_usage(view, invocation, collection, *, execution_card):
     """Bind charges to the original invocation, including delivery recovered later."""
     if (collection['source_state_ref'] != invocation['source_state_ref']
             or collection['execution_card_sha256'] != invocation['inputs']['execution_card_sha256']):
         raise StateStoreError('Subject collection differs from its execution inputs.')
+    from .proposal_contracts import validate_complete_execution_card
+    card = validate_complete_execution_card(execution_card)
+    if canonical_sha256(card) != invocation['inputs']['execution_card_sha256']:
+        raise StateStoreError('Subject audit lacks its exact frozen execution card.')
+    from .subject_api import validate_collection_plan as validate_frozen_collection
+    plan = validate_frozen_collection(card['subject_api'])
+    conditions = [dict(row, protocol=row.get('protocol', plan['protocol']),
+                       rounds=row.get('rounds', plan['rounds'])) for row in plan['conditions']]
+    for field in ('protocol', 'items', 'conditions', 'agents', 'rounds', 'repetitions', 'shared_initial_judgments'):
+        expected = conditions if field == 'conditions' else plan[field]
+        if collection[field] != expected:
+            raise StateStoreError('Subject collection differs from its frozen execution card: ' + field)
     journal = {}
     owned = set()
     observed = {row['request_sha256'] for row in collection['responses'] if row['status'] != 'blocked'}
@@ -48,6 +60,9 @@ def subject_execution_usage(view, invocation, collection):
         if digest not in journal:
             raise StateStoreError('Subject observation lacks its durable call journal.')
         record, request = journal[digest]
+        if (request['parameters'] != plan['random_parameters']
+                or request['messages'][0] != {'role': 'system', 'content': plan['prompt_template']}):
+            raise StateStoreError('Subject request parameters differ from the frozen execution card.')
         if record['phase'] != 'received' or record['response_ref']['sha256'] != row['response_sha256']:
             raise StateStoreError('Subject observation differs from its received response.')
         response = view.read_object(ObjectRef.parse(record['response_ref']))
@@ -67,6 +82,12 @@ def subject_execution_usage(view, invocation, collection):
     totals['unknown_usage_calls'] = sum(response['usage'] is None for response in responses.values())
     if collection['usage'] != totals:
         raise StateStoreError('Subject collection usage differs from its saved responses.')
+    coverage = check_collection_coverage(collection['responses'],
+        items=[row['item_id'] for row in plan['items']], conditions=conditions,
+        agents=[row['agent_id'] for row in plan['agents']], repetitions=plan['repetitions'])
+    if (collection['coverage_sha256'] != canonical_sha256(coverage)
+            or (collection['status'] == 'complete') != coverage['complete']):
+        raise StateStoreError('Subject coverage differs from its frozen execution card.')
     return dict(executor_calls=1, network_requests=len(owned),
         model_calls=sum((responses[digest]['usage'] or {}).get('model_calls', 1) for digest in owned),
         cost_microusd=sum((responses[digest]['usage'] or {}).get('cost_microusd', 0) for digest in owned))
@@ -106,7 +127,10 @@ class SubjectAPIBatchExperimentSkill:
         record = journal.prepare(request)
         port = self.port.ports[request['port']] if hasattr(self.port, 'ports') else self.port
         if hasattr(port, 'bind_request'):
-            port.bind_request(request['request_id'], record['request_ref']['sha256'])
+            port.bind_request(request['request_id'], record['request_ref']['sha256'],
+                **({'experiment_commitment': self._experiment_commitment} if self._experiment_commitment else {}))
+        elif self._experiment_commitment is not None:
+            raise ArtifactValidationError('Collection port cannot enforce its Policy experiment allocation.')
         kwargs = dict(request_id=request['request_id'], model=request['model_identity']['model_id'],
                       messages=request['messages'], parameters=request['parameters'])
         if hasattr(self.port, 'identity_for'):
@@ -134,6 +158,11 @@ class SubjectAPIBatchExperimentSkill:
                 status='uncertain', usage={}, receipt={'request_id': request['request_id'], 'status': 'uncertain'})
             record = journal.receive(record, failure=failure)
         response = self.workspace.store.read_object(ObjectRef.parse(record['response_ref']))
+        from .experiment_commitment import BUDGET_STOP_CODES
+        stopped = response['receipt'].get('budget_stop')
+        if stopped in BUDGET_STOP_CODES:
+            from edara.llm.budget import LLMBudgetError
+            raise LLMBudgetError(stopped, response['error'])
         return record, response
 
     def execute(self, invocation: Mapping[str, object]):
@@ -142,6 +171,15 @@ class SubjectAPIBatchExperimentSkill:
 
         card_sha = call['inputs']['execution_card_sha256']
         card = validate_complete_execution_card(self.workspace.read_json(card_sha))
+        from .experiment_commitment import commitment_for_inputs
+        self._experiment_commitment = commitment_for_inputs(self.workspace.store.view(), card)
+        if card.get('subject_api', {}).get('schema_version') == 'edara.subject-api-experiment/v2':
+            from .execution_preflight import execution_preflight, frozen_subject_config
+            preview = execution_preflight(card,
+                subject_config=frozen_subject_config(self.workspace.store.view()),
+                experiment_commitment=self._experiment_commitment)
+            if any(issue['blocks'] == 'design' for issue in preview['issues']):
+                raise ArtifactValidationError('Subject preflight requires design revision: ' + str(preview['issues']))
         if card.get('execution_target') != 'subject_api':
             raise ArtifactValidationError('Subject collection requires a frozen subject_api execution card.')
         from .api_analysis import oracle_capability, fixed_oracle_registry, OracleUnavailable, PLAN_SCHEMA_V2
@@ -168,7 +206,8 @@ class SubjectAPIBatchExperimentSkill:
                     for round_number in range(condition['rounds']):
                         snapshot = list(transcript)
                         round_failed = False
-                        for agent in plan['agents']:
+                        from .subject_grid import condition_agents
+                        for agent in condition_agents(condition, plan['agents']):
                             row = dict(item_id=item['item_id'], condition_id=condition['condition_id'],
                                 replicate=replicate, agent_id=agent['agent_id'], round=round_number,
                                 port=agent['port'])
@@ -230,7 +269,7 @@ class SubjectAPIBatchExperimentSkill:
             collection_id='subject-collection-' + canonical_sha256(body)))
         execution_view = self.workspace.store.view(staged_refs=tuple(
             self.workspace.store.object_ref(sha) for sha in artifact_hashes))
-        execution_usage = subject_execution_usage(execution_view, call, body)
+        execution_usage = subject_execution_usage(execution_view, call, body, execution_card=card)
         artifact_hashes.update((collection_ref['sha256'], coverage_ref['sha256'],
                                card_sha, analysis_plan_ref['sha256']))
         return build_skill_result(skill_spec=self._spec, invocation=call, status='completed',

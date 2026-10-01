@@ -143,10 +143,13 @@ def _list_result(result, field):
 
 
 class _ProposalModelPort:
-    def __init__(self, model: ProposalJSONModel, identity: Mapping[str, object], *, resource_summary=None) -> None:
+    def __init__(self, model: ProposalJSONModel, identity: Mapping[str, object], *, resource_summary=None, parts_version='v1') -> None:
         self.model = model
         self.identity = dict(identity)
         self.resource_summary = resource_summary
+        if parts_version not in {'v1', 'v2'}:
+            raise ValueError('Unsupported Proposal parts version.')
+        self.parts_version = parts_version
 
     def _call(self, *, system, operation, contract, inputs, instruction, max_tokens=None):
         model_inputs = dict(inputs)
@@ -162,6 +165,21 @@ class _ProposalModelPort:
             )
         request = {'operation': operation, 'instruction': instruction,
                    'output_contract': contract, 'inputs': model_inputs}
+        feedback = getattr(self.model, 'direction_feedback', None)
+        if feedback is not None and (records := feedback()):
+            request['direction_feedback'] = records
+            request['instruction'] += (' Use previous direction feedback within its recorded hypothesis, conditions and measurements. '
+                'Engineering failures and resource judgments are not negative scientific evidence.')
+        revision_feedback = getattr(self.model, 'revision_feedback', None)
+        if revision_feedback is not None and (feedback := revision_feedback()) is not None:
+            request['revision_feedback'] = feedback
+            request['instruction'] += (' Modify the affected fields to address this reviewed result and committed '
+                'Policy purpose, preserving unmodified fields and the declared completion conditions.')
+        evidence_feedback = getattr(self.model, 'evidence_feedback', None)
+        if evidence_feedback is not None and (records := evidence_feedback()):
+            request['evidence_feedback'] = records
+            request['instruction'] += (' Address the bound information needs, returned evidence and unresolved limits. '
+                'A completed retrieval request does not imply sufficient evidence or scientific acceptance.')
         goal = getattr(self.model, 'research_goal', None)
         if goal is not None:
             request['research_goal'] = goal()
@@ -249,16 +267,18 @@ class ProposalModelProposer(_ProposalModelPort):
         )
 
     def design_experiment_parts(self, *, candidate, method, subject_api_catalog=(),
-                                experiment_scope=None, scope_reason=None):
+                                experiment_scope=None, scope_reason=None, experiment_commitment=None, result_followup=None):
         from .proposal_composition import design_experiment_parts
         return design_experiment_parts(self, candidate=candidate, method=method,
             subject_api_catalog=list(subject_api_catalog), experiment_scope=experiment_scope,
-            scope_reason=scope_reason)
+            scope_reason=scope_reason,
+            **({'experiment_commitment': experiment_commitment} if experiment_commitment is not None else {}),
+            **({'result_followup': result_followup} if result_followup is not None else {}))
 
-    def revise_linked_parts(self, *, candidate, method, experiment, issues, strategy):
+    def revise_linked_parts(self, *, candidate, method, experiment, issues, strategy, subject_api_catalog=None):
         from .proposal_composition import revise_linked_parts
         return revise_linked_parts(self, candidate=candidate, method=method,
-            experiment=experiment, issues=issues, strategy=strategy)
+            experiment=experiment, issues=issues, strategy=strategy, subject_api_catalog=subject_api_catalog)
 
     def revise_linked(self, *, candidate, method, experiment, issues, strategy):
         from .exploration_design import linked_revision_projection
@@ -302,13 +322,14 @@ class ProposalModelReviewer(_ProposalModelPort):
         }
         return contract
 
-    def review_design(self, *, candidate, method, experiment, evidence_view, research_feedback=None):
+    def review_design(self, *, candidate, method, experiment, evidence_view, research_feedback=None, execution_preflight=None):
         return _list_result(self._call(
             system=_REVIEWER_SYSTEM, operation="review_design",
             contract=self._contract(PROPOSAL_REVIEW_RULES),
             inputs={"candidate": candidate, "method": method, "experiment": experiment,
                     "evidence_view": evidence_view,
-                    **({'research_feedback': research_feedback} if research_feedback is not None else {})},
+                    **({'research_feedback': research_feedback} if research_feedback is not None else {}),
+                    **({'execution_preflight': execution_preflight} if execution_preflight is not None else {})},
             instruction=("Return exactly issues. Check mechanism consistency, baselines, confounding, "
                          "discriminating measurements, resource needs and decision rules. Also check that the ordered "
                          "procedures, parameters, asset identities and outputs are complete enough for coding without "
@@ -323,5 +344,14 @@ class ProposalModelReviewer(_ProposalModelPort):
                          "outcome, conclusions and limitations to decide whether the design still supports the "
                          "stated objective. A rejected result must not be discarded merely because the unchanged "
                          "design was previously accepted. Use an empty list "
-                         "when no blocking issue is supported; resource absence belongs to the acquisition rule."),
+                         "when no blocking issue is supported; resource absence belongs to the acquisition rule."
+                         + (" Use execution_preflight to check what the plan will actually execute. Resolve design "
+                            "inconsistencies through execution_handoff_incomplete findings. An unsupported reference "
+                            "capability is an explicit pre-collection engineering gap, not permission to weaken the science. "
+                            "When followup_intent is present, evaluate its action, objective and completion conditions. "
+                            "revise_proposal requires identifying the scientific fields affected by the reviewed result; "
+                            "expand_experiment requires a new discriminating experiment with bounded incremental cost; "
+                            "supplement_evidence requires a concrete source question and return condition. Do not silently "
+                            "replace one action with another or treat an unchanged design as fulfilling a requested expansion."
+                            if execution_preflight is not None else "")),
         ), "issues")

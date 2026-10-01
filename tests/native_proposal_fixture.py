@@ -91,6 +91,10 @@ def setup(store, *, initialize=False, joint_review=False):
         # W11 and Proposal scientific reviews use one frozen independent identity.
         auth['roles']['scientific_reviewer'].update(max_calls=72,max_output_tokens=300000,request_output_token_bound=4096)
         root['budget_capsule'] = store.put_blob('run_capsule',CAPSULE_SCHEMA,canonical_json_bytes(auth)).as_dict()
+        # Keep the captured registry valid even in this compact offline fixture.
+        from edara.agent.proposal_skills import MinimumExperimentDesignSkill
+        specs = [MinimumExperimentDesignSkill(None, p.FakeProposer()).skill_spec]
+        root['skill_capsule'] = store.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_json_bytes(specs)).as_dict()
         initialize_task(store,root)
     with patch.object(c,'initialize_task',initialize_proposal):
         loop,policy,policy_transport,reviewer,w11_transport = c.setup(store,initialize=initialize,steps=192)

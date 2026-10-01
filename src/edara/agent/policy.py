@@ -306,7 +306,7 @@ def _legal_action(value: object) -> dict[str, object]:
     required = {"action_id", "action_type", "capability_id", "description", "plan_node_id"}
     task_control_fields = {
         "control_kind", "outcome", "reason_code", "summary", "limitations",
-        "preserved_refs",
+        "preserved_refs", "direction_assessment_schema",
     }
     allowed = required | (
         task_control_fields if value.get("action_type") == "task_control" else set()
@@ -315,19 +315,19 @@ def _legal_action(value: object) -> dict[str, object]:
         "cycle_action", "next_objective", "cycle_reason",
         "question", "purpose",
         "cycle_parent_result_review_sha256", "cycle_preserved_prefix",
-        "cycle_invalidated_suffix", "cycle_completion_conditions",
+        "cycle_invalidated_suffix", "cycle_completion_conditions", "result_action_intent_schema",
     }
     if (cycle_fields - {"question", "purpose"}) & set(value):
         if "cycle_action" not in value:
             raise ArtifactValidationError("Policy research cycle action is required.")
         allowed |= cycle_fields
     if value.get("action_type") == "research_request":
-        allowed |= {"request_kind", "question", "purpose"}
+        allowed |= {"request_kind", "question", "purpose", "evidence_need_schema", "need_target_sha256", "need_fields"}
     if value.get("action_type") == "proposal_adjudicate":
         allowed |= {"adjudication_decision"}
     if (value.get("action_type") == "execute_skill"
             and value.get("capability_id") == "proposal.experiment.design"):
-        allowed |= {"experiment_scope", "scope_reason"}
+        allowed |= {"experiment_scope", "scope_reason", "experiment_commitment_schema", "commitment_materials"}
     missing = required - set(value)
     unexpected = set(value) - allowed
     if missing or unexpected:
@@ -353,6 +353,11 @@ def _legal_action(value: object) -> dict[str, object]:
         ),
     }
     if action_type == "task_control":
+        if 'direction_assessment_schema' in value:
+            from .direction_feedback import SCHEMA as assessment_schema
+            if value['direction_assessment_schema'] != assessment_schema:
+                raise ArtifactValidationError('Direction assessment schema is invalid.')
+            result['direction_assessment_schema'] = assessment_schema
         if value.get("control_kind") not in {"reconsider_direction", "close_direction", "switch_direction", "finish_exploration"}:
             raise ArtifactValidationError("Policy task control kind is invalid.")
         result["control_kind"] = str(value["control_kind"])
@@ -377,6 +382,13 @@ def _legal_action(value: object) -> dict[str, object]:
         result["request_kind"] = str(value["request_kind"])
         result["question"] = _safe_text(value.get("question"), "Policy research request question", limit=8192)
         result["purpose"] = _safe_text(value.get("purpose"), "Policy research request purpose", limit=2048)
+    if 'evidence_need_schema' in value:
+        from .policy_evidence_need import SCHEMA as need_schema
+        if value['evidence_need_schema'] != need_schema:
+            raise ArtifactValidationError('Evidence need schema differs.')
+        result['evidence_need_schema'] = need_schema
+        result['need_target_sha256'] = _sha256(value.get('need_target_sha256'), 'Evidence need target')
+        result['need_fields'] = _safe_texts(value.get('need_fields'), 'Evidence need fields')
     if action_type == "proposal_adjudicate":
         decision = value.get("adjudication_decision")
         if decision not in {"accept_limited", "resource_pending", "stop_to_paper", "hard_block"}:
@@ -389,6 +401,19 @@ def _legal_action(value: object) -> dict[str, object]:
         result["scope_reason"] = _safe_text(
             payload.get("scope_reason"), "Policy experiment scope reason", limit=4096
         )
+    if 'experiment_commitment_schema' in value or 'commitment_materials' in value:
+        from .experiment_commitment import SCHEMA as commitment_schema
+        materials = value.get('commitment_materials')
+        if (value.get('experiment_commitment_schema') != commitment_schema
+                or not isinstance(materials, dict) or set(materials) != {'candidate_sha256', 'method_sha256'}):
+            raise ArtifactValidationError('Policy experiment commitment binding is invalid.')
+        result['experiment_commitment_schema'] = commitment_schema
+        result['commitment_materials'] = {k: _sha256(v, 'Commitment material') for k, v in materials.items()}
+    if 'result_action_intent_schema' in value:
+        from .result_action_intent import SCHEMA as result_intent_schema
+        if value['result_action_intent_schema'] != result_intent_schema:
+            raise ArtifactValidationError('Result action intent schema differs.')
+        result['result_action_intent_schema'] = result_intent_schema
     if "cycle_action" in value:
         from .research_cycle import CONTINUATION_ACTIONS, CYCLE_ACTIONS
         if value.get("cycle_action") not in CYCLE_ACTIONS:
@@ -761,6 +786,31 @@ def validate_policy_decision_v2(
     if view.get('schema_version') == POLICY_VIEW_V4_SCHEMA:
         raise ArtifactValidationError('This view requires a parameterized decision, not model-authored nodes.')
     policy_view = validate_agent_policy_view_v3(view)
+    selected = next((a for a in policy_view['legal_actions']
+                     if a['action_id'] == value.get('selected_action_id')), {}) if isinstance(value, Mapping) else {}
+    evidence_need = None
+    if selected.get('evidence_need_schema'):
+        from .policy_evidence_need import validate as validate_evidence_need
+        evidence_need = validate_evidence_need(value.get('evidence_need'), fields=selected['need_fields'],
+            remaining=policy_view['remaining_budget']['cost_microusd'])
+        value = {k: v for k, v in value.items() if k != 'evidence_need'}
+    result_intent = None
+    if selected.get('result_action_intent_schema'):
+        from .result_action_intent import validate as validate_result_intent
+        result_intent = validate_result_intent(value.get('result_action_intent'))
+        value = {k: v for k, v in value.items() if k != 'result_action_intent'}
+    assessment = None
+    if selected.get('direction_assessment_schema'):
+        from .direction_feedback import validate_assessment
+        assessment = validate_assessment(value.get('direction_assessment'),
+            has_review=bool(selected.get('cycle_parent_result_review_sha256')))
+        value = {k: v for k, v in value.items() if k != 'direction_assessment'}
+    commitment = None
+    if selected.get('experiment_commitment_schema'):
+        from .experiment_commitment import validate_commitment
+        commitment = validate_commitment(value.get('experiment_commitment'),
+            remaining_microusd=policy_view['remaining_budget']['cost_microusd'])
+        value = {k: v for k, v in value.items() if k != 'experiment_commitment'}
     payload = _exact(
         value,
         {
@@ -820,6 +870,10 @@ def validate_policy_decision_v2(
         **base,
         "schema_version": POLICY_DECISION_V2_SCHEMA,
         "research_intent": intent,
+        **({"experiment_commitment": commitment} if commitment is not None else {}),
+        **({"direction_assessment": assessment} if assessment is not None else {}),
+        **({"result_action_intent": result_intent} if result_intent is not None else {}),
+        **({"evidence_need": evidence_need} if evidence_need is not None else {}),
     }
 
 
@@ -828,6 +882,8 @@ def validate_parameterized_decision(value, *, view):
     fixed = validate_agent_policy_view_v3(view)
     if fixed['schema_version'] != POLICY_VIEW_V4_SCHEMA:
         raise ArtifactValidationError('Parameterized selection requires its captured material catalogue.')
+    extra = {k: value[k] for k in ('experiment_commitment', 'direction_assessment', 'result_action_intent', 'evidence_need') if k in value}
+    value = {k: v for k, v in value.items() if k not in extra}
     if value.get('schema_version') == SKILL_SELECTION_SCHEMA:
         selection = _exact(value, {'schema_version','capability_id','reason_code','material_ids','research_intent'}, 'Skill selection')
         candidates = [a for a in fixed['legal_actions'] if a['capability_id'] == selection['capability_id']]
@@ -863,7 +919,7 @@ def validate_parameterized_decision(value, *, view):
         if raw['decision_type'] == 'propose_finish' and selected['action_id'] == 'agent.proposal.admit' and raw['research_intent'] is None:
             raise ArtifactValidationError('Evidence admission requires its basis, bounded question and remaining uncertainties in research_intent.')
     base = validate_policy_decision_v2({k:v for k,v in raw.items() if k != 'material_ids'} |
-        {'schema_version':POLICY_DECISION_V2_SCHEMA,'add_nodes':additions},
+        {'schema_version':POLICY_DECISION_V2_SCHEMA,'add_nodes':additions} | extra,
         view={k:v for k,v in fixed.items() if k != 'materials'} | {'schema_version':POLICY_VIEW_V3_SCHEMA})
     return base | {'schema_version':POLICY_DECISION_V3_SCHEMA,'material_ids':sorted(raw['material_ids'])}
 

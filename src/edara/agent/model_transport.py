@@ -237,6 +237,12 @@ class JournalModelTransport:
         record = self.journal.record(call_id)
         request = self.journal.store.read_object(ObjectRef.parse(record["request_ref"]))
         self._validate_client(request)
+        from .campaign_budget import CampaignLedger
+        if isinstance(self.ledger, CampaignLedger):
+            from .policy_evidence_need import allowance_at_call, query_at_call
+            allowance = allowance_at_call(self.journal.store, record)
+            self.ledger.bind_request(call_id, record['request_ref']['sha256'], research_allowance=allowance,
+                research_query_id=query_at_call(self.journal.store, record))
         if record["phase"] not in {"received", "committed"}:
             from .connection_recovery import ConnectionRecovery, validate_recovery_transition
             native = validate_recovery_transition in self.journal.store._validators.values()
@@ -247,8 +253,6 @@ class JournalModelTransport:
                 raise CallOutcomeUnknown('Provider outcome is unknown; do not resend.')
             recovery = ConnectionRecovery(self.journal.store,call_id) if native else None
             from .campaign_budget import CampaignLedger
-            if isinstance(self.ledger,CampaignLedger):
-                self.ledger.bind_request(call_id,record['request_ref']['sha256'])
             self.client._require_api_key()
             if not native:
                 request = self.journal.dispatch(call_id)
@@ -406,6 +410,24 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 and self.transport.identity['model_id'] == RESPONSE_MODEL_EXCEPTION['requested_model']
                 and model == RESPONSE_MODEL_EXCEPTION['response_model'])
 
+    def revision_feedback(self):
+        view=self.transport.journal.store.view()
+        if self._operation_prefix is None:
+            return None
+        prepared=view.get('skill_invocations',self._operation_prefix)
+        if prepared is None:
+            return None
+        from .result_action_intent import revision_feedback
+        return revision_feedback(view,prepared['invocation'])
+
+    def evidence_feedback(self):
+        from .policy_evidence_need import feedback
+        return feedback(self.transport.journal.store.view())
+
+    def direction_feedback(self):
+        from .direction_feedback import history
+        return history(self.transport.journal.store.view())
+
     def research_goal(self):
         from .design_context_coverage import goal_context
         return goal_context(self.transport.journal.store.view())
@@ -478,13 +500,17 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             raise StateStoreError('Proposal part output capacity is not authorized.')
         view = self.transport.journal.store.view()
         prepared = view.get('skill_invocations', self._operation_prefix)
-        versions = {'proposal.experiment.design': 'v7', 'proposal.design.revise': 'v3'}
-        if (prepared is None or versions.get(prepared['invocation']['capability_id'])
-                != prepared['skill_spec']['skill_version']):
+        versions = {('proposal.experiment.design', 'v7'): 'proposal-parts/v1',
+                    ('proposal.design.revise', 'v3'): 'proposal-parts/v1',
+                    ('proposal.experiment.design', 'v8'): 'proposal-parts/v2',
+                    ('proposal.design.revise', 'v4'): 'proposal-parts/v2'}
+        expected = None if prepared is None else versions.get((
+            prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']))
+        if expected is None:
             raise StateStoreError('Proposal parts require the versioned composite Skill.')
         body = json.loads(prompt)
         if (not body.get('operation', '').startswith('proposal.composition.')
-                or body.get('inputs', {}).get('composition', {}).get('implementation') != 'proposal-parts/v1'):
+                or body.get('inputs', {}).get('composition', {}).get('implementation') != expected):
             raise StateStoreError('Proposal part lacks its frozen composition request.')
         return self.call(system=system, prompt=prompt, _proposal_max_tokens=max_tokens)
 

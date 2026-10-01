@@ -17,6 +17,7 @@ SUBJECT_API_CAPABILITY = 'experiment.subject_api.run'
 SUBJECT_RUNTIME_SCHEMA = 'edara.subject-api-runtime/v1'
 SUBJECT_CATALOG_SCHEMA = 'edara.subject-api-catalog/v1'
 SUBJECT_EXPERIMENT_SCHEMA = 'edara.subject-api-experiment/v1'
+SUBJECT_EXPERIMENT_SCHEMA_V2 = 'edara.subject-api-experiment/v2'
 COLLECTION_REQUEST_SCHEMA = 'edara.subject-request/v1'
 COLLECTION_RESPONSE_SCHEMA = 'edara.subject-response/v1'
 COLLECTION_SCHEMA = 'edara.subject-collection/v1'
@@ -284,11 +285,13 @@ class LLMSubjectModelPort:
         self.ledger = ledger
         self._request_binding = None
 
-    def bind_request(self, request_id, request_sha256):
+    def bind_request(self, request_id, request_sha256, *, experiment_commitment=None):
         from .campaign_budget import CampaignLedger
         if isinstance(self.ledger, CampaignLedger):
-            self.ledger.bind_request(request_id, request_sha256)
+            self.ledger.bind_request(request_id, request_sha256, experiment_commitment=experiment_commitment)
             self._request_binding = (request_id, request_sha256)
+        elif experiment_commitment is not None:
+            raise ArtifactValidationError('Policy experiment collection requires its original campaign ledger.')
 
     @staticmethod
     def _usage(response, attempts):
@@ -341,6 +344,12 @@ class LLMSubjectModelPort:
         except Exception as error:
             if raw_holder.get('observer_failed'):
                 raise
+            from edara.llm.budget import LLMBudgetError
+            from .experiment_commitment import BUDGET_STOP_CODES
+            if isinstance(error, LLMBudgetError) and error.code in BUDGET_STOP_CODES:
+                raise SubjectCallFailure(str(error), status='failed',
+                    usage=dict(input_tokens=0, output_tokens=0, cost_microusd=0, model_calls=0),
+                    receipt=dict(status='failed', request_id=request_id, attempts=[], budget_stop=error.code)) from error
             attempts = getattr(error, 'audit_attempts', ())
             category = str(getattr(error, 'category', '') or '')
             status = 'uncertain' if category in {'timeout', 'provider_error', 'provider_5xx', 'rate_limited'} else 'failed'
@@ -465,8 +474,11 @@ def validate_collection_plan(value):
     fields = {'schema_version', 'protocol', 'prompt_template', 'materials', 'items',
               'conditions', 'agents', 'rounds', 'shared_initial_judgments',
               'random_parameters', 'repetitions', 'metrics', 'stop_conditions'}
+    version_two = isinstance(value, Mapping) and value.get('schema_version') == SUBJECT_EXPERIMENT_SCHEMA_V2
+    if version_two:
+        fields |= {'response_fields'}
     value = _exact_fields(value, fields, 'Subject collection plan')
-    if value['schema_version'] != SUBJECT_EXPERIMENT_SCHEMA or value['protocol'] not in SUBJECT_PROTOCOLS:
+    if value['schema_version'] not in {SUBJECT_EXPERIMENT_SCHEMA, SUBJECT_EXPERIMENT_SCHEMA_V2} or value['protocol'] not in SUBJECT_PROTOCOLS:
         raise ArtifactValidationError('Subject collection protocol is invalid.')
     _text(value['prompt_template'])
     _integer(value['rounds'], 1, 16)
@@ -489,10 +501,27 @@ def validate_collection_plan(value):
         _name(agent['port'])
         _text(agent['role_prompt'])
     _unique_rows(value['conditions'], 'condition_id', 'conditions', 64)
+    known_agents = {agent['agent_id'] for agent in value['agents']}
+    if version_two:
+        response_fields = value['response_fields']
+        if (not isinstance(response_fields, list) or not response_fields
+                or any(not isinstance(name, str) for name in response_fields)
+                or len(set(response_fields)) != len(response_fields)):
+            raise ArtifactValidationError('Subject response_fields must be unique nonempty field names.')
+        for name in response_fields:
+            _name(name)
     for condition in value['conditions']:
-        if not {'condition_id', 'instruction'} <= set(condition) or set(condition) - {
-                'condition_id', 'instruction', 'protocol', 'rounds'}:
+        required = {'condition_id', 'instruction'} | ({'agent_ids'} if version_two else set())
+        allowed = required | {'protocol', 'rounds'}
+        if not required <= set(condition) or set(condition) - allowed:
             raise ArtifactValidationError('Subject condition fields differ.')
+        if version_two:
+            members = condition['agent_ids']
+            if (not isinstance(members, list) or not members
+                    or any(not isinstance(name, str) for name in members)
+                    or len(set(members)) != len(members) or not set(members) <= known_agents):
+                raise ArtifactValidationError(
+                    f"Subject condition {condition['condition_id']}.agent_ids must be a unique nonempty subset of {sorted(known_agents)}.")
         _text(condition['instruction'])
         protocol = condition.get('protocol', value['protocol'])
         rounds = condition.get('rounds', value['rounds'])
@@ -625,6 +654,13 @@ def validate_subject_collection(value):
         if condition.get('protocol') not in SUBJECT_PROTOCOLS:
             raise ArtifactValidationError('Subject collection condition protocol is invalid.')
         _integer(condition.get('rounds'), 1, 16)
+        if 'agent_ids' in condition:
+            members = condition['agent_ids']
+            known = {row['agent_id'] for row in value['agents']}
+            if (not isinstance(members, list) or not members
+                    or any(not isinstance(name, str) for name in members)
+                    or len(set(members)) != len(members) or not set(members) <= known):
+                raise ArtifactValidationError('Subject collection condition agent_ids are invalid.')
     coverage = check_collection_coverage(value['responses'],
         items=[row['item_id'] for row in value['items']], conditions=value['conditions'],
         agents=[row['agent_id'] for row in value['agents']], repetitions=value['repetitions'])

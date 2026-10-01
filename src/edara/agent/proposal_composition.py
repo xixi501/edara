@@ -15,6 +15,7 @@ from .output_feedback import ModelOutputError
 
 SCHEMA = 'edara.proposal-composition/v1'
 IMPLEMENTATION = 'proposal-parts/v1'
+IMPLEMENTATION_V2 = 'proposal-parts/v2'
 LIMITS = (32768, 65536, 131072)
 MAX_EXTRA = 12
 CORE = frozenset({'ablations', 'baselines', 'claim', 'comparators', 'control_variables',
@@ -48,7 +49,7 @@ def validate_composition(value):
     fields = {'schema_version', 'implementation', 'operation', 'inputs_sha256', 'attempts',
               'recovery_call_ids', 'extra_attempts', 'payload_sha256'}
     if (not isinstance(value, dict) or set(value) != fields or value['schema_version'] != SCHEMA
-            or value['implementation'] != IMPLEMENTATION
+            or value['implementation'] not in {IMPLEMENTATION, IMPLEMENTATION_V2}
             or value['operation'] not in {'design_experiment', 'revise_linked_design'}
             or not isinstance(value['attempts'], list) or not value['attempts']
             or type(value['extra_attempts']) is not int or not 0 <= value['extra_attempts'] <= MAX_EXTRA):
@@ -102,7 +103,7 @@ def _rows(rows, key, fields, context):
     return rows
 
 
-def _core(payload):
+def _core(payload, *, strict=False):
     _exact(payload, CORE | {'upgrade_conditions', 'execution_target', 'scientific_manifest'}, 'Experiment skeleton')
     if payload['execution_target'] not in {'subject_api', 'local_code'}:
         raise ArtifactValidationError('Proposal parts require an explicit supported execution target.')
@@ -128,6 +129,8 @@ def _core(payload):
     conditions = _rows(manifest['conditions'], 'condition_id', {'condition_id', 'definition'}, 'Scientific conditions')
     for row in conditions:
         _text(row['definition'], 'Condition definition')
+        if strict:
+            _subject_name(row['condition_id'], 'scientific_manifest.conditions.condition_id')
     sampling = _exact(manifest['sampling'], {'unit_of_analysis', 'planned_item_count'}, 'Sampling definition')
     _text(sampling['unit_of_analysis'], 'Analysis unit')
     if type(sampling['planned_item_count']) is not int or not 1 <= sampling['planned_item_count'] <= 256:
@@ -160,16 +163,41 @@ def _analysis(payload, basis, scientific):
     return payload
 
 
-def _protocol(payload, basis, catalog, scientific):
+def _subject_name(value, path):
+    from .subject_api import _name
+    try:
+        return _name(value)
+    except ArtifactValidationError as exc:
+        raise ArtifactValidationError(f'{path}={value!r}: expected 1..128 characters from [a-z0-9_-].') from exc
+
+
+def _protocol(payload, basis, catalog, scientific, *, strict=False):
     from .subject_api import validate_subject_experiment
     fields = {'schema_version', 'protocol', 'prompt_template', 'materials', 'conditions', 'agents',
               'rounds', 'shared_initial_judgments', 'random_parameters'}
     _exact(payload, {'protocol', 'item_manifest'}, 'Subject protocol part')
+    if strict:
+        fields.add('response_fields')
     _exact(payload['protocol'], fields, 'Subject protocol')
     rows = _rows(payload['item_manifest'], 'item_id', {'item_id', 'instruction', 'ground_truth_rule'}, 'Item manifest')
     if len(rows) != scientific['sampling']['planned_item_count']:
         raise ArtifactValidationError('Item manifest differs from the frozen sample count.')
     conditions = payload['protocol']['conditions']
+    if strict:
+        from .subject_api import SUBJECT_EXPERIMENT_SCHEMA_V2
+        if payload['protocol']['schema_version'] != SUBJECT_EXPERIMENT_SCHEMA_V2:
+            raise ArtifactValidationError('Subject protocol.schema_version must be ' + SUBJECT_EXPERIMENT_SCHEMA_V2)
+        if (not isinstance(conditions, list) or len(conditions) != len(scientific['conditions'])
+                or any(not isinstance(row, dict) for row in conditions)):
+            raise ArtifactValidationError('Protocol must cover every frozen condition in order.')
+        for row, frozen in zip(conditions, scientific['conditions']):
+            _exact(row, {'condition_id', 'agent_ids', 'protocol', 'rounds'}, 'Condition execution settings')
+            if row['condition_id'] != frozen['condition_id']:
+                raise ArtifactValidationError('Protocol condition_id differs from its frozen identity.')
+        conditions = [dict(row, instruction=frozen['definition'])
+                      for row, frozen in zip(conditions, scientific['conditions'])]
+        for row in rows:
+            _subject_name(row['item_id'], 'item_manifest.item_id')
     if (not isinstance(conditions, list) or any(not isinstance(r, dict) for r in conditions)
             or [(r.get('condition_id'), r.get('instruction')) for r in conditions]
                 != [(r['condition_id'], r['definition']) for r in scientific['conditions']]):
@@ -177,7 +205,7 @@ def _protocol(payload, basis, catalog, scientific):
     for row in rows:
         _text(row['instruction'], 'Item instruction')
         _text(row['ground_truth_rule'], 'Ground-truth rule')
-    body = dict(payload['protocol'], **{key: basis[key] for key in SHARED},
+    body = dict(payload['protocol'], conditions=conditions, **{key: basis[key] for key in SHARED},
         items=[dict(item_id=row['item_id'], prompt=row['instruction'], ground_truth=None) for row in rows])
     validate_subject_experiment(body)
     allowed = {row.get('port', row.get('name')) if isinstance(row, dict) else row[0] if isinstance(row, (list, tuple)) else row for row in catalog}
@@ -222,12 +250,14 @@ def _execution(payload):
 class _Runner:
     def __init__(self, port, operation, inputs):
         self.port, self.operation, self.inputs = port, operation, deepcopy(inputs)
+        self.implementation = IMPLEMENTATION_V2 if getattr(port, 'parts_version', 'v1') == 'v2' else IMPLEMENTATION
+        self.strict = self.implementation == IMPLEMENTATION_V2
         self.attempts, self.receipts, self.usages = [], [], []
         self.extra = 0
-        self.root = digest(dict(implementation=IMPLEMENTATION, operation=operation, inputs=inputs))
+        self.root = digest(dict(implementation=self.implementation, operation=operation, inputs=inputs))
 
     def composition(self, payload):
-        return dict(schema_version=SCHEMA, implementation=IMPLEMENTATION, operation=self.operation,
+        return dict(schema_version=SCHEMA, implementation=self.implementation, operation=self.operation,
             inputs_sha256=digest(self.inputs), attempts=deepcopy(self.attempts),
             recovery_call_ids=[r['call_id'] for r in self.attempts if r['status'] != 'completed'],
             extra_attempts=self.extra, payload_sha256=digest(payload))
@@ -244,7 +274,7 @@ class _Runner:
             if extra and self.extra >= MAX_EXTRA:
                 self.fail('Proposal composition exhausted its twelve extra recovery calls.')
             request_inputs = dict(original_inputs=self.inputs, dependencies=dependencies,
-                composition=dict(implementation=IMPLEMENTATION, root_sha256=self.root, node_id=node,
+                composition=dict(implementation=self.implementation, root_sha256=self.root, node_id=node,
                     attempt=attempt, parent_id=parent, dependencies_sha256=digest(dependencies)))
             if work is not None:
                 request_inputs['work'] = work
@@ -326,7 +356,7 @@ def scientific_manifest_from_base(base):
         measurements=[{k: row[k] for k in ('metric', 'definition')} for row in base['measurements']])
 
 
-def _shared_revision(value, base, selected):
+def _shared_revision(value, base, selected, *, strict=False):
     """A revision may update only shared definitions owned by selected fields."""
     old = scientific_manifest_from_base(base)
     _exact(value, {'conditions', 'sampling', 'measurements'}, 'Revised scientific manifest')
@@ -335,6 +365,8 @@ def _shared_revision(value, base, selected):
     _rows(value['measurements'], 'metric', {'metric', 'definition'}, 'Revised measurements')
     for row in value['conditions']:
         _text(row['definition'], 'Revised condition definition')
+        if strict:
+            _subject_name(row['condition_id'], 'scientific_manifest.conditions.condition_id')
     for row in value['measurements']:
         _text(row['definition'], 'Revised measurement definition')
     sampling = value['sampling']
@@ -370,13 +402,15 @@ def _experiment(runner, inputs, *, base=None, authorized=None, scientific_overri
             'rounds and scientific protocol. sampling is {unit_of_analysis,planned_item_count}, with 1..256 items. '
             'measurements is one {metric,definition} per top-level metric in the same order. Freeze exact names, '
             'definitions, conditions and sample count; later parts must match. These are internal bindings.')
+        if runner.strict:
+            core_contract['scientific_manifest'] += ' condition_id must use 1..128 characters from [a-z0-9_-]. Include only arms selected for this experiment, not optional alternatives.'
         core_contract['string_lists'] = [x for x in contract['string_lists'] if x in CORE]
         def validate_core(payload):
-            _core(payload)
+            _core(payload, strict=runner.strict)
             if scientific_override is not None and payload['scientific_manifest'] != scientific_override:
                 raise ArtifactValidationError('Skeleton changed the authorized revised scientific manifest.')
             if base is not None:
-                _shared_revision(payload['scientific_manifest'], base, selected)
+                _shared_revision(payload['scientific_manifest'], base, selected, strict=runner.strict)
                 for field in CORE | {'upgrade_conditions', 'execution_target'}:
                     if field not in selected and payload[field] != result.get(field):
                         raise ArtifactValidationError('Unselected core field changed during revision: ' + field)
@@ -388,11 +422,28 @@ def _experiment(runner, inputs, *, base=None, authorized=None, scientific_overri
             lambda p: _analysis(p, result, scientific))
         result.update(analysis)
     if 'subject_api' in selected and result.get('execution_target') == 'subject_api':
-        protocol = runner.part('protocol', dict(protocol=contract['subject_api'] +
+        protocol_contract = contract['subject_api']
+        if runner.strict:
+            protocol_contract = ('Exactly {schema_version,protocol,prompt_template,materials,conditions,agents,rounds,'
+                'shared_initial_judgments,random_parameters,response_fields}. schema_version=edara.subject-api-experiment/v2. '
+                'protocol is independent, synchronous or sequential. agents are unique {agent_id,port,role_prompt}; '
+                'port must be in subject_api_catalog. rounds is 1..16; independent conditions require one round. '
+                'shared_initial_judgments is boolean. random_parameters is {temperature,max_tokens,json_mode,request_options}.')
+            protocol_contract += (' For this part, conditions contain exactly {condition_id,agent_ids,protocol,rounds}; '
+                'do not return instruction: the Harness copies each frozen definition. Select a nonempty ordered '
+                'agent_ids subset for each condition. Add response_fields listing the exact JSON output keys '
+                'consumed by analysis. prompt_template is literal system text, not an interpolated template; '
+                'provide concrete values or refer to the supplied structured item/condition. All item_id values '
+                'must use 1..128 characters from [a-z0-9_-].')
+        protocol = runner.part('protocol', dict(protocol=protocol_contract +
             ' Omit items, metrics, repetitions and stop_conditions; the Harness adds them.',
             item_manifest='nonempty list of exactly {item_id,instruction,ground_truth_rule}; '
                 'freeze every planned item and its truth rule, without omitting any planned comparison.'),
-            dict(basis=result, scientific_manifest=scientific), lambda p: _protocol(p, result, inputs.get('subject_api_catalog', ()), scientific))
+            dict(basis=result, scientific_manifest=scientific), lambda p: _protocol(p, result, inputs.get('subject_api_catalog', ()), scientific, strict=runner.strict))
+        if runner.strict:
+            protocol = deepcopy(protocol)
+            protocol['protocol']['conditions'] = [dict(row, instruction=frozen['definition'])
+                for row, frozen in zip(protocol['protocol']['conditions'], scientific['conditions'])]
         def validate_item(supplied, row):
             _exact(row, {'item_id', 'prompt', 'ground_truth'}, 'Subject item')
             _text(row['prompt'], 'Subject prompt')
@@ -435,9 +486,11 @@ def design_experiment_parts(port, **inputs):
     return runner.result(_experiment(runner, inputs))
 
 
-def revise_linked_parts(port, *, candidate, method, experiment, issues, strategy):
+def revise_linked_parts(port, *, candidate, method, experiment, issues, strategy, subject_api_catalog=None):
     from .proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
     inputs = dict(candidate=candidate, method=method, experiment=experiment, issues=issues, strategy=strategy)
+    if subject_api_catalog is not None:
+        inputs['subject_api_catalog'] = list(subject_api_catalog)
     runner = _Runner(port, 'revise_linked_design', inputs)
     allowed = {'hypothesis': _HYPOTHESIS_MODEL_FIELDS, 'method': _METHOD_MODEL_FIELDS, 'experiment': _EXPERIMENT_MODEL_FIELDS - {'experiment_scope', 'scope_reason'}}
     def validate_manifest(value):
@@ -459,7 +512,7 @@ def revise_linked_parts(port, *, candidate, method, experiment, issues, strategy
             _text(row['response'], 'Issue response')
         selected = set(value['changed_fields']['experiment'])
         if value.get('scientific_manifest') is not None:
-            _shared_revision(value['scientific_manifest'], experiment, selected)
+            _shared_revision(value['scientific_manifest'], experiment, selected, strict=runner.strict)
         required = set()
         if value['changed_fields']['hypothesis'] or value['changed_fields']['method']:
             required |= CORE | ANALYSIS | EXECUTION | {'subject_api'}
@@ -496,6 +549,8 @@ def revise_linked_parts(port, *, candidate, method, experiment, issues, strategy
         # stage performs design work only and never invokes them.
         experimental_inputs = dict(candidate=effective['candidate'], method=effective['method'],
             original_experiment=experiment, revision_manifest=manifest, issues=issues)
+        if subject_api_catalog is not None:
+            experimental_inputs['subject_api_catalog'] = list(subject_api_catalog)
         parts = _experiment(runner, experimental_inputs, base=experiment, authorized=selected,
             scientific_override=manifest.get('scientific_manifest'))
         payload['experiment'] = {key: parts[key] for key in selected if key in parts}

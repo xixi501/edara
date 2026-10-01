@@ -162,16 +162,24 @@ def supplementing(view):
     from .plan_state import read_plan
     from .discovery_planning import proposal_recovery_nodes
     recovery = proposal_recovery_nodes(read_plan(view))
+    from .policy_evidence_need import pending
+    if recovery and pending(view):
+        return True
     return bool(recovery) and any(view.read_object(ref)['purpose'] == 'supplement'
                and view.reference('revision_outcomes', view.read_object(ref)['request_id']) is None
                for key, ref in view.references('revision_selections'))
 
 
-def supplement_impact(view, execution):
+def supplement_impact(view, execution, *, output_refs=()):
     call, result = execution['skill_invocation'], execution['skill_result']
     from .research_evidence_skills import EVIDENCE_COVERAGE_CAPABILITY
+    if call['capability_id'] != EVIDENCE_COVERAGE_CAPABILITY or result['status'] != 'completed':
+        return None
+    from .policy_evidence_need import terminal_result
+    terminal = terminal_result(view, node_id=call['plan_node_id'], capability=call['capability_id'], result=result,output_refs=output_refs)
+    policy_evidence = terminal is not None and bool(terminal['evidence_refs'])
     if (call['capability_id'] != EVIDENCE_COVERAGE_CAPABILITY or result['status'] != 'completed'
-            or node_request(view, call['plan_node_id']) is None):
+            or (node_request(view, call['plan_node_id']) is None and not policy_evidence)):
         return None
     from .execution_state import read_skill_executions
     from .plan_state import read_plan

@@ -265,6 +265,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 view,
                 selected,
                 created_at=created_at,
+                policy_decision=decision,
             )
             batch = prepare_turn_batch(
                 self.store,
@@ -363,6 +364,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             capability_id=invocation["capability_id"],
             result=result,
             created_at=created_at,
+            output_refs=batch.audit_refs,
         )
         if request_updates:
             batch = CommitBatch(
@@ -490,6 +492,9 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         except ProviderOutputEmpty:
             return self._finish(self.pause(created_at=created_at, reason_code='model_output_empty'), created_at)
         except LLMBudgetError as error:
+            from .experiment_commitment import BUDGET_STOP_CODES
+            if error.code in BUDGET_STOP_CODES | {'research_request_budget_exhausted','research_request_query_exhausted'}:
+                return self._finish(self.pause(created_at=created_at, reason_code=error.code), created_at)
             if error.code != 'budget_exhausted':
                 raise
             reason = {'calls':'campaign_call_limit_reached', 'tokens':'campaign_token_limit_reached'}.get(

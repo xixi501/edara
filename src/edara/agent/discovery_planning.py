@@ -64,7 +64,7 @@ def proposal_recovery_nodes(plan):
                 return roots
             roots = expanded
 
-    human = descendants({n['node_id'] for n in active if n['node_id'].startswith('node-human-supplement-')})
+    human = descendants({n['node_id'] for n in active if n['node_id'].startswith(('node-human-supplement-', 'node-policy-supplement-'))})
     if any(n['capability_id'].startswith('proposal.') for n in active):
         if not human or any(n['node_id'] in human and n['capability_id'].startswith('proposal.') for n in active):
             return set()
@@ -212,8 +212,10 @@ def choices(context, *, after_shortlist=False):
                              'titles': [c['title'] for c in receipt['candidates']]})
         elif n['capability_id'] == SCREEN_CAPABILITY:
             feedback.append({'node_id': k, 'review': context.workspace.read_json(outputs[k]['review_sha256'])})
+    from .policy_evidence_need import query_available
     if (
-        query_plan_revision_available(execution_history(reader))
+        query_available(reader.view)
+        and query_plan_revision_available(execution_history(reader))
         and (not provider_retry_pending or zero_result_feedback)
     ):
         lineage = sorted(k for k in recovery if nodes[k]['capability_id'] == QUERY_PLAN_CAPABILITY)
@@ -340,6 +342,16 @@ def plan_nodes(view, turn):
     if turn['policy_decision']['add_nodes'] != [node]:
         raise StateStoreError('Discovery selection must schedule only its selected capability and exact inputs.')
     retire = set()
+    from .direction_feedback import planning_materials
+    directions = planning_materials(view, turn)
+    if directions:
+        from .task_control import research_request_for_node
+        retire = {n['node_id'] for n in plan['nodes'] if n['state'] == 'ready'
+                  and n['capability_id'] == 'agent.plan.extend'
+                  and (req := research_request_for_node(view, n['node_id'])) is not None
+                  and req['request_id'] in directions}
+        if len(directions) != 1 or len(retire) != 1:
+            raise StateStoreError('Successor selection lost its unique direction request.')
     if (node['node_id'].startswith('node-evidence-supplement-')
             and node['capability_id'] == 'literature.atom.focus'):
         retire = {n['node_id'] for n in plan['nodes']
@@ -388,6 +400,11 @@ def selected_requests(view, turn):
         requests.append(('revision_selections', node_id, validate_selection({**body,
             'schema_version': SELECTION_SCHEMA, 'purpose': 'supplement',
             'request_id': turn_materials(view, turn)[0].removeprefix('supplement:')})))
+    from .direction_feedback import planning_materials
+    directions = planning_materials(view, turn)
+    if directions:
+        from .task_control import read_research_request
+        requests.append(('research_request_bindings', node_id, read_research_request(view, directions[0])))
     return requests
 
 

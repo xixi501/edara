@@ -46,6 +46,18 @@ class SavedPartsModel:
         self.saved_receipts = [view.read_object(r) for r in refs.values()
             if r.object_schema == RESEARCH_MODEL_CALL_SCHEMA_V2]
 
+    def revision_feedback(self):
+        from .result_action_intent import revision_feedback
+        return revision_feedback(self.view,self.invocation)
+
+    def evidence_feedback(self):
+        from .policy_evidence_need import feedback
+        return feedback(self.view)
+
+    def direction_feedback(self):
+        from .direction_feedback import history
+        return history(self.view)
+
     def research_goal(self):
         from .design_context_coverage import goal_context
         return goal_context(self.view)
@@ -118,8 +130,8 @@ def audit_composition(view, batch, prepared, result):
     """Return recovery call IDs only after independent deterministic reconstruction."""
     from .proposal_skills import EXPERIMENT_DESIGN_CAPABILITY, DESIGN_REVISE_CAPABILITY
     call, version = prepared['invocation'], prepared['skill_spec']['skill_version']
-    initial = call['capability_id'] == EXPERIMENT_DESIGN_CAPABILITY and version == 'v7'
-    linked = call['capability_id'] == DESIGN_REVISE_CAPABILITY and version == 'v3'
+    initial = call['capability_id'] == EXPERIMENT_DESIGN_CAPABILITY and version in {'v7', 'v8'}
+    linked = call['capability_id'] == DESIGN_REVISE_CAPABILITY and version in {'v3', 'v4'}
     if not (initial or linked) or result['status'] != 'completed':
         return set()
     refs = [r for r in batch.audit_refs if r.object_schema == SCHEMA
@@ -135,7 +147,8 @@ def audit_composition(view, batch, prepared, result):
     from .task_state import read_task_root
     model = SavedPartsModel(view, call, batch)
     port = ProposalModelProposer(model, read_model_authorization(view)['roles']['proposer']['identity'],
-                                resource_summary=frozen_resources(view))
+                                resource_summary=frozen_resources(view),
+                                parts_version='v2' if version in {'v8', 'v4'} else 'v1')
     inputs = call['inputs']
     candidate = workspace.read_json(inputs['candidate_sha256'])
     method = workspace.read_json(inputs['method_sha256'])
@@ -145,8 +158,20 @@ def audit_composition(view, batch, prepared, result):
         setting = config.get('subject_api')
         catalog = [dict(port=name, identity=s['identity'], limits=s['limits'])
                    for name, s in subject_api_ports(setting)] if setting is not None else []
+        extra = {}
+        if version == 'v8':
+            from .experiment_commitment import commitment_for_inputs
+            commitment = commitment_for_inputs(view, inputs)
+            if commitment is not None:
+                if commitment['materials'] != {key: inputs[key] for key in ('candidate_sha256', 'method_sha256')}:
+                    raise StateStoreError('Experiment differs from its Policy commitment materials.')
+                extra['experiment_commitment'] = commitment
+            from .result_action_intent import experiment_followup
+            followup = experiment_followup(view, inputs)
+            if followup is not None:
+                extra['result_followup'] = followup
         rebuilt = port.design_experiment_parts(candidate=candidate, method=method, subject_api_catalog=catalog,
-            experiment_scope=inputs['experiment_scope'], scope_reason=inputs['scope_reason'])
+            experiment_scope=inputs['experiment_scope'], scope_reason=inputs['scope_reason'], **extra)
         body = dict(rebuilt.payload)
         if inputs['experiment_scope'] == 'exploratory' and not body.get('upgrade_conditions'):
             body['upgrade_conditions'] = [
@@ -164,7 +189,14 @@ def audit_composition(view, batch, prepared, result):
         ledger = workspace.read_json(inputs['ledger_sha256'])
         issues = [i for i in ledger['issues'] if i['status'] == 'open']
         strategy = {0:'narrow_hypothesis', 1:'revise_method', 2:'revise_experiment'}[inputs['strategy_code']]
-        rebuilt = port.revise_linked_parts(candidate=candidate, method=method, experiment=experiment, issues=issues, strategy=strategy)
+        extra = {}
+        if version == 'v4':
+            from .execution_preflight import frozen_subject_config
+            from .subject_api import subject_api_ports
+            setting = frozen_subject_config(view)
+            extra['subject_api_catalog'] = [dict(port=name, identity=s['identity'], limits=s['limits'])
+                for name,s in subject_api_ports(setting)] if setting is not None else []
+        rebuilt = port.revise_linked_parts(candidate=candidate, method=method, experiment=experiment, issues=issues, strategy=strategy, **extra)
         revision, revised = revise_linked_design(candidate=candidate, method=method, experiment=experiment,
                                                payload=rebuilt.payload, issues=issues)
         expected = dict(revision_sha256=digest(revision), ledger_sha256=inputs['ledger_sha256'],

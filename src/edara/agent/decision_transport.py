@@ -106,6 +106,11 @@ class NativeDecisionModel:
         capsule = self.journal.store.read_object(ObjectRef.parse(request['context_ref']))
         if capsule['plan_sha256'] != digest(plan) or request['payload'] != plan['batches'][index]['payload']:
             raise StateStoreError('Saved Decisions request cannot be rebound to new candidates.')
+        from .campaign_budget import CampaignLedger
+        if isinstance(self.ledger, CampaignLedger):
+            from .policy_evidence_need import allowance_at_call
+            self.ledger.bind_request(key, call['request_ref']['sha256'],
+                research_allowance=allowance_at_call(self.journal.store, call))
         if call['phase'] == 'dispatched':
             from .call_journal import CallOutcomeUnknown
             raise CallOutcomeUnknown('Decisions result is unknown; explicit recovery is required.')
@@ -149,8 +154,6 @@ class NativeDecisionModel:
         secret = self.client._require_api_key()
         recovery = ConnectionRecovery(self.journal.store, key)
         record = self.journal.record(key)
-        if isinstance(self.ledger, CampaignLedger):
-            self.ledger.bind_request(key, record['request_ref']['sha256'])
         reservation = recovery.reserve(self.ledger, base_url=self.setting['base_url'], model=self.identity['model_id'],
             input_token_upper_bound=self.setting['limits']['request_input_token_bound'],
             output_token_limit=request['output_token_bound'])

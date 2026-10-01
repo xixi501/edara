@@ -15,7 +15,7 @@ from edara.agent.task_state import CAPSULE_SCHEMA
 from edara.agent.proposal_composition import SCHEMA
 
 
-def configure_root(monkeypatch):
+def configure_root(monkeypatch, *, allocation=False):
     initialize = f.initialize_task
     def initialize_parts(store, root):
         auth = json.loads(store.read_blob(ObjectRef.parse(root['budget_capsule'])))
@@ -24,21 +24,36 @@ def configure_root(monkeypatch):
             max_output_tokens=2400000, max_calls=576, model_context_window=1048576,
             output_reserve=131072, safety_margin=512)
         root['budget_capsule'] = store.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_json_bytes(auth)).as_dict()
+        if allocation:
+            root['hard_budget']['max_cost_microusd'] = 1000000
+            specs = [MinimumExperimentDesignSkill(None, f.p.FakeProposer(), composite='v2').skill_spec]
+            root['skill_capsule'] = store.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_json_bytes(specs)).as_dict()
         initialize(store, root)
     monkeypatch.setattr(f, 'initialize_task', initialize_parts)
 
 
-def bind_parts(loop, transports, monkeypatch, *, truncate=False, interrupt=False, manifest=None):
+def bind_parts(loop, transports, monkeypatch, *, truncate=False, interrupt=False, manifest=None, version='v1'):
     old = loop.registry.resolve(EXPERIMENT_DESIGN_CAPABILITY)
     model = old.proposer.model
+    old.proposer.parts_version = version
     model.parameters['max_tokens'] = 32768
     loop.registry._skills[EXPERIMENT_DESIGN_CAPABILITY] = MinimumExperimentDesignSkill(
-        old.workspace, old.proposer, composite=True)
+        old.workspace, old.proposer, composite='v2' if version == 'v2' else True)
     revise = loop.registry.resolve(DESIGN_REVISE_CAPABILITY)
     loop.registry._skills[DESIGN_REVISE_CAPABILITY] = ProposalDesignReviseSkill(
-        revise.workspace, revise.proposer, composite=True)
+        revise.workspace, revise.proposer, composite='v2' if version == 'v2' else True)
+    revise.proposer.parts_version = version
+    if version == 'v2':
+        from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY, ProposalDesignReviewSkill
+        review = loop.registry.resolve(DESIGN_REVIEW_CAPABILITY)
+        loop.registry._skills[DESIGN_REVIEW_CAPABILITY] = ProposalDesignReviewSkill(
+            review.workspace, review.reviewer, review.proposer_identity, execution_checks=True)
     _, experiment, _, _, _ = parts_fixture()
     parts = PartsModel(experiment, manifest=manifest)
+    if version == 'v2':
+        from test_generic_experiment_contracts import parts_v2
+        parts = parts_v2()[2]
+        parts.manifest = manifest
     transport = transports[0]
     original_response = transport.response
     def response(prompt):
@@ -150,3 +165,32 @@ def test_native_parts_tampered_composition_cannot_commit(tmp_path, monkeypatch):
         with pytest.raises(StateStoreError, match='assembly or outputs'):
             loop.step(created_at=f.NOW, policy_model=policy)
         assert not composition_records(store)
+
+
+def test_native_v2_parts_commit_and_preflight_review_replay(tmp_path, monkeypatch):
+    configure_root(monkeypatch, allocation=True)
+    from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transports = f.setup(store, initialize=True)
+        bind_parts(loop, transports, monkeypatch, version='v2')
+        from test_experiment_commitment import commitment
+        policy.transport.decision_transform = lambda view, action, decision: (
+            decision | {'experiment_commitment': commitment(collection_call_limit=50)}
+            if action.get('experiment_commitment_schema') else decision)
+        turn = advance_to(loop, policy, EXPERIMENT_DESIGN_CAPABILITY)
+        assert turn['policy_decision']['experiment_commitment']['collection_call_limit'] == 50
+        loop.step(created_at=f.NOW, policy_model=policy)
+        records = composition_records(store)
+        assert len(records) == 1
+        assert records[0]['implementation'] == 'proposal-parts/v2'
+        from edara.agent.experiment_commitment import commitment_for_inputs
+        from edara.agent.execution_state import read_skill_executions
+        execution = next(e for e in reversed(read_skill_executions(store.view()))
+                         if e['skill_invocation']['capability_id'] == EXPERIMENT_DESIGN_CAPABILITY)
+        grant = commitment_for_inputs(store.view(), execution['skill_invocation']['inputs'])
+        assert grant['turn_id'] == turn['turn_id']
+        assert grant['commitment']['collection_call_limit'] == 50
+        advance_to(loop, policy, DESIGN_REVIEW_CAPABILITY)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        assert transports[1].sends == 1
+        assert store.verify()['verdict'] == 'passed'

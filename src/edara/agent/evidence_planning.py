@@ -253,7 +253,8 @@ def choices(context):
         ensure_ascii=True,
         separators=(",", ":"),
     )
-    if evidence_gap_query_revision_available(context, gap):
+    from .policy_evidence_need import query_available
+    if query_available(context.store.view) and evidence_gap_query_revision_available(context, gap):
         add(
             QUERY_PLAN_CAPABILITY,
             sorted({node for node in (topic_node, focus_node) if node is not None}

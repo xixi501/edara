@@ -251,13 +251,13 @@ class DeepSeekEvidenceProposer:
     def _json(value: object) -> str:
         return canonical_json_bytes(value).decode("utf-8").strip()
 
-    def frame(self, topic: Mapping[str, object]):
+    def frame(self, topic: Mapping[str, object], *, request_context=None):
         payload, receipt, usage = self.model.call(
             system="You are E-DARA's scientific scoping proposer. Return exact JSON only.",
             prompt=self._json(dict(instruction=(
                 "Frame the captured topic without adding facts. Return exactly fields objects,tasks,methods,mechanisms,"
                 "constraints,unknowns,include,exclude; each is a non-empty list of concise strings."
-            ), topic_input=topic)),
+            ), topic_input=topic, **({'request_context': request_context} if request_context is not None else {}))),
         )
         if set(payload) != {
             "constraints",

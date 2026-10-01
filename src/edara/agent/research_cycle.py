@@ -104,8 +104,10 @@ def build_cycle_record(*, source_state_ref, result_review, action, reason, next_
     return validate_cycle_record({**body, 'cycle_id': _content_id('research-cycle', body)})
 
 
-def build_cycle_record_for_action(view, selected_action, *, created_at):
+def build_cycle_record_for_action(view, selected_action, *, created_at, policy_decision=None):
     """Build the atomic W08 record for a selected result-follow-up action."""
+    from .result_action_intent import resolved_action
+    selected_action = resolved_action(selected_action, policy_decision)
     review_sha = selected_action.get('cycle_parent_result_review_sha256')
     cycle_action = selected_action.get('cycle_action')
     if review_sha is None or cycle_action is None:
@@ -126,6 +128,31 @@ def build_cycle_record_for_action(view, selected_action, *, created_at):
         created_at=created_at,
     )
     return record
+
+
+def review_followup_intent(view, review_sha256, *, source_state_ref=None, before_sequence=None):
+    """Bind a downstream review to the committed Policy purpose, not a node label."""
+    matches = [validate_cycle_record(view.read_object(ref))
+               for _, ref in view.references('research_cycles')
+               if view.read_object(ref)['parent_result_review_sha256'] == review_sha256]
+    if source_state_ref is not None:
+        matches=[r for r in matches if r['source_state_ref']==source_state_ref]
+    if before_sequence is not None:
+        matches=[r for r in matches if r['source_state_ref']['sequence']<=before_sequence]
+    if not matches:
+        return None
+    # A result may first request evidence and later select a revision. Each
+    # actual consumer sees the latest committed intent at its fixed view;
+    # an experiment commitment additionally pins its exact decision StateRef.
+    matches.sort(key=lambda r:r['source_state_ref']['sequence'])
+    if len(matches)>1 and matches[-1]['source_state_ref']==matches[-2]['source_state_ref']:
+        raise StateStoreError('Result review has ambiguous follow-up intentions.')
+    record = matches[-1]
+    result = {key: record[key] for key in ('cycle_id', 'source_state_ref',
+        'parent_result_review_sha256', 'action', 'reason', 'next_objective',
+        'preserved_prefix', 'invalidated_suffix')}
+    result['completion_conditions'] = record.get('completion_conditions')
+    return result
 
 
 def committed_result_review(view):

@@ -872,7 +872,7 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
         self._spec = build_skill_spec(
             skill_id=("skill.proposal.experiment-design" if is_generic
                       else "skill.proposal.minimum-experiment"),
-            skill_version="v7" if composite else "v6",
+            skill_version="v8" if composite == "v2" else "v7" if composite else "v6",
             capability_id=capability_id,
             input_schema=(
                 {"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
@@ -948,6 +948,17 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
                              subject_api_catalog=self.subject_api_catalog)
         if self._generic:
             proposer_args.update(experiment_scope=selected_scope, scope_reason=selected_reason)
+        if self._composite == 'v2' and view is not None:
+            from .experiment_commitment import commitment_for_inputs
+            commitment = commitment_for_inputs(view, call['inputs'])
+            if commitment is not None:
+                if commitment['materials'] != {key: call['inputs'][key] for key in ('candidate_sha256', 'method_sha256')}:
+                    raise ArtifactValidationError('Experiment inputs differ from the Policy allocation materials.')
+                proposer_args['experiment_commitment'] = commitment
+            from .result_action_intent import experiment_followup
+            followup = experiment_followup(view, call['inputs'])
+            if followup is not None:
+                proposer_args['result_followup'] = followup
         if self._composite:
             payload, model_refs, usage = self._write_proposal_result(
                 self.proposer.design_experiment_parts(**proposer_args))
@@ -997,8 +1008,10 @@ class ProposalDesignReviewSkill(_ProposalSkill):
         workspace: ResearchWorkspace,
         reviewer: ProposalReviewerPort,
         proposer_identity: Mapping[str, object],
+        *, execution_checks=False,
     ) -> None:
         super().__init__(workspace)
+        self.execution_checks = execution_checks
         self.reviewer = reviewer
         self.proposer_identity, self.reviewer_identity = _independent_identities(
             proposer_identity, reviewer.identity
@@ -1007,7 +1020,7 @@ class ProposalDesignReviewSkill(_ProposalSkill):
             raise ArtifactValidationError("Proposal reviewer identity drifted.")
         self._spec = build_skill_spec(
             skill_id="skill.proposal.design-review",
-            skill_version="v1",
+            skill_version="v2" if execution_checks else "v1",
             capability_id=DESIGN_REVIEW_CAPABILITY,
             input_schema={
                 "candidate_sha256": "sha256",
@@ -1046,10 +1059,19 @@ class ProposalDesignReviewSkill(_ProposalSkill):
         ):
             raise ArtifactValidationError("Proposal reviewer identity drifted.")
         from .proposal_review_state import design_review_feedback
-        feedback = design_review_feedback(self.workspace, call['inputs'])
+        feedback = design_review_feedback(self.workspace, call['inputs'],
+            cycle_view=self.workspace.store.view() if self.execution_checks else None)
+        preflight = None
+        if self.execution_checks:
+            from .experiment_commitment import commitment_for_inputs
+            from .execution_preflight import execution_preflight, frozen_subject_config
+            preflight = execution_preflight(experiment,
+                subject_config=frozen_subject_config(self.workspace.store.view()),
+                experiment_commitment=commitment_for_inputs(self.workspace.store.view(), experiment))
         drafts, receipt, usage = self.reviewer.review_design(candidate=candidate, method=method,
             experiment=experiment, evidence_view=view,
-            **({'research_feedback': feedback} if feedback is not None else {}))
+            **({'research_feedback': feedback} if feedback is not None else {}),
+            **({'execution_preflight': preflight} if preflight is not None else {}))
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
         from .output_feedback import validate_generated
         def validate_review_output():
@@ -1104,7 +1126,7 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         self._composite = composite
         self._spec = build_skill_spec(
             skill_id="skill.proposal.design-revise",
-            skill_version="v3" if composite else "v2",
+            skill_version="v4" if composite == "v2" else "v3" if composite else "v2",
             capability_id=DESIGN_REVISE_CAPABILITY,
             input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256", "experiment_plan_sha256": "sha256", "ledger_sha256": "sha256", "method_sha256": "sha256", "strategy_code": "integer"},
             output_schema={"ledger_sha256": "sha256", "revised_candidate_sha256": "sha256", "revised_experiment_sha256": "sha256", "revised_method_sha256": "sha256", "revision_sha256": "sha256"},
@@ -1173,6 +1195,12 @@ class ProposalDesignReviseSkill(_ProposalSkill):
             raise ArtifactValidationError('Linked revision requires actual open issues.')
         arguments = dict(candidate=candidate, method=method, experiment=experiment,
                          issues=issues, strategy=strategy)
+        if self._composite == 'v2':
+            from .execution_preflight import frozen_subject_config
+            from .subject_api import subject_api_ports
+            setting = frozen_subject_config(self.workspace.store.view())
+            arguments['subject_api_catalog'] = [dict(port=name, identity=s['identity'], limits=s['limits'])
+                for name, s in subject_api_ports(setting)] if setting is not None else []
         if self._composite:
             payload, model_refs, usage = self._write_proposal_result(
                 self.proposer.revise_linked_parts(**arguments))
@@ -1278,7 +1306,8 @@ class ProposalDesignCapabilityPack:
                 capability_id=LEGACY_EXPERIMENT_DESIGN_CAPABILITY,
             ),
             ProposalDesignReviewSkill(
-                self.workspace, self.reviewer, self.proposer.identity
+                self.workspace, self.reviewer, self.proposer.identity,
+                execution_checks=self.composite == 'v2',
             ),
             ProposalDesignReviseSkill(self.workspace, self.proposer, composite=self.composite),
             ExecutionCardCompileSkill(self.workspace),

@@ -568,6 +568,7 @@ def research_request_for_lineage(view, plan_node_id: str) -> dict[str, object] |
     nodes = {node["node_id"]: node for node in plan["nodes"]}
     pending = [plan_node_id]
     seen = set()
+    found = []
     while pending:
         node_id = pending.pop()
         if node_id in seen or node_id not in nodes:
@@ -575,9 +576,12 @@ def research_request_for_lineage(view, plan_node_id: str) -> dict[str, object] |
         seen.add(node_id)
         request = research_request_for_node(view, node_id)
         if request is not None:
-            return request
+            found.append(request)
         pending.extend(nodes[node_id]["dependencies"])
-    return None
+    from .policy_evidence_need import modern
+    recent = [r for r in found if modern(r)]
+    return (max(recent, key=lambda r:r['source_state_ref']['sequence']) if recent
+            else found[0] if found else None)
 
 
 def prepare_research_request_result_updates(
@@ -587,6 +591,7 @@ def prepare_research_request_result_updates(
     capability_id: str,
     result: Mapping[str, object],
     created_at: str,
+    output_refs=(),
 ) -> tuple[StateUpdate, ...]:
     """Reduce one completed or failed child execution back to its parent request."""
     from .plan_state import read_plan
@@ -602,11 +607,17 @@ def prepare_research_request_result_updates(
         SHORTLIST_VERIFY_CAPABILITY,
     )
 
-    view = store.view()
+    view = store.view(staged_refs=output_refs)
     request = research_request_for_lineage(view, plan_node_id)
     if request is None or view.reference("research_request_parent_returns", request["request_id"]) is not None:
         return ()
     request = {key: value for key, value in request.items() if key != "request_sha256"}
+    from .policy_evidence_need import modern, terminal_result
+    if modern(request):
+        from .policy_evidence_need import result_records
+        return tuple(StateUpdate(collection, key, store.put_object('research_artifact', value))
+            for (collection,key),value in result_records(view,node_id=plan_node_id,
+                capability=capability_id,result=result,output_refs=output_refs).items())
     if capability_id == QUERY_PLAN_CAPABILITY:
         return ()
     status = str(result.get("status"))
@@ -619,6 +630,10 @@ def prepare_research_request_result_updates(
         material_refs: Sequence[str] = ()
         candidate_refs: Sequence[str] = ()
         evidence_refs: Sequence[str] = ()
+    elif capability_id == 'research.topic.frame' and request['request_kind'] == 'research_revision':
+        final_status, reason_code = 'materials_available', 'successor_scope_material_generated'
+        material_refs = (outputs['scope_sha256'],)
+        candidate_refs = evidence_refs = ()
     elif capability_id in {SEARCH_CAPABILITY, SCREEN_CAPABILITY, SHORTLIST_VERIFY_CAPABILITY}:
         candidates = int(outputs.get("candidate_count", 0))
         final_status = "candidates_only" if candidates else "no_suitable_material"
@@ -888,6 +903,34 @@ def research_request_action(
     return body
 
 
+def derive_research_request(view, turn, *, created_at):
+    from .task_state import read_task_root
+    direction = active_direction(view)
+    if direction is None:
+        raise StateStoreError("Research requests require one active direction.")
+    selected = turn["selected_action"]
+    root = read_task_root(view)
+    from .policy_evidence_need import request_parameters
+    need = request_parameters(view, turn)
+    return build_research_request(
+        request_kind=str(selected["request_kind"]),
+        source_state_ref=view.state_ref.as_dict(),
+        parent_task_id=root["task_id"],
+        direction_id=direction["direction_id"],
+        question=need.get("question", str(selected["question"])),
+        purpose=need.get("purpose", str(selected["purpose"])),
+        completion_conditions=need.get("completion_conditions", ["The parent receives a result derived from committed retrieval or Evidence outputs."]),
+        budget_scope=need.get("budget_scope", {"scope": "request", "direction_id": direction["direction_id"]}),
+        target_artifact_kind=need.get("target_artifact_kind"),
+        target_artifact_sha256=need.get("target_artifact_sha256"),
+        existing_material_refs=sorted(
+            ref.sha256 for _, ref in view.references("research_artifacts")
+            if ref.object_schema == "edara.research-artifact-collection/v1"
+        ),
+        created_at=created_at,
+    )
+
+
 def prepare_research_request_batch(store, *, turn: Mapping[str, object], created_at: str) -> CommitBatch:
     """Commit a request, its query-plan node and the selected control outcome."""
     from .plan_state import prepare_plan_updates, read_plan
@@ -897,26 +940,10 @@ def prepare_research_request_batch(store, *, turn: Mapping[str, object], created
     from .task_state import read_task_root
 
     view = store.view()
-    direction = active_direction(view)
-    if direction is None:
-        raise StateStoreError("Research requests require one active direction.")
+    from .policy_evidence_need import request_parameters
+    need = request_parameters(view, turn)
     selected = turn["selected_action"]
-    root = read_task_root(view)
-    request = build_research_request(
-        request_kind=str(selected["request_kind"]),
-        source_state_ref=view.state_ref.as_dict(),
-        parent_task_id=root["task_id"],
-        direction_id=direction["direction_id"],
-        question=str(selected["question"]),
-        purpose=str(selected["purpose"]),
-        completion_conditions=["The parent receives a result derived from committed retrieval or Evidence outputs."],
-        budget_scope={"scope": "request", "direction_id": direction["direction_id"]},
-        existing_material_refs=sorted(
-            ref.sha256 for _, ref in view.references("research_artifacts")
-            if ref.object_schema == "edara.research-artifact-collection/v1"
-        ),
-        created_at=created_at,
-    )
+    request = derive_research_request(view, turn, created_at=created_at)
     plan = read_plan(view)
     if plan is None:
         raise StateStoreError("Research request requires an initialized plan.")
@@ -931,7 +958,7 @@ def prepare_research_request_batch(store, *, turn: Mapping[str, object], created
     discovery_capabilities = set(DISCOVERY_CAPABILITIES) | {TOPIC_FRAME_CAPABILITY}
     discovery_node = nodes[node_id].get("capability_id") in discovery_capabilities
     request_lineage = research_request_for_lineage(view, node_id)
-    if not discovery_node and request_lineage is None:
+    if not discovery_node and request_lineage is None and not need:
         raise StateStoreError("Research request lacks a resolvable discovery node or request lineage.")
     verified = {
         node["capability_id"]: node["node_id"]
@@ -959,7 +986,7 @@ def prepare_research_request_batch(store, *, turn: Mapping[str, object], created
         {"research_request_sha256": canonical_sha256(request)},
         state="ready",
     )
-    node["node_id"] = "node-research-request-" + canonical_sha256({
+    node["node_id"] = ("node-policy-supplement-" if need else "node-research-request-") + canonical_sha256({
         "request_id": request["request_id"],
         "dependency": dependency,
     })
@@ -1008,8 +1035,15 @@ def direction_control_options(view, *, plan_node_id: str, route_exhausted: bool 
         "switch_direction": "Switch to a replacement direction under the same task budget.",
         "finish_exploration": "Finish exploration with an explicit task-level result.",
     }
-    return [control_action(control_kind=kind, plan_node_id=plan_node_id, description=descriptions[kind])
-            for kind in sorted(CONTROL_KINDS)]
+    actions = [control_action(control_kind=kind, plan_node_id=plan_node_id, description=descriptions[kind])
+               for kind in sorted(CONTROL_KINDS)]
+    from .experiment_commitment import enabled
+    if enabled(view):
+        from .direction_feedback import SCHEMA
+        actions = [dict(action, direction_assessment_schema=SCHEMA) for action in actions]
+        for action in actions:
+            action['action_id'] = 'control-action-' + canonical_sha256({k:v for k,v in action.items() if k != 'action_id'})
+    return actions
 
 
 def _next_planning_request(view, *, direction_id: str, control_kind: str, created_at: str,
@@ -1087,6 +1121,19 @@ def prepare_direction_control_batch(
     view = store.view()
     if direction["status"] != "active":
         raise StateStoreError("Direction control requires the active direction.")
+    turn = view.get('turn_decisions', turn_id)
+    from .direction_feedback import record_for_turn
+    feedback = record_for_turn(view, turn) if turn is not None else None
+    if feedback is not None:
+        feedback_ref = view.reference('turn_decisions', turn_id).as_dict()
+        refs = {ObjectRef.parse(ref).sha256: ref for ref in direction['evidence_and_feedback_refs']}
+        refs[feedback_ref['sha256']] = feedback_ref
+        evidence = feedback['scientific_evidence']
+        if evidence is not None:
+            for key in ('review_sha256', 'execution_card_sha256'):
+                ref = view.reference('research_artifacts', evidence[key])
+                refs[ref.sha256] = ref.as_dict()
+        direction = dict(direction, evidence_and_feedback_refs=[refs[key] for key in sorted(refs)])
     replacement = None
     request = None
     request_ref = None
@@ -1103,10 +1150,12 @@ def prepare_direction_control_batch(
                 source_state_ref=view.state_ref.as_dict(),
                 created_at=created_at,
                 disposition_reason="replacement_direction",
+                evidence_and_feedback_refs=direction["evidence_and_feedback_refs"],
+                reusable_material_refs=direction["reusable_material_refs"],
             )
             successor_direction_id = replacement["direction_id"]
         existing_material_refs = sorted(
-            ObjectRef.parse(ref).sha256 for ref in direction["reusable_material_refs"]
+            ObjectRef.parse(ref).sha256 for ref in [*direction["reusable_material_refs"], *direction["evidence_and_feedback_refs"]]
         )
         request = _next_planning_request(
             view,
@@ -1121,9 +1170,11 @@ def prepare_direction_control_batch(
         plan = read_plan(view)
         if plan is None:
             raise StateStoreError("Direction control requires an initialized research plan.")
+        from .experiment_commitment import enabled
+        retire_direction = enabled(view)
         nodes = []
         for node in plan["nodes"]:
-            if node["state"] in {"ready", "pending"}:
+            if node["state"] in {"ready", "pending"} or (retire_direction and node['state'] == 'verified'):
                 nodes.append(node | {"state": "superseded"})
             else:
                 nodes.append(dict(node))

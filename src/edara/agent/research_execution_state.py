@@ -254,7 +254,7 @@ def reduce_research_plan(view, execution_ref, output_refs):
         if not discovery:
             supersede_competing_routes(nodes, capability=capability, node_id=node_id)
         pending = list(nodes[node_id]['dependencies'])
-        supplement_prefixes = ('node-evidence-supplement-', 'node-human-supplement-')
+        supplement_prefixes = ('node-evidence-supplement-', 'node-human-supplement-', 'node-policy-supplement-')
         supplement_lineage = node_id.startswith(supplement_prefixes)
         while pending and not supplement_lineage:
             dependency_id = pending.pop()
@@ -296,8 +296,17 @@ def reduce_research_plan(view, execution_ref, output_refs):
                 nodes[key]["state"] = state
             for node in pivot.continuations:
                 nodes.setdefault(node["node_id"], dict(node))
+    from .policy_evidence_need import terminal_result
+    terminal = terminal_result(view, node_id=node_id, capability=capability, result=result, output_refs=output_refs)
+    if terminal is not None and not terminal['evidence_refs']:
+        from .task_control import research_request_for_lineage
+        request = research_request_for_lineage(view, node_id)
+        for key, current in nodes.items():
+            owner = research_request_for_lineage(view, key)
+            if owner is not None and owner['request_id'] == request['request_id']:
+                current['state'] = 'superseded'
     from .research_revision import derive_outcome, supplement_impact
-    impact = supplement_impact(view, {'skill_invocation': call, 'skill_result': result})
+    impact = supplement_impact(view, {'skill_invocation': call, 'skill_result': result},output_refs=output_refs)
     if impact is not None:
         for key in impact['invalidated_nodes']:
             nodes[key]['state'] = 'invalidated'
@@ -352,7 +361,8 @@ def _audit_model_consumption(view, batch, execution_ref):
     if prepared['invocation']['capability_id'] == SUBJECT_CAPABILITY:
         refs = {ref.sha256: ref for ref in batch.audit_refs}
         collection = view.read_object(refs[result['outputs']['collection_sha256']])
-        subject_usage = subject_execution_usage(view, prepared['invocation'], collection)
+        subject_usage = subject_execution_usage(view, prepared['invocation'], collection,
+            execution_card=view.read_object(refs[prepared['invocation']['inputs']['execution_card_sha256']]))
         if result['usage'] != subject_usage:
             raise StateStoreError('Subject Skill usage differs from its original journaled calls.')
         research_usage.update(model_calls=0, cost_microusd=0, network_requests=0)
@@ -462,6 +472,8 @@ def _derive_attempt(view, execution_ref, output_refs):
 
 
 def validate_research_execution_transition(view, batch):
+    from .policy_evidence_need import validate_result_transition
+    validate_result_transition(view, batch)
     from .supplement_lifecycle import validate_transition as validate_supplement_transition
     validate_supplement_transition(view, batch)
     from .plan_state import read_plan

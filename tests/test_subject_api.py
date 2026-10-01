@@ -347,7 +347,8 @@ def test_execution_card_change_creates_new_collection_and_cannot_reuse_old_resul
         ) == first_snapshot
 
         with pytest.raises(StateStoreError, match='execution inputs'):
-            subject_execution_usage(store.view(), second_call, first_collection)
+            subject_execution_usage(store.view(), second_call, first_collection,
+                execution_card=second_workspace.read_json(second_call['inputs']['execution_card_sha256']))
         store.verify()
 
 
@@ -688,16 +689,20 @@ def test_subject_execution_audit_rejects_omitted_calls_changed_responses_and_for
         result = skill.execute(call)
         collection = workspace.read_json(result['outputs']['collection_sha256'])
         view = store.view(staged_refs=tuple(store.object_ref(sha) for sha in result['output_artifact_sha256']))
-        assert subject_execution_usage(view, call, collection) == result['usage']
+        assert subject_execution_usage(view, call, collection,
+                execution_card=workspace.read_json(call['inputs']['execution_card_sha256'])) == result['usage']
         omitted = deepcopy(collection)
         omitted['responses'].pop()
         with pytest.raises(StateStoreError, match='omits a call'):
-            subject_execution_usage(view, call, omitted)
+            subject_execution_usage(view, call, omitted,
+                execution_card=workspace.read_json(call['inputs']['execution_card_sha256']))
         changed = deepcopy(collection)
         changed['responses'][0]['response_sha256'] = 'a' * 64
         with pytest.raises(StateStoreError, match='received response'):
-            subject_execution_usage(view, call, changed)
+            subject_execution_usage(view, call, changed,
+                execution_card=workspace.read_json(call['inputs']['execution_card_sha256']))
         forged = deepcopy(collection)
         forged['usage']['cost_microusd'] = 0
         with pytest.raises(StateStoreError, match='usage differs'):
-            subject_execution_usage(view, call, forged)
+            subject_execution_usage(view, call, forged,
+                execution_card=workspace.read_json(call['inputs']['execution_card_sha256']))

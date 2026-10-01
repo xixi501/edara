@@ -172,6 +172,21 @@ class ProposalDesignCoordinator:
                             raise ArtifactValidationError('Repair capability differs from its original attempt.')
                         scopes = ((original['inputs']['experiment_scope'], original['inputs']['scope_reason']),)
                         frozen_repair = True
+                revision = view.get('revision_selections', node['node_id'])
+                if revision is not None and revision['purpose'] == 'revise':
+                    from .execution_state import read_skill_execution
+                    from .store_v2 import ObjectRef
+                    request = view.get('revision_requests', revision['request_id'])
+                    original = read_skill_execution(view, ObjectRef.parse(request['execution_ref']))['skill_invocation']
+                    if original['capability_id'] != node['capability_id']:
+                        raise ArtifactValidationError('Revision capability differs from its original attempt.')
+                    scopes = ((original['inputs']['experiment_scope'], original['inputs']['scope_reason']),)
+                    frozen_repair = True
+                commitment_fields = {}
+                from .experiment_commitment import enabled, design_materials, SCHEMA as commitment_schema
+                if not frozen_repair and enabled(view):
+                    commitment_fields = dict(experiment_commitment_schema=commitment_schema,
+                                             commitment_materials=design_materials(context, node))
                 for scope, reason in scopes:
                     actions.append(CapabilityActionDraft(
                         action_type='execute_skill',
@@ -180,7 +195,7 @@ class ProposalDesignCoordinator:
                         description=(f'Repair the frozen {scope} experiment output without changing its scope.'
                                      if frozen_repair else f'Execute the {scope} experiment design selected by Policy.'),
                         execution_mode='policy',
-                        fields={'experiment_scope': scope, 'scope_reason': reason},
+                        fields={'experiment_scope': scope, 'scope_reason': reason, **commitment_fields},
                     ))
             else:
                 actions.append(CapabilityActionDraft(
@@ -231,10 +246,14 @@ class ProposalDesignCoordinator:
         return action
 
     def result_cycle_choices(self, context):
+        from .experiment_commitment import enabled
+        modern = enabled(context.store.view)
+        active = {n['node_id'] for n in context.plan['nodes'] if n['state']=='verified'}
         reviews = [
             item for item in execution_history(context.store)
             if item['skill_invocation']['capability_id'] == RESULT_REVIEW
             and item['skill_result']['status'] == 'completed'
+            and (not modern or item['skill_invocation']['plan_node_id'] in active)
         ]
         if not reviews:
             return []
@@ -244,13 +263,21 @@ class ProposalDesignCoordinator:
         review = self.workspace.read_json(review_sha)
         if review['scientifically_valid'] is not True:
             return []
-        if any(
-            self.workspace.read_json(ref.sha256)['parent_result_review_sha256'] == review_sha
-            for _, ref in context.store.view.references('research_cycles')
-        ):
-            return []
+        from .result_action_intent import SCHEMA as intent_schema
+        previous = [self.workspace.read_json(ref.sha256) for _,ref in context.store.view.references('research_cycles')
+            if self.workspace.read_json(ref.sha256)['parent_result_review_sha256']==review_sha]
+        if previous:
+            latest=max(previous,key=lambda row:row['source_state_ref']['sequence'])
+            from .policy_evidence_need import feedback, pending
+            returned = modern and not pending(context.store.view) and any(
+                row['request']['target_artifact_sha256']==review_sha
+                and row['request']['source_state_ref']==latest['source_state_ref']
+                for row in feedback(context.store.view))
+            if latest['action']!='supplement_evidence' or not returned:
+                return []
         node_id = source['skill_invocation']['plan_node_id']
         common = dict(
+            **({'result_action_intent_schema': intent_schema} if modern else {}),
             cycle_parent_result_review_sha256=review_sha,
             cycle_preserved_prefix=[review_sha],
             cycle_invalidated_suffix=[],
@@ -268,7 +295,7 @@ class ProposalDesignCoordinator:
             state='pending',
         )
         expand = research_node(
-            DESIGN_REVIEW_CAPABILITY,
+            EXPERIMENT_DESIGN_CAPABILITY if modern else DESIGN_REVIEW_CAPABILITY,
             [node_id],
             {'result_review_sha256': review_sha, 'w08_action': 'expand_experiment'},
             state='pending',
@@ -334,10 +361,21 @@ class ProposalDesignCoordinator:
                 **common,
             ),
         ])
+        if modern:
+            from .policy_evidence_need import bind_option
+            from .task_control import RESEARCH_REQUEST_CAPABILITY
+            choices = [bind_option(context.store.view, dict(a, action_type='research_request',
+                capability_id=RESEARCH_REQUEST_CAPABILITY, plan_node_id=node_id, request_kind='evidence_need'), review_sha)
+                if a.get('cycle_action') == 'supplement_evidence' else a for a in choices]
+            choices = [a for a in choices if not a.get('evidence_need_schema') or a['need_fields']]
         return choices
 
     def research_request_choices(self, context):
-        """Expose a bounded request only for an actual reviewed evidence gap."""
+        """Expose concrete optional needs in v8; historical menus retain reviewed-gap semantics."""
+        from .experiment_commitment import enabled
+        if enabled(context.store.view):
+            from .policy_evidence_need import choices
+            return choices(context)
         from .task_control import research_request_action, research_request_for_node
         from .discovery_planning import CAPABILITIES as DISCOVERY_CAPABILITIES
         nodes = {str(item['node_id']): item for item in context.plan['nodes']}
@@ -851,6 +889,15 @@ class ProposalDesignCoordinator:
                     policy_view_sha256=policy_view_sha256,
                     scope_state_ref_sha256=scope_state_ref_sha256,
                 )
+            from .experiment_commitment import enabled
+            if enabled(context.store.view) and any(n['node_id'] in node['dependencies']
+                    and n['capability_id'] == RESULT_REVIEW for n in plan['nodes']):
+                reviewed = dependency(RESULT_REVIEW)
+                review = self.workspace.read_json(out(reviewed, 'result_review_sha256'))
+                card = self.workspace.read_json(review['execution_card_sha256'])
+                return {**{key: card[key] for key in ('candidate_sha256', 'method_sha256', 'evidence_view_sha256')},
+                    'experiment_scope':scope, 'scope_reason':scope_reason, 'policy_view_sha256':policy_view_sha256,
+                    'scope_state_ref_sha256':scope_state_ref_sha256}
             method = ancestor(METHOD_DESIGN_CAPABILITY)
             return dict(candidate_sha256=inp(method,'candidate_sha256'),
                 evidence_view_sha256=inp(method,'evidence_view_sha256'), method_sha256=out(method,'method_sha256'),

@@ -377,7 +377,16 @@ class TopicFrameV2Skill(_EvidenceSkill):
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
         topic = self.workspace.read_topic(str(call["inputs"]["topic_sha256"]))
-        scope, receipt, usage = self.proposer.frame(topic)
+        context = None
+        if 'research_request_sha256' in call['inputs']:
+            request = self.workspace.read_json(call['inputs']['research_request_sha256'])
+            from .experiment_commitment import enabled
+            if request['request_kind'] == 'research_revision' and enabled(self.workspace.store.view()):
+                from .direction_feedback import history
+                from .discovery_planning import current_intent
+                context = dict(request=request, research_intent=current_intent(self.workspace.store.view()),
+                               direction_feedback=history(self.workspace.store.view()))
+        scope, receipt, usage = self.proposer.frame(topic, **({'request_context': context} if context is not None else {}))
         scope = validate_research_scope(scope)
         if scope["topic"] != topic["topic"] or scope["intent"] != topic["intent"]:
             raise ArtifactValidationError(
@@ -454,6 +463,15 @@ class QueryPlanV2Skill(_EvidenceSkill):
         from .discovery_planning import validate_discovery_request, REQUEST_SCHEMA
         request_sha = inputs['discovery_request_sha256']
         request = None if request_sha == ZERO_SHA256 else validate_discovery_request(self.workspace.read_json(request_sha))
+        if inputs.get('research_request_sha256'):
+            from .policy_evidence_need import modern
+            bound_need = self.workspace.read_json(inputs['research_request_sha256'])
+            if modern(bound_need):
+                from .research_autonomy import build_research_plan_intent
+                need_intent = build_research_plan_intent(question=bound_need['question'],
+                    evidence_goals=bound_need['completion_conditions'], priorities=[bound_need['purpose']],
+                    strategy='mechanism_first', uncertainties=[bound_need['question']])
+                request = {'research_intent':need_intent}
         revision = int(inputs["revision"])
         parent_sha = str(inputs["parent_plan_sha256"])
         gap_sha = str(inputs["evidence_gap_sha256"])

@@ -16,12 +16,11 @@ COLLECTION_COVERAGE_SCHEMA = 'edara.subject-coverage/v1'
 
 def check_collection_coverage(records, *, items, conditions, agents, repetitions):
     """Require exactly the frozen item/condition/replicate/agent/round grid."""
-    dimensions = ('item_id', 'condition_id', 'replicate', 'agent_id', 'round')
-    expected = {(item, condition['condition_id'], replicate, agent, round_number)
-                for item in items for condition in conditions
-                for replicate in range(repetitions) for agent in agents
-                for round_number in range(condition['rounds'])}
-    size = len(items) * repetitions * len(agents) * sum(row['rounds'] for row in conditions)
+    from .subject_grid import DIMENSIONS, observation_grid
+    dimensions = DIMENSIONS
+    grid = list(observation_grid(items=items, conditions=conditions, agents=agents, repetitions=repetitions))
+    expected = set(grid)
+    size = len(grid)
     if len(expected) != size:
         raise ArtifactValidationError('Subject collection coverage dimensions are duplicated.')
     observed, issues = Counter(), []

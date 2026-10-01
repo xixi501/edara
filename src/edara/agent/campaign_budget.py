@@ -484,10 +484,58 @@ class CampaignLedger(LLMBudgetLedger):
             and config.get('campaign')==self.binding
             and config.get('response_model_exception')==self.response_model_exception)
 
-    def bind_request(self, request_id, request_sha256):
+    def bind_request(self, request_id, request_sha256, *, experiment_commitment=None, research_allowance=None, research_query_id=None):
         if not request_id or not isinstance(request_sha256,str) or len(request_sha256)!=64:
             raise StateStoreError('Campaign call requires its captured request identity.')
-        self._request = dict(scope_id=self.scope_id, request_id=request_id, request_sha256=request_sha256)
+        self._request = None
+        binding = dict(scope_id=self.scope_id, request_id=request_id, request_sha256=request_sha256)
+        if experiment_commitment is not None:
+            from .experiment_commitment import validate_bound_commitment
+            from .skill_contracts import canonical_sha256
+            grant = validate_bound_commitment(experiment_commitment)
+            directory = _checked_path(self.root / 'experiment-commitments')
+            directory.mkdir(exist_ok=True)
+            path = _checked_path(directory / (canonical_sha256(grant['turn_id']) + '.json'))
+            if path.exists():
+                if json.loads(path.read_bytes()) != grant:
+                    raise StateStoreError('A Policy experiment allocation cannot be changed in place.')
+            else:
+                atomic_write_json(path, grant)
+            binding['experiment_commitment'] = grant
+        if research_allowance is not None:
+            from .policy_evidence_need import SCHEMA
+            grant = research_allowance
+            if (set(grant) != {'schema_version','request_id','request_sha256','semantic_key','cost_limit_microusd'}
+                    or grant['schema_version'] != SCHEMA or not isinstance(grant['request_id'],str) or not grant['request_id']
+                    or type(grant['cost_limit_microusd']) is not int
+                    or grant['cost_limit_microusd'] <= 0
+                    or any(not isinstance(grant[k],str) or len(grant[k])!=64
+                           or any(c not in '0123456789abcdef' for c in grant[k])
+                           for k in ('request_sha256','semantic_key'))):
+                raise StateStoreError('Research request allowance is invalid.')
+            from .skill_contracts import canonical_sha256
+            directory = _checked_path(self.root / 'research-allowances')
+            directory.mkdir(exist_ok=True)
+            path = _checked_path(directory / (canonical_sha256(grant['request_id']) + '.json'))
+            if path.exists() and json.loads(path.read_bytes()) != grant:
+                raise StateStoreError('A research request allowance cannot change in place.')
+            semantic_path = _checked_path(directory / ('semantic-' + grant['semantic_key'] + '.json'))
+            semantic = dict(schema_version=SCHEMA, semantic_key=grant['semantic_key'],
+                            cost_limit_microusd=grant['cost_limit_microusd'])
+            if semantic_path.exists() and json.loads(semantic_path.read_bytes()) != semantic:
+                raise StateStoreError('A semantic evidence allowance cannot change through a new request.')
+            if research_query_id is not None and (not isinstance(research_query_id,str) or not research_query_id):
+                raise StateStoreError('Research query attempt identity is invalid.')
+            if not semantic_path.exists():
+                atomic_write_json(semantic_path, semantic)
+            binding['research_allowance'] = grant
+            if not path.exists():
+                atomic_write_json(path, grant)
+            if research_query_id is not None:
+                binding['research_query_id'] = research_query_id
+        elif research_query_id is not None:
+            raise StateStoreError('A research query budget requires its semantic allowance.')
+        self._request = binding
 
 
     def reserve(self, **kwargs):
@@ -497,6 +545,8 @@ class CampaignLedger(LLMBudgetLedger):
             previous = json.loads(_checked_path(path).read_bytes())
             if previous['scope_id']==self.scope_id and previous['request_id']==self._request['request_id']:
                 raise LLMBudgetError('request_already_reserved','An existing campaign request cannot be resent.')
+        self._check_research_allowance(**kwargs)
+        self._check_experiment_allocation(**kwargs)
         ceiling = self.manifest.get('scope_limits_microusd', {}).get(self.scope_id)
         if ceiling is not None:
             from edara.llm.budget import _policy_price_index, _priced_microusd
@@ -527,6 +577,64 @@ class CampaignLedger(LLMBudgetLedger):
         atomic_write_json(self._binding_root/(reservation.reservation_id+'.json'), self._request)
         return reservation
 
+    def _check_research_allowance(self, **kwargs):
+        grant = self._request.get('research_allowance')
+        if grant is None:
+            return
+        from edara.llm.budget import _policy_price_index, _priced_microusd
+        receipt = self.receipt()
+        attempts = {a['reservation_id']: a for a in receipt['attempts']}
+        bound, owned = set(), set()
+        for path in self._binding_root.glob('*.json'):
+            saved = json.loads(_checked_path(path).read_bytes())
+            bound.add(path.stem)
+            if saved.get('research_allowance', {}).get('semantic_key') == grant['semantic_key']:
+                if saved['research_allowance']['cost_limit_microusd'] != grant['cost_limit_microusd']:
+                    raise StateStoreError('Research request contains conflicting allowances.')
+                owned.add(path.stem)
+        query = self._request.get('research_query_id')
+        queries = {json.loads(_checked_path(self._binding_root/(key+'.json')).read_bytes()).get('research_query_id')
+                   for key in owned}
+        queries.discard(None)
+        if query is not None and query not in queries and len(queries)>=3:
+            raise LLMBudgetError('research_request_query_exhausted', 'Semantic evidence query attempts are exhausted across campaign history.')
+        owned |= set(attempts) - bound
+        price = _policy_price_index(receipt['policy'])[(kwargs['base_url'], kwargs['model'])]
+        prospective = _priced_microusd(kwargs['input_token_upper_bound'], price['input_microusd_per_million_tokens'])
+        prospective += _priced_microusd(kwargs['output_token_limit'], price['output_microusd_per_million_tokens'])
+        if sum(attempts[key]['charged_cost_microusd'] for key in owned) + prospective > grant['cost_limit_microusd']:
+            raise LLMBudgetError('research_request_budget_exhausted', 'Policy evidence request allowance is exhausted.')
+
+    def _check_experiment_allocation(self, **kwargs):
+        grant = self._request.get('experiment_commitment')
+        if grant is None:
+            return
+        from edara.llm.budget import _policy_price_index, _priced_microusd
+        allocation = grant['commitment']
+        receipt = self.receipt()
+        attempts = {a['reservation_id']: a for a in receipt['attempts']}
+        bound, owned = set(), set()
+        for path in self._binding_root.glob('*.json'):
+            saved = json.loads(_checked_path(path).read_bytes())
+            bound.add(path.stem)
+            if saved.get('experiment_commitment', {}).get('turn_id') == grant['turn_id']:
+                if saved['experiment_commitment'] != grant:
+                    raise StateStoreError('Campaign contains conflicting experiment allocations.')
+                owned.add(path.stem)
+        # Reserved/failed/unknown calls and a crash before binding remain charged.
+        owned |= set(attempts) - bound
+        charged = sum(attempts[key]['charged_cost_microusd'] for key in owned)
+        price = _policy_price_index(receipt['policy'])[(kwargs['base_url'], kwargs['model'])]
+        prospective = _priced_microusd(kwargs['input_token_upper_bound'], price['input_microusd_per_million_tokens'])
+        prospective += _priced_microusd(kwargs['output_token_limit'], price['output_microusd_per_million_tokens'])
+        if len(owned) + 1 > allocation['collection_call_limit']:
+            raise LLMBudgetError('experiment_call_limit', 'Policy experiment call allocation is exhausted.')
+        if charged + prospective > allocation['collection_cost_limit_microusd']:
+            raise LLMBudgetError('experiment_budget_exhausted', 'Policy experiment collection allocation is exhausted.')
+        remaining = receipt['policy']['max_cost_microusd'] - receipt['totals']['charged_cost_microusd']
+        if remaining - prospective < allocation['analysis_review_reserve_microusd']:
+            raise LLMBudgetError('experiment_reserve_protected', 'Collection would spend the Policy analysis/review reserve.')
+
     def find_native_reservation(self, store, call_id):
         from .connection_recovery import validate_recovery_transition
         call=store.view().get('model_calls',call_id)
@@ -535,6 +643,9 @@ class CampaignLedger(LLMBudgetLedger):
                 or store.view().get('connection_recovery',call_id) is None):
             raise StateStoreError('Campaign reuse requires the new native unsent request boundary.')
         expected=dict(scope_id=self.scope_id,request_id=call_id,request_sha256=call['request_ref']['sha256'])
+        for field in ('research_allowance','research_query_id'):
+            if self._request is not None and field in self._request:
+                expected[field] = self._request[field]
         if self._request!=expected:
             raise StateStoreError('Campaign request binding differs.')
         matches=[]
@@ -550,6 +661,18 @@ class CampaignLedger(LLMBudgetLedger):
         path = _checked_path(self._binding_root/(attempt['reservation_id']+'.json'))
         expected = dict(scope_id=self.scope_id, request_id=request_id, request_sha256=request_sha256)
         saved = json.loads(path.read_bytes())
+        if 'research_allowance' in saved:
+            if self._request is None or self._request.get('research_allowance') != saved['research_allowance']:
+                raise StateStoreError('Saved response belongs to another research request allowance.')
+            expected['research_allowance'] = saved['research_allowance']
+        if 'research_query_id' in saved:
+            if self._request is None or self._request.get('research_query_id') != saved['research_query_id']:
+                raise StateStoreError('Saved response belongs to another semantic query attempt.')
+            expected['research_query_id'] = saved['research_query_id']
+        if 'experiment_commitment' in saved:
+            if self._request is None or self._request.get('experiment_commitment') != saved['experiment_commitment']:
+                raise StateStoreError('Saved Subject response belongs to another experiment allocation.')
+            expected['experiment_commitment'] = saved['experiment_commitment']
         if (saved != expected and not (saved.get('scope_id') in self.ancestor_scopes
                 and saved == dict(expected, scope_id=saved.get('scope_id')))):
             raise StateStoreError('Saved response belongs to another campaign request.')

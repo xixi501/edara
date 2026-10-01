@@ -769,6 +769,13 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
             return {"topic_sha256": topic_capsule["sha256"]}
 
         if capability_id == QUERY_PLAN_CAPABILITY:
+            from .policy_evidence_need import modern
+            from .task_control import research_request_for_node
+            bound_need = research_request_for_node(store.view, node_id)
+            if modern(bound_need):
+                return dict(scope_sha256=scope_sha256(), revision=1, parent_plan_sha256=ZERO_SHA256,
+                    evidence_gap_sha256=ZERO_SHA256, revision_source_sha256=ZERO_SHA256,
+                    prior_model_failure_sha256=ZERO_SHA256, discovery_request_sha256=ZERO_SHA256)
             from .discovery_planning import active_discovery
             request = store.view.reference('discovery_requests', 'current')
             selected_request = False
@@ -779,6 +786,11 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
             if store.view.get('run_control', 'current') is not None and selected_request:
                 plans = [e for e in execution_history(store) if e['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
                          and e['skill_result']['status'] == 'completed' and e['skill_result']['outputs']['query_count'] > 0]
+                from .experiment_commitment import enabled
+                if enabled(store.view):
+                    active_nodes = {n['node_id'] for n in context.plan['nodes'] if n['state'] == 'verified'}
+                    plans = [e for e in plans if e['skill_invocation']['plan_node_id'] in active_nodes
+                             and e['skill_invocation']['inputs']['scope_sha256'] == scope_sha256()]
                 revision_source = request.sha256 if plans else ZERO_SHA256
                 parent_plan_sha256 = (
                     str(plans[-1]["skill_result"]["outputs"]["query_plan_sha256"])

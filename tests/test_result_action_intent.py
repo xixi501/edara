@@ -31,7 +31,7 @@ def test_policy_result_intent_is_separate_from_fixed_menu_and_legacy():
         validate(dict(intent,completion_conditions=[]))
 
 
-@pytest.mark.parametrize('followup_action',['expand_experiment','revise_proposal','supplement_new_evidence'])
+@pytest.mark.parametrize('followup_action',['expand_experiment','revise_proposal','supplement_new_evidence','supplement_duplicates'])
 def test_native_result_expands_design_and_independent_review_consumes_intent(tmp_path,monkeypatch,followup_action):
     import json
     from copy import deepcopy
@@ -90,16 +90,18 @@ def test_native_result_expands_design_and_independent_review_consumes_intent(tmp
             previous=policy.transport.choose_action
             expansions=[]
             def choose(view,default):
-                desired='supplement_evidence' if followup_action=='supplement_new_evidence' else followup_action
+                returned_expand=followup_action=='supplement_duplicates' and len(expansions)==1
+                desired=('expand_experiment' if returned_expand else 'supplement_evidence'
+                    if followup_action.startswith('supplement_') else followup_action)
                 expand=next((a for a in view['legal_actions'] if a.get('cycle_action')==desired),None)
-                if expand is not None and not expansions:
+                if expand is not None and (not expansions or returned_expand):
                     expansions.append(expand)
-                    if followup_action=='expand_experiment':
+                    if desired=='expand_experiment':
                         parts.experiment['subject_api']['items'].append(dict(item_id='second',
                             prompt='Estimate concentration at another declared calibration input.',ground_truth={'concentration':.5}))
                     elif followup_action=='revise_proposal':
                         parts.experiment['analysis_plan']['question']='Report the descriptive range under the reviewed limitation.'
-                    else:
+                    elif followup_action=='supplement_new_evidence':
                         search=loop.registry.resolve('literature.search').search_port
                         original_search=search.search
                         def novel(provider,query):
@@ -154,8 +156,9 @@ def test_native_result_expands_design_and_independent_review_consumes_intent(tmp
                     old_fault(node,request,payload)
             parts.manifest={}
             parts.fault=revision_parts
-            expected_designs=2 if followup_action=='expand_experiment' else 1
-            expected_reviews=2 if followup_action=='expand_experiment' else 3
+            expands=followup_action in {'expand_experiment','supplement_duplicates'}
+            expected_designs=2 if expands else 1
+            expected_reviews=2 if expands else 3
             for _ in range(240):
                 loop.step(created_at=f.NOW,policy_model=policy)
                 assert loop.status()['status']=='running',loop.status()
@@ -181,7 +184,21 @@ def test_native_result_expands_design_and_independent_review_consumes_intent(tmp
                 reviews=[e for e in completed if e['skill_invocation']['capability_id']==DESIGN_REVIEW_CAPABILITY]
                 if len(designs)==expected_designs and len(reviews)==expected_reviews:
                     break
-            assert len(designs)==expected_designs and len(reviews)==expected_reviews and len(expansions)==1
+            assert len(designs)==expected_designs and len(reviews)==expected_reviews
+            assert len(expansions)==(2 if followup_action=='supplement_duplicates' else 1)
+            if followup_action=='supplement_duplicates':
+                from edara.agent.policy_evidence_need import feedback
+                from edara.agent.plan_state import read_plan
+                returned=feedback(store.view())
+                assert len(returned)==1 and not returned[0]['result']['evidence_refs']
+                request=returned[0]['request']
+                turn=store.view().get('turn_decisions',request['budget_scope']['turn_id'])
+                assert request['source_state_ref']!=turn['source_state_ref']
+                old_result=next(e for e in completed if e['skill_invocation']['capability_id']=='analysis.result.review')
+                nodes={n['node_id']:n for n in read_plan(store.view())['nodes']}
+                assert nodes[old_result['skill_invocation']['plan_node_id']]['state']=='verified'
+                assert [a['cycle_action'] for a in expansions]==['supplement_evidence','expand_experiment']
+                assert len(subject.calls)==2
             if followup_action=='revise_proposal':
                 final=reviewed[-1]['inputs']['research_feedback']['revised_from_feedback']
                 assert final['followup_intent']['next_objective']==intent['objective']

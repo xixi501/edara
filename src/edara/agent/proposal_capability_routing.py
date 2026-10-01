@@ -271,7 +271,11 @@ class ProposalDesignCoordinator:
             from .policy_evidence_need import feedback, pending
             returned = modern and not pending(context.store.view) and any(
                 row['request']['target_artifact_sha256']==review_sha
-                and row['request']['source_state_ref']==latest['source_state_ref']
+                and (turn := context.store.view.get('turn_decisions',
+                    row['request']['budget_scope']['turn_id'])) is not None
+                and turn['source_state_ref']==latest['source_state_ref']
+                and turn['selected_action'].get('cycle_parent_result_review_sha256')==review_sha
+                and turn['selected_action'].get('cycle_action')=='supplement_evidence'
                 for row in feedback(context.store.view))
             if latest['action']!='supplement_evidence' or not returned:
                 return []

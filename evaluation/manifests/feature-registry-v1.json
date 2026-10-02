@@ -7774,7 +7774,11 @@
           "tests/test_agent_proposal_composition_native.py::test_native_v2_parts_commit_and_preflight_review_replay",
           "tests/test_effective_budget.py::test_native_collection_rechecks_later_campaign_spend_before_any_subject",
           "tests/test_direction_checkpoint_v2.py::test_native_utf8_both_evaluators_and_recovery",
-          "tests/test_checkpoint_reviewer_alias.py::test_frozen_alias_recovers_saved_response_without_request_or_cost"
+          "tests/test_checkpoint_reviewer_alias.py::test_frozen_alias_recovers_saved_response_without_request_or_cost",
+          "tests/test_proposal_revision_part_contract.py::test_v2_upstream_merges_match_final_linked_consumer_across_topics",
+          "tests/test_proposal_linked_drafts_native.py::test_native_linked_patches_restart_and_replay",
+          "tests/test_proposal_linked_drafts_native.py::test_v6_changed_upstream_invalidates_all_parts_even_with_identical_core",
+          "tests/test_proposal_parts_v4.py::test_v4_unowned_upstream_source_stops_after_one_received_response"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -7863,7 +7867,7 @@
       "expected_behavior": "Versioned shared structural rules and durable provenance-bound drafts route recoverable errors without resetting limits; immutable campaign budget snapshots constrain decisions and whole-plan collection; frozen UTF-8 evaluation views preserve required evidence and old replay.",
       "feature_id": "P24-X27",
       "implementation": {
-        "boundary": "Generic contracts and fixed phase dependencies, not topic-specific logic or a second scheduler. New versions preserve original prompts, replay and costs. Real successor stops at design_ready.",
+        "boundary": "Generic contracts and fixed phase dependencies, not topic-specific logic or a second scheduler. Design v10/revision v6 use parts/v4 and typed revision patches, complete current upstream dependencies and owner-bound final repair; v9/v5 retain exact parts/v3 replay. New versions preserve original prompts, replay and costs. Real successor stops at design_ready.",
         "commits": [],
         "paths": [
           "README.md",
@@ -7903,9 +7907,12 @@
           "tests/test_direction_checkpoint.py",
           "tests/test_direction_checkpoint_v2.py",
           "tests/test_effective_budget.py",
+          "tests/test_proposal_linked_drafts_native.py",
           "tests/test_proposal_local_drafts.py",
           "tests/test_proposal_local_drafts_native.py",
-          "tests/test_proposal_part_contract.py"
+          "tests/test_proposal_part_contract.py",
+          "tests/test_proposal_parts_v4.py",
+          "tests/test_proposal_revision_part_contract.py"
         ]
       },
       "non_goals": [

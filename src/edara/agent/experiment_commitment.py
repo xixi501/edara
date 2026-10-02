@@ -53,7 +53,7 @@ def enabled(view):
         raw = view.read_blob(ObjectRef.parse(read_task_root(view)['skill_capsule']))
         if not raw.lstrip().startswith(b'['):
             return False
-    return any(spec['capability_id'] == 'proposal.experiment.design' and spec['skill_version'] in {'v8', 'v9'}
+    return any(spec['capability_id'] == 'proposal.experiment.design' and spec['skill_version'] in {'v8', 'v9', 'v10'}
                for spec in effective_skill_specs(view))
 
 

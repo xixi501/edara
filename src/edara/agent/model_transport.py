@@ -509,7 +509,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                     ('proposal.experiment.design', 'v8'): 'proposal-parts/v2',
                     ('proposal.design.revise', 'v4'): 'proposal-parts/v2',
                     ('proposal.experiment.design', 'v9'): 'proposal-parts/v3',
-                    ('proposal.design.revise', 'v5'): 'proposal-parts/v3'}
+                    ('proposal.design.revise', 'v5'): 'proposal-parts/v3',
+                    ('proposal.experiment.design', 'v10'): 'proposal-parts/v4',
+                    ('proposal.design.revise', 'v6'): 'proposal-parts/v4'}
         expected = None if prepared is None else versions.get((
             prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']))
         if expected is None:

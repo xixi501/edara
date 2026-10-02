@@ -12,6 +12,7 @@ import re
 from edara.errors import ArtifactValidationError
 
 VERSION = 'edara.proposal-part-contract/v1'
+VERSION_V2 = 'edara.proposal-part-contract/v2'
 STAGE_DEPENDENCIES = {
     'core': (), 'analysis': ('core',), 'protocol': ('core', 'analysis'),
     'items': ('core', 'analysis', 'protocol'),
@@ -188,8 +189,12 @@ def _item():
     return _object(dict(item_id=_subject_name(), prompt=_subject_text(), ground_truth=dict(type='any')))
 
 
-def describe_part(part, *, dependencies=None, work=None):
+def describe_part(part, *, dependencies=None, work=None, contract_version=VERSION):
     """Return the same machine-readable shape used by initial validation."""
+    if contract_version == VERSION_V2:
+        return _describe_v2(part, dependencies=dependencies or {}, work=work)
+    if contract_version != VERSION:
+        raise ArtifactValidationError("Unsupported Proposal part contract version.")
     kind = part.split('/')[0]
     schemas = {
         'core': _core_schema, 'analysis': _analysis_schema,
@@ -350,8 +355,12 @@ def _protocol_rules(payload, issues, *, owner='protocol', catalog=None):
                 _issue(issues, f'/protocol/agents/{index}/port', 'catalog', 'Port must belong to the frozen subject_api_catalog.', owner)
 
 
-def validate_part(part, payload, dependencies=None, *, work=None):
+def validate_part(part, payload, dependencies=None, *, work=None, contract_version=VERSION):
     """Validate one complete candidate without changing any supplied object."""
+    if contract_version == VERSION_V2:
+        return _validate_v2(part, payload, dependencies or {}, work=work)
+    if contract_version != VERSION:
+        raise ArtifactValidationError("Unsupported Proposal part contract version.")
     kind = part.split('/')[0]
     dependencies = dependencies or {}
     issues = []
@@ -517,3 +526,238 @@ def validate_assembled(payload, *, candidate_sha256=None, method_sha256=None):
     if issues:
         raise PartContractError(issues)
     return payload
+
+
+REVISION_PARTS = frozenset({'revision_manifest', 'revision_hypothesis', 'revision_method'})
+REVISION_DEPENDENCIES = {
+    'revision_manifest': (), 'revision_hypothesis': ('revision_manifest',),
+    'revision_method': ('revision_manifest', 'revision_hypothesis'),
+}
+
+
+def _revision_fields():
+    from .proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
+    return dict(hypothesis=_HYPOTHESIS_MODEL_FIELDS, method=_METHOD_MODEL_FIELDS,
+        experiment=_EXPERIMENT_MODEL_FIELDS - {'experiment_scope', 'scope_reason'})
+
+
+def _revision_schema(part, dependencies):
+    fields = _revision_fields()
+    if part == 'revision_manifest':
+        return _object(dict(changed_fields=_object({name: _array(_text(enum=sorted(keys)), 0,
+            len(keys), unique=True) for name, keys in fields.items()}),
+            responses=_array(_object(dict(issue_id=_text(), response=_text())), identity='issue_id'),
+            reason=_text(), scientific_manifest=_nullable(_scientific_manifest())),
+            required={'changed_fields', 'responses', 'reason'})
+    group = part.removeprefix('revision_')
+    selected = dependencies['manifest']['changed_fields'][group]
+    if not isinstance(selected, list) or not selected or not set(selected) <= fields[group]:
+        raise ArtifactValidationError('Revision patch lacks a validated nonempty field manifest.')
+    schema = {name: _text(65536 if name == 'formalism' else 4096) for name in fields[group]}
+    for name in ('assumptions', 'unknowns', 'excluded_complexity', 'inputs', 'outputs'):
+        if name in schema:
+            schema[name] = _texts(empty=name not in {'inputs', 'outputs'})
+    return _object({name: schema[name] for name in selected})
+
+
+def _describe_v2(part, *, dependencies, work):
+    kind = part.split('/')[0]
+    if kind in REVISION_PARTS:
+        schema = _revision_schema(kind, dependencies)
+        return dict(schema_version=VERSION_V2, part=kind, output_schema=schema,
+            owns=sorted(schema['properties']), depends_on=list(REVISION_DEPENDENCIES[kind]),
+            source_bindings=['originals'] if kind == 'revision_manifest' else ['originals', 'manifest', 'effective'],
+            harness_owned=['artifact identities', 'lineage', 'candidate_sha256', 'source metadata'],
+            acceptance='Structural validity only. The independent scientific review remains required.')
+    result = describe_part(kind, dependencies=dependencies, work=work)
+    result['schema_version'] = VERSION_V2
+    if kind == 'core':
+        result['source_bindings'] = ['upstream.candidate', 'upstream.method']
+        if dependencies.get('revision_base'):
+            result['depends_on'] = ['revision_manifest', 'revision_hypothesis', 'revision_method']
+    return result
+
+
+def _manifest_rules(payload, dependencies, issues):
+    owner = 'revision_manifest'
+    originals = dependencies['originals']
+    expected = [i['issue_id'] for i in originals['issues']]
+    actual = [i['issue_id'] for i in payload['responses']]
+    if len(actual) != len(expected) or set(actual) != set(expected):
+        _issue(issues, '/responses', 'issue_binding', 'Respond exactly once to every original issue ID.', owner)
+    changed = payload['changed_fields']
+    if not any(changed.values()):
+        _issue(issues, '/changed_fields', 'no_scientific_change',
+            'The manifest must select an issue-bound scientific change.', None, kind='scientific_revision')
+    selected = set(changed['experiment'])
+    analysis = {'analysis_plan', 'measurements'}
+    execution = {'assets', 'resource_requirements', 'expected_artifacts', 'procedures'}
+    required = set()
+    if changed['hypothesis'] or changed['method']:
+        required |= (CORE_FIELDS - {'execution_target', 'upgrade_conditions'}) | analysis | execution | {'subject_api'}
+    if selected & {'metrics', 'success_rule', 'failure_interpretation', 'inconclusive_interpretation'}:
+        required |= analysis | {'subject_api'} | execution
+    if selected & {'repetitions', 'stop_conditions', 'execution_target'}:
+        required |= {'subject_api'} | execution
+    if selected & analysis:
+        required |= analysis
+    if selected & execution:
+        required |= execution
+    if not required <= selected:
+        _issue(issues, '/changed_fields/experiment', 'dependent_fields',
+            'The selected revision requires dependent experiment fields: ' + ','.join(sorted(required - selected)), owner)
+    scientific = payload.get('scientific_manifest')
+    if scientific is None:
+        return
+    base = originals['experiment']
+    from .proposal_composition import scientific_manifest_from_base
+    old = scientific_manifest_from_base(base)
+    checks = [
+        ('subject_api', '/scientific_manifest/conditions', scientific['conditions'], old['conditions']),
+        ('subject_api', '/scientific_manifest/sampling/planned_item_count',
+            scientific['sampling']['planned_item_count'], old['sampling']['planned_item_count']),
+        ('analysis_plan', '/scientific_manifest/sampling/unit_of_analysis',
+            scientific['sampling']['unit_of_analysis'], old['sampling']['unit_of_analysis']),
+        ('measurements', '/scientific_manifest/measurements', scientific['measurements'], old['measurements']),
+        ('metrics', '/scientific_manifest/measurements', [r['metric'] for r in scientific['measurements']], base['metrics']),
+    ]
+    for field, path, value, frozen in checks:
+        if field not in selected:
+            _same(issues, value, frozen, path, owner)
+
+
+def _merged_revision_patch(part, payload, dependencies):
+    from .proposal_contracts import (build_hypothesis_candidate, build_method_design,
+        validate_hypothesis_candidate, validate_method_design)
+    from .skill_contracts import canonical_sha256
+    originals = dependencies['originals']
+    if part == 'revision_hypothesis':
+        original = validate_hypothesis_candidate(originals['candidate'])
+        if all(original[name] == value for name, value in payload.items()):
+            return deepcopy(original)
+        body = {k: deepcopy(v) for k, v in original.items() if k not in {'candidate_id', 'schema_version'}}
+        body.update(deepcopy(payload))
+        body.update(revision=original['revision'] + 1, parent_candidate_id=original['candidate_id'],
+            trigger_reason='issue_bound_revision', status='revised')
+        return build_hypothesis_candidate(**body)
+    original = validate_method_design(originals['method'])
+    candidate = validate_hypothesis_candidate(dependencies['effective']['candidate'])
+    body = {k: deepcopy(v) for k, v in original.items() if k not in {'method_id', 'schema_version'}}
+    body.update(deepcopy(payload))
+    body['candidate_sha256'] = canonical_sha256(candidate)
+    return build_method_design(**body)
+
+
+def _validate_v2(part, payload, dependencies, *, work):
+    kind = part.split('/')[0]
+    issues = []
+    if kind not in REVISION_PARTS:
+        validate_part(kind, payload, dependencies, work=work)
+        if kind == 'core':
+            from .proposal_contracts import validate_hypothesis_candidate, validate_method_design
+            from .skill_contracts import canonical_sha256
+            upstream = dependencies.get('upstream')
+            if not isinstance(upstream, dict) or set(upstream) != {'candidate', 'method'}:
+                _issue(issues, '/upstream', 'source_binding',
+                    'The core requires the complete current candidate and method.', None, kind='dependency')
+            else:
+                _consumer(issues, validate_hypothesis_candidate, upstream['candidate'], '/upstream/candidate', None)
+                _consumer(issues, validate_method_design, upstream['method'], '/upstream/method', None)
+                if not issues and upstream['method']['candidate_sha256'] != canonical_sha256(upstream['candidate']):
+                    _issue(issues, '/upstream/method/candidate_sha256', 'source_binding',
+                        'The current method must bind the current complete candidate.', None, kind='dependency')
+    else:
+        _check(payload, _revision_schema(kind, dependencies), '', kind, issues)
+        if not issues:
+            if kind == 'revision_manifest':
+                _manifest_rules(payload, dependencies, issues)
+            else:
+                try:
+                    _merged_revision_patch(kind, payload, dependencies)
+                except ArtifactValidationError as exc:
+                    _issue(issues, '/', 'consumer_contract', str(exc), None, kind='scientific_revision')
+    if issues:
+        raise PartContractError(issues)
+    return payload
+
+
+def apply_revision_patch(part, payload, dependencies):
+    """Merge authorized fields and rebuild identities using the final consumers."""
+    if part not in {'revision_hypothesis', 'revision_method'}:
+        raise ValueError('Only hypothesis and method patches produce upstream artifacts.')
+    validate_part(part, payload, dependencies, contract_version=VERSION_V2)
+    return _merged_revision_patch(part, payload, dependencies)
+
+
+
+def rebind_revision_method(method, candidate):
+    """Rebind an unchanged method after a hypothesis patch, without a model call."""
+    from .proposal_contracts import build_method_design, validate_method_design, validate_hypothesis_candidate
+    from .skill_contracts import canonical_sha256
+    original = validate_method_design(method)
+    candidate = validate_hypothesis_candidate(candidate)
+    body = {k: deepcopy(v) for k, v in original.items() if k not in {'method_id', 'schema_version'}}
+    return build_method_design(**dict(body, candidate_sha256=canonical_sha256(candidate)))
+
+
+def diagnose_linked(*, candidate, method, experiment, payload, issues):
+    """Locate only known structural fields; opaque scientific failures have no owner."""
+    diagnostics = []
+    if not isinstance(payload, dict) or set(payload) != {'hypothesis', 'method', 'experiment', 'responses', 'reason'}:
+        _issue(diagnostics, '/', 'linked_shape', 'Linked revision requires its five complete output groups.', None)
+        return diagnostics
+    originals = dict(candidate=candidate, method=method, experiment=experiment, issues=issues)
+    fields = _revision_fields()
+    manifest = dict(changed_fields={name: list(value) if isinstance(value, dict) else []
+        for name in fields for value in [payload[name]]}, responses=payload['responses'], reason=payload['reason'])
+    response_schema = _revision_schema('revision_manifest', {})['properties']
+    for field in ('responses', 'reason'):
+        _check(payload[field], response_schema[field], '/' + field, 'revision_manifest', diagnostics)
+    if not diagnostics and ({r['issue_id'] for r in payload['responses']} != {r['issue_id'] for r in issues}):
+        _issue(diagnostics, '/responses', 'issue_binding', 'Respond exactly once to every original issue ID.', 'revision_manifest')
+    effective = dict(candidate=deepcopy(candidate), method=deepcopy(method))
+    for group, source in (('hypothesis', 'candidate'), ('method', 'method')):
+        patch = payload[group]
+        if patch is None:
+            continue
+        owner = 'revision_' + group
+        if not isinstance(patch, dict) or not patch:
+            _issue(diagnostics, '/', 'patch_shape', 'A selected scientific patch must be a nonempty object.', owner)
+            continue
+        extras = set(patch) - fields[group]
+        for field in sorted(extras):
+            _issue(diagnostics, '/' + field, 'extra_field', 'Only authorized scientific fields may be patched.', owner)
+        if extras:
+            continue
+        dep = dict(originals=originals, manifest=manifest, effective=effective)
+        try:
+            validate_part(owner, patch, dep, contract_version=VERSION_V2)
+            effective[source] = _merged_revision_patch(owner, patch, dep)
+        except PartContractError as exc:
+            diagnostics.extend(exc.issues)
+    if diagnostics:
+        return diagnostics
+    try:
+        effective['method'] = rebind_revision_method(effective['method'], effective['candidate'])
+    except ArtifactValidationError as exc:
+        _issue(diagnostics, '/', 'upstream_contract', str(exc), None, kind='scientific_revision')
+        return diagnostics
+    patch = payload['experiment']
+    if patch is not None and (not isinstance(patch, dict) or not patch or not set(patch) <= fields['experiment']):
+        _issue(diagnostics, '/', 'experiment_patch_shape', 'Experiment patch must contain only selected scientific fields.', None)
+        return diagnostics
+    assembled = dict(deepcopy(experiment), **deepcopy(patch or {}))
+    if assembled.get('execution_target') == 'subject_api' and isinstance(assembled.get('subject_api'), dict):
+        assembled['subject_api'].update({name: deepcopy(assembled[name]) for name in ('metrics', 'repetitions', 'stop_conditions')})
+    from .skill_contracts import canonical_sha256
+    found = diagnose_assembled(assembled, candidate_sha256=canonical_sha256(effective['candidate']),
+        method_sha256=canonical_sha256(effective['method']))
+    diagnostics.extend(dict(row, kind='scientific_revision') if row['owner'] is None else row for row in found)
+    if diagnostics:
+        return diagnostics
+    from .exploration_design import revise_linked_design
+    try:
+        revise_linked_design(candidate=candidate, method=method, experiment=experiment, payload=payload, issues=issues)
+    except ArtifactValidationError as exc:
+        _issue(diagnostics, '/', 'linked_contract', str(exc), None, kind='scientific_revision')
+    return diagnostics

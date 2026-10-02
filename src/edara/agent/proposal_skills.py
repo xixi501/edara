@@ -872,7 +872,7 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
         self._spec = build_skill_spec(
             skill_id=("skill.proposal.experiment-design" if is_generic
                       else "skill.proposal.minimum-experiment"),
-            skill_version="v9" if composite == "v3" else "v8" if composite == "v2" else "v7" if composite else "v6",
+            skill_version="v10" if composite == "v4" else "v9" if composite == "v3" else "v8" if composite == "v2" else "v7" if composite else "v6",
             capability_id=capability_id,
             input_schema=(
                 {"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
@@ -948,7 +948,7 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
                              subject_api_catalog=self.subject_api_catalog)
         if self._generic:
             proposer_args.update(experiment_scope=selected_scope, scope_reason=selected_reason)
-        if self._composite in {'v2', 'v3'} and view is not None:
+        if self._composite in {'v2', 'v3', 'v4'} and view is not None:
             from .experiment_commitment import commitment_for_inputs
             commitment = commitment_for_inputs(view, call['inputs'])
             if commitment is not None:
@@ -1129,7 +1129,7 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         self._composite = composite
         self._spec = build_skill_spec(
             skill_id="skill.proposal.design-revise",
-            skill_version="v5" if composite == "v3" else "v4" if composite == "v2" else "v3" if composite else "v2",
+            skill_version="v6" if composite == "v4" else "v5" if composite == "v3" else "v4" if composite == "v2" else "v3" if composite else "v2",
             capability_id=DESIGN_REVISE_CAPABILITY,
             input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256", "experiment_plan_sha256": "sha256", "ledger_sha256": "sha256", "method_sha256": "sha256", "strategy_code": "integer"},
             output_schema={"ledger_sha256": "sha256", "revised_candidate_sha256": "sha256", "revised_experiment_sha256": "sha256", "revised_method_sha256": "sha256", "revision_sha256": "sha256"},
@@ -1198,7 +1198,7 @@ class ProposalDesignReviseSkill(_ProposalSkill):
             raise ArtifactValidationError('Linked revision requires actual open issues.')
         arguments = dict(candidate=candidate, method=method, experiment=experiment,
                          issues=issues, strategy=strategy)
-        if self._composite in {'v2', 'v3'}:
+        if self._composite in {'v2', 'v3', 'v4'}:
             from .execution_preflight import frozen_subject_config
             from .subject_api import subject_api_ports
             setting = frozen_subject_config(self.workspace.store.view())
@@ -1310,7 +1310,7 @@ class ProposalDesignCapabilityPack:
             ),
             ProposalDesignReviewSkill(
                 self.workspace, self.reviewer, self.proposer.identity,
-                execution_checks=self.composite in {'v2', 'v3'},
+                execution_checks=self.composite in {'v2', 'v3', 'v4'},
             ),
             ProposalDesignReviseSkill(self.workspace, self.proposer, composite=self.composite),
             ExecutionCardCompileSkill(self.workspace),

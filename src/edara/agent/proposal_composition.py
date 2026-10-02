@@ -17,6 +17,7 @@ SCHEMA = 'edara.proposal-composition/v1'
 IMPLEMENTATION = 'proposal-parts/v1'
 IMPLEMENTATION_V2 = 'proposal-parts/v2'
 IMPLEMENTATION_V3 = 'proposal-parts/v3'
+IMPLEMENTATION_V4 = 'proposal-parts/v4'
 DRAFT_FEEDBACK_VERSION = 'local-draft/v1'
 FEEDBACK_VERSION = 'explicit-contract/v1'
 LIMITS = (32768, 65536, 131072)
@@ -52,7 +53,7 @@ def validate_composition(value):
     fields = {'schema_version', 'implementation', 'operation', 'inputs_sha256', 'attempts',
               'recovery_call_ids', 'extra_attempts', 'payload_sha256'}
     if (not isinstance(value, dict) or set(value) != fields or value['schema_version'] != SCHEMA
-            or value['implementation'] not in {IMPLEMENTATION, IMPLEMENTATION_V2, IMPLEMENTATION_V3}
+            or value['implementation'] not in {IMPLEMENTATION, IMPLEMENTATION_V2, IMPLEMENTATION_V3, IMPLEMENTATION_V4}
             or value['operation'] not in {'design_experiment', 'revise_linked_design'}
             or not isinstance(value['attempts'], list) or not value['attempts']
             or type(value['extra_attempts']) is not int or not 0 <= value['extra_attempts'] <= MAX_EXTRA):
@@ -389,14 +390,16 @@ class _DraftRunner(_Runner):
     """New fixed workflow: retain complete candidates, ownership and call counters."""
     def __init__(self, port, operation, inputs):
         super().__init__(port, operation, inputs)
-        self.implementation = IMPLEMENTATION_V3
+        from .proposal_part_contract import VERSION, VERSION_V2
+        self.implementation = IMPLEMENTATION_V4 if port.parts_version == 'v4' else IMPLEMENTATION_V3
+        self.contract_version = VERSION_V2 if self.implementation == IMPLEMENTATION_V4 else VERSION
         self.strict = self.explicit_feedback = True
         self.root = digest(dict(implementation=self.implementation, operation=operation, inputs=inputs))
         self.cache, self.counts, self.history, self.pending_repairs, self.splits = {}, {}, {}, {}, {}
 
     def _save(self, node, dependencies, work, payload, status, issues, row, receipt, previous=None):
         from .proposal_part_contract import VERSION
-        record = dict(contract_version=VERSION, root_sha256=self.root, node_id=node,
+        record = dict(contract_version=self.contract_version, root_sha256=self.root, node_id=node,
             ordinal=row['ordinal'], attempt=row['attempt'], dependencies_sha256=digest(dependencies),
             work_sha256=digest(work), call_id=row['call_id'], candidate=deepcopy(payload),
             candidate_sha256=None if payload is None else digest(payload), status=status,
@@ -425,9 +428,11 @@ class _DraftRunner(_Runner):
         previous = self.pending_repairs.pop(node, None)
         assembly_repair = deepcopy(previous) if previous and previous.get('assembly_repair') else None
         limit = LIMITS[0]
-        if kind in {'core', 'analysis', 'protocol', 'execution', 'items', 'procedures'}:
+        typed = kind in {'core', 'analysis', 'protocol', 'execution', 'items', 'procedures'} or self.implementation == IMPLEMENTATION_V4
+        if typed:
             contract = dict(scientific_instructions=contract,
-                structural_contract=describe_part(kind, dependencies=dependencies, work=work))
+                structural_contract=describe_part(kind, dependencies=dependencies, work=work,
+                    contract_version=self.contract_version))
         if previous is not None:
             limit = previous.pop('requested_max_tokens')
         while self.counts.get(node, 0) < 3:
@@ -458,8 +463,8 @@ class _DraftRunner(_Runner):
                         'diagnostics while retaining corrected fields from error_history. Never return a fragment. '
                         'An assembly repair may change only fields owned by this part and reported diagnostics; '
                         'do not change frozen scientific decisions or experiment commitments.')
-                if kind in {'core', 'analysis', 'protocol', 'execution', 'items', 'procedures'}:
-                    validate_part(kind, payload, dependencies, work=work)
+                if typed:
+                    validate_part(kind, payload, dependencies, work=work, contract_version=self.contract_version)
                 validate(payload)
                 if assembly_repair is not None:
                     accepted = assembly_repair['unvalidated_candidate']
@@ -498,6 +503,8 @@ class _DraftRunner(_Runner):
                 self.history.setdefault(node, []).extend(dict(issue, call_id=call_id) for issue in issues)
             draft = self._save(node, dependencies, work, payload,
                 'validated' if status == 'completed' else 'unvalidated', issues, row, receipt)
+            if self.implementation == IMPLEMENTATION_V4 and any(i.get('owner') is None or i['kind'] != 'structural' for i in issues):
+                self.fail('Proposal part requires scientific revision or has an unowned contract error: ' + str(issues))
             if status == 'completed':
                 self.cache[node] = dict(binding=binding, payload=deepcopy(payload), dependencies=deepcopy(dependencies),
                     work=deepcopy(work), row=row, receipt=dict(receipt), draft=draft)
@@ -540,7 +547,7 @@ class _DraftRunner(_Runner):
 
 
 def _runner(port, operation, inputs):
-    return (_DraftRunner if getattr(port, 'parts_version', 'v1') == 'v3' else _Runner)(port, operation, inputs)
+    return (_DraftRunner if getattr(port, 'parts_version', 'v1') in {'v3', 'v4'} else _Runner)(port, operation, inputs)
 
 
 def scientific_manifest_from_base(base):
@@ -584,6 +591,10 @@ def _experiment(runner, inputs, *, base=None, authorized=None, scientific_overri
     from .proposal_model_ports import _experiment_contract
     from .proposal_contracts import _complete_procedure
     contract = _experiment_contract()
+    def bind_dependencies(value):
+        if runner.implementation == IMPLEMENTATION_V4:
+            return dict(value, upstream={key: deepcopy(inputs[key]) for key in ('candidate', 'method')})
+        return value
     result = {} if base is None else {k: deepcopy(v) for k, v in base.items()
         if k in CORE | ANALYSIS | EXECUTION | {'subject_api', 'execution_target', 'upgrade_conditions'}}
     selected = CORE | ANALYSIS | EXECUTION | {'subject_api', 'execution_target', 'upgrade_conditions'} if authorized is None else set(authorized)
@@ -613,11 +624,12 @@ def _experiment(runner, inputs, *, base=None, authorized=None, scientific_overri
                 for field in CORE | {'upgrade_conditions', 'execution_target'}:
                     if field not in selected and payload[field] != result.get(field):
                         raise ArtifactValidationError('Unselected core field changed during revision: ' + field)
-        core = runner.part('core', core_contract, dict(revision_base=result, authorized_fields=sorted(selected)), validate_core)
+        core_dependencies = dict(revision_base=result, authorized_fields=sorted(selected))
+        core = runner.part('core', core_contract, bind_dependencies(core_dependencies), validate_core)
         scientific = core['scientific_manifest']
         result.update({k: v for k, v in core.items() if k != 'scientific_manifest'})
     if selected & ANALYSIS:
-        analysis = runner.part('analysis', {k: contract[k] for k in ANALYSIS}, dict(basis=result, scientific_manifest=scientific),
+        analysis = runner.part('analysis', {k: contract[k] for k in ANALYSIS}, bind_dependencies(dict(basis=result, scientific_manifest=scientific)),
             lambda p: _analysis(p, result, scientific))
         result.update(analysis)
     if 'subject_api' in selected and result.get('execution_target') == 'subject_api':
@@ -638,7 +650,7 @@ def _experiment(runner, inputs, *, base=None, authorized=None, scientific_overri
             ' Omit items, metrics, repetitions and stop_conditions; the Harness adds them.',
             item_manifest='nonempty list of exactly {item_id,instruction,ground_truth_rule}; '
                 'freeze every planned item and its truth rule, without omitting any planned comparison.'),
-            dict(basis=result, scientific_manifest=scientific), lambda p: _protocol(p, result, inputs.get('subject_api_catalog', ()), scientific, strict=runner.strict))
+            bind_dependencies(dict(basis=result, scientific_manifest=scientific)), lambda p: _protocol(p, result, inputs.get('subject_api_catalog', ()), scientific, strict=runner.strict))
         if runner.strict:
             protocol = deepcopy(protocol)
             protocol['protocol']['conditions'] = [dict(row, instruction=frozen['definition'])
@@ -649,13 +661,13 @@ def _experiment(runner, inputs, *, base=None, authorized=None, scientific_overri
         items = []
         for first in range(0, len(protocol['item_manifest']), 4):
             items.extend(runner.batches(f'items/{first}', 'items', protocol['item_manifest'][first:first + 4],
-                dict(basis=result, scientific_manifest=scientific, protocol=protocol['protocol']), validate_item))
+                bind_dependencies(dict(basis=result, scientific_manifest=scientific, protocol=protocol['protocol'])), validate_item))
         result['subject_api'] = dict(protocol['protocol'], items=items, **{k: deepcopy(result[k]) for k in SHARED})
     if selected & EXECUTION:
         manifest = runner.part('execution', {k: contract[k] for k in EXECUTION if k != 'procedures'} | dict(
             procedure_manifest='ordered nonempty list of exactly {step_id,operation,depends_on,outputs,instruction}; '
                 'freeze step identities, dependencies and outputs before the full procedures.'),
-            dict(design=result, scientific_manifest=scientific), _execution)
+            bind_dependencies(dict(design=result, scientific_manifest=scientific)), _execution)
         def validate_procedure(supplied, row):
             _complete_procedure(row)
             if any(row[k] != supplied[k] for k in ('step_id', 'operation', 'depends_on', 'outputs')):
@@ -663,7 +675,7 @@ def _experiment(runner, inputs, *, base=None, authorized=None, scientific_overri
         procedures = []
         for first in range(0, len(manifest['procedure_manifest']), 4):
             procedures.extend(runner.batches(f'procedures/{first}', 'procedures', manifest['procedure_manifest'][first:first + 4],
-                dict(design=result, scientific_manifest=scientific, execution_manifest=manifest), validate_procedure))
+                bind_dependencies(dict(design=result, scientific_manifest=scientific, execution_manifest=manifest)), validate_procedure))
         result.update({k: manifest[k] for k in EXECUTION if k != 'procedures'}, procedures=procedures)
     if result.get('execution_target') == 'local_code':
         result['subject_api'] = None
@@ -736,38 +748,56 @@ def revise_linked_parts(port, *, candidate, method, experiment, issues, strategy
         if not required <= selected:
             raise ArtifactValidationError('Revision must authorize dependent fields: ' + ','.join(sorted(required - selected)))
         return value
-    manifest = runner.part('revision_manifest', dict(changed_fields={k: sorted(v) for k, v in allowed.items()},
-        responses='exactly one {issue_id,response} per original issue', reason='nonempty text',
-        scientific_manifest='optional complete revised {conditions,sampling,measurements}, same as the original scientific manifest; '
-            'include it when changing an authorized condition, sample count, analysis unit or measurement definition. '
-            'Unselected shared definitions must remain exactly unchanged.'),
-        dict(originals=inputs), validate_manifest)
-    effective = dict(candidate=deepcopy(candidate), method=deepcopy(method))
-    payload = dict(hypothesis=None, method=None, experiment=None, responses=manifest['responses'], reason=manifest['reason'])
-    for name, source in (('hypothesis', 'candidate'), ('method', 'method')):
-        fields = manifest['changed_fields'][name]
-        if fields:
-            patch = runner.part('revision_' + name, dict(exact_fields=fields,
-                instruction='Return only the complete replacement values for these authorized scientific fields.'),
-                dict(originals=inputs, manifest=manifest, effective=effective), lambda p, f=fields: _exact(p, f, 'Revision patch'))
-            payload[name] = patch
-            effective[source].update(patch)
-    selected = manifest['changed_fields']['experiment']
-    if selected:
-        # The original authorized ports remain fixed by the experiment; this
-        # stage performs design work only and never invokes them.
-        experimental_inputs = dict(candidate=effective['candidate'], method=effective['method'],
-            original_experiment=experiment, revision_manifest=manifest, issues=issues)
-        if subject_api_catalog is not None:
-            experimental_inputs['subject_api_catalog'] = list(subject_api_catalog)
-        parts = _experiment(runner, experimental_inputs, base=experiment, authorized=selected,
-            scientific_override=manifest.get('scientific_manifest'))
-        payload['experiment'] = {key: parts[key] for key in selected if key in parts}
+    def generate():
+        manifest = runner.part('revision_manifest', dict(changed_fields={k: sorted(v) for k, v in allowed.items()},
+            responses='exactly one {issue_id,response} per original issue', reason='nonempty text',
+            scientific_manifest='optional complete revised {conditions,sampling,measurements}, same as the original scientific manifest; '
+                'include it when changing an authorized condition, sample count, analysis unit or measurement definition. '
+                'Unselected shared definitions must remain exactly unchanged.'),
+            dict(originals=inputs), validate_manifest)
+        effective = dict(candidate=deepcopy(candidate), method=deepcopy(method))
+        payload = dict(hypothesis=None, method=None, experiment=None, responses=manifest['responses'], reason=manifest['reason'])
+        for name, source in (('hypothesis', 'candidate'), ('method', 'method')):
+            fields = manifest['changed_fields'][name]
+            if fields:
+                patch = runner.part('revision_' + name, dict(exact_fields=fields,
+                    instruction='Return only the complete replacement values for these authorized scientific fields.'),
+                    dict(originals=inputs, manifest=manifest, effective=effective), lambda p, f=fields: _exact(p, f, 'Revision patch'))
+                payload[name] = patch
+                if runner.implementation == IMPLEMENTATION_V4:
+                    from .proposal_part_contract import apply_revision_patch, rebind_revision_method
+                    effective[source] = apply_revision_patch('revision_' + name, patch,
+                        dict(originals=inputs, manifest=manifest, effective=effective))
+                    if name == 'hypothesis':
+                        effective['method'] = rebind_revision_method(effective['method'], effective['candidate'])
+                else:
+                    effective[source].update(patch)
+        selected = manifest['changed_fields']['experiment']
+        if selected:
+            # The original authorized ports remain fixed by the experiment; this
+            # stage performs design work only and never invokes them.
+            experimental_inputs = dict(candidate=effective['candidate'], method=effective['method'],
+                original_experiment=experiment, revision_manifest=manifest, issues=issues)
+            if subject_api_catalog is not None:
+                experimental_inputs['subject_api_catalog'] = list(subject_api_catalog)
+            parts = _experiment(runner, experimental_inputs, base=experiment, authorized=selected,
+                scientific_override=manifest.get('scientific_manifest'))
+            payload['experiment'] = {key: parts[key] for key in selected if key in parts}
+        return payload
     from .exploration_design import revise_linked_design
-    try:
-        revise_linked_design(candidate=candidate, method=method, experiment=experiment, payload=payload, issues=issues)
-    except StateStoreError:
-        raise
-    except ArtifactValidationError as error:
-        runner.fail('Assembled linked revision does not satisfy the complete contract: ' + str(error))
-    return runner.result(payload)
+    while True:
+        payload = generate()
+        try:
+            revise_linked_design(candidate=candidate, method=method, experiment=experiment, payload=payload, issues=issues)
+        except StateStoreError:
+            raise
+        except ArtifactValidationError as error:
+            if runner.implementation != IMPLEMENTATION_V4:
+                runner.fail('Assembled linked revision does not satisfy the complete contract: ' + str(error))
+            from .proposal_part_contract import diagnose_linked
+            diagnostics = diagnose_linked(candidate=candidate, method=method, experiment=experiment,
+                payload=payload, issues=issues)
+            runner.reopen(diagnostics or [dict(path='/', code='linked_contract', message=str(error),
+                owner=None, kind='scientific_revision')])
+            continue
+        return runner.result(payload)

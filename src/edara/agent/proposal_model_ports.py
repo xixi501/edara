@@ -153,7 +153,7 @@ class _ProposalModelPort:
         self.model = model
         self.identity = dict(identity)
         self.resource_summary = resource_summary
-        if parts_version not in {'v1', 'v2', 'v3'}:
+        if parts_version not in {'v1', 'v2', 'v3', 'v4'}:
             raise ValueError('Unsupported Proposal parts version.')
         self.parts_version = parts_version
 

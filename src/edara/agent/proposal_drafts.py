@@ -15,7 +15,9 @@ def validate(value):
         'dependencies_sha256', 'work_sha256', 'call_id', 'receipt_ref', 'candidate',
         'candidate_sha256', 'status', 'diagnostics', 'error_history', 'previous_draft_sha256'}
     if (not isinstance(value, dict) or set(value) != fields or value['schema_version'] != SCHEMA
-            or value['implementation'] != 'proposal-parts/v3'
+            or (value['implementation'], value['contract_version']) not in {
+                ('proposal-parts/v3', 'edara.proposal-part-contract/v1'),
+                ('proposal-parts/v4', 'edara.proposal-part-contract/v2')}
             or value['status'] not in {'unvalidated', 'validated', 'invalidated'}
             or type(value['ordinal']) is not int or value['ordinal'] < 0
             or type(value['attempt']) is not int or not 1 <= value['attempt'] <= 3
@@ -40,7 +42,7 @@ CODEC = ObjectCodec('proposal_draft', SCHEMA, validate, 'artifact_json')
 def validate_transition(view, batch):
     from .output_context import scientific_prompt
     from .model_transport import read_provider_delivery, provider_response_content, research_request_sha256
-    from .proposal_part_contract import VERSION, validate_part
+    from .proposal_part_contract import VERSION, VERSION_V2, validate_part
     from edara.llm.client import parse_json_response
     for update in batch.updates:
         if update.collection != COLLECTION:
@@ -53,7 +55,12 @@ def validate_transition(view, batch):
             raise StateStoreError('Proposal draft lacks its actual prepared invocation.')
         version = prepared['skill_spec']['skill_version']
         capability = prepared['invocation']['capability_id']
-        if (capability, version) not in {('proposal.experiment.design', 'v9'), ('proposal.design.revise', 'v5')}:
+        expected = {
+            ('proposal.experiment.design', 'v9'): ('proposal-parts/v3', VERSION),
+            ('proposal.design.revise', 'v5'): ('proposal-parts/v3', VERSION),
+            ('proposal.experiment.design', 'v10'): ('proposal-parts/v4', VERSION_V2),
+            ('proposal.design.revise', 'v6'): ('proposal-parts/v4', VERSION_V2)}.get((capability, version))
+        if expected != (value['implementation'], value['contract_version']):
             raise StateStoreError('Proposal local draft belongs to another contract version.')
         call = view.get('model_calls', value['call_id'])
         if call is None or call['phase'] not in {'received', 'committed'}:
@@ -63,7 +70,7 @@ def validate_transition(view, batch):
         inputs = body['inputs']; source = inputs['composition']
         if (not request['operation_id'].startswith(value['invocation_id'] + ':model:proposer:')
                 or request['operation_id'].rsplit(':', 1)[-1] != str(value['ordinal'])
-                or value['contract_version'] != VERSION
+                or source['implementation'] != value['implementation']
                 or any(value[k] != source[k] for k in ('root_sha256', 'node_id', 'attempt', 'dependencies_sha256'))
                 or value['dependencies_sha256'] != digest(inputs['dependencies'])
                 or value['work_sha256'] != digest(inputs.get('work'))):
@@ -86,9 +93,10 @@ def validate_transition(view, batch):
             candidate = None
         if candidate != value['candidate']:
             raise StateStoreError('Proposal draft candidate was not the complete source JSON.')
-        if value['status'] == 'validated' and value['node_id'].split('/')[0] in {
-                'core', 'analysis', 'protocol', 'items', 'execution', 'procedures'}:
-            validate_part(value['node_id'].split('/')[0], candidate, inputs['dependencies'], work=inputs.get('work'))
+        typed = value['node_id'].split('/')[0] in {'core', 'analysis', 'protocol', 'items', 'execution', 'procedures'} or value['implementation'] == 'proposal-parts/v4'
+        if value['status'] == 'validated' and typed:
+            validate_part(value['node_id'].split('/')[0], candidate, inputs['dependencies'], work=inputs.get('work'),
+                contract_version=value['contract_version'])
         if value['status'] != 'invalidated':
             expected_history = [*inputs.get('error_history', []),
                 *(dict(issue, call_id=value['call_id']) for issue in value['diagnostics'])]
@@ -96,11 +104,11 @@ def validate_transition(view, batch):
                 raise StateStoreError('Proposal draft diagnostic history differs from its original request and response.')
         if value['status'] == 'validated' and value['diagnostics']:
             raise StateStoreError('A structurally validated draft cannot carry unresolved diagnostics.')
-        if value['status'] == 'unvalidated' and candidate is not None and value['node_id'].split('/')[0] in {
-                'core','analysis','protocol','items','execution','procedures'}:
+        if value['status'] == 'unvalidated' and candidate is not None and typed:
             from .proposal_part_contract import PartContractError
             try:
-                validate_part(value['node_id'].split('/')[0], candidate, inputs['dependencies'], work=inputs.get('work'))
+                validate_part(value['node_id'].split('/')[0], candidate, inputs['dependencies'], work=inputs.get('work'),
+                    contract_version=value['contract_version'])
             except PartContractError as exc:
                 if not all(issue in value['diagnostics'] for issue in exc.issues):
                     raise StateStoreError('Proposal draft omitted its independently reproducible field diagnostics.')
@@ -125,7 +133,8 @@ def save(model, record, *, receipt=None):
     store = journal.store
     prepared = store.view().get('skill_invocations', model._operation_prefix)
     receipt = store.put_object('research_artifact', model.last_receipt if receipt is None else receipt)
-    value = validate(dict(schema_version=SCHEMA, implementation='proposal-parts/v3',
+    implementation = 'proposal-parts/v4' if record['contract_version'] == 'edara.proposal-part-contract/v2' else 'proposal-parts/v3'
+    value = validate(dict(schema_version=SCHEMA, implementation=implementation,
         invocation_id=model._operation_prefix, source_state_ref=prepared['invocation']['source_state_ref'],
         receipt_ref=receipt.as_dict(), **record))
     key = digest(value)

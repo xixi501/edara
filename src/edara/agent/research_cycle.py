@@ -227,7 +227,7 @@ def paper_ready(view, context=None):
     }
     card_scope = scope_keys & set(card)
     if card_scope:
-        if card_scope != scope_keys or plan.get('schema_version') != EXPERIMENT_PLAN_SCHEMA:
+        if card_scope != scope_keys or plan.get('schema_version') not in {EXPERIMENT_PLAN_SCHEMA,'edara.experiment-plan/v2'}:
             return False
         if any(card[key] != plan[key] for key in scope_keys):
             return False

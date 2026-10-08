@@ -189,8 +189,27 @@ def _item():
     return _object(dict(item_id=_subject_name(), prompt=_subject_text(), ground_truth=dict(type='any')))
 
 
+def _scheduled_subject_schema(*, part=False):
+    from .subject_schedule import SCHEMA
+    schema = _subject_schema(part=part)
+    schema['properties']['schema_version']['enum'] = [SCHEMA]
+    schema['properties']['shared_initial_judgments'] = dict(type='boolean',enum=[False])
+    reference = _object(dict(condition_id=_subject_name(),agent_id=_subject_name(),round=_integer(0,15),
+        replicate=dict(oneOf=[_integer(0,63),dict(type='string',enum=['same'])])))
+    turn = _object(dict(agent_id=_subject_name(),round=_integer(0,15),instruction=_subject_text(),
+        visible=_array(reference,0,unique=True),dependencies=_array(reference,0,unique=True),
+        parameters=deepcopy(schema['properties']['random_parameters']),
+        seeds=_array(_nullable(_integer(0,None))),share_with=_nullable(reference)))
+    condition = schema['properties']['conditions']['items']
+    condition['properties'].update(repetitions=_integer(1,64),turns=_array(turn))
+    condition['required'] = sorted([*condition['required'],'repetitions','turns'])
+    return schema
+
+
 def describe_part(part, *, dependencies=None, work=None, contract_version=VERSION):
     """Return the same machine-readable shape used by initial validation."""
+    if contract_version == VERSION_V3:
+        return describe_authoring(part, dependencies=dependencies, work=work)
     if contract_version == VERSION_V2:
         return _describe_v2(part, dependencies=dependencies or {}, work=work)
     if contract_version != VERSION:
@@ -198,7 +217,8 @@ def describe_part(part, *, dependencies=None, work=None, contract_version=VERSIO
     kind = part.split('/')[0]
     schemas = {
         'core': _core_schema, 'analysis': _analysis_schema,
-        'protocol': lambda: _object(dict(protocol=_subject_schema(part=True),
+        'protocol': lambda: _object(dict(protocol=(_scheduled_subject_schema(part=True)
+            if (dependencies or {}).get('authoring_capabilities') else _subject_schema(part=True)),
             item_manifest=_array(_object(dict(item_id=_subject_name(), instruction=_subject_text(),
                 ground_truth_rule=_subject_text())), 1, 256, identity='item_id'))),
         'execution': lambda: _object(dict(assets=_array(_asset(), 1, 64, identity='asset_id'),
@@ -357,6 +377,8 @@ def _protocol_rules(payload, issues, *, owner='protocol', catalog=None):
 
 def validate_part(part, payload, dependencies=None, *, work=None, contract_version=VERSION):
     """Validate one complete candidate without changing any supplied object."""
+    if contract_version == VERSION_V3:
+        return materialize_part(part, payload, dependencies, work=work)
     if contract_version == VERSION_V2:
         return _validate_v2(part, payload, dependencies or {}, work=work)
     if contract_version != VERSION:
@@ -431,7 +453,8 @@ def validate_subject_payload(value, *, contract_version=VERSION):
     if contract_version != VERSION:
         raise ArtifactValidationError('Unsupported Proposal part contract version.')
     issues = []
-    _check(value, _subject_schema(), '/subject_api', 'protocol', issues)
+    _check(value, _scheduled_subject_schema() if value.get('schema_version') == 'edara.subject-api-experiment/v3'
+        else _subject_schema(), '/subject_api', 'protocol', issues)
     if not issues:
         _protocol_rules(value, issues)
     if issues:
@@ -460,6 +483,13 @@ def diagnose_assembled(payload, *, candidate_sha256=None, method_sha256=None):
     if not isinstance(payload, dict):
         _issue(issues, '/', 'type', 'Expected an assembled object.', None)
         return issues
+    if 'preparation_requirements' in payload:
+        from .preparation import requirements
+        from .store_v2 import StateStoreError
+        try:requirements(payload['preparation_requirements'],experiment=True)
+        except StateStoreError as error:
+            _issue(issues,'/preparation_requirements','preparation_contract',str(error),'execution')
+        payload={k:v for k,v in payload.items() if k!='preparation_requirements'}
     metadata = {'schema_version', 'plan_id', 'candidate_sha256', 'method_sha256',
         'experiment_scope', 'scope_reason', 'source_state_ref', 'scope_state_ref_sha256', 'policy_view_sha256'}
     for name in sorted(set(payload) - (set(OWNERS) - {'scientific_manifest', 'subject_api.items'}) - metadata):
@@ -484,7 +514,9 @@ def diagnose_assembled(payload, *, candidate_sha256=None, method_sha256=None):
         else:
             _check(payload[name], schema, '/' + name, OWNERS[name], issues)
     if payload.get('execution_target') == 'subject_api':
-        _check(payload.get('subject_api'), _subject_schema(), '/subject_api', 'protocol', issues)
+        _check(payload.get('subject_api'), _scheduled_subject_schema()
+            if (payload.get('subject_api') or {}).get('schema_version') == 'edara.subject-api-experiment/v3'
+            else _subject_schema(), '/subject_api', 'protocol', issues)
     elif payload.get('execution_target') == 'local_code' and payload.get('subject_api') is not None:
         _issue(issues, '/subject_api', 'execution_target', 'Local code cannot carry Subject collection settings.', 'protocol')
     if issues:
@@ -535,14 +567,19 @@ REVISION_DEPENDENCIES = {
 }
 
 
-def _revision_fields():
+def _revision_fields(originals=None):
     from .proposal_skills import _HYPOTHESIS_MODEL_FIELDS, _METHOD_MODEL_FIELDS, _EXPERIMENT_MODEL_FIELDS
-    return dict(hypothesis=_HYPOTHESIS_MODEL_FIELDS, method=_METHOD_MODEL_FIELDS,
+    fields = dict(hypothesis=_HYPOTHESIS_MODEL_FIELDS, method=_METHOD_MODEL_FIELDS,
         experiment=_EXPERIMENT_MODEL_FIELDS - {'experiment_scope', 'scope_reason'})
+    originals=originals or {}
+    if originals.get('preparation_contract')=='native-preparation/v1' or any(
+            'preparation_requirements' in originals.get(key,{}) for key in ('method','experiment')):
+        for key in ('method','experiment'):fields[key]=fields[key] | {'preparation_requirements'}
+    return fields
 
 
 def _revision_schema(part, dependencies):
-    fields = _revision_fields()
+    fields = _revision_fields(dependencies.get('originals'))
     if part == 'revision_manifest':
         return _object(dict(changed_fields=_object({name: _array(_text(enum=sorted(keys)), 0,
             len(keys), unique=True) for name, keys in fields.items()}),
@@ -557,6 +594,8 @@ def _revision_schema(part, dependencies):
     for name in ('assumptions', 'unknowns', 'excluded_complexity', 'inputs', 'outputs'):
         if name in schema:
             schema[name] = _texts(empty=name not in {'inputs', 'outputs'})
+    if 'preparation_requirements' in schema:
+        schema['preparation_requirements']=_array(dict(type='object'),0)
     return _object({name: schema[name] for name in selected})
 
 
@@ -645,7 +684,7 @@ def _merged_revision_patch(part, payload, dependencies):
     body = {k: deepcopy(v) for k, v in original.items() if k not in {'method_id', 'schema_version'}}
     body.update(deepcopy(payload))
     body['candidate_sha256'] = canonical_sha256(candidate)
-    return build_method_design(**body)
+    return build_method_design(schema_version=original['schema_version'], **body)
 
 
 def _validate_v2(part, payload, dependencies, *, work):
@@ -697,17 +736,17 @@ def rebind_revision_method(method, candidate):
     original = validate_method_design(method)
     candidate = validate_hypothesis_candidate(candidate)
     body = {k: deepcopy(v) for k, v in original.items() if k not in {'method_id', 'schema_version'}}
-    return build_method_design(**dict(body, candidate_sha256=canonical_sha256(candidate)))
+    return build_method_design(schema_version=original['schema_version'], **dict(body, candidate_sha256=canonical_sha256(candidate)))
 
 
-def diagnose_linked(*, candidate, method, experiment, payload, issues):
+def diagnose_linked(*, candidate, method, experiment, payload, issues, legacy_unowned_scientific=True):
     """Locate only known structural fields; opaque scientific failures have no owner."""
     diagnostics = []
     if not isinstance(payload, dict) or set(payload) != {'hypothesis', 'method', 'experiment', 'responses', 'reason'}:
         _issue(diagnostics, '/', 'linked_shape', 'Linked revision requires its five complete output groups.', None)
         return diagnostics
     originals = dict(candidate=candidate, method=method, experiment=experiment, issues=issues)
-    fields = _revision_fields()
+    fields = _revision_fields(originals)
     manifest = dict(changed_fields={name: list(value) if isinstance(value, dict) else []
         for name in fields for value in [payload[name]]}, responses=payload['responses'], reason=payload['reason'])
     response_schema = _revision_schema('revision_manifest', {})['properties']
@@ -752,7 +791,7 @@ def diagnose_linked(*, candidate, method, experiment, payload, issues):
     from .skill_contracts import canonical_sha256
     found = diagnose_assembled(assembled, candidate_sha256=canonical_sha256(effective['candidate']),
         method_sha256=canonical_sha256(effective['method']))
-    diagnostics.extend(dict(row, kind='scientific_revision') if row['owner'] is None else row for row in found)
+    diagnostics.extend(dict(row, kind='scientific_revision') if legacy_unowned_scientific and row['owner'] is None else row for row in found)
     if diagnostics:
         return diagnostics
     from .exploration_design import revise_linked_design
@@ -761,3 +800,337 @@ def diagnose_linked(*, candidate, method, experiment, payload, issues):
     except ArtifactValidationError as exc:
         _issue(diagnostics, '/', 'linked_contract', str(exc), None, kind='scientific_revision')
     return diagnostics
+
+# V3 keeps authoritative inherited values out of the model's authoring object.
+VERSION_V3 = 'edara.proposal-part-contract/v3'
+VERSION_V4 = 'edara.proposal-part-contract/v4'
+REPAIR_SCHEMA = 'edara.proposal-field-repair/v1'
+
+
+def _without(schema, names):
+    result = deepcopy(schema)
+    for name in names:
+        result['properties'].pop(name, None)
+    result['required'] = [name for name in result['required'] if name not in names]
+    return result
+
+
+def describe_authoring(part, *, dependencies=None, work=None):
+    kind = part.split('/')[0]
+    result = _describe_v2(kind, dependencies=dependencies or {}, work=work)
+    result['schema_version'] = VERSION_V3
+    schema = result['output_schema']
+    inherited = {}
+    if kind == 'analysis':
+        # New operations use the native analysis contract; historical variants
+        # remain supported by their original part versions.
+        schema['properties']['analysis_plan'] = _without(
+            _analysis_schema()['properties']['analysis_plan']['oneOf'][-1],
+            {'schema_version', 'unit_of_analysis'})
+        schema['properties']['measurements']['items'] = _without(_measurement(), {'definition'})
+        inherited = {'/analysis_plan/schema_version': 'edara.api-analysis-plan/v2',
+            '/analysis_plan/unit_of_analysis': 'scientific_manifest.sampling.unit_of_analysis',
+            '/measurements/*/definition': 'scientific_manifest.measurements[metric].definition'}
+    elif kind == 'protocol':
+        schema['properties']['protocol'] = _without(schema['properties']['protocol'], {'schema_version'})
+        inherited = {'/protocol/schema_version': ('edara.subject-api-experiment/v3'
+            if (dependencies or {}).get('authoring_capabilities') else 'edara.subject-api-experiment/v2'),
+            '/protocol/conditions/*/instruction': 'scientific_manifest.conditions[condition_id].definition'}
+    elif kind == 'procedures':
+        schema['properties']['procedures']['items'] = _without(
+            schema['properties']['procedures']['items'], {'operation', 'depends_on', 'outputs'})
+        inherited = {f'/procedures/*/{name}': f'work[step_id].{name}'
+            for name in ('operation', 'depends_on', 'outputs')}
+    if kind=='execution' and (dependencies or {}).get('preparation_contract')=='native-preparation/v1':
+        from .preparation import requirement_contract
+        schema['properties']['preparation_requirements']=dict(type='array',minItems=0,
+            items=dict(type='object',additionalProperties=True),declaration_contract=requirement_contract(),
+            instruction='Declare collection prerequisites only. Missing inputs for this design require method revision.')
+        schema['required']=sorted([*schema['required'],'preparation_requirements'])
+        result['preparation_contract']='native-preparation/v1'
+    result['inherited_bindings'] = inherited
+    result['instruction'] = ('Return only authored fields. Inherited fields are materialized by code; '
+        'stable IDs are references and must cover the frozen manifest exactly. '
+        'Request scientific revision if the frozen definitions cannot support the intended analysis.')
+    return result
+
+
+def authoring_projection(part, candidate):
+    """Explicit projection for provenance/recovery; never marks a source valid."""
+    kind = part.split('/')[0]
+    result = deepcopy(candidate)
+    if not isinstance(result, dict):
+        return result
+    if kind == 'analysis':
+        if isinstance(result.get('analysis_plan'), dict):
+            for name in ('schema_version', 'unit_of_analysis'):
+                result['analysis_plan'].pop(name, None)
+        if isinstance(result.get('measurements'), list):
+            for row in result['measurements']:
+                if isinstance(row, dict):
+                    row.pop('definition', None)
+    elif kind == 'protocol' and isinstance(result.get('protocol'), dict):
+        result['protocol'].pop('schema_version', None)
+    elif kind == 'procedures' and isinstance(result.get('procedures'), list):
+        for row in result['procedures']:
+            if isinstance(row, dict):
+                for name in ('operation', 'depends_on', 'outputs'):
+                    row.pop(name, None)
+    return result
+
+
+def materialize_part(part, authored, dependencies=None, *, work=None):
+    """Validate authoring shape, copy frozen bindings, then use the full consumer."""
+    kind = part.split('/')[0]
+    dependencies = dependencies or {}
+    issues = []
+    _check(authored, describe_authoring(kind, dependencies=dependencies, work=work)['output_schema'],
+        '', kind, issues)
+    if issues:
+        raise PartContractError(issues)
+    result = deepcopy(authored)
+    if kind == 'analysis':
+        from .api_analysis import PLAN_SCHEMA_V2
+        scientific = dependencies['scientific_manifest']
+        expected = [row['metric'] for row in scientific['measurements']]
+        actual = [row['metric'] for row in result['measurements']]
+        _same(issues, actual, expected, '/measurements', kind)
+        if issues:
+            raise PartContractError(issues)
+        result['analysis_plan'].update(schema_version=PLAN_SCHEMA_V2,
+            unit_of_analysis=scientific['sampling']['unit_of_analysis'])
+        for row, frozen in zip(result['measurements'], scientific['measurements']):
+            row['definition'] = frozen['definition']
+    elif kind == 'protocol':
+        from .subject_api import SUBJECT_EXPERIMENT_SCHEMA_V2
+        result['protocol']['schema_version'] = ('edara.subject-api-experiment/v3'
+            if dependencies.get('authoring_capabilities') else SUBJECT_EXPERIMENT_SCHEMA_V2)
+    elif kind == 'procedures':
+        expected = [row['step_id'] for row in (work or [])]
+        actual = [row['step_id'] for row in result['procedures']]
+        _same(issues, actual, expected, '/procedures', kind)
+        if issues:
+            raise PartContractError(issues)
+        for row, frozen in zip(result['procedures'], work):
+            row.update({name: deepcopy(frozen[name]) for name in ('operation', 'depends_on', 'outputs')})
+    checked=result
+    if kind=='execution' and dependencies.get('preparation_contract')=='native-preparation/v1':
+        from .preparation import requirements
+        from .store_v2 import StateStoreError
+        try:requirements(result.get('preparation_requirements'),experiment=True)
+        except StateStoreError as error:
+            raise PartContractError([dict(path='/preparation_requirements',code='preparation_contract',
+                message=str(error),owner='execution',kind='structural')]) from error
+        checked={k:v for k,v in result.items() if k!='preparation_requirements'}
+    validate_part(kind, checked, dependencies, work=work, contract_version=VERSION_V2)
+    return result
+
+
+def _pointer_parts(path):
+    if not isinstance(path, str) or not path.startswith('/') or path == '/':
+        raise ArtifactValidationError('Field repair requires a non-root JSON pointer.')
+    return [piece.replace('~1', '/').replace('~0', '~') for piece in path[1:].split('/')]
+
+
+def _pointer_parent(value, path):
+    pieces = _pointer_parts(path)
+    parent = value
+    try:
+        for piece in pieces[:-1]:
+            parent = parent[int(piece)] if isinstance(parent, list) else parent[piece]
+        key = int(pieces[-1]) if isinstance(parent, list) else pieces[-1]
+        if not isinstance(parent, (dict, list)):
+            raise TypeError()
+        return parent, key
+    except (KeyError, IndexError, ValueError, TypeError) as exc:
+        raise ArtifactValidationError('Field repair path has no stable parent: ' + path) from exc
+
+
+def _owned_repair_path(kind, path):
+    pieces = _pointer_parts(path)
+    if kind == 'analysis':
+        if pieces[:2] in (['analysis_plan', 'unit_of_analysis'], ['analysis_plan', 'schema_version']):
+            return False
+        if len(pieces) >= 3 and pieces[0] == 'measurements' and pieces[2] in {'metric', 'definition'}:
+            return False
+    if kind == 'protocol' and (pieces[:2] == ['protocol', 'schema_version']
+            or len(pieces) >= 4 and pieces[:2] == ['protocol', 'conditions']
+                and pieces[3] in {'condition_id', 'instruction'}):
+        return False
+    if kind == 'procedures' and len(pieces) >= 3 and pieces[2] in {'step_id', 'operation', 'depends_on', 'outputs'}:
+        return False
+    return True
+
+
+def _reference_list(kind, dependencies, work):
+    if kind == 'analysis' and 'scientific_manifest' in dependencies:
+        return '/measurements', 'metric', [r['metric'] for r in dependencies['scientific_manifest']['measurements']]
+    if kind == 'protocol' and 'scientific_manifest' in dependencies:
+        return '/protocol/conditions', 'condition_id', [r['condition_id'] for r in dependencies['scientific_manifest']['conditions']]
+    if kind in {'items', 'procedures'} and work is not None:
+        identity = 'item_id' if kind == 'items' else 'step_id'
+        return '/' + kind, identity, [r[identity] for r in work]
+    return None
+
+
+def _reference_permissions(base, issue, binding):
+    """Diagnosed references can name only the existing authoritative identities."""
+    from .skill_contracts import canonical_sha256
+    if binding is None:
+        return None
+    container, identity, expected = binding
+    path = issue['path']
+    pieces, prefix = _pointer_parts(path), _pointer_parts(container)
+    leaf = len(pieces) == len(prefix) + 2 and pieces[:len(prefix)] == prefix and pieces[-1] == identity
+    if path != container and not leaf:
+        return None
+    parent, key = _pointer_parent(base, container)
+    rows = parent.get(key) if isinstance(parent, dict) else parent[key]
+    if path == container:
+        # Correct-position rows remain untouched. A mistyped reference is a
+        # leaf replacement; reordering/coverage needs a constrained whole list.
+        if (isinstance(rows, list) and len(rows) == len(expected)
+                and all(isinstance(row, dict) for row in rows)
+                and all(row.get(identity) == wanted or row.get(identity) not in expected
+                        for row, wanted in zip(rows, expected))):
+            values = {f'{container}/{index}/{identity}': wanted
+                for index, (row, wanted) in enumerate(zip(rows, expected)) if row.get(identity) != wanted}
+            if values:
+                return values, None
+        retained = {}
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict) and row.get(identity) in expected:
+                name = row[identity]
+                if name in retained:
+                    raise ArtifactValidationError('Ambiguous duplicate references require a precise row diagnostic.')
+                retained[name] = canonical_sha256(row)
+        return {}, dict(path=container, identity=identity, expected=expected, retained=retained)
+    if leaf:
+        try:
+            index = int(pieces[-2])
+            wanted = expected[index] if index >= 0 else None
+        except (ValueError, IndexError):
+            raise ArtifactValidationError('Reference repair index is outside its frozen manifest.')
+        if wanted is None:
+            raise ArtifactValidationError('Reference repair index is outside its frozen manifest.')
+        return {path: wanted}, None
+    return None
+
+
+def field_repair_plan(part, candidate, diagnostics, *, source_call_id, dependencies,
+                      work=None, inherited_confirmation=False, materialized_base=False):
+    """The executor derives permissions; the model cannot grant itself paths."""
+    from .skill_contracts import canonical_sha256
+    kind = part.split('/')[0]
+    project = inherited_confirmation or materialized_base
+    base = authoring_projection(kind, candidate) if project else deepcopy(candidate)
+    if not isinstance(base, dict):
+        raise ArtifactValidationError('A field repair requires one parsed candidate object.')
+    paths, removals = set(), set()
+    reference_values, reference_lists = {}, {}
+    if inherited_confirmation:
+        if kind != 'analysis':
+            raise ArtifactValidationError('Legacy inherited-definition confirmation is only defined for analysis.')
+        # These are the owned fields whose meaning depends on the frozen unit
+        # and metric definitions. Identities, definitions and scope stay fixed.
+        paths.update('/analysis_plan/' + name for name in (
+            'question', 'metrics', 'comparisons', 'uncertainty', 'missing_data_rule',
+            'critical_quantities', 'external_validation_cases', 'oracle_registry_id', 'oracle_parameters'))
+        for index, row in enumerate(base.get('measurements', [])):
+            if not isinstance(row, dict):
+                raise ArtifactValidationError('Inherited analysis has no stable measurement rows.')
+            paths.update(f'/measurements/{index}/' + name for name in ('inputs', 'aggregation', 'interpretation'))
+    else:
+        for issue in diagnostics:
+            path = issue.get('path')
+            if issue.get('owner') != kind or issue.get('kind') != 'structural' or path in {None, '/', kind}:
+                raise ArtifactValidationError('Field repair has no precise structural owner.')
+            reference = (_reference_permissions(base, issue, _reference_list(kind, dependencies, work))
+                if issue['code'] != 'extra_field' else None)
+            if reference is not None:
+                values, coverage = reference
+                reference_values.update(values)
+                paths.update(values)
+                if coverage:
+                    paths.add(coverage['path'])
+                    reference_lists[coverage['path']] = coverage
+                continue
+            if issue['code'] != 'extra_field' and not _owned_repair_path(kind, path):
+                raise ArtifactValidationError('Frozen bindings require their owning scientific revision.')
+            _pointer_parent(base, path)
+            (removals if issue['code'] == 'extra_field' else paths).add(path)
+    # A parent replacement cannot silently open fields independently frozen
+    # inside it. The final diff check below also checks every changed leaf.
+    all_paths = sorted(paths | removals)
+    if any(a != b and b.startswith(a + '/') for a in all_paths for b in all_paths):
+        raise ArtifactValidationError('Field repair permissions overlap.')
+    return dict(schema_version=REPAIR_SCHEMA, part=kind, base_candidate_sha256=canonical_sha256(candidate),
+        candidate_source_call_id=source_call_id, base_candidate=deepcopy(candidate),
+        allowed_paths=sorted(paths), allowed_removals=sorted(removals),
+        allowed_reference_values=reference_values, reference_list_constraints=reference_lists,
+        dependencies_sha256=canonical_sha256(dependencies), work_sha256=canonical_sha256(work),
+        confirmation_required=bool(inherited_confirmation), project_materialized_base=bool(project))
+
+
+def apply_field_replacements(part, response, plan):
+    """Apply complete values to an immutable baseline, never partial JSON."""
+    from .skill_contracts import canonical_sha256
+    from .proposal_composition import _changed_paths
+    fields = {'base_candidate_sha256', 'replacements', 'remove_paths', 'confirmed_frozen_dependencies'}
+    if not isinstance(response, dict) or set(response) != fields:
+        raise ArtifactValidationError('Field repair response requires its four exact fields.')
+    if response['base_candidate_sha256'] != plan['base_candidate_sha256']:
+        raise ArtifactValidationError('Field repair baseline differs.')
+    if canonical_sha256(plan['base_candidate']) != plan['base_candidate_sha256']:
+        raise ArtifactValidationError('Field repair baseline hash differs.')
+    if type(response['confirmed_frozen_dependencies']) is not bool or not response['confirmed_frozen_dependencies']:
+        raise ArtifactValidationError('Field repair must explicitly confirm the frozen dependencies.')
+    rows, removals = response['replacements'], response['remove_paths']
+    if not isinstance(rows, list) or not isinstance(removals, list):
+        raise ArtifactValidationError('Field replacements and removals must be lists.')
+    paths = []
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {'path', 'value'} or row['path'] not in plan['allowed_paths']:
+            raise ArtifactValidationError('Field repair attempted an unauthorized replacement.')
+        paths.append(row['path'])
+    if any(path not in plan['allowed_removals'] for path in removals):
+        raise ArtifactValidationError('Field repair attempted an unauthorized removal.')
+    if len(set([*paths, *removals])) != len(paths) + len(removals):
+        raise ArtifactValidationError('Field repair repeats a path.')
+    kind = part.split('/')[0]
+    base = (authoring_projection(kind, plan['base_candidate']) if plan['project_materialized_base']
+            else deepcopy(plan['base_candidate']))
+    result = deepcopy(base)
+    for row in rows:
+        parent, key = _pointer_parent(result, row['path'])
+        if isinstance(parent, list) and not 0 <= key < len(parent):
+            raise ArtifactValidationError('Field repair cannot extend or reorder a list by index.')
+        if row['path'] in plan['allowed_reference_values'] and row['value'] != plan['allowed_reference_values'][row['path']]:
+            raise ArtifactValidationError('Reference repair must use the exact frozen identity.')
+        coverage = plan['reference_list_constraints'].get(row['path'])
+        if coverage:
+            replacement = row['value']
+            if (not isinstance(replacement, list) or any(not isinstance(item, dict) for item in replacement)
+                    or [item.get(coverage['identity']) for item in replacement] != coverage['expected']):
+                raise ArtifactValidationError('Reference list repair must cover the frozen identities in order.')
+            for item in replacement:
+                name = item[coverage['identity']]
+                if name in coverage['retained'] and canonical_sha256(item) != coverage['retained'][name]:
+                    raise ArtifactValidationError('Reference list repair changed an unaffected scientific row.')
+        parent[key] = deepcopy(row['value'])
+    for path in removals:
+        parent, key = _pointer_parent(result, path)
+        if not isinstance(parent, dict) or key not in parent:
+            raise ArtifactValidationError('Only an explicitly diagnosed extra object field can be removed.')
+        del parent[key]
+    if (plan['project_materialized_base'] and kind == 'core'
+            and result.get('scientific_manifest') != base.get('scientific_manifest')):
+        raise ArtifactValidationError('Accepted scientific scope requires a scientific revision.')
+    for path in _changed_paths(base, result):
+        reference_change = path in plan['allowed_reference_values'] or any(
+            path == permitted or path.startswith(permitted + '/') for permitted in plan['reference_list_constraints'])
+        if path not in removals and not reference_change and not _owned_repair_path(kind, path):
+            raise ArtifactValidationError('Field repair changed a frozen identity or inherited value.')
+        if not any(path == allowed or path.startswith(allowed + '/') for allowed in [*paths, *removals]):
+            raise ArtifactValidationError('Field repair changed an unreported field.')
+    return result

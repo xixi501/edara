@@ -35,8 +35,8 @@ def test_request_allowance_counts_unknown_across_restart(tmp_path):
             ledger.bind_request('changed','d'*64,research_allowance=dict(grant,cost_limit_microusd=1000))
 
 
-@pytest.mark.parametrize('retrieval',['duplicates','zero','novel'])
-def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_path,monkeypatch,retrieval):
+@pytest.mark.parametrize('retrieval,development',[('duplicates',False),('zero',False),('novel',False),('novel',True)])
+def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_path,monkeypatch,retrieval,development):
     import native_proposal_fixture as f
     from test_agent_proposal_composition_native import configure_root
     from test_agent_native_proposal import advance_to
@@ -45,6 +45,23 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
     from edara.agent.turn_state import pending_turn
     from edara.agent.task_control import research_request_for_lineage
     configure_root(monkeypatch,allocation=True)
+    if development:
+        import json
+        from edara.agent.store_v2 import ObjectRef
+        from edara.agent.contracts import canonical_json_bytes
+        from edara.agent.task_state import CAPSULE_SCHEMA
+        from edara.agent.research_work_policy import POLICY
+        initialize = f.initialize_task
+        def development_root(store,root):
+            config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
+            config.update(proposal_consumer='proposal-evidence-routing/v2',work_policy=POLICY)
+            root['config_capsule'] = store.put_blob('run_capsule',CAPSULE_SCHEMA,canonical_json_bytes(config)).as_dict()
+            authorization=json.loads(store.read_blob(ObjectRef.parse(root['budget_capsule'])))
+            authorization['roles']['scientific_reviewer'].update(request_input_token_bound=200000,
+                model_context_window=1048576,output_reserve=131072,safety_margin=512,max_input_tokens=20000000)
+            root['budget_capsule']=store.put_blob('run_capsule',CAPSULE_SCHEMA,canonical_json_bytes(authorization)).as_dict()
+            initialize(store,root)
+        monkeypatch.setattr(f,'initialize_task',development_root)
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,transports=f.setup(store,initialize=True)
         loop.initialize_direction(created_at=f.NOW)
@@ -53,6 +70,8 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
         options=loop.kernel.prepare_turn(plan=read_plan(store.view())).legal_actions
         offered=next(a for a in options if a.get('evidence_need_schema'))
         chosen=need(offered['need_fields'][0])
+        if development:
+            chosen.update(schema_version='edara.policy-evidence-need/v2',focused_issue_ids=offered['need_issue_ids'])
         policy.transport.choose_action=lambda view,default:next(a for a in view['legal_actions'] if a.get('evidence_need_schema'))
         policy.transport.decision_transform=lambda view,action,decision:dict(decision,evidence_need=chosen)
         turn=loop.select_next(created_at=f.NOW,policy_model=policy)
@@ -151,6 +170,10 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
                 invocation = original_view.get('skill_invocations', query_id)['invocation']
                 assert invocation['plan_node_id'] == query['node_id']
                 query_calls.append((record, query_id))
+                if development:
+                    saved = store.read_object(ObjectRef.parse(record['request_ref']))
+                    assert 'original_materials' in saved['messages'][0]['content']
+                    assert chosen['question'] in saved['messages'][0]['content']
         assert query_calls
         assert store.view().reference('research_request_parent_returns',request['request_id']) is None
         for _ in range(160):
@@ -171,7 +194,7 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
         if retrieval=='novel':
             assert returned[0]['result']['evidence_refs']
             assert returned[0]['result']['reason_code'] in {'coverage_without_new_accepted_relations',
-                'reviewed_evidence_returned','reviewed_evidence_with_remaining_gaps'}
+                'reviewed_evidence_returned','reviewed_evidence_with_remaining_gaps','source_results_require_independent_review'}
         else:
             assert returned[0]['result']['reason_code']==('retrieval_added_no_new_readable_source' if retrieval=='duplicates'
                 else 'semantic_query_limit_without_candidates')
@@ -182,6 +205,30 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
         actions=loop.kernel.prepare_turn(plan=read_plan(store.view())).legal_actions
         assert any(a['capability_id'].startswith('proposal.') or a.get('action_id')=='agent.proposal.admit' for a in actions)
         assert returned[0]['request']['completion_conditions']==chosen['completion_conditions']
+        if development:
+            from edara.agent.evidence_need_context import bound_context, audit_context
+            from edara.agent.execution_state import read_skill_executions
+            covered=set()
+            for execution in read_skill_executions(store.view()):
+                call=execution['skill_invocation']
+                prepared=store.view().get('skill_invocations',call['invocation_id'])
+                frozen=store.view(StateRef.parse(call['source_state_ref']))
+                context=bound_context(frozen,prepared)
+                if context is None:
+                    continue
+                assert context['original_materials'] and context['request']['question']==chosen['question']
+                assert 'hypothesis' in context['scientific_obligation_rule']
+                covered.add(call['capability_id'])
+                for _,ref in store.view().references('model_calls'):
+                    journal=store.read_object(ref)
+                    sent=store.read_object(ObjectRef.parse(journal['request_ref']))
+                    if sent['operation_id'].startswith(call['invocation_id']+':model:'):
+                        audit_context(store.view(),prepared,sent.get('messages',[]),payload=sent.get('payload'))
+                        if 'messages' in sent:
+                            with pytest.raises(StateStoreError,match='omits'):
+                                audit_context(store.view(),prepared,[dict(content='original material removed')])
+            assert {'literature.query.plan','literature.passage.rank','evidence.statement.extract','evidence.relation.review'} <= covered
+            assert returned[0]['returned_materials']
         assert not store.view().references('subject_calls')
         assert store.verify()['verdict']=='passed'
 

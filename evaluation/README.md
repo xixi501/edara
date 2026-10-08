@@ -100,3 +100,32 @@ python tools/state_store_v2_benchmark.py --output-dir <new-external-directory> -
 | 迁移与早期阶段 | P24-X1—X8、T1—T13 及后续各阶段由 Registry 和冻结报告定义，不要求当前 runtime 执行已移除的旧入口 |
 
 BGE 专用资源和 Tectonic 导致的跳过须注明，不能算通过。原始失败、旧运行和历史评价保持原样；历史限制不继续约束已经批准的新实现。
+
+P24-X28 只做受影响范围验收：字段归属与补丁权限、真实规模无损输入、helper 子步复用及活动时限、逐响应草稿回放、完整历史修复续接与唯一谱系、预算及反馈接口。JUnit、独立复核与实际受测源码 hash 一同冻结；历史失败保留，最终通过证据不能用不存在的报告或重复次数代替。真实下一请求的零发送重建只证明容量可行；正式续接审计、真实生成和整体科学接受分别记录。
+
+P24-X29—X31 的定点验收使用不同题材的固定 fixture 和 run18 冻结大输入。依赖覆盖须检查缺失、错误引用、非局部限定、传递依赖、真实请求超限以及 inherited execution/compound 次数耗尽；混合 Proposer/Reviewer 请求与回执按真实角色审计，成功 analysis 不重生成。Policy 已知无可执行动作时新增 Policy 调用为零，旧版本按原语义回放。
+
+分批 Review 验证完整来源读取、独立覆盖、跨批反证与冲突指标、旧异议保留、必要原文回读、最终裁决来源及费用／次数跨重启累计。漏读、核验未完成、未解决冲突、处置无来源或最终输入超限都不得 accepted。测试只验证工程契约，不把 fake 模型的通过视为科学有效性或分批审查等效性的证据。
+
+审计缓存验证完整与尾部结果一致、哈希正确但业务非法的尾部、旧对象／外置 blob／投影／checkpoint 损坏、源码与验证器变化、缓存中断、恢复费用和次数不重置。首次完整审计、命中扫描和尾部重放分别计时；共享机器上的定点测试耗时不作为真实 run 的提速结论。保留首轮失败及修复后补验，源码与结构化报告一并绑定，不重跑无关全量或 wheel 检查。
+
+P24-X32／X33 分别记录开发工作策略和完整离线研究链的验收。至少覆盖首次工作超过历史 3／12、无进展重复、跨批反证、旧异议保留、科学拒绝与修订重审；repair、重启和重分包保留原工作、费用及失败。新 native 设计链必须实际消费新设计、依赖覆盖、分批 Review 和执行卡，旧长链不能代替。 格式转换回归须保留旧无效草稿和实际调用、拒绝改动科学内容，并验证新的步骤输入仍绑定独立覆盖。分析格式恢复要验证超过三次的不同实际修复，以及相同义务重复失败后 resume 零新增调用。设计停点源码升级要验证受审材料不变、同一 campaign 串行归属、完整审计与采集门禁；未放行科学修订须实际回到新设计停点。后续离线执行必须用正式 Docker 路径和独立分析参考验证，检查阴性／不确定结果与下一动作真正落地。真实 run18 的受审设计和实测费用独立记录，不能以 fake 测试通过代替。
+
+Structured wire validation checks exact JSON types, Unicode, list order, reserved-key literals, reference integrity, canonical reconstruction, historical wire replay and unchanged work accounting. Request byte savings are measured separately on frozen real inputs; engineering checks do not establish scientific equivalence of model reading behavior.
+
+
+### P24-X34 通用容量与金额预算验收
+
+定点测试使用 `test_unified_capacity.py` 与 `test_unified_capacity_native.py`：两组端点容量配置、累计调用／token 仅统计且美元预留仍硬阻止、未知请求费用继承、空正文／部分正文截断、共享扩容与无进展停止、正式 repair 继承失败 Reviewer 和成功材料、旧对象损坏仍由完整性扫描检出。历史模型预算、既有容量授权、有效预算投影、审计缓存与明确端点拒绝路径按影响范围回归。所有 pytest 均经 test runner；失败与修复后复测分开记录。
+
+`test_finish_interrupted_repair.py` 覆盖 repair 已提交后发布中断的独立进程恢复：沿原 claim、同一冻结源码完成审计和发布，拒绝源码或标记漂移，保留费用、调用和源头；重复完成不创建新的后继。
+
+真实验收单独保存源码冻结、最新暂停头、repair preview/apply、实际请求参数、供应商输入／推理／最终输出用量、结束原因、费用和耗时。fake/native 测试不证明真实端点接受容量，也不证明科学审查通过。查询计时分别记录首次与同快照重复读取的次数、字节数和耗时；完整审计及端到端准备时间另外实测，不用查询倍数替代。受审设计之前保留科学阻塞，实验放行前保持真实 Subject 为零。
+
+
+P24-X35 的定点验收覆盖完整来源生成、超限分批选择、直接整体审查与历史异议保留、正式修复继承、连续科学轮次及重复动作后的 Policy 选择。原生测试使用两种题材和 fake provider，包含拒绝、修订、重审、执行卡和设计阶段持久暂停。真实输入的容量探针与端点实际执行另行记录；工程测试不能代替独立科学裁决，也不能证明分批审查与单次全文审查的科学效果等价。
+
+P24-X36 使用 `test_received_review_repair.py` 验证已收响应的正式 repair、零新增调用消费与消费后容量重绑；`test_policy_evidence_need.py` 验证原文绑定、实际补证和返回；`test_evidence_need_progress.py` 验证来源进展与累计金额；`test_probability_analysis_registry.py`、`test_subject_schedule.py` 验证概率主／参考计算及统一请求轨迹；`test_joint_design_native.py` 验证两种题材的完整设计链。旧请求的真实保存响应须单独重建并核对，真实最终科学接受须由真实 Reviewer 回执证明。fake 测试不授予实验 release。
+
+
+Evidence-pair ranking preview (P24-X39) freezes the full candidate pool, rubric, top-three tie order and per-need payload batches before scores are available. The dedicated prepare/execute/replay runner writes only append-only paused-evaluation grants and results, using the existing journal, transports, network records and campaign ledger. Production selection remains disabled until quality and efficiency gates pass. Every known accepted pair must survive top-three selection; a failure stops further evaluation and activation. Reviewer requests contain no scores or selection-method labels. Only explicitly authorized limit amendments may increase the comparison suballocation or network ceiling, without changing the original cumulative budget. Admission must include the possible blind-review union and the predeclared omission audit, reusing identical existing judgments. Record exact scoring request counts separately from score-dependent review upper bounds. A work-quota failure blocks execution even when the monetary campaign has remaining funds. No evaluation result is a scientific relation or Gate outcome.

@@ -504,6 +504,11 @@ def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, m
             ResearchEvidenceAgentKernel().reduce_native_execution(view=store.view(),
                 invocation_id=invocation["invocation_id"], result=result, output_refs=output_refs)
         model.bind_execution(invocation["invocation_id"])
+        original_call = model.call
+        def repaired_consumer(**kwargs):
+            kwargs['system'] += '\nConsumer implementation changed after delivery.'
+            return original_call(**kwargs)
+        monkeypatch.setattr(model, 'call', repaired_consumer)
         assert skill.execute(invocation) == result
         assert model.call_ids == [saved_call] and len(requests) == 1
         plan = read_plan(store.view())

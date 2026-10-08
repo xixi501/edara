@@ -178,7 +178,9 @@ class ConnectionRecovery:
 
 
 def connection_status(view):
+    from .evaluation_closure import excluded_calls
+    excluded = excluded_calls(view)
     return [dict(call_id=r['call_id'],phase=r['phase'],attempts=r['attempts'],deadline=r['deadline'],
                  next_attempt_at=r['next_attempt_at'],last_error=r['last_error'])
             for _,ref in view.references('connection_recovery') if (r:=view.read_object(ref))
-            and view.get('model_calls',r['call_id'])['phase']=='prepared']
+            and r['call_id'] not in excluded and view.get('model_calls',r['call_id'])['phase']=='prepared']

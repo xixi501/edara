@@ -56,9 +56,9 @@ def test_readonly_open_defers_history_audit_but_checks_read_objects(tmp_path, mo
         with reopen(tmp_path, audit_on_open=False, expected_head=head) as store:
             assert store.view().get('records', 'one')['number'] == 2
             assert store.view(old).get('records', 'one')['number'] == 1
-    # Fast inspection is read-only; it cannot bypass audit before writing.
-    with pytest.raises(StateStoreError, match='Writable state'):
-        reopen(tmp_path, writable=True, audit_on_open=False)
+    # In-place recovery checks the current projection and validates new commits.
+    with reopen(tmp_path, writable=True, audit_on_open=False) as store:
+        assert store.head() == head
     with reopen(tmp_path, writable=True) as store:
         store._connection.execute('UPDATE objects SET payload=? WHERE digest=?',
                                   (b'broken', second.sha256))

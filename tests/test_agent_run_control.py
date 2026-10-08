@@ -278,3 +278,120 @@ def test_empty_policy_output_commits_feedback_and_new_process_corrects(tmp_path,
         assert transport.sends==1 and after['usage']['calls']==result['usage']['calls']+1
         assert len(store.view().references('output_feedback'))==1
         assert store.verify()['verdict']=='passed'
+
+
+@pytest.mark.parametrize('missing', ['graph', 'coverage'])
+def test_verified_partial_plan_cannot_offer_completion(missing):
+    from edara.agent.research_kernel import ResearchEvidenceAgentKernel
+    from edara.agent.research_capability_routing import research_node
+    from edara.agent.research_evidence_skills import EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY
+    capabilities = ['research.topic.frame']
+    if missing == 'coverage':
+        capabilities.append(EVIDENCE_GRAPH_CAPABILITY)
+    plan = dict(schema_version='edara.agent-plan-graph/v2', authority='agent', revision=1,
+        created_at=f.NOW, previous_state=None, plan_id='partial-after-reconsideration', nodes=[
+        research_node(capability, [], capability, state='verified') for capability in capabilities])
+    plan['nodes'].append(research_node('evidence.statement.extract', [], 'retired-failure', state='superseded'))
+    prepared = ResearchEvidenceAgentKernel().prepare_turn(plan=plan)
+    assert not any(a['action_type'] == 'propose_finish' for a in prepared.legal_actions)
+    assert not prepared.auto_action
+
+
+@pytest.mark.parametrize('missing', [True, False])
+def test_saved_premature_finish_pauses_without_completion_or_resend(tmp_path, monkeypatch, missing):
+    from edara.agent.run_control import CompletionMaterialsUnavailable
+    import edara.agent.native_proposal_state as proposal
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, *_ = f.setup(store, initialize=True)
+        for _ in range(96):
+            turn = loop.select_next(created_at=f.NOW, policy_model=policy)
+            if turn['selected_action']['action_type'] == 'propose_finish':
+                break
+            loop.step(created_at=f.NOW, policy_model=policy)
+        else:
+            pytest.fail('Fixture did not reach a saved finish decision')
+        sends = transport.sends
+        original_ref = store.view().reference('turn_decisions', turn['turn_id'])
+        error_type = CompletionMaterialsUnavailable if missing else StateStoreError
+        def unavailable(view):
+            raise error_type('Completion requires one active graph.')
+        with monkeypatch.context() as fault:
+            fault.setattr(proposal, 'target_completion', unavailable)
+            if not missing:
+                with pytest.raises(StateStoreError):
+                    loop.step(created_at=f.NOW, policy_model=policy)
+                assert pending_turn(store.view()) == turn
+                return
+            status = loop.step(created_at=f.NOW, policy_model=policy)
+        assert status['status'] == 'paused'
+        assert status['reason_code'] == 'completion_materials_unavailable'
+        assert pending_turn(store.view()) is None
+        assert store.view().reference('turn_decisions', turn['turn_id']) == original_ref
+        assert not store.view().references('completions')
+        assert not store.view().references('subject_calls')
+        assert transport.sends == sends
+        assert store.verify()['verdict'] == 'passed'
+
+
+@pytest.mark.parametrize('state,current,expected', [
+    ('superseded', True, True), ('invalidated', True, True),
+    ('verified', True, False), ('superseded', False, False)])
+def test_retired_search_outage_does_not_block_current_query(monkeypatch, state, current, expected):
+    from types import SimpleNamespace
+    from edara.agent import discovery_planning as discovery, research_capability_routing as routing
+    from edara.agent import policy_evidence_need as needs
+    from edara.agent.runtime import package_sources
+    topic = routing.research_node('research.topic.frame', [], 'current', state='verified')
+    search = routing.research_node('literature.search', [], 'old-query', state=state)
+    view = object()
+    receipt = dict(query_text='old query', candidates=[{'title':'prior paper'}], provider_attempts=[
+        dict(status='unavailable', result_count=0), dict(status='completed', result_count=5)])
+    source = {'runtime_schema':'edara.agent-runtime/v1', 'package_sources':package_sources()} if current else {'fixture':'old implementation'}
+    context = SimpleNamespace(plan=dict(revision=2, nodes=[topic,search]),
+        store=SimpleNamespace(view=view,source_manifest=source),
+        workspace=SimpleNamespace(read_json=lambda sha: receipt),
+        task_root={'allowed_capabilities':['literature.query.plan']})
+    monkeypatch.setattr(routing, 'outputs_by_node', lambda reader: {search['node_id']:{'search_receipt_sha256':'saved','candidate_count':0}})
+    monkeypatch.setattr(routing, 'execution_history', lambda reader: [])
+    monkeypatch.setattr(needs, 'query_available', lambda view: True)
+    monkeypatch.setattr(needs, 'developing_pending', lambda view: False)
+    actions = discovery.choices(context)
+    assert bool(actions) is expected
+    assert all(a['capability_id']=='literature.query.plan' for a in actions)
+
+
+def test_batch_cost_is_reused_but_later_commit_rechecks_budget(tmp_path, monkeypatch):
+    from edara.agent import run_control
+    from edara.agent.call_journal import ModelCallJournal
+    from edara.agent.model_budget_state import read_model_authorization
+    from edara.agent.task_state import read_task_root
+    with f.open_store(tmp_path, create=True) as store:
+        f.setup(store, initialize=True)
+        identity = read_model_authorization(store.view())['roles']['policy']['identity']
+        journal = ModelCallJournal(store)
+        calls = []
+        for index in range(2):
+            context = f.context_factory(store.view(), role='policy', system='Fixture', prompt='{}', identity=identity)
+            call = journal.prepare('cost-batch-' + str(index), context, parameters={'max_tokens': 20})
+            journal.dispatch(call)
+            journal.save_response(call, b'saved', usage={'input_tokens': 10, 'output_tokens': 2, 'total_tokens': 12})
+            calls.append(call)
+        scans, charge = [], [0]
+        def observe(view):
+            scans.append(view.state_ref)
+            return charge[0]
+        monkeypatch.setattr(run_control, 'run_model_cost', observe)
+        source = store.view().references('inputs')[0][1]
+        head = store.head()
+        journal.commit_science(calls, [StateUpdate('research_artifacts', 'cost-fixture', source)])
+        assert scans == [head]
+        assert all(journal.record(call)['phase'] == 'committed' for call in calls)
+        scans.clear()
+        charge[0] = read_task_root(store.view())['hard_budget']['max_cost_microusd'] + 1
+        context = f.context_factory(store.view(), role='policy', system='Fixture', prompt='{}', identity=identity)
+        next_head = store.head()
+        with pytest.raises(StateStoreError, match='monetary budget'):
+            journal.prepare('later-cost-check', context, parameters={'max_tokens': 20})
+        assert scans == [next_head]
+        assert store.head() == next_head
+        assert len(store.view().references('model_calls')) == 2

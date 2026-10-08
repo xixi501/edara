@@ -74,7 +74,11 @@ def model_authorization(config):
             for role, setting in config['roles'].items()})
     if 'decision_services' in config:
         value.update(schema_version=AUTHORIZATION_SCHEMA_V2, services=config['decision_services'])
-    return validate_model_authorization(value)
+    baseline = validate_model_authorization(value)
+    if 'model_capacity' in config:
+        from .model_capacity import _after
+        return _after(baseline, config['model_capacity'])
+    return baseline
 
 
 def validate_config(value, *, target=None):
@@ -82,6 +86,26 @@ def validate_config(value, *, target=None):
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
     fields = set(template('evidence-prefix')) - {'model_call_recovery'}
+    if isinstance(value, dict) and 'model_capacity' in value:
+        from .model_capacity import validate_profile, PROFILE_V2
+        from edara.llm.budget import cost_only
+        if (validate_profile(value['model_capacity'])['schema_version'] != PROFILE_V2
+                or value.get('work_policy') is None or value.get('campaign') is None
+                or not cost_only(value.get('billing_policy') or {})):
+            raise StateStoreError('Generic capacity requires development work and a shared monetary policy.')
+        fields.add('model_capacity')
+    if isinstance(value, dict) and 'context_wire_encoding' in value:
+        from .context_wire_policy import validate as validate_wire
+        validate_wire(value['context_wire_encoding'])
+        fields.add('context_wire_encoding')
+    if isinstance(value, dict) and 'work_policy' in value:
+        from .research_work_policy import validate as validate_work_policy
+        validate_work_policy(value['work_policy'])
+        fields.add('work_policy')
+    if isinstance(value, dict) and 'proposal_consumer' in value:
+        from .proposal_consumer import validate as validate_consumer
+        validate_consumer(value['proposal_consumer'])
+        fields.add('proposal_consumer')
     if isinstance(value, dict) and 'model_call_recovery' in value:
         from .model_recovery import validate_policy
         validate_policy(value['model_call_recovery'])

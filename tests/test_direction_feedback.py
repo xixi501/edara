@@ -109,3 +109,70 @@ def test_successor_executes_new_scientific_material_and_consumes_feedback(tmp_pa
                    if n['capability_id'] == 'agent.plan.extend')
         assert not store.view().references('subject_calls')
         assert store.verify()['verdict'] == 'passed'
+
+
+def test_reconsider_retires_failed_dependents_and_preserves_failure_history(tmp_path, monkeypatch):
+    import native_proposal_fixture as f
+    from test_agent_proposal_composition_native import configure_root
+    from test_agent_task_control import _install_control_menu
+    from test_agent_native_proposal import advance_to
+    from edara.agent.plan_state import read_plan
+    from edara.agent.execution_state import read_skill_executions
+    from edara.agent.skill_contracts import build_skill_result
+    from edara.agent.task_control import active_direction
+    import edara.agent.native_loop as native_module
+    import edara.agent.research_kernel as kernel_module
+
+    configure_root(monkeypatch, allocation=True)
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, _ = f.setup(store, initialize=True)
+        loop.initialize_direction(created_at=f.NOW)
+        advance_to(loop, policy, 'literature.query.plan')
+        skill = loop.registry.resolve('literature.query.plan')
+        execute = skill.execute
+        def fail(invocation):
+            completed = execute(invocation)
+            return build_skill_result(skill_spec=skill.skill_spec, invocation=invocation,
+                status='failed', outcome='not_assessed', failure_class='plan_error',
+                reason_code='model_output_invalid', outputs={}, output_artifact_sha256=[],
+                usage=completed['usage'], created_at=f.NOW)
+        monkeypatch.setattr(skill, 'execute', fail)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        before = store.head()
+        failed = next(n for n in read_plan(store.view())['nodes'] if n['state']=='failed')
+        assert failed['dependencies']
+        history_before = read_skill_executions(store.view())
+        direction_id = active_direction(store.view())['direction_id']
+        real_kernel = native_module.native_kernel
+        start = store.head().sequence
+        with monkeypatch.context() as menu:
+            _install_control_menu(store, menu)
+            control_kernel = native_module.native_kernel(store.view())
+            policy.transport.choose_action = lambda view, selected: next(a for a in view['legal_actions']
+                if a.get('control_kind') == 'reconsider_direction')
+            policy.transport.decision_transform = lambda view, selected, decision: decision | {'direction_assessment': assessment()}
+            loop.select_next(created_at=f.NOW, policy_model=policy)
+            boundary = store.head().sequence
+            loop.step(created_at=f.NOW, policy_model=policy)
+        kernel = lambda view: control_kernel if start <= view.state_ref.sequence <= boundary else real_kernel(view)
+        monkeypatch.setattr(native_module, 'native_kernel', kernel)
+        monkeypatch.setattr(kernel_module, 'native_kernel', kernel)
+        nodes = {n['node_id']:n for n in read_plan(store.view())['nodes']}
+        assert nodes[failed['node_id']]['state'] == 'superseded'
+        assert any(n['state']=='failed' for n in read_plan(store.view(before))['nodes'])
+        assert read_skill_executions(store.view()) == history_before
+        assert active_direction(store.view())['direction_id'] == direction_id
+        assert len([n for n in nodes.values() if n['state']=='ready' and n['capability_id']=='agent.plan.extend']) == 1
+        assert not store.view().references('subject_calls')
+        assert store.verify()['verdict'] == 'passed'
+
+
+def test_direction_retirement_preserves_unrelated_failures_and_invalidations():
+    from edara.agent.task_control import direction_retired_nodes
+    nodes = [dict(node_id='parent', state='verified', dependencies=[]),
+             dict(node_id='failed', state='failed', dependencies=['parent']),
+             dict(node_id='child', state='failed', dependencies=['failed']),
+             dict(node_id='unrelated', state='failed', dependencies=[]),
+             dict(node_id='invalid', state='invalidated', dependencies=['parent'])]
+    assert direction_retired_nodes(dict(nodes=nodes), retire_verified=True) == {'parent','failed','child'}
+    assert direction_retired_nodes(dict(nodes=nodes), retire_verified=False) == set()

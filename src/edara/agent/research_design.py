@@ -211,8 +211,11 @@ def derive_binding(view, call):
     topic = view.read_object(ObjectRef.parse(root['initial_input_capsules'][0]))
     if scope['topic'] != topic['topic']:
         raise StateStoreError('Research design scope differs from the captured topic.')
+    from .resume_state import current
+    source_identity = (view.reference('resume_implementation', 'current').sha256
+                       if current(view) is not None else root['kernel_capsule']['sha256'])
     basis = build_exploration_basis(source_run_id=view.state_ref.run_id,
-        source_state_ref=request['source_state_ref'], source_code_identity=root['kernel_capsule']['sha256'],
+        source_state_ref=request['source_state_ref'], source_code_identity=source_identity,
         topic_sha256=topic['source_sha256'], created_at=call['created_at'],
         materials=[available[key]['material'] for key in sorted(request['material_ids'])])
     bound = build_exploration_view(basis=basis, source_state_ref=call['source_state_ref'])

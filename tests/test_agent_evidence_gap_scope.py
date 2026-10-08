@@ -154,8 +154,18 @@ def test_invalid_supplement_scope_is_rejected_before_any_model_call(source, inva
         reviewer = GLMEvidenceReviewer(model)
         skill = EvidenceRelationReviewSkill(workspace, reviewer, reviewer.identity, native_gaps=True)
         selected = dict(relation_inputs, evidence_gap_sha256=gap_sha)
-    with pytest.raises(ArtifactValidationError, match="one open, planned atom"):
-        _execute(skill, selected)
+    before = deepcopy(workspace.values)
+    if stage == "extract":
+        result = _execute(skill, selected)
+        assert result["status"] == "failed"
+        assert result["reason_code"] == "evidence_gap_scope_invalid"
+        assert result["outcome"] == "not_assessed" and result["failure_class"] == "plan_error"
+        assert result["outputs"] == {} and result["output_artifact_sha256"] == []
+        assert result["usage"] == dict(executor_calls=1, model_calls=0, network_requests=0, cost_microusd=0)
+    else:
+        with pytest.raises(ArtifactValidationError, match="one open, planned atom"):
+            _execute(skill, selected)
+    assert workspace.values == before
     assert model.queries == []
 
 
@@ -222,7 +232,7 @@ def test_scoped_review_retains_other_relations_and_coverage_checks_the_full_plan
     history = [dict(skill_invocation=dict(capability_id="evidence.coverage.inspect"),
                     skill_result=result) for result in (before_coverage, coverage_result, coverage_result)]
     monkeypatch.setattr("edara.agent.research_capability_routing.execution_history", lambda _: history)
-    assert supplementation_exhausted(SimpleNamespace(store=object(), workspace=workspace))
+    assert supplementation_exhausted(SimpleNamespace(store=SimpleNamespace(view=SimpleNamespace(references=lambda _: (), get=lambda *_: None)), workspace=workspace))
 
 
 def test_relation_route_uses_its_extraction_dependency_not_latest_gap(monkeypatch):
@@ -255,10 +265,9 @@ def test_relation_route_uses_its_extraction_dependency_not_latest_gap(monkeypatc
             routing.EvidenceGraphCoordinator().prepare_invocation(context, dict(node, dependencies=deps))
 
 
-def test_old_skill_contracts_remain_self_contained_but_cannot_execute_as_new(source, monkeypatch):
+def test_old_skill_contracts_remain_self_contained_in_current_consumer(source):
     from edara.agent.execution_state import validate_prepared_skill
-    from edara.agent import native_loop
-    from edara.agent.store_v2 import StateStoreError
+    from edara.agent.resume_state import prepared_consumer
     workspace, inputs, _, _, _ = source
     extract_skill = EvidenceStatementExtractSkill(workspace, RecordingProposer(), native_gaps=True)
     fields = {k: v for k, v in extract_skill.skill_spec.items() if k not in {"schema_version", "skill_spec_id"}}
@@ -277,14 +286,13 @@ def test_old_skill_contracts_remain_self_contained_but_cannot_execute_as_new(sou
         prepared = dict(schema_version="edara.agent-prepared-skill/v2", skill_spec=old, invocation=call,
             node_ref=ObjectRef("legacy", "plan_node", "edara.agent-plan-node/v2", "b" * 64, 100).as_dict())
         assert validate_prepared_skill(prepared) == prepared
-        turn = dict(turn_id="old-turn", selected_action=dict(action_type="execute_skill",
-            capability_id=call["capability_id"], plan_node_id=call["plan_node_id"]))
-        monkeypatch.setattr(native_loop, "pending_turn", lambda _: turn)
-        view = SimpleNamespace(reference=lambda *_: prepared["node_ref"])
-        loop = SimpleNamespace(store=SimpleNamespace(view=lambda: view, read_object=lambda _: prepared),
-                               registry=SimpleNamespace(resolve=lambda _: new))
-        with pytest.raises(StateStoreError, match="Resumed Skill differs from its durable preparation"):
-            native_loop.NativeResearchLoop.execute_pending(loop, created_at=f.NOW)
+        current_spec = deepcopy(new.skill_spec)
+        original = deepcopy(prepared)
+        consumer = prepared_consumer(new, prepared)
+        assert consumer.skill_spec == old
+        assert new.skill_spec == current_spec
+        assert prepared == original
+
 
 
 def test_result_audit_rejects_an_unrequested_pair_but_preserves_old_contracts(source):
@@ -408,3 +416,27 @@ def test_historical_native_preparation_uses_its_persisted_spec(tmp_path):
         with pytest.raises(ArtifactValidationError, match="unsupported"):
             kernel.prepare_native_invocation(**args, skill_spec=unknown)
         assert all(store.read_object(ref).get("role") != "subject" for _, ref in store.view().references("model_requests"))
+
+
+@pytest.mark.parametrize("replacement", ["literature.atom.focus", "evidence.query.plan"])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_current_gap_does_not_reuse_coverage_before_replacement(source, monkeypatch, replacement, legacy):
+    from edara.agent import evidence_planning as planning, research_capability_routing as routing
+    from edara.agent.runtime import package_sources
+    workspace, inputs, _, _, gap = source
+    coverage = workspace.write_json({"open_gap_sha256": [inputs["evidence_gap_sha256"]]})["sha256"]
+    history = [dict(skill_invocation=dict(capability_id="evidence.coverage.inspect", plan_node_id="coverage"),
+                    skill_result=dict(status="completed", outputs=dict(open_gap_count=1, coverage_sha256=coverage))),
+               dict(skill_invocation=dict(capability_id=replacement, plan_node_id="replacement"),
+                    skill_result=dict(status="completed", outputs={}))]
+    monkeypatch.setattr(routing, "execution_history", lambda _: history)
+    sources = dict(package_sources())
+    if legacy:
+        sources["agent/evidence_planning.py"] = "0" * 64
+    context = SimpleNamespace(workspace=workspace, plan={"nodes": []},
+        store=SimpleNamespace(source_manifest={"package_sources": sources}))
+    before = deepcopy(history)
+    assert planning.current_gap(context) == (gap if legacy else None)
+    history.append(deepcopy(history[0]))
+    assert planning.current_gap(context) == gap
+    assert history[:-1] == before

@@ -49,12 +49,13 @@ def enabled(view):
     from .store_v2 import ObjectRef
     # Historical native authorities allowed an opaque registry capsule. Such
     # capsules authorize no new feedback contract; live registry matching remains strict.
-    if continued_skill_specs(view) is None:
+    specs = continued_skill_specs(view)
+    if specs is None:
         raw = view.read_blob(ObjectRef.parse(read_task_root(view)['skill_capsule']))
         if not raw.lstrip().startswith(b'['):
             return False
-    return any(spec['capability_id'] == 'proposal.experiment.design' and spec['skill_version'] in {'v8', 'v9', 'v10'}
-               for spec in effective_skill_specs(view))
+    return any(spec['capability_id'] == 'proposal.experiment.design' and spec['skill_version'] in {'v8', 'v9', 'v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16'}
+               for spec in (effective_skill_specs(view) if specs is None else specs))
 
 
 def commitment_for_inputs(view, inputs):

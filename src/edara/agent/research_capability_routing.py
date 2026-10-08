@@ -445,7 +445,7 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
         from .discovery_planning import active_discovery
         from .atomization_planning import active_atomization
         if (context.store.view.get('run_control', 'current') is not None
-                and (active_discovery(context.plan) or active_atomization(context.plan))):
+                and (active_discovery(context.plan) or active_atomization(context.plan, source=context.store))):
             return CapabilityReduction()
         node_id = str(execution["skill_invocation"]["plan_node_id"])
         nodes = {str(item["node_id"]): item for item in context.plan["nodes"]}
@@ -834,11 +834,13 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 parent = validate_literature_query_plan_v2(
                     _workspace_read_json(context, parent_sha)
                 )
+                from .proposal_consumer import joint
+                from .native_proposal_state import proposal_gap_reference
+                selected_gap = (proposal_gap_reference(store.view,node_id).sha256 if joint(store.view)
+                    else _latest_active_typed_artifact(context,validate_evidence_gap))
                 return {
                     "discovery_request_sha256": ZERO_SHA256,
-                    "evidence_gap_sha256": _latest_active_typed_artifact(
-                        context, validate_evidence_gap
-                    ),
+                    "evidence_gap_sha256": selected_gap,
                     "parent_plan_sha256": parent_sha,
                     "prior_model_failure_sha256": ZERO_SHA256,
                     "revision": int(parent["revision"]) + 1,
@@ -1029,7 +1031,7 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
         node_id = str(execution["skill_invocation"]["plan_node_id"])
         nodes = context.plan["nodes"]
         from .atomization_planning import active_atomization
-        if context.store.view.get('run_control', 'current') is not None and active_atomization(context.plan):
+        if context.store.view.get('run_control', 'current') is not None and active_atomization(context.plan, source=context.store):
             # These steps consume an already selected material/plan or request its independent review.
             mechanical = {FULLTEXT_ACQUIRE_CAPABILITY: PDF_PARSE_CAPABILITY,
                           ATOM_PLAN_CAPABILITY: ATOM_EXTRACT_CAPABILITY,
@@ -1131,8 +1133,9 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
                 from .run_control import remaining_budget
                 budget = remaining_budget(context.store.view)
                 inputs.update(remaining_cost_microusd=budget['cost_microusd'],
-                              remaining_model_calls=budget['model_calls'],
-                              remaining_tokens=budget['input_tokens'] + budget['output_tokens'])
+                              remaining_model_calls=-1 if budget['model_calls'] is None else budget['model_calls'],
+                              remaining_tokens=-1 if budget['input_tokens'] is None else
+                                  budget['input_tokens'] + budget['output_tokens'])
             elif capability == ATOM_FOCUS_CAPABILITY:
                 inputs['atom_set_sha256'] = ancestor(ATOM_EXTRACT_CAPABILITY, 'atom_set_sha256')
         return inputs
@@ -1429,6 +1432,10 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                 else None
             )
             if node_id.startswith(_PROPOSAL_REOPEN_SEARCH_PREFIX):
+                from .proposal_consumer import joint
+                from .native_proposal_state import proposal_gap_reference
+                selected_gap = (proposal_gap_reference(store.view,node_id).sha256 if joint(store.view)
+                    else _latest_active_typed_artifact(context,validate_evidence_gap))
                 return {
                     "atom_set_sha256": str(
                         latest_output(
@@ -1445,9 +1452,7 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                     "parsed_index_sha256": str(
                         dependency(PDF_PARSE_CAPABILITY, "parsed_index_sha256")
                     ),
-                    "evidence_gap_sha256": _latest_active_typed_artifact(
-                        context, validate_evidence_gap
-                    ),
+                    "evidence_gap_sha256": selected_gap,
                     **({"parsed_index_sha256s": parsed_sources} if native else {}),
                 }
             inputs = {
@@ -1477,7 +1482,7 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                 inputs["evidence_gap_sha256"] = gap_sha256 or ZERO_SHA256
             return inputs
         if capability_id == EVIDENCE_RELATION_CAPABILITY:
-            if relation_version not in {None, "v2", "v3", "v4"}:
+            if relation_version not in {None, "v2", "v3", "v4", "v5"}:
                 raise ArtifactValidationError("Evidence relation Skill version is unsupported.")
             if (relation_version != "v2"
                     and context.store.view.get("run_control", "current") is not None):

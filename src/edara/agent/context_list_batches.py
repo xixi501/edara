@@ -101,7 +101,7 @@ def request_messages(view, ref, plan, route):
 def routes(view, ref, plan):
     if work.work(plan) is None:
         return ()
-    if plan['implementation'] == 'context-manager/v3':
+    if plan['implementation'] in {'context-manager/v3', 'context-manager/v7'}:
         return capacity_routes(view, ref, plan)
     rows = records(view, ref)
     pending, _ = frontier(view, ref, plan)

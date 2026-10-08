@@ -12,6 +12,13 @@ def condition_agents(condition, agents):
 
 def observation_grid(*, items, conditions, agents, repetitions):
     """Enumerate observation identities; conditions contain effective rounds."""
+    if conditions and 'turns' in conditions[0]:
+        for item in items:
+            for condition in conditions:
+                for replicate in range(condition['repetitions']):
+                    for turn in condition['turns']:
+                        yield (item,condition['condition_id'],replicate,turn['agent_id'],turn['round'])
+        return
     for item in items:
         for replicate in range(repetitions):
             for condition in conditions:

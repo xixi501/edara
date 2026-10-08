@@ -109,6 +109,9 @@ def test_experiment_repair_menu_preserves_frozen_scope(tmp_path, original_scope)
     ) as store:
         task = payload(store)
         task["allowed_capabilities"] = sorted({"agent.plan.extend", EXPERIMENT_DESIGN_CAPABILITY})
+        task["config_capsule"] = store.put_blob(
+            "run_capsule", CAPSULE_SCHEMA, canonical_json_bytes(template("proposal-prefix"))
+        ).as_dict()
         initialize_task(store, task)
         plan_id = "plan-" + read_task_root(store.view())["task_id"].removeprefix("task-")
         nodes = [

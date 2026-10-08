@@ -388,6 +388,8 @@ class DeepSeekEvidenceProposer:
                 + " Remaining run allowance (available to spend, not spending to date; "
                 "1 USD = 1,000,000 cost_microusd; model_calls and tokens are also remaining "
                 "allowances). The transport separately enforces the cumulative campaign ceiling: "
+                + ("Null quotas are tracked without a separate cumulative stopping limit. "
+                   if any(v is None for v in remaining_budget.values()) else "")
                 + self._json(remaining_budget)
             ),
         )

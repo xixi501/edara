@@ -20,7 +20,8 @@ CAPSULE_SCHEMA = "edara.agent-context-capsule/v1"
 CAPSULE_V2_SCHEMA = "edara.agent-context-capsule/v2"
 CAPSULE_V3_SCHEMA = "edara.agent-context-capsule/v3"
 CAPSULE_V4_SCHEMA = "edara.agent-context-capsule/v4"
-NATIVE_CAPSULE_SCHEMAS = {CAPSULE_V2_SCHEMA, CAPSULE_V3_SCHEMA, CAPSULE_V4_SCHEMA}
+CAPSULE_V5_SCHEMA = "edara.agent-context-capsule/v5"
+NATIVE_CAPSULE_SCHEMAS = {CAPSULE_V2_SCHEMA, CAPSULE_V3_SCHEMA, CAPSULE_V4_SCHEMA, CAPSULE_V5_SCHEMA}
 SOURCE_COLUMNS = ['source_index', 'source_group', 'field', 'text', 'required']
 
 
@@ -88,6 +89,26 @@ def validate_context_plan(value: object) -> dict[str, object]:
               "required_ids", "optional_ids", "batch_target", "source_hashes", "strategy",
               "turn_id", "prepared_ref", "operation_id", "system", "prompt", "snapshot", "implementation",
               "cause", "call_id", "research_goal"}
+    if isinstance(value, dict) and 'work_policy' in value:
+        from .research_work_policy import validate
+        validate(value['work_policy']); fields.add('work_policy')
+    if isinstance(value, dict) and value.get('implementation') in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}:
+        fields.update({'helper_limits', 'helper_lineage'})
+        limits = value.get('helper_limits')
+        if (not isinstance(limits, dict) or set(limits) != {'max_rounds', 'extractor_timeout_seconds',
+                'coverage_timeout_seconds', 'active_timeout_ms'} or limits['max_rounds'] != (None if value['implementation'] == 'context-manager/v6' else 3)
+                or value['implementation'] == 'context-manager/v6' and 'work_policy' not in value
+                or any(type(n) is not int or n <= 0 for k,n in limits.items() if k != 'max_rounds')
+                or limits['active_timeout_ms'] != 3000 * (limits['extractor_timeout_seconds'] + limits['coverage_timeout_seconds'])):
+            raise StateStoreError('Helper active-time authorization differs.')
+        lineage = value.get('helper_lineage')
+        if (not isinstance(lineage, dict) or set(lineage) != {'source_context_ids', 'inherited_rounds', 'inherited_activity_ms'}
+                or not isinstance(lineage['source_context_ids'], list)
+                or any(not isinstance(i, str) or not re.fullmatch(r'[a-f0-9]{64}', i) for i in lineage['source_context_ids'])
+                or len(set(lineage['source_context_ids'])) != len(lineage['source_context_ids'])
+                or type(lineage['inherited_rounds']) is not int or lineage['inherited_rounds'] < 0
+                or lineage['inherited_activity_ms'] is not None and (type(lineage['inherited_activity_ms']) is not int or lineage['inherited_activity_ms'] < 0)):
+            raise StateStoreError('Helper recovery allowance has an invalid lineage.')
     if not isinstance(value, dict) or set(value) not in (fields, fields | {'capacity_diagnostic'}) or value["schema_version"] != CONTEXT_PLAN_SCHEMA:
         raise StateStoreError("Context plan fields or schema differ.")
     _state_ref_dict(value["state_ref"])
@@ -111,7 +132,7 @@ def validate_context_plan(value: object) -> dict[str, object]:
         raise StateStoreError("Context plan strategy is invalid.")
     prepared = ObjectRef.parse(value['prepared_ref'])
     if (prepared.run_id != value['state_ref']['run_id']
-            or value['implementation'] not in {'context-manager/v2', 'context-manager/v3'}):
+            or value['implementation'] not in {'context-manager/v2', 'context-manager/v3', 'context-manager/v4', 'context-manager/v5', 'context-manager/v6', 'context-manager/v7'}):
         raise StateStoreError('Context plan execution or implementation differs.')
     if any(not isinstance(value[k], str) or not value[k] for k in ('turn_id', 'operation_id', 'system', 'prompt')):
         raise StateStoreError('Context plan lacks its exact pending request.')
@@ -612,7 +633,8 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
                           request_prompt: str | None = None,
                           compact_request: bool = False,
                           optional_token_target: int | None = None,
-                          capture_sources: bool = False) -> dict[str, object]:
+                          capture_sources: bool = False,
+                          wire_encoding: str | None = None) -> dict[str, object]:
     if type(token_limit) is not int or token_limit <= 0:
         raise StateStoreError("Context token limit must be a positive integer.")
     if optional_token_target is not None and (
@@ -621,6 +643,14 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
         raise StateStoreError('Optional context target must fit the request budget.')
     if not instructions.strip() or not model_identity or not tokenizer_identity:
         raise StateStoreError("Context instructions and model identity are required.")
+    from .context_encoding import WIRE_ENCODING, LITERAL_WIRE, render_wire_body
+    from .context_structured_encoding import WIRE_ENCODING as STRUCTURED_WIRE
+    from .context_wire_policy import READABLE_FIRST
+    readable_first = wire_encoding == READABLE_FIRST
+    if readable_first:
+        wire_encoding = LITERAL_WIRE
+    if wire_encoding is not None and (wire_encoding not in {WIRE_ENCODING, STRUCTURED_WIRE, LITERAL_WIRE} or not capture_sources):
+        raise StateStoreError('Versioned wire encoding requires captured sources.')
     selected: list[MemoryHit] = []
     query = result.query.text if request_prompt is None else request_prompt
     structured_query = False
@@ -642,7 +672,8 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
         if request_token_limit is not None:
             body['source_columns'] = SOURCE_COLUMNS
         from .context_encoding import render_body
-        rendered = (render_body(body, references=True) if reference_encoding else
+        rendered = (render_wire_body(body, encoding=wire_encoding)[0] if wire_encoding else
+                    render_body(body, references=True) if reference_encoding else
                     canonical_json_bytes(body).decode().strip() if structured_query else canonical_bytes(body).decode())
         return [{"role": "system", "content": instructions}, {"role": "user", "content": rendered}]
 
@@ -654,8 +685,9 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
 
     def retrieval_tokens(hits):
         from .context_encoding import render_body
-        return count_tokens([{'role':'user','content':render_body(
-            {'source_columns':SOURCE_COLUMNS,'sources':sources(hits)}, references=reference_encoding)}])
+        body = {'source_columns':SOURCE_COLUMNS,'sources':sources(hits)}
+        rendered = render_wire_body(body, encoding=wire_encoding)[0] if wire_encoding else render_body(body, references=reference_encoding)
+        return count_tokens([{'role':'user','content':rendered}])
 
     def fits(hits):
         if request_token_limit is None:
@@ -670,7 +702,7 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
     required = [hit for hit in result.hits if hit.required]
     retrieval_limit = min(token_limit, request_token_limit or token_limit)
     if (compact_request and request_token_limit is not None and request_prompt is not None
-            and not fits(required)):
+            and (wire_encoding is not None or not fits(required))):
         # A JSON document nested as a string pays for every escaped quote and
         # newline again. Render the same document directly before giving up.
         # Only canonical whole documents qualify: their exact original prompt
@@ -687,14 +719,24 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
         # revisions that benefit most from removing JSON escaping overhead.
         if isinstance(document, dict) and document:
             query, structured_query = document, True
-    if capture_sources and compact_request and not fits(required):
+    if readable_first and not fits(required):
+        wire_encoding = STRUCTURED_WIRE
+    if capture_sources and compact_request and wire_encoding is None and not fits(required):
         reference_encoding = True
     if {hit.memory_id for hit in required} != set(result.query.required_ids) or not fits(required):
         raise ContextBudgetExceeded("Required evidence and instructions exceed the context budget.")
     selected.extend(required)
     omitted = []
+    # The explicit new wire policy stops optional enrichment when the complete
+    # mandatory request already reaches its optional target. Mandatory sources
+    # and the full scientific query remain intact; omissions remain recorded.
+    skip_optional = ((wire_encoding == STRUCTURED_WIRE or readable_first) and optional_token_target is not None
+                     and tokens(selected) >= optional_token_target)
     for hit in result.hits:
         if hit.required:
+            continue
+        if skip_optional:
+            omitted.append(hit.memory_id)
             continue
         if (fits([*selected, hit]) and (optional_token_target is None
                 or tokens([*selected, hit]) <= optional_token_target)):
@@ -716,14 +758,24 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
     if capture_sources:
         if request_token_limit is None:
             raise StateStoreError('Source capture requires a frozen request bound.')
-        payload.update(schema_version=CAPSULE_V4_SCHEMA,
+        if wire_encoding:
+            reference_encoding = render_wire_body(dict(query=query, sources=sources(selected), source_columns=SOURCE_COLUMNS), encoding=wire_encoding)[1]
+        payload.update(schema_version=CAPSULE_V5_SCHEMA if wire_encoding else CAPSULE_V4_SCHEMA,
             query_encoding='references' if reference_encoding else 'json' if structured_query else 'text',
             fragments=[dict(hit.descriptor, relations=[]) for hit in selected],
             omitted_fragments=[dict(hit.descriptor, relations=[]) for hit in result.hits if hit.memory_id in omitted])
+    if wire_encoding:
+        payload["wire_encoding"] = wire_encoding
+    if (isinstance(query,dict) and isinstance(query.get('inputs'),dict)
+            and 'literal_context_repair' in query['inputs'] and wire_encoding != LITERAL_WIRE):
+        raise ContextBudgetExceeded('The complete literal-context remedy exceeds its input allowance.')
     return validate_context_capsule({**payload, "capsule_sha256": digest(payload)})
 
 
 def validate_context_capsule(value: object) -> dict[str, object]:
+    from .evidence_pair_evaluation import CHAT_SCHEMA, validate_chat
+    if isinstance(value, dict) and value.get('schema_version') == CHAT_SCHEMA:
+        return validate_chat(value)
     from .decisions import CAPSULE_SCHEMA as DECISIONS_SCHEMA, validate_capsule
     if isinstance(value, dict) and value.get("schema_version") == DECISIONS_SCHEMA:
         return validate_capsule(value)
@@ -737,7 +789,13 @@ def validate_context_capsule(value: object) -> dict[str, object]:
         if (type(value.get('retrieval_token_count')) is not int or type(value.get('retrieval_token_limit')) is not int
                 or not 0 <= value['retrieval_token_count'] <= value['retrieval_token_limit'] <= value['token_limit']):
             raise StateStoreError('Retrieval context budget is invalid.')
-    direct_sources = isinstance(value, dict) and value.get('schema_version') == CAPSULE_V4_SCHEMA
+    direct_sources = isinstance(value, dict) and value.get('schema_version') in {CAPSULE_V4_SCHEMA, CAPSULE_V5_SCHEMA}
+    if isinstance(value, dict) and value.get('schema_version') == CAPSULE_V5_SCHEMA:
+        fields.add('wire_encoding')
+        from .context_encoding import WIRE_ENCODING, LITERAL_WIRE
+        from .context_structured_encoding import WIRE_ENCODING as STRUCTURED_WIRE
+        if value.get('wire_encoding') not in {WIRE_ENCODING, STRUCTURED_WIRE, LITERAL_WIRE}:
+            raise StateStoreError('Context wire encoding is unsupported.')
     if direct_sources:
         fields |= {'fragments', 'omitted_fragments', 'query_encoding'}
         if value.get('query_encoding') not in {'text', 'json', 'references'}:
@@ -797,7 +855,12 @@ def validate_context_capsule(value: object) -> dict[str, object]:
     structured = value['schema_version'] == CAPSULE_V3_SCHEMA or (direct_sources and
         (value['query_encoding'] == 'json' or references and isinstance(content.get('query'), dict)))
     from .context_encoding import render_body
-    rendered = (render_body(content, references=True) if references else
+    from .context_encoding import render_wire_body
+    wire = value['schema_version'] == CAPSULE_V5_SCHEMA
+    if wire and render_wire_body(content, encoding=value['wire_encoding'])[1] != references:
+        raise StateStoreError('Context wire representation is not the smallest complete encoding.')
+    rendered = (render_wire_body(content, encoding=value['wire_encoding'])[0] if wire else
+                render_body(content, references=True) if references else
                 canonical_json_bytes(content).decode().strip() if structured
                 else canonical_bytes(content).decode())
     if (not isinstance(content, dict) or set(content) != message_fields
@@ -853,6 +916,9 @@ def validate_context_transition(view: StateReadView, batch: CommitBatch) -> None
 
 
 def validate_captured_sources(view, capsule):
+    from .evidence_pair_evaluation import CHAT_SCHEMA, validate_bound
+    if capsule['schema_version'] == CHAT_SCHEMA:
+        return validate_bound(view, capsule)
     from .decisions import CAPSULE_SCHEMA as DECISIONS_SCHEMA, validate_bound_context
     if capsule["schema_version"] == DECISIONS_SCHEMA:
         return validate_bound_context(view, capsule)
@@ -865,7 +931,7 @@ def validate_captured_sources(view, capsule):
     groups = {}
     for index, (raw, quote) in enumerate(zip(capsule["source_refs"], captured)):
         ref = ObjectRef.parse(raw)
-        direct_sources = capsule['schema_version'] == CAPSULE_V4_SCHEMA
+        direct_sources = capsule['schema_version'] in {CAPSULE_V4_SCHEMA, CAPSULE_V5_SCHEMA}
         item = (capsule['fragments'][index] if direct_sources else validate_memory_item(view.read_object(ref)))
         if (capsule["role"] not in item["roles"] or item["research_scope"] != capsule["research_scope"]
                 or item["status"] != "active" or (not direct_sources and view.reference("memories", item["memory_id"]) != ref)):
@@ -886,7 +952,7 @@ def validate_captured_sources(view, capsule):
             raise StateStoreError("Captured quote differs from its original source span.")
     if required != set(capsule['required_ids']):
         raise StateStoreError('Captured required citations differ from the declared set.')
-    if capsule['schema_version'] == CAPSULE_V4_SCHEMA:
+    if capsule['schema_version'] in {CAPSULE_V4_SCHEMA, CAPSULE_V5_SCHEMA}:
         for item in capsule['omitted_fragments']:
             if capsule['role'] not in item['roles'] or item['status'] != 'active':
                 raise StateStoreError('Omitted fragment is outside the captured role scope.')
@@ -904,3 +970,5 @@ def context_query(value):
     from .context_encoding import capsule_body
     query = capsule_body(value)['query']
     return canonical_json_bytes(query).decode().strip() if isinstance(query, dict) else query
+
+CAPSULE_V5_CODEC = ObjectCodec("context_capsule", CAPSULE_V5_SCHEMA, validate_context_capsule)

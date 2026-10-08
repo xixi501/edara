@@ -170,6 +170,9 @@ def native_policy_messages(state, policy_view):
     body = json.loads(prompt)
     if any(a.get('evidence_need_schema') for a in policy_view['legal_actions']):
         from .policy_evidence_need import INSTRUCTION as need_instruction
+        from .policy_evidence_need import INSTRUCTION_V2, SCHEMA_V2
+        if any(a.get('evidence_need_schema') == SCHEMA_V2 for a in policy_view['legal_actions']):
+            need_instruction = INSTRUCTION_V2
         body['evidence_need_instruction'] = need_instruction
     from .policy_evidence_need import feedback as request_feedback
     returns = request_feedback(state)
@@ -260,6 +263,8 @@ def revise_linked_design(*, candidate, method, experiment, payload, issues):
     base = {'hypothesis': candidate, 'method': method, 'experiment': experiment}
     fields = {'hypothesis': _HYPOTHESIS_MODEL_FIELDS, 'method': _METHOD_MODEL_FIELDS,
               'experiment': _EXPERIMENT_MODEL_FIELDS}
+    for name in ('method','experiment'):
+        if 'preparation_requirements' in base[name]:fields[name]=fields[name] | {'preparation_requirements'}
     changed = []
     replacements = {}
     for name, keys in fields.items():
@@ -300,7 +305,7 @@ def revise_linked_design(*, candidate, method, experiment, payload, issues):
         if 'method' in changed:
             body.update(replacements['method'])
         body['candidate_sha256'] = canonical_sha256(revised['hypothesis'])
-        revised['method'] = build_method_design(**body)
+        revised['method'] = build_method_design(schema_version=method['schema_version'], **body)
     body = {k:v for k,v in experiment.items() if k not in {'plan_id', 'schema_version'}}
     if 'experiment' in changed:
         body.update(replacements['experiment'])
@@ -315,7 +320,7 @@ def revise_linked_design(*, candidate, method, experiment, payload, issues):
                 method_sha256=canonical_sha256(revised['method']))
     revised['experiment'] = (
         build_experiment_plan(**body)
-        if experiment.get('schema_version') == EXPERIMENT_PLAN_SCHEMA
+        if experiment.get('schema_version') in {EXPERIMENT_PLAN_SCHEMA,'edara.experiment-plan/v2'}
         else build_complete_experiment_plan(**body)
     )
     body = dict(schema_version=REVISION_SCHEMA, base={k:canonical_sha256(v) for k,v in base.items()},

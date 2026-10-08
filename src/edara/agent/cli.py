@@ -2,9 +2,14 @@
 from __future__ import annotations
 import argparse
 import json
+import sys
 from pathlib import Path
 from . import runtime
 from .store_v2 import StateRef, StateStoreError
+
+
+def _audit_progress(record):
+    print(json.dumps(dict(audit_progress=record), ensure_ascii=False), file=sys.stderr, flush=True)
 
 
 def parser():
@@ -32,22 +37,29 @@ def parser():
 
     research = commands.add_parser('research', help='原始 Topic 主入口；使用唯一权威 StateStore')
     research_commands = research.add_subparsers(dest='research_command', required=True)
+    from .resource_cli import add_parsers
+    add_parsers(research_commands)
+    from .batch import add_parsers as add_batch_parsers
+    add_batch_parsers(research_commands)
     research_run = research_commands.add_parser('run', help='从原始 topic 创建新的 run')
     research_run.add_argument('--topic', required=True, type=Path)
     research_run.add_argument('--config', required=True, type=Path)
     research_run.add_argument('--reference', action='append', default=[],
                               help='未核验研究线索 URL；可重复提供')
     research_run.add_argument('--run-dir', required=True, type=Path)
-    research_resume = research_commands.add_parser('resume', help='完整审计后恢复 run')
+    research_run.add_argument('--until', choices=['design_ready'])
+    research_resume = research_commands.add_parser('resume', help='验证完整历史后恢复 run')
     research_resume.add_argument('--run-dir', required=True, type=Path)
     research_resume.add_argument('--until', choices=['design_ready'])
+    research_resume.add_argument('--audit-cache-dir', type=Path,
+        help='兼容旧参数；默认原目录恢复不使用审计缓存，完整检查请用 research audit')
     recovery = research_commands.add_parser('recovery', help='Explicit bounded research-call recovery authorization')
     recovery_commands = recovery.add_subparsers(dest='recovery_command', required=True)
     enable = recovery_commands.add_parser('enable')
     enable.add_argument('--run-dir', required=True, type=Path)
     enable.add_argument('--expected-state-ref', required=True)
     enable.add_argument('--reason', required=True)
-    capacity = research_commands.add_parser('model-capacity', help='Explicit branch-local Proposer output capacity')
+    capacity = research_commands.add_parser('model-capacity', help='Explicit branch-local model capacity and development quota policy')
     capacity_commands = capacity.add_subparsers(dest='capacity_command', required=True)
     for name in ('preview', 'apply'):
         command = capacity_commands.add_parser(name)
@@ -59,6 +71,13 @@ def parser():
             command.add_argument('--preview', required=True, type=Path)
             command.add_argument('--expected-state-ref', required=True)
             command.add_argument('--reason', required=True)
+            command.add_argument('--audit-cache-dir', type=Path,
+                help='显式信任的本机审计缓存目录；未指定时完整审计后写入授权')
+    budget_policy = research_commands.add_parser('budget-policy', help='Bind the authorized shared monetary policy without resetting charges')
+    budget_policy.add_argument('--run-dir', required=True, type=Path)
+    budget_policy.add_argument('--expected-state-ref', required=True)
+    budget_policy.add_argument('--expected-receipt-sha256', required=True)
+    budget_policy.add_argument('--reason', required=True)
     stage = research_commands.add_parser('stage', help='Release one reviewed design boundary')
     stage_commands = stage.add_subparsers(dest='stage_command', required=True)
     release = stage_commands.add_parser('release')
@@ -66,6 +85,25 @@ def parser():
     release.add_argument('--execution-card-sha256', required=True)
     release.add_argument('--expected-state-ref', required=True)
     release.add_argument('--reason', required=True)
+    evaluation = research_commands.add_parser('pair-evaluation', help='Frozen paused Jev comparison; no scientific Gate writes')
+    evaluation.add_argument('evaluation_command', choices=['prepare', 'authorize-limits', 'execute', 'replay', 'close'])
+    evaluation.add_argument('--run-dir', required=True, type=Path)
+    evaluation.add_argument('--protocol', required=True, type=Path)
+    evaluation.add_argument('--output', required=True, type=Path)
+    evaluation.add_argument('--reason')
+    evaluation.add_argument('--network-limit', type=int)
+    evaluation.add_argument('--comparison-limit-microusd', type=int)
+    evaluation.add_argument('--expected-state-ref')
+    continuation = research_commands.add_parser('work-continuation', help='Append budget-bound work or request recovery allowance')
+    continuation.add_argument('continuation_command', choices=['preview', 'apply', 'recover', 'review-preview', 'review-apply', 'trial-close-preview', 'trial-close-apply', 'review-cycle-preview', 'review-cycle-apply', 'method-document-preview', 'method-document-apply', 'review-citation-preview', 'review-citation-apply', 'review-reasoning-preview', 'review-reasoning-apply', 'review-formal-preview', 'review-formal-apply', 'review-round-close-preview', 'review-round-close-apply', 'review-preflight-close-preview', 'review-preflight-close-apply', 'review-missing-preview', 'review-missing-apply'])
+    continuation.add_argument('--run-dir', required=True, type=Path)
+    continuation.add_argument('--input', type=Path)
+    continuation.add_argument('--output', required=True, type=Path)
+    continuation.add_argument('--expected-state-ref')
+    continuation.add_argument('--call-id')
+    continuation.add_argument('--stream', action='store_true', help='Authorize delivery-only streaming for one exhausted header-timeout recovery')
+    continuation.add_argument('--double-response-timeout', action='store_true', help='Authorize one bounded deadline doubling after a streaming total timeout')
+    continuation.add_argument('--reason')
     research_pause = research_commands.add_parser('pause', help='在当前响应落盘后暂停后台研究')
     research_pause.add_argument('--run-dir', required=True, type=Path)
     research_pause.add_argument('--reason', required=True)
@@ -82,8 +120,27 @@ def parser():
         if name == 'restore':
             command.add_argument('--preview', required=True, type=Path)
             command.add_argument('--output', required=True, type=Path)
+    repair = research_commands.add_parser('repair', help='Audited engineering repair continuation')
+    repair_commands = repair.add_subparsers(dest='repair_command', required=True)
+    for name in ('preview', 'apply'):
+        command = repair_commands.add_parser(name)
+        command.add_argument('--run-dir', required=True, type=Path)
+        command.add_argument('--output', required=True, type=Path)
+        if name == 'preview':
+            command.add_argument('--changes', required=True, type=Path)
+            command.add_argument('--reason', required=True)
+            command.add_argument('--work-policy', choices=['budget_and_progress', 'budget_and_progress_full_input'])
+            command.add_argument('--context-wire-encoding', choices=['utf8-structured/v1','utf8-readable-first/v1'])
+        else:
+            command.add_argument('--preview', required=True, type=Path)
+            command.add_argument('--expected-state-ref', required=True)
+            command.add_argument('--audit-cache-dir', type=Path,
+                help='显式信任的本机审计缓存目录；完整审计成功后保存可复用前缀')
     research_status = research_commands.add_parser('status', help='快速读取指定状态；不代表完整审计')
     add_read_command(research_status)
+    research_status.add_argument('--watch', action='store_true')
+    research_status.add_argument('--interval', type=float, default=5)
+    research_status.add_argument('--format', choices=['text','json'], default='text')
     research_audit = research_commands.add_parser('audit', help='完整审计 run')
     add_read_command(research_audit)
     research_export = research_commands.add_parser('export', help='导出指定状态的 run 材料')
@@ -105,6 +162,7 @@ def parser():
         command.add_argument('--artifact', required=True, help='目标产物 SHA-256')
         command.add_argument('--instructions', required=True)
         command.add_argument('--execution', help='存在多个生产记录时指定 invocation_id')
+        command.add_argument('--preparation-review', help='准备诊断绑定的已完成 Review invocation_id；保留未完成父修订')
         command.add_argument('--format', choices=('json', 'text'), default='json')
         if name == 'apply':
             command.add_argument('--expected-state-ref', required=True, help='预览时的完整 StateRef JSON')
@@ -127,12 +185,109 @@ def execute(args):
     action = args.command
     if args.command == 'research':
         action = getattr(args, f'{args.command}_command')
+    if action == 'batch':
+        from .batch import handle
+        return handle(args)
+    if action == 'status' and getattr(args, 'watch', False):
+        from .status_watch import watch
+        return watch(args.run_dir, interval=args.interval, json_output=args.format == 'json')
+    if action in {'resources', 'requests', 'preparation'}:
+        from .resource_cli import handle
+        return handle(args)
+    if action == 'pair-evaluation':
+        from . import evidence_pair_evaluation as evaluation
+        from edara.artifacts import atomic_write_json
+        applying = args.evaluation_command in {'execute', 'authorize-limits', 'close'}
+        # Use the existing in-place resume checks; research audit remains explicit.
+        with runtime.open_store(args.run_dir, writable=applying, audit_on_open=False) as store:
+            protocol = json.loads(args.protocol.read_bytes())
+            if args.evaluation_command == 'close':
+                from .evaluation_closure import close
+                result = close(store, evaluation.digest(protocol), expected_state_ref=json.loads(args.expected_state_ref),
+                               reason=args.reason, created_at=runtime.now())
+            elif args.evaluation_command == 'authorize-limits':
+                result = evaluation.apply_limits(store,network_limit=args.network_limit,
+                    comparison_limit=args.comparison_limit_microusd,expected_state=json.loads(args.expected_state_ref),
+                    reason=args.reason,created_at=runtime.now())
+            elif args.evaluation_command == 'prepare':
+                result = evaluation.preview(store.view(), protocol)
+            else:
+                if applying and not args.reason:
+                    raise StateStoreError('Evaluation execution requires an explicit authorization reason.')
+                result = evaluation.execute(store, protocol, replay_only=not applying, reason=args.reason)
+            atomic_write_json(args.output, result)
+            return result, 0
+    if action == 'work-continuation':
+        from . import work_continuation as continuation
+        from edara.artifacts import atomic_write_json
+        with runtime.open_store(args.run_dir, writable=args.continuation_command not in {'preview', 'review-preview', 'trial-close-preview', 'review-cycle-preview', 'method-document-preview', 'review-citation-preview', 'review-reasoning-preview', 'review-formal-preview', 'review-round-close-preview', 'review-preflight-close-preview', 'review-missing-preview'}, audit_on_open=False) as store:
+            if args.continuation_command in {'review-missing-preview', 'review-missing-apply'}:
+                from . import review_missing_recovery, review_reasoning_recovery
+                value=json.loads(args.input.read_bytes())
+                result=(review_missing_recovery.preview(store.view(),value['invocation_id'],value['phase'])
+                    if args.continuation_command=='review-missing-preview' else
+                    review_reasoning_recovery.apply(store,value,reason=args.reason,created_at=runtime.now()))
+            elif args.continuation_command in {'review-round-close-preview', 'review-round-close-apply', 'review-preflight-close-preview', 'review-preflight-close-apply'}:
+                from . import review_round_closure
+                value=json.loads(args.input.read_bytes())
+                result=(review_round_closure.preview(store.view(),value['invocation_id'],**({'preflight':True} if args.continuation_command=='review-preflight-close-preview' else {}))
+                    if args.continuation_command in {'review-round-close-preview','review-preflight-close-preview'} else
+                    review_round_closure.apply(store,value,reason=args.reason,created_at=runtime.now()))
+            elif args.continuation_command in {'review-formal-preview', 'review-formal-apply'}:
+                from . import review_formal_recovery
+                value=json.loads(args.input.read_bytes())
+                result=(review_formal_recovery.preview(store.view(),value['invocation_id'],value['phase'])
+                    if args.continuation_command=='review-formal-preview' else
+                    review_formal_recovery.apply(store,value,reason=args.reason,created_at=runtime.now()))
+            elif args.continuation_command in {'review-reasoning-preview', 'review-reasoning-apply'}:
+                from . import review_reasoning_recovery
+                value=json.loads(args.input.read_bytes())
+                result=(review_reasoning_recovery.preview(store.view(),value['invocation_id'],value['phase'],value['proof_call_id'])
+                    if args.continuation_command=='review-reasoning-preview' else
+                    review_reasoning_recovery.apply(store,value,reason=args.reason,created_at=runtime.now()))
+            elif args.continuation_command in {'review-citation-preview', 'review-citation-apply'}:
+                from . import review_citation_recovery
+                value = json.loads(args.input.read_bytes())
+                result = (review_citation_recovery.preview(store.view(), value['invocation_id'], value['phase'])
+                    if args.continuation_command == 'review-citation-preview' else
+                    review_citation_recovery.apply(store, value, reason=args.reason, created_at=runtime.now()))
+            elif args.continuation_command in {'method-document-preview', 'method-document-apply'}:
+                from . import method_document_recovery
+                value = json.loads(args.input.read_bytes())
+                result = (method_document_recovery.preview(store.view(), value['invocation_id'])
+                    if args.continuation_command == 'method-document-preview' else
+                    method_document_recovery.apply(store, value, reason=args.reason, created_at=runtime.now()))
+            elif args.continuation_command in {'review-cycle-preview', 'review-cycle-apply'}:
+                from . import review_cycle
+                result = (review_cycle.preview(store.view()) if args.continuation_command == 'review-cycle-preview' else
+                    review_cycle.apply(store, json.loads(args.input.read_bytes()), reason=args.reason, created_at=runtime.now()))
+            elif args.continuation_command in {'review-preview', 'review-apply'}:
+                from . import review_handoff
+                value = json.loads(args.input.read_bytes())
+                result = (review_handoff.preview(store.view(), value['invocation_id']) if args.continuation_command == 'review-preview' else
+                    review_handoff.apply(store, value, reason=args.reason, created_at=runtime.now()))
+            elif args.continuation_command in {'trial-close-preview', 'trial-close-apply'}:
+                from . import review_trial_closure
+                value = json.loads(args.input.read_bytes())
+                result = (review_trial_closure.preview(store.view(), value['invocation_id'],
+                    target=value['target'], instructions=value['instructions'], execution_id=value.get('execution_id'))
+                    if args.continuation_command == 'trial-close-preview' else
+                    review_trial_closure.apply(store, value, reason=args.reason, created_at=runtime.now()))
+            elif args.continuation_command == 'recover':
+                result = continuation.extend_recovery(store, args.call_id, expected_state_ref=json.loads(args.expected_state_ref), reason=args.reason, created_at=runtime.now(), stream=args.stream, double_response_timeout=args.double_response_timeout)
+            elif args.continuation_command == 'apply':
+                result = continuation.apply(store, json.loads(args.input.read_bytes()), reason=args.reason, created_at=runtime.now())
+            else:
+                result = continuation.preview(store.view(), json.loads(args.input.read_bytes()))
+            atomic_write_json(args.output, result)
+            return result, 0
     if action == 'model-capacity':
         from . import model_capacity
         from edara.artifacts import atomic_write_json
         applying = args.capacity_command == 'apply'
         with runtime.open_store(args.run_dir, writable=applying, audit_on_open=applying,
-                                incremental_audit=applying) as store:
+                audit_cache_dir=args.audit_cache_dir if applying else None,
+                audit_progress=_audit_progress if applying else None) as store:
             if applying:
                 result = model_capacity.apply(store, json.loads(args.preview.read_bytes()),
                     expected_state_ref=json.loads(args.expected_state_ref), reason=args.reason, created_at=runtime.now())
@@ -140,6 +295,16 @@ def execute(args):
                 result = model_capacity.preview(store.view(), json.loads(args.profile.read_bytes()))
                 atomic_write_json(args.output, result)
             return result, 0
+    if action == 'budget-policy':
+        from .model_capacity import cost_only
+        from .campaign_pricing import amend_usd_quota_policy
+        with runtime.open_store(args.run_dir, audit_on_open=False) as store:
+            if StateRef.parse(json.loads(args.expected_state_ref)) != store.head() or not cost_only(store.view()):
+                raise StateStoreError('Shared budget policy requires the exact authorized capacity state.')
+            config = runtime.stored_config(store)
+            result = amend_usd_quota_policy(config['campaign'],
+                expected_receipt_sha256=args.expected_receipt_sha256, reason=args.reason)
+            return dict(amendment=result, state_ref=store.head().as_dict(), automatic_dispatch=False), 0
     if action in {'recovery', 'stage'}:
         with runtime.open_store(args.run_dir, writable=True) as store:
             expected = StateRef.parse(json.loads(args.expected_state_ref))
@@ -150,14 +315,43 @@ def execute(args):
                 result = enable_recovery(store, reason=args.reason,
                     expected_state_sha256=expected.sha256, created_at=runtime.now())
             else:
+                from contextlib import nullcontext
                 from .stage_boundary import release
-                result = release(store, execution_card_sha256=args.execution_card_sha256,
-                    expected_state_ref=expected, created_at=runtime.now(), reason=args.reason)
+                from .campaign_budget import CampaignLedger, policy_extends
+                from .stage_checkpoints import execution_scope, ancestor_scopes
+                config = runtime.stored_config(store)
+                ledger_scope = (nullcontext(None) if config.get('campaign') is None else
+                    CampaignLedger(config['campaign'], scope_id=execution_scope(store.view()),
+                        ancestor_scopes=ancestor_scopes(store.view()),
+                        response_model_exception=config.get('response_model_exception')))
+                with ledger_scope as ledger:
+                    if ledger is not None and not policy_extends(config['billing_policy'], ledger.receipt()['policy']):
+                        raise StateStoreError('Run billing policy differs from its frozen campaign.')
+                    result = release(store, execution_card_sha256=args.execution_card_sha256,
+                        expected_state_ref=expected, created_at=runtime.now(), reason=args.reason,
+                        budget_ledger=ledger)
             return result, 0
     if action == 'pause':
         from .cooperative_pause import request_pause
         with runtime.open_store(args.run_dir, audit_on_open=False) as store:
             return request_pause(args.run_dir, run_id=store.run_id, reason=args.reason), 0
+    if action == 'repair':
+        from . import engineering_repair, stage_checkpoints
+        from edara.artifacts import atomic_write_json
+        with stage_checkpoints.open_checkpoint_source(args.run_dir) as store:
+            if args.repair_command == 'preview':
+                from .research_work_policy import POLICY, FULL_POLICY
+                report = engineering_repair.preview(store, json.loads(args.changes.read_bytes()),
+                    runtime.package_sources(), reason=args.reason,
+                    work_policy=FULL_POLICY if args.work_policy == 'budget_and_progress_full_input' else POLICY if args.work_policy else None, wire_encoding=args.context_wire_encoding)
+                atomic_write_json(args.output, report)
+                return report, 0
+            expected = StateRef.parse(json.loads(args.expected_state_ref))
+            if expected != store.head():
+                raise StateStoreError('Source state changed before engineering repair.')
+            return engineering_repair.apply(store, json.loads(args.preview.read_bytes()),
+                args.output, created_at=runtime.now(), audit_cache_dir=args.audit_cache_dir,
+                audit_progress=_audit_progress), 0
     if action == 'checkpoint':
         from . import stage_checkpoints as cp
         from edara.artifacts import atomic_write_json
@@ -251,10 +445,14 @@ def execute(args):
                 config=frozen,
                 target=target,
                 reference_urls=args.reference,
+                until=args.until,
             )
         else:
+            if args.audit_cache_dir is not None:
+                print('resume: in-place recovery; audit cache unused. Use research audit for full history.', file=sys.stderr)
             task = runtime.resume_run(
                 args.run_dir, until=args.until,
+                audit_cache_dir=args.audit_cache_dir, audit_progress=_audit_progress,
             )
         with task:
             try:
@@ -298,6 +496,10 @@ def execute(args):
         writable = args.revision_command == 'apply'
         with runtime.open_store(args.run_dir, writable=writable, audit_on_open=writable) as store:
             options = dict(target=args.artifact, instructions=args.instructions, execution_id=args.execution)
+            if args.preparation_review:
+                from .preparation_revision import operator_preview, operator_apply
+                preview, apply = operator_preview, operator_apply
+                options['review_execution'] = args.preparation_review
             if writable:
                 return apply(store, expected=StateRef.parse(json.loads(args.expected_state_ref)),
                              created_at=runtime.now(), **options), 0

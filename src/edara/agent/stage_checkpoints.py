@@ -43,25 +43,41 @@ def continuations(view):
     return [row for _, row in sorted(rows)]
 
 
+def continuation_refs(view, *, cutoff=None):
+    rows = [(view.version_sequence('checkpoint_continuations', key), ref)
+        for key, ref in view.references('checkpoint_continuations')]
+    return sorted((row for row in rows if cutoff is None or row[0] <= cutoff), key=lambda row: row[0], reverse=True)
+
+
+def latest_continuation(view):
+    refs = continuation_refs(view)
+    return None if not refs else view.continuation_metadata(refs[0][1])
+
+
 def execution_scope(view):
-    rows = continuations(view)
-    return rows[-1]['branch_id'] if rows else view.state_ref.run_id
+    row = latest_continuation(view)
+    return row['branch_id'] if row else view.state_ref.run_id
 
 
 def ancestor_scopes(view):
-    rows = continuations(view)
-    return [view.state_ref.run_id, *[r['branch_id'] for r in rows[:-1]]] if rows else []
+    refs = continuation_refs(view)
+    return [view.state_ref.run_id, *[view.continuation_metadata(ref)['branch_id']
+        for _, ref in reversed(refs[1:])]] if refs else []
 
 
 def effective_sources(view):
-    rows = continuations(view)
-    return rows[-1]['new_sources'] if rows else dict(view.source_manifest).get('package_sources', {})
+    return dict(view.source_manifest).get('package_sources', {})
 
 
 def continued_skill_specs(view):
-    """Saved branch contracts, independent of the currently installed Skills."""
-    for row in reversed(continuations(view)):
-        if row['schema_version'] == CONTINUATION_V3:
+    """Newest registry at this fixed state; older seeds need not be decoded."""
+    from .resume_state import current
+    implementation = current(view)
+    if implementation is not None:
+        return implementation['skill_specs']
+    for _, ref in continuation_refs(view):
+        row = view.continuation_metadata(ref)
+        if row.get('skill_specs') is not None:
             return row['skill_specs']
     return None
 
@@ -255,6 +271,8 @@ def preview(store, changes, new_sources, *, checkpoint_id=None):
         raise StateStoreError('No stable stage checkpoint is available.')
     reports = []
     head = store.view()
+    from .engineering_repair import checkpoint_repair_blocker
+    repair_blocker = checkpoint_repair_blocker(head)
     unfinished = [dict(collection='model_calls', call_id=key, phase=row['phase'])
                   for key, row in active_calls(head) if row['phase'] != 'committed']
     unfinished += [dict(collection='subject_calls', call_id=key, phase=row['phase'])
@@ -269,6 +287,8 @@ def preview(store, changes, new_sources, *, checkpoint_id=None):
             error = 'Later research invalidated retained state: ' + ', '.join(retired) if retired else None
             if unknown_subject:
                 error = 'Unknown dispatched Subject call must be resolved before checkpoint continuation.'
+            if repair_blocker is not None:
+                error = repair_blocker
         except StateStoreError as exc:
             blocked, error = [], str(exc)
         reports.append(dict(checkpoint=candidate, compatible=not blocked and error is None,
@@ -285,8 +305,8 @@ def preview(store, changes, new_sources, *, checkpoint_id=None):
                                    status=row['skill_result']['status'], execution_id=key))
         suffix.sort(key=lambda row: row['sequence'])
     from . import model_recovery, stage_boundary
-    inherited_controls = dict(model_recovery=model_recovery.continuation_snapshot(head),
-                              stage_boundary=stage_boundary.continuation_snapshot(head,
+    inherited_controls = dict(model_recovery=model_recovery.continuation_snapshot(head, compact='detached'),
+                              stage_boundary=stage_boundary.continuation_snapshot(head, compact=True,
                                   retained_view=None if chosen is None else store.view(StateRef.parse(chosen['state_ref']))))
     from .runtime import skill_specs
     from .task_state import read_task_root
@@ -310,6 +330,9 @@ def validate_continuation_transition(view, batch):
         raise StateStoreError('Continuation requires one immutable capsule.')
     item = updates[0]
     row = json.loads(view.read_blob(item.value))
+    if row.get('schema_version') in {'edara.checkpoint-continuation/v4', 'edara.checkpoint-continuation/v5', 'edara.checkpoint-continuation/v6', 'edara.checkpoint-continuation/v7'}:
+        from .engineering_repair import validate_transition
+        return validate_transition(view, batch)
     fields = {'schema_version', 'branch_id', 'checkpoint', 'source_head', 'changes',
               'new_sources', 'parent_scope', 'created_at'}
     if row.get('schema_version') in {CONTINUATION_V2, CONTINUATION_V3}:
@@ -356,7 +379,20 @@ def restore(store, report, destination, *, created_at):
     if not owns_lock:
         store._lock_writer()
     try:
-        return _restore_locked(store, report, destination, created_at=created_at)
+        from .task_state import read_task_root
+        config = json.loads(store.read_blob(ObjectRef.parse(read_task_root(store.view())['config_capsule'])))
+        binding = config.get('campaign')
+        if binding is None:
+            return _restore_locked(store, report, destination, created_at=created_at)
+        from .campaign_budget import CampaignLedger
+        from .engineering_repair import checkpoint_repair_blocker
+        with CampaignLedger(binding, scope_id=execution_scope(store.view()),
+                ancestor_scopes=ancestor_scopes(store.view()),
+                response_model_exception=config.get('response_model_exception')) as ledger:
+            ledger.assert_repair_owner(execution_scope(store.view()), directory=store.run_dir)
+            if (blocker := checkpoint_repair_blocker(store.view())) is not None:
+                raise StateStoreError(blocker)
+            return _restore_locked(store, report, destination, created_at=created_at)
     finally:
         if not owns_lock:
             store._writer_handle.close()
@@ -386,6 +422,14 @@ def _restore_locked(store, report, destination, *, created_at):
         branch_id = 'continuation-' + uuid.uuid4().hex
         from . import model_recovery, stage_boundary
         snapshots = report['inherited_controls']
+        authority_refs = []
+        for name, field in [('model_recovery', 'authority_ref'), ('stage_boundary', 'source_ref')]:
+            if snapshots[name] is not None:
+                original = ObjectRef.parse(snapshots[name][field])
+                copied = child.put_blob(original.kind, original.object_schema, store.read_blob(original))
+                if copied != original:
+                    raise StateStoreError('Checkpoint authority bytes changed during transfer.')
+                authority_refs.append(copied)
         inherited = [model_recovery.prepare_inherited_grant(child,
                         snapshot=snapshots['model_recovery'], branch_id=branch_id,
                         source_head=report['source_head'], created_at=created_at),
@@ -401,7 +445,7 @@ def _restore_locked(store, report, destination, *, created_at):
         paused = control_batch(child, status='paused', reason_code='checkpoint_restored', created_at=created_at)
         child.commit(reference, CommitBatch((*paused.updates,
             StateUpdate('checkpoint_continuations', branch_id, ref),
-            *(update for update in inherited if update is not None)), reason='checkpoint_restored'))
+            *(update for update in inherited if update is not None)), audit_refs=tuple(authority_refs), reason='checkpoint_restored'))
         final_audit = child.verify()
         result = dict(branch_id=branch_id, research_run_id=child.run_id,
                       checkpoint=checkpoint, state_ref=child.head().as_dict(),

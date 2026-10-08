@@ -794,7 +794,8 @@ def execution_safety_blockers(view, *, actions: Sequence[Mapping[str, object]] =
             if not isinstance(capability, str):
                 continue
             actionable += 1
-            allowed = capability in root["allowed_capabilities"]
+            from .preparation_authority import capabilities
+            allowed = capability in capabilities(view)
             if resolve is None or capability not in getattr(registry, "_skills", {}):
                 if allowed or capability.startswith("agent.control."):
                     authorized += 1
@@ -1099,6 +1100,18 @@ def _preserved_refs(view, direction: Mapping[str, object]) -> list[dict[str, obj
     return [unique[key] for key in sorted(unique)]
 
 
+def direction_retired_nodes(plan, *, retire_verified):
+    """Retire failed dependents only when their prerequisites are being retired."""
+    states = {'ready', 'pending'} | ({'verified'} if retire_verified else set())
+    retired = {node['node_id'] for node in plan['nodes'] if node['state'] in states}
+    while True:
+        dependent = {node['node_id'] for node in plan['nodes'] if node['state'] == 'failed'
+                     and set(node['dependencies']) & retired}
+        if dependent <= retired:
+            return retired
+        retired |= dependent
+
+
 def prepare_direction_control_batch(
     store,
     *,
@@ -1171,10 +1184,10 @@ def prepare_direction_control_batch(
         if plan is None:
             raise StateStoreError("Direction control requires an initialized research plan.")
         from .experiment_commitment import enabled
-        retire_direction = enabled(view)
+        retired = direction_retired_nodes(plan, retire_verified=enabled(view))
         nodes = []
         for node in plan["nodes"]:
-            if node["state"] in {"ready", "pending"} or (retire_direction and node['state'] == 'verified'):
+            if node['node_id'] in retired:
                 nodes.append(node | {"state": "superseded"})
             else:
                 nodes.append(dict(node))

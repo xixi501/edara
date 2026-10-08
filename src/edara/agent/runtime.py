@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from .contracts import canonical_json_bytes
 from .native_loop import NativeResearchLoop
+from .research_work_policy import full_input
 from .native_policy import NativePolicyModel, POLICY_PROMPT_BYTES
 from .research_context import NativeResearchContext
 from .research_workspace_v2 import ResearchWorkspaceV2
@@ -65,17 +66,31 @@ def create_context(config):
     memory = config['memory']
     if memory['mode'] == 'hybrid':
         from .local_embedding import LocalBGEEncoder
-        encoder = LocalBGEEncoder(local_directory(memory['model_root']))
-        if encoder.identity['resource_manifest_sha256'] != memory['resource_manifest_sha256']:
-            raise StateStoreError('Local embedding differs from the frozen runtime identity.')
-        return NativeResearchContext(encoder=encoder, chunk_spans=encoder.chunk_spans)
+        def load_encoder():
+            encoder = LocalBGEEncoder(local_directory(memory['model_root']))
+            if encoder.identity['resource_manifest_sha256'] != memory['resource_manifest_sha256']:
+                raise StateStoreError('Local embedding differs from the frozen runtime identity.')
+            return encoder
+        encoder = _DeferredResource(load_encoder)
+        return NativeResearchContext(encoder=encoder, chunk_spans=lambda text: encoder.chunk_spans(text))
     # The lexical baseline is explicit and does not claim hybrid acceptance.
     return NativeResearchContext(encoder=None, chunk_spans=lambda text:[(0,len(text))], mode='lexical_baseline')
 
 
+class _DeferredResource:
+    """Open an optional local capability only when its consumer uses it."""
+    def __init__(self, factory):
+        self._factory, self._value = factory, None
+
+    def __getattr__(self, name):
+        if self._value is None:
+            self._value = self._factory()
+        return getattr(self._value, name)
+
+
 def _skill_registry(workspace, config, *, proposer, reviewer, literature_provider,
                     acquisition, parser, models, selector, proposal_proposer,
-                    proposal_reviewer, executor, analysis_root):
+                    proposal_reviewer, executor, analysis_root, preparation_acquirer=None):
     """Assemble the same contracts for live ports and metadata-only preview."""
     from .native_proposal_state import NativeEvidenceBindSkill
     from .proposal_skills import ProposalDesignCapabilityPack
@@ -99,18 +114,34 @@ def _skill_registry(workspace, config, *, proposer, reviewer, literature_provide
         ) if subject_setting is not None else ()
         skills.extend([NativeEvidenceBindSkill(workspace),
             *ProposalDesignCapabilityPack(workspace, proposal_proposer, proposal_reviewer,
-                subject_api_catalog=subject_planning_catalog, composite="v4").skills()])
+                subject_api_catalog=subject_planning_catalog, composite="v10" if full_input(config.get("work_policy")) else "v8" if config.get("work_policy") else "v6").skills()])
     if target == 'exploratory-experiment':
         from .api_analysis_skills import APIAnalysisCapabilityPack
         from .paper_skills import PaperCapabilityPack, PaperModelPort
         skills.extend(APIAnalysisCapabilityPack(
             workspace, models['proposer'], models['scientific_reviewer'],
             config['roles']['proposer']['identity'], reviewer.identity,
-            executor, analysis_root).skills())
+            executor, analysis_root, development=bool(config.get('work_policy'))).skills())
         writer = PaperModelPort(models['proposer'], config['roles']['proposer']['identity'], role='proposer')
         paper_reviewer = PaperModelPort(models['scientific_reviewer'], reviewer.identity, role='scientific_reviewer')
         skills.extend(PaperCapabilityPack(workspace, writer.model, paper_reviewer.model,
             writer.identity, paper_reviewer.identity).skills())
+    from .preparation_skills import PreparationSkill
+    from .preparation_authority import CAPABILITIES
+    for capability in CAPABILITIES:
+        role='scientific_reviewer' if capability=='preparation.review' else 'proposer'
+        skills.append(PreparationSkill(workspace,capability,model=models[role],identity=config['roles'][role]['identity'],
+            executor=executor,root=analysis_root.parent/'preparation',acquirer=preparation_acquirer))
+    from .scientific_skills import ScientificSkill
+    from .scientific_authority import CAPABILITIES as SCIENCE_CAPABILITIES
+    for cap in SCIENCE_CAPABILITIES:
+        role='scientific_reviewer' if cap=='science.review' else 'proposer'
+        skills.append(ScientificSkill(workspace,cap,model=models[role],identity=config['roles'][role]['identity']))
+    from .scientific_dialogue_skills import DialogueSkill
+    from .scientific_dialogue import CAPABILITIES as DIALOGUE_CAPABILITIES
+    for cap in DIALOGUE_CAPABILITIES:
+        role="proposer" if cap=="science.respond" else "scientific_reviewer"
+        skills.append(DialogueSkill(workspace,cap,model=models[role],identity=config["roles"][role]["identity"]))
     return SkillRegistry(skills)
 
 
@@ -130,7 +161,8 @@ def skill_specs(config):
     # presence only. Assembly opens no provider, parser, execution or workspace resources.
     unused = object()
     proposer = SimpleNamespace(identity=config['roles']['proposer']['identity'], model=unused)
-    reviewer = SimpleNamespace(identity=config['roles']['scientific_reviewer']['identity'], model=unused)
+    reviewer = SimpleNamespace(identity=config['roles']['scientific_reviewer']['identity'], model=unused,
+        review_version='v5' if full_input(config.get('work_policy')) else 'v4' if config.get('work_policy') else 'v3')
     registry = _skill_registry(unused, config, proposer=proposer, reviewer=reviewer,
         literature_provider=unused, acquisition=unused, parser=unused,
         models={'proposer': unused, 'scientific_reviewer': unused},
@@ -158,23 +190,23 @@ def build_live_ports(store, workspace, config, context):
     from .research_model_ports import DeepSeekEvidenceProposer, GLMEvidenceReviewer
     from .research_providers import LiveLiteratureProvider, LiveFullTextAcquisition
     from importlib.metadata import version, PackageNotFoundError
-    if config['network']['mode'] == 'offline':
-        raise StateStoreError('Offline CLI cannot dispatch live providers; synthetic ports belong to the test harness.')
     if config.get('campaign') is None:
         raise StateStoreError(
             'Live research requires a frozen campaign binding with verified prices and remaining budget.'
         )
-    resources = local_directory(config['parser']['artifacts_path'])
-    from edara.stage1_docling import verify_parser_resources
-    verify_parser_resources(resources, config['parser']['resource_manifest_sha256'])
-    try:
-        if version('docling') != config['parser']['version']:
-            raise StateStoreError('Installed Docling differs from the frozen parser.')
-    except PackageNotFoundError as error:
-        raise StateStoreError('The optional local PDF parser is unavailable.') from error
-    os.environ['EDARA_DOCLING_ARTIFACTS_PATH'] = str(resources)
-    from .local_embedding import configure_process_storage
-    configure_process_storage(store.run_dir / 'scratch')
+    def load_parser():
+        resources = local_directory(config['parser']['artifacts_path'])
+        from edara.stage1_docling import verify_parser_resources
+        verify_parser_resources(resources, config['parser']['resource_manifest_sha256'])
+        try:
+            if version('docling') != config['parser']['version']:
+                raise StateStoreError('Installed Docling differs from the frozen parser.')
+        except PackageNotFoundError as error:
+            raise StateStoreError('The optional local PDF parser is unavailable.') from error
+        os.environ['EDARA_DOCLING_ARTIFACTS_PATH'] = str(resources)
+        from .local_embedding import configure_process_storage
+        configure_process_storage(store.run_dir / 'scratch')
+        return DoclingDocumentParser(store.run_dir/'control'/'parser_processes')
 
     class RawResponsePolicy(NetworkPolicy):
         @property
@@ -187,7 +219,7 @@ def build_live_ports(store, workspace, config, context):
     network = load_network_policy(config,config_dir=store.run_dir)
     network_cache = NetworkCache(network.cache_root,
                                  max_age_seconds=network.cache_max_age_seconds)
-    literature_index = LiteratureIndex(network.cache_root / 'literature.sqlite3')
+    literature_index = _DeferredResource(lambda: LiteratureIndex(network.cache_root / 'literature.sqlite3'))
     model_network = RawResponsePolicy(**network.__dict__)
     if config['campaign'] is None:
         from .stage_checkpoints import continuations
@@ -201,11 +233,11 @@ def build_live_ports(store, workspace, config, context):
             ancestor_scopes=ancestor_scopes(store.view()),
             response_model_exception=config.get('response_model_exception'))
         from .campaign_budget import policy_extends
-
         if not policy_extends(config['billing_policy'], ledger.receipt()['policy']):
             ledger.close()
             raise StateStoreError('Run billing policy differs from its frozen campaign.')
     LLMClient.configure_budget(ledger)
+    from .account_queue import request_gate_for
     models,transports = {},{}
     from .model_capacity import effective_role_settings
     initial_view = store.view()
@@ -225,6 +257,7 @@ def build_live_ports(store, workspace, config, context):
             request_options=parameters['request_options'], response_format_json=parameters['response_format_json'],
             billing_prompt_token_upper_bound=setting['limits']['request_input_token_bound'],
             billing_completion_token_upper_bound=parameters['max_tokens'])
+        client.request_gate = request_gate_for(store.run_dir, setting)
         transport = JournalModelTransport(ModelCallJournal(store),client=client,identity=setting['identity'],ledger=ledger)
         transports[role] = transport
         if role != 'policy':
@@ -236,12 +269,12 @@ def build_live_ports(store, workspace, config, context):
     # endpoints. Keep a small margin below that ceiling for clock and network
     # jitter when the provider is enabled.
     search_rate_limit_delay = 1.1 if 'semantic_scholar' in sources else 1.0
-    adapter = SearchAdapter(rate_limit_delay=search_rate_limit_delay,
+    adapter = _DeferredResource(lambda: SearchAdapter(rate_limit_delay=search_rate_limit_delay,
         openalex_enabled='openalex' in sources,stage0_openalex_supplement='openalex' in sources,
         arxiv_pdf_max_bytes=config['network']['pdf_max_bytes'],network_policy=network,
         network_cache=network_cache, literature_index=literature_index,
         request_transport=network_transport,
-        sources=tuple(sources))
+        sources=tuple(sources)))
     proposer = DeepSeekEvidenceProposer(
         models['proposer'],
         providers=sources,
@@ -252,7 +285,7 @@ def build_live_ports(store, workspace, config, context):
     target = config['control']['target']
     literature_provider = LiveLiteratureProvider(adapter,providers=sources)
     acquisition = LiveFullTextAcquisition(adapter,store.run_dir)
-    parser = DoclingDocumentParser(store.run_dir/'control'/'parser_processes')
+    parser = _DeferredResource(load_parser)
     selector = None
     if config.get('decision_services'):
         from .decisions import SERVICE
@@ -261,16 +294,17 @@ def build_live_ports(store, workspace, config, context):
         client = LLMClient(setting['base_url'], '', model=setting['identity']['model_id'],
             api_key_env=setting['api_key_env'], max_retries=0, timeout=setting['timeout_seconds'],
             network_policy=model_network, billing_mode='priced')
+        client.request_gate = request_gate_for(store.run_dir, setting)
         selector = NativeDecisionModel(ModelCallJournal(store), client=client, ledger=ledger, setting=setting)
         models[SERVICE] = selector
     proposal_proposer = proposal_reviewer = None
     if target in {'proposal-prefix', 'exploratory-experiment'}:
         resource_summary = None
         proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'],
-            resource_summary=resource_summary, parts_version='v4')
+            resource_summary=resource_summary, parts_version='v10' if full_input(config.get('work_policy')) else 'v8' if config.get('work_policy') else 'v6')
         proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
             review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix),
-            resource_summary=resource_summary)
+            resource_summary=resource_summary, review_version='v5' if full_input(config.get('work_policy')) else 'v4' if config.get('work_policy') else 'v3')
     executor = None
     if target == 'exploratory-experiment':
         from .container_execution import DockerExperimentExecutor
@@ -278,10 +312,12 @@ def build_live_ports(store, workspace, config, context):
         executor = DockerExperimentExecutor(**{
             **analysis['container'], 'executable': Path(analysis['container']['executable']),
             'timeout_seconds': analysis['timeout_seconds']})
+    from .preparation_acquisition import PreparationAcquirer
     registry = _skill_registry(workspace, config, proposer=proposer, reviewer=reviewer,
         literature_provider=literature_provider, acquisition=acquisition, parser=parser,
         models=models, selector=selector, proposal_proposer=proposal_proposer,
-        proposal_reviewer=proposal_reviewer, executor=executor, analysis_root=store.run_dir/'analysis')
+        proposal_reviewer=proposal_reviewer, executor=executor, analysis_root=store.run_dir/'analysis',
+        preparation_acquirer=PreparationAcquirer(network_transport))
     # The model-under-test is an explicit, independently budgeted Harness
     # port.  It is never inferred from the research roles and is only built
     # when the frozen run configuration contains a subject_api section.
@@ -314,6 +350,7 @@ def build_live_ports(store, workspace, config, context):
                 response_format_json=subject_parameters['response_format_json'],
                 billing_prompt_token_upper_bound=setting['limits']['request_input_token_bound'],
                 billing_completion_token_upper_bound=subject_parameters['max_tokens'])
+            subject_client.request_gate = request_gate_for(store.run_dir, setting)
             subject_ports[name] = LLMSubjectModelPort(
                 subject_client, identity=setting['identity'], ledger=subject_ledger)
         subject_port = SubjectModelCatalog(subject_ports)
@@ -363,19 +400,18 @@ def open_store(
     writable=False,
     audit_on_open=True,
     incremental_audit=False,
+    audit_cache_dir=None,
+    audit_progress=None,
 ):
     if writable and (Path(path) / 'control' / 'checkpoint-building.json').exists():
         raise StateStoreError('Checkpoint restoration is incomplete; cannot resume it.')
     store = AgentStateStoreV2.open(local_directory(path),codecs=CODECS,validators=VALIDATORS,
         writable=writable,audit_on_open=audit_on_open,
-        incremental_audit=incremental_audit, allow_codec_superset=True)
-    # Additive codecs do not authorize a source change; the effective branch
-    # must still bind this exact frozen runtime.
+        incremental_audit=incremental_audit, allow_codec_superset=True,
+        audit_cache_dir=audit_cache_dir, audit_progress=audit_progress)
+    # Source identity is provenance, not a global artifact compatibility gate.
     source_matches = store.view().source_manifest == {
         'runtime_schema':'edara.agent-runtime/v1', 'package_sources':package_sources()}
-    if not source_matches:
-        store.close()
-        raise StateStoreError('Run requires its original frozen package source; no implicit code migration.')
     store.source_manifest_matches = source_matches
     try:
         root = read_task_root(store.view())
@@ -390,6 +426,10 @@ def open_store(
 
 
 def _assemble(store, config, input_refs, context, ports_builder):
+    from .research_work_policy import effective
+    work_policy = effective(store.view())
+    if work_policy is not None:
+        config = dict(config, work_policy=work_policy)
     from edara.llm.client import LLMClient
     workspace = ResearchWorkspaceV2(store,input_refs=input_refs)
     previous = LLMClient._budget_ledger
@@ -401,6 +441,16 @@ def _assemble(store, config, input_refs, context, ports_builder):
         registry,policy,models,network = supplied[:4]
         subject_port = supplied[4] if len(supplied) == 5 else None
         registry = _with_subject_skill(registry, workspace, subject_port, config)
+        if store.view().get('task', 'root') is None:
+            from .skill import SkillRegistry
+            from .preparation_authority import CAPABILITIES
+            registry=SkillRegistry([s for key,s in registry._skills.items() if key not in CAPABILITIES])
+        if store.view().get('task', 'root') is not None:
+            from .resume_state import authorized_specs
+            from .skill import SkillRegistry
+            allowed = {s['capability_id'] for s in authorized_specs(store.view(),
+                [s.skill_spec for s in registry._skills.values()])}
+            registry = SkillRegistry([s for key, s in registry._skills.items() if key in allowed])
         loop = NativeResearchLoop(
             store,
             registry=registry,
@@ -419,11 +469,13 @@ def _assemble(store, config, input_refs, context, ports_builder):
 
 
 def create_run(path, *, topic_path, config, target,
-               reference_urls=(), ports_builder=None):
+               reference_urls=(), ports_builder=None, until=None):
+    if until not in (None, 'design_ready'):
+        raise StateStoreError('Unknown research stage boundary.')
     from .research_evidence_skills import build_research_topic_input
     config = validate_config(config,target=target)
     path = local_directory(path,must_exist=False)
-    if sys.platform == 'win32' and not str(path).isascii():
+    if ports_builder is None and sys.platform == 'win32' and not str(path).isascii():
         raise StateStoreError('Windows run directory must be ASCII for isolated Docling parsing.')
     if path.exists() and any(path.iterdir()):
         raise StateStoreError('A new run requires an empty directory; use resume for existing work.')
@@ -467,9 +519,16 @@ def create_run(path, *, topic_path, config, target,
             skill_capsule=capsule(canonical_json_bytes([s.skill_spec for _,s in sorted(registry._skills.items())])),
             evaluator_capsule=capsule(b'native-fixed-view-completion/v1'))
         initialize_task(store,root)
+        from .resume_state import ensure_implementation_binding
+        ensure_implementation_binding(store, sources=package_sources(),
+            skill_specs=[s.skill_spec for _, s in sorted(registry._skills.items())],
+            created_at=now())
         runtime.loop.initialize_control(created_at=now())
         runtime.loop.initialize_plan(created_at=now())
         runtime.loop.initialize_direction(created_at=now())
+        if until is not None:
+            from .stage_boundary import arm
+            arm(store, until=until, expected_state_ref=store.head(), created_at=now())
         return runtime
     except BaseException:
         if runtime is not None:
@@ -485,26 +544,35 @@ def resume_run(
     path,
     *,
     ports_builder=None,
+    resource_resume=False,
     until=None,
+    audit_cache_dir=None,
+    audit_progress=None,
 ):
     store = open_store(
         path,
         writable=True,
+        audit_on_open=False,
     )
+    store.resume_diagnostics = {'audit': 'not_requested', 'audit_cache': 'unused' if audit_cache_dir is not None else 'not_requested'}
     context = None
     runtime = None
     try:
+        if resource_resume:
+            from .preparation_resources import reconcile, may_resume
+            reconcile(store)
+            if not may_resume(store.view()):
+                raise StateStoreError('Resource reply does not authorize resuming this pause.')
         config = stored_config(store)
         context = create_context(config)
         root = read_task_root(store.view())
         runtime = _assemble(store, config,
                             [ObjectRef.parse(r) for r in root['initial_input_capsules']],
                             context, ports_builder or build_live_ports)
-        actual = canonical_json_bytes([s.skill_spec for _,s in sorted(runtime.loop.registry._skills.items())])
-        from .stage_checkpoints import effective_skill_specs
-        skills_match = canonical_json_bytes(effective_skill_specs(store.view())) == actual
-        if not skills_match:
-            raise StateStoreError('Resumed registry differs from the frozen Skill specifications.')
+        from .resume_state import bind
+        bind(store, sources=package_sources(),
+             skill_specs=[s.skill_spec for _, s in sorted(runtime.loop.registry._skills.items())],
+             created_at=now())
         if until is not None:
             if until != 'design_ready':
                 raise StateStoreError('Unknown research stage boundary.')

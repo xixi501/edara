@@ -7,7 +7,7 @@ def reusable_summary(view, plan, piece):
     from .context_summary_coverage import review_plan
     for _, ref in view.references('context_summaries'):
         row = view.read_object(ref)
-        if row['implementation'] != 'reviewed-extractive-summary/v2':
+        if row['implementation'] not in {'reviewed-extractive-summary/v2', 'reviewed-sentence-summary/v1'}:
             continue
         original = view.read_object(ObjectRef.parse(row['plan_ref']))
         if (original['implementation'] != plan['implementation']

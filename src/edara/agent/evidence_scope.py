@@ -27,7 +27,7 @@ def model_evidence_scope(plan, atom_set, gap):
 def validate_result_scope(prepared, result, read_json):
     """Audit only the new contracts; historical broad results retain their rules."""
     call, spec = prepared["invocation"], prepared["skill_spec"]
-    versions = {"evidence.statement.extract": {"v4", "v5"}, "evidence.relation.review": {"v3", "v4"}}
+    versions = {"evidence.statement.extract": {"v4", "v5", "v6"}, "evidence.relation.review": {"v3", "v4", "v5"}}
     capability = call["capability_id"]
     if capability not in versions or result["status"] != "completed":
         return
@@ -37,7 +37,7 @@ def validate_result_scope(prepared, result, read_json):
         RESEARCH_ARTIFACT_COLLECTION_SCHEMA, RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA,
     )
     inputs = call["inputs"]
-    empty_contract = spec["skill_version"] == {"evidence.statement.extract": "v5", "evidence.relation.review": "v4"}[capability]
+    empty_contract = spec["skill_version"] in {"evidence.statement.extract": {"v5", "v6"}, "evidence.relation.review": {"v4", "v5"}}[capability]
     if not empty_contract:
         # Older broad contracts still require their original nonempty indexes,
         # even though they do not use the later gap-scope audit below.

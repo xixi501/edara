@@ -43,7 +43,8 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             from .native_routing import native_routing_context
             context = native_routing_context(view)
             node = next(n for n in context.plan['nodes'] if n['node_id'] == plan_node_id)
-            if ProposalDesignCoordinator(context).scientific_rejection_exhausted(
+            from .research_work_policy import effective, full_input
+            if not (hasattr(view, 'state_ref') and full_input(effective(view))) and ProposalDesignCoordinator(context).scientific_rejection_exhausted(
                     context, node, inputs=prepared.inputs):
                 raise ArtifactValidationError('Scientific review rejected these unchanged inputs three times.')
         from .research_evidence_skills import EVIDENCE_STATEMENT_CAPABILITY
@@ -84,6 +85,14 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         successor = prepare_direction_turn(self.context, plan)
         if successor is not None:
             return successor
+        from .scientific_feasibility import prepare_turn as prepare_science
+        scientific=prepare_science(self,plan)
+        if scientific is not None:
+            return scientific
+        from .preparation_selection import prepare_turn
+        preparation=prepare_turn(self,plan)
+        if preparation is not None:
+            return preparation
         revision = self.prepare_revision_turn(plan)
         if revision is not None:
             return revision

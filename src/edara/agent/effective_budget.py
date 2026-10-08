@@ -8,6 +8,8 @@ from edara.llm.budget import validate_budget_receipt, LLMBudgetError
 from .store_v2 import CommitBatch, ObjectRef, StateRef, StateStoreError, StateUpdate, canonical_bytes, digest
 
 SCHEMA = 'edara.effective-budget/v1'
+SCHEMA_V2 = 'edara.effective-budget/v2'
+TRACKED = {'input_tokens', 'output_tokens', 'model_calls'}
 EVIDENCE = 'edara.effective-budget-evidence/v1'
 ADMISSION = 'edara.collection-budget-admission/v1'
 FIELDS = {'cost_microusd', 'input_tokens', 'output_tokens', 'model_calls', 'steps'}
@@ -18,24 +20,39 @@ def _nonnegative(value):
     return type(value) is int and value >= 0
 
 
+def _valid_remaining(values, *, tracked=False, campaign=False):
+    nullable = {'model_calls', 'total_tokens'} if campaign else TRACKED
+    return all(_nonnegative(v) or tracked and k in nullable and v is None for k, v in values.items())
+
+
+def _minimum(a, b):
+    return b if a is None else a if b is None else min(a, b)
+
+
+def _remaining(limit, used):
+    return None if limit is None else max(0, limit - used)
+
+
 def calculate(task, receipt, *, scope_remaining=None):
     """All campaign attempts, including discarded suffixes and unknowns, count."""
-    if set(task) != FIELDS or not all(_nonnegative(v) for v in task.values()):
+    from edara.llm.budget import cost_only
+    tracked = cost_only(receipt['policy'])
+    if set(task) != FIELDS or not _valid_remaining(task, tracked=tracked):
         raise StateStoreError('Effective budget requires the captured task limits.')
     validate_budget_receipt(receipt)
     policy, totals = receipt['policy'], receipt['totals']
     campaign = dict(cost_microusd=max(0, policy['max_cost_microusd'] - totals['charged_cost_microusd']),
-        model_calls=max(0, policy['max_calls'] - totals['attempted_calls']),
-        total_tokens=max(0, policy['max_total_tokens'] - totals['charged_tokens']))
+        model_calls=_remaining(policy['max_calls'], totals['attempted_calls']),
+        total_tokens=_remaining(policy['max_total_tokens'], totals['charged_tokens']))
     remaining = dict(task)
     for field in ('cost_microusd', 'model_calls'):
-        remaining[field] = min(task[field], campaign[field])
+        remaining[field] = _minimum(task[field], campaign[field])
     if scope_remaining is not None:
         if not _nonnegative(scope_remaining):
             raise StateStoreError('Campaign scope remaining must be nonnegative.')
         remaining['cost_microusd'] = min(remaining['cost_microusd'], scope_remaining)
     for field in ('input_tokens', 'output_tokens'):
-        remaining[field] = min(task[field], campaign['total_tokens'])
+        remaining[field] = _minimum(task[field], campaign['total_tokens'])
     return remaining, campaign
 
 
@@ -72,7 +89,8 @@ def capture(store, ledger):
     remaining, campaign = calculate(task, evidence['receipt'], scope_remaining=scope_remaining(evidence))
     evidence_ref = store.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_bytes(evidence))
     root, _ = _config(view)
-    body = dict(schema_version=SCHEMA, source_state_ref=view.state_ref.as_dict(),
+    schema = SCHEMA_V2 if any(v is None for v in (*task.values(), *campaign.values())) else SCHEMA
+    body = dict(schema_version=schema, source_state_ref=view.state_ref.as_dict(),
         config_ref=root['config_capsule'], evidence_ref=evidence_ref.as_dict(), task_remaining=task,
         remaining_budget=remaining, campaign_remaining=campaign)
     body['snapshot_id'] = 'budget-' + digest(body)
@@ -80,16 +98,16 @@ def capture(store, ledger):
     store.commit(view.state_ref, CommitBatch((
         StateUpdate('budget_evidence', evidence_ref.sha256, evidence_ref),
         StateUpdate('effective_budgets', body['snapshot_id'], ref)), reason='effective_budget_captured'))
-    return dict(schema_version=SCHEMA, snapshot_ref=ref.as_dict(), remaining_budget=remaining,
+    return dict(schema_version=schema, snapshot_ref=ref.as_dict(), remaining_budget=remaining,
                 campaign_remaining=campaign)
 
 
 def validate_projection(value):
     if (not isinstance(value, dict) or set(value) != {'schema_version', 'snapshot_ref', 'remaining_budget', 'campaign_remaining'}
-            or value['schema_version'] != SCHEMA or set(value['remaining_budget']) != FIELDS
-            or not all(_nonnegative(v) for v in value['remaining_budget'].values())
+            or value['schema_version'] not in {SCHEMA, SCHEMA_V2} or set(value['remaining_budget']) != FIELDS
+            or not _valid_remaining(value['remaining_budget'], tracked=value['schema_version'] == SCHEMA_V2)
             or set(value['campaign_remaining']) != {'cost_microusd', 'model_calls', 'total_tokens'}
-            or not all(_nonnegative(v) for v in value['campaign_remaining'].values())
+            or not _valid_remaining(value['campaign_remaining'], tracked=value['schema_version'] == SCHEMA_V2, campaign=True)
             or ObjectRef.parse(value['snapshot_ref']).kind != 'run_capsule'):
         raise StateStoreError('Effective budget projection differs.')
     return value
@@ -100,6 +118,7 @@ def snapshot(view, projection):
     ref = ObjectRef.parse(projection['snapshot_ref'])
     row = json.loads(view.read_blob(ref))
     if (view.reference('effective_budgets', row['snapshot_id']) != ref
+            or projection['schema_version'] != row['schema_version']
             or projection['remaining_budget'] != row['remaining_budget']
             or projection['campaign_remaining'] != row['campaign_remaining']):
         raise StateStoreError('Budget projection differs from its immutable capture.')
@@ -142,7 +161,7 @@ def budget_arguments(view, experiment, *, at_state_ref=None):
         raise StateStoreError('New experiment lacks its saved budget authority.')
     _, ref = max(rows, key=lambda row: row[0])
     row = json.loads(view.read_blob(ref))
-    projection = dict(schema_version=SCHEMA, snapshot_ref=ref.as_dict(), remaining_budget=row['remaining_budget'],
+    projection = dict(schema_version=row['schema_version'], snapshot_ref=ref.as_dict(), remaining_budget=row['remaining_budget'],
                       campaign_remaining=row['campaign_remaining'])
     evidence = json.loads(view.read_blob(ObjectRef.parse(row['evidence_ref'])))
     return dict(effective_budget=projection, allocation_spent=allocation_usage(evidence, commitment))
@@ -174,11 +193,13 @@ def admission_issues(preflight, projection, commitment, spent):
         reserve = 0 if grant is None else grant['analysis_review_reserve_microusd']
         if cost + reserve > remaining['cost_microusd']:
             issues.append('remaining_plan_and_review_reserve_exceed_effective_budget')
-        if inputs > remaining['input_tokens'] or outputs > remaining['output_tokens'] or inputs + outputs > campaign['total_tokens']:
+        if any(limit is not None and amount > limit for amount, limit in [
+            (inputs, remaining['input_tokens']), (outputs, remaining['output_tokens']),
+            (inputs + outputs, campaign['total_tokens'])]):
             issues.append('remaining_plan_exceeds_token_budget')
         if grant is not None and cost + spent['cost_microusd'] > grant['collection_cost_limit_microusd']:
             issues.append('remaining_plan_exceeds_experiment_allocation')
-    if count > remaining['model_calls']:
+    if remaining['model_calls'] is not None and count > remaining['model_calls']:
         issues.append('remaining_plan_exceeds_call_budget')
     if grant is not None and count + spent['model_calls'] > grant['collection_call_limit']:
         issues.append('remaining_plan_exceeds_experiment_call_limit')
@@ -202,7 +223,7 @@ def collection_authority(view, card, projection):
         credit['model_calls'] += reserved['calls']
     row = snapshot(view, projection)
     evidence = json.loads(view.read_blob(ObjectRef.parse(row['evidence_ref'])))
-    task = {key: value + credit[key] for key, value in row['task_remaining'].items()}
+    task = {key: None if value is None else value + credit[key] for key, value in row['task_remaining'].items()}
     remaining, _ = calculate(task, evidence['receipt'], scope_remaining=scope_remaining(evidence))
     return credit, remaining
 
@@ -282,7 +303,9 @@ def validate_transition(view, batch):
                   'remaining_budget', 'campaign_remaining', 'snapshot_id'}
         root, config = _config(view)
         task = {k: v for k, v in remaining_budget(view).items() if k in FIELDS}
-        if (set(row) != fields or row['schema_version'] != SCHEMA
+        from edara.llm.budget import cost_only
+        expected_schema = SCHEMA_V2 if cost_only(evidence['receipt']['policy']) else SCHEMA
+        if (set(row) != fields or row['schema_version'] != expected_schema
                 or row['source_state_ref'] != view.state_ref.as_dict() or row['config_ref'] != root['config_capsule']
                 or row['evidence_ref'] != proof.value.as_dict() or row['task_remaining'] != task
                 or item.key != 'budget-' + digest({k: v for k, v in row.items() if k != 'snapshot_id'})

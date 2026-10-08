@@ -359,22 +359,9 @@ def amend_unused_judge_model(binding, *, price, expected_receipt_sha256, reason)
 
 
 def policy_extends(frozen, current):
-    """Allow only monotonic campaign limits on the same pricing identities."""
-    if frozen == current:
-        return True
-    if (
-        not isinstance(frozen, Mapping)
-        or not isinstance(current, Mapping)
-        or frozen.get('schema_version') != current.get('schema_version')
-        or frozen.get('currency') != current.get('currency')
-    ):
-        return False
-    if any(
-        int(current.get(field, 0)) < int(frozen.get(field, 0))
-        for field in ('max_calls', 'max_cost_microusd', 'max_total_tokens')
-    ):
-        return False
-    return pricing_extends(frozen.get('pricing'), current.get('pricing'))
+    """Share the ledger's versioned extension rule; authority is checked separately."""
+    from edara.llm.budget import policy_extends as extends
+    return extends(frozen, current)
 
 
 def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_receipt_sha256, reason,
@@ -484,6 +471,9 @@ class CampaignLedger(LLMBudgetLedger):
         from .task_state import read_task_root
         root = read_task_root(store.view())
         config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
+        from .evidence_pair_evaluation import permits_ledger
+        if self._campaign_handle is not None and permits_ledger(store.view(), self):
+            return config.get('response_model_exception') == self.response_model_exception
         return (self._campaign_handle is not None and self.binding['bucket']=='research'
             and self.scope_id==execution_scope(store.view())
             and self.ancestor_scopes==tuple(ancestor_scopes(store.view()))
@@ -514,7 +504,98 @@ class CampaignLedger(LLMBudgetLedger):
                     manifest_utf8=raw.decode('utf-8'), policy_files=files,
                     receipt=receipt, allocation_bindings=bindings, scope_bindings=scopes)
 
+    def repair_claims(self):
+        """Read the append-only owner chain while holding the existing campaign lock."""
+        from .store_v2 import digest, StateRef
+        if self._campaign_handle is None:
+            raise StateStoreError('Repair ownership requires the campaign writer lock.')
+        directory = _checked_path(self.root / 'engineering-repairs')
+        rows = []
+        for path in sorted(directory.glob('*.json')) if directory.exists() else ():
+            row = json.loads(_checked_path(path).read_bytes())
+            fields = {'schema_version', 'lineage_id', 'sequence', 'previous_claim_sha256',
+                'source_head', 'source_scope', 'successor_scope', 'destination',
+                'preview_sha256', 'created_at'}
+            if (not isinstance(row, dict) or set(row) != fields
+                    or row['schema_version'] != 'edara.campaign-engineering-repair/v1'
+                    or path.stem != digest(row) or type(row['sequence']) is not int
+                    or row['sequence'] < 1):
+                raise StateStoreError('Campaign repair ownership record is invalid.')
+            StateRef.parse(row['source_head'])
+            if (not row['lineage_id'].startswith('repair-lineage-')
+                    or not row['successor_scope'].startswith('continuation-')
+                    or not Path(row['destination']).is_absolute()):
+                raise StateStoreError('Campaign repair owner identity is invalid.')
+            rows.append(row)
+        ordered = sorted(rows, key=lambda r: (r['lineage_id'], r['sequence']))
+        by_hash = {digest(row):row for row in ordered}
+        by_successor = {row['successor_scope']:row for row in ordered}
+        if (len({row['source_scope'] for row in ordered}) != len(ordered)
+                or len(by_successor) != len(ordered)
+                or len({(row['lineage_id'],row['sequence']) for row in ordered}) != len(ordered)):
+            raise StateStoreError('Campaign repair ownership forks or repeats a lineage counter.')
+        for row in ordered:
+            previous = by_hash.get(row['previous_claim_sha256'])
+            if row['source_scope'] == row['successor_scope']:
+                raise StateStoreError('Campaign repair ownership forks or loses its predecessor.')
+            if row['previous_claim_sha256'] is None:
+                if row['sequence'] != 1 or row['source_scope'] in by_successor:
+                    raise StateStoreError('Campaign repair ownership forks or loses its predecessor.')
+            elif (previous is None or row['source_scope'] != previous['successor_scope']
+                    or row['source_head']['run_id'] != previous['source_head']['run_id']
+                    or row['source_head']['sequence'] <= previous['source_head']['sequence']
+                    or row['sequence'] != (previous['sequence'] + 1
+                        if previous['lineage_id'] == row['lineage_id'] else 1)):
+                raise StateStoreError('Campaign repair ownership forks or loses its predecessor.')
+        return ordered
+
+    def assert_repair_owner(self, scope_id, *, directory=None):
+        rows = self.repair_claims()
+        if any(row['source_scope'] == scope_id for row in rows):
+            raise StateStoreError('This execution scope transferred ownership to an engineering repair successor.')
+        owners = [row for row in rows if row['successor_scope'] == scope_id]
+        if owners and directory is not None and Path(owners[-1]['destination']).resolve() != Path(directory).resolve():
+            raise StateStoreError('Engineering repair scope belongs to another run directory.')
+
+    def claim_engineering_repair(self, *, lineage_id, source_head, source_scope,
+                                 preview_sha256, destination, created_at, new_scientific_operation=False):
+        """Claim one successor before copying; retries locate that exact successor."""
+        from .store_v2 import StateRef, digest
+        import uuid
+        StateRef.parse(source_head)
+        target = Path(destination)
+        if not target.is_absolute() or source_scope != self.scope_id:
+            raise StateStoreError('Engineering repair claim differs from its campaign owner.')
+        target = _checked_path(target).resolve()
+        rows = self.repair_claims()
+        previous_claims = [r for r in rows if r['source_scope'] == source_scope]
+        if previous_claims:
+            existing = previous_claims[0]
+            if (existing['lineage_id'] != lineage_id or existing['source_head'] != source_head
+                    or existing['preview_sha256'] != preview_sha256):
+                raise StateStoreError('The source already has a different engineering repair claim.')
+            # Destination changes do not create another copy or another allowance.
+            return existing
+        previous = next((r for r in rows if r['successor_scope'] == source_scope), None)
+        same_lineage = previous is not None and previous['lineage_id'] == lineage_id
+        if previous is not None and not same_lineage and not new_scientific_operation:
+            raise StateStoreError('A successor must retain its original engineering repair lineage.')
+        if not same_lineage and any(r['lineage_id'] == lineage_id for r in rows):
+            raise StateStoreError('Only the latest repair successor can continue its lineage.')
+        row = dict(schema_version='edara.campaign-engineering-repair/v1', lineage_id=lineage_id,
+            sequence=previous['sequence'] + 1 if same_lineage else 1,
+            previous_claim_sha256=None if previous is None else digest(previous),
+            source_head=source_head, source_scope=source_scope,
+            successor_scope='continuation-' + uuid.uuid4().hex, destination=str(target),
+            preview_sha256=preview_sha256, created_at=created_at)
+        directory = _checked_path(self.root / 'engineering-repairs')
+        directory.mkdir(exist_ok=True)
+        atomic_write_json(_checked_path(directory / (digest(row) + '.json')), row)
+        self.repair_claims()
+        return row
+
     def bind_request(self, request_id, request_sha256, *, experiment_commitment=None, research_allowance=None, research_query_id=None):
+        self.assert_repair_owner(self.scope_id)
         if not request_id or not isinstance(request_sha256,str) or len(request_sha256)!=64:
             raise StateStoreError('Campaign call requires its captured request identity.')
         self._request = None
@@ -533,10 +614,10 @@ class CampaignLedger(LLMBudgetLedger):
                 atomic_write_json(path, grant)
             binding['experiment_commitment'] = grant
         if research_allowance is not None:
-            from .policy_evidence_need import SCHEMA
+            from .policy_evidence_need import SCHEMA, SCHEMA_V2
             grant = research_allowance
             if (set(grant) != {'schema_version','request_id','request_sha256','semantic_key','cost_limit_microusd'}
-                    or grant['schema_version'] != SCHEMA or not isinstance(grant['request_id'],str) or not grant['request_id']
+                    or grant['schema_version'] not in {SCHEMA, SCHEMA_V2} or not isinstance(grant['request_id'],str) or not grant['request_id']
                     or type(grant['cost_limit_microusd']) is not int
                     or grant['cost_limit_microusd'] <= 0
                     or any(not isinstance(grant[k],str) or len(grant[k])!=64
@@ -552,11 +633,11 @@ class CampaignLedger(LLMBudgetLedger):
             semantic_path = _checked_path(directory / ('semantic-' + grant['semantic_key'] + '.json'))
             semantic = dict(schema_version=SCHEMA, semantic_key=grant['semantic_key'],
                             cost_limit_microusd=grant['cost_limit_microusd'])
-            if semantic_path.exists() and json.loads(semantic_path.read_bytes()) != semantic:
+            if grant['schema_version'] == SCHEMA and semantic_path.exists() and json.loads(semantic_path.read_bytes()) != semantic:
                 raise StateStoreError('A semantic evidence allowance cannot change through a new request.')
             if research_query_id is not None and (not isinstance(research_query_id,str) or not research_query_id):
                 raise StateStoreError('Research query attempt identity is invalid.')
-            if not semantic_path.exists():
+            if grant['schema_version'] == SCHEMA and not semantic_path.exists():
                 atomic_write_json(semantic_path, semantic)
             binding['research_allowance'] = grant
             if not path.exists():
@@ -577,7 +658,8 @@ class CampaignLedger(LLMBudgetLedger):
                 raise LLMBudgetError('request_already_reserved','An existing campaign request cannot be resent.')
         self._check_research_allowance(**kwargs)
         self._check_experiment_allocation(**kwargs)
-        ceiling = self.manifest.get('scope_limits_microusd', {}).get(self.scope_id)
+        from .evidence_pair_evaluation import scope_limits
+        ceiling = scope_limits(self.root, self.manifest, self.binding).get(self.scope_id)
         if ceiling is not None:
             from edara.llm.budget import _policy_price_index, _priced_microusd
             receipt = self.receipt()
@@ -610,6 +692,10 @@ class CampaignLedger(LLMBudgetLedger):
     def _check_research_allowance(self, **kwargs):
         grant = self._request.get('research_allowance')
         if grant is None:
+            return
+        from .policy_evidence_need import SCHEMA_V2
+        if grant['schema_version'] == SCHEMA_V2:
+            # The parent campaign still reserves every request against its USD ceiling.
             return
         from edara.llm.budget import _policy_price_index, _priced_microusd
         receipt = self.receipt()
@@ -687,20 +773,25 @@ class CampaignLedger(LLMBudgetLedger):
         if len(matches)>1:raise StateStoreError('Campaign request has duplicate reservations.')
         return matches[0] if matches else None
 
-    def check_request(self, attempt, *, request_id, request_sha256):
+    def check_request(self, attempt, *, request_id, request_sha256, saved_binding=None):
+        if not isinstance(attempt, dict) or not isinstance(attempt.get('reservation_id'), str):
+            raise StateStoreError('Saved response lacks its original reservation.')
         path = _checked_path(self._binding_root/(attempt['reservation_id']+'.json'))
         expected = dict(scope_id=self.scope_id, request_id=request_id, request_sha256=request_sha256)
         saved = json.loads(path.read_bytes())
+        binding = self._request if saved_binding is None else saved_binding
+        if saved_binding is not None:
+            expected.update({k: v for k, v in saved_binding.items() if v is not None})
         if 'research_allowance' in saved:
-            if self._request is None or self._request.get('research_allowance') != saved['research_allowance']:
+            if binding is None or binding.get('research_allowance') != saved['research_allowance']:
                 raise StateStoreError('Saved response belongs to another research request allowance.')
             expected['research_allowance'] = saved['research_allowance']
         if 'research_query_id' in saved:
-            if self._request is None or self._request.get('research_query_id') != saved['research_query_id']:
+            if binding is None or binding.get('research_query_id') != saved['research_query_id']:
                 raise StateStoreError('Saved response belongs to another semantic query attempt.')
             expected['research_query_id'] = saved['research_query_id']
         if 'experiment_commitment' in saved:
-            if self._request is None or self._request.get('experiment_commitment') != saved['experiment_commitment']:
+            if binding is None or binding.get('experiment_commitment') != saved['experiment_commitment']:
                 raise StateStoreError('Saved Subject response belongs to another experiment allocation.')
             expected['experiment_commitment'] = saved['experiment_commitment']
         if (saved != expected and not (saved.get('scope_id') in self.ancestor_scopes
@@ -711,13 +802,18 @@ class CampaignLedger(LLMBudgetLedger):
         return _report(self.manifest,self.binding,self.receipt(),self.budget_fen)
 
 
+def _scope_report(manifest,binding):
+    from .evidence_pair_evaluation import scope_limits
+    return scope_limits(_directory(binding['directory']),manifest,binding)
+
+
 def _report(manifest,binding,receipt,budget_fen):
     if manifest.get('schema_version') == USD_SCHEMA:
         return dict(bucket='research', currency='USD', max_cost_microusd=receipt['policy']['max_cost_microusd'],
             charged_cost_microusd=receipt['totals']['charged_cost_microusd'],
             remaining_microusd=receipt['policy']['max_cost_microusd']-receipt['totals']['charged_cost_microusd'],
             attempted_calls=receipt['totals']['attempted_calls'], charged_tokens=receipt['totals']['charged_tokens'],
-            manifest_sha256=binding['manifest_sha256'], scope_limits_microusd=manifest['scope_limits_microusd'],
+            manifest_sha256=binding['manifest_sha256'], scope_limits_microusd=_scope_report(manifest,binding),
             accounting='All reserved, failed, uncertain and confirmed calls share the frozen USD ceiling; not a provider invoice.')
     fx = Decimal(manifest['conversion']['cny_per_usd'])
     amounts = {'confirmed':0, 'reserved_or_uncertain':0}

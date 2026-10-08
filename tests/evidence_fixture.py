@@ -40,7 +40,8 @@ class OfflineTransport:
         record = self.journal.record(call_id)
         if record["phase"] not in {"received", "committed"}:
             request = self.journal.dispatch(call_id)
-            content = json.loads(request["messages"][1]["content"])["query"]
+            from edara.agent.research_memory import context_query
+            content = context_query(request)
             raw = json.dumps({"model": IDENTITY["model_id"], "choices": [{"message": {"content": content}}],
                 "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}}).encode()
             self.journal.save_response(call_id, json.dumps({"schema_version": DELIVERY_SCHEMA,

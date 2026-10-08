@@ -31,8 +31,10 @@ PLAN_CODEC = ObjectCodec('context_plan', CONTEXT_PLAN_SCHEMA, validate_context_p
 
 
 def pending_plans(view):
+    from .engineering_repair import superseded_contexts
+    replaced = superseded_contexts(view)
     return [(key, ref, view.read_object(ref)) for key, ref in view.references('context_plans')
-            if view.reference('context_resolutions', key) is None]
+            if view.reference('context_resolutions', key) is None and key not in replaced]
 
 
 def suspended_turns(view):
@@ -66,6 +68,13 @@ def compressible_fields(plan):
     body = document(plan)
     if body is None:
         return []
+    query = body.get('query')
+    if isinstance(query, dict) and (
+            query.get('inputs', {}).get('review_composition', {}).get('implementation') in {'proposal-review/v13','proposal-review/v14'}
+            or query.get('inputs', {}).get('composition', {}).get('implementation') == 'proposal-parts/v10'):
+        # These contracts require complete readable scientific material at every
+        # receiver. Input overflow cannot authorize a summary of that material.
+        return []
     def contains_proposal_projection(value):
         if isinstance(value, dict):
             if value.get('schema_version') == 'edara.proposal-model-input/v1':
@@ -81,6 +90,10 @@ def compressible_fields(plan):
         # Generic excerpt summaries would change strings into an incompatible
         # object shape; capacity must remain an explicit blocker instead.
         if has_projection and 'evidence_view' in path:
+            return
+        if plan.get('implementation') in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'} and path[:2] == ['query', 'inputs']:
+            # Typed scientific inputs belong to their generating contracts.
+            # A generic excerpt must not turn their strings into objects.
             return
         if (isinstance(value, str) and len(value) > 512 and path[-1] in EVIDENCE_PROSE
                 and 'evidence_view' in path
@@ -127,6 +140,9 @@ def reading_context(plan, path):
 
 
 def summary_prompt(piece, feedback=None):
+    if piece.get('sentence_protocol') == 'sentence-ids/v1':
+        from .context_helper_v4 import excerpt_prompt
+        return excerpt_prompt(piece, feedback)
     from .contracts import canonical_json_bytes
     body = dict(text=piece['text'], character_allowance=piece['allowance'],
                 reading_context=piece['reading_context'])
@@ -181,7 +197,9 @@ def capsule(view, plan, *, system, prompt, limit=None):
         instructions=system, model_identity=budget['model_identity'],
         count_tokens=request_token_upper_bound, tokenizer_identity=budget['tokenizer_identity'],
         token_limit=bound, request_token_limit=bound, request_prompt=prompt,
-        compact_request=True, capture_sources=True)
+        compact_request=True, capture_sources=True,
+        wire_encoding=((plan.get('snapshot') or {}).get('wire_encoding') if plan['implementation'] == 'context-manager/v7'
+            else 'utf8-min/v1' if plan['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'} else None))
 
 
 def pieces(plan):
@@ -207,11 +225,18 @@ def pieces(plan):
                 row = dict(path=path, start=start, end=end, text=text[start:end],
                            text_sha256=digest(text), allowance=max(32, (end-start)//8),
                            reading_context=reading_context(plan, path))
+                if plan['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}:
+                    row['sentence_protocol'] = 'sentence-ids/v1'
                 from .context_summary_coverage import SYSTEM as REVIEW_SYSTEM, messages as review_messages
                 # batch_target bounds material; both role envelopes also include
                 # goal, provenance and protocol overhead. Reserve four spans for review.
-                prompts = [(SUMMARY_SYSTEM, summary_prompt(row)), (REVIEW_SYSTEM,
-                    review_messages(row, {'spans': [[len(row['text']), len(row['text'])]] * 4}))]
+                if plan['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}:
+                    from .context_helper_v4 import EXTRACT_SYSTEM, COVERAGE_SYSTEM, sentences
+                    prompts = [(EXTRACT_SYSTEM, summary_prompt(row)), (COVERAGE_SYSTEM,
+                        review_messages(row, {'sentence_ids': [r['sentence_id'] for r in sentences(row)][:4]}))]
+                else:
+                    prompts = [(SUMMARY_SYSTEM, summary_prompt(row)), (REVIEW_SYSTEM,
+                        review_messages(row, {'spans': [[len(row['text']), len(row['text'])]] * 4}))]
                 counts = []
                 for system, prompt in prompts:
                     body = dict(query=prompt, source_columns=['source_index','source_group','field','text','required'], sources=[])
@@ -234,6 +259,9 @@ def summaries(view, plan_ref):
 
 
 def summary_text(piece, payload):
+    if piece.get('sentence_protocol') == 'sentence-ids/v1':
+        from .context_helper_v4 import selected_spans
+        return [piece['text'][start:end] for start, end in selected_spans(piece, payload)]
     if not isinstance(payload, dict) or set(payload) != {'spans'}:
         raise ValueError('Summary must contain only source spans.')
     spans = payload['spans']
@@ -265,7 +293,11 @@ def merged_prompt(view, plan_ref, rows=None):
         quotes = ([piece['text']] if row['implementation'] == 'source-retention/v1'
                   else summary_text(piece, row['payload']))
         by_path.setdefault(tuple(piece['path']), []).extend(quotes)
-        spans = ([[0, len(piece['text'])]] if row['implementation'] == 'source-retention/v1' else row['payload']['spans'])
+        if piece.get('sentence_protocol') == 'sentence-ids/v1' and row['implementation'] != 'source-retention/v1':
+            from .context_helper_v4 import selected_spans
+            spans = selected_spans(piece, row['payload'])
+        else:
+            spans = ([[0, len(piece['text'])]] if row['implementation'] == 'source-retention/v1' else row['payload']['spans'])
         coverage.append(dict(path=piece['path'], source_text_sha256=piece['text_sha256'],
             read_range=[piece['start'], piece['end']],
             retained_ranges=[[piece['start'] + first, piece['start'] + last] for first, last in spans]))
@@ -290,7 +322,7 @@ def validate_summary(value):
         fields.add('source_summary_ref')
     if (not isinstance(value, dict) or set(value) != fields or value['schema_version'] != SUMMARY_SCHEMA
             or type(value['sequence']) is not int or value['sequence'] < 0
-            or value['implementation'] not in {'reviewed-extractive-summary/v2', 'source-retention/v1', 'reused-extractive-summary/v1'}):
+            or value['implementation'] not in {'reviewed-extractive-summary/v2', 'reviewed-sentence-summary/v1', 'source-retention/v1', 'reused-extractive-summary/v1'}):
         raise StateStoreError('Context summary fields differ.')
     if value['implementation'] == 'reused-extractive-summary/v1':
         if (value['call_id'] is not None or value['coverage_call_id'] is not None
@@ -330,6 +362,9 @@ def batch_records(plan_ref, plan):
 
 
 def validate_result(value):
+    if isinstance(value, dict) and value.get('schema_version') in {'edara.agent-context-management/v4', 'edara.agent-context-management/v5'}:
+        from .context_helper_v4 import validate_result as validate_helper_result
+        return validate_helper_result(value)
     fields = {'schema_version', 'state_ref', 'plan_ref', 'mode', 'status', 'sequence', 'call_id', 'diagnostic'}
     if isinstance(value, dict) and value.get('mode') in {'summarize', 'continue'}:
         fields.add('coverage_call_id')
@@ -354,6 +389,8 @@ def validate_result(value):
 CODECS = (PLAN_CODEC, ObjectCodec('context_batch', BATCH_SCHEMA, validate_batch),
           ObjectCodec('context_summary', SUMMARY_SCHEMA, validate_summary),
           ObjectCodec('context_management', RESULT_SCHEMA, validate_result))
+from .context_helper_v4 import CODEC as HELPER_V4_CODEC, PROGRESS_CODEC as HELPER_PROGRESS_CODEC
+CODECS += (HELPER_V4_CODEC, HELPER_PROGRESS_CODEC)
 
 
 def management_results(view, plan_ref):
@@ -366,7 +403,7 @@ def management_routes(view, plan_ref, plan):
     alternatives = list_routes(view, plan_ref, plan)
     if list_records(view, plan_ref):
         return alternatives
-    if plan['implementation'] == 'context-manager/v3':
+    if plan['implementation'] in {'context-manager/v3', 'context-manager/v4', 'context-manager/v5', 'context-manager/v6', 'context-manager/v7'}:
         from .context_list_work import work
         if work(plan) is not None:
             if alternatives or plan['cause'] != 'output_truncated':
@@ -380,6 +417,9 @@ def management_routes(view, plan_ref, plan):
         from .output_context import route
         compact = route(view, plan)
         return alternatives + (() if compact is None else (compact,))
+    if plan['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}:
+        from .context_helper_v4 import routes
+        return alternatives + routes(view, plan_ref, plan)
     rows = management_results(view, plan_ref)
     if any(row['status'] == 'blocked' for row in rows):
         return alternatives
@@ -474,6 +514,12 @@ def execute_management(loop, turn):
         return execute_list(loop, turn, plan_ref, plan)
     if plan['cause'] == 'output_truncated':
         from .output_context import execute
+        return execute(loop, turn, plan_ref, plan)
+    if plan['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}:
+        if turn['selected_action']['capability_id'] == 'context.reuse':
+            from .context_summary_reuse import execute
+            return execute(loop, turn, plan_ref)
+        from .context_helper_v4 import execute
         return execute(loop, turn, plan_ref, plan)
     view = loop.store.view()
     if turn['selected_action']['capability_id'] not in management_routes(view, plan_ref, plan):
@@ -573,6 +619,9 @@ def validate_managed_request(view, request, captured):
     from .context_list_batches import validate_request as validate_list_request
     if validate_list_request(view, request, captured):
         return True
+    from .context_helper_v4 import validate_request as validate_helper_request
+    if validate_helper_request(view, request, captured):
+        return True
     operation = request['operation_id']
     if operation.startswith('context-coverage:'):
         from . import context_summary_coverage as coverage
@@ -641,6 +690,40 @@ def batch_target(view, role):
     return max(1, min(roles[role].get('context_batch_target', 6000), *limits))
 
 
+def list_implementation(prepared):
+    """Only newly versioned Skills opt into mechanical list continuation."""
+    current = (prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version'])
+    return ('context-manager/v7' if current in {
+        ('evidence.statement.extract', 'v6'), ('evidence.relation.review', 'v5')}
+        else 'context-manager/v3')
+
+
+def mechanical_action(view, plan, actions):
+    if (plan['implementation'] != 'context-manager/v7' or len(actions) != 1
+            or actions[0]['capability_id'] not in {'context.split', 'context.continue_batch'}):
+        return None
+    from .policy_input_context import pending_catalogues
+    from .model_recovery import active_calls
+    if pending_catalogues(view):
+        return None
+    for _, call in active_calls(view):
+        if call['phase'] == 'committed':
+            continue
+        request = view.read_object(ObjectRef.parse(call['request_ref']))
+        context = view.read_object(ObjectRef.parse(request['context_ref']))
+        if context['role'] == 'policy':
+            return None
+    return dict(actions[0])
+
+
+def helper_implementation(prepared):
+    current = (prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version'])
+    if current in {('proposal.experiment.design', 'v13'), ('proposal.design.revise', 'v9'), ('proposal.design.review', 'v4'), ('proposal.design.review', 'v5'), ('proposal.experiment.design', 'v14'), ('proposal.design.revise', 'v10'), ('proposal.experiment.design', 'v15'), ('proposal.design.revise', 'v11')}:
+        return 'context-manager/v6'
+    return ('context-manager/v5' if current in {('proposal.experiment.design', 'v12'),
+        ('proposal.design.revise', 'v8'), ('proposal.design.review', 'v3')} else 'context-manager/v4')
+
+
 def suspend(store, turn, prepared_ref, error):
     from .model_budget_state import context_budget_for_role
     from .design_context_coverage import goal_context
@@ -661,8 +744,18 @@ def suspend(store, turn, prepared_ref, error):
         turn_id=turn['turn_id'], prepared_ref=prepared_ref.as_dict(),
         operation_id=detail.get('operation_id', invocation['invocation_id'] + ':context:unavailable'),
         system=detail.get('system', 'Unavailable request context'),
-        prompt=detail.get('prompt', str(error)), snapshot=snapshot, implementation='context-manager/v3',
+        prompt=detail.get('prompt', str(error)), snapshot=snapshot, implementation=list_implementation(prepared),
         research_goal=goal_context(view))
+    if (snapshot is not None and snapshot['schema_version'] == 'edara.agent-context-capsule/v5'
+            and body['cause'] == 'input_capacity'):
+        from .context_helper_v4 import frozen_limits
+        from .engineering_repair import inherited_context_allowance
+        implementation = helper_implementation(prepared)
+        body.update(implementation=implementation, helper_limits=frozen_limits(view, role, development=implementation == 'context-manager/v6'),
+            helper_lineage=inherited_context_allowance(view, invocation, body['prompt']))
+    if helper_implementation(prepared) == 'context-manager/v6':
+        from .research_work_policy import effective
+        body['work_policy'] = effective(view, invocation)
     if detail.get('capacity_diagnostic') is not None:
         body['capacity_diagnostic'] = detail['capacity_diagnostic']
     ref = store.put_object('context_plan', validate_context_plan(body))
@@ -694,6 +787,12 @@ def validate_transition(view, batch):
         if view.reference(update.collection, update.key) is not None:
             raise StateStoreError('Context records cannot be overwritten.')
         record = view.read_object(update.value)
+        if (view.read_object(ObjectRef.parse(record['plan_ref']))['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}
+                and record.get('mode') not in {'list_split', 'list_continue', 'list_compact', 'reuse'}
+                and record.get('implementation') != 'reused-extractive-summary/v1'):
+            from .context_helper_v4 import validate_transition as validate_helper_transition
+            validate_helper_transition(view, batch, record)
+            continue
         from .context_list_batches import MODES, validate_transition as validate_list_transition
         if record.get('mode') in MODES:
             if update.collection == 'context_management' and update.key != digest(record):
@@ -836,8 +935,13 @@ def validate_transition(view, batch):
         turn = view.get('turn_decisions', plan['turn_id'])
         prepared = view.read_object(ObjectRef.parse(plan['prepared_ref']))
         invocation = prepared['invocation']
+        from .engineering_repair import match_new_invocation, pending_repair
+        repair = pending_repair(view)
+        repaired = (repair is not None and repair['source_turn_id'] == plan['turn_id']
+                    and match_new_invocation(view, invocation)
+                    and repair.get('prepared_ref') == plan['prepared_ref'])
         if (turn is None or turn['selected_action']['action_type'] != 'execute_skill'
-                or view.reference('turn_invocations', plan['turn_id']) != ObjectRef.parse(plan['prepared_ref'])
+                or not repaired and view.reference('turn_invocations', plan['turn_id']) != ObjectRef.parse(plan['prepared_ref'])
                 or view.reference('turn_outcomes', plan['turn_id']) is not None
                 or invocation['capability_id'] != plan['capability_id']
                 or not plan['operation_id'].startswith(invocation['invocation_id'] + ':')):
@@ -848,6 +952,21 @@ def validate_transition(view, batch):
         from .design_context_coverage import goal_context
         if plan['research_goal'] != goal_context(view):
             raise StateStoreError('Context plan changed the original research goal.')
+        if plan['implementation'] == 'context-manager/v7' and list_implementation(prepared) != plan['implementation']:
+            raise StateStoreError('Mechanical list plan differs from its frozen Skill version.')
+        if plan['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}:
+            from .context_helper_v4 import frozen_limits
+            if plan['implementation'] != helper_implementation(prepared):
+                raise StateStoreError('Helper implementation differs from the frozen Skill version.')
+            if plan['helper_limits'] != frozen_limits(view, plan['role'], development=plan['implementation'] == 'context-manager/v6'):
+                raise StateStoreError('Helper limits differ from the frozen role timeouts.')
+            from .engineering_repair import inherited_context_allowance
+            if plan['helper_lineage'] != inherited_context_allowance(view, invocation, plan['prompt']):
+                raise StateStoreError('Helper lineage changed its prior exhausted attempts or elapsed time.')
+        if 'work_policy' in plan:
+            from .research_work_policy import effective
+            if plan['work_policy'] != effective(view, invocation):
+                raise StateStoreError('Context work policy differs from its frozen invocation.')
         expected_target = batch_target(view, plan['role'])
         if plan['batch_target'] != expected_target:
             raise StateStoreError('Context partition target differs from the frozen role budget.')

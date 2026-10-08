@@ -192,7 +192,7 @@ def test_unchanged_coverage_semantics_exhaust_supplementation(monkeypatch):
         lambda _store: history,
     )
     context = SimpleNamespace(
-        store=object(),
+        store=SimpleNamespace(view=SimpleNamespace(references=lambda _: [])),
         workspace=SimpleNamespace(read_json=lambda sha: by_sha[sha]),
     )
 
@@ -255,7 +255,7 @@ def test_coverage_progress_resets_no_progress_count(monkeypatch):
         lambda _store: history,
     )
     context = SimpleNamespace(
-        store=object(),
+        store=SimpleNamespace(view=SimpleNamespace(references=lambda _: [])),
         workspace=SimpleNamespace(read_json=lambda sha: by_sha[sha]),
     )
 
@@ -318,7 +318,7 @@ def test_coverage_regression_counts_as_no_progress(monkeypatch, last_accepted):
         lambda _store: history,
     )
     context = SimpleNamespace(
-        store=object(),
+        store=SimpleNamespace(view=SimpleNamespace(references=lambda _: [])),
         workspace=SimpleNamespace(read_json=lambda sha: by_sha[sha]),
     )
 

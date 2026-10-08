@@ -1373,12 +1373,16 @@ class AtomReviewerPort(Protocol):
     ) -> list[ListBatch]: ...
 
 
+from .account_queue import heavy_work
+
+
 class DoclingDocumentParser:
     """Pinned local Python-SDK parser; it never accepts a URL or shell command."""
 
     def __init__(self, process_root=None):
         self.process_root=process_root
 
+    @heavy_work
     def parse(self, pdf_path: Path) -> Mapping[str, object]:
         from edara.stage1_docling import DoclingConfig
         from edara.pdf_process import parse_isolated_pdf
@@ -2026,9 +2030,11 @@ class AtomPlanSkill(_EvidenceSkill):
         gap = None if gap_sha == ZERO_SHA256 else self.workspace.read_json(gap_sha)
         budget = {
             "cost_microusd": int(inputs["remaining_cost_microusd"]),
-            "model_calls": int(inputs["remaining_model_calls"]),
-            "tokens": int(inputs["remaining_tokens"]),
+            "model_calls": None if inputs["remaining_model_calls"] == -1 else int(inputs["remaining_model_calls"]),
+            "tokens": None if inputs["remaining_tokens"] == -1 else int(inputs["remaining_tokens"]),
         }
+        plan_schema = ('edara.atom-extraction-plan/v4' if budget['tokens'] is None
+                       or budget['model_calls'] is None else 'edara.atom-extraction-plan/v3')
         candidates = {}
         for sha in reading_refs:
             candidates.update(_candidate_map(self.workspace, sha))
@@ -2072,7 +2078,7 @@ class AtomPlanSkill(_EvidenceSkill):
             from .research_evidence_contracts import atom_assignment_key
             # A singleton contract check gives precise item feedback, including
             # malformed roles/quotas, before any cross-item duplicate check.
-            single = build_atom_extraction_plan(schema_version='edara.atom-extraction-plan/v3',
+            single = build_atom_extraction_plan(schema_version=plan_schema,
                 reading_selections_sha256=reading_refs, scope_sha256=inputs['scope_sha256'],
                 shortlist_sha256=inputs['shortlist_sha256'], evidence_gap_sha256=None if gap is None else gap_sha,
                 remaining_budget=budget, assignments=[{**dict(assignment), 'parsed_paper_sha256':parsed_sha}])
@@ -2086,7 +2092,7 @@ class AtomPlanSkill(_EvidenceSkill):
         normalized_assignments = validate_items(getattr(self.proposer, 'model', None),
             'assignments', assignments, validate_assignment)
         plan = validate_generated(getattr(self.proposer, "model", None), build_atom_extraction_plan,
-            schema_version="edara.atom-extraction-plan/v3", reading_selections_sha256=reading_refs,
+            schema_version=plan_schema, reading_selections_sha256=reading_refs,
             scope_sha256=inputs["scope_sha256"],
             shortlist_sha256=inputs["shortlist_sha256"],
             evidence_gap_sha256=None if gap is None else gap_sha,
@@ -2630,7 +2636,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-statement-extract",
-            skill_version="v5" if native_gaps else "v1",
+            skill_version="v6" if native_gaps else "v1",
             capability_id=EVIDENCE_STATEMENT_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",
@@ -2668,7 +2674,17 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         )
         if self.native_gaps:
             from .evidence_scope import model_evidence_scope
-            plan, atom_set = model_evidence_scope(plan, atom_set, gap)
+            try:
+                plan, atom_set = model_evidence_scope(plan, atom_set, gap)
+            except ArtifactValidationError:
+                # Preserve an already prepared invalid binding as a failed attempt.
+                # Do not broaden its scope or send a model request on recovery.
+                return build_skill_result(
+                    skill_spec=self._spec, invocation=call, status="failed",
+                    outcome="not_assessed", failure_class="plan_error",
+                    reason_code="evidence_gap_scope_invalid", outputs={},
+                    output_artifact_sha256=[], usage=self._usage(),
+                    created_at=str(call["created_at"]))
         source_indexes = inputs["parsed_index_sha256s"] if self.native_gaps else [inputs["parsed_index_sha256"]]
         if inputs["parsed_index_sha256"] not in source_indexes:
             raise ArtifactValidationError("Evidence primary source is outside its explicit source pool.")
@@ -2852,7 +2868,7 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
         self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-relation-review",
-            skill_version="v4" if native_gaps else "v2",
+            skill_version="v5" if native_gaps else "v2",
             capability_id=EVIDENCE_RELATION_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",

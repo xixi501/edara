@@ -8,6 +8,7 @@ from .store_v2 import (CommitBatch, ObjectRef, StateRef, StateStoreError, StateU
                       canonical_bytes, digest)
 
 SCHEMA = 'edara.stage-boundary-control/v1'
+SCHEMA_V2 = 'edara.stage-boundary-control/v2'
 COLLECTION = 'stage_boundaries'
 UNTIL = 'design_ready'
 
@@ -72,7 +73,8 @@ def current_design(view):
         if key in checked:
             continue
         checked.add(key)
-        if nodes[key]['state'] in {'invalidated', 'superseded'}:
+        if (nodes[key]['state'] in {'invalidated', 'superseded'}
+                or not view.replaying and nodes[key]['state'] != 'verified'):
             return None
         pending.extend(nodes[key]['dependencies'])
     try:
@@ -102,8 +104,15 @@ def status(view):
     design = current_design(view)
     released = (row['action'] in {'release', 'inherit'} and _binding(row['design']) == _binding(design)
                 and design is not None and design['oracle']['supported'])
-    return dict(enabled=True, until=UNTIL, state=('waiting_for_design' if design is None else
+    result = dict(enabled=True, until=UNTIL, state=('waiting_for_design' if design is None else
                 'released' if released else 'awaiting_release'), control_ref=ref.as_dict(), design=design)
+    if not view.replaying or row['schema_version'] == SCHEMA_V2:
+        from .design_readiness import report, preserves_existing_release
+        result['readiness'] = report(view, design)
+        if (design is not None and not result['readiness']['ready']
+                and (not released or not view.replaying and not preserves_existing_release(result['readiness']))):
+            result['state'] = 'design_blocked'
+    return result
 
 
 def _expected(store, expected):
@@ -113,7 +122,8 @@ def _expected(store, expected):
             raise StateStoreError('Stage boundary state changed; inspect the current design again.')
 
 
-def _update(store, *, action, created_at, reason, design=None, scope_id=None, inherited_from=None):
+def _update(store, *, action, created_at, reason, design=None, scope_id=None, inherited_from=None,
+            readiness=None):
     from .stage_checkpoints import execution_scope
     from .task_state import CAPSULE_SCHEMA
     previous, _ = _latest(store.view())
@@ -121,6 +131,8 @@ def _update(store, *, action, created_at, reason, design=None, scope_id=None, in
                 source_state_ref=store.head().as_dict(), previous_ref=None if previous is None else previous.as_dict(),
                 until=UNTIL, action=action, created_at=created_at, reason=reason, design=design,
                 inherited_from=inherited_from)
+    if readiness is not None:
+        body.update(schema_version=SCHEMA_V2, readiness=readiness)
     row = dict(body, boundary_id='stage-boundary-' + digest(body))
     return StateUpdate(COLLECTION, row['boundary_id'],
                        store.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_bytes(row)))
@@ -143,7 +155,7 @@ def arm(store, *, created_at, until=UNTIL, expected_state_ref=None,
     return status(store.view())
 
 
-def release(store, *, execution_card_sha256, expected_state_ref, created_at, reason):
+def release(store, *, execution_card_sha256, expected_state_ref, created_at, reason, budget_ledger=None):
     _expected(store, expected_state_ref)
     result = status(store.view())
     control = store.view().get('run_control', 'current')
@@ -157,21 +169,50 @@ def release(store, *, execution_card_sha256, expected_state_ref, created_at, rea
         raise StateStoreError('Analysis capability is unavailable; the design remains paused.')
     if result['state'] == 'released':
         return result
-    update = _update(store, action='release', created_at=created_at, reason=reason, design=result['design'])
+    result = _refresh_readiness(store, result, budget_ledger)
+    if result['readiness']['budget_snapshot_ref'] is not None and budget_ledger is None:
+        raise StateStoreError('Strict release requires an explicit current campaign budget capture.')
+    if not result['readiness']['ready']:
+        raise StateStoreError('Design readiness is blocked: ' + str(result['readiness']['issues']))
+    update = _update(store, action='release', created_at=created_at, reason=reason,
+                     design=result['design'], readiness=result['readiness'])
     store.commit(store.head(), CommitBatch((update,), reason='stage_boundary_released'))
     return status(store.view())
 
 
-def pause_if_reached(store, *, created_at):
+def _refresh_readiness(store, result, ledger):
+    from .design_readiness import refreshable
+    if result.get('design') is not None and refreshable(result['readiness']) and ledger is not None:
+        from .effective_budget import capture
+        captured = capture(store, ledger)
+        if captured is None and result['readiness']['budget_snapshot_ref'] is not None:
+            raise StateStoreError('Strict design readiness requires the original campaign budget writer.')
+        result = status(store.view())
+        if captured is not None and result['readiness']['budget_snapshot_ref'] != captured['snapshot_ref']:
+            raise StateStoreError('Design readiness did not bind its current campaign budget capture.')
+    return result
+
+
+def pause_if_reached(store, *, created_at, budget_ledger=None):
     from .run_control import control_batch
     result = status(store.view())
-    if result['state'] != 'awaiting_release':
+    if result['state'] not in {'awaiting_release', 'design_blocked'}:
         return False
-    if store.view().get('run_control', 'current')['status'] == 'running':
-        update = _update(store, action='reached', created_at=created_at,
-                         reason='The reviewed design requires discussion before collection.', design=result['design'])
-        pause = control_batch(store, status='paused', reason_code='stage_boundary_reached', created_at=created_at)
-        store.commit(store.head(), CommitBatch((*pause.updates, update), reason='stage_boundary_reached'))
+    if store.view().get('run_control', 'current')['status'] != 'running':
+        return result['state'] == 'awaiting_release'
+    result = _refresh_readiness(store, result, budget_ledger)
+    if not result['readiness']['ready']:
+        return False
+    # A first design-ready boundary promises that no Subject request was made.
+    if result['readiness']['subject_call_count']:
+        return False
+    if result['readiness']['budget_snapshot_ref'] is not None and budget_ledger is None:
+        return False  # The caller must explicitly refresh its original campaign authority.
+    update = _update(store, action='reached', created_at=created_at,
+        reason='The reviewed executable design requires discussion before collection.',
+        design=result['design'], readiness=result['readiness'])
+    pause = control_batch(store, status='paused', reason_code='stage_boundary_reached', created_at=created_at)
+    store.commit(store.head(), CommitBatch((*pause.updates, update), reason='stage_boundary_reached'))
     return True
 
 
@@ -195,7 +236,7 @@ def assert_subject_allowed(view, execution_card_sha256):
         raise StageBoundaryReached('Subject collection requires release of its current reviewed design.')
 
 
-def continuation_snapshot(view, *, retained_view=None):
+def continuation_snapshot(view, *, retained_view=None, compact=False):
     ref, row = _latest(view)
     if row is None:
         return None
@@ -212,15 +253,19 @@ def continuation_snapshot(view, *, retained_view=None):
     else:
         reason = 'same_current_reviewed_design'
     preserve = reason == 'same_current_reviewed_design'
-    return dict(until=UNTIL, source_ref=ref.as_dict(), source_record=row,
-                release_reset=not preserve, reason=reason, retained_design=retained if preserve else None)
+    result = dict(until=UNTIL, source_ref=ref.as_dict(),
+                  release_reset=not preserve, reason=reason, retained_design=retained if preserve else None)
+    result.update(schema_version='edara.stage-boundary-handoff/v2') if compact else result.update(source_record=row)
+    return result
 
 
 def prepare_inherited_boundary(store, *, snapshot, branch_id, source_head, created_at):
     if snapshot is None:
         return None
     from .task_state import CAPSULE_SCHEMA
-    copied = store.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_bytes(snapshot['source_record']))
+    copied = (ObjectRef.parse(snapshot['source_ref']) if snapshot.get('schema_version') == 'edara.stage-boundary-handoff/v2' else
+              store.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_bytes(snapshot['source_record'])))
+    store.read_blob(copied)
     if copied.as_dict() != snapshot['source_ref']:
         raise StateStoreError('Stage boundary handoff cannot rebind its source control.')
     return _update(store, action='inherit', created_at=created_at,
@@ -232,7 +277,9 @@ def prepare_inherited_boundary(store, *, snapshot, branch_id, source_head, creat
 def _validate_record(row):
     fields = {'schema_version', 'boundary_id', 'scope_id', 'source_state_ref', 'previous_ref',
               'until', 'action', 'created_at', 'reason', 'design', 'inherited_from'}
-    if (not isinstance(row, dict) or set(row) != fields or row['schema_version'] != SCHEMA
+    if isinstance(row, dict) and row.get('schema_version') == SCHEMA_V2:
+        fields.add('readiness')
+    if (not isinstance(row, dict) or set(row) != fields or row['schema_version'] not in {SCHEMA, SCHEMA_V2}
             or row['until'] != UNTIL or row['action'] not in {'arm', 'reached', 'release', 'inherit'}
             or not isinstance(row['scope_id'], str) or not row['scope_id']
             or not isinstance(row['reason'], str) or not row['reason'].strip()
@@ -250,6 +297,17 @@ def _validate_record(row):
             raise StateStoreError('Stage boundary design or historical oracle report differs.')
         if row['action'] in {'release', 'inherit'} and not design['oracle']['supported']:
             raise StateStoreError('A historical release requires a supported oracle report.')
+    if row['schema_version'] == SCHEMA_V2:
+        from .design_readiness import SCHEMA as READINESS_SCHEMA
+        readiness = row['readiness']
+        if (row['action'] not in {'reached', 'release'} or not isinstance(readiness, dict)
+                or readiness.get('schema_version') != READINESS_SCHEMA
+                or readiness.get('source_state_ref') != row['source_state_ref']
+                or design is None or readiness.get('execution_card_sha256') != design['execution_card_sha256']
+                or readiness.get('ready') is not True or readiness.get('issues') != []
+                or type(readiness.get('subject_call_count')) is not int or readiness['subject_call_count'] < 0
+                or (row['action'] == 'reached' and readiness['subject_call_count'] != 0)):
+            raise StateStoreError('Strict stage boundary lacks its complete ready design report.')
     return row
 
 
@@ -268,6 +326,13 @@ def validate_transition(view, batch):
             or row['previous_ref'] != (None if previous is None else previous.as_dict())):
         raise StateStoreError('Stage boundary control cannot overwrite or detach its history.')
     control = view.get('run_control', 'current')
+    if row['schema_version'] == SCHEMA_V2:
+        from .design_readiness import report
+        expected_readiness = report(view, current_design(view))
+        if digest(row['readiness']) != digest(expected_readiness) or not expected_readiness['ready']:
+            raise StateStoreError('Strict stage boundary differs from its exact readiness evidence.')
+    elif not view.replaying and row['action'] in {'reached', 'release'}:
+        raise StateStoreError('New design readiness transitions require the strict versioned contract.')
     if row['action'] == 'inherit':
         continuations = [json.loads(view.read_blob(u.value)) for u in batch.updates
                          if u.collection == 'checkpoint_continuations']
@@ -279,14 +344,15 @@ def validate_transition(view, batch):
                 or inherited['snapshot'] != continuations[0]['inherited_controls']['stage_boundary']):
             raise StateStoreError('Inherited stage boundary must bind its continuation handoff.')
         snapshot = inherited['snapshot']
-        if (set(snapshot) != {'until', 'source_ref', 'source_record', 'release_reset', 'reason', 'retained_design'}
+        compact = snapshot.get('schema_version') == 'edara.stage-boundary-handoff/v2'
+        if (set(snapshot) != {'until', 'source_ref', 'schema_version' if compact else 'source_record', 'release_reset', 'reason', 'retained_design'}
                 or snapshot['until'] != UNTIL or type(snapshot['release_reset']) is not bool
                 or snapshot['reason'] not in {'source_has_no_current_release', 'no_retained_design',
                                              'retained_design_changed', 'oracle_unavailable',
                                              'same_current_reviewed_design'}
                 or row['design'] != snapshot['retained_design']):
             raise StateStoreError('Inherited stage boundary snapshot differs.')
-        source = _validate_record(snapshot['source_record'])
+        source = _validate_record(json.loads(view.read_blob(ObjectRef.parse(snapshot['source_ref']))) if compact else snapshot['source_record'])
         source_ref = ObjectRef.parse(snapshot['source_ref'])
         if (source_ref.kind != 'run_capsule' or source_ref.sha256 != digest(source)
                 or source_ref.run_id != view.state_ref.run_id

@@ -43,6 +43,10 @@ def execution_preflight(experiment, *, subject_config=None, reusable_request_key
         conditions=conditions, agents=[row['agent_id'] for row in plan['agents']],
         repetitions=plan['repetitions']))
     requests = {request_identity(row, shared_initial_judgments=plan['shared_initial_judgments']) for row in grid}
+    from .subject_schedule import SCHEMA as SCHEDULE_SCHEMA, enumerate_calls
+    scheduled = list(enumerate_calls(plan)) if plan['schema_version'] == SCHEDULE_SCHEMA else None
+    if scheduled is not None:
+        requests = {row['physical_key'] for row in scheduled}
     reused = set(reusable_request_keys)
     if not reused <= requests:
         raise ArtifactValidationError('Preflight reuse contains a request outside the frozen experiment grid.')
@@ -52,6 +56,21 @@ def execution_preflight(experiment, *, subject_config=None, reusable_request_key
     if not result['analysis_capability']['supported']:
         result['issues'].append(dict(kind='analysis_capability_gap',
             reason=result['analysis_capability']['reason'], blocks='collection'))
+    from .probability_analysis import REGISTRY_ID
+    if experiment['analysis_plan'].get('oracle_registry_id') == REGISTRY_ID and result['analysis_capability']['supported']:
+        definitions = experiment['analysis_plan']['oracle_parameters']
+        population = {r['item_id']:{k:r[k] for k in ('outcome','generative_probability')} for r in definitions['population']}
+        actual = {r['item_id']:r['ground_truth'] for r in plan['items']}
+        if population != actual:
+            result['issues'].append(dict(kind='probability_population_truth_mismatch',blocks='design'))
+        expected = set(grid)
+        for analysis in definitions['analyses']:
+            for arm in analysis['arms']:
+                selected = {(item,arm['condition_id'],replicate,arm['agent_id'],arm['round'])
+                    for item in population for replicate in arm['replicates']}
+                if not selected <= expected:
+                    result['issues'].append(dict(kind='analysis_arm_not_collected',analysis_id=analysis['analysis_id'],
+                        arm_id=arm['arm_id'],blocks='design'))
     outputs = plan.get('response_fields')
     if outputs is not None:
         for field in sorted(set(_input_fields(experiment['analysis_plan'].get('oracle_parameters', {})))):
@@ -76,6 +95,12 @@ def execution_preflight(experiment, *, subject_config=None, reusable_request_key
     for port, count in sorted(counts.items()):
         row = dict(port=port, new_request_count=count, output_token_limit=plan['random_parameters']['max_tokens'],
             input_token_assumption=None, estimated_cost_microusd=None)
+        output_total = count * row['output_token_limit']
+        if scheduled is not None:
+            parameters = {r['physical_key']:r['parameters'] for r in scheduled
+                if r['physical_key'] in requests-reused and r['agent']['port']==port}
+            row['output_token_limit'] = max(p['max_tokens'] for p in parameters.values())
+            output_total = sum(p['max_tokens'] for p in parameters.values())
         setting = settings.get(port)
         if setting is None:
             priced = False
@@ -83,9 +108,11 @@ def execution_preflight(experiment, *, subject_config=None, reusable_request_key
             from edara.llm.budget import _policy_price_index, _priced_microusd
             row['input_token_assumption'] = setting['limits']['request_input_token_bound']
             price = _policy_price_index(setting['billing_policy'])[(setting['base_url'], setting['identity']['model_id'])]
-            row['estimated_cost_microusd'] = count * (
+            row['estimated_cost_microusd'] = (count *
                 _priced_microusd(row['input_token_assumption'], price['input_microusd_per_million_tokens'])
-                + _priced_microusd(row['output_token_limit'], price['output_microusd_per_million_tokens']))
+                + (sum(_priced_microusd(p['max_tokens'], price['output_microusd_per_million_tokens'])
+                       for p in parameters.values()) if scheduled is not None else
+                   count * _priced_microusd(row['output_token_limit'], price['output_microusd_per_million_tokens'])))
             estimate += row['estimated_cost_microusd']
             if row['output_token_limit'] > setting['limits']['request_output_token_bound']:
                 result['issues'].append(dict(kind='subject_output_exceeds_port_limit', port=port, blocks='design'))

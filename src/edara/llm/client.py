@@ -259,6 +259,19 @@ _TIMEOUT_ENV_BY_SECTION = {
 }
 
 
+def _request_slot(function):
+    from functools import wraps
+    @wraps(function)
+    def wrapped(self, *args, **kwargs):
+        gate = getattr(self, 'request_gate', None)
+        if gate is None:
+            return function(self, *args, **kwargs)
+        # Queueing precedes reserve/dispatch and is outside provider-error accounting.
+        with gate.acquire():
+            return function(self, *args, **kwargs)
+    return wrapped
+
+
 class LLMClient:
     """通用 LLM 客户端，支持 OpenAI 兼容 API"""
 
@@ -288,6 +301,7 @@ class LLMClient:
         billing_completion_token_upper_bound: int | None = None,
         billing_mode: str = "priced",
     ):
+        self.request_gate = None
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.api_key_env = api_key_env
@@ -298,6 +312,8 @@ class LLMClient:
         self.timeout = timeout
         self.retry_delay_sec = retry_delay_sec
         self.runtime_instruction = ""
+        from .request_wire import ASCII_JSON
+        self.request_wire_encoding = ASCII_JSON
         self.network_policy = network_policy or load_network_policy({})
         self.network_cache = network_cache
         self._policy_enforced = network_policy is not None
@@ -654,6 +670,7 @@ class LLMClient:
         )
         return opener.open(request, timeout=self.timeout)
 
+    @_request_slot
     def chat(
         self,
         messages: list[dict[str, str]],
@@ -723,7 +740,8 @@ class LLMClient:
             self.network_policy.require_live(NetworkOperation.LLM_COMPLETION)
 
         last_error = ""
-        data = json.dumps(payload).encode("utf-8")
+        from .request_wire import encode_request_payload
+        data = encode_request_payload(payload, self.request_wire_encoding)
         from edara.provider_error_diagnostics import request_envelope
 
         safe_request_envelope = request_envelope(payload, data)
@@ -789,6 +807,8 @@ class LLMClient:
                 completion_tokens = usage.get("completion_tokens", 0)
             except urllib.error.HTTPError as e:
                 code = e.code
+                if self.request_gate is not None and code in (429, 503):
+                    self.request_gate.retry_after(e.headers.get('Retry-After') if e.headers is not None else None)
                 last_error = _safe_network_category(e)
                 if ledger is not None and reservation is not None:
                     ledger.retain_uncertain(reservation, last_error)

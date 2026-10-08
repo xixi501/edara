@@ -15,6 +15,9 @@ from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateRef, StateStoreE
 POLICY_SCHEMA = 'edara.agent-model-recovery-policy/v1'
 POLICY_SCHEMA_V2 = 'edara.agent-model-recovery-policy/v2'
 GRANT_SCHEMA = 'edara.agent-model-recovery-grant/v1'
+GRANT_SCHEMA_V2 = 'edara.agent-model-recovery-grant/v2'
+HANDOFF_SCHEMA = 'edara.agent-model-recovery-handoff/v2'
+DETACHED_HANDOFF_SCHEMA = 'edara.agent-model-recovery-handoff/v3'
 SCHEMA = 'edara.agent-model-interruption/v1'
 TRANSFER_SCHEMA = 'edara.agent-model-transfer-bytes/v1'
 CALL_SCHEMA = 'edara.agent-model-call/v2'
@@ -56,7 +59,7 @@ def _read_grant(view, ref):
         raise StateStoreError('Recovery authorization requires a native run capsule.')
     row = json.loads(view.read_blob(ref))
     fields = {'schema_version', 'scope_id', 'source_state_ref', 'policy', 'reason', 'created_at', 'inherited_from', 'config_ref'}
-    if (not isinstance(row, dict) or set(row) != fields or row['schema_version'] != GRANT_SCHEMA
+    if (not isinstance(row, dict) or set(row) != fields or row['schema_version'] not in {GRANT_SCHEMA, GRANT_SCHEMA_V2}
             or not isinstance(row['scope_id'], str) or not row['scope_id']
             or not isinstance(row['reason'], str) or not row['reason'].strip()
             or not isinstance(row['created_at'], str) or not row['created_at'].strip()
@@ -70,7 +73,7 @@ def _read_grant(view, ref):
     return row
 
 
-def continuation_snapshot(view):
+def continuation_snapshot(view, *, compact=False):
     """Bind an effective automatic policy and its original authority for handoff."""
     from .stage_checkpoints import execution_scope
     from .task_state import read_task_root
@@ -78,6 +81,11 @@ def continuation_snapshot(view):
     if configured is None or configured['schema_version'] != POLICY_SCHEMA_V2:
         return None
     ref = view.reference('model_recovery', execution_scope(view))
+    if compact:
+        kind = 'grant' if ref is not None else 'frozen_config'
+        ref = ref or ObjectRef.parse(read_task_root(view)['config_capsule'])
+        return dict(schema_version=DETACHED_HANDOFF_SCHEMA if compact == 'detached' else HANDOFF_SCHEMA, policy=configured,
+                    source_scope=execution_scope(view), authority_kind=kind, authority_ref=ref.as_dict())
     if ref is None:
         ref = ObjectRef.parse(read_task_root(view)['config_capsule'])
         authority = json.loads(view.read_blob(ref))
@@ -90,8 +98,30 @@ def continuation_snapshot(view):
                 authority_base64=base64.b64encode(view.read_blob(ref)).decode('ascii'))
 
 
-def _validate_snapshot(snapshot, *, run_id):
+def _validate_snapshot(snapshot, *, run_id, view=None):
     from .task_state import CAPSULE_SCHEMA
+    if isinstance(snapshot, dict) and snapshot.get('schema_version') == DETACHED_HANDOFF_SCHEMA:
+        if view is None or set(snapshot) != {'schema_version', 'policy', 'source_scope', 'authority_kind', 'authority_ref'}:
+            raise StateStoreError('Referenced recovery authority is incomplete.')
+        ref = ObjectRef.parse(snapshot['authority_ref'])
+        if ref.run_id != run_id or ref.kind != 'run_capsule' or ref.object_schema != CAPSULE_SCHEMA:
+            raise StateStoreError('Referenced recovery authority belongs to another run.')
+        authority = json.loads(view.read_blob(ref))
+        if snapshot['authority_kind'] == 'grant':
+            valid = (authority.get('schema_version') in {GRANT_SCHEMA, GRANT_SCHEMA_V2}
+                     and authority.get('scope_id') == snapshot['source_scope']
+                     and authority.get('policy') == snapshot['policy'])
+        else:
+            valid = snapshot['authority_kind'] == 'frozen_config' and authority.get('model_call_recovery') == snapshot['policy']
+        if not valid or snapshot['policy'] != AUTOMATIC_POLICY:
+            raise StateStoreError('Referenced recovery authority differs from the saved policy.')
+        return ref
+    if isinstance(snapshot, dict) and snapshot.get('schema_version') == HANDOFF_SCHEMA:
+        if view is None or view.state_ref.run_id != run_id:
+            raise StateStoreError('Referenced recovery handoff requires its retained source view.')
+        if snapshot != continuation_snapshot(view, compact=True):
+            raise StateStoreError('Referenced recovery handoff differs from its active source authority.')
+        return ObjectRef.parse(snapshot['authority_ref'])
     if (not isinstance(snapshot, dict) or set(snapshot) != {
             'policy', 'source_scope', 'authority_kind', 'authority_ref', 'authority', 'authority_base64'}
             or snapshot['policy'] != AUTOMATIC_POLICY
@@ -108,7 +138,7 @@ def _validate_snapshot(snapshot, *, run_id):
         raise StateStoreError('Recovery handoff authority bytes differ.')
     body = snapshot['authority']
     if snapshot['authority_kind'] == 'grant':
-        if (body.get('schema_version') != GRANT_SCHEMA or body.get('policy') != AUTOMATIC_POLICY
+        if (body.get('schema_version') not in {GRANT_SCHEMA, GRANT_SCHEMA_V2} or body.get('policy') != AUTOMATIC_POLICY
                 or body.get('scope_id') != snapshot['source_scope']):
             raise StateStoreError('Recovery handoff grant differs.')
     elif snapshot['authority_kind'] == 'frozen_config':
@@ -124,16 +154,21 @@ def prepare_inherited_grant(store, *, snapshot, branch_id, source_head, created_
     if snapshot is None:
         return None
     from .task_state import CAPSULE_SCHEMA, read_task_root
-    _validate_snapshot(snapshot, run_id=store.run_id)
+    compact = snapshot.get('schema_version') in {HANDOFF_SCHEMA, DETACHED_HANDOFF_SCHEMA}
+    _validate_snapshot(snapshot, run_id=store.run_id, view=store.view(staged_refs=(ObjectRef.parse(snapshot['authority_ref']),)) if compact else None)
     source = StateRef.parse(source_head)
     if source.run_id != store.run_id:
         raise StateStoreError('Recovery handoff belongs to another research run.')
     # A grant may have been made after the retained checkpoint. Preserve its
     # original bytes as well as the explicit continuation provenance.
-    copied = store.put_blob('run_capsule', CAPSULE_SCHEMA, base64.b64decode(snapshot['authority_base64'], validate=True))
-    if copied.as_dict() != snapshot['authority_ref']:
-        raise StateStoreError('Recovery handoff cannot rebind its authority.')
-    body = dict(schema_version=GRANT_SCHEMA, scope_id=branch_id,
+    if compact:
+        if snapshot.get('schema_version') == HANDOFF_SCHEMA and source != store.head():
+            raise StateStoreError('Referenced recovery handoff requires the complete source prefix.')
+    else:
+        copied = store.put_blob('run_capsule', CAPSULE_SCHEMA, base64.b64decode(snapshot['authority_base64'], validate=True))
+        if copied.as_dict() != snapshot['authority_ref']:
+            raise StateStoreError('Recovery handoff cannot rebind its authority.')
+    body = dict(schema_version=GRANT_SCHEMA_V2 if compact else GRANT_SCHEMA, scope_id=branch_id,
                 source_state_ref=store.head().as_dict(), policy=dict(AUTOMATIC_POLICY),
                 config_ref=read_task_root(store.view())['config_capsule'],
                 reason='Inherited explicit automatic recovery authorization.', created_at=created_at,
@@ -153,6 +188,8 @@ def _validate_grant_updates(view, batch):
             raise StateStoreError('Recovery authorization cannot overwrite or rebind history.')
         inherited = row['inherited_from']
         if inherited is None:
+            if row['schema_version'] == GRANT_SCHEMA_V2:
+                raise StateStoreError('Referenced recovery grant requires its inherited source.')
             control = view.get('run_control', 'current')
             if (control is None or control['status'] != 'paused' or update.key != execution_scope(view)
                     or len(batch.updates) != 1):
@@ -160,7 +197,12 @@ def _validate_grant_updates(view, batch):
         else:
             if set(inherited) != {'source_head', 'snapshot'}:
                 raise StateStoreError('Inherited recovery authority fields differ.')
-            _validate_snapshot(inherited['snapshot'], run_id=view.state_ref.run_id)
+            compact = inherited['snapshot'].get('schema_version') in {HANDOFF_SCHEMA, DETACHED_HANDOFF_SCHEMA}
+            if (row['schema_version'] == GRANT_SCHEMA_V2) != compact:
+                raise StateStoreError('Recovery grant and handoff versions differ.')
+            _validate_snapshot(inherited['snapshot'], run_id=view.state_ref.run_id, view=view if compact else None)
+            if inherited['snapshot'].get('schema_version') == HANDOFF_SCHEMA and inherited['source_head'] != view.state_ref.as_dict():
+                raise StateStoreError('Referenced recovery handoff source head differs.')
             continuations = [json.loads(view.read_blob(u.value)) for u in batch.updates
                              if u.collection == 'checkpoint_continuations' and u.key == update.key]
             if (len(continuations) != 1 or continuations[0]['source_head'] != inherited['source_head']
@@ -381,7 +423,8 @@ def recover_unknown_dispatch(
     configured = policy(view)
     if configured is None:
         raise CallOutcomeUnknown('Frozen configuration does not authorize model call replacement.')
-    if old.get('retry', {}).get('index', 0) >= len(configured['retry_delays_seconds']):
+    from .work_continuation import recovery_delay
+    if recovery_delay(view, old, old.get('retry', {}).get('index', 0) + 1) is None:
         raise CallOutcomeUnknown('Model replacement allowance is exhausted.')
     from .run_control import run_status
     status = run_status(view, fast=True)['status']
@@ -517,7 +560,8 @@ def auto_prepare(store, call_id, *, clock=time.time):
         return dict(base, status='disabled', reason='automatic_recovery_not_authorized')
     if validate_transition not in store._validators.values():
         raise StateStoreError('Automatic recovery requires its transition validator.')
-    if base['replacement_index'] >= len(configured['retry_delays_seconds']):
+    from .work_continuation import recovery_delay
+    if recovery_delay(view, call, base['replacement_index'] + 1) is None:
         return dict(base, status='exhausted', reason='model_recovery_exhausted')
     from .cooperative_pause import check_pause
     check_pause()
@@ -535,15 +579,26 @@ def active_calls(view):
     rows = [(key, view.read_object(ref)) for key, ref in view.references('model_calls')]
     replaced = {view.read_object(ObjectRef.parse(row['retry']['previous_ref']))['call_id']
                 for _, row in rows if row['schema_version'] == CALL_SCHEMA}
-    return [(key, row) for key, row in rows if key not in replaced]
+    from .engineering_repair import superseded_call_ids
+    from .evaluation_closure import excluded_calls
+    from .review_handoff import excluded_calls as closed_reviews
+    from .review_trial_closure import excluded_calls as closed_trials
+    from .method_document_recovery import excluded_calls as closed_method_requests
+    excluded = replaced | superseded_call_ids(view) | excluded_calls(view) | closed_reviews(view) | closed_trials(view) | closed_method_requests(view)
+    return [(key, row) for key, row in rows if key not in excluded]
 
 
 def latest_call(view, identifier):
     call = view.get('model_calls', identifier)
     if call is None:
         raise StateStoreError('Model call is not prepared.')
-    request = call['request_ref']
-    matches = [row for _, row in active_calls(view) if row['request_ref'] == request]
+    matches = []
+    for _, row in active_calls(view):
+        ancestor = row
+        while ancestor['call_id'] != identifier and 'retry' in ancestor:
+            ancestor = view.read_object(ObjectRef.parse(ancestor['retry']['previous_ref']))
+        if ancestor['call_id'] == identifier:
+            matches.append(row)
     if len(matches) != 1:
         raise StateStoreError('Captured model operation has ambiguous replacement calls.')
     return matches[0]
@@ -561,18 +616,20 @@ def validate_retry(view, value):
     previous = view.read_object(previous_ref)
     index = previous.get('retry', {}).get('index', 0) + 1
     configured = policy(view)
-    if (configured is None or index > len(configured['retry_delays_seconds'])
+    from .work_continuation import recovery_delay, replacement_request
+    delay = recovery_delay(view, previous, index)
+    if (configured is None or delay is None
             or retry['index'] != index or previous['phase'] != 'dispatched'
             or view.reference('model_calls', previous['call_id']) != previous_ref
             or latest_call(view, previous['call_id']) != previous
-            or value['request_ref'] != previous['request_ref']):
+            or value['request_ref'] != replacement_request(view, previous, index)[0]):
         raise StateStoreError('Model replacement differs from its unresolved predecessor or retry allowance.')
     interruption_ref = ObjectRef.parse(retry['interruption_ref'])
     if view.reference('model_interruptions', previous['call_id']) != interruption_ref:
         raise StateStoreError('Model replacement lacks a committed interruption.')
     row = view.read_object(interruption_ref)
     if (not retryable(transfer(view, row))
-            or retry['not_before'] != row['ended_at'] + configured['retry_delays_seconds'][index - 1]):
+            or retry['not_before'] != row['ended_at'] + delay):
         raise StateStoreError('Model replacement lacks eligible transfer evidence or durable backoff.')
     request = view.read_object(ObjectRef.parse(value['request_ref']))
     expected = _call_id(view.state_ref.run_id, request['operation_id'] + ':transfer-retry:' + str(index))
@@ -590,26 +647,29 @@ def replacement(journal, identifier, *, reason):
     configured = policy(view)
     index = old.get('retry', {}).get('index', 0) + 1
     ref = view.reference('model_interruptions', old['call_id'])
-    if configured is None or ref is None or index > len(configured['retry_delays_seconds']):
+    from .work_continuation import recovery_delay
+    delay = recovery_delay(view, old, index)
+    if configured is None or ref is None or delay is None:
         raise CallOutcomeUnknown('No eligible interruption or remaining model replacement allowance.')
     row = view.read_object(ref)
     if not retryable(transfer(view, row)):
         raise CallOutcomeUnknown('Model interruption is not eligible for explicit replacement.')
-    request = view.read_object(ObjectRef.parse(old['request_ref']))
+    from .work_continuation import replacement_request
+    request_ref, request = replacement_request(view, old, index)
     key = _call_id(store.run_id, request['operation_id'] + ':transfer-retry:' + str(index))
     authorization = store.put_object('model_replacement_authorization', dict(
         schema_version=AUTHORIZATION_SCHEMA, source_state_ref=view.state_ref.as_dict(),
         previous_ref=view.reference('model_calls', old['call_id']).as_dict(),
         replacement_call_id=key, reason=reason))
     value = dict(schema_version=CALL_SCHEMA, call_id=key, prepared_state_ref=view.state_ref.as_dict(),
-        request_ref=old['request_ref'], phase='prepared', response_ref=None, usage=None, science_updates=[],
+        request_ref=request_ref, phase='prepared', response_ref=None, usage=None, science_updates=[],
         retry=dict(previous_ref=view.reference('model_calls', old['call_id']).as_dict(),
             interruption_ref=ref.as_dict(), authorization_ref=authorization.as_dict(), index=index,
-            not_before=row['ended_at'] + configured['retry_delays_seconds'][index - 1]))
+            not_before=row['ended_at'] + delay))
     store.commit(view.state_ref, CommitBatch((
         StateUpdate('model_replacement_authorizations', key, authorization),
         StateUpdate('model_calls', key, store.put_object('model_call', value)),
-        StateUpdate('model_requests', key, ObjectRef.parse(old['request_ref']))), reason='model_call_replacement_prepared'))
+        StateUpdate('model_requests', key, ObjectRef.parse(request_ref))), reason='model_call_replacement_prepared'))
     return key
 
 

@@ -20,7 +20,18 @@ REQUEST_CAPABILITIES = frozenset({FULLTEXT_ACQUIRE_CAPABILITY, PASSAGE_RANK_CAPA
                                 ATOM_PLAN_CAPABILITY, ATOM_FOCUS_CAPABILITY})
 
 
-def active_atomization(plan):
+def active_atomization(plan, *, source=None):
+    manifest = getattr(source, 'source_manifest', None)
+    if manifest is not None:
+        from .runtime import package_sources
+        current = manifest.get('package_sources', {}).get('agent/atomization_planning.py') == package_sources()['agent/atomization_planning.py']
+    else:
+        current = True
+    # Retired downstream work belongs to a previous direction. Keep the old
+    # predicate for saved source-bound decisions, without rewriting their plan.
+    if current:
+        plan = dict(plan, nodes=[n for n in plan['nodes']
+                               if n['state'] not in {'invalidated', 'superseded'}])
     return (any(n['capability_id'] == SHORTLIST_VERIFY_CAPABILITY and n['state'] == 'verified'
                 for n in plan['nodes']) and not any(
         (n['capability_id'] == ATOM_FOCUS_CAPABILITY and n['state'] == 'verified')
@@ -202,7 +213,7 @@ def choices(context, *, supplement=False):
     from .research_capability_routing import research_node, outputs_by_node
     from .discovery_planning import choices as discovery_choices
     plan = context.plan
-    if (not active_atomization(plan) and not supplement) or any(n['state'] in {'ready', 'pending'} for n in plan['nodes']):
+    if (not active_atomization(plan, source=context.store) and not supplement) or any(n['state'] in {'ready', 'pending'} for n in plan['nodes']):
         return []
     outputs = outputs_by_node(context.store)
     completed_passages = _completed_passage_bindings(context)

@@ -149,15 +149,13 @@ def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
         head = task.store.head()
 
     monkeypatch.setattr(runtime, 'CODECS', current_codecs)
-    # An additive codec does not authorize an implicit package or Skill migration.
+    # Inspection no longer blocks unrelated source changes; explicit checkpoint
+    # restore remains available and leaves the inspected source untouched.
     with monkeypatch.context() as different_source:
         different_source.setattr(runtime, 'package_sources', lambda: dict(
             point['sources'], **{'agent/codec_migration_fixture.py': 'c' * 64}))
-        with pytest.raises(StateStoreError, match='original frozen package source'):
-            runtime.resume_run(original, ports_builder=legacy_ports)
-    # Ordinary resume cannot silently replace the original frozen registry.
-    with pytest.raises(StateStoreError, match='frozen Skill specifications'):
-        runtime.resume_run(original, ports_builder=fixture.build_ports)
+        with runtime.open_store(original, audit_on_open=False) as inspected:
+            assert inspected.head() == head
     with cp.open_checkpoint_source(original) as source:
         assert source.head() == head
         new_sources = dict(point['sources'], **{'agent/skill_registry_fix.py': 'b'*64})
@@ -179,9 +177,8 @@ def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
         assert result['new_model_calls'] == 0 and source.head() == head
         assert result['prefix_audit']['verdict'] == result['audit']['verdict'] == 'passed'
 
-    # A restored branch remains strict about its own registry as well.
-    with pytest.raises(StateStoreError, match='frozen Skill specifications'):
-        runtime.resume_run(tmp_path/'new-skills', ports_builder=legacy_ports)
+
+
     with runtime.resume_run(tmp_path/'new-skills', ports_builder=fixture.build_ports) as task:
         assert [skill.skill_spec for _, skill in sorted(task.loop.registry._skills.items())] == report['new_skill_specs']
         for _ in range(12):
@@ -220,10 +217,12 @@ def test_changed_skill_registry_restores_and_resumes(tmp_path, monkeypatch):
     with monkeypatch.context() as incompatible:
         incompatible.setattr(runtime, 'CODECS', missing_legacy)
         incompatible.setattr(runtime_registration, 'CODECS', missing_legacy)
-        for opener, path in ((cp.open_checkpoint_source, original),
-                             (runtime.open_store, tmp_path/'new-skills')):
-            with pytest.raises(StateStoreError, match='Frozen codecs'):
-                opener(path)
+        # Missing unused historical codecs no longer block current-state reads.
+        with cp.open_checkpoint_source(original) as inspected:
+            assert inspected.head() == head
+        # Explicit full audit still needs every historical interpreter.
+        with pytest.raises(StateStoreError, match='Frozen codecs'):
+            runtime.open_store(tmp_path/'new-skills')
 
 
 def test_impact_falls_back_and_unreviewed_changes_block(frozen_atoms):

@@ -125,7 +125,8 @@ def test_docs_describe_components_and_unfinished_integration():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     architecture = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
     assert "论文不是强制终点" in readme
-    assert "普通 resume 要求原冻结源码" in readme
+    assert "源码或消费者修复记录为新的消费来源" in readme
+    assert "完整历史检查使用独立的 `research audit`" in readme
     assert "陈述提取完成" in readme
     assert "关系图构建完成" in readme
     assert "检查点 restore 本身不自动发起模型调用" in readme

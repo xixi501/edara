@@ -1933,11 +1933,11 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
             "schema_version",
             "scope_sha256",
             "shortlist_sha256",
-        } | ({"reading_selections_sha256"} if isinstance(value, Mapping) and value.get("schema_version") in {"edara.atom-extraction-plan/v2", "edara.atom-extraction-plan/v3"} else set()),
+        } | ({"reading_selections_sha256"} if isinstance(value, Mapping) and value.get("schema_version") in {"edara.atom-extraction-plan/v2", "edara.atom-extraction-plan/v3", "edara.atom-extraction-plan/v4"} else set()),
         "AtomExtractionPlan",
     )
     schema = raw["schema_version"]
-    if schema not in {ATOM_EXTRACTION_PLAN_SCHEMA, "edara.atom-extraction-plan/v2", "edara.atom-extraction-plan/v3"}:
+    if schema not in {ATOM_EXTRACTION_PLAN_SCHEMA, "edara.atom-extraction-plan/v2", "edara.atom-extraction-plan/v3", "edara.atom-extraction-plan/v4"}:
         raise ArtifactValidationError("AtomExtractionPlan schema is unsupported.")
     current = schema != ATOM_EXTRACTION_PLAN_SCHEMA
     assignments = []
@@ -1986,7 +1986,7 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
                 ),
             }
         )
-    assignment_key = atom_assignment_key if schema.endswith('/v3') else lambda item: str(item['candidate_id'])
+    assignment_key = atom_assignment_key if schema in {'edara.atom-extraction-plan/v3', 'edara.atom-extraction-plan/v4'} else lambda item: str(item['candidate_id'])
     if not assignments or len({assignment_key(item) for item in assignments}) != len(assignments):
         raise ArtifactValidationError("AtomExtractionPlan assignments are invalid.")
     budget = _exact(
@@ -2015,7 +2015,8 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
             raw["evidence_gap_sha256"], "AtomExtractionPlan gap"
         ),
         "remaining_budget": {
-            key: _integer(budget[key], f"AtomExtractionPlan {key}")
+            key: (None if schema == "edara.atom-extraction-plan/v4" and key != "cost_microusd" and budget[key] is None
+                  else _integer(budget[key], f"AtomExtractionPlan {key}"))
             for key in sorted(budget)
         },
         "assignments": sorted(assignments, key=assignment_key),
@@ -2033,7 +2034,7 @@ def build_atom_extraction_plan(**fields: object) -> dict[str, object]:
                 {**dict(item), "roles": sorted(item["roles"])}
                 for item in fields["assignments"]
             ],
-            key=atom_assignment_key if fields.get('schema_version') == 'edara.atom-extraction-plan/v3' else lambda item: str(item["candidate_id"]),
+            key=atom_assignment_key if fields.get('schema_version') in {'edara.atom-extraction-plan/v3', 'edara.atom-extraction-plan/v4'} else lambda item: str(item["candidate_id"]),
         ),
     }
     return validate_atom_extraction_plan(
@@ -3005,6 +3006,7 @@ STAGE0_V2_VALIDATORS = {
 STAGE1_VALIDATORS = {
     "edara.atom-extraction-plan/v2": validate_atom_extraction_plan,
     "edara.atom-extraction-plan/v3": validate_atom_extraction_plan,
+    "edara.atom-extraction-plan/v4": validate_atom_extraction_plan,
     "edara.technical-atom-set/v2": validate_technical_atom_set,
     "edara.technical-atom-set/v3": validate_technical_atom_set,
     FULLTEXT_ACQUISITION_PLAN_SCHEMA: validate_fulltext_acquisition_plan,

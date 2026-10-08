@@ -4,8 +4,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from .proposal_contracts import (
-    PROPOSAL_REVIEW_BUDGET_V2_SCHEMA,
-    PROPOSAL_REVIEW_ROUND_SCHEMA,
+    PROPOSAL_REVIEW_BUDGET_V2_SCHEMA, PROPOSAL_REVIEW_BUDGET_V3_SCHEMA,
+    PROPOSAL_REVIEW_ROUND_SCHEMA, PROPOSAL_REVIEW_ROUND_V2_SCHEMA,
     ZERO_SHA256,
     _derived,
     build_proposal_adjudication_v2,
@@ -34,6 +34,11 @@ from .run_control import control_batch, control_config
 from .skill_contracts import canonical_sha256
 from .store_v2 import CommitBatch, ObjectRef, StateStoreError, StateUpdate
 from .task_state import read_task_root
+
+
+def continuing(view, invocation=None):
+    from .research_work_policy import effective, full_input
+    return hasattr(view, 'state_ref') and full_input(effective(view, invocation))
 
 
 W06_REVIEW_SCOPE = ("hypothesis", "method", "experiment")
@@ -152,11 +157,11 @@ def _v2_ledger(
 def _budget_records(view) -> list[tuple[ObjectRef, dict[str, object]]]:
     records = []
     for _, ref in view.references("research_artifacts"):
-        if ref.object_schema != PROPOSAL_REVIEW_BUDGET_V2_SCHEMA:
+        if ref.object_schema not in {PROPOSAL_REVIEW_BUDGET_V2_SCHEMA, PROPOSAL_REVIEW_BUDGET_V3_SCHEMA}:
             continue
         item = validate_proposal_review_budget_v2(view.read_object(ref))
         round_ref = view.reference("research_artifacts", item["round_sha256"])
-        if round_ref is None or round_ref.object_schema != PROPOSAL_REVIEW_ROUND_SCHEMA:
+        if round_ref is None or round_ref.object_schema not in {PROPOSAL_REVIEW_ROUND_SCHEMA, PROPOSAL_REVIEW_ROUND_V2_SCHEMA}:
             raise StateStoreError("W06 review budget lacks its committed round.")
         round_record = validate_proposal_review_round_v1(view.read_object(round_ref))
         if (round_record["round_number"] != item["paired_round"]
@@ -376,6 +381,16 @@ def _round_plan(
     scope: Sequence[str],
     review_invocation_id: str | None = None,
 ) -> tuple[int, str]:
+    if continuing(view):
+        budgets = [(ref, row) for ref, row in _budget_records(view)
+            if row['purpose'] == purpose and row['user_constraints'] == list(constraints)
+            and view.get('research_artifacts', row['round_sha256'])['review_scope'] == list(scope)]
+        if not budgets:
+            return 1, ZERO_SHA256
+        latest = max(budgets, key=lambda pair: pair[1]['source_state_ref']['sequence'])[1]
+        chain = _budget_chain(view, purpose=purpose, constraints=constraints, scope=scope,
+            reopen_fact_sha256=latest['reopen_fact_sha256'])
+        return max(row['paired_round'] for _, row in chain) + 1, latest['reopen_fact_sha256']
     prior = _adjudications_for(
         view,
         fingerprints=fingerprints,
@@ -471,8 +486,11 @@ def derive_round_observations(context, execution) -> tuple[dict[str, object], ..
         scope=scope,
         review_invocation_id=review["skill_invocation"]["invocation_id"],
     )
-    if round_number > 3:
+    development = continuing(context.store.view, call)
+    if round_number > 3 and not development:
         return ()
+    from .research_work_policy import FULL_POLICY
+    policy_fields = {"work_policy": FULL_POLICY} if development else {}
     response_text = {
         item["issue_id"]: item["response"]
         for item in revision["responses"]
@@ -508,6 +526,7 @@ def derive_round_observations(context, execution) -> tuple[dict[str, object], ..
             source_state_ref=call["source_state_ref"],
         ))
     round_record = build_proposal_review_round_v1(
+        **policy_fields,
         review_ledger_sha256=ledger_sha,
         response_sha256s=[canonical_sha256(item) for item in responses],
         candidate_sha256=review_inputs["candidate_sha256"],
@@ -533,6 +552,7 @@ def derive_round_observations(context, execution) -> tuple[dict[str, object], ..
     )
     budgets = [
         build_proposal_review_budget_v2(
+            **policy_fields,
             previous_budget_sha256=previous_budget_sha,
             candidate_sha256=review_inputs["candidate_sha256"],
             purpose=purpose,
@@ -554,6 +574,11 @@ def derive_round_observations(context, execution) -> tuple[dict[str, object], ..
 
 def revision_successor_allowed(context, node) -> bool:
     """Return whether another Reviewer round remains inside the fixed budget."""
+
+    from .scientific_dialogue import enabled
+    if hasattr(getattr(context.store, 'view', None), 'state_ref') and enabled(context.store.view):
+        # The next existing whole Review performs the finite independent adjudication.
+        return True
 
     try:
         review = _revision_dependency(context, node)
@@ -583,7 +608,7 @@ def revision_successor_allowed(context, node) -> bool:
         scope=scope,
         review_invocation_id=review["skill_invocation"]["invocation_id"],
     )
-    return next_round < 3
+    return continuing(context.store.view) or next_round < 3
 
 
 def _review_state(view):
@@ -642,6 +667,9 @@ def _completed_rounds(
 
 
 def adjudication_available(view) -> dict[str, object] | None:
+    from .scientific_dialogue import enabled
+    if enabled(view) or continuing(view):
+        return None
     try:
         review, _, ledger_v2, _, next_round, reopen = _review_state(view)
     except (StateStoreError, ValueError):
@@ -682,6 +710,11 @@ def prepare_adjudication_batch(store, *, turn, created_at, decision="accept_limi
     """Build the W06 artifacts and optional exploratory handoff atomically."""
 
     view = store.view()
+    from .scientific_dialogue import enabled
+    if enabled(view):
+        raise StateStoreError('Scientific dialogue requires an independent final Reviewer, not a Policy verdict.')
+    if continuing(view):
+        raise StateStoreError("Development review continues through scientific actions, without round-based limited acceptance.")
     review, ledger, ledger_v2, evidence_view, next_round, reopen = _review_state(view)
     fingerprints = ledger_v2["dispute_fingerprints"]
     if not fingerprints:

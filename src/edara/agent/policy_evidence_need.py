@@ -3,18 +3,32 @@ from .store_v2 import StateStoreError, digest
 from edara.errors import ArtifactValidationError
 
 SCHEMA = 'edara.policy-evidence-need/v1'
+SCHEMA_V2 = 'edara.policy-evidence-need/v2'
 INSTRUCTION = ('For an action declaring evidence_need_schema return evidence_need with schema_version '
     'edara.policy-evidence-need/v1, question, purpose, target_field, cost_limit_microusd, completion_conditions. '
     'Select target_field from need_fields. State a concrete answerable question and how its answer changes '
     'the bound material. cost_limit_microusd is a positive allocation within remaining funds; '
     'completion_conditions is a nonempty list. A request returns both new evidence and unresolved limits. '
     'Changing request wording does not renew its recovery allowance. Evidence limits never imply scientific acceptance.')
+INSTRUCTION_V2 = INSTRUCTION + (' '
+    'When the action declares edara.policy-evidence-need/v2, use that version and also supply focused_issue_ids '
+    'selected from need_issue_ids (nonempty when opinions are offered). Keep a joint scientific opinion intact. '
+    'The v2 cost allocation is planning information; the shared campaign USD ceiling remains binding.')
 
 
-def validate(value, *, fields=None, remaining=None):
+def validate(value, *, fields=None, remaining=None, schema=None, issue_ids=None):
     required = {'schema_version','question','purpose','target_field','cost_limit_microusd','completion_conditions'}
-    if not isinstance(value, dict) or set(value) != required or value['schema_version'] != SCHEMA:
+    version = value.get('schema_version') if isinstance(value, dict) else None
+    if version == SCHEMA_V2:
+        required.add('focused_issue_ids')
+    if not isinstance(value, dict) or set(value) != required or version not in {SCHEMA, SCHEMA_V2} or (schema and version != schema):
         raise ArtifactValidationError('Policy evidence need fields differ.')
+    if version == SCHEMA_V2:
+        ids = value['focused_issue_ids']
+        if (not isinstance(ids, list) or any(not isinstance(i, str) for i in ids)
+                or len(ids) != len(set(ids)) or (issue_ids is not None and not set(ids) <= set(issue_ids))
+                or (issue_ids and not ids)):
+            raise ArtifactValidationError('Evidence need focus differs from the original open opinions.')
     for key in ('question','purpose','target_field'):
         if not isinstance(value[key], str) or not value[key].strip() or len(value[key]) > 8192:
             raise ArtifactValidationError('Evidence need requires a concrete ' + key + '.')
@@ -32,7 +46,17 @@ def validate(value, *, fields=None, remaining=None):
 
 
 def modern(request):
-    return request is not None and request.get('budget_scope',{}).get('schema_version') == SCHEMA
+    return request is not None and request.get('budget_scope',{}).get('schema_version') in {SCHEMA, SCHEMA_V2}
+
+
+def developing(request):
+    return request is not None and request.get('budget_scope',{}).get('schema_version') == SCHEMA_V2
+
+
+def development_enabled(view):
+    from .proposal_consumer import joint
+    from .research_work_policy import effective
+    return joint(view) and effective(view) is not None
 
 
 def pending(view):
@@ -50,7 +74,13 @@ def bind_option(view, action, sha):
     if ref is None:
         raise StateStoreError('Evidence need target is not committed.')
     fields = available_fields(view,ref)
-    return dict(action,evidence_need_schema=SCHEMA,need_target_sha256=sha,need_fields=fields)
+    extra = {}
+    schema = SCHEMA
+    if development_enabled(view):
+        schema = SCHEMA_V2
+        from .evidence_need_context import open_issues
+        extra['need_issue_ids'] = [i['issue_id'] for i in open_issues(view.read_object(ref),view=view)]
+    return dict(action,evidence_need_schema=schema,need_target_sha256=sha,need_fields=fields,**extra)
 
 
 def choices(context):
@@ -66,16 +96,19 @@ def choices(context):
     active={n['node_id'] for n in context.plan['nodes'] if n['state']=='verified'}
     stable={'proposal.hypothesis.compose','proposal.hypothesis.rival.expand','proposal.method.design',
             'proposal.design.review','paper.review'}
+    from .scientific_dialogue import enabled as dialogue_enabled, CAPABILITIES as DIALOGUE_CAPABILITIES
+    if dialogue_enabled(view):stable.update({'science.define','science.review',*DIALOGUE_CAPABILITIES})
     done=[e for e in execution_history(context.store) if e['skill_invocation']['plan_node_id'] in active
           and e['skill_invocation']['capability_id'] in stable and e['skill_result']['status']=='completed']
     if not done:
         return []
     source=done[-1]
-    key=PROPOSAL_PRIMARY_OUTPUT[source['skill_invocation']['capability_id']]
+    cap=source['skill_invocation']['capability_id']
+    key='record_sha256' if cap.startswith('science.') else PROPOSAL_PRIMARY_OUTPUT[cap]
     sha=source['skill_result']['outputs'][key]
     # One request opportunity per unchanged scientific material. Revisions can
     # create another opportunity, but the stable field allowance remains shared.
-    if any(view.read_object(ref).get('target_artifact_sha256')==sha for _,ref in view.references('research_requests')):
+    if not development_enabled(view) and any(view.read_object(ref).get('target_artifact_sha256')==sha for _,ref in view.references('research_requests')):
         return []
     option=research_request_action(plan_node_id=source['skill_invocation']['plan_node_id'],request_kind='evidence_need',
         question='State the specific missing information in evidence_need.',
@@ -90,7 +123,8 @@ def request_parameters(view, turn):
     if not selected.get('evidence_need_schema'):
         return {}
     from .task_control import active_direction
-    value=validate(turn['policy_decision']['evidence_need'], fields=selected['need_fields'])
+    value=validate(turn['policy_decision']['evidence_need'], fields=selected['need_fields'],
+                   schema=selected['evidence_need_schema'], issue_ids=selected.get('need_issue_ids'))
     ref=view.reference('research_artifacts',selected['need_target_sha256'])
     if ref is None or available_fields(view,ref) != selected['need_fields'] or pending(view):
         raise StateStoreError('Evidence request target or pending-return boundary differs.')
@@ -99,17 +133,24 @@ def request_parameters(view, turn):
     semantic_key=digest(dict(direction=direction,kind=ref.object_schema,field=value['target_field']))
     prior=[view.read_object(r) for _,r in view.references('research_requests')
            if view.read_object(r).get('budget_scope',{}).get('semantic_key')==semantic_key]
-    if len(prior)>=3 or query_count(view,semantic_key)>=3 or no_progress_count(view,semantic_key)>=2:
+    dev = value['schema_version'] == SCHEMA_V2
+    if not dev and (len(prior)>=3 or query_count(view,semantic_key)>=3 or no_progress_count(view,semantic_key)>=2):
         raise StateStoreError('This semantic information need exhausted its three request revisions.')
-    if prior and any(r['budget_scope']['cost_limit_microusd'] != value['cost_limit_microusd'] for r in prior):
+    if not dev and prior and any(r['budget_scope']['cost_limit_microusd'] != value['cost_limit_microusd'] for r in prior):
         raise StateStoreError('A semantic evidence allowance cannot be renewed by another request.')
+    extra = {}
+    if dev:
+        from .evidence_need_context import binding, repeated
+        extra = binding(view, ref, value['focused_issue_ids'])
+        if repeated(view, extra):
+            raise StateStoreError('This evidence action already consumed the same materials and scientific obligations.')
     return dict(question=value['question'],purpose=value['purpose'],completion_conditions=value['completion_conditions'],
         target_artifact_kind=ref.object_schema,target_artifact_sha256=ref.sha256,
-        budget_scope=dict(schema_version=SCHEMA,scope='request',direction_id=direction,
+        budget_scope=dict(schema_version=value['schema_version'],scope='request',direction_id=direction,
             semantic_key=semantic_key,cost_limit_microusd=value['cost_limit_microusd'],
             target_field=value['target_field'],return_node_id=selected['plan_node_id'],
             turn_id=turn['turn_id'],baseline_relation_pairs=coverage_pairs(view),
-            baseline_evidence_sha256s=sorted(r.sha256 for _,r in view.references('evidence'))))
+            baseline_evidence_sha256s=sorted(r.sha256 for _,r in view.references('evidence')), **extra))
 
 
 def feedback(view):
@@ -127,6 +168,18 @@ def feedback(view):
         rows.append(dict(request=request,result=result,requested_material=view.read_object(target),
             return_consumer=request['budget_scope']['return_node_id'],
             interpretation='New materials and unresolved conditions require a scientific decision; request completion is not evidence sufficiency.'))
+        if developing(request):
+            from .evidence_need_context import materials
+            returned_materials = {}
+            sources = {ref.sha256:ref for collection in ('research_artifacts','evidence')
+                       for _,ref in view.references(collection)}
+            for sha in result['material_refs']:
+                ref = sources.get(sha)
+                if ref is None:
+                    raise StateStoreError('Evidence feedback lost a returned scientific source.')
+                for material in materials(view,ref):
+                    returned_materials[material['ref']['sha256']] = material
+            rows[-1]['returned_materials'] = [returned_materials[key] for key in sorted(returned_materials)]
     return sorted(rows,key=lambda row:row['request']['source_state_ref']['sequence'])
 
 
@@ -146,7 +199,11 @@ def query_count(view, semantic_key):
 
 def query_available(view):
     requests=pending(view)
-    return not requests or all(query_count(view,r['budget_scope']['semantic_key'])<3 for r in requests)
+    return not requests or all(developing(r) or query_count(view,r['budget_scope']['semantic_key'])<3 for r in requests)
+
+
+def developing_pending(view):
+    return any(developing(r) for r in pending(view))
 
 
 def terminal_result(view, *, node_id, capability, result, output_refs=()):
@@ -181,6 +238,13 @@ def terminal_result(view, *, node_id, capability, result, output_refs=()):
     coverage=ResearchArtifactReadView(view,staged_refs=output_refs).read_json(outputs['coverage_sha256'])
     if not (_coverage_accepted_pairs(coverage)-{tuple(row) for row in request['budget_scope']['baseline_relation_pairs']}):
         reason='coverage_without_new_accepted_relations'
+    if developing(request):
+        from .evidence_need_context import returned_materials
+        materials, candidates = returned_materials(view, request, output_refs)
+        return dict(status='materials_available' if materials else 'no_suitable_material',
+            reason_code='source_results_require_independent_review',
+            material_refs=sorted(set(materials + added + [outputs['coverage_sha256']])),
+            candidate_refs=candidates, evidence_refs=added)
     return dict(status='materials_available' if added else 'no_suitable_material',reason_code=reason,
         material_refs=added+[outputs['coverage_sha256']],candidate_refs=[],evidence_refs=added)
 
@@ -193,7 +257,7 @@ def allowance_at_call(store, record):
     if not requests:
         return None
     request=requests[0]
-    return dict(schema_version=SCHEMA,request_id=request['request_id'],request_sha256=digest(request),
+    return dict(schema_version=request['budget_scope']['schema_version'],request_id=request['request_id'],request_sha256=digest(request),
         semantic_key=request['budget_scope']['semantic_key'],cost_limit_microusd=request['budget_scope']['cost_limit_microusd'])
 
 
@@ -204,6 +268,11 @@ def result_records(view, *, node_id, capability, result, output_refs=()):
     if terminal is None:
         return {}
     request = {k:v for k,v in research_request_for_lineage(view,node_id).items() if k != 'request_sha256'}
+    if developing(request):
+        from .evidence_need_context import returned_materials
+        materials,candidates = returned_materials(view,request,output_refs)
+        terminal['material_refs'] = sorted(set(terminal['material_refs']) | set(materials))
+        terminal['candidate_refs'] = sorted(set(terminal['candidate_refs']) | set(candidates))
     record = build_research_request_result(request=request, source_state_ref=view.state_ref.as_dict(),
         created_at=result['created_at'], **terminal)
     return {('research_request_results',record['result_id']):record,
@@ -263,6 +332,11 @@ def validate_result_transition(view, batch):
 
 def available_fields(view, ref):
     from .task_control import active_direction
+    if development_enabled(view):
+        from .evidence_need_context import binding, repeated
+        from .evidence_need_context import open_issues
+        issue_ids = [i['issue_id'] for i in open_issues(view.read_object(ref),view=view)]
+        return [] if repeated(view, binding(view, ref, issue_ids)) else fields_for(view.read_object(ref))
     direction = active_direction(view)['direction_id']
     prior = [view.read_object(r) for _,r in view.references('research_requests')]
     result = []
@@ -305,7 +379,7 @@ def exhausted_materials(view,request,node_id,capability,result,*,output_refs=())
             reviewed.update(a['candidate_id'] for a in atoms if a['atom_id'] in accepted)
         if selected and selected<=acquired and selected<=reviewed:
             return 'retrieval_added_no_new_readable_source'
-    if capability=='literature.search' and query_count(view,request['budget_scope']['semantic_key'])>=3:
+    if capability=='literature.search' and (developing(request) or query_count(view,request['budget_scope']['semantic_key'])>=3):
         from .task_control import research_request_for_lineage
         sha = call['inputs']['query_plan_sha256']
         plan = view.read_object(view.reference('research_artifacts',sha))
@@ -326,7 +400,8 @@ def exhausted_materials(view,request,node_id,capability,result,*,output_refs=())
                     p['status'] in {'completed','ok','zero_results'} for p in receipt['provider_attempts'])
             zero=all(genuine_zero(ref) for ref in receipts)
             return dict(status='no_suitable_material' if zero else 'source_unavailable',
-                reason_code='semantic_query_limit_without_candidates' if zero else 'semantic_query_limit_provider_unavailable',
+                reason_code=(('completed_queries_without_candidates' if zero else 'completed_queries_provider_unavailable')
+                    if developing(request) else ('semantic_query_limit_without_candidates' if zero else 'semantic_query_limit_provider_unavailable')),
                 material_refs=receipts,candidate_refs=[],evidence_refs=[])
     return None
 

@@ -57,7 +57,7 @@ def bind_parts(loop, transports, monkeypatch, *, truncate=False, interrupt=False
     transport = transports[0]
     original_response = transport.response
     def response(prompt):
-        request = json.loads(prompt)
+        request = json.loads(prompt.split('\n<output_correction>', 1)[0])
         if request.get('operation', '').startswith('proposal.composition.'):
             return parts.call_proposal_part(system='fixture', prompt=prompt, max_tokens=32768)[0]
         return original_response(prompt)
@@ -66,7 +66,7 @@ def bind_parts(loop, transports, monkeypatch, *, truncate=False, interrupt=False
     def save_response(call_id, raw, *, usage):
         request = transport.journal.store.read_object(ObjectRef.parse(transport.journal.record(call_id)['request_ref']))
         from edara.agent.research_memory import context_query
-        prompt = json.loads(context_query(request))
+        prompt = json.loads(context_query(request).split('\n<output_correction>', 1)[0])
         node = prompt.get('inputs', {}).get('composition', {}).get('node_id')
         if truncate and node == 'items/0':
             envelope = json.loads(raw)

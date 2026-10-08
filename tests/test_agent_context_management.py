@@ -628,3 +628,49 @@ with f.open_store(sys.argv[2]) as store:
         assert len(current['summaries']) == len(current['batches']) == count
         loop.model_ports[0].context_factory.close()
         assert store.verify()['verdict'] == 'passed'
+
+
+def test_truncated_field_repair_uses_latest_capacity_evidence(tmp_path, monkeypatch):
+    import base64
+    import control_fixture as f
+    from test_agent_output_feedback import setup, attach_proposer, SCOPE, Transport, PARAMETERS, choose_repair
+    from edara.agent.context_management import pending_plans
+    from edara.agent.output_feedback import feedbacks
+    from edara.agent.native_policy import NativePolicyModel
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, *_ = setup(store, initialize=True)
+        transport = attach_proposer(store, loop, [
+            json.dumps({'wrong_field':'preserve invalid source'}), '{', json.dumps(SCOPE)])
+        save = transport.journal.save_response
+        def save_second_truncated(call_id, raw, *, usage):
+            if transport.sends == 1:
+                envelope = json.loads(raw)
+                response = json.loads(base64.b64decode(envelope['provider_response_base64']))
+                response['choices'][0]['finish_reason'] = 'length'
+                envelope['provider_response_base64'] = base64.b64encode(canonical_bytes(response)).decode()
+                raw = canonical_bytes(envelope)
+            return save(call_id, raw, usage=usage)
+        monkeypatch.setattr(transport.journal, 'save_response', save_second_truncated)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        original_feedback = feedbacks(store.view())
+        assert len(original_feedback) == 1
+        chooser = NativePolicyModel(Transport(store, f.POLICY_IDENTITY, [choose_repair]),
+            context_factory=f.context_factory, parameters=PARAMETERS)
+        loop.step(created_at=f.NOW, policy_model=chooser)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        _, plan_ref, plan = pending_plans(store.view())[0]
+        assert plan['cause'] == 'output_truncated' and transport.sends == 2
+        truncated = store.view().get('model_calls', plan['call_id'])
+        saved_raw = store.read_blob(ObjectRef.parse(truncated['response_ref']))
+        loop.step(created_at=f.NOW, policy_model=policy)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        requests = [store.read_object(ref) for _, ref in store.view().references('model_requests')
+            if store.read_object(ref)['model_identity'] == transport.identity]
+        managed = next(r for r in requests if ':output:' in r['operation_id'])
+        assert managed['parameters']['max_tokens'] == 40
+        assert managed['parameter_adjustment']['source_call_id'] == plan['call_id']
+        assert managed['parameter_adjustment']['reason'] == 'provider_confirmed_output_truncation'
+        assert feedbacks(store.view()) == original_feedback
+        assert store.read_blob(ObjectRef.parse(truncated['response_ref'])) == saved_raw
+        assert transport.sends == 3 and not pending_plans(store.view())
+        assert store.verify()['verdict'] == 'passed'

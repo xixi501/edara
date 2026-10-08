@@ -127,6 +127,9 @@ def validate_request(value):
 
 
 def validate_bound_context(view, capsule):
+    if capsule.get('plan', {}).get('purpose') == 'evidence.pair.rank':
+        from .evidence_pair_evaluation import validate_bound
+        return validate_bound(view, capsule)
     from .model_budget_state import read_model_authorization
     from .research_workspace_v2 import ResearchArtifactReadView
     from .passage_decisions import build_plan

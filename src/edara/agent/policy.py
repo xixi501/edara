@@ -20,6 +20,8 @@ POLICY_VIEW_V2_SCHEMA = "edara.agent-policy-view/v2"
 
 POLICY_VIEW_V3_SCHEMA = "edara.agent-policy-view/v3"
 POLICY_VIEW_V4_SCHEMA = "edara.agent-policy-view/v4"
+POLICY_VIEW_V5_SCHEMA = "edara.agent-policy-view/v5"
+POLICY_VIEW_V6_SCHEMA = "edara.agent-policy-view/v6"
 POLICY_DECISION_V3_SCHEMA = "edara.agent-policy-decision/v3"
 SKILL_SELECTION_SCHEMA = "edara.agent-skill-selection/v1"
 
@@ -322,12 +324,14 @@ def _legal_action(value: object) -> dict[str, object]:
             raise ArtifactValidationError("Policy research cycle action is required.")
         allowed |= cycle_fields
     if value.get("action_type") == "research_request":
-        allowed |= {"request_kind", "question", "purpose", "evidence_need_schema", "need_target_sha256", "need_fields"}
+        allowed |= {"request_kind", "question", "purpose", "evidence_need_schema", "need_target_sha256", "need_fields", "need_issue_ids"}
     if value.get("action_type") == "proposal_adjudicate":
         allowed |= {"adjudication_decision"}
     if (value.get("action_type") == "execute_skill"
             and value.get("capability_id") == "proposal.experiment.design"):
         allowed |= {"experiment_scope", "scope_reason", "experiment_commitment_schema", "commitment_materials"}
+    if value.get('action_type')=='propose_plan_delta' and value.get('capability_id')=='science.define':
+        allowed |= {'experiment_commitment_schema','commitment_materials'}
     missing = required - set(value)
     unexpected = set(value) - allowed
     if missing or unexpected:
@@ -383,10 +387,12 @@ def _legal_action(value: object) -> dict[str, object]:
         result["question"] = _safe_text(value.get("question"), "Policy research request question", limit=8192)
         result["purpose"] = _safe_text(value.get("purpose"), "Policy research request purpose", limit=2048)
     if 'evidence_need_schema' in value:
-        from .policy_evidence_need import SCHEMA as need_schema
-        if value['evidence_need_schema'] != need_schema:
+        from .policy_evidence_need import SCHEMA as need_schema, SCHEMA_V2
+        if value['evidence_need_schema'] not in {need_schema, SCHEMA_V2}:
             raise ArtifactValidationError('Evidence need schema differs.')
-        result['evidence_need_schema'] = need_schema
+        result['evidence_need_schema'] = value['evidence_need_schema']
+        if value['evidence_need_schema'] == SCHEMA_V2:
+            result['need_issue_ids'] = _safe_texts(value.get('need_issue_ids'), 'Evidence need issue IDs')
         result['need_target_sha256'] = _sha256(value.get('need_target_sha256'), 'Evidence need target')
         result['need_fields'] = _safe_texts(value.get('need_fields'), 'Evidence need fields')
     if action_type == "proposal_adjudicate":
@@ -493,7 +499,7 @@ def validate_agent_policy_view(value: object) -> dict[str, object]:
     return validate_agent_policy_view_v3(value)
 
 
-def _validate_agent_policy_base(value: object) -> dict[str, object]:
+def _validate_agent_policy_base(value: object, *, tracked=False) -> dict[str, object]:
     source_field = "source_state_ref"
     schema = POLICY_VIEW_V3_SCHEMA
     payload = _exact(
@@ -559,7 +565,7 @@ def _validate_agent_policy_base(value: object) -> dict[str, object]:
         "observations": [_observation(item) for item in observations],
         "legal_actions": sorted(parsed_actions, key=lambda item: item["action_id"]),
         "remaining_budget": {
-            field: _nonnegative_integer(
+            field: None if tracked and field in {'input_tokens', 'output_tokens', 'model_calls'} and budget[field] is None else _nonnegative_integer(
                 budget[field], f"Agent Policy remaining budget {field}"
             )
             for field in sorted(budget)
@@ -613,6 +619,26 @@ def _policy_obligation(value: object) -> dict[str, object]:
 def validate_agent_policy_view_v3(value: object) -> dict[str, object]:
     """Validate an obligation-aware view bound to a native StateRef."""
 
+    if isinstance(value, Mapping) and value.get('schema_version') == POLICY_VIEW_V6_SCHEMA:
+        resource_view = value.get('resource_view')
+        base = validate_agent_policy_view_v3({k:v for k,v in value.items() if k != 'resource_view'}
+            | {'schema_version': POLICY_VIEW_V5_SCHEMA})
+        if (not isinstance(resource_view, Mapping)
+                or set(resource_view) != ({'schema_version','source_state_ref','resources','requests'} |
+                    ({'configured_constraints'} if resource_view.get('schema_version')=='edara.resource-view/v2' else set()))
+                or resource_view['schema_version'] not in {'edara.resource-view/v1','edara.resource-view/v2'}
+                or resource_view['source_state_ref'] != base['source_state_ref']
+                or not isinstance(resource_view['resources'],list) or not isinstance(resource_view['requests'],list)):
+            raise ArtifactValidationError('Policy resource facts belong to another state or contract.')
+        return base | {'schema_version': POLICY_VIEW_V6_SCHEMA, 'resource_view': resource_view}
+    if isinstance(value, Mapping) and value.get('schema_version') == POLICY_VIEW_V5_SCHEMA:
+        from .failed_work import validate
+        failed = validate(value.get('failed_work_view'))
+        base = validate_agent_policy_view_v3({k:v for k,v in value.items() if k != 'failed_work_view'}
+            | {'schema_version': POLICY_VIEW_V4_SCHEMA})
+        if failed['source_state_ref'] != base['source_state_ref']:
+            raise ArtifactValidationError('Failure facts belong to another Policy state.')
+        return base | {'schema_version': POLICY_VIEW_V5_SCHEMA, 'failed_work_view': failed}
     if isinstance(value, Mapping) and value.get('schema_version') == POLICY_VIEW_V4_SCHEMA:
         from .parameterized_planning import validate_materials
         base = _validate_research_policy_view({k:v for k,v in value.items() if k != 'materials'} | {'schema_version':POLICY_VIEW_V3_SCHEMA})
@@ -691,6 +717,7 @@ def _validate_research_policy_view(value: object) -> dict[str, object]:
             if key not in {"obligations", "research_intent", "result_review", "effective_budget"}
         }
         | {"schema_version": POLICY_VIEW_V3_SCHEMA},
+        tracked=payload.get("effective_budget", {}).get("schema_version") == "edara.effective-budget/v2",
     )
     obligations = payload["obligations"]
     if not isinstance(obligations, list) or len(obligations) > 64:
@@ -790,7 +817,7 @@ def validate_policy_decision_v2(
 ) -> dict[str, object]:
     if isinstance(value, Mapping) and value.get('schema_version') in {POLICY_DECISION_V3_SCHEMA, SKILL_SELECTION_SCHEMA}:
         return validate_parameterized_decision(value, view=view)
-    if view.get('schema_version') == POLICY_VIEW_V4_SCHEMA:
+    if view.get('schema_version') in {POLICY_VIEW_V4_SCHEMA, POLICY_VIEW_V5_SCHEMA, POLICY_VIEW_V6_SCHEMA}:
         raise ArtifactValidationError('This view requires a parameterized decision, not model-authored nodes.')
     policy_view = validate_agent_policy_view_v3(view)
     selected = next((a for a in policy_view['legal_actions']
@@ -799,7 +826,8 @@ def validate_policy_decision_v2(
     if selected.get('evidence_need_schema'):
         from .policy_evidence_need import validate as validate_evidence_need
         evidence_need = validate_evidence_need(value.get('evidence_need'), fields=selected['need_fields'],
-            remaining=policy_view['remaining_budget']['cost_microusd'])
+            remaining=policy_view['remaining_budget']['cost_microusd'], schema=selected['evidence_need_schema'],
+            issue_ids=selected.get('need_issue_ids'))
         value = {k: v for k, v in value.items() if k != 'evidence_need'}
     result_intent = None
     if selected.get('result_action_intent_schema'):
@@ -887,7 +915,7 @@ def validate_policy_decision_v2(
 def validate_parameterized_decision(value, *, view):
     from .parameterized_planning import bind_selection
     fixed = validate_agent_policy_view_v3(view)
-    if fixed['schema_version'] != POLICY_VIEW_V4_SCHEMA:
+    if fixed['schema_version'] not in {POLICY_VIEW_V4_SCHEMA, POLICY_VIEW_V5_SCHEMA, POLICY_VIEW_V6_SCHEMA}:
         raise ArtifactValidationError('Parameterized selection requires its captured material catalogue.')
     extra = {k: value[k] for k in ('experiment_commitment', 'direction_assessment', 'result_action_intent', 'evidence_need') if k in value}
     value = {k: v for k, v in value.items() if k not in extra}
@@ -927,7 +955,7 @@ def validate_parameterized_decision(value, *, view):
             raise ArtifactValidationError('Evidence admission requires its basis, bounded question and remaining uncertainties in research_intent.')
     base = validate_policy_decision_v2({k:v for k,v in raw.items() if k != 'material_ids'} |
         {'schema_version':POLICY_DECISION_V2_SCHEMA,'add_nodes':additions} | extra,
-        view={k:v for k,v in fixed.items() if k != 'materials'} | {'schema_version':POLICY_VIEW_V3_SCHEMA})
+        view={k:v for k,v in fixed.items() if k not in {'materials', 'failed_work_view', 'resource_view'}} | {'schema_version':POLICY_VIEW_V3_SCHEMA})
     return base | {'schema_version':POLICY_DECISION_V3_SCHEMA,'material_ids':sorted(raw['material_ids'])}
 
 
@@ -966,7 +994,7 @@ Keep the complete response compact (preferably under 1200 characters) so it rema
 
 
 def policy_messages(view):
-    parameterized = view['schema_version'] == POLICY_VIEW_V4_SCHEMA
+    parameterized = view['schema_version'] in {POLICY_VIEW_V4_SCHEMA, POLICY_VIEW_V5_SCHEMA, POLICY_VIEW_V6_SCHEMA}
     system = _PARAMETERIZED_SYSTEM if parameterized else _RESEARCH_POLICY_SYSTEM_PROMPT
     template = _PARAMETERIZED_TEMPLATE if parameterized else _RESEARCH_POLICY_USER_TEMPLATE
     body = dict(instructions=template.format(), policy_view=view)

@@ -1,4 +1,4 @@
-"""Explicit additions to a USD campaign; never replace prices or renew funds."""
+"""Explicit USD campaign amendments preserving prices and historical charges."""
 from __future__ import annotations
 
 import copy
@@ -11,6 +11,8 @@ from .store_v2 import StateStoreError, _checked_path
 
 SCHEMA = 'edara.campaign-pricing-amendment/v1'
 ALIAS_SCHEMA = 'edara.campaign-response-alias-amendment/v1'
+QUOTA_SCHEMA = 'edara.campaign-quota-amendment/v1'
+FUNDING_SCHEMA = 'edara.campaign-usd-funding-amendment/v1'
 
 
 def _append(policy, price):
@@ -32,8 +34,36 @@ def _append_alias(policy, alias):
     return target
 
 
+def _cost_policy(policy, change):
+    from edara.llm.budget import POLICY_SCHEMA_VERSION, COST_ONLY_POLICY_SCHEMA_VERSION
+    if change != {'quota_policy': 'shared_cost_only/v1'} or policy['schema_version'] != POLICY_SCHEMA_VERSION:
+        raise StateStoreError('Cost-only amendment requires an explicit, one-way policy transition.')
+    target = dict(policy, schema_version=COST_ONLY_POLICY_SCHEMA_VERSION, max_calls=None, max_total_tokens=None)
+    policy_sha256(target)
+    return target
+
+
+def _add_funding(policy, change):
+    if (not isinstance(change, dict) or set(change) != {'additional_microusd'}
+            or type(change['additional_microusd']) is not int or change['additional_microusd'] <= 0):
+        raise StateStoreError('USD funding requires an explicit positive integer increase.')
+    target = dict(policy, max_cost_microusd=policy['max_cost_microusd'] + change['additional_microusd'])
+    policy_sha256(target)
+    return target
+
+
+def _change_kind(is_alias, is_quota, is_funding=False):
+    if is_funding:
+        return 'funding', _add_funding, FUNDING_SCHEMA
+    if is_quota:
+        return 'quota', _cost_policy, QUOTA_SCHEMA
+    return ('alias', _append_alias, ALIAS_SCHEMA) if is_alias else ('price', _append, SCHEMA)
+
+
 def _size(policy):
-    return len(policy['pricing']) + sum(len(row.get('response_model_aliases', [])) for row in policy['pricing'])
+    return (policy['schema_version'] == 'edara.llm-budget-policy/v4',
+            len(policy['pricing']) + sum(len(row.get('response_model_aliases', [])) for row in policy['pricing']),
+            policy['max_cost_microusd'])
 
 
 def _with_policy(previous, target, *, is_alias):
@@ -52,6 +82,12 @@ def _with_policy(previous, target, *, is_alias):
         epochs.append(dict(first_attempt=count+1, last_attempt=None, policy=target,
                            policy_sha256=updated['policy_sha256']))
         updated.update(schema_version=REPRICED_RECEIPT_SCHEMA_VERSION, pricing_epochs=epochs)
+    # Recompute status with the new policy, preserving all attempt rows.
+    totals = updated['totals']
+    from edara.llm.budget import limit_reached
+    updated['status'] = 'exhausted' if any(limit_reached(target, field, totals[key], inclusive=True)
+        for field, key in [('max_calls','attempted_calls'), ('max_total_tokens','charged_tokens'),
+                           ('max_cost_microusd','charged_cost_microusd')]) else 'active'
     return updated
 
 
@@ -64,9 +100,11 @@ def effective_policy(root, manifest, binding, receipt, *, authority_reader=None)
     from .campaign_budget import _authority_read
     amendment = json.loads(_authority_read(root, 'pricing-amendments/' + receipt['policy_sha256'] + '.json', authority_reader))
     is_alias = amendment.get('schema_version') == ALIAS_SCHEMA
-    field, extend = ('alias', _append_alias) if is_alias else ('price', _append)
+    is_quota = amendment.get('schema_version') == QUOTA_SCHEMA
+    is_funding = amendment.get('schema_version') == FUNDING_SCHEMA
+    field, extend, schema = _change_kind(is_alias, is_quota, is_funding)
     if (set(amendment) != {'schema_version', 'binding', 'reason', 'previous_receipt_sha256', 'target_policy', field}
-            or amendment['schema_version'] not in {SCHEMA, ALIAS_SCHEMA} or amendment['binding'] != binding
+            or amendment['schema_version'] not in {SCHEMA, ALIAS_SCHEMA, QUOTA_SCHEMA, FUNDING_SCHEMA} or amendment['binding'] != binding
             or not isinstance(amendment['reason'], str) or not amendment['reason'].strip()
             or amendment['target_policy'] != policy):
         raise StateStoreError('USD pricing change lacks its explicit bound amendment.')
@@ -103,9 +141,21 @@ def amend_usd_response_alias(binding, *, alias, expected_receipt_sha256, reason)
                   reason=reason, is_alias=True)
 
 
-def _amend(binding, *, change, expected_receipt_sha256, reason, is_alias):
+def amend_usd_quota_policy(binding, *, expected_receipt_sha256, reason):
+    """Bind shared monetary enforcement without changing a price, attempt or dollar."""
+    return _amend(binding, change={'quota_policy': 'shared_cost_only/v1'},
+        expected_receipt_sha256=expected_receipt_sha256, reason=reason, is_alias=False, is_quota=True)
+
+
+def amend_usd_campaign_funding(binding, *, additional_microusd, expected_receipt_sha256, reason):
+    """Append operator-authorized funding without resetting unknown or settled costs."""
+    return _amend(binding, change={'additional_microusd': additional_microusd},
+        expected_receipt_sha256=expected_receipt_sha256, reason=reason, is_alias=False, is_funding=True)
+
+
+def _amend(binding, *, change, expected_receipt_sha256, reason, is_alias, is_quota=False, is_funding=False):
     from .campaign_budget import USD_SCHEMA, _directory, _lock, _effective_campaign
-    field, extend = ('alias', _append_alias) if is_alias else ('price', _append)
+    field, extend, schema = _change_kind(is_alias, is_quota, is_funding)
     if (set(binding) != {'directory', 'manifest_sha256', 'bucket'} or binding['bucket'] != 'research'
             or not isinstance(reason, str) or not reason.strip()):
         raise StateStoreError('Pricing addition needs an explicit research binding and reason.')
@@ -128,7 +178,7 @@ def _amend(binding, *, change, expected_receipt_sha256, reason, is_alias):
         target = extend(policy, change)
         updated = _with_policy(previous, target, is_alias=is_alias)
         validate_budget_receipt(updated)
-        amendment = dict(schema_version=ALIAS_SCHEMA if is_alias else SCHEMA, binding=dict(binding), reason=reason,
+        amendment = dict(schema_version=schema, binding=dict(binding), reason=reason,
             previous_receipt_sha256=expected_receipt_sha256, target_policy=target, **{field:dict(change)})
         archive = _checked_path(root / 'pricing-amendments')
         archive.mkdir(exist_ok=True)

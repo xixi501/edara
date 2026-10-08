@@ -146,6 +146,9 @@ class ProposalDesignCoordinator:
         self._validate_context(context)
         actions = []
         for node in active_nodes(context.plan):
+            from .preparation_planning import node_blockers
+            if node_blockers(context, node):
+                continue
             if (node['state'] != 'ready'
                     or not (node['capability_id'] in self.capability_ids
                             or node['node_id'].startswith((REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX)))
@@ -206,6 +209,15 @@ class ProposalDesignCoordinator:
 
     def scientific_rejection_exhausted(self, context, node, *, inputs=None):
         capability = node['capability_id']
+        if capability not in self.capability_ids:
+            return False  # Other coordinators own their input binding and repetition checks.
+        from .research_work_policy import effective, full_input
+        if hasattr(getattr(context.store, 'view', None), 'state_ref') and full_input(effective(context.store.view)):
+            from .scientific_action_progress import repeated, CAPABILITIES
+            if capability not in CAPABILITIES:
+                return False
+            values = self.prepare_invocation(context, node) if inputs is None else inputs
+            return repeated(context.store.view, capability, values) is not None
         flag = {DESIGN_REVIEW_CAPABILITY:'accepted', RESULT_REVIEW:'scientifically_valid',
                 PAPER_REVIEW_CAPABILITY:'accepted'}.get(capability)
         if flag is None:
@@ -431,7 +443,7 @@ class ProposalDesignCoordinator:
         request = invocation_request(context.store.view, source['skill_invocation']['invocation_id'])
         if request is not None:
             outcome = context.store.view.get('revision_outcomes', request['request_id'])
-            if outcome is not None and not outcome['replacements']:
+            if outcome is not None and outcome['schema_version']=='edara.research-revision-outcome/v1' and not outcome['replacements']:
                 from .execution_state import read_skill_execution
                 from .store_v2 import ObjectRef
                 original = read_skill_execution(context.store.view, ObjectRef.parse(request['execution_ref']))
@@ -461,8 +473,18 @@ class ProposalDesignCoordinator:
     def joint_review_choices(self, context):
         """Expose reviewed alternatives without placing unselected work in the plan."""
         nodes = {n['node_id']: n for n in context.plan['nodes']}
-        if any(n['state'] == 'pending' or (n['state'] == 'ready'
-                and not self.scientific_rejection_exhausted(context, n)) for n in nodes.values()):
+        from .research_work_policy import effective, full_input
+        development = hasattr(getattr(context.store, 'view', None), 'state_ref') and full_input(effective(context.store.view))
+        blocked = {n['node_id'] for n in nodes.values() if n['state'] == 'ready'
+            and self.scientific_rejection_exhausted(context, n)}
+        if development:
+            while True:
+                children = {n['node_id'] for n in nodes.values() if n['state'] == 'pending'
+                    and any(d in blocked for d in n['dependencies'])}
+                if children <= blocked:
+                    break
+                blocked.update(children)
+        if any(n['state'] in {'pending','ready'} and n['node_id'] not in blocked for n in nodes.values()):
             return []
         reviews = [e for e in execution_history(context.store)
                    if e['skill_invocation']['capability_id'] == DESIGN_REVIEW_CAPABILITY
@@ -476,6 +498,11 @@ class ProposalDesignCoordinator:
         if not reviews:
             return []
         review = reviews[-1]
+        from .scientific_dialogue import enabled
+        if enabled(context.store.view):
+            from .proposal_final_adjudication import terminal_review
+            if terminal_review(context.store.view, review['skill_invocation']['inputs']) is not None:
+                return []
         node_id = review['skill_invocation']['plan_node_id']
         ledger_sha = review['skill_result']['outputs']['ledger_sha256']
         ledger = validate_proposal_issue_ledger(self.workspace.read_json(ledger_sha))
@@ -489,6 +516,8 @@ class ProposalDesignCoordinator:
             node['node_id'] = prefix + canonical_sha256(qualifier)
             if node['node_id'] in nodes or capability not in context.task_root['allowed_capabilities']:
                 return
+            if self.scientific_rejection_exhausted(context, node):
+                return
             fields = {key: node[key] for key in ('node_id', 'capability_id', 'dependencies', 'state')}
             choices.append(dict(action_type='propose_plan_delta', capability_id=capability,
                 plan_node_id=node['node_id'], description=description + '\n<node>\n'
@@ -496,7 +525,9 @@ class ProposalDesignCoordinator:
                 + json.dumps(['proposal:' + node['node_id']]) + '\n</materials>'))
 
         gaps = [item for item in issues if item['required_action'] == 'request_evidence']
-        if gaps:
+        from .proposal_consumer import joint
+        joint_consumer = joint(context.store.view)
+        if gaps and not joint_consumer:
             from .store_v2 import ObjectRef
             from .research_evidence_contracts import EVIDENCE_GAP_SCHEMA
             gap_refs = [ObjectRef.parse(raw) for _, ref in context.store.view.references('action_attempts')
@@ -530,7 +561,9 @@ class ProposalDesignCoordinator:
         strategies = [('narrow', 'overclaim'), ('method', 'method_error'),
                       ('experiment', 'experiment_unidentifiable')]
         offered = [strategy for strategy, failure in strategies if failure in classes]
-        if classes and not offered:
+        if (classes or gaps and joint_consumer) and development:
+            offered = list(dict.fromkeys([*offered, 'method', 'experiment', 'narrow']))
+        elif classes and not offered:
             offered = ['experiment']
         for strategy in offered:
             offer(DESIGN_REVISE_CAPABILITY, [node_id], {'ledger_sha256': ledger_sha, 'strategy': strategy},
@@ -588,7 +621,8 @@ class ProposalDesignCoordinator:
         plan: Mapping[str, object],
         node: Mapping[str, object],
         capabilities: Sequence[str],
-    ) -> Mapping[str, object]:
+        required=True,
+    ) -> Mapping[str, object] | None:
         nodes = {str(item["node_id"]): item for item in plan["nodes"]}
         by_node = self.execution_by_node(store, plan)
         frontier = [str(item) for item in node["dependencies"]]
@@ -617,6 +651,8 @@ class ProposalDesignCoordinator:
                 if candidate_id in nodes
                 for dependency in nodes[candidate_id]["dependencies"]
             ]
+        if not required:
+            return None
         raise ArtifactValidationError("Proposal ancestor execution is missing.")
 
     def latest_execution_output(
@@ -814,7 +850,7 @@ class ProposalDesignCoordinator:
         return dict(execution_card_sha256=card_sha, collection_sha256=binding['collection_sha256'],
                     analysis_plan_sha256=canonical_sha256(card['analysis_plan']))
 
-    def prepare_invocation(self, context, node):
+    def prepare_invocation(self, context, node, *, analysis_version=None):
         self._validate_context(context)
         capability = node['capability_id']
         plan, store = context.plan, context.store
@@ -962,6 +998,17 @@ class ProposalDesignCoordinator:
                     and n['capability_id'] in feedback_keys), None)
                 inputs['revision_feedback_sha256'] = (ZERO_SHA256 if feedback is None else
                     out(dependency(feedback['capability_id']), feedback_keys[feedback['capability_id']]))
+                if analysis_version is None:
+                    from .research_work_policy import effective
+                    analysis_version = 'v3' if effective(context.store.view) else 'v1'
+                if feedback is None and analysis_version in {'v2','v3'}:
+                    # Both implementations need the failed comparison after
+                    # the primary repair has traversed review and execution.
+                    failed = self.ancestor_execution(store=store, plan=plan, node=node,
+                        capabilities=(VERIFY,), required=False)
+                    if (failed is not None and not out(failed, 'passed')
+                            and all(inp(failed,k)==inputs[k] for k in ('collection_sha256','analysis_plan_sha256'))):
+                        inputs['revision_feedback_sha256'] = out(failed,'verification_sha256')
             needed = {
                 PRIMARY_REVIEW:(PRIMARY_GENERATE,'primary_implementation_sha256'),
                 PRIMARY_RUN:(PRIMARY_REVIEW,'primary_code_review_sha256'),
@@ -1120,6 +1167,7 @@ class ProposalDesignCoordinator:
         )
 
     def successors(self, context, execution):
+        call=execution['skill_invocation']
         capability = execution['skill_invocation']['capability_id']
         node_id = execution['skill_invocation']['plan_node_id']
         outputs = execution['skill_result']['outputs']
@@ -1146,6 +1194,14 @@ class ProposalDesignCoordinator:
         if capability == DESIGN_REVIEW_CAPABILITY:
             ledger = validate_proposal_issue_ledger(self.workspace.read_json(outputs['ledger_sha256']))
             next_capability = EXECUTION_CARD_CAPABILITY if not any(i['status'] == 'open' for i in ledger['issues']) else None
+            from .research_revision import review_consumer_request,invocation_request,_supplement_selection
+            request=invocation_request(context.store.view,call['invocation_id'])
+            old_experiment=(request is not None and 'consumer' in request
+                and _supplement_selection(context.store.view,request,node_id) is not None
+                and call['inputs']['experiment_plan_sha256']==request['consumer']['inputs']['experiment_plan_sha256'])
+            if review_consumer_request(context.store.view,node_id) is not None or old_experiment:
+                # A reviewed existing design is not a successfully expanded experiment.
+                next_capability = None
         if capability == EXECUTION_CARD_CAPABILITY:
             from .run_control import control_config
             if control_config(context.store.view)['target'] == 'proposal-prefix':
@@ -1180,6 +1236,11 @@ class ProposalDesignCoordinator:
             card = self.workspace.read_json(execution['skill_result']['outputs']['execution_card_sha256'])
             return CapabilityReduction(observations=(card['analysis_plan'],))
         if execution['skill_invocation']['capability_id'] != DESIGN_REVIEW_CAPABILITY:
+            return CapabilityReduction()
+        from .proposal_consumer import joint
+        if joint(context.store.view):
+            # The complete ledger is already a scientific output. An information
+            # need is selected by Policy, not inferred from evidence cardinality.
             return CapabilityReduction()
         outputs = execution['skill_result']['outputs']
         ledger = validate_proposal_issue_ledger(self.workspace.read_json(outputs['ledger_sha256']))

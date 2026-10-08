@@ -31,6 +31,8 @@ def subject_execution_usage(view, invocation, collection, *, execution_card):
         raise StateStoreError('Subject audit lacks its exact frozen execution card.')
     from .subject_api import validate_collection_plan as validate_frozen_collection
     plan = validate_frozen_collection(card['subject_api'])
+    from .subject_schedule import SCHEMA as SCHEDULE_SCHEMA
+    scheduled = plan['schema_version'] == SCHEDULE_SCHEMA
     conditions = [dict(row, protocol=row.get('protocol', plan['protocol']),
                        rounds=row.get('rounds', plan['rounds'])) for row in plan['conditions']]
     for field in ('protocol', 'items', 'conditions', 'agents', 'rounds', 'repetitions', 'shared_initial_judgments'):
@@ -60,7 +62,7 @@ def subject_execution_usage(view, invocation, collection, *, execution_card):
         if digest not in journal:
             raise StateStoreError('Subject observation lacks its durable call journal.')
         record, request = journal[digest]
-        if (request['parameters'] != plan['random_parameters']
+        if (not scheduled and request['parameters'] != plan['random_parameters']
                 or request['messages'][0] != {'role': 'system', 'content': plan['prompt_template']}):
             raise StateStoreError('Subject request parameters differ from the frozen execution card.')
         if record['phase'] != 'received' or record['response_ref']['sha256'] != row['response_sha256']:
@@ -71,12 +73,15 @@ def subject_execution_usage(view, invocation, collection, *, execution_card):
                     'status', 'provider_raw_sha256', 'model_content_sha256'))
                 or any(request[field] != row[field] for field in (
                     'item_id', 'replicate', 'agent_id', 'round', 'port'))
-                or request['condition_id'] != ('shared-initial' if collection['shared_initial_judgments']
-                    and row['round'] == 0 else row['condition_id'])):
+                or (not scheduled and request['condition_id'] != ('shared-initial' if collection['shared_initial_judgments']
+                    and row['round'] == 0 else row['condition_id']))):
             raise StateStoreError('Subject observation differs from its saved sample identity.')
         responses[digest] = response
     if owned - responses.keys():
         raise StateStoreError('Subject execution omits a call prepared for this invocation.')
+    if scheduled:
+        from .subject_schedule import audit_requests
+        audit_requests(view,plan,collection,journal)
     totals = {field: sum((response['usage'] or {}).get(field, 0) for response in responses.values())
               for field in ('input_tokens', 'output_tokens', 'cost_microusd', 'model_calls')}
     totals['unknown_usage_calls'] = sum(response['usage'] is None for response in responses.values())
@@ -173,7 +178,7 @@ class SubjectAPIBatchExperimentSkill:
         card = validate_complete_execution_card(self.workspace.read_json(card_sha))
         from .experiment_commitment import commitment_for_inputs
         self._experiment_commitment = commitment_for_inputs(self.workspace.store.view(), card)
-        if card.get('subject_api', {}).get('schema_version') == 'edara.subject-api-experiment/v2':
+        if card.get('subject_api', {}).get('schema_version') in {'edara.subject-api-experiment/v2','edara.subject-api-experiment/v3'}:
             from .execution_preflight import execution_preflight, frozen_subject_config
             preview = execution_preflight(card,
                 subject_config=frozen_subject_config(self.workspace.store.view()),
@@ -210,58 +215,62 @@ class SubjectAPIBatchExperimentSkill:
         journal = SubjectCallJournal(self.workspace)
         identities = {agent['port']: self._identity(agent['port']) for agent in plan['agents']}
         records, artifact_hashes, responses_by_request = [], set(), {}
-        for item in plan['items']:
-            for replicate in range(plan['repetitions']):
-                for condition in plan['conditions']:
-                    transcript, previous_failed = [], False
-                    for round_number in range(condition['rounds']):
-                        snapshot = list(transcript)
-                        round_failed = False
-                        from .subject_grid import condition_agents
-                        for agent in condition_agents(condition, plan['agents']):
-                            row = dict(item_id=item['item_id'], condition_id=condition['condition_id'],
-                                replicate=replicate, agent_id=agent['agent_id'], round=round_number,
-                                port=agent['port'])
-                            independent_initial = plan['shared_initial_judgments'] and round_number == 0
-                            blocked = previous_failed or (condition['protocol'] == 'sequential'
-                                and round_failed and not independent_initial)
-                            if blocked:
-                                records.append(dict(row, request_sha256=None, response_sha256=None,
-                                    provider_raw_sha256=None, model_content_sha256=None, status='blocked'))
-                                round_failed = True
-                                continue
-                            visible = ([] if independent_initial or condition['protocol'] == 'independent'
-                                       else snapshot if condition['protocol'] == 'synchronous' else transcript)
-                            # Ground truth is retained for analysis, never disclosed to the subject.
-                            prompt = dict(item={'item_id': item['item_id'], 'prompt': item['prompt']},
-                                materials=plan['materials'], replicate=replicate, round=round_number,
-                                agent=agent, transcript=visible,
-                                condition=(None if independent_initial else condition))
-                            request = build_collection_request(source_state_ref=call['source_state_ref'],
-                                execution_card_sha256=card_sha, item_id=item['item_id'],
-                                condition_id='shared-initial' if independent_initial else condition['condition_id'],
-                                replicate=replicate, agent_id=agent['agent_id'], round=round_number,
-                                port=agent['port'], model_identity=identities[agent['port']],
-                                messages=[{'role': 'system', 'content': plan['prompt_template']},
-                                          {'role': 'user', 'content': canonical_json_bytes(prompt).decode().strip()}],
-                                parameters=plan['random_parameters'])
-                            saved, response = self._invoke(journal, request)
-                            request_sha = saved['request_ref']['sha256']
-                            response_sha = saved['response_ref']['sha256']
-                            records.append(dict(row, request_sha256=request_sha, response_sha256=response_sha,
-                                provider_raw_sha256=response['provider_raw_sha256'],
-                                model_content_sha256=response['model_content_sha256'], status=response['status']))
-                            artifact_hashes.update((request_sha, response_sha))
-                            for field in ('provider_raw_sha256', 'model_content_sha256'):
-                                if response[field] is not None:
-                                    artifact_hashes.add(response[field])
-                            responses_by_request[request_sha] = response
-                            if response['status'] == 'completed':
-                                content = self.workspace.read_bytes(response['model_content_sha256'], suffix='experiment').decode('utf-8')
-                                transcript.append(dict(agent_id=agent['agent_id'], round=round_number, response=content))
-                            else:
-                                round_failed = True
-                        previous_failed = round_failed
+        from .subject_schedule import SCHEMA as SCHEDULE_SCHEMA, collect
+        if plan['schema_version'] == SCHEDULE_SCHEMA:
+            records,artifact_hashes,responses_by_request = collect(self,plan,call,card_sha,journal,identities)
+        else:
+            for item in plan['items']:
+                for replicate in range(plan['repetitions']):
+                    for condition in plan['conditions']:
+                        transcript, previous_failed = [], False
+                        for round_number in range(condition['rounds']):
+                            snapshot = list(transcript)
+                            round_failed = False
+                            from .subject_grid import condition_agents
+                            for agent in condition_agents(condition, plan['agents']):
+                                row = dict(item_id=item['item_id'], condition_id=condition['condition_id'],
+                                    replicate=replicate, agent_id=agent['agent_id'], round=round_number,
+                                    port=agent['port'])
+                                independent_initial = plan['shared_initial_judgments'] and round_number == 0
+                                blocked = previous_failed or (condition['protocol'] == 'sequential'
+                                    and round_failed and not independent_initial)
+                                if blocked:
+                                    records.append(dict(row, request_sha256=None, response_sha256=None,
+                                        provider_raw_sha256=None, model_content_sha256=None, status='blocked'))
+                                    round_failed = True
+                                    continue
+                                visible = ([] if independent_initial or condition['protocol'] == 'independent'
+                                           else snapshot if condition['protocol'] == 'synchronous' else transcript)
+                                # Ground truth is retained for analysis, never disclosed to the subject.
+                                prompt = dict(item={'item_id': item['item_id'], 'prompt': item['prompt']},
+                                    materials=plan['materials'], replicate=replicate, round=round_number,
+                                    agent=agent, transcript=visible,
+                                    condition=(None if independent_initial else condition))
+                                request = build_collection_request(source_state_ref=call['source_state_ref'],
+                                    execution_card_sha256=card_sha, item_id=item['item_id'],
+                                    condition_id='shared-initial' if independent_initial else condition['condition_id'],
+                                    replicate=replicate, agent_id=agent['agent_id'], round=round_number,
+                                    port=agent['port'], model_identity=identities[agent['port']],
+                                    messages=[{'role': 'system', 'content': plan['prompt_template']},
+                                              {'role': 'user', 'content': canonical_json_bytes(prompt).decode().strip()}],
+                                    parameters=plan['random_parameters'])
+                                saved, response = self._invoke(journal, request)
+                                request_sha = saved['request_ref']['sha256']
+                                response_sha = saved['response_ref']['sha256']
+                                records.append(dict(row, request_sha256=request_sha, response_sha256=response_sha,
+                                    provider_raw_sha256=response['provider_raw_sha256'],
+                                    model_content_sha256=response['model_content_sha256'], status=response['status']))
+                                artifact_hashes.update((request_sha, response_sha))
+                                for field in ('provider_raw_sha256', 'model_content_sha256'):
+                                    if response[field] is not None:
+                                        artifact_hashes.add(response[field])
+                                responses_by_request[request_sha] = response
+                                if response['status'] == 'completed':
+                                    content = self.workspace.read_bytes(response['model_content_sha256'], suffix='experiment').decode('utf-8')
+                                    transcript.append(dict(agent_id=agent['agent_id'], round=round_number, response=content))
+                                else:
+                                    round_failed = True
+                            previous_failed = round_failed
         coverage = check_collection_coverage(records, items=[item['item_id'] for item in plan['items']],
             conditions=plan['conditions'], agents=[agent['agent_id'] for agent in plan['agents']],
             repetitions=plan['repetitions'])

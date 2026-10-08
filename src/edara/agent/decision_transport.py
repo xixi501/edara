@@ -70,10 +70,12 @@ class NativeDecisionModel:
         subject = subject_budget_usage(view)
         extra = dict(calls=fresh, input_tokens=fresh*limits['request_input_token_bound'],
                      output_tokens=fresh*limits['request_output_token_bound'])
+        from .model_capacity import cost_only
+        from edara.llm.budget import limit_reached
         for key, amount in extra.items():
             bound = 'max_model_calls' if key == 'calls' else 'max_' + key
-            if (totals[SERVICE][key] + amount > limits['max_' + key]
-                    or sum(row[key] for row in totals.values()) + subject[key] + amount > root['hard_budget'][bound]):
+            if (not cost_only(view) and (totals[SERVICE][key] + amount > limits['max_' + key]
+                    or sum(row[key] for row in totals.values()) + subject[key] + amount > root['hard_budget'][bound])):
                 raise ModelBudgetExceeded('The complete Decisions plan cannot fit the frozen task budget.')
         receipt = self.ledger.receipt()
         policy, used = receipt['policy'], receipt['totals']
@@ -81,8 +83,8 @@ class NativeDecisionModel:
         cost = fresh * (_priced_microusd(limits['request_input_token_bound'], price['input_microusd_per_million_tokens'])
             + _priced_microusd(limits['request_output_token_bound'], price['output_microusd_per_million_tokens']))
         if (used['charged_cost_microusd'] + cost > policy['max_cost_microusd']
-                or used['attempted_calls'] + fresh > policy['max_calls']
-                or used['charged_tokens'] + extra['input_tokens'] + extra['output_tokens'] > policy['max_total_tokens']):
+                or limit_reached(policy, 'max_calls', used['attempted_calls'] + fresh)
+                or limit_reached(policy, 'max_total_tokens', used['charged_tokens'] + extra['input_tokens'] + extra['output_tokens'])):
             raise ModelBudgetExceeded('The complete Decisions plan cannot fit the remaining price ledger.')
 
     def call(self, plan, index):
@@ -144,6 +146,13 @@ class NativeDecisionModel:
         return scores(response, request['payload'])
 
     def _send(self, key, request):
+        gate = getattr(self.client, 'request_gate', None)
+        if gate is None:
+            return self._send_in_slot(key, request)
+        with gate.acquire():
+            return self._send_in_slot(key, request)
+
+    def _send_in_slot(self, key, request):
         from edara.network_policy import NetworkOperation
         from edara.llm.https_connection import ConnectionTrace
         from edara.llm.transfer_diagnostics import read_response
@@ -178,6 +187,9 @@ class NativeDecisionModel:
             raw = read_response(lambda: self.client._open_live(wire, url, trace), wire,
                 timeout=self.client.timeout, observer=diagnostic, connection_trace=trace)
         except urllib.error.HTTPError as error:
+            gate = getattr(self.client, 'request_gate', None)
+            if gate is not None and error.code in (429, 503):
+                gate.retry_after(error.headers.get('Retry-After') if error.headers is not None else None)
             # HTTP rejection is still a received response; retain its bytes and cost uncertainty.
             raw = error.read()
         except BaseException:

@@ -34,6 +34,15 @@ def oracle_capability(plan):
     plan = validate_plan(plan)
     registry_id = plan.get('oracle_registry_id')
     keys = sorted(item['key'] for item in plan['critical_quantities'])
+    from . import probability_analysis
+    if registry_id == probability_analysis.REGISTRY_ID:
+        reason = None
+        try:
+            probability_analysis.validate(plan.get('oracle_parameters'), plan['critical_quantities'])
+        except (ArtifactValidationError, ValueError, TypeError, KeyError):
+            reason = 'unsupported_probability_definition'
+        return dict(supported=reason is None, registry_id=registry_id,
+            supported_registry_ids=[probability_analysis.REGISTRY_ID],required_quantity_keys=keys,reason=reason)
     if registry_id is None:
         reason = 'missing_oracle_registry'
     elif registry_id != ORACLE_REGISTRY_ID:
@@ -102,6 +111,9 @@ def fixed_oracle_registry(plan):
         raise ArtifactValidationError(
             'Oracle capability gap: ' + str(capability['reason'])
         )
+    from . import probability_analysis
+    if plan.get('oracle_registry_id') == probability_analysis.REGISTRY_ID:
+        return probability_analysis.registry(plan)
     quantity = plan['critical_quantities'][0]
     cases = []
     requested_cases = list(plan.get('external_validation_cases', ()))
@@ -153,7 +165,8 @@ def validate_oracle_registry(value):
     fields = {'registry_id', 'version', 'source', 'generated_at',
               'analysis_plan_sha256', 'cases', 'registry_sha256'}
     _fields(value, fields, ORACLE_REGISTRY_SCHEMA)
-    if value['registry_id'] != ORACLE_REGISTRY_ID or value['version'] != 1:
+    from .probability_analysis import REGISTRY_ID
+    if value['registry_id'] not in {ORACLE_REGISTRY_ID, REGISTRY_ID} or value['version'] != 1:
         raise ArtifactValidationError('Oracle registry identity differs.')
     _text(value['source'], 'Oracle registry source')
     _text(value['generated_at'], 'Oracle registry generation time')

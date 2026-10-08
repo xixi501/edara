@@ -16,6 +16,17 @@ LEGACY_POLICY_SCHEMA_VERSION = "edara.llm-budget-policy/v1"
 
 POLICY_SCHEMA_VERSION = "edara.llm-budget-policy/v2"
 
+COST_ONLY_POLICY_SCHEMA_VERSION = "edara.llm-budget-policy/v4"
+
+
+def cost_only(policy):
+    return policy.get('schema_version') == COST_ONLY_POLICY_SCHEMA_VERSION
+
+
+def limit_reached(policy, field, amount, *, inclusive=False):
+    limit = policy[field]
+    return limit is not None and (amount >= limit if inclusive else amount > limit)
+
 
 OBSERVE_ONLY_POLICY_SCHEMA_VERSION = "edara.llm-budget-policy/v3"
 
@@ -188,12 +199,13 @@ def policy_extends(frozen: Mapping[str, object], current: Mapping[str, object]) 
     if (
         not isinstance(frozen, Mapping)
         or not isinstance(current, Mapping)
-        or frozen.get("schema_version") != current.get("schema_version")
+        or (frozen.get("schema_version") != current.get("schema_version")
+            and not (frozen.get('schema_version') == POLICY_SCHEMA_VERSION and cost_only(current)))
         or frozen.get("currency") != current.get("currency")
     ):
         return False
     if any(
-        int(current.get(field, 0)) < int(frozen.get(field, 0))
+        current.get(field) is not None and (frozen.get(field) is None or current[field] < frozen[field])
         for field in ("max_calls", "max_cost_microusd", "max_total_tokens")
     ):
         return False
@@ -221,23 +233,24 @@ def validate_budget_policy(policy: Mapping[str, object]) -> None:
             LEGACY_POLICY_SCHEMA_VERSION,
             POLICY_SCHEMA_VERSION,
             OBSERVE_ONLY_POLICY_SCHEMA_VERSION,
+            COST_ONLY_POLICY_SCHEMA_VERSION,
         }
         or policy.get("currency") != "USD"
         or observe_only
         and policy.get("mode") != "observe_only"
         or not observe_only
         and (
-            not _positive_int(policy.get("max_calls"))
+            (policy.get('max_calls') is not None if cost_only(policy) else not _positive_int(policy.get("max_calls")))
             or not _positive_int(policy.get("max_cost_microusd"))
-            or not _positive_int(policy.get("max_total_tokens"))
+            or (policy.get('max_total_tokens') is not None if cost_only(policy) else not _positive_int(policy.get("max_total_tokens")))
         )
     ):
         raise LLMBudgetError("budget_policy_invalid", "LLM budget policy is invalid.")
-    if not observe_only and policy["max_calls"] > MAX_POLICY_CALLS:
+    if not observe_only and not cost_only(policy) and policy['max_calls'] > MAX_POLICY_CALLS:
         raise LLMBudgetError("budget_policy_invalid", "LLM call limit is too large.")
     if not observe_only and policy["max_cost_microusd"] > MAX_POLICY_COST_MICRO_USD:
         raise LLMBudgetError("budget_policy_invalid", "LLM cost limit is too large.")
-    if not observe_only and policy["max_total_tokens"] > MAX_POLICY_TOTAL_TOKENS:
+    if not observe_only and not cost_only(policy) and policy["max_total_tokens"] > MAX_POLICY_TOTAL_TOKENS:
         raise LLMBudgetError("budget_policy_invalid", "LLM token limit is too large.")
     pricing = policy.get("pricing")
     if not isinstance(pricing, list) or not pricing:
@@ -445,7 +458,7 @@ def reprice_budget_receipt(
             "budget_repricing_invalid", "Budget pricing identity changed."
         )
     if any(
-        int(target_policy[field]) < int(source_policy[field])
+        target_policy[field] is not None and (source_policy[field] is None or target_policy[field] < source_policy[field])
         for field in ("max_calls", "max_cost_microusd", "max_total_tokens")
     ):
         raise LLMBudgetError(
@@ -612,9 +625,9 @@ class LLMBudgetLedger:
                 "observing"
                 if observing
                 else "exhausted"
-                if totals["attempted_calls"] >= self._policy["max_calls"]
+                if limit_reached(self._policy, "max_calls", totals["attempted_calls"], inclusive=True)
                 or totals["charged_cost_microusd"] >= self._policy["max_cost_microusd"]
-                or totals["charged_tokens"] >= self._policy["max_total_tokens"]
+                or limit_reached(self._policy, "max_total_tokens", totals["charged_tokens"], inclusive=True)
                 else "active"
             ),
             "totals": totals,
@@ -684,11 +697,10 @@ class LLMBudgetLedger:
         with self._lock:
             totals = self._totals_locked()
             if self._policy["schema_version"] != OBSERVE_ONLY_POLICY_SCHEMA_VERSION:
-                if totals["attempted_calls"] + 1 > self._policy["max_calls"]:
+                if limit_reached(self._policy, "max_calls", totals["attempted_calls"] + 1):
                     raise LLMBudgetError("budget_exhausted", "LLM call budget is exhausted.", limit="calls")
                 if (
-                    totals["charged_tokens"] + reserved_tokens
-                    > self._policy["max_total_tokens"]
+                    limit_reached(self._policy, "max_total_tokens", totals["charged_tokens"] + reserved_tokens)
                 ):
                     raise LLMBudgetError("budget_exhausted", "LLM token budget is exhausted.", limit="tokens")
                 if (
@@ -1030,17 +1042,17 @@ def validate_budget_receipt(receipt: Mapping[str, object]) -> None:
         "observing"
         if observe_only
         else "exhausted"
-        if len(attempts) >= policy["max_calls"]
+        if limit_reached(policy, "max_calls", len(attempts), inclusive=True)
         or computed_cost >= policy["max_cost_microusd"]
-        or computed_charged_tokens >= policy["max_total_tokens"]
+        or limit_reached(policy, "max_total_tokens", computed_charged_tokens, inclusive=True)
         else "active"
     )
     if (
         not observe_only
         and (
-            len(attempts) > policy["max_calls"]
+            limit_reached(policy, "max_calls", len(attempts))
             or computed_cost > policy["max_cost_microusd"]
-            or computed_charged_tokens > policy["max_total_tokens"]
+            or limit_reached(policy, "max_total_tokens", computed_charged_tokens)
         )
         or receipt["totals"] != expected_totals
         or receipt["status"] != expected_status

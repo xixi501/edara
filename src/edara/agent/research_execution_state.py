@@ -14,7 +14,7 @@ from .research_pivot_state import PIVOT_CODEC, derive_research_pivot
 from .skill_contracts import canonical_sha256, validate_skill_result
 from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateStoreError, StateUpdate
 from .output_feedback import CODEC as FEEDBACK_CODEC
-from .output_composition import CODEC as COMPOSITION_CODEC, REUSE_CODEC
+from .output_composition import CODEC as COMPOSITION_CODEC, REUSE_CODEC, DOCUMENT_REUSE_CODEC
 
 ATTEMPT_SCHEMA = "edara.agent-research-attempt/v2"
 
@@ -48,6 +48,12 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
                     result=_validate_result(dict(state='rejected' if result['failure_class']=='plan_error' else result['status'], failure_class=result['failure_class'],
                         outcome='not_assessed', reason_code=result['reason_code'])))
     outputs = result["outputs"]
+    if capability.startswith('science.') and outputs.get('passed') is not True:
+        return dict(failed=True,provider_fault=False,screen_revision=False,evidence_gap=False,
+            result=_validate_result(dict(state='rejected',failure_class='gate_rejected',outcome='not_assessed',reason_code='scientific_feasibility_requires_action')))
+    if capability.startswith('preparation.') and outputs.get('passed') is not True:
+        return dict(failed=True,provider_fault=False,screen_revision=False,evidence_gap=False,
+            result=_validate_result(dict(state='rejected',failure_class='gate_rejected',outcome='not_assessed',reason_code='preparation_validation_failed')))
     if capability == ATOM_EXTRACT_CAPABILITY:
         from .research_evidence_contracts import validate_atom_assignment_bindings
         atoms = read_json(outputs['atom_set_sha256'])
@@ -221,7 +227,7 @@ def validate_research_attempt(value):
     return value
 
 
-RESEARCH_EXECUTION_CODECS = (ObjectCodec("action_attempt", ATTEMPT_SCHEMA, validate_research_attempt, "artifact_json"), PIVOT_CODEC, FEEDBACK_CODEC, COMPOSITION_CODEC, REUSE_CODEC)
+RESEARCH_EXECUTION_CODECS = (ObjectCodec("action_attempt", ATTEMPT_SCHEMA, validate_research_attempt, "artifact_json"), PIVOT_CODEC, FEEDBACK_CODEC, COMPOSITION_CODEC, REUSE_CODEC, DOCUMENT_REUSE_CODEC)
 
 
 def reduce_research_plan(view, execution_ref, output_refs):
@@ -237,7 +243,7 @@ def reduce_research_plan(view, execution_ref, output_refs):
     context = native_routing_context(view, staged_refs=tuple(ref for ref in refs if ref.kind == "research_artifact"))
     from .discovery_planning import active_discovery
     from .atomization_planning import active_atomization
-    discovery = view.get('run_control', 'current') is not None and (active_discovery(context.plan) or active_atomization(context.plan))
+    discovery = view.get('run_control', 'current') is not None and (active_discovery(context.plan) or active_atomization(context.plan, source=view))
     assessment = assess_research_result(call["capability_id"], result, context.workspace.read_json, discovery=discovery)
     nodes = {node["node_id"]: dict(node) for node in read_plan(view)["nodes"]}
     node_id, capability = call["plan_node_id"], call["capability_id"]
@@ -310,7 +316,7 @@ def reduce_research_plan(view, execution_ref, output_refs):
     if impact is not None:
         for key in impact['invalidated_nodes']:
             nodes[key]['state'] = 'invalidated'
-    revision = derive_outcome(view, execution_ref)
+    revision = derive_outcome(view, execution_ref, output_refs=output_refs)
     if revision is not None:
         for key in revision['impact']['invalidated_nodes']:
             if key != node_id:
@@ -355,8 +361,18 @@ def _audit_model_consumption(view, batch, execution_ref):
     invocation = prepared["invocation"]["invocation_id"]
     result = execution["skill_result"]
     research_usage = dict(result['usage'])
+    if result['reason_code'] == 'scientific_action_not_executed_unchanged_materials':
+        from .scientific_action_progress import repeated, exclusion, EXCLUSION_SCHEMA
+        call = prepared['invocation']
+        prior = repeated(view, call['capability_id'], call['inputs'], invocation=call)
+        records = [view.read_object(ref) for ref in batch.audit_refs if ref.object_schema == EXCLUSION_SCHEMA]
+        if prior is None or records != [exclusion(call, prior)]:
+            raise StateStoreError('Scientific action exclusion lacks its actual prior execution.')
     from .proposal_composition_audit import audit_composition
     proposal_recoveries = audit_composition(view, batch, prepared, result)
+    if (prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']) in {('proposal.design.review', 'v3'), ('proposal.design.review', 'v4'), ('proposal.design.review', 'v5')}:
+        from .proposal_review_v3 import audit_recovery_calls
+        proposal_recoveries |= audit_recovery_calls(view, batch, prepared, result)
     from .subject_api_skills import CAPABILITY as SUBJECT_CAPABILITY, subject_execution_usage
     if prepared['invocation']['capability_id'] == SUBJECT_CAPABILITY:
         refs = {ref.sha256: ref for ref in batch.audit_refs}
@@ -381,12 +397,21 @@ def _audit_model_consumption(view, batch, execution_ref):
     feedback = [view.read_object(u.value) for u in batch.updates if u.collection == 'output_feedback']
     diagnostic_receipts = {ObjectRef.parse(ref).sha256 for item in feedback for ref in item['receipt_refs']}
     reused = {ObjectRef.parse(view.read_object(u.value)['receipt_ref']).sha256 for u in batch.updates if u.collection=='output_reuses'}
+    from .engineering_repair import seed_for_invocation
+    seed = seed_for_invocation(view, prepared['invocation'])
+    if seed is not None:
+        # audit_composition above independently checks each inherited source.
+        # Their receipts stay public; this execution charges only new calls.
+        reused |= {entry['row']['receipt_sha256'] for entry in seed['entries']}
+
     artifacts = {ref.sha256: canonical_json_bytes(view.read_object(ref)) for ref in batch.audit_refs
                  if ref.kind == "research_artifact" and ref.sha256 in (set(result["output_artifact_sha256"]) | diagnostic_receipts) - reused}
     receipts = [validate_research_model_call(view.read_object(ref)) for ref in batch.audit_refs
                 if ref.object_schema == RESEARCH_MODEL_CALL_SCHEMA_V2 and ref.sha256 in artifacts]
     tokens = {"input_tokens": 0, "output_tokens": 0}
     for key, (call, request) in calls.items():
+        from .evidence_need_context import audit_context
+        audit_context(view, prepared, request.get('messages', []), payload=request.get('payload'))
         if call["phase"] != "received" or consumed[key]["phase"] != "committed" or call["usage"] is None:
             raise StateStoreError("Research execution requires confirmed unconsumed model responses.")
         identity = request["model_identity"]
@@ -428,7 +453,9 @@ def _derive_attempt(view, execution_ref, output_refs):
     prepared = validate_prepared_skill(view.read_object(ObjectRef.parse(execution["prepared_ref"])))
     call, spec = prepared["invocation"], prepared["skill_spec"]
     result = validate_skill_result(execution["skill_result"], skill_spec=spec, invocation=call)
-    primary_outputs = RESEARCH_PRIMARY_OUTPUT | PROPOSAL_PRIMARY_OUTPUT
+    from .preparation_authority import CAPABILITIES as PREPARATION_CAPABILITIES
+    from .scientific_feasibility import CAPABILITIES as SCIENCE_CAPABILITIES
+    primary_outputs = RESEARCH_PRIMARY_OUTPUT | PROPOSAL_PRIMARY_OUTPUT | {c:'record_sha256' for c in (*PREPARATION_CAPABILITIES,*SCIENCE_CAPABILITIES)}
     if call["capability_id"] not in primary_outputs:
         raise StateStoreError("Research attempt capability has no registered result rule.")
     refs = {ref.sha256: ref for ref in output_refs}
@@ -451,7 +478,7 @@ def _derive_attempt(view, execution_ref, output_refs):
     from .atomization_planning import active_atomization
     from .plan_state import read_plan
     assessment = assess_research_result(call["capability_id"], result, workspace.read_json,
-        discovery=view.get('run_control', 'current') is not None and (active_discovery(read_plan(view)) or active_atomization(read_plan(view))))
+        discovery=view.get('run_control', 'current') is not None and (active_discovery(read_plan(view)) or active_atomization(read_plan(view), source=view)))
     primary = None if result['status'] != 'completed' else refs[result["outputs"][primary_outputs[call["capability_id"]]]]
     history = [view.read_object(ref) for _, ref in view.references("action_attempts")]
     body = {"schema_version": ATTEMPT_SCHEMA, "plan_node_id": call["plan_node_id"],
@@ -474,6 +501,8 @@ def _derive_attempt(view, execution_ref, output_refs):
 def validate_research_execution_transition(view, batch):
     from .proposal_drafts import validate_transition as validate_drafts
     validate_drafts(view, batch)
+    from .proposal_escalation import validate_transition as validate_escalation
+    validate_escalation(view, batch)
     from .policy_evidence_need import validate_result_transition
     validate_result_transition(view, batch)
     from .supplement_lifecycle import validate_transition as validate_supplement_transition
@@ -561,8 +590,12 @@ def prepare_research_execution_batch(store, *, prepared_ref, result, updates=Non
     attempt = _derive_attempt(view, execution_ref, batch.audit_refs)
     ref = store.put_object("action_attempt", attempt)
     extra = [StateUpdate("action_attempts", attempt["attempt_id"], ref)]
-    from .research_revision import derive_outcome
-    revision = derive_outcome(view, execution_ref)
+    from .research_revision import derive_outcome, supplement_return_record
+    returned=supplement_return_record(view,execution_ref,output_refs=batch.audit_refs)
+    if returned is not None:
+        extra.append(StateUpdate('revision_supplement_returns',returned['request_id'],
+            store.put_object('revision_supplement_return',returned)))
+    revision = derive_outcome(view, execution_ref, output_refs=batch.audit_refs)
     if revision is not None:
         extra.append(StateUpdate('revision_outcomes', revision['request_id'],
             store.put_object('revision_outcome', revision)))

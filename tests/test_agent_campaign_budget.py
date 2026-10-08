@@ -766,3 +766,118 @@ def test_usd_alias_amendment_preserves_previous_drift_and_limits(tmp_path):
     with pytest.raises((StateStoreError, LLMBudgetError)):
         read_campaign_report(binding)
     (root/'research.json').write_bytes(current)
+
+
+@pytest.mark.parametrize('repriced', [False, True])
+def test_usd_funding_amendment_retains_history_and_reopens(tmp_path, monkeypatch, repriced):
+    import hashlib
+    from edara.agent.campaign_budget import create_usd_campaign, read_campaign_report
+    from edara.agent.campaign_pricing import amend_usd_campaign_funding, amend_usd_response_alias
+    from budget_fixture import _policy, BASE_URL, MODEL
+    root = tmp_path/'usd-funding'
+    binding = create_usd_campaign(root, policy=_policy(max_cost=20000000),
+                                  scope_limits_microusd={'local-comparison':100})
+    manifest = (root/'campaign.json').read_bytes()
+    with CampaignLedger(binding, scope_id='prior') as ledger:
+        ledger.bind_request('unknown', 'a'*64)
+        call = ledger.reserve(base_url=BASE_URL, model=MODEL,
+                              input_token_upper_bound=50, output_token_limit=10)
+        ledger.retain_uncertain(call, 'provider_error')
+    if repriced:
+        raw = (root/'research.json').read_bytes()
+        amend_usd_response_alias(binding, alias=dict(base_url=BASE_URL, model=MODEL, response_model='alias'),
+            expected_receipt_sha256=hashlib.sha256(raw).hexdigest(), reason='Fixture alias.')
+        with CampaignLedger(binding, scope_id='prior') as ledger:
+            ledger.bind_request('settled', 'b'*64)
+            call = ledger.reserve(base_url=BASE_URL, model=MODEL,
+                                  input_token_upper_bound=5, output_token_limit=2)
+            ledger.reconcile(call, response_model='alias', prompt_tokens=5, completion_tokens=2, total_tokens=7)
+    before = (root/'research.json').read_bytes()
+    previous = json.loads(before)
+    args = dict(additional_microusd=4000000, expected_receipt_sha256=hashlib.sha256(before).hexdigest(),
+                reason='User authorizes four additional USD.')
+    import edara.agent.campaign_pricing as implementation
+    original_write = implementation.atomic_write_json
+    def interrupt(path, value):
+        if path == root/'research.json': raise OSError('before atomic funding commit')
+        return original_write(path,value)
+    monkeypatch.setattr(implementation,'atomic_write_json',interrupt)
+    with pytest.raises(OSError,match='atomic funding'):
+        amend_usd_campaign_funding(binding,**args)
+    assert (root/'research.json').read_bytes()==before
+    monkeypatch.setattr(implementation,'atomic_write_json',original_write)
+    amendment = amend_usd_campaign_funding(binding,**args)
+    current_raw = (root/'research.json').read_bytes()
+    current = json.loads(current_raw)
+    assert current['attempts']==previous['attempts']
+    assert current['totals']==previous['totals']
+    assert current['policy']==dict(previous['policy'],max_cost_microusd=24000000)
+    assert current['attempts'][0]['status']=='billing_uncertain'
+    assert (root/'campaign.json').read_bytes()==manifest
+    assert (root/'pricing-amendments'/(args['expected_receipt_sha256']+'.receipt.json')).read_bytes()==before
+    assert policy_extends(previous['policy'],current['policy'])
+    with CampaignLedger(binding,scope_id='new') as ledger:
+        assert ledger.receipt()['attempts']==previous['attempts']
+        assert ledger.report()['remaining_microusd']==24000000-previous['totals']['charged_cost_microusd']
+    report=read_campaign_report(binding)
+    assert report['scope_limits_microusd']=={'local-comparison':100}
+    assert amendment['funding']=={'additional_microusd':4000000}
+    with pytest.raises(StateStoreError,match='receipt changed'):
+        amend_usd_campaign_funding(binding,**args)
+    for field in ['attempt','ceiling','price']:
+        forged=json.loads(current_raw)
+        if field=='attempt':forged['attempts'][0]['error_category']='rate_limited'
+        else:
+            if field=='ceiling':forged['policy']['max_cost_microusd']+=1
+            else:forged['policy']['pricing'][0]['input_microusd_per_million_tokens']+=1
+            from edara.llm.budget import policy_sha256
+            forged['policy_sha256']=policy_sha256(forged['policy'])
+        (root/'research.json').write_text(json.dumps(forged))
+        with pytest.raises((StateStoreError,OSError,ValueError,LLMBudgetError)):
+            read_campaign_report(binding)
+        (root/'research.json').write_bytes(current_raw)
+
+
+@pytest.mark.parametrize('increase',[0,-1,True,1.5,'4000000'])
+def test_usd_funding_rejects_invalid_increase(tmp_path,increase):
+    import hashlib
+    from edara.agent.campaign_budget import create_usd_campaign
+    from edara.agent.campaign_pricing import amend_usd_campaign_funding
+    from budget_fixture import _policy
+    root=tmp_path/'usd-funding'
+    binding=create_usd_campaign(root,policy=_policy(max_cost=20000000),scope_limits_microusd={})
+    before=(root/'research.json').read_bytes()
+    with pytest.raises(StateStoreError,match='positive integer'):
+        amend_usd_campaign_funding(binding,additional_microusd=increase,
+            expected_receipt_sha256=hashlib.sha256(before).hexdigest(),reason='Invalid fixture increase.')
+    assert (root/'research.json').read_bytes()==before
+
+
+
+def test_funded_work_admission_uses_captured_authority(tmp_path,monkeypatch):
+    import hashlib
+    from copy import deepcopy
+    from edara.agent.campaign_budget import create_usd_campaign
+    from edara.agent.campaign_pricing import amend_usd_campaign_funding
+    from edara.agent import work_continuation as work
+    from budget_fixture import _policy
+    root=tmp_path/'funded'
+    binding=create_usd_campaign(root,policy=_policy(max_cost=20000000),scope_limits_microusd={})
+    monkeypatch.setattr(work,'_config',lambda view:dict(campaign=binding))
+    old=work.budget_evidence(None)
+    amend_usd_campaign_funding(binding,additional_microusd=4000000,
+        expected_receipt_sha256=hashlib.sha256((root/'research.json').read_bytes()).hexdigest(),
+        reason='Authorized fixture funding.')
+    saved=work.budget_evidence(None)
+    assert work.check_money(None,saved,23000000)['max_cost_microusd']==24000000
+    assert work.check_money(None,old,19000000)['max_cost_microusd']==20000000
+    missing=deepcopy(saved);missing.pop('policy_files')
+    with pytest.raises(StateStoreError,match='authorization evidence'):
+        work.check_money(None,missing,23000000)
+    with pytest.raises(StateStoreError,match='exceeds'):
+        work.check_money(None,saved,25000000)
+    # Captured replay must not read live campaign authority.
+    import edara.agent.campaign_budget as campaign
+    def no_disk(*args,**kwargs):raise AssertionError('unexpected live authority read')
+    monkeypatch.setattr(campaign,'_checked_path',no_disk)
+    assert work.check_money(None,saved,23000000)['remaining_microusd']==24000000

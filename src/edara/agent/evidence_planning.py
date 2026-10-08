@@ -66,6 +66,9 @@ def evidence_gap_query_revision_available(context, gap):
 def supplementation_exhausted(context):
     """Bound repeated unresolved coverage as well as query-only loops."""
     from .research_capability_routing import execution_history
+    from .policy_evidence_need import developing_pending
+    if developing_pending(context.store.view):
+        return False
 
     best_accepted = set()
     no_progress = 0
@@ -92,14 +95,29 @@ def supplementation_exhausted(context):
     return not evidence_gap_query_revision_available(context, gap)
 
 
+def _current_implementation(context):
+    manifest = getattr(context.store, 'source_manifest', None)
+    if manifest is None:
+        return False
+    from .runtime import package_sources
+    # Replay saved menus with their original implementation semantics.
+    return manifest.get('package_sources', {}).get('agent/evidence_planning.py') in {package_sources()['agent/evidence_planning.py'],
+        '978e3026ef59a543424f35f8d9a5a01aec754180fd6ada0cffc70b0b4047357f'}
+
+
 def _latest_gap(context):
     """Return the latest unresolved coverage gap and its content hash."""
 
     from .research_capability_routing import execution_history
 
+    current_source = _current_implementation(context)
     for execution in reversed(execution_history(context.store)):
         call = execution["skill_invocation"]
         result = execution["skill_result"]
+        # Coverage from before a replacement focus/plan cannot describe its needs.
+        if (current_source and result["status"] == "completed"
+                and call["capability_id"] in {ATOM_FOCUS_CAPABILITY, EVIDENCE_QUERY_CAPABILITY}):
+            return None
         if (call['plan_node_id'].startswith('node-proposal-request-evidence-')
                 and result['status'] == 'completed'
                 and any(n['node_id'] == call['plan_node_id'] and n['state'] == 'verified'
@@ -157,6 +175,29 @@ def active_supplementation(context):
         return False
     return current_gap(context) is not None
 
+
+def _statement_exhausted(context, node):
+    """Use the execution guard on the actual inputs, not Policy intent wording."""
+    manifest = getattr(context.store, 'source_manifest', None) or {}
+    # The previous implementation already filtered exhausted statements.
+    prior_filter = manifest.get('package_sources', {}).get('agent/evidence_planning.py') in {'3d159eb491fd7e4454389774df6a1e4578d7b199ab34f234095a3e92ade2d7f6',
+        '978e3026ef59a543424f35f8d9a5a01aec754180fd6ada0cffc70b0b4047357f'}
+    if not (_current_implementation(context) or prior_filter):
+        return False
+    from .research_capability_routing import EvidenceGraphCoordinator
+    from .stage_checkpoints import effective_skill_specs
+    from .skill_contracts import canonical_sha256
+    from .output_feedback import exhausted_feedback, exhausted_operation
+    view = context.store.view
+    spec = next(s for s in effective_skill_specs(view)
+                if s['capability_id'] == EVIDENCE_STATEMENT_CAPABILITY)
+    invocation = dict(invocation_id=node['node_id'], capability_id=EVIDENCE_STATEMENT_CAPABILITY,
+                      skill_spec_sha256=canonical_sha256(spec),
+                      inputs=EvidenceGraphCoordinator().prepare_invocation(context, node))
+    from .scientific_action_progress import repeated
+    return (repeated(view, EVIDENCE_STATEMENT_CAPABILITY, invocation['inputs']) is not None
+            or exhausted_feedback(view, invocation) is not None
+            or exhausted_operation(view, invocation) is not None)
 
 def choices(context):
     """Offer concrete gap/material bindings without scheduling a route."""
@@ -230,6 +271,8 @@ def choices(context):
             key: node[key]
             for key in ("node_id", "capability_id", "dependencies", "state")
         }
+        if capability == EVIDENCE_STATEMENT_CAPABILITY and _statement_exhausted(context, fields):
+            return
         offered.append(
             {
                 "action_type": "propose_plan_delta",

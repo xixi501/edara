@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Mapping, Protocol
 from .output_feedback import ModelOutputError
 from .contracts import canonical_json_bytes
@@ -130,12 +131,18 @@ def _experiment_contract():
             "quantity and interval endpoint. external_validation_cases contains {name,observations} only. "
             "Do not produce expected answers: fixed harness reference code owns them and adds independent cases. "
             "oracle_registry_id names the required reference capability; oracle_parameters specifies its exact "
-            "operations and input fields. Currently mean-judgment-v1 supports only "
+            "operations and input fields. The legacy mean-judgment-v1 registry supports only "
             "{quantity_key:mean,input_field:model_content.judgment,aggregation:arithmetic_mean,"
             "population:all_observations,missing:reject_invalid,analysis_unit:individual_observation,"
-            "comparison:none,uncertainty:none,quantity_unit:fraction}. Do not reduce the scientific question to fit "
-            "this capability. A different required metric must retain its scientific definition and explicit "
-            "reference capability request; unsupported capabilities pause before paid collection. "
+            "comparison:none,uncertainty:none,quantity_unit:fraction}. When available_capabilities supplies "
+            "a probability_registry, use its probability_contract for supported probability analyses: "
+            "model_content.probability must be produced by collection, and outputs must match critical_quantities. "
+            "Parameter constants are not measured outputs. The probability registry supports explicitly defined "
+            "loss metrics, paired comparisons, intervals and near-threshold shifts; it is not limited to mean. "
+            "Use the exact offered definitions rather than placing probability metrics in the legacy mean contract. "
+            "Do not reduce the scientific question to fit available tools. If neither offered contract supports "
+            "the required analysis, retain its scientific definition and request the missing reference capability; "
+            "unsupported capabilities pause before paid collection. "
             "Independent aggregation belongs to the analysis definition; collection preserves raw responses."
         ),
     }
@@ -153,12 +160,22 @@ class _ProposalModelPort:
         self.model = model
         self.identity = dict(identity)
         self.resource_summary = resource_summary
-        if parts_version not in {'v1', 'v2', 'v3', 'v4'}:
+        if parts_version not in {'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10'}:
             raise ValueError('Unsupported Proposal parts version.')
         self.parts_version = parts_version
 
-    def _call(self, *, system, operation, contract, inputs, instruction, max_tokens=None):
+    def prepare_call(self, *, system, operation, contract, inputs, instruction, include_context=True):
+        """Build exactly the request used for capacity admission and dispatch."""
         model_inputs = dict(inputs)
+        if model_inputs.get('composition', {}).get('implementation') == 'proposal-parts/v10':
+            from copy import deepcopy
+            from .probability_analysis import REGISTRY_ID, parameter_schema
+            contract = deepcopy(contract)
+            contract['registered_parameter_schemas'] = {REGISTRY_ID: parameter_schema()}
+            instruction = instruction.replace('Resolve source_objects references as exact complete JSON values. ',
+                'Inputs contain complete literal scientific material; read those values directly. ')
+            instruction += (' Registered parameter schemas apply only to the named capability. '
+                'They do not authorize substituting a different analysis, inventing labels or weakening the scientific question.')
         if "evidence_view" in model_inputs:
             model_inputs["evidence_view"] = build_proposal_model_input(
                 model_inputs["evidence_view"]
@@ -172,22 +189,22 @@ class _ProposalModelPort:
         request = {'operation': operation, 'instruction': instruction,
                    'output_contract': contract, 'inputs': model_inputs}
         feedback = getattr(self.model, 'direction_feedback', None)
-        if feedback is not None and (records := feedback()):
+        if include_context and feedback is not None and (records := feedback()):
             request['direction_feedback'] = records
             request['instruction'] += (' Use previous direction feedback within its recorded hypothesis, conditions and measurements. '
                 'Engineering failures and resource judgments are not negative scientific evidence.')
         revision_feedback = getattr(self.model, 'revision_feedback', None)
-        if revision_feedback is not None and (feedback := revision_feedback()) is not None:
+        if include_context and revision_feedback is not None and (feedback := revision_feedback()) is not None:
             request['revision_feedback'] = feedback
             request['instruction'] += (' Modify the affected fields to address this reviewed result and committed '
                 'Policy purpose, preserving unmodified fields and the declared completion conditions.')
         evidence_feedback = getattr(self.model, 'evidence_feedback', None)
-        if evidence_feedback is not None and (records := evidence_feedback()):
+        if include_context and evidence_feedback is not None and (records := evidence_feedback()):
             request['evidence_feedback'] = records
             request['instruction'] += (' Address the bound information needs, returned evidence and unresolved limits. '
                 'A completed retrieval request does not imply sufficient evidence or scientific acceptance.')
         goal = getattr(self.model, 'research_goal', None)
-        if goal is not None:
+        if include_context and goal is not None:
             request['research_goal'] = goal()
             request['instruction'] += (' Preserve every original research goal. Context management only splits '
                 'reading work; it never removes a required question or converts it to a non-goal.')
@@ -201,16 +218,37 @@ class _ProposalModelPort:
                     'necessary questions, retained constraints and counterevidence together. Inspect cross-batch '
                     'conflicts. Unprocessed questions are blocking, not reviewed scientific unknowns. '
                     'An empty issue list is allowed only when the complete design addresses every required goal.')
-        if self.resource_summary is not None:
+        if include_context and self.resource_summary is not None:
             request['resource_summary'] = self.resource_summary
+        resources = getattr(self.model, 'preparation_resources', None)
+        if include_context and callable(resources) and (resource_view := resources()) is not None:
+            request['resource_summary'] = resource_view
+            request['instruction'] += (' Design within verified and authorized resources first. Declarations are not permissions. '
+                'Unknown resources are not available. Declare preparation requirements or resource requests explicitly; '
+                'do not substitute invented input material or scientific definitions.')
+        science = getattr(self.model, 'scientific_materials', None)
+        if callable(science) and (scientific := science()) is not None:
+            request['scientific_definitions'] = scientific
+            request['instruction'] += ' Use the source-bound author definitions as authoritative; revise upstream rather than silently changing repeated parameters.'
+        materials = getattr(self.model, 'preparation_materials', None)
+        if callable(materials) and (prepared_materials := materials()) is not None:
+            request['preparation_materials'] = prepared_materials
         history = getattr(self, 'review_history', None)
-        if history is not None:
+        if include_context and history is not None:
             request['review_history'] = history()
         prompt = canonical_json_bytes(request).decode("utf-8").strip()
+        return dict(system=system, prompt=prompt)
+
+    def _call(self, *, system, operation, contract, inputs, instruction, max_tokens=None, include_context=True):
+        messages = self.prepare_call(system=system, operation=operation, contract=contract,
+            inputs=inputs, instruction=instruction, include_context=include_context)
+        prompt = messages['prompt']
+        request = json.loads(prompt)
         if max_tokens is None:
             result = self.model.call(system=system, prompt=prompt)
         else:
-            call_part = getattr(self.model, "call_proposal_part", None)
+            hook = 'call_proposal_review' if 'review_composition' in inputs else 'call_proposal_part'
+            call_part = getattr(self.model, hook, None)
             if not callable(call_part):
                 raise ModelOutputError("Proposal parts require a bound composite model adapter.")
             result = call_part(system=system, prompt=prompt, max_tokens=max_tokens)
@@ -237,15 +275,22 @@ class ProposalModelProposer(_ProposalModelPort):
         )
 
     def design_method(self, *, candidate, evidence_view):
+        resources=getattr(self.model,'preparation_resources',None)
+        enabled=callable(resources) and resources() is not None
+        contract=_field_contract(_METHOD_MODEL_FIELDS, string_lists=("inputs", "outputs", "excluded_complexity"))
+        if enabled:
+            from .preparation import requirement_contract
+            contract['preparation_requirements']=requirement_contract()
         return self._call(
             system=_PROPOSER_SYSTEM, operation="design_method",
-            contract=_field_contract(_METHOD_MODEL_FIELDS, string_lists=("inputs", "outputs", "excluded_complexity")),
+            contract=contract,
             inputs={"candidate": candidate, "evidence_view": evidence_view},
             instruction="Specify the smallest intervention, its location, formalism and exact difference from baseline.",
         )
 
     def design_experiment(self, *, candidate, method, subject_api_catalog=(),
                           experiment_scope=None, scope_reason=None):
+        from .preparation import requirement_contract as preparation_contract
         inputs = {
             "candidate": candidate,
             "method": method,
@@ -258,7 +303,8 @@ class ProposalModelProposer(_ProposalModelPort):
             inputs["scope_reason"] = scope_reason
         return self._call(
             system=_PROPOSER_SYSTEM, operation="design_experiment",
-            contract=_experiment_contract(),
+            contract=(_experiment_contract() | ({'preparation_requirements': preparation_contract()}
+                if callable(getattr(self.model,'preparation_resources',None)) and self.model.preparation_resources() is not None else {})),
             inputs=inputs,
             instruction=("Define the current exploratory, validation, or full experiment completely enough for a coding "
                          "Skill to implement without choosing scientific steps. Specify frozen data split, assets and "
@@ -312,9 +358,12 @@ class ProposalModelProposer(_ProposalModelPort):
 
 
 class ProposalModelReviewer(_ProposalModelPort):
-    def __init__(self, model, identity, *, review_history=None, resource_summary=None):
+    def __init__(self, model, identity, *, review_history=None, resource_summary=None, review_version='v2'):
         super().__init__(model, identity, resource_summary=resource_summary)
         self.review_history = review_history
+        if review_version not in {'v2', 'v3', 'v4', 'v5'}:
+            raise ValueError('Unsupported scientific review version.')
+        self.review_version = review_version
 
     @staticmethod
     def _contract(rules):
@@ -328,7 +377,15 @@ class ProposalModelReviewer(_ProposalModelPort):
         }
         return contract
 
-    def review_design(self, *, candidate, method, experiment, evidence_view, research_feedback=None, execution_preflight=None):
+    def review_design(self, *, candidate, method, experiment, evidence_view, research_feedback=None, execution_preflight=None,
+                      experiment_commitment=None):
+        if self.review_version in {'v3', 'v4', 'v5'}:
+            from .proposal_review_v3 import review_design
+            return review_design(self, dict(candidate=candidate, method=method, experiment=experiment,
+                evidence_view=evidence_view,
+                **({'research_feedback': research_feedback} if research_feedback is not None else {}),
+                **({'execution_preflight': execution_preflight} if execution_preflight is not None else {}),
+                **({'experiment_commitment': experiment_commitment} if experiment_commitment is not None else {})))
         return _list_result(self._call(
             system=_REVIEWER_SYSTEM, operation="review_design",
             contract=self._contract(PROPOSAL_REVIEW_RULES),

@@ -257,6 +257,7 @@ def test_complete_pool_batching_ties_and_oversized_passage(monkeypatch):
     pool = chunks(37)
     source = dict(parsed_sha256='a'*64, chunk_index_sha256='b'*64, chunks=pool)
     monkeypatch.setattr(passages, 'source_candidates', lambda *_: (None, 'risk', None, [source]))
+    monkeypatch.setattr('edara.agent.evidence_need_context.workspace_context',lambda *_:None)
     invocation = dict(invocation_id='fixture', source_state_ref={}, inputs={})
     plan = passages.build_plan(None, invocation, service_config())
     batches = [list(b['payload']['state']['candidates'].values()) for b in plan['batches']]
@@ -267,3 +268,29 @@ def test_complete_pool_batching_ties_and_oversized_passage(monkeypatch):
     pool[20]['text'] = 'x'*25000
     with pytest.raises(DecisionFailure, match='complete passage'):
         passages.build_plan(None, invocation, service_config())
+
+
+def test_evidence_context_reaches_jev_or_explicitly_retains_complete_source(monkeypatch):
+    from edara.agent import passage_decisions as passages
+    from edara.agent.evidence_need_context import audit_context
+    pool=chunks(9)
+    source=dict(parsed_sha256='a'*64,chunk_index_sha256='b'*64,chunks=pool)
+    context=dict(original_materials=[dict(opinions=['joint obligation'],evidence=['one','two'])],prior_attempts=[])
+    monkeypatch.setattr(passages,'source_candidates',lambda *_:(None,'risk',None,[source]))
+    monkeypatch.setattr('edara.agent.evidence_need_context.workspace_context',lambda *_:context)
+    monkeypatch.setattr('edara.agent.evidence_need_context.bound_context',lambda *_:context)
+    invocation=dict(invocation_id='fixture',source_state_ref={},inputs={})
+    plan=passages.build_plan(None,invocation,service_config())
+    assert plan['input_route']['mode']=='jev'
+    payload=plan['batches'][0]['payload']
+    assert payload['state']['evidence_request_context']==context
+    audit_context(None,None,[],payload=payload)
+    changed=copy.deepcopy(payload)
+    changed['state']['evidence_request_context']['original_materials'][0]['evidence'].pop()
+    with pytest.raises(StateStoreError,match='complete bound'):
+        audit_context(None,None,[],payload=changed)
+    context['original_materials'].append(dict(text='x'*30000))
+    plan=passages.build_plan(None,invocation,service_config())
+    assert plan['input_route']['mode']=='complete_source' and not plan['batches']
+    assert plan['input_route']['source_context']==context
+    assert select_ids(pool,'risk',{},complete_source=True)==[row['chunk_id'] for row in pool]

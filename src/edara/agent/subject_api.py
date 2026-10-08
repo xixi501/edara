@@ -474,6 +474,9 @@ def _unique_rows(value, key, label, maximum):
 
 
 def validate_collection_plan(value):
+    from .subject_schedule import SCHEMA, validate
+    if isinstance(value, Mapping) and value.get('schema_version') == SCHEMA:
+        return validate(value)
     fields = {'schema_version', 'protocol', 'prompt_template', 'materials', 'items',
               'conditions', 'agents', 'rounds', 'shared_initial_judgments',
               'random_parameters', 'repetitions', 'metrics', 'stop_conditions'}

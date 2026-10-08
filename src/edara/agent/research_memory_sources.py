@@ -16,7 +16,7 @@ NEUTRAL_SCHEMAS = {
     'edara.research-topic-input/v1', 'edara.source-chunk-index/v1', 'edara.technical-atom-set/v1', 'edara.technical-atom-set/v2', 'edara.technical-atom-set/v3',
     'edara.evidence-statement/v1', 'edara.paper-candidate/v2',
     'edara.proposal-evidence-view/v2', 'edara.problem-anchor/v1', 'edara.hypothesis-candidate/v1',
-    'edara.method-design/v1', 'edara.minimum-experiment-plan/v1', 'edara.minimum-experiment-plan/v2',
+    'edara.method-design/v1', 'edara.method-design/v2', 'edara.method-design/v3', 'edara.minimum-experiment-plan/v1', 'edara.minimum-experiment-plan/v2', 'edara.minimum-experiment-plan/v3',
     'edara.diagnostic-execution-card/v2',
 }
 TEXT_FIELDS = frozenset({'source_text', 'text', 'topic', 'intent', 'title', 'abstract', 'statement',

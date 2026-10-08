@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from .contracts import _created_at
 from .completion_checks import evaluate_evidence_state
 from .model_budget_state import model_budget_usage, authorized_models, output_reservation
@@ -35,7 +36,9 @@ def control_config(view):
             or any(type(value['limits'][k]) is not int or value['limits'][k] < 0 for k in LIMITS)
             or value['limits']['max_steps'] == 0):
         raise StateStoreError("Invalid native control limits or target.")
-    return value
+    from .evidence_pair_evaluation import effective_limits
+    from .work_continuation import effective_limits as continued_limits
+    return continued_limits(view, effective_limits(view, value))
 
 
 def validate_control(value):
@@ -136,14 +139,49 @@ CONTROL_CODECS = (ObjectCodec('run_control', CONTROL_SCHEMA, validate_control, '
                               validate_task_result_record, 'artifact_json'))
 
 
-def run_usage(view):
+class _ReportBudget:
+    """Reuse accounting only within one report on this exact view object."""
+
+    def __init__(self, view):
+        self.view = view
+        self.values = {}
+
+    def cached(self, name, compute):
+        if name not in self.values:
+            self.values[name] = compute()
+        return deepcopy(self.values[name])
+
+    def models(self):
+        return self.cached('models', lambda: model_budget_usage(self.view))
+
+    def subjects(self):
+        return self.cached('subjects', lambda: subject_budget_usage(self.view))
+
+    def usage(self):
+        return self.cached('usage', lambda: run_usage(self.view, _budget=self))
+
+    def cost(self):
+        return self.cached('cost', lambda: run_model_cost(self.view, _budget=self))
+
+
+def _report_budget(view, budget):
+    if budget is None:
+        return _ReportBudget(view)
+    if budget.view is not view:
+        raise StateStoreError('Report accounting belongs to a different view.')
+    return budget
+
+
+def run_usage(view, *, _budget=None):
+    budget = _report_budget(view, _budget)
     from .network_state import network_usage
-    models = model_budget_usage(view) if read_task_root(view)['permission_ceiling']['model_calls'] else {}
-    subjects = subject_budget_usage(view)
+    models = budget.models() if read_task_root(view)['permission_ceiling']['model_calls'] else {}
+    subjects = budget.subjects()
     network = network_usage(view)
     network['network_requests'] += subjects['calls']
+    from .evidence_pair_evaluation import executor_usage
     return {'steps': len(view.references('turn_decisions')),
-            'executor_calls': len(view.references('skill_invocations')),
+            'executor_calls': len(view.references('skill_invocations')) + executor_usage(view),
             **network,
             **{key: subjects[key] + sum(row[key] for row in models.values())
                for key in ('calls', 'input_tokens', 'output_tokens')}}
@@ -190,26 +228,30 @@ def subject_budget_usage(view):
     return total
 
 
-def remaining_budget(view):
+def remaining_budget(view, *, _budget=None):
+    budget = _report_budget(view, _budget)
     limits = control_config(view)['limits']
-    used = run_usage(view)
+    used = budget.usage()
     root = read_task_root(view)
     result = {k.removeprefix('max_'): max(0, limit - used[k.removeprefix('max_')]) for k, limit in limits.items()}
     result.update(model_calls=max(0, root['hard_budget']['max_model_calls'] - used['calls']),
                   input_tokens=max(0, root['hard_budget']['max_input_tokens'] - used['input_tokens']),
                   output_tokens=max(0, root['hard_budget']['max_output_tokens'] - used['output_tokens']),
-                  cost_microusd=max(0,root['hard_budget']['max_cost_microusd']-run_model_cost(view)))
+                  cost_microusd=max(0,root['hard_budget']['max_cost_microusd']-budget.cost()))
+    from .model_capacity import cost_only
+    if cost_only(view):
+        result.update(model_calls=None, input_tokens=None, output_tokens=None)
     return result
 
 
-def run_model_cost(view):
+def run_model_cost(view, *, _budget=None):
     """This run's frozen-view charge bound; the shared ledger also gates sends."""
     from edara.llm.budget import _priced_microusd
     from .model_budget_state import read_model_authorization
     root=read_task_root(view)
     config=json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
     policy=config.get('billing_policy')
-    total=subject_budget_usage(view)['cost_microusd']
+    total=_report_budget(view, _budget).subjects()['cost_microusd']
     if policy is None:
         return total
     authorization=read_model_authorization(view,root)
@@ -219,7 +261,8 @@ def run_model_cost(view):
         context=view.read_object(ObjectRef.parse(request['context_ref']))
         role=authorized_models(authorization)[context['role']]
         price=next(p for p in policy['pricing'] if p['model']==request['model_identity']['model_id'] and p['base_url']==role['base_url'])
-        usage=call['usage'] or dict(input_tokens=role['request_input_token_bound'],output_tokens=output_reservation(request))
+        from .model_budget_state import unknown_input_reservation
+        usage=call['usage'] or dict(input_tokens=unknown_input_reservation(view,context,authorization),output_tokens=output_reservation(request))
         total+=_priced_microusd(usage['input_tokens'],price['input_microusd_per_million_tokens'])
         total+=_priced_microusd(usage['output_tokens'],price['output_microusd_per_million_tokens'])
     return total
@@ -239,7 +282,53 @@ def run_status(view, *, fast=False):
             'recovery_policy': recovery_policy(view) if view.get('task', 'root') else None,
             'stage_boundary': stage_status(view),
             'model_output_capacity': capacity_status(view)}
+    from .evaluation_closure import COLLECTION as CLOSED_EVALUATIONS
+    closed_evaluations = [view.read_object(ref) for _, ref in view.references(CLOSED_EVALUATIONS)]
+    if closed_evaluations:
+        result['closed_evaluations'] = [dict(evaluation_id=row['evaluation_id'], reason=row['reason'],
+            unsent_calls=row['unsent_calls'], charges_and_reservations_preserved=True) for row in closed_evaluations]
+    from .engineering_repair import active_repair, pending_repair, seed_for_invocation
+    repair = active_repair(view)
+    if repair is not None:
+        pending = pending_repair(view)
+        successor = [view.read_object(ref)['invocation'] for key,ref in view.references('skill_invocations')
+            if key != repair['source_invocation_id']
+            and view.read_object(ref)['invocation']['capability_id'] == repair['capability_id']
+            and seed_for_invocation(view,view.read_object(ref)['invocation']) == repair['seed']]
+        call = None if not successor else successor[-1]
+        execution = None if call is None else view.get('executions',call['invocation_id'])
+        rows = {e['row']['call_id']:e['row'] for e in repair['seed']['entries']}
+        states = {e['row']['node_id']:('validated' if e['reusable'] else 'unvalidated')
+            for e in repair['seed']['entries']}
+        if call is not None:
+            drafts = [(view.version_sequence('proposal_drafts',key),view.read_object(ref))
+                for key,ref in view.references('proposal_drafts')
+                if view.read_object(ref).get('invocation_id') == call['invocation_id']]
+            for _,draft in sorted(drafts):
+                rows[draft['call_id']] = draft['attempt_row']
+                states[draft['node_id']] = draft['status']
+        counts = {}
+        for row in rows.values():
+            counts[row['node_id']] = max(counts.get(row['node_id'],0),row['attempt'])
+        result['engineering_repair'] = dict(lineage_id=repair['lineage_id'],
+            source_invocation_id=repair['source_invocation_id'],
+            successor_invocation_id=None if call is None else call['invocation_id'],
+            successor_status='not_started' if call is None else 'pending' if execution is None
+                else execution['skill_result']['status'],
+            preserved_received_calls=repair['superseded_call_ids'],part_status=states,
+            cumulative_part_attempts=counts,cumulative_extra_attempts=sum(int(row['extra']) for row in rows.values()),
+            inherited_helper_rounds=sum(h['invalid_round_count'] for h in repair['helper_history']),
+            pending=pending is not None)
     from .effective_budget import captured_status
+    from .retained_review import current as retained_review, consumption_complete
+    retained = retained_review(view)
+    if retained is not None:
+        result['engineering_repair'] = dict(lineage_id=retained['lineage_id'],
+            source_invocation_id=retained['source_invocation_id'],
+            disposition=retained['disposition'], consumer_contract=retained['consumer_contract'],
+            retained_calls=retained['retained_calls'],
+            successor_status='completed' if consumption_complete(view) else 'pending',
+            pending=not consumption_complete(view))
     captured_budget = captured_status(view)
     if captured_budget is not None:
         result['effective_budget'] = captured_budget
@@ -258,7 +347,11 @@ def run_status(view, *, fast=False):
     if record is not None and record['diagnostic'] is not None:
         result['engineering_failure'] = record['diagnostic']
     if not fast:
-        result.update(usage=run_usage(view), remaining=remaining_budget(view))
+        budget = _ReportBudget(view)
+        result.update(usage=budget.usage(), remaining=remaining_budget(view, _budget=budget))
+        from .research_work_policy import effective, admission_report
+        if effective(view) is not None:
+            result['work_admission'] = admission_report(view, _budget=budget)
         from .execution_preflight import current_preflight
         preflight = current_preflight(view)
         if preflight is not None:
@@ -308,7 +401,9 @@ def _lightweight_summary(view, previous_summary, *, status, reason_code, created
             unresolved.add(str(update.key))
         else:
             unresolved.discard(str(update.key))
-    body['unresolved_calls'] = sorted(unresolved)
+    from .evaluation_closure import excluded_calls
+    from .review_handoff import excluded_calls as closed_reviews
+    body['unresolved_calls'] = sorted(unresolved - excluded_calls(view) - closed_reviews(view))
 
     progress = dict(body['progress'])
     for collection, field in (
@@ -328,7 +423,8 @@ def _lightweight_summary(view, previous_summary, *, status, reason_code, created
     body['problem_solved'] = status == 'completed'
     body['waiting_reason'] = reason_code if status == 'paused' else None
     body['next_condition'] = None if status == 'completed' else ('resume after ' + str(reason_code))
-    body['budget'] = {'usage': run_usage(view), 'remaining': remaining_budget(view)}
+    accounting = _ReportBudget(view)
+    body['budget'] = {'usage': accounting.usage(), 'remaining': remaining_budget(view, _budget=accounting)}
     # A pause diagnostic is produced from the exact PreparedAgentTurn used by
     # NativeResearchLoop.  Preserve that candidate snapshot in the summary;
     # projecting only the previous selected action makes the summary disagree
@@ -387,8 +483,8 @@ def build_run_summary(view, *, status=None, reason_code=None, created_at=None,
         directions = []
     active = [item for item in directions if item.get('status') == 'active']
     unresolved = []
-    for key, ref in view.references('model_calls'):
-        call = view.read_object(ref)
+    from .model_recovery import active_calls
+    for key, call in active_calls(view):
         if call.get('phase') in {'prepared', 'dispatched', 'uncertain'}:
             unresolved.append(str(key))
     actions = []
@@ -432,7 +528,8 @@ def build_run_summary(view, *, status=None, reason_code=None, created_at=None,
         ),
         'problem_solved': 1 if status == 'completed' else 0,
     }
-    budget = {'usage': run_usage(view), 'remaining': remaining_budget(view)}
+    accounting = _ReportBudget(view)
+    budget = {'usage': accounting.usage(), 'remaining': remaining_budget(view, _budget=accounting)}
     body = dict(schema_version=SUMMARY_SCHEMA, source_state_ref=view.state_ref.as_dict(),
         target_state_sequence=view.state_ref.sequence + 1,
         version=len(view.references('run_summaries')) + 1, created_at=created_at,
@@ -464,6 +561,10 @@ def summary_updates(store, *, status=None, reason_code=None, created_at=None,
                                 pending_updates=pending_updates)
     ref = store.put_object('run_summary', summary)
     return (StateUpdate('run_summaries', 'current', ref), StateUpdate('run_summaries', summary['summary_id'], ref))
+
+
+class CompletionMaterialsUnavailable(StateStoreError):
+    """The evidence prefix has not yet produced the required completion inputs."""
 
 
 def completion_materials(view):
@@ -502,15 +603,17 @@ def completion_materials(view):
                 candidates[0],
             )
         )
-    if len(results.get(EVIDENCE_GRAPH_CAPABILITY, [])) != 1:
+    if not results.get(EVIDENCE_GRAPH_CAPABILITY):
+        raise CompletionMaterialsUnavailable("Completion requires one active graph.")
+    if len(results[EVIDENCE_GRAPH_CAPABILITY]) != 1:
         raise StateStoreError("Completion requires one active graph.")
     if not results.get(EVIDENCE_COVERAGE_CAPABILITY):
-        raise StateStoreError("Completion requires active EvidenceCoverage.")
+        raise CompletionMaterialsUnavailable("Completion requires active EvidenceCoverage.")
     graph = results[EVIDENCE_GRAPH_CAPABILITY][0][1]
     matching = [(sequence, ref) for sequence, ref in results[EVIDENCE_COVERAGE_CAPABILITY]
                 if view.read_object(ref)['graph_sha256'] == graph.sha256]
     if not matching:
-        raise StateStoreError('Completion requires EvidenceCoverage for the active graph.')
+        raise CompletionMaterialsUnavailable('Completion requires EvidenceCoverage for the active graph.')
     coverage = max(matching, key=lambda item: item[0])[1]
     return graph, coverage
 
@@ -554,13 +657,13 @@ def control_batch(store, *, status, reason_code, created_at, turn_id=None, compl
     return CommitBatch(tuple(updates), reason=reason_code)
 
 
-def validate_model_call_cost(view, call):
+def validate_model_call_cost(view, call, *, _cost=None):
     """Reuse the frozen monetary preparation gate without creating a call."""
     if call['phase'] in {'prepared', 'committed'}:
         from .model_budget_state import ModelBudgetExceeded, read_model_authorization
         from edara.llm.budget import _priced_microusd
         root = read_task_root(view)
-        total_cost = run_model_cost(view)
+        total_cost = run_model_cost(view) if _cost is None else _cost()
         if call['phase'] == 'prepared':
             request = view.read_object(ObjectRef.parse(call['request_ref']))
             context = view.read_object(ObjectRef.parse(request['context_ref']))
@@ -585,6 +688,12 @@ def validate_control_transition(view, batch):
     from .stage_boundary import validate_transition as validate_stage_boundary
     validate_stage_boundary(view, batch)
     config = control_config(view)
+    cached_cost = None
+    def cost():
+        nonlocal cached_cost
+        if cached_cost is None:
+            cached_cost = run_model_cost(view)
+        return cached_cost
     old = view.get('run_control', 'current')
     controls = [u for u in batch.updates if u.collection == 'run_control']
     events = [u for u in batch.updates if u.collection == 'control_events']
@@ -629,6 +738,13 @@ def validate_control_transition(view, batch):
                     and not proposal_adjudication and not research_request
                     and (old['status'] != 'paused' or record['reason_code'] != 'resumed' or record['turn_id'] is not None)):
                 raise StateStoreError("Resume requires a paused run or an interrupted unsent connection.")
+        elif (old['status'] == 'paused' and record['status'] == 'paused'
+                and record['reason_code'] == 'engineering_repair_restored'):
+            from .engineering_repair import CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_HELD, CONTINUATION_WIRE
+            repairs = [json.loads(view.read_blob(u.value)) for u in batch.updates
+                       if u.collection == 'checkpoint_continuations']
+            if len(repairs) != 1 or repairs[0].get('schema_version') not in {CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_HELD, CONTINUATION_WIRE} or record['turn_id'] is not None:
+                raise StateStoreError('Engineering repair pause requires its explicit continuation.')
         elif revision and record['status'] == 'paused' and record['reason_code'] == 'revision_requested':
             if old['status'] not in {'paused', 'completed'}:
                 raise StateStoreError('Revision requires a durable pause or completion.')
@@ -705,17 +821,14 @@ def validate_control_transition(view, batch):
                         raise StateStoreError('Direction control requires an initialized plan.')
                     changed = {u.key: view.read_object(u.value)['node'] for u in plan_changes}
                     from .experiment_commitment import enabled
-                    retire_states = {'ready', 'pending'} | ({'verified'} if enabled(view) else set())
-                    expected_superseded = {
-                        node['node_id'] for node in old_plan['nodes']
-                        if node['state'] in retire_states
-                    }
+                    from .task_control import direction_retired_nodes
+                    expected_superseded = direction_retired_nodes(old_plan, retire_verified=enabled(view))
                     if any(changed.get(node_id, {}).get('state') != 'superseded'
                            for node_id in expected_superseded):
                         raise StateStoreError('Direction control must supersede unexecuted plan nodes.')
                     for node in old_plan['nodes']:
                         replacement_node = changed.get(node['node_id'])
-                        expected_node = dict(node, state='superseded') if node['state'] in retire_states else node
+                        expected_node = dict(node, state='superseded') if node['node_id'] in expected_superseded else node
                         if replacement_node is not None and replacement_node != expected_node:
                             raise StateStoreError('Direction control can only retire its current direction projection.')
                     continuation = [
@@ -838,7 +951,8 @@ def validate_control_transition(view, batch):
             from .model_budget_state import ModelBudgetExceeded
             for field in ('calls', 'input_tokens', 'output_tokens'):
                 limit = 'max_model_calls' if field == 'calls' else 'max_' + field
-                if used[field] + reserved[field] > root['hard_budget'][limit]:
+                from .model_capacity import cost_only
+                if not cost_only(view) and used[field] + reserved[field] > root['hard_budget'][limit]:
                     raise ModelBudgetExceeded('Task subject ' + field + ' budget is exhausted.')
             if run_model_cost(view) + reserved['cost_microusd'] > root['hard_budget']['max_cost_microusd']:
                 raise ModelBudgetExceeded('Task subject monetary budget is exhausted.')
@@ -862,11 +976,15 @@ def validate_control_transition(view, batch):
                     and {u.collection for u in batch.updates} == {
                         'model_calls', 'model_requests', 'model_replacement_authorizations'}
                     and len(batch.updates) == 3)
+                from .evidence_pair_evaluation import permitted_call
+                allowed = allowed or (old is not None and old['status'] == 'paused' and permitted_call(view, call))
                 if not allowed:
                     raise StateStoreError('Only an initialized running task may request a model.')
             if call['phase'] == 'dispatched' and (old is None or old['status'] != 'running'):
-                raise StateStoreError('Only a running task may dispatch a model request.')
-            validate_model_call_cost(view, call)
+                from .evidence_pair_evaluation import permitted_call
+                if old is None or old['status'] != 'paused' or not permitted_call(view, call):
+                    raise StateStoreError('Only a running task may dispatch a model request.')
+            validate_model_call_cost(view, call, _cost=cost)
         if update.collection in {'turn_decisions', 'skill_invocations'}:
             if old is None or old['status'] != 'running':
                 raise StateStoreError("Only an initialized running task may schedule work.")

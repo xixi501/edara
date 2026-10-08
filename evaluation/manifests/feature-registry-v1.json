@@ -13034,7 +13034,9 @@
       "feature_id": "P24-X64",
       "implementation": {
         "boundary": "Prospective versioned behavior only; preserve historical audit, scientific evidence, native recovery limits and independent campaign accounting.",
-        "commits": [],
+        "commits": [
+          "c868ed010c15bf1a50032da86dbf09799462b65d"
+        ],
         "paths": [
           "src/edara/agent/output_correction_context.py",
           "src/edara/agent/output_feedback.py",
@@ -13047,16 +13049,26 @@
         "No model replacement, arbitrary minimum sample size, scientific claim substitution, second scheduler, historical rewrite or Subject release."
       ],
       "problem": "Syntax feedback loses exact parser coordinates; scientific revision prompts omit already bound current sources.",
-      "result": null,
+      "result": {
+        "bound_commit": "c868ed010c15bf1a50032da86dbf09799462b65d",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x64-acceptance-v1.json",
+        "schema_version": "edara.p24-x64-acceptance/v1",
+        "sha256": "a4abfcb47b11c5902490f8d00d8a371d6cae15035564ed43764eecc13af1c38c",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "c868ed010c15bf1a50032da86dbf09799462b65d"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Source-bound syntax diagnostics and complete author revision context"
     },
     {
@@ -13128,7 +13140,9 @@
       "feature_id": "P24-X65",
       "implementation": {
         "boundary": "Prospective versioned behavior only; preserve historical audit, scientific evidence, native recovery limits and independent campaign accounting.",
-        "commits": [],
+        "commits": [
+          "c868ed010c15bf1a50032da86dbf09799462b65d"
+        ],
         "paths": [
           "src/edara/agent/scientific_dialogue.py",
           "src/edara/agent/scientific_dialogue_admission.py",
@@ -13146,16 +13160,26 @@
         "No model replacement, arbitrary minimum sample size, scientific claim substitution, second scheduler, historical rewrite or Subject release."
       ],
       "problem": "Early scientific discussion has no clarification exchange or independent finite terminal judgement.",
-      "result": null,
+      "result": {
+        "bound_commit": "c868ed010c15bf1a50032da86dbf09799462b65d",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x65-acceptance-v1.json",
+        "schema_version": "edara.p24-x65-acceptance/v1",
+        "sha256": "72ceda2a680eea6e55bff1460010a87e745908db3f35e2599e89dc3ab5c265ac",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "c868ed010c15bf1a50032da86dbf09799462b65d"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Finite author reviewer clarification and independent adjudication"
     },
     {
@@ -13224,7 +13248,9 @@
       "feature_id": "P24-X66",
       "implementation": {
         "boundary": "Prospective versioned behavior only; preserve historical audit, scientific evidence, native recovery limits and independent campaign accounting.",
-        "commits": [],
+        "commits": [
+          "c868ed010c15bf1a50032da86dbf09799462b65d"
+        ],
         "paths": [
           "src/edara/agent/batch.py",
           "src/edara/agent/account_queue.py",
@@ -13240,16 +13266,26 @@
         "No model replacement, arbitrary minimum sample size, scientific claim substitution, second scheduler, historical rewrite or Subject release."
       ],
       "problem": "Independent runs lack a batch lifecycle entrypoint and cross-process account concurrency control.",
-      "result": null,
+      "result": {
+        "bound_commit": "c868ed010c15bf1a50032da86dbf09799462b65d",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p24-x66-acceptance-v1.json",
+        "schema_version": "edara.p24-x66-acceptance/v1",
+        "sha256": "ee414149cbfa6ca1c7581845eee8215f5cf002363afea4bdbc410012535b35d1",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "c868ed010c15bf1a50032da86dbf09799462b65d"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Two isolated topic runs with shared-account admission"
     },
     {

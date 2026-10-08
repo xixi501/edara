@@ -119,6 +119,7 @@ def build_preflight(summary: Mapping[str, object], *, require_formal_executor: b
             "status": "disabled" if model_call_recovery is None else "enabled",
             "retry_delays_seconds": ([] if model_call_recovery is None
                                     else list(model_call_recovery["retry_delays_seconds"])),
-            "automatic_retry": False,
+            "automatic_retry": (model_call_recovery is not None and
+                model_call_recovery["schema_version"] == "edara.agent-model-recovery-policy/v2"),
         },
     }

@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import stat
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +40,20 @@ _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}\Z")
 _INLINE_BYTES = 65_536
 
 
+class _VerificationCache(dict):
+    """Retain every verified dependency, but only a bounded amount of its bytes."""
+    def __init__(self, max_bytes=32 * 1024 * 1024):
+        super().__init__()
+        self.max_bytes = max_bytes
+        self.byte_count = 0
+
+    def __setitem__(self, reference, raw):
+        self.byte_count -= len(self.get(reference) or b'')
+        retained = raw if self.byte_count + len(raw) <= self.max_bytes else None
+        super().__setitem__(reference, retained)
+        self.byte_count += len(retained or b'')
+
+
 class StateStoreError(ArtifactValidationError):
     """State cannot be trusted or a requested mutation is not admissible."""
 
@@ -55,7 +70,16 @@ def canonical_bytes(value: object) -> bytes:
 
 
 def digest(value: object) -> str:
-    return hashlib.sha256(canonical_bytes(value)).hexdigest()
+    result = hashlib.sha256()
+    try:
+        encoder = json.JSONEncoder(ensure_ascii=True, sort_keys=True, indent=2, allow_nan=False)
+        for chunk in encoder.iterencode(value):
+            for start in range(0, len(chunk), 65_536):
+                result.update(chunk[start:start + 65_536].encode())
+    except (TypeError, ValueError) as error:
+        raise StateStoreError("State must be finite JSON.") from error
+    result.update(b'\n')
+    return result.hexdigest()
 
 
 def _json_bytes(value: object, encoding: str) -> bytes:
@@ -192,25 +216,45 @@ class StateReadView:
     or another consumer's view. This is an API boundary, not an OS sandbox.
     """
 
-    __slots__ = ("__store", "__reference", "__state", "__allowed", "__pending")
+    __slots__ = ("__store", "__reference", "__state", "__allowed", "__pending", "__version_refs", "__continuation_metadata")
 
     def __init__(self, store: "AgentStateStoreV2", state_ref: StateRef,
                  state: Mapping[tuple[str, str], ObjectRef],
-                 staged_refs: Sequence[ObjectRef] = (), *, pending_keys=()) -> None:
+                 staged_refs: Sequence[ObjectRef] = (), *, pending_keys=(), version_refs=None) -> None:
         self.__store = store
+        cached = getattr(store, '_continuation_snapshot_cache', None)
+        if cached is None or cached[0] != state_ref:
+            cached = (state_ref, {})
+            store._continuation_snapshot_cache = cached
+        self.__continuation_metadata = cached[1]
         self.__reference = state_ref
         self.__state = MappingProxyType(dict(state))
         self.__allowed = frozenset((*state.values(), *staged_refs))
         self.__pending = frozenset(pending_keys)
+        self.__version_refs = None if version_refs is None else MappingProxyType(dict(version_refs))
 
     @property
     def state_ref(self) -> StateRef:
         return self.__reference
 
     @property
+    def replaying(self) -> bool:
+        """Historical control authorization is checked against its saved facts."""
+        return self.__version_refs is not None
+
+    @property
     def source_manifest(self) -> Mapping[str, object]:
         """The immutable source binding, for compatibility-gated reducers."""
-        return MappingProxyType(dict(self.__store._metadata.get("source_manifest", {})))
+        manifest = dict(self.__store._metadata.get("source_manifest", {}))
+        rows = self.references('checkpoint_continuations')
+        if rows:
+            key, ref = max(rows, key=lambda row: self.version_sequence('checkpoint_continuations', row[0]))
+            manifest['package_sources'] = self.continuation_metadata(ref)['new_sources']
+        from .resume_state import current
+        implementation = current(self)
+        if implementation is not None:
+            manifest['package_sources'] = implementation['package_sources']
+        return MappingProxyType(manifest)
 
     def reference(self, collection: str, key: str) -> ObjectRef | None:
         return self.__state.get((_key(collection), _key(key)))
@@ -225,6 +269,8 @@ class StateReadView:
 
     def version_ref(self, collection: str, key: str) -> StateRef | None:
         """Return the commit that supplied the current value for a key."""
+        if self.__version_refs is not None:
+            return self.__version_refs.get((_key(collection), _key(key)))
         return self.__store.version_ref(self.state_ref, collection, key)
 
     def version_sequence(self, collection: str, key: str) -> int:
@@ -242,11 +288,19 @@ class StateReadView:
         for update in updates:
             self.__store._verified_content(update.value)
         return StateReadView(self.__store, self.state_ref, result, tuple(self.__allowed),
-                             pending_keys=((item.collection, item.key) for item in updates))
+                             pending_keys=((item.collection, item.key) for item in updates),
+                             version_refs=self.__version_refs)
 
     def state_ref_at(self, sequence: int) -> StateRef:
         """Resolve a committed event sequence into its complete StateRef."""
         return self.__store.state_ref_at(sequence)
+
+    def at(self, reference: StateRef) -> "StateReadView":
+        """Read a verified ancestor, never a state beyond this fixed view."""
+        if (reference.run_id != self.state_ref.run_id or reference.sequence > self.state_ref.sequence
+                or self.state_ref_at(reference.sequence) != reference):
+            raise StateStoreError('Historical read requires an exact ancestor StateRef.')
+        return self.__store.view(reference)
 
     def changed_keys(self, from_ref: StateRef, collections: Sequence[str]) -> tuple[tuple[str, str], ...]:
         """Committed changes ending at this fixed view, never at a later head."""
@@ -258,10 +312,45 @@ class StateReadView:
             raise StateStoreError("Object is outside this view's fixed read scope.")
         return self.__store.read_object(reference)
 
+    def read_linked_object(self, parent: ObjectRef, field: str) -> dict[str, object]:
+        """Read one authenticated object reference carried by a visible parent."""
+        value = self.read_object(parent)
+        if not isinstance(field, str) or field not in value:
+            raise StateStoreError("Linked object field is absent.")
+        reference = ObjectRef.parse(value[field])
+        if reference.run_id != self.state_ref.run_id:
+            raise StateStoreError("Linked object belongs to another run.")
+        return self.__store.read_object(reference)
+
     def read_blob(self, reference: ObjectRef) -> bytes:
         if reference not in self.__allowed:
             raise StateStoreError("Blob is outside this view's fixed read scope.")
         return self.__store.read_blob(reference)
+
+    def read_scoped_blob(self, sha256: str, *, kind: str) -> bytes:
+        """Resolve a content digest only among this snapshot's authenticated references."""
+        matches = [ref for ref in self.__allowed if ref.sha256 == sha256 and ref.kind == kind]
+        if len(matches) != 1:
+            raise StateStoreError('Blob digest is outside this fixed read scope or ambiguous.')
+        return self.read_blob(matches[0])
+
+    def continuation_metadata(self, reference: ObjectRef) -> dict:
+        """Reuse light parsing only within this fixed view; never cache repair seeds.
+
+        The first read verifies the blob. Store integrity scans and full reads
+        remain independent of this snapshot-local parsing cache.
+        """
+        from copy import deepcopy
+        if reference not in self.__allowed:
+            raise StateStoreError("Blob is outside this view's fixed read scope.")
+        if reference not in self.__continuation_metadata:
+            row = json.loads(self.read_blob(reference))
+            allowed = ('schema_version', 'branch_id', 'new_sources', 'skill_specs', 'wire_encoding', 'campaign_claim')
+            result = {k: row[k] for k in allowed if k in row}
+            if 'repair' in row:
+                result['repair'] = {k: v for k, v in row['repair'].items() if k not in {'seed'}}
+            self.__continuation_metadata[reference] = result
+        return deepcopy(self.__continuation_metadata[reference])
 
 
 TransitionValidator = Callable[[StateReadView, CommitBatch], None]
@@ -309,7 +398,10 @@ class AgentStateStoreV2:
         self._connection: sqlite3.Connection | None = None
         self._writer_handle = None
         self._view_cache: StateReadView | None = None
-        self._verification_cache: dict[ObjectRef, bytes] | None = None
+        self._verification_cache: dict[ObjectRef, bytes | None] | None = None
+        self._audit_stats = None
+        self._audit_progress = None
+        self._verified_audit = None
         self.run_id = ""
         self._metadata: dict[str, object] = {}
 
@@ -354,9 +446,10 @@ class AgentStateStoreV2:
              expected_head: StateRef | None = None,
              rebuild_projections: bool = False, audit_on_open: bool = True,
              allow_codec_superset: bool = False,
-             incremental_audit: bool = False) -> "AgentStateStoreV2":
-        if not audit_on_open and writable:
-            raise StateStoreError("Writable state requires a full opening audit.")
+             incremental_audit: bool = False, audit_cache_dir: Path | None = None,
+             audit_progress=None) -> "AgentStateStoreV2":
+        if not audit_on_open and audit_cache_dir is not None:
+            raise StateStoreError('Audit cache requires an opening audit.')
         if rebuild_projections and not writable:
             raise StateStoreError("Projection rebuild requires the writer lock.")
         store = cls(run_dir, codecs=codecs, validators=validators, writable=writable)
@@ -380,17 +473,27 @@ class AgentStateStoreV2:
             current_codecs = {
                 tuple(item) for item in store._codec_identities()
             }
-            codecs_match = stored_codecs == current_codecs or (
+            codecs_match = not audit_on_open or stored_codecs == current_codecs or (
                 allow_codec_superset and stored_codecs <= current_codecs
             )
+            required_validators = set(store._metadata['validators'])
+            if store._metadata.get('source_manifest', {}).get('runtime_schema') == 'edara.agent-runtime/v1':
+                # Current native consumers require the current business rules;
+                # retired historical registration names are not a resume gate.
+                from .runtime_registration import VALIDATORS as native_validators
+                required_validators = set(native_validators)
             if (not codecs_match
-                    or store._metadata["validators"] != sorted(validators)
+                    or not required_validators <= set(validators)
                     or store._metadata["journal_mode"] != "DELETE" or store._metadata["synchronous"] != "FULL"):
                 raise StateStoreError("Frozen codecs, validators or durability configuration differ.")
             if rebuild_projections:
-                store.rebuild_projections(expected_head=expected_head)
+                store.rebuild_projections(expected_head=expected_head, audit_progress=audit_progress,
+                    audit_cache_dir=audit_cache_dir)
             if audit_on_open:
-                store.verify(expected_head=expected_head, incremental=incremental_audit)
+                store.opening_audit = store.verify(expected_head=expected_head, incremental=incremental_audit,
+                    audit_cache_dir=audit_cache_dir, audit_progress=audit_progress)
+                if rebuild_projections and audit_cache_dir is not None:
+                    store.opening_audit['projection_rebuild'] = store.rebuilding_audit
             else:
                 head = store.head()
                 if expected_head is not None and head != expected_head:
@@ -757,36 +860,73 @@ class AgentStateStoreV2:
             connection.rollback()
             raise
 
-    def _replay(self) -> tuple[StateRef, dict[tuple[str, str], ObjectRef], list[tuple[str, str, int, str]]]:
+    def _audit_event(self, reference, event, previous, terminal, state, version_refs,
+                     verified_objects, *, validate_domain=True):
+        """One replay contract, shared by full audits and verified-prefix tails."""
+        if event["previous"] != (None if previous is None else previous.as_dict()) or terminal:
+            raise StateStoreError("History hash chain or terminal boundary differs.")
+        batch = self._batch(event)
+        if reference.sequence == 0:
+            if batch.updates or batch.audit_refs or batch.reason != "genesis" or batch.terminal:
+                raise StateStoreError("Invalid genesis event.")
+        else:
+            staged = [*(update.value for update in batch.updates), *batch.audit_refs]
+            for item in staged:
+                if item not in verified_objects:
+                    self._verified_content(item)
+                    verified_objects.add(item)
+            if validate_domain:
+                old_view = StateReadView(self, previous, state, staged, version_refs=version_refs)
+                for name, validator in self._validators.items():
+                    started = time.perf_counter()
+                    validator(old_view, batch)
+                    if self._audit_stats is not None:
+                        self._audit_stats['validator_entries'] += 1
+                        self._audit_stats['validator_seconds'][name] += time.perf_counter() - started
+                if self._audit_stats is not None:
+                    self._audit_stats['domain_events'] += 1
+        result = self._apply(state, batch)
+        if _state_digest(result) != event["state_sha256"]:
+            raise StateStoreError("Replayed state digest differs.")
+        return batch, result
+
+    def _report_audit(self, phase, *, sequence=None, total=None, force=False):
+        stats = self._audit_stats
+        if stats is None:
+            return
+        now = time.perf_counter()
+        if stats['phase'] != phase:
+            if stats['phase'] is not None:
+                key = stats['phase']
+                stats['phase_seconds'][key] = stats['phase_seconds'].get(key, 0.0) + now - stats['phase_started']
+            stats['phase'], stats['phase_started'] = phase, now
+        if self._audit_progress is not None and (force or now - stats['last_progress'] >= 5):
+            self._audit_progress(dict(phase=phase, sequence=sequence, event_count=total,
+                domain_events=stats['domain_events'], elapsed_seconds=round(now - stats['started'], 3),
+                audit_mode=stats.get('audit_mode', 'full'), cache_reason=stats.get('cache_reason', 'disabled'),
+                verified_prefix=stats.get('verified_prefix')))
+            stats['last_progress'] = now
+
+    def _replay(self, *, verified_prefix: StateRef | None = None) -> tuple[StateRef, dict[tuple[str, str], ObjectRef], list[tuple[str, str, int, str]]]:
         state: dict[tuple[str, str], ObjectRef] = {}
         versions = []
+        version_refs: dict[tuple[str, str], StateRef] = {}
         previous = None
         terminal = False
         verified_objects: set[ObjectRef] = set()
         sequences = [row[0] for row in self._connection.execute("SELECT sequence FROM events ORDER BY sequence")]
         if sequences != list(range(len(sequences))) or not sequences:
             raise StateStoreError("Event history is empty or discontinuous.")
+        self._report_audit('events', total=len(sequences), force=True)
         for sequence in sequences:
             reference, event = self._event(sequence)
-            if event["previous"] != (None if previous is None else previous.as_dict()) or terminal:
-                raise StateStoreError("History hash chain or terminal boundary differs.")
-            batch = self._batch(event)
-            if sequence == 0:
-                if batch.updates or batch.audit_refs or batch.reason != "genesis" or batch.terminal:
-                    raise StateStoreError("Invalid genesis event.")
-            else:
-                for item in [*(update.value for update in batch.updates), *batch.audit_refs]:
-                    if item not in verified_objects:
-                        self._verified_content(item)
-                        verified_objects.add(item)
-                for validator in self._validators.values():
-                    validator(StateReadView(self, previous, state,
-                              [*(item.value for item in batch.updates), *batch.audit_refs]), batch)
-            state = self._apply(state, batch)
-            if _state_digest(state) != event["state_sha256"]:
-                raise StateStoreError("Replayed state digest differs.")
+            batch, state = self._audit_event(reference, event, previous, terminal, state,
+                version_refs, verified_objects,
+                validate_domain=verified_prefix is None or sequence > verified_prefix.sequence)
             versions.extend((item.collection, item.key, sequence, item.value.sha256) for item in batch.updates)
+            version_refs.update(((item.collection, item.key), reference) for item in batch.updates)
             previous, terminal = reference, batch.terminal
+            self._report_audit('events', sequence=sequence, total=len(sequences))
         return previous, state, versions
 
     def verify(
@@ -794,12 +934,35 @@ class AgentStateStoreV2:
         *,
         expected_head: StateRef | None = None,
         incremental: bool = False,
+        audit_cache_dir: Path | None = None,
+        audit_progress=None,
     ) -> dict[str, object]:
         connection = self._connection
         if connection.in_transaction:
             raise StateStoreError("Full audit requires a separate read transaction.")
-        self._verification_cache = {}
+        if incremental and audit_cache_dir is not None:
+            raise StateStoreError('Checkpoint integrity inspection cannot create or consume a full-audit cache.')
+        self._verified_audit = None
+        cache = None
+        proof, cache_reason = None, 'disabled'
+        if audit_cache_dir is not None:
+            from .audit_cache import LocalAuditCache
+            cache = LocalAuditCache(audit_cache_dir, self)
+            proof, cache_reason = cache.load()
+        self._audit_progress = audit_progress
+        started = time.perf_counter()
+        self._audit_stats = dict(started=started, last_progress=started, domain_events=0,
+            validator_entries=0, validator_seconds={name: 0.0 for name in self._validators},
+            phase=None, phase_started=started, phase_seconds={}, cache_reason=cache_reason,
+            audit_mode='full' if proof is None else 'verified-prefix-plus-tail',
+            verified_prefix=None if proof is None else proof['head'])
+        self._verification_cache = _VerificationCache()
+        def verify_snapshot():
+            if incremental:
+                return self._verify_incremental_snapshot(expected_head=expected_head)
+            return self._verify_snapshot(expected_head=expected_head, cached_prefix=proof)
         try:
+            self._report_audit('snapshot', force=True)
             if not self.writable:
                 # Release live read locks before the potentially long domain replay.
                 snapshot = sqlite3.connect(':memory:', isolation_level=None)
@@ -807,28 +970,82 @@ class AgentStateStoreV2:
                     connection.backup(snapshot, pages=256)
                     snapshot.execute('PRAGMA query_only=ON')
                     self._connection = snapshot
-                    verifier = (self._verify_incremental_snapshot if incremental
-                               else self._verify_snapshot)
-                    return verifier(expected_head=expected_head)
+                    result = verify_snapshot()
                 except BaseException:
                     self._view_cache = None
                     raise
                 finally:
                     self._connection = connection
                     snapshot.close()
-            connection.execute("BEGIN")
-            try:
-                verifier = (self._verify_incremental_snapshot if incremental
-                           else self._verify_snapshot)
-                result = verifier(expected_head=expected_head)
-                connection.commit()
-                return result
-            except BaseException:
-                connection.rollback()
-                self._view_cache = None
-                raise
+            else:
+                connection.execute("BEGIN")
+                try:
+                    result = verify_snapshot()
+                    connection.commit()
+                except BaseException:
+                    connection.rollback()
+                    self._view_cache = None
+                    raise
+            if not incremental:
+                result.update(audit_mode='full' if proof is None else 'verified-prefix-plus-tail',
+                    verified_prefix=None if proof is None else proof['head'],
+                    integrity_scanned_events=result['event_count'],
+                    domain_replayed_events=self._audit_stats['domain_events'],
+                    verified_objects=len(self._verification_cache),
+                    validator_entries=self._audit_stats['validator_entries'],
+                    validator_seconds={name: round(value, 6)
+                        for name, value in self._audit_stats['validator_seconds'].items()},
+                    cache=dict(status='disabled' if cache is None else 'hit' if proof is not None else 'miss',
+                               reason=cache_reason, written=False))
+                if cache is not None:
+                    self._report_audit('cache_publication', force=True)
+                    cached = cache.write(StateRef.parse(result['head']), self._verification_cache)
+                    self._verified_audit = (cache, cached)
+                    result['cache']['written'] = True
+            result['elapsed_seconds'] = round(time.perf_counter() - started, 6)
+            self._report_audit('completed', sequence=result['head']['sequence'],
+                total=result['event_count'], force=True)
+            result['phase_seconds'] = {name: round(value, 6)
+                for name, value in self._audit_stats['phase_seconds'].items()}
+            return result
         finally:
             self._verification_cache = None
+            self._audit_stats = None
+            self._audit_progress = None
+
+    def publish_audit_cache(self, audit_cache_dir, *, run_dir):
+        """Rebind this process's verified snapshot after an atomic repair rename.
+
+        The receipt is never reconstructed from a run's completion report. A
+        later consumer must scan the target's full prefix before using it.
+        """
+        from .audit_cache import LocalAuditCache
+        if self._verified_audit is None:
+            raise StateStoreError('No completed local audit is available for cache publication.')
+        prior, proof = self._verified_audit
+        target = LocalAuditCache(audit_cache_dir, self, run_dir=run_dir)
+        if target.binding['implementation'] != proof['binding']['implementation']:
+            raise StateStoreError('Audit implementation changed before cache publication.')
+        database = _checked_path(target.run_dir / ROOT_NAME / 'state.sqlite3')
+        if (not database.is_file() or (target.run_dir / 'control' / 'checkpoint-building.json').exists()):
+            raise StateStoreError('Audit cache publication requires the completed repair destination.')
+        connection = sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)
+        try:
+            connection.execute('BEGIN')
+            metadata = connection.execute('SELECT payload FROM metadata WHERE singleton=1').fetchone()
+            event = connection.execute('SELECT digest,payload FROM events WHERE sequence=?',
+                (proof['head']['sequence'],)).fetchone()
+            if (metadata is None or _parse(metadata[0]) != self._metadata or event is None
+                    or event[0] != proof['head']['sha256'] or digest(_parse(event[1])) != event[0]):
+                raise StateStoreError('Repair destination differs from the verified audit prefix.')
+        finally:
+            connection.close()
+        target.write(StateRef.parse(proof['head']), [ObjectRef.parse(row) for row in proof['dependencies']])
+        # Only this invocation's disposable staging cache may be removed.
+        if prior.path != target.path and prior.path.is_file():
+            saved, _ = prior.load()
+            if saved == proof:
+                prior.path.unlink()
 
     def _verify_incremental_snapshot(
         self,
@@ -926,12 +1143,30 @@ class AgentStateStoreV2:
             "verdict": "passed",
         }
 
-    def _verify_snapshot(self, *, expected_head: StateRef | None = None) -> dict[str, object]:
+    def _checked_audit_prefix(self, cached_prefix):
+        prefix = None
+        if cached_prefix is not None:
+            prefix = StateRef.parse(cached_prefix['head'])
+            if prefix.sequence > self.head().sequence or self._event(prefix.sequence)[0] != prefix:
+                raise StateStoreError('Previously audited history is no longer an unchanged prefix.')
+            self._report_audit('prefix_dependencies', total=len(cached_prefix['dependencies']), force=True)
+            for index, row in enumerate(cached_prefix['dependencies']):
+                self._verified_content(ObjectRef.parse(row))
+                self._report_audit('prefix_dependencies', sequence=index, total=len(cached_prefix['dependencies']))
+        return prefix
+
+    def _verify_snapshot(self, *, expected_head: StateRef | None = None, cached_prefix=None) -> dict[str, object]:
+        self._report_audit('sqlite_integrity', force=True)
         if self._connection.execute("PRAGMA integrity_check").fetchone() != ("ok",):
             raise StateStoreError("SQLite integrity check failed.")
-        head, state, versions = self._replay()
+        metadata = self._connection.execute('SELECT payload FROM metadata WHERE singleton=1').fetchone()
+        if metadata is None or _parse(metadata[0]) != self._metadata:
+            raise StateStoreError('Stored metadata changed after opening the audit snapshot.')
+        prefix = self._checked_audit_prefix(cached_prefix)
+        head, state, versions = self._replay(verified_prefix=prefix)
         if expected_head is not None and head != expected_head:
             raise StateStoreError("History differs from the externally bound head.")
+        self._report_audit('projections', force=True)
         actual_versions = self._connection.execute("SELECT collection,item_key,sequence,object_digest FROM state_versions").fetchall()
         if sorted(actual_versions) != sorted(versions):
             raise StateStoreError("Historical projection differs from authoritative events.")
@@ -957,11 +1192,29 @@ class AgentStateStoreV2:
         return {"schema_version": "edara.agent-state-audit/v2", "head": head.as_dict(),
                 "event_count": head.sequence + 1, "projection_valid": True, "verdict": "passed"}
 
-    def rebuild_projections(self, *, expected_head: StateRef | None = None) -> StateRef:
+    def rebuild_projections(self, *, expected_head: StateRef | None = None, audit_progress=None,
+                            audit_cache_dir=None) -> StateRef:
         connection = self._require_writer()
+        started = time.perf_counter()
+        cache = None
+        cached_prefix, cache_reason = None, 'disabled'
+        if audit_cache_dir is not None:
+            from .audit_cache import LocalAuditCache
+            cache = LocalAuditCache(audit_cache_dir, self)
+            cached_prefix, cache_reason = cache.load()
+        self._verified_audit = None
+        self.rebuilding_audit = None
+        self._verification_cache = _VerificationCache() if cache is not None else None
+        self._audit_progress = audit_progress
+        self._audit_stats = dict(started=started, last_progress=started, domain_events=0,
+            validator_entries=0, validator_seconds={name: 0.0 for name in self._validators},
+            phase=None, phase_started=started, phase_seconds={}, cache_reason=cache_reason,
+            audit_mode='full' if cached_prefix is None else 'verified-prefix-plus-tail',
+            verified_prefix=None if cached_prefix is None else cached_prefix['head'])
         try:
+            self._report_audit('rebuild_projections', force=True)
             connection.execute("BEGIN IMMEDIATE")
-            head, state, versions = self._replay()
+            head, state, versions = self._replay(verified_prefix=self._checked_audit_prefix(cached_prefix))
             if expected_head is not None and head != expected_head:
                 raise StateStoreError("History differs from the externally bound head.")
             connection.execute("DELETE FROM current_state")
@@ -983,9 +1236,102 @@ class AgentStateStoreV2:
                         for (group, key), value in sorted(checkpoint_state.items())]}
                     connection.execute("INSERT INTO checkpoints VALUES (?,?,?)",
                                        (sequence, digest(checkpoint), canonical_bytes(checkpoint)))
+            if cache is not None:
+                # The verified prefix and tail supply the domain proof. Complete the
+                # same byte/projection checks before publishing that local fact;
+                # no run-supplied audit report authorizes this reuse.
+                proof = dict(head=head.as_dict(), dependencies=[ref.as_dict()
+                    for ref in self._verification_cache])
+                self._verify_snapshot(expected_head=head, cached_prefix=proof)
             connection.commit()
             self._view_cache = StateReadView(self, head, state)
+            if cache is not None:
+                self._report_audit('cache_publication', force=True)
+                proof = cache.write(head, self._verification_cache)
+                self._verified_audit = (cache, proof)
+                self.rebuilding_audit = dict(audit_mode='full' if cached_prefix is None else 'verified-prefix-plus-tail', head=head.as_dict(),
+                    domain_replayed_events=self._audit_stats['domain_events'],
+                    validator_entries=self._audit_stats['validator_entries'],
+                    integrity_scanned_events=2 * (head.sequence + 1),
+                    verified_objects=len(self._verification_cache),
+                    elapsed_seconds=round(time.perf_counter() - started, 6))
+            self._report_audit('rebuild_completed', sequence=head.sequence, total=head.sequence + 1, force=True)
             return head
         except BaseException:
             connection.rollback()
             raise
+        finally:
+            self._verification_cache = None
+            self._audit_stats = None
+            self._audit_progress = None
+
+    def copy_prefix_for_replay(self, destination: Path, reference: StateRef, *, audit_cache_dir=None):
+        """Copy an immutable prefix into an empty continuation directory.
+
+        References retain their research identity. A separate, audited execution
+        branch must be appended before this directory can be resumed.
+        """
+        from shutil import copyfile
+        target = _checked_path(destination)
+        if target == self.run_dir or self.run_dir in target.parents:
+            raise StateStoreError('A continuation must be outside its source run.')
+        if target.exists() and any(target.iterdir()):
+            raise StateStoreError('A continuation requires an empty destination.')
+        self.view(reference)
+        target.mkdir(parents=True, exist_ok=True)
+        root = target / ROOT_NAME
+        root.mkdir(parents=True, exist_ok=True)
+        marker = target / 'control' / 'checkpoint-building.json'
+        marker.write_bytes(canonical_bytes(reference.as_dict()))
+        database = root / 'state.sqlite3'
+        with open(filesystem_path(database), 'xb'):
+            pass
+        copied = sqlite3.connect(filesystem_path(database), isolation_level=None)
+        try:
+            self._connection.backup(copied)
+            copied.execute('BEGIN IMMEDIATE')
+            copied.execute('DELETE FROM current_state')
+            copied.execute('DELETE FROM state_versions')
+            copied.execute('DELETE FROM checkpoints')
+            copied.execute('DELETE FROM events WHERE sequence>?', (reference.sequence,))
+            # Only content reachable from retained events may enter the branch.
+            objects = {r[0]: r for r in copied.execute('SELECT * FROM objects')}
+            keep, pending = set(), []
+            for raw, in copied.execute('SELECT payload FROM events'):
+                pending.extend(re.findall(rb'\b[0-9a-f]{64}\b', raw))
+            while pending:
+                sha = pending.pop().decode('ascii')
+                if sha in keep or sha not in objects:
+                    continue
+                keep.add(sha)
+                row = objects[sha]
+                ref = ObjectRef(self.run_id, row[1], row[2], sha, row[3])
+                self._verified_content(ref)
+                raw = row[4] if row[4] is not None else self._blob_path(sha).read_bytes()
+                if row[5] is not None:
+                    path = root / 'blobs' / sha
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    copyfile(filesystem_path(self._blob_path(sha)), filesystem_path(path))
+                pending.extend(re.findall(rb'\b[0-9a-f]{64}\b', raw))
+            copied.executemany('DELETE FROM objects WHERE digest=?',
+                               [(sha,) for sha in objects if sha not in keep])
+            copied.commit()
+        finally:
+            copied.close()
+        topic = _checked_path(self.run_dir / 'inputs' / 'topic.md')
+        if topic.is_file():
+            (target / 'inputs').mkdir()
+            copyfile(filesystem_path(topic), filesystem_path(target / 'inputs' / 'topic.md'))
+        if audit_cache_dir is not None:
+            from .audit_cache import LocalAuditCache
+            if self._verified_audit is None or self._verified_audit[1]['head'] != reference.as_dict():
+                raise StateStoreError('Copied prefix cache requires this process to verify the exact source head.')
+            proof = self._verified_audit[1]
+            cache = LocalAuditCache(audit_cache_dir, self, run_dir=target)
+            if cache.binding['implementation'] != proof['binding']['implementation']:
+                raise StateStoreError('Audit implementation changed before copying the verified prefix.')
+            # This is only the source business proof. The destination must still
+            # scan all bytes/events and rebuild and check every projection.
+            cache.write(reference, [ObjectRef.parse(row) for row in proof['dependencies']])
+        # Projections deliberately remain empty. The caller must open with
+        # rebuild_projections and a full audit before publishing the branch.

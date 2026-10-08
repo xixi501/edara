@@ -11,10 +11,12 @@ from datetime import datetime, timezone
 from typing import Mapping
 
 from .contracts import canonical_json_bytes
+from .account_queue import heavy_work
 from .store_v2 import StateStoreError, _checked_path
 
 
 OPERATION_SCHEMA = 'edara.container-operation/v1'
+PREPARATION_OPERATION_SCHEMA = 'edara.container-operation/v2'
 
 
 def _now():
@@ -128,20 +130,27 @@ class DockerExperimentExecutor:
                 or record['container_id'] not in {None, container['Id']}):
             raise StateStoreError('Container does not belong to the frozen operation.')
 
+    @heavy_work
     def execute(self, *, operation_directory: Path, operation_id: str,
                 source_directory: Path, source_files: list[dict], input_directory: Path,
                 entrypoint: str, arguments: list[str], kind: str,
-                card_sha256: str, stop_running: bool = False) -> dict:
-        if kind not in {'trial', 'formal', 'verification'} or not operation_id:
+                card_sha256: str | None = None, stop_running: bool = False,
+                preparation_spec_sha256: str | None = None) -> dict:
+        preparation = preparation_spec_sha256 is not None
+        schema = PREPARATION_OPERATION_SCHEMA if preparation else OPERATION_SCHEMA
+        if kind not in ({'preparation'} if preparation else {'trial', 'formal', 'verification'}) or not operation_id:
             raise StateStoreError('Container requires an explicit trial/formal/verification operation identity.')
         entrypoint = relative_file(entrypoint)
-        if (entrypoint != 'analyze.py' or arguments != [
+        if (entrypoint != ('prepare.py' if preparation else 'analyze.py') or arguments != [
                 '--input', '/inputs/manifest.json', '--output', '/outputs/result.json']):
             raise StateStoreError('Analysis requires the fixed analyze.py input/output interface.')
         source = _d_directory(source_directory)
         inputs = _d_directory(input_directory)
         root = _d_directory(operation_directory, create=True)
-        if not re.fullmatch('[0-9a-f]{64}', card_sha256):
+        if preparation and card_sha256 is not None:
+            raise StateStoreError('Preparation cannot pretend to be a collection/card execution.')
+        subject_sha = preparation_spec_sha256 if preparation else card_sha256
+        if not isinstance(subject_sha, str) or not re.fullmatch('[0-9a-f]{64}', subject_sha):
             raise StateStoreError('Container execution requires a bound card.')
         if file_manifest(source) != source_files or not (source / entrypoint).is_file():
             raise StateStoreError('Source snapshot differs from the recorded implementation.')
@@ -154,17 +163,20 @@ class DockerExperimentExecutor:
             arguments=arguments, context=self.prefix[-1], cpus=self.cpus,
             memory_bytes=self.memory_bytes, pids_limit=self.pids_limit,
             timeout_seconds=self.timeout_seconds)
+        if preparation:
+            binding.pop('card_sha256')
+            binding.update(purpose='preparation', preparation_spec_sha256=preparation_spec_sha256)
         digest = hashlib.sha256(canonical_json_bytes(binding)).hexdigest()
         journal = root / 'operation.json'
         if journal.exists():
             record = json.loads(journal.read_bytes())
-            if (record['schema_version'] != OPERATION_SCHEMA or record['binding'] != binding
+            if (record['schema_version'] != schema or record['binding'] != binding
                     or record['binding_sha256'] != digest):
                 raise StateStoreError('Cannot reinterpret an existing execution operation.')
         else:
             if any(root.iterdir()):
                 raise StateStoreError('New operation directory contains unowned files.')
-            record = dict(schema_version=OPERATION_SCHEMA, binding=binding, binding_sha256=digest,
+            record = dict(schema_version=schema, binding=binding, binding_sha256=digest,
                 container_name='edara-' + digest, container_id=None, state='intent',
                 created_at=_now(), started_at=None, finished_at=None, result=None)
             _save(journal, record)

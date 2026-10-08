@@ -34,7 +34,45 @@ from .task_control import (
     validate_research_request_result, validate_research_request_parent_return,
 )
 
+from .proposal_composition import SCHEMA as PROPOSAL_COMPOSITION_SCHEMA, validate_composition as validate_proposal_composition
+from .proposal_review_v3 import DOSSIER_SCHEMA, validate_dossier
+
+from .scientific_action_progress import EXCLUSION_SCHEMA, validate_exclusion
+
+from .preparation import VALIDATORS as PREPARATION_VALIDATORS
+
+from .preparation_selection import SCHEMA as PREPARATION_SELECTION_SCHEMA, validate as validate_preparation_selection
+
+from .scientific_definition import VALIDATORS as SCIENTIFIC_VALIDATORS
+from .scientific_feasibility import SELECTION as SCIENTIFIC_SELECTION, validate_selection as validate_scientific_selection
+
+from .scientific_dialogue import VALIDATORS as DIALOGUE_VALIDATORS
+
 RESEARCH_VALIDATORS = {
+    **DIALOGUE_VALIDATORS,
+    **SCIENTIFIC_VALIDATORS,
+    SCIENTIFIC_SELECTION: validate_scientific_selection,
+    PREPARATION_SELECTION_SCHEMA: validate_preparation_selection,
+    **PREPARATION_VALIDATORS,
+    EXCLUSION_SCHEMA: validate_exclusion,
+    PROPOSAL_COMPOSITION_SCHEMA: validate_proposal_composition,
+    'edara.proposal-composition/v2': validate_proposal_composition,
+    'edara.proposal-composition/v3': validate_proposal_composition,
+    'edara.proposal-composition/v4': validate_proposal_composition,
+    'edara.proposal-composition/v5': validate_proposal_composition,
+    'edara.proposal-composition/v6': validate_proposal_composition,
+    'edara.proposal-composition/v7': validate_proposal_composition,
+    DOSSIER_SCHEMA: validate_dossier,
+    'edara.proposal-review-dossier/v2': validate_dossier,
+    'edara.proposal-review-dossier/v3': validate_dossier,
+    'edara.proposal-review-dossier/v4': validate_dossier,
+    'edara.proposal-review-dossier/v12': validate_dossier,
+    'edara.proposal-review-dossier/v6': validate_dossier,
+    'edara.proposal-review-dossier/v7': validate_dossier,
+    'edara.proposal-review-dossier/v8': validate_dossier,
+    'edara.proposal-review-dossier/v9': validate_dossier,
+    'edara.proposal-review-dossier/v10': validate_dossier,
+    'edara.proposal-review-dossier/v11': validate_dossier,
     SNAPSHOT_SCHEMA: validate_snapshot,
     DECISION_SCHEMA: validate_decision,
     REVISION_SELECTION_SCHEMA: validate_selection,
@@ -83,6 +121,10 @@ class ResearchWorkspaceV2:
                 raise StateStoreError("Research input is not this run's captured topic.")
             store.read_object(ref)
         self.local_pdf_catalog = tuple(dict(item) for item in local_pdf_catalog)
+
+    def accepts_review_response(self, identity, response_model):
+        from .model_transport import reviewer_response_matches
+        return reviewer_response_matches(self.store.view(), identity, response_model)
 
     def read_topic(self, digest: str) -> dict[str, object]:
         ref = self._inputs.get(digest)
@@ -158,6 +200,14 @@ class ResearchArtifactReadView:
     @property
     def state_ref(self):
         return self.__view.state_ref
+
+    @property
+    def bound_view(self):
+        return self.__view
+
+    def accepts_review_response(self, identity, response_model):
+        from .model_transport import reviewer_response_matches
+        return reviewer_response_matches(self.__view, identity, response_model)
 
     def read_json(self, digest: str) -> dict[str, object]:
         ref = self.__refs.get(digest)

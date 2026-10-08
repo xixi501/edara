@@ -24,6 +24,12 @@ REUSE_SCHEMA = 'edara.model-output-reuse/v1'
 
 
 def validate_reuse(value):
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.model-output-reuse/v2':
+        ref = ObjectRef.parse(value.get('document_recovery_ref'))
+        if ref.kind != 'method_document_recovery':
+            raise StateStoreError('Method reuse lacks its explicit document recovery reference.')
+        validate_reuse(dict({k:v for k,v in value.items() if k != 'document_recovery_ref'}, schema_version=REUSE_SCHEMA))
+        return value
     if (not isinstance(value,dict) or set(value)!={'schema_version','invocation_id','call_id','feedback_ref','prompt_sha256','receipt_ref'}
             or value['schema_version']!=REUSE_SCHEMA or not all(isinstance(value[k],str) for k in ('invocation_id','call_id','prompt_sha256'))
             or ObjectRef.parse(value['feedback_ref']).kind!='output_feedback'
@@ -33,6 +39,7 @@ def validate_reuse(value):
 
 
 REUSE_CODEC = ObjectCodec('output_reuse',REUSE_SCHEMA,validate_reuse,'artifact_json')
+DOCUMENT_REUSE_CODEC = ObjectCodec('output_reuse','edara.model-output-reuse/v2',validate_reuse,'artifact_json')
 
 
 def prior_calls(view,feedback):
@@ -60,6 +67,10 @@ def reusable_call(view,feedback,role,ordinal):
 
 
 def reuse_output(view,feedback,*,role,ordinal,invocation_id,system,prompt,identity):
+    from .method_document_recovery import reuse_output as reuse_document
+    recovered = reuse_document(view, role=role, ordinal=ordinal, invocation_id=invocation_id, system=system, prompt=prompt, identity=identity)
+    if recovered is not None:
+        return recovered
     key = reusable_call(view,feedback,role,ordinal)
     if key is None:
         return None
@@ -145,6 +156,10 @@ def validate_transition(view,batch):
     for update in batch.updates:
         if update.collection=='output_reuses':
             value = validate_reuse(view.read_object(update.value))
+            if value['schema_version'] == 'edara.model-output-reuse/v2':
+                from .method_document_recovery import validate_reuse as validate_document_reuse
+                validate_document_reuse(view, batch, update, value)
+                continue
             prepared = view.get('skill_invocations',value['invocation_id'])
             feedback = view.read_object(ObjectRef.parse(value['feedback_ref']))
             repair = None if prepared is None else view.get('repair_requests',prepared['invocation']['plan_node_id'])

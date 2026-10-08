@@ -274,7 +274,8 @@ def _source_context(nodes, outputs, documents, capability, monkeypatch):
     from edara.agent import research_capability_routing as routing
     monkeypatch.setattr(routing, 'outputs_by_node', lambda _: outputs)
     monkeypatch.setattr(routing, 'execution_history', lambda _: [])
-    return SimpleNamespace(plan={'revision': 1, 'nodes': nodes}, store=object(),
+    return SimpleNamespace(plan={'revision': 1, 'nodes': nodes},
+        store=SimpleNamespace(view=SimpleNamespace(references=lambda _: (), get=lambda *_: None)),
         workspace=SimpleNamespace(read_json=documents.__getitem__),
         task_root={'allowed_capabilities': [capability]})
 
@@ -283,7 +284,8 @@ def _source_node(name, capability, *, dependencies=(), state='verified'):
     return dict(node_id=name, capability_id=capability, state=state, dependencies=list(dependencies))
 
 
-def test_projected_evidence_choices_distinguish_parsed_sources_for_the_same_gap(monkeypatch):
+@pytest.mark.parametrize('blocked_source', [None, 'contraction-study'])
+def test_projected_evidence_choices_distinguish_parsed_sources_for_the_same_gap(monkeypatch, blocked_source):
     from edara.agent import evidence_planning as planning
     nodes = [_source_node('focus', 'literature.atom.focus')]
     outputs = {'focus': {'focus_portfolio_sha256': 'focus'}}
@@ -299,11 +301,13 @@ def test_projected_evidence_choices_distinguish_parsed_sources_for_the_same_gap(
         required_relation='direct_validation', description='Missing independent validation')))
     monkeypatch.setattr(planning, 'evidence_gap_query_revision_available', lambda *_: False)
     context = _source_context(nodes, outputs, documents, 'evidence.statement.extract', monkeypatch)
+    monkeypatch.setattr(planning, '_statement_exhausted',
+                        lambda context, node: blocked_source in node['dependencies'])
     projected = model_materials(catalogue(planning.choices(context))[1])
     descriptions = [item['description'] for item in projected]
-    assert len(descriptions) == 2
+    assert len(descriptions) == (2 if blocked_source is None else 1)
     assert any('contraction-study' in text and 'Contraction proof' in text and 'transfer-study' not in text
-               for text in descriptions)
+               for text in descriptions) is (blocked_source is None)
     assert any('transfer-study' in text and 'Transfer experiments' in text and 'contraction-study' not in text
                for text in descriptions)
     assert all('Missing independent validation' in text for text in descriptions)
@@ -328,7 +332,7 @@ def test_projected_reading_choices_preserve_source_and_reading_context(monkeypat
             outputs[name] = {'fulltext_index_sha256': name + '-index'}
             documents[name + '-index'] = {'items': [name + '-receipt']}
             documents[name + '-receipt'] = dict(candidate_id=name, status='acquired', attempts=[{'reason_code': 'download_completed'}])
-    monkeypatch.setattr(planning, 'active_atomization', lambda _: True)
+    monkeypatch.setattr(planning, 'active_atomization', lambda _, **kwargs: True)
     monkeypatch.setattr(planning, '_completed_passage_bindings', lambda _: [])
     monkeypatch.setattr(planning, '_retry_parse_allowed', lambda *_: True)
     monkeypatch.setattr(discovery_planning, 'choices', lambda *_, **__: [])
@@ -372,3 +376,48 @@ def test_projected_discovery_choices_identify_candidate_titles_and_review_contex
     assert any('A transfer evaluation' in text and 'A contraction theorem' not in text for text in descriptions)
     assert all(('Find ' if capability == 'literature.identity.merge' else 'support_only') in text
                for text in descriptions)
+
+
+@pytest.mark.parametrize('case,blocked', [
+    ('three_failures', True), ('two_failures', False), ('success', False),
+    ('new_source', False), ('new_gap', False), ('new_plan', False),
+    ('new_spec', False), ('legacy_menu', False),
+])
+def test_statement_menu_uses_execution_exhaustion(monkeypatch, case, blocked):
+    from edara.agent import evidence_planning as planning, output_feedback, execution_state
+    from edara.agent import stage_checkpoints, research_capability_routing as routing
+    from edara.agent.runtime import package_sources
+    from edara.agent.skill_contracts import canonical_sha256
+    capability = 'evidence.statement.extract'
+    spec = dict(capability_id=capability, skill_version='v5')
+    inputs = dict(parsed_index_sha256='a'*64, parsed_index_sha256s=['a'*64],
+                  evidence_gap_sha256='b'*64, evidence_plan_sha256='c'*64)
+    original = dict(invocation_id='old', capability_id=capability,
+                    skill_spec_sha256=canonical_sha256(spec), inputs=dict(inputs))
+    history = [dict(skill_invocation=dict(original, invocation_id=str(i)),
+                    skill_result=dict(status='failed', reason_code='model_output_invalid'))
+               for i in range(2 if case == 'two_failures' else 3)]
+    if case == 'success':
+        history.append(dict(skill_invocation=dict(original, invocation_id='success'),
+                            skill_result=dict(status='completed', reason_code='completed')))
+    if case == 'new_source':
+        inputs.update(parsed_index_sha256='d'*64, parsed_index_sha256s=['d'*64])
+    if case == 'new_gap':
+        inputs['evidence_gap_sha256'] = 'd'*64
+    if case == 'new_plan':
+        inputs['evidence_plan_sha256'] = 'd'*64
+    if case == 'new_spec':
+        spec['skill_version'] = 'v6'
+    sources = dict(package_sources())
+    if case == 'legacy_menu':
+        sources['agent/evidence_planning.py'] = '0'*64
+    view = SimpleNamespace(get=lambda *_: None,
+        reference=lambda collection, key: key if collection == 'executions' else None)
+    context = SimpleNamespace(store=SimpleNamespace(view=view, source_manifest={'package_sources': sources}))
+    monkeypatch.setattr(stage_checkpoints, 'effective_skill_specs', lambda _: [spec])
+    monkeypatch.setattr(routing.EvidenceGraphCoordinator, 'prepare_invocation', lambda *args: dict(inputs))
+    monkeypatch.setattr(execution_state, 'read_skill_executions', lambda _: history)
+    monkeypatch.setattr(output_feedback, 'feedbacks', lambda _: [])
+    before = copy.deepcopy(history)
+    assert planning._statement_exhausted(context, {'node_id': 'new-selection'}) is blocked
+    assert history == before

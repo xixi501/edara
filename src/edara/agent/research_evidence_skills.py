@@ -10,6 +10,7 @@ from edara.errors import ArtifactValidationError, SearchAPIError
 from .contracts import canonical_json_bytes
 from .research_contracts import validate_research_model_call, validate_research_scope
 from .research_evidence_contracts import build_atom_extraction_plan, build_atom_focus_portfolio, build_atom_record, build_atom_review, build_evidence_coverage, build_evidence_gap, build_evidence_graph, build_evidence_query_plan, build_evidence_relation, build_evidence_statement, build_fulltext_acquisition_plan, build_fulltext_receipt_v2, build_literature_query, build_literature_query_plan_v2, build_literature_search_receipt_v2, build_literature_shortlist_v2, build_paper_candidate_set_v2, build_paper_candidate_v2, build_parsed_paper, build_passage_selection, build_research_artifact_collection, build_source_chunk, build_source_chunk_index, build_technical_atom_set, build_literature_retrieval_request_v2, build_supplement_retrieval_state_v2, validate_atom_extraction_plan, validate_atom_focus_portfolio, validate_atom_review, validate_candidate_review_v2, validate_evidence_graph, validate_evidence_query_plan, validate_evidence_relation, validate_evidence_statement, validate_fulltext_receipt, validate_literature_query_plan_v2, validate_literature_search_receipt_v2, validate_literature_shortlist_v2, validate_paper_candidate_set_v2, validate_paper_candidate_v2, validate_parsed_paper, validate_passage_selection, validate_research_artifact_collection, validate_research_model_failure, validate_source_chunk_index, validate_technical_atom_set, validate_evidence_gap
+from .research_evidence_contracts import RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA
 from .retrieval_availability import record_decision
 from .skill import SkillPort
 from .skill_contracts import build_skill_result, build_skill_spec, validate_skill_invocation
@@ -376,7 +377,16 @@ class TopicFrameV2Skill(_EvidenceSkill):
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
         topic = self.workspace.read_topic(str(call["inputs"]["topic_sha256"]))
-        scope, receipt, usage = self.proposer.frame(topic)
+        context = None
+        if 'research_request_sha256' in call['inputs']:
+            request = self.workspace.read_json(call['inputs']['research_request_sha256'])
+            from .experiment_commitment import enabled
+            if request['request_kind'] == 'research_revision' and enabled(self.workspace.store.view()):
+                from .direction_feedback import history
+                from .discovery_planning import current_intent
+                context = dict(request=request, research_intent=current_intent(self.workspace.store.view()),
+                               direction_feedback=history(self.workspace.store.view()))
+        scope, receipt, usage = self.proposer.frame(topic, **({'request_context': context} if context is not None else {}))
         scope = validate_research_scope(scope)
         if scope["topic"] != topic["topic"] or scope["intent"] != topic["intent"]:
             raise ArtifactValidationError(
@@ -453,6 +463,15 @@ class QueryPlanV2Skill(_EvidenceSkill):
         from .discovery_planning import validate_discovery_request, REQUEST_SCHEMA
         request_sha = inputs['discovery_request_sha256']
         request = None if request_sha == ZERO_SHA256 else validate_discovery_request(self.workspace.read_json(request_sha))
+        if inputs.get('research_request_sha256'):
+            from .policy_evidence_need import modern
+            bound_need = self.workspace.read_json(inputs['research_request_sha256'])
+            if modern(bound_need):
+                from .research_autonomy import build_research_plan_intent
+                need_intent = build_research_plan_intent(question=bound_need['question'],
+                    evidence_goals=bound_need['completion_conditions'], priorities=[bound_need['purpose']],
+                    strategy='mechanism_first', uncertainties=[bound_need['question']])
+                request = {'research_intent':need_intent}
         revision = int(inputs["revision"])
         parent_sha = str(inputs["parent_plan_sha256"])
         gap_sha = str(inputs["evidence_gap_sha256"])
@@ -1354,12 +1373,16 @@ class AtomReviewerPort(Protocol):
     ) -> list[ListBatch]: ...
 
 
+from .account_queue import heavy_work
+
+
 class DoclingDocumentParser:
     """Pinned local Python-SDK parser; it never accepts a URL or shell command."""
 
     def __init__(self, process_root=None):
         self.process_root=process_root
 
+    @heavy_work
     def parse(self, pdf_path: Path) -> Mapping[str, object]:
         from edara.stage1_docling import DoclingConfig
         from edara.pdf_process import parse_isolated_pdf
@@ -1851,11 +1874,12 @@ def _rank_chunks(
 
 
 class PassageRankSkill(_EvidenceSkill):
-    def __init__(self, workspace: ResearchWorkspace) -> None:
+    def __init__(self, workspace: ResearchWorkspace, selector=None) -> None:
         super().__init__(workspace)
+        self.selector = selector
         self._spec = build_skill_spec(
             skill_id="skill.research.passage-rank",
-            skill_version="v2",
+            skill_version="v3" if selector is not None else "v2",
             capability_id=PASSAGE_RANK_CAPABILITY,
             input_schema={"atomization_request_sha256": "sha256",
                 "evidence_gap_sha256": "sha256",
@@ -1866,7 +1890,7 @@ class PassageRankSkill(_EvidenceSkill):
                 "selection_count": "integer",
                 "selection_index_sha256": "sha256",
             },
-            required_permissions=["filesystem_read", "filesystem_write"],
+            required_permissions=["filesystem_read", "filesystem_write", "model_calls", "network"] if selector is not None else ["filesystem_read", "filesystem_write"],
             evidence_requirement="none",
             failure_classes=["harness_failure", "plan_error"],
             idempotency="content_hash",
@@ -1876,6 +1900,9 @@ class PassageRankSkill(_EvidenceSkill):
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
         request = _atomization_request(self.workspace, call)
+        if self.selector is not None and (request is None or not request["material_ids"]):
+            from .passage_decisions import execute_selection
+            return execute_selection(self, call)
         parsed_index_sha = str(call["inputs"]["parsed_index_sha256"])
         parsed_items = _collection_items(self.workspace, _source_refs(request, 'parsed', parsed_index_sha), 'parsed_papers')
         scope = validate_research_scope(
@@ -2003,9 +2030,11 @@ class AtomPlanSkill(_EvidenceSkill):
         gap = None if gap_sha == ZERO_SHA256 else self.workspace.read_json(gap_sha)
         budget = {
             "cost_microusd": int(inputs["remaining_cost_microusd"]),
-            "model_calls": int(inputs["remaining_model_calls"]),
-            "tokens": int(inputs["remaining_tokens"]),
+            "model_calls": None if inputs["remaining_model_calls"] == -1 else int(inputs["remaining_model_calls"]),
+            "tokens": None if inputs["remaining_tokens"] == -1 else int(inputs["remaining_tokens"]),
         }
+        plan_schema = ('edara.atom-extraction-plan/v4' if budget['tokens'] is None
+                       or budget['model_calls'] is None else 'edara.atom-extraction-plan/v3')
         candidates = {}
         for sha in reading_refs:
             candidates.update(_candidate_map(self.workspace, sha))
@@ -2049,7 +2078,7 @@ class AtomPlanSkill(_EvidenceSkill):
             from .research_evidence_contracts import atom_assignment_key
             # A singleton contract check gives precise item feedback, including
             # malformed roles/quotas, before any cross-item duplicate check.
-            single = build_atom_extraction_plan(schema_version='edara.atom-extraction-plan/v3',
+            single = build_atom_extraction_plan(schema_version=plan_schema,
                 reading_selections_sha256=reading_refs, scope_sha256=inputs['scope_sha256'],
                 shortlist_sha256=inputs['shortlist_sha256'], evidence_gap_sha256=None if gap is None else gap_sha,
                 remaining_budget=budget, assignments=[{**dict(assignment), 'parsed_paper_sha256':parsed_sha}])
@@ -2063,7 +2092,7 @@ class AtomPlanSkill(_EvidenceSkill):
         normalized_assignments = validate_items(getattr(self.proposer, 'model', None),
             'assignments', assignments, validate_assignment)
         plan = validate_generated(getattr(self.proposer, "model", None), build_atom_extraction_plan,
-            schema_version="edara.atom-extraction-plan/v3", reading_selections_sha256=reading_refs,
+            schema_version=plan_schema, reading_selections_sha256=reading_refs,
             scope_sha256=inputs["scope_sha256"],
             shortlist_sha256=inputs["shortlist_sha256"],
             evidence_gap_sha256=None if gap is None else gap_sha,
@@ -2607,13 +2636,13 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-statement-extract",
-            skill_version="v2" if native_gaps else "v1",
+            skill_version="v6" if native_gaps else "v1",
             capability_id=EVIDENCE_STATEMENT_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",
                 "evidence_plan_sha256": "sha256",
                 "parsed_index_sha256": "sha256",
-            } | ({"evidence_gap_sha256": "sha256"} if native_gaps else {}),
+            } | ({"evidence_gap_sha256": "sha256", "parsed_index_sha256s": "sha256_list"} if native_gaps else {}),
             output_schema={
                 "statement_count": "integer",
                 "statement_index_sha256": "sha256",
@@ -2643,14 +2672,26 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
         atom_set = validate_technical_atom_set(
             self.workspace.read_json(str(inputs["atom_set_sha256"]))
         )
-        parsed_collection = validate_research_artifact_collection(
-            self.workspace.read_json(str(inputs["parsed_index_sha256"]))
-        )
-        if parsed_collection["collection_kind"] != "parsed_papers":
-            raise ArtifactValidationError("Evidence extraction requires parsed papers.")
+        if self.native_gaps:
+            from .evidence_scope import model_evidence_scope
+            try:
+                plan, atom_set = model_evidence_scope(plan, atom_set, gap)
+            except ArtifactValidationError:
+                # Preserve an already prepared invalid binding as a failed attempt.
+                # Do not broaden its scope or send a model request on recovery.
+                return build_skill_result(
+                    skill_spec=self._spec, invocation=call, status="failed",
+                    outcome="not_assessed", failure_class="plan_error",
+                    reason_code="evidence_gap_scope_invalid", outputs={},
+                    output_artifact_sha256=[], usage=self._usage(),
+                    created_at=str(call["created_at"]))
+        source_indexes = inputs["parsed_index_sha256s"] if self.native_gaps else [inputs["parsed_index_sha256"]]
+        if inputs["parsed_index_sha256"] not in source_indexes:
+            raise ArtifactValidationError("Evidence primary source is outside its explicit source pool.")
+        parsed_items = _collection_items(self.workspace, source_indexes, "parsed_papers")
         parsed_papers = [
             validate_parsed_paper(self.workspace.read_json(str(item)))
-            for item in parsed_collection["items"]
+            for item in parsed_items
         ]
         chunk_indexes = [
             validate_source_chunk_index(
@@ -2721,7 +2762,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
                 if name != 'executor_calls':
                     usage[name] += int(batch_usage[name])
         parsed_by_candidate = {
-            str(item["candidate_id"]): (str(parsed_collection["items"][index]), item)
+            str(item["candidate_id"]): (str(parsed_items[index]), item)
             for index, item in enumerate(parsed_papers)
         }
         chunks = {
@@ -2786,7 +2827,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
             reference = self.workspace.write_json(statement)
             statement_refs.append(str(reference["sha256"]))
             artifacts.append(str(reference["sha256"]))
-        if not statement_refs:
+        if not statement_refs and gap is None:
             raise ArtifactValidationError(
                 "Evidence statement extraction produced no source-bound statement."
             )
@@ -2794,6 +2835,7 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
             collection_kind="evidence_statements",
             source_sha256=str(inputs["evidence_plan_sha256"]),
             items=statement_refs,
+            **({"schema_version": RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA} if not statement_refs else {}),
         )
         collection_ref = self.workspace.write_json(collection)
         artifacts.append(str(collection_ref["sha256"]))
@@ -2801,12 +2843,13 @@ class EvidenceStatementExtractSkill(_EvidenceSkill):
             artifacts.append(str(self.workspace.write_json(receipt)["sha256"]))
         return self._complete(
             call,
-            reason="source_bound_evidence_statements_extracted",
+            reason="source_bound_evidence_statements_extracted" if statement_refs else "no_source_bound_statement_candidates",
             outputs={
                 "statement_count": len(statement_refs),
                 "statement_index_sha256": collection_ref["sha256"],
             },
             artifacts=artifacts,
+            outcome="not_assessed" if statement_refs else "inconclusive",
             usage=usage,
         )
 
@@ -2817,19 +2860,21 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
         workspace: ResearchWorkspace,
         reviewer: EvidenceReviewerPort,
         reviewer_identity: Mapping[str, object],
+        *, native_gaps: bool = False,
     ) -> None:
         super().__init__(workspace)
         self.reviewer = reviewer
         self.reviewer_identity = dict(reviewer_identity)
+        self.native_gaps = native_gaps
         self._spec = build_skill_spec(
             skill_id="skill.research.evidence-relation-review",
-            skill_version="v2",
+            skill_version="v5" if native_gaps else "v2",
             capability_id=EVIDENCE_RELATION_CAPABILITY,
             input_schema={
                 "atom_set_sha256": "sha256",
                 "evidence_plan_sha256": "sha256",
                 "statement_index_sha256": "sha256",
-            },
+            } | ({"evidence_gap_sha256": "sha256"} if native_gaps else {}),
             output_schema={
                 "accepted_count": "integer",
                 "relation_index_sha256": "sha256",
@@ -2862,6 +2907,29 @@ class EvidenceRelationReviewSkill(_EvidenceSkill):
         if statement_index["collection_kind"] != "evidence_statements":
             raise ArtifactValidationError(
                 "Evidence relation review requires statements."
+            )
+        gap = None
+        if self.native_gaps:
+            from .evidence_scope import model_evidence_scope
+            from .research_evidence_contracts import validate_evidence_gap
+            if statement_index["source_sha256"] != inputs["evidence_plan_sha256"]:
+                raise ArtifactValidationError("Evidence statements belong to another complete evidence plan.")
+            gap_sha = inputs["evidence_gap_sha256"]
+            gap = None if gap_sha == ZERO_SHA256 else validate_evidence_gap(self.workspace.read_json(gap_sha))
+            plan, atom_set = model_evidence_scope(plan, atom_set, gap)
+        if not statement_index["items"]:
+            if (gap is None or statement_index["schema_version"] != RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA):
+                raise ArtifactValidationError("Empty evidence review requires a gap-bound v2 statement collection.")
+            collection = build_research_artifact_collection(
+                schema_version=RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA,
+                collection_kind="evidence_relations",
+                source_sha256=str(inputs["statement_index_sha256"]), items=[],
+            )
+            reference = self.workspace.write_json(collection)
+            return self._complete(
+                call, reason="no_statement_candidates_to_review",
+                outputs={"accepted_count": 0, "relation_index_sha256": reference["sha256"]},
+                artifacts=[str(reference["sha256"])], outcome="inconclusive",
             )
         statements = [
             {
@@ -3174,7 +3242,7 @@ class EvidenceGraphCapabilityPack:
             EvidenceQueryPlanSkill(self.workspace, self.proposer),
             EvidenceStatementExtractSkill(self.workspace, self.proposer, native_gaps=self.native_gaps),
             EvidenceRelationReviewSkill(
-                self.workspace, self.reviewer, self.reviewer_identity
+                self.workspace, self.reviewer, self.reviewer_identity, native_gaps=self.native_gaps
             ),
             EvidenceGraphBuildSkill(self.workspace),
             EvidenceCoverageInspectSkill(self.workspace),

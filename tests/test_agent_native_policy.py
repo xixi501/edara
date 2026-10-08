@@ -290,3 +290,43 @@ def test_policy_repeated_truncation_is_management_blocked_without_output_feedbac
         assert all(store.read_object(ref)['phase'] == 'received'
                    for _, ref in store.view().references('model_calls'))
         assert store.verify()['verdict'] == 'passed'
+
+
+@pytest.mark.parametrize('latest_state', ['verified', 'failed'])
+def test_new_policy_view_uses_active_work_after_retired_anchor(tmp_path, monkeypatch, latest_state):
+    from dataclasses import replace
+    import control_fixture as f
+    from edara.agent.native_loop import NativeResearchLoop, _policy_focus
+    from edara.agent.plan_state import read_plan
+    from types import SimpleNamespace
+
+    retired = dict(node_id='retired', capability_id='literature.atom.plan', state='superseded')
+    current = dict(node_id='current', capability_id='literature.atom.review', state=latest_state)
+    invalid = dict(node_id='invalid', capability_id='literature.atom.review', state='invalidated')
+    prepared = SimpleNamespace(plan_node=retired, materials=())
+    executions = [dict(skill_invocation=dict(plan_node_id=key)) for key in ('retired','current','invalid')]
+    assert _policy_focus(prepared, dict(nodes=[retired,current,invalid]), executions) == current
+    assert prepared.plan_node == retired
+
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, *_ = f.setup(store, initialize=True)
+        loop.step(created_at=f.NOW, policy_model=policy)
+        active = read_plan(store.view())['nodes'][0]
+        kernel = loop.kernel
+        original_prepare = kernel.prepare_turn
+        def prepare(**kwargs):
+            result = original_prepare(**kwargs)
+            assert result.materials is not None
+            return replace(result, plan_node=retired)
+        monkeypatch.setattr(kernel, 'prepare_turn', prepare)
+        monkeypatch.setattr(NativeResearchLoop, 'kernel', property(lambda self: kernel))
+        original_decide = policy.decide
+        observed = []
+        def decide(view):
+            observed.append(view)
+            assert view['plan_node'] == {key:active[key] for key in ('node_id','capability_id','state')}
+            return original_decide(view)
+        monkeypatch.setattr(policy, 'decide', decide)
+        assert loop.select_next(created_at=f.NOW, policy_model=policy) is not None
+        assert len(observed) == 1
+        assert store.verify()['verdict'] == 'passed'

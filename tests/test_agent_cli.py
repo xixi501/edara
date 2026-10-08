@@ -157,7 +157,7 @@ def test_cli_pauses_unhandled_engineering_failure(tmp_path,monkeypatch,capsys):
         assert run_status(store.view(paused))['engineering_failure'] == result['engineering_failure']
 
 
-def test_resume_requires_original_frozen_source(tmp_path,monkeypatch):
+def test_resume_records_changed_source_without_rewriting_history(tmp_path,monkeypatch):
     topic,config = inputs(tmp_path,'evidence-prefix')
     config_value = json.loads(config.read_text(encoding='utf-8'))
     root = tmp_path/'source-update'
@@ -175,11 +175,11 @@ def test_resume_requires_original_frozen_source(tmp_path,monkeypatch):
     changed = dict(original)
     changed['codex_engineering_fix.py'] = '0' * 64
     monkeypatch.setattr(runtime,'package_sources',lambda:changed)
-    with pytest.raises(StateStoreError,match='frozen package source'):
-        runtime.resume_run(root,ports_builder=f.build_ports)
-
-    with pytest.raises(StateStoreError,match='frozen package source'):
-        runtime.open_store(root)
+    with runtime.resume_run(root,ports_builder=f.build_ports) as task:
+        assert task.store.view().source_manifest['package_sources'] == changed
+        assert task.store.view().reference('resume_implementation', 'current') is not None
+    with runtime.open_store(root) as store:
+        assert store.verify()['verdict'] == 'passed'
 
 
 def test_runtime_captures_explicit_reference_leads_without_legacy_basis(tmp_path):
@@ -313,3 +313,64 @@ def test_live_ports_are_explicit_without_calls_or_hidden_cache(tmp_path,monkeypa
     with pytest.raises(StateStoreError, match='frozen campaign'):
         runtime.create_run(tmp_path/'run',topic_path=topic,config=config,target='proposal-prefix')
     assert LLMClient._budget_ledger is None
+
+
+def test_autodl_reviewer_requires_exact_explicit_binding():
+    import copy
+    from edara.agent.runtime_config import template, validate_config
+    from edara.agent.decisions import SERVICE, service_config
+    from edara.agent.research_model_ports import GLMEvidenceReviewer
+    from budget_fixture import _policy
+    config = template('evidence-prefix')
+    config.update(schema_version='edara.api-research-config/v2',
+        decision_services={SERVICE:service_config()}, billing_policy=_policy())
+    config['network']['mode'] = 'offline'
+    config['hard_budget']['max_cost_microusd'] = config['billing_policy']['max_cost_microusd']
+    role = config['roles']['scientific_reviewer']
+    identity = dict(adapter_id='openai-compatible-research-reviewer-v1', model_id='GLM-5.3-flash',
+        provider_endpoint_id='autodl-openai')
+    role.update(base_url='https://www.autodl.art/api/v1', api_key_env='AUTODL_API_KEY', identity=identity)
+    assert validate_config(config)['roles']['scientific_reviewer'] == role
+    assert GLMEvidenceReviewer(object(), identity=identity).identity == identity
+    for key, value in [('base_url','https://other.invalid'),('api_key_env','GLM_API_KEY'),
+            ('identity',dict(identity, model_id='another-model'))]:
+        bad = copy.deepcopy(config); bad['roles']['scientific_reviewer'][key] = value
+        with pytest.raises(StateStoreError, match='credential names'):
+            validate_config(bad)
+    bad = copy.deepcopy(config)
+    bad['roles']['proposer'].update(base_url=role['base_url'],api_key_env=role['api_key_env'],identity=identity)
+    with pytest.raises(StateStoreError):
+        validate_config(bad)
+
+
+def test_new_run_arms_design_boundary_before_first_scheduling(tmp_path, monkeypatch, capsys):
+    from edara.agent.native_loop import NativeResearchLoop
+    from edara.agent.stage_boundary import status
+    monkeypatch.setattr(runtime, 'build_live_ports', f.build_ports)
+    topic, config = inputs(tmp_path, target='evidence-prefix')
+    called = []
+    def inspect_first_schedule(loop, **kwargs):
+        view = loop.store.view()
+        boundary = status(view)
+        assert boundary['enabled'] and boundary['until'] == 'design_ready'
+        assert boundary['state'] == 'waiting_for_design'
+        assert not view.references('subject_calls')
+        assert not view.references('model_calls')
+        called.append(loop.store.head())
+        return loop.pause(created_at=runtime.now(), reason_code='user_paused')
+    monkeypatch.setattr(NativeResearchLoop, 'run', inspect_first_schedule)
+    root = tmp_path/'new-run'
+    assert cli.main(['research', 'run', '--topic', str(topic), '--config', str(config),
+                     '--run-dir', str(root), '--until', 'design_ready']) == 2
+    assert json.loads(capsys.readouterr().out)['status'] == 'paused' and len(called) == 1
+    with runtime.open_store(root, audit_on_open=False) as store:
+        assert status(store.view())['enabled']
+        assert not store.view().references('subject_calls')
+
+
+def test_new_run_rejects_invalid_boundary_before_creation(tmp_path):
+    root = tmp_path/'invalid-run'
+    with pytest.raises(StateStoreError, match='Unknown research stage boundary'):
+        runtime.create_run(root, topic_path=tmp_path/'missing', config={},
+                           target='evidence-prefix', until='data_collected')
+    assert not root.exists()

@@ -59,7 +59,10 @@ def test_repeated_provider_outage_retires_only_the_unchanged_query(monkeypatch, 
     nodes.reverse()
     monkeypatch.setattr(routing, 'execution_history', lambda _: history)
     monkeypatch.setattr(routing, 'outputs_by_node', lambda _: outputs)
-    context = SimpleNamespace(plan={'nodes': nodes, 'revision': 9}, store=object(),
+    from edara.agent import policy_evidence_need as needs
+    monkeypatch.setattr(needs, 'query_available', lambda view: True)
+    monkeypatch.setattr(needs, 'developing_pending', lambda view: False)
+    context = SimpleNamespace(plan={'nodes': nodes, 'revision': 9}, store=SimpleNamespace(view=object()),
         workspace=SimpleNamespace(read_json=documents.__getitem__),
         task_root={'allowed_capabilities': [QUERY_PLAN_CAPABILITY, SEARCH_CAPABILITY]})
     offered = choices(context)

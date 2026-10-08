@@ -1,8 +1,11 @@
 {
   "schema_version": "edara.api-research-config/v1",
   "model_call_recovery": {
-    "schema_version": "edara.agent-model-recovery-policy/v1",
-    "retry_delays_seconds": [5, 30]
+    "schema_version": "edara.agent-model-recovery-policy/v2",
+    "retry_delays_seconds": [
+      5,
+      30
+    ]
   },
   "control": {
     "schema_version": "edara.agent-control-config/v1",

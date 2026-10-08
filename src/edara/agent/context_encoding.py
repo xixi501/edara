@@ -7,6 +7,9 @@ from copy import deepcopy
 from .store_v2 import StateStoreError, canonical_bytes
 
 FORMAT = 'edara.context-references/v1'
+UTF8_FORMAT = 'edara.context-references/v2'
+WIRE_ENCODING = 'utf8-min/v1'
+LITERAL_WIRE = 'utf8-json/v1'
 
 
 def reference_body(body):
@@ -44,7 +47,10 @@ def reference_body(body):
 
 
 def expand_body(value):
-    if not isinstance(value, dict) or value.get('format') != FORMAT:
+    from .context_structured_encoding import FORMAT as STRUCTURED, expand
+    if isinstance(value,dict) and value.get('format')==STRUCTURED:
+        return expand(value)
+    if not isinstance(value, dict) or value.get('format') not in {FORMAT, UTF8_FORMAT}:
         raise StateStoreError('Context reference encoding is invalid.')
     if set(value) != {'format', 'instruction', 'values', 'references', 'body'}:
         raise StateStoreError('Context reference fields differ.')
@@ -71,7 +77,9 @@ def expand_body(value):
             parent[key] = value['values'][index]
         except (KeyError, IndexError, TypeError) as error:
             raise StateStoreError('Context reference path is unavailable.') from error
-    if reference_body(body) != value:
+    expected = reference_body(body)
+    expected['format'] = value['format']
+    if expected != value:
         raise StateStoreError('Context references are not the canonical lossless representation.')
     return body
 
@@ -80,13 +88,33 @@ def render_body(body, *, references=False):
     return canonical_bytes(reference_body(body) if references else body).decode()
 
 
+def render_wire_body(body, *, encoding=WIRE_ENCODING):
+    """Choose the smallest complete UTF-8 representation, without summarizing."""
+    from .contracts import canonical_json_bytes
+    direct = canonical_json_bytes(body).decode().strip()
+    if encoding == LITERAL_WIRE:
+        return direct, False
+    table = reference_body(body)
+    table['format'] = UTF8_FORMAT
+    referenced = canonical_json_bytes(table).decode().strip()
+    best = ((referenced, True) if len(referenced.encode('utf-8')) < len(direct.encode('utf-8')) else (direct, False))
+    from .context_structured_encoding import WIRE_ENCODING as STRUCTURED, render
+    if encoding == STRUCTURED:
+        packed = render(body)
+        if len(packed.encode('utf-8')) < len(best[0].encode('utf-8')):
+            return packed, True
+    elif encoding != WIRE_ENCODING:
+        raise StateStoreError('Unsupported context wire algorithm.')
+    return best
+
+
 def capsule_body(capsule):
     import json
     body = json.loads(capsule['messages'][1]['content'])
     # Model requests retain the actual messages, but not capsule-only metadata.
     # Their reference envelope must decode identically during receipt auditing.
     return expand_body(body) if (capsule.get('query_encoding') == 'references'
-                                or body.get('format') == FORMAT) else body
+                                or body.get('format') in {FORMAT, UTF8_FORMAT, 'edara.context-structured/v1'}) else body
 
 
 def prompt_matches(capsule, prompt):

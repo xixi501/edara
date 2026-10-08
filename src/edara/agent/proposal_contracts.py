@@ -6,6 +6,7 @@ import unicodedata
 from types import MappingProxyType
 from typing import Mapping, Sequence
 from edara.errors import ArtifactValidationError
+from .kernel_contracts import _model_name
 from .contracts import canonical_json_bytes, validate_evidence
 from .research_evidence_contracts import validate_evidence_prefix_verdict, validate_evidence_relation, validate_evidence_statement
 
@@ -29,11 +30,15 @@ HYPOTHESIS_REVIEW_SCHEMA = "edara.hypothesis-review/v1"
 
 
 METHOD_DESIGN_SCHEMA = "edara.method-design/v1"
+METHOD_DOCUMENT_SCHEMA = "edara.method-design/v2"
+METHOD_PREPARATION_SCHEMA = "edara.method-design/v3"
 
 
 MINIMUM_EXPERIMENT_PLAN_SCHEMA = "edara.minimum-experiment-plan/v1"
 COMPLETE_EXPERIMENT_PLAN_SCHEMA = "edara.minimum-experiment-plan/v2"
+COMPLETE_PREPARATION_SCHEMA = "edara.minimum-experiment-plan/v3"
 EXPERIMENT_PLAN_SCHEMA = "edara.experiment-plan/v1"
+EXPERIMENT_PREPARATION_SCHEMA = "edara.experiment-plan/v2"
 
 
 PROPOSAL_ISSUE_LEDGER_SCHEMA = "edara.proposal-issue-ledger/v1"
@@ -47,7 +52,9 @@ PROPOSAL_ADJUDICATION_SCHEMA = "edara.proposal-adjudication/v1"
 PROPOSAL_ISSUE_LEDGER_V2_SCHEMA = "edara.proposal-issue-ledger/v2"
 PROPOSAL_RESPONSE_SCHEMA = "edara.proposal-response/v1"
 PROPOSAL_REVIEW_ROUND_SCHEMA = "edara.proposal-review-round/v1"
+PROPOSAL_REVIEW_ROUND_V2_SCHEMA = "edara.proposal-review-round/v2"
 PROPOSAL_REVIEW_BUDGET_V2_SCHEMA = "edara.proposal-review-budget/v2"
+PROPOSAL_REVIEW_BUDGET_V3_SCHEMA = "edara.proposal-review-budget/v3"
 PROPOSAL_ADJUDICATION_V2_SCHEMA = "edara.proposal-adjudication/v2"
 
 
@@ -303,7 +310,7 @@ def _identity(value: object, context: str) -> dict[str, str]:
         context,
     )
     return {
-        name: _identifier(raw[name], f"{context} {name}")
+        name: (_model_name if name == "model_id" else _identifier)(raw[name], f"{context} {name}")
         for name in ("adapter_id", "model_id", "provider_endpoint_id")
     }
 
@@ -1113,6 +1120,7 @@ def build_hypothesis_review(**fields: object) -> dict[str, object]:
 
 
 def validate_method_design(value: object) -> dict[str, object]:
+    preparation = isinstance(value, dict) and value.get("schema_version") == METHOD_PREPARATION_SCHEMA
     raw = _exact(
         value,
         {
@@ -1128,26 +1136,41 @@ def validate_method_design(value: object) -> dict[str, object]:
             "method_id",
             "outputs",
             "schema_version",
-        },
+        } | ({"preparation_requirements"} if preparation else set()),
         "MethodDesign",
     )
-    if raw["schema_version"] != METHOD_DESIGN_SCHEMA:
+    if raw["schema_version"] not in {METHOD_DESIGN_SCHEMA, METHOD_DOCUMENT_SCHEMA, METHOD_PREPARATION_SCHEMA}:
         raise ArtifactValidationError("MethodDesign schema is unsupported.")
     normalized = {
-        "schema_version": METHOD_DESIGN_SCHEMA,
+        "schema_version": raw["schema_version"],
         "method_id": _identifier(raw["method_id"], "MethodDesign ID"),
         "candidate_sha256": _sha(raw["candidate_sha256"], "MethodDesign candidate"),
         "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "MethodDesign evidence view"),
         "evidence_ids": sorted(_ids(raw["evidence_ids"], "MethodDesign Evidence", allow_empty=True)),
-        "mechanism": _text(raw["mechanism"], "MethodDesign mechanism"),
+        "mechanism": _text(raw["mechanism"], "MethodDesign mechanism",
+            limit=65536 if raw["schema_version"] != METHOD_DESIGN_SCHEMA else 4096),
         "inputs": _texts(raw["inputs"], "MethodDesign inputs"),
         "outputs": _texts(raw["outputs"], "MethodDesign outputs"),
-        "intervention_location": _text(raw["intervention_location"], "MethodDesign intervention"),
-        "baseline_difference": _text(raw["baseline_difference"], "MethodDesign baseline difference"),
+        "intervention_location": _text(raw["intervention_location"], "MethodDesign intervention",
+            limit=65536 if raw["schema_version"] != METHOD_DESIGN_SCHEMA else 4096),
+        "baseline_difference": _text(raw["baseline_difference"], "MethodDesign baseline difference",
+            limit=65536 if raw["schema_version"] != METHOD_DESIGN_SCHEMA else 4096),
         # A complete algorithm/formula is a document, not a short description.
         "formalism": _text(raw["formalism"], "MethodDesign formalism", limit=65536),
         "excluded_complexity": _texts(raw["excluded_complexity"], "MethodDesign excluded complexity", allow_empty=True),
     }
+    if preparation:
+        from .preparation import requirement
+        if not isinstance(raw["preparation_requirements"], list):
+            raise ArtifactValidationError("Method preparation_requirements must explicitly be an array, including when empty.")
+        from .store_v2 import StateStoreError
+        try:
+            normalized["preparation_requirements"] = [requirement(r) for r in raw["preparation_requirements"]]
+        except StateStoreError as error:
+            # This pure check validates generated fields, not persisted state.
+            raise ArtifactValidationError(str(error)) from error
+        if len({r["requirement_id"] for r in normalized["preparation_requirements"]}) != len(normalized["preparation_requirements"]):
+            raise ArtifactValidationError("Method preparation requirement identities are duplicated.")
     return _content_bound(normalized, id_field="method_id", prefix="method-design")
 
 
@@ -1447,8 +1470,8 @@ def validate_complete_experiment_plan(value: object) -> dict[str, object]:
 
 
 def build_complete_experiment_plan(**fields: object) -> dict[str, object]:
-    body = {"schema_version": COMPLETE_EXPERIMENT_PLAN_SCHEMA, **fields}
-    return validate_complete_experiment_plan({"plan_id": _derived("complete-experiment", body), **body})
+    body = {"schema_version": COMPLETE_PREPARATION_SCHEMA if "preparation_requirements" in fields else COMPLETE_EXPERIMENT_PLAN_SCHEMA, **fields}
+    return validate_experiment_plan({"plan_id": _derived("complete-experiment", body), **body})
 
 
 def validate_experiment_plan_v1(value: object) -> dict[str, object]:
@@ -1495,11 +1518,39 @@ def validate_experiment_plan_v1(value: object) -> dict[str, object]:
 
 
 def build_experiment_plan(**fields: object) -> dict[str, object]:
-    body = {"schema_version": EXPERIMENT_PLAN_SCHEMA, **fields}
-    return validate_experiment_plan_v1({"plan_id": _derived("experiment-plan", body), **body})
+    body = {"schema_version": EXPERIMENT_PREPARATION_SCHEMA if "preparation_requirements" in fields else EXPERIMENT_PLAN_SCHEMA, **fields}
+    return validate_experiment_plan({"plan_id": _derived("experiment-plan", body), **body})
+
+
+def validate_preparation_experiment(value):
+    from .preparation import requirements
+    from .store_v2 import StateStoreError
+    try: declared=requirements(value.get('preparation_requirements'),experiment=True)
+    except StateStoreError as error:raise ArtifactValidationError(str(error)) from error
+    old={k:v for k,v in value.items() if k not in {'plan_id','preparation_requirements'}}
+    old['schema_version']=EXPERIMENT_PLAN_SCHEMA
+    old['plan_id']=_derived('experiment-plan',old)
+    validate_experiment_plan_v1(old)
+    return _content_bound(dict(value,preparation_requirements=declared),id_field='plan_id',prefix='experiment-plan')
+
+
+def validate_complete_preparation_experiment(value):
+    from .preparation import requirements
+    from .store_v2 import StateStoreError
+    try: declared=requirements(value.get('preparation_requirements'),experiment=True)
+    except StateStoreError as error:raise ArtifactValidationError(str(error)) from error
+    old={k:v for k,v in value.items() if k not in {'plan_id','preparation_requirements'}}
+    old['schema_version']=COMPLETE_EXPERIMENT_PLAN_SCHEMA
+    old['plan_id']=_derived('complete-experiment',old)
+    validate_complete_experiment_plan(old)
+    return _content_bound(dict(value,preparation_requirements=declared),id_field='plan_id',prefix='complete-experiment')
 
 
 def validate_experiment_plan(value: object) -> dict[str, object]:
+    if isinstance(value, Mapping) and value.get('schema_version') == COMPLETE_PREPARATION_SCHEMA:
+        return validate_complete_preparation_experiment(value)
+    if isinstance(value, Mapping) and value.get('schema_version') == EXPERIMENT_PREPARATION_SCHEMA:
+        return validate_preparation_experiment(value)
     if isinstance(value, Mapping) and value.get("schema_version") == EXPERIMENT_PLAN_SCHEMA:
         return validate_experiment_plan_v1(value)
     if isinstance(value, Mapping) and value.get("schema_version") == COMPLETE_EXPERIMENT_PLAN_SCHEMA:
@@ -2093,14 +2144,19 @@ def build_proposal_response_v1(**fields: object) -> dict[str, object]:
 
 
 def validate_proposal_review_round_v1(value: object) -> dict[str, object]:
+    development = isinstance(value, dict) and value.get("schema_version") == PROPOSAL_REVIEW_ROUND_V2_SCHEMA
     raw = _exact(value, {
         "schema_version", "round_id", "review_ledger_sha256", "response_sha256s",
         "candidate_sha256", "purpose", "user_constraints", "review_scope",
         "dispute_fingerprints", "source_state_ref", "round_number",
         "cumulative_budget", "revision_sha256", "reviewer_receipt_sha256",
-    }, "ProposalReviewRound v1")
-    if raw["schema_version"] != PROPOSAL_REVIEW_ROUND_SCHEMA:
+    } | ({"work_policy"} if development else set()), "ProposalReviewRound")
+    if raw["schema_version"] != (PROPOSAL_REVIEW_ROUND_V2_SCHEMA if development else PROPOSAL_REVIEW_ROUND_SCHEMA):
         raise ArtifactValidationError("ProposalReviewRound schema is unsupported.")
+    if development:
+        from .research_work_policy import FULL_POLICY
+        if raw["work_policy"] != FULL_POLICY:
+            raise ArtifactValidationError("Continuing scientific rounds require the bound full-input work policy.")
     if raw["purpose"] not in W06_PURPOSES:
         raise ArtifactValidationError("ProposalReviewRound purpose is invalid.")
     responses = sorted({_nonzero_sha(item, "ProposalReviewRound response")
@@ -2112,14 +2168,15 @@ def validate_proposal_review_round_v1(value: object) -> dict[str, object]:
     if not fingerprints:
         raise ArtifactValidationError("ProposalReviewRound requires disputes.")
     round_number = _bounded_integer(raw["round_number"], "ProposalReviewRound number",
-                                    minimum=1, maximum=3)
+                                    minimum=1, maximum=None if development else 3)
     cumulative = _bounded_integer(raw["cumulative_budget"],
                                   "ProposalReviewRound cumulative budget",
-                                  minimum=1, maximum=3)
+                                  minimum=1, maximum=None if development else 3)
     if cumulative != round_number:
         raise ArtifactValidationError("ProposalReviewRound cumulative budget differs from its round.")
     normalized = {
-        "schema_version": PROPOSAL_REVIEW_ROUND_SCHEMA,
+        "schema_version": raw["schema_version"],
+        **({"work_policy": raw["work_policy"]} if development else {}),
         "round_id": _identifier(raw["round_id"], "ProposalReviewRound ID"),
         "review_ledger_sha256": _nonzero_sha(raw["review_ledger_sha256"],
                                              "ProposalReviewRound ledger"),
@@ -2144,7 +2201,7 @@ def validate_proposal_review_round_v1(value: object) -> dict[str, object]:
 
 def build_proposal_review_round_v1(**fields: object) -> dict[str, object]:
     body = {
-        "schema_version": PROPOSAL_REVIEW_ROUND_SCHEMA,
+        "schema_version": PROPOSAL_REVIEW_ROUND_V2_SCHEMA if fields.get("work_policy") else PROPOSAL_REVIEW_ROUND_SCHEMA,
         **fields,
         "response_sha256s": sorted(set(fields.get("response_sha256s", []))),
         "dispute_fingerprints": sorted(set(fields.get("dispute_fingerprints", []))),
@@ -2156,23 +2213,28 @@ def build_proposal_review_round_v1(**fields: object) -> dict[str, object]:
 
 
 def validate_proposal_review_budget_v2(value: object) -> dict[str, object]:
+    development = isinstance(value, dict) and value.get("schema_version") == PROPOSAL_REVIEW_BUDGET_V3_SCHEMA
     raw = _exact(value, {
         "schema_version", "review_budget_id", "previous_budget_sha256",
         "candidate_sha256", "purpose", "user_constraints", "source_state_ref",
         "dispute_fingerprint", "round_sha256", "paired_round",
         "reviewer_response_count", "cumulative_budget", "ledger_sha256",
         "reviewer_receipt_sha256", "reopen_fact_sha256",
-    }, "ProposalReviewBudget v2")
-    if raw["schema_version"] != PROPOSAL_REVIEW_BUDGET_V2_SCHEMA:
+    } | ({"work_policy"} if development else set()), "ProposalReviewBudget")
+    if raw["schema_version"] != (PROPOSAL_REVIEW_BUDGET_V3_SCHEMA if development else PROPOSAL_REVIEW_BUDGET_V2_SCHEMA):
         raise ArtifactValidationError("ProposalReviewBudget v2 schema is unsupported.")
+    if development:
+        from .research_work_policy import FULL_POLICY
+        if raw["work_policy"] != FULL_POLICY:
+            raise ArtifactValidationError("Continuing scientific rounds require the bound full-input work policy.")
     if raw["purpose"] not in W06_PURPOSES:
         raise ArtifactValidationError("W06 review purpose is invalid.")
     round_number = _bounded_integer(raw["paired_round"], "W06 paired review round",
-                                    minimum=1, maximum=3)
+                                    minimum=1, maximum=None if development else 3)
     response_count = _bounded_integer(raw["reviewer_response_count"],
                                       "W06 response count", minimum=1, maximum=64)
     cumulative = _bounded_integer(raw["cumulative_budget"],
-                                  "W06 cumulative budget", minimum=1, maximum=3)
+                                  "W06 cumulative budget", minimum=1, maximum=None if development else 3)
     if cumulative != round_number:
         raise ArtifactValidationError("W06 cumulative budget differs from its paired round.")
     previous = _sha(raw["previous_budget_sha256"], "W06 previous budget")
@@ -2182,7 +2244,8 @@ def validate_proposal_review_budget_v2(value: object) -> dict[str, object]:
     if previous != ZERO_SHA256 and round_number == 1:
         raise ArtifactValidationError("W06 successor cannot restart its review budget.")
     normalized = {
-        "schema_version": PROPOSAL_REVIEW_BUDGET_V2_SCHEMA,
+        "schema_version": raw["schema_version"],
+        **({"work_policy": raw["work_policy"]} if development else {}),
         "review_budget_id": _identifier(raw["review_budget_id"], "W06 review budget ID"),
         "previous_budget_sha256": previous,
         "candidate_sha256": _sha(raw["candidate_sha256"], "W06 budget candidate"),
@@ -2205,7 +2268,7 @@ def validate_proposal_review_budget_v2(value: object) -> dict[str, object]:
 
 
 def build_proposal_review_budget_v2(**fields: object) -> dict[str, object]:
-    body = {"schema_version": PROPOSAL_REVIEW_BUDGET_V2_SCHEMA, **fields}
+    body = {"schema_version": PROPOSAL_REVIEW_BUDGET_V3_SCHEMA if fields.get("work_policy") else PROPOSAL_REVIEW_BUDGET_V2_SCHEMA, **fields}
     return validate_proposal_review_budget_v2({
         "review_budget_id": _derived("proposal-w06-budget", body),
         **body,
@@ -2709,6 +2772,7 @@ def build_agent_proposal_package(**fields: object) -> dict[str, object]:
 from typing import Mapping, Sequence
 
 from edara.errors import ArtifactValidationError
+from .kernel_contracts import _model_name
 
 PROPOSAL_OBLIGATION_STATE_SCHEMA = "edara.proposal-obligation-state/v1"
 
@@ -3056,6 +3120,7 @@ def evaluate_proposal_prefix(
 from typing import Mapping
 
 from edara.errors import ArtifactValidationError
+from .kernel_contracts import _model_name
 
 PROPOSAL_MODEL_ROLE_BINDING_SCHEMA = "edara.proposal-model-role-binding/v1"
 

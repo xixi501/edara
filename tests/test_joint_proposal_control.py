@@ -9,6 +9,18 @@ from edara.agent.proposal_skills import DESIGN_REVIEW_CAPABILITY, DESIGN_REVISE_
 from proposal_fixture import PROPOSER_IDENTITY, REVIEWER_IDENTITY
 
 
+@pytest.fixture(autouse=True)
+def legacy_lightweight_context(monkeypatch):
+    from edara.agent import experiment_commitment
+    original = experiment_commitment.enabled
+    monkeypatch.setattr(experiment_commitment, 'enabled',
+        lambda view: original(view) if hasattr(view, 'state_ref') else False)
+    from edara.agent import research_work_policy
+    policy = research_work_policy.effective
+    monkeypatch.setattr(research_work_policy, 'effective',
+        lambda view, invocation=None: policy(view, invocation) if hasattr(view, 'state_ref') else None)
+
+
 def plan_node(name, capability, dependencies=()):
     return dict(node_id=name, capability_id=capability, dependencies=list(dependencies), state='verified')
 
@@ -41,7 +53,7 @@ def test_joint_review_alternatives_are_materials_until_one_is_selected(monkeypat
         proposer_identity=PROPOSER_IDENTITY, reviewer_identity=REVIEWER_IDENTITY,
         reviewer_receipt_sha256='c' * 64, issues=issues)
     plan = dict(nodes=[plan_node('review', DESIGN_REVIEW_CAPABILITY)])
-    context = SimpleNamespace(plan=plan, store=SimpleNamespace(view=SimpleNamespace(get=lambda *_: None)),
+    context = SimpleNamespace(plan=plan, store=SimpleNamespace(view=SimpleNamespace(get=lambda *_: None, references=lambda *_: ())),
                               task_root={'allowed_capabilities':[DESIGN_REVISE_CAPABILITY]})
     coordinator = object.__new__(routing.ProposalDesignCoordinator)
     coordinator.joint_review = True
@@ -102,7 +114,7 @@ def test_scientific_paper_rejection_offers_bound_design_review(monkeypatch):
     coordinator = object.__new__(routing.ProposalDesignCoordinator)
     coordinator.workspace = SimpleNamespace(read_json=lambda _: dict(verdict='rejected', issues=issues))
     monkeypatch.setattr(routing, 'execution_history', lambda _: [source])
-    context = SimpleNamespace(store=SimpleNamespace(view=SimpleNamespace(get=lambda *_: None)),
+    context = SimpleNamespace(store=SimpleNamespace(view=SimpleNamespace(get=lambda *_: None, references=lambda *_: ())),
         plan=dict(nodes=[plan_node('paper-review', routing.PAPER_REVIEW_CAPABILITY)]),
         task_root=dict(allowed_capabilities=[DESIGN_REVIEW_CAPABILITY]))
     options = coordinator.progression_choices(context)
@@ -130,7 +142,7 @@ def test_scientific_refusal_limit_is_bound_to_operation_and_design(monkeypatch):
     monkeypatch.setattr(routing, 'execution_history', lambda _:history)
     coordinator = object.__new__(routing.ProposalDesignCoordinator)
     coordinator.prepare_invocation = lambda *_:dict(inputs)
-    context = SimpleNamespace(store=object())
+    context = SimpleNamespace(store=SimpleNamespace(view=None))
     node = plan_node('review', DESIGN_REVIEW_CAPABILITY)
     assert coordinator.scientific_rejection_exhausted(context, node)
     for field in ('experiment_plan_sha256', 'evidence_view_sha256'):
@@ -149,7 +161,7 @@ def test_writing_rejection_does_not_exhaust_scientific_review(monkeypatch):
         dict(accepted=False, requires_research_revision=False), inputs) for index in range(4)]
     monkeypatch.setattr(routing, 'execution_history', lambda _:history)
     coordinator = object.__new__(routing.ProposalDesignCoordinator)
-    context = SimpleNamespace(store=object())
+    context = SimpleNamespace(store=SimpleNamespace(view=None))
     node = plan_node('paper-review', routing.PAPER_REVIEW_CAPABILITY)
     assert not coordinator.scientific_rejection_exhausted(context, node, inputs=inputs)
     for entry in history[:3]:
@@ -170,7 +182,7 @@ def test_exhausted_review_preserves_local_revision_choices(monkeypatch):
     nodes = [plan_node(entry['skill_invocation']['plan_node_id'], DESIGN_REVIEW_CAPABILITY)
              for entry in history]
     nodes.append({**plan_node('ready-review', DESIGN_REVIEW_CAPABILITY), 'state':'ready'})
-    context = SimpleNamespace(store=SimpleNamespace(view=SimpleNamespace(get=lambda *_: None)), plan=dict(nodes=nodes),
+    context = SimpleNamespace(store=SimpleNamespace(view=SimpleNamespace(get=lambda *_: None, references=lambda *_: ())), plan=dict(nodes=nodes),
         task_root=dict(allowed_capabilities=[DESIGN_REVIEW_CAPABILITY, DESIGN_REVISE_CAPABILITY]))
     coordinator = object.__new__(routing.ProposalDesignCoordinator)
     coordinator._validate_context = lambda _:None
@@ -322,7 +334,7 @@ def test_analysis_retry_binds_only_direct_failure(capability, parent_capability,
     coordinator._validate_context = lambda _: None
     coordinator.execution_by_node = lambda *_: {
         item['skill_invocation']['plan_node_id']:item for item in (collection, old_failure, parent)}
-    context = SimpleNamespace(plan=dict(nodes=nodes), store=object())
+    context = SimpleNamespace(plan=dict(nodes=nodes), store=SimpleNamespace(view=None))
     inputs = coordinator.prepare_invocation(context, node)
     assert inputs == {**collection_outputs,
                       'revision_feedback_sha256':routing.ZERO_SHA256 if feedback_key is None else 'a' * 64}

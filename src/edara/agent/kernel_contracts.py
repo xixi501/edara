@@ -194,9 +194,16 @@ def _model_identity(value: object, context: str) -> dict[str, object]:
         "provider_endpoint_id": _identifier(
             payload["provider_endpoint_id"], f"{context} provider endpoint"
         ),
-        "model_id": _identifier(payload["model_id"], f"{context} model"),
+        "model_id": _model_name(payload["model_id"], f"{context} model"),
         "adapter_id": _identifier(payload["adapter_id"], f"{context} adapter"),
     }
+
+
+def _model_name(value: object, context: str) -> str:
+    # Provider model names are case-sensitive; preserve the wire identity.
+    if not isinstance(value, str) or re.fullmatch(r"[A-Za-z][A-Za-z0-9._:-]{0,159}", value) is None:
+        raise ArtifactValidationError(f"{context} is invalid.")
+    return value
 
 
 def _permission_ceiling(value: object) -> dict[str, object]:

@@ -6,6 +6,7 @@ import urllib.parse
 from pathlib import PurePosixPath
 from typing import Mapping, Sequence
 from edara.errors import ArtifactValidationError
+from .kernel_contracts import _model_name
 from .contracts import canonical_json_bytes
 
 LITERATURE_QUERY_PLAN_V2_SCHEMA = "edara.literature-query-plan/v2"
@@ -70,6 +71,7 @@ ATOM_FOCUS_PORTFOLIO_SCHEMA = "edara.atom-focus-portfolio/v1"
 
 
 RESEARCH_ARTIFACT_COLLECTION_SCHEMA = "edara.research-artifact-collection/v1"
+RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA = "edara.research-artifact-collection/v2"
 
 
 EVIDENCE_QUERY_PLAN_SCHEMA = "edara.evidence-query-plan/v1"
@@ -1266,7 +1268,7 @@ def validate_candidate_review_v2(value: object) -> dict[str, object]:
             raw["candidate_set_sha256"], "CandidateReview v2 candidate set"
         ),
         "reviewer_identity": {
-            key: _identifier(identity[key], f"CandidateReview v2 {key}")
+            key: (_model_name if key == "model_id" else _identifier)(identity[key], f"CandidateReview v2 {key}")
             for key in sorted(identity)
         },
         "items": sorted(items, key=lambda item: str(item["candidate_id"])),
@@ -1931,11 +1933,11 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
             "schema_version",
             "scope_sha256",
             "shortlist_sha256",
-        } | ({"reading_selections_sha256"} if isinstance(value, Mapping) and value.get("schema_version") in {"edara.atom-extraction-plan/v2", "edara.atom-extraction-plan/v3"} else set()),
+        } | ({"reading_selections_sha256"} if isinstance(value, Mapping) and value.get("schema_version") in {"edara.atom-extraction-plan/v2", "edara.atom-extraction-plan/v3", "edara.atom-extraction-plan/v4"} else set()),
         "AtomExtractionPlan",
     )
     schema = raw["schema_version"]
-    if schema not in {ATOM_EXTRACTION_PLAN_SCHEMA, "edara.atom-extraction-plan/v2", "edara.atom-extraction-plan/v3"}:
+    if schema not in {ATOM_EXTRACTION_PLAN_SCHEMA, "edara.atom-extraction-plan/v2", "edara.atom-extraction-plan/v3", "edara.atom-extraction-plan/v4"}:
         raise ArtifactValidationError("AtomExtractionPlan schema is unsupported.")
     current = schema != ATOM_EXTRACTION_PLAN_SCHEMA
     assignments = []
@@ -1984,7 +1986,7 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
                 ),
             }
         )
-    assignment_key = atom_assignment_key if schema.endswith('/v3') else lambda item: str(item['candidate_id'])
+    assignment_key = atom_assignment_key if schema in {'edara.atom-extraction-plan/v3', 'edara.atom-extraction-plan/v4'} else lambda item: str(item['candidate_id'])
     if not assignments or len({assignment_key(item) for item in assignments}) != len(assignments):
         raise ArtifactValidationError("AtomExtractionPlan assignments are invalid.")
     budget = _exact(
@@ -2013,7 +2015,8 @@ def validate_atom_extraction_plan(value: object) -> dict[str, object]:
             raw["evidence_gap_sha256"], "AtomExtractionPlan gap"
         ),
         "remaining_budget": {
-            key: _integer(budget[key], f"AtomExtractionPlan {key}")
+            key: (None if schema == "edara.atom-extraction-plan/v4" and key != "cost_microusd" and budget[key] is None
+                  else _integer(budget[key], f"AtomExtractionPlan {key}"))
             for key in sorted(budget)
         },
         "assignments": sorted(assignments, key=assignment_key),
@@ -2031,7 +2034,7 @@ def build_atom_extraction_plan(**fields: object) -> dict[str, object]:
                 {**dict(item), "roles": sorted(item["roles"])}
                 for item in fields["assignments"]
             ],
-            key=atom_assignment_key if fields.get('schema_version') == 'edara.atom-extraction-plan/v3' else lambda item: str(item["candidate_id"]),
+            key=atom_assignment_key if fields.get('schema_version') in {'edara.atom-extraction-plan/v3', 'edara.atom-extraction-plan/v4'} else lambda item: str(item["candidate_id"]),
         ),
     }
     return validate_atom_extraction_plan(
@@ -2225,7 +2228,7 @@ def validate_atom_review(value: object) -> dict[str, object]:
         "review_id": _identifier(raw["review_id"], "AtomReview ID"),
         "atom_set_sha256": _sha(raw["atom_set_sha256"], "AtomReview atom set"),
         "reviewer_identity": {
-            key: _identifier(identity[key], f"AtomReview {key}")
+            key: (_model_name if key == "model_id" else _identifier)(identity[key], f"AtomReview {key}")
             for key in sorted(identity)
         },
         "items": sorted(items, key=lambda item: str(item["atom_id"])),
@@ -2314,7 +2317,8 @@ def validate_research_artifact_collection(value: object) -> dict[str, object]:
         },
         "ResearchArtifactCollection",
     )
-    if raw["schema_version"] != RESEARCH_ARTIFACT_COLLECTION_SCHEMA or raw[
+    schema = raw["schema_version"]
+    if schema not in {RESEARCH_ARTIFACT_COLLECTION_SCHEMA, RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA} or raw[
         "collection_kind"
     ] not in {
         "atom_reviews",
@@ -2327,15 +2331,15 @@ def validate_research_artifact_collection(value: object) -> dict[str, object]:
         raise ArtifactValidationError(
             "ResearchArtifactCollection schema or kind is invalid."
         )
-    items = (
-        sorted(_sha(item, "ResearchArtifactCollection item") for item in raw["items"])
-        if isinstance(raw["items"], list)
-        else []
-    )
-    if not items or len(items) != len(set(items)):
+    if (not isinstance(raw["items"], list)
+            or (schema == RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA
+                and raw["collection_kind"] not in {"evidence_statements", "evidence_relations"})):
+        raise ArtifactValidationError("ResearchArtifactCollection items or v2 kind are invalid.")
+    items = sorted(_sha(item, "ResearchArtifactCollection item") for item in raw["items"])
+    if (not items and schema == RESEARCH_ARTIFACT_COLLECTION_SCHEMA) or len(items) != len(set(items)):
         raise ArtifactValidationError("ResearchArtifactCollection items are invalid.")
     normalized = {
-        "schema_version": RESEARCH_ARTIFACT_COLLECTION_SCHEMA,
+        "schema_version": schema,
         "collection_id": _identifier(
             raw["collection_id"], "ResearchArtifactCollection ID"
         ),
@@ -2636,7 +2640,7 @@ def validate_evidence_relation(value: object) -> dict[str, object]:
         "relation_id": _identifier(raw["relation_id"], "EvidenceRelation ID"),
         **assessment,
         "reviewer_identity": {
-            key: _identifier(identity[key], f"EvidenceRelation {key}")
+            key: (_model_name if key == "model_id" else _identifier)(identity[key], f"EvidenceRelation {key}")
             for key in sorted(identity)
         },
         "reviewer_receipt_sha256": _sha(
@@ -3002,6 +3006,7 @@ STAGE0_V2_VALIDATORS = {
 STAGE1_VALIDATORS = {
     "edara.atom-extraction-plan/v2": validate_atom_extraction_plan,
     "edara.atom-extraction-plan/v3": validate_atom_extraction_plan,
+    "edara.atom-extraction-plan/v4": validate_atom_extraction_plan,
     "edara.technical-atom-set/v2": validate_technical_atom_set,
     "edara.technical-atom-set/v3": validate_technical_atom_set,
     FULLTEXT_ACQUISITION_PLAN_SCHEMA: validate_fulltext_acquisition_plan,
@@ -3015,6 +3020,7 @@ STAGE1_VALIDATORS = {
     ATOM_REVIEW_SCHEMA: validate_atom_review,
     ATOM_FOCUS_PORTFOLIO_SCHEMA: validate_atom_focus_portfolio,
     RESEARCH_ARTIFACT_COLLECTION_SCHEMA: validate_research_artifact_collection,
+    RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA: validate_research_artifact_collection,
 }
 
 

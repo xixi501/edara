@@ -37,6 +37,73 @@ def result(value=0.25, n=2):
                          missing_reason='Missing response.' if value is None else None)], limitations=[])
 
 
+def native_plan():
+    value = plan()
+    value.update(schema_version=analysis.PLAN_SCHEMA_V2, oracle_parameters=dict(analysis.MEAN_PARAMETERS))
+    for case in value['external_validation_cases']:
+        case.pop('expected')
+    return value
+
+
+def test_native_analysis_forbids_model_expected_and_keeps_harness_answers_hidden():
+    value = native_plan()
+    assert analysis.oracle_capability(value)['supported']
+    registry = analysis.fixed_oracle_registry(value)
+    assert registry['cases'][0]['expected'] == result(0.5)
+    assert registry['cases'][1]['expected']['quantities'][0]['value'] == pytest.approx(0.4)
+    assert 'expected' not in analysis.model_visible_plan(value)['external_validation_cases'][0]
+    value['external_validation_cases'][0]['expected'] = result(0.5)
+    with pytest.raises(ArtifactValidationError, match='case fields'):
+        analysis.validate_plan(value)
+
+
+@pytest.mark.parametrize('native', [False, True])
+def test_new_collection_rejects_legacy_plan_before_any_subject_call(tmp_path, native):
+    from test_subject_api import _store
+    from edara.agent.subject_api_skills import SubjectAPIBatchExperimentSkill
+    port = CollectionPort()
+    with _store(tmp_path) as store:
+        workspace, _, old_call = _collection_fixture(store, _collection_plan(), port,
+            analysis_plan=native_plan() if native else plan())
+        skill = SubjectAPIBatchExperimentSkill(workspace, port, require_structured_plan=True)
+        call = build_skill_invocation(skill_spec=skill.skill_spec, source_state_ref=store.head().as_dict(),
+            plan_node_id=old_call['plan_node_id'], granted_permissions=skill.skill_spec['required_permissions'],
+            inputs=old_call['inputs'], created_at=old_call['created_at'])
+        if native:
+            assert skill.execute(call)['status'] == 'completed'
+            assert len(port.calls) == 2
+        else:
+            before = store.head()
+            with pytest.raises(analysis.OracleUnavailable, match='plan v2'):
+                skill.execute(call)
+            assert store.head() == before and not port.calls
+            assert not store.view().references('subject_calls')
+
+
+@pytest.mark.parametrize('field,value', [('input_field', 'model_content.brier'), ('aggregation', 'median'),
+    ('analysis_unit', 'scenario'), ('comparison', 'paired_difference'), ('missing', 'drop_missing')])
+def test_native_oracle_checks_mean_semantics_before_subject_collection(tmp_path, field, value):
+    from test_subject_api import _store
+    frozen = native_plan()
+    frozen['oracle_parameters'][field] = value
+    port = CollectionPort()
+    with _store(tmp_path) as store:
+        workspace, skill, call = _collection_fixture(store, _collection_plan(), port, analysis_plan=frozen)
+        before = store.head()
+        with pytest.raises(analysis.OracleUnavailable):
+            skill.execute(call)
+        assert not port.calls and not store.view().references('subject_calls')
+        assert store.head() == before
+
+
+def test_harness_cases_detect_two_implementations_with_the_same_constant_bug():
+    frozen = native_plan()
+    common_wrong = result(0.5)
+    assert analysis.compare_results(frozen, common_wrong, common_wrong)['passed']
+    expected = analysis.fixed_oracle_registry(frozen)['cases'][1]['expected']
+    assert not analysis.compare_results(frozen, common_wrong, expected, known_case=True)['passed']
+
+
 def test_fixed_oracle_registry_derives_expected_without_plan_answer():
     frozen = plan()
     frozen['oracle_registry_id'] = analysis.ORACLE_REGISTRY_ID

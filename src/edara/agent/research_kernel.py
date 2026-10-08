@@ -42,6 +42,10 @@ class ResearchEvidenceAgentKernel:
         management = None if _skip_context_management else self.prepare_context_management_turn(plan)
         if management is not None:
             return management
+        from .direction_feedback import prepare_direction_turn
+        successor = prepare_direction_turn(self.context, plan)
+        if successor is not None:
+            return successor
         revision = self.prepare_revision_turn(plan)
         if revision is not None:
             return revision
@@ -63,7 +67,11 @@ class ResearchEvidenceAgentKernel:
                     ('node-repair-', 'node-evidence-supplement-')
                 ) for n in plan['nodes']
             )
-            if active_discovery(plan) or active_atomization(plan) or supplement or human_supplement or repairs or designs or selected_material_node:
+            from .policy_evidence_need import feedback as evidence_returns
+            returned_to_proposal = bool(evidence_returns(self.context.store.view)) and not any(
+                n['capability_id'].startswith('proposal.') and n['state'] not in {'invalidated','superseded'}
+                for n in plan['nodes'])
+            if active_discovery(plan) or active_atomization(plan, source=self.context.store) or supplement or human_supplement or repairs or designs or selected_material_node or returned_to_proposal:
                 if human_supplement:
                     from .discovery_planning import proposal_recovery_nodes, selected_node
                     from .research_evidence_skills import EVIDENCE_COVERAGE_CAPABILITY
@@ -75,12 +83,11 @@ class ResearchEvidenceAgentKernel:
                     elif covered:
                         drafts = evidence_choices(self.context) if supplement else []
                     else:
-                        drafts = [a for a in atom_choices(self.context, supplement=True)
-                                  if a['capability_id'] == FULLTEXT_ACQUIRE_CAPABILITY
-                                  and set(selected_node(a)['dependencies']) & recovery]
+                        from .policy_evidence_need import reading_choices
+                        drafts = reading_choices(self.context, atom_choices(self.context, supplement=True), recovery)
                 else:
                     drafts = (evidence_choices(self.context) if supplement else
-                          atom_choices(self.context) if active_atomization(plan) else choices(self.context))
+                          atom_choices(self.context) if active_atomization(plan, source=self.context.store) else choices(self.context))
                 drafts += repairs
                 drafts += designs
                 admission = self._evidence_admission(plan)
@@ -106,7 +113,7 @@ class ResearchEvidenceAgentKernel:
                         obligation_state_sha256=obligation_state_sha256(obligations), obligation_state=obligations, materials=materials)
                 ready = [n for n in plan['nodes'] if n['state'] == 'ready']
                 if len(ready) == 1 and ready[0]['node_id'].startswith(
-                        ('node-discovery-', 'node-atomization-', 'node-repair-', 'node-evidence-supplement-', 'node-human-supplement-')):
+                        ('node-discovery-', 'node-atomization-', 'node-repair-', 'node-evidence-supplement-', 'node-human-supplement-', 'node-policy-supplement-')):
                     selected = ready[0]
                     obligations = derive_research_obligation_state(plan)
                     return PreparedAgentTurn(plan_node=selected, legal_actions=(),
@@ -192,6 +199,7 @@ class ResearchEvidenceAgentKernel:
             primary is None
             and active
             and all(item["state"] == "verified" for item in active)
+            and self._completion_materials_ready(plan)
         ):
             selected = sorted(active, key=lambda item: str(item["node_id"]))[-1]
             primary = {
@@ -200,6 +208,7 @@ class ResearchEvidenceAgentKernel:
                 "plan_node_id": selected["node_id"],
                 "description": "Request independent verification of the Stage 0--2 evidence prefix.",
             }
+        from .preparation_authority import capabilities as effective_capabilities
         excluded_candidates: list[dict[str, object]] = []
         ready_ids = {draft.plan_node_id for draft in action_drafts}
         owned = set()
@@ -210,7 +219,7 @@ class ResearchEvidenceAgentKernel:
             capability = str(node["capability_id"])
             if state == "ready" and node["node_id"] not in ready_ids:
                 reason = ("not_authorized" if self.context is not None and self.context.task_root
-                          and capability not in self.context.task_root["allowed_capabilities"]
+                          and capability not in effective_capabilities(self.context.store.view)
                           else "capability_not_assembled" if capability not in owned
                           else "duplicate_or_exhausted")
                 excluded_candidates.append({"candidate_id": node["node_id"], "excluded_reason": reason})
@@ -308,9 +317,95 @@ class ResearchEvidenceAgentKernel:
                                   if route else "No safe context-management route remains for the frozen input.")}
             actions.append({"action_id": self._legal_id(action), **action})
         obligations = derive_research_obligation_state(plan)
+        diagnostics = None
+        if management['implementation'] in {'context-manager/v5', 'context-manager/v6'}:
+            from .context_helper_v4 import admission
+            detail = admission(view, plan_ref, management)
+            diagnostics = dict(context_admission={key: value for key, value in detail.items() if key != 'selection'},
+                               context_plan_ref=plan_ref.as_dict())
+        from .context_management import mechanical_action
+        automatic = mechanical_action(view, management, actions)
         return PreparedAgentTurn(plan_node=dict(node), legal_actions=tuple(actions),
+                                 auto_action=automatic,
+                                 auto_rule_id='unique-context-list-action/v1' if automatic is not None else None,
                                  obligation_state_sha256=obligation_state_sha256(obligations),
-                                 obligation_state=obligations, materials=())
+                                 obligation_state=obligations, materials=(), diagnostics=diagnostics)
+
+    def _completion_materials_ready(self, plan):
+        from .research_evidence_skills import EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY
+        if self.context is None:
+            verified = {n['capability_id'] for n in plan['nodes'] if n['state'] == 'verified'}
+            return {EVIDENCE_GRAPH_CAPABILITY, EVIDENCE_COVERAGE_CAPABILITY} <= verified
+        from .runtime import package_sources
+        # Keep menus captured by older implementations reproducible during replay.
+        if (self.context.store.source_manifest.get('package_sources', {}).get('agent/run_control.py')
+                not in {package_sources()['agent/run_control.py'],
+                        '38642d6b438a527aa456fef5f30eb19d428338195f29d9ad91d1495c4d85d4bd',
+                        'cf379ed480e9975c99726d299ce32ea667cdee457adfe2da34d6207ff02fa957'}):
+            return True
+        from .run_control import completion_materials, CompletionMaterialsUnavailable
+        try:
+            completion_materials(self.context.store.view)
+        except CompletionMaterialsUnavailable:
+            return False
+        return True
+
+    def _scoped_evidence_admission(self):
+        manifest = getattr(self.context.store, 'source_manifest', None)
+        if manifest is None or 'package_sources' not in manifest:
+            return True
+        from .runtime import package_sources
+        # Saved Policy menus retain their original admission semantics.
+        return (manifest['package_sources'].get('agent/research_kernel.py')
+                in {package_sources()['agent/research_kernel.py'],
+                    '79e2525b28c146a820cd64cc1bab9fc445c6237306620e2cb961b7e8490858d9',
+                    '8151e1f912b0c73fbc361b3fee933eb9034f62fe3dc644bdfadfaddb64e804a0'})
+
+    def _prioritized_revision_enabled(self):
+        from .resume_state import continuation_enabled
+        if continuation_enabled(self.context.store.view):
+            return True
+        manifest = getattr(self.context.store, 'source_manifest', None)
+        if manifest is None or 'package_sources' not in manifest:
+            return True
+        from .runtime import package_sources
+        return (manifest['package_sources'].get('agent/research_kernel.py')
+                in {package_sources().get('agent/research_kernel.py', 'unavailable'),
+                    '79e2525b28c146a820cd64cc1bab9fc445c6237306620e2cb961b7e8490858d9'})
+
+    def _admission_coverage(self, plan, completion):
+        """Bind the selected coverage to the current focus and evidence plan."""
+        from .execution_state import read_skill_execution
+        from .research_capability_routing import execution_history
+        from .research_evidence_skills import ATOM_FOCUS_CAPABILITY, EVIDENCE_QUERY_CAPABILITY
+        view = self.context.store.view
+        nodes = {n['node_id']: n for n in plan['nodes']}
+        current = {}
+        for execution in execution_history(self.context.store):
+            call, result = execution['skill_invocation'], execution['skill_result']
+            if (result['status'] == 'completed'
+                    and nodes[call['plan_node_id']]['state'] == 'verified'
+                    and call['capability_id'] in {ATOM_FOCUS_CAPABILITY, EVIDENCE_QUERY_CAPABILITY}):
+                current[call['capability_id']] = result['outputs']
+        if not {ATOM_FOCUS_CAPABILITY, EVIDENCE_QUERY_CAPABILITY} <= current.keys():
+            return None
+        graph_ref, coverage_ref = completion['graph_ref'], completion['coverage_ref']
+        graph = view.read_object(ObjectRef.parse(graph_ref))
+        if graph['focus_portfolio_sha256'] != current[ATOM_FOCUS_CAPABILITY]['focus_portfolio_sha256']:
+            return None
+        attempts = [view.read_object(ref) for _, ref in view.references('action_attempts')]
+        attempts = [a for a in attempts if coverage_ref in a['output_artifacts']
+                    and nodes[a['plan_node_id']]['state'] in {'verified', 'invalidated'}]
+        if not attempts:
+            return None
+        attempt = max(attempts, key=lambda a: a['source_state_ref']['sequence'])
+        execution = read_skill_execution(view, ObjectRef.parse(attempt['source_execution']))
+        inputs = execution['skill_invocation']['inputs']
+        if (execution['skill_result']['status'] != 'completed'
+                or inputs.get('evidence_graph_sha256') != graph_ref['sha256']
+                or inputs.get('evidence_plan_sha256') != current[EVIDENCE_QUERY_CAPABILITY]['evidence_plan_sha256']):
+            return None
+        return attempt
 
     def _evidence_admission(self, plan):
         if self.context is None or any(n['state'] in {'ready', 'pending'} for n in plan['nodes']):
@@ -319,7 +414,19 @@ class ResearchEvidenceAgentKernel:
                and n['state'] not in {'invalidated', 'superseded'} for n in plan['nodes']):
             return None
         from .discovery_planning import proposal_recovery_nodes
-        from .research_evidence_skills import EVIDENCE_COVERAGE_CAPABILITY
+        from .research_evidence_skills import EVIDENCE_COVERAGE_CAPABILITY, EVIDENCE_GRAPH_CAPABILITY
+        from .run_control import control_config, derive_completion
+        from .store_v2 import StateStoreError
+        scoped = self._scoped_evidence_admission()
+        completion = None
+        if scoped:
+            try:
+                completion = derive_completion(self.context.store.view)
+                coverage_attempt = self._admission_coverage(plan, completion)
+            except (StateStoreError, ArtifactValidationError):
+                return None
+            if coverage_attempt is None:
+                return None
         recovery = proposal_recovery_nodes(plan)
         covered = any(n['node_id'] in recovery and n['capability_id'] == EVIDENCE_COVERAGE_CAPABILITY
                       and n['state'] == 'verified' for n in plan['nodes'])
@@ -334,16 +441,24 @@ class ResearchEvidenceAgentKernel:
             from .evidence_planning import supplementation_exhausted
             inspected_gap = any(n['node_id'] in recovery and n['capability_id'] == EVIDENCE_COVERAGE_CAPABILITY
                                 and n['state'] == 'invalidated' for n in plan['nodes'])
+            if scoped:
+                nodes = {n['node_id']: n for n in plan['nodes']}
+                coverage_node = nodes[coverage_attempt['plan_node_id']]
+                inspected_gap = (
+                    coverage_node['state'] == 'invalidated'
+                    and coverage_attempt['result']['state'] == 'rejected'
+                    and coverage_attempt['result']['reason_code'] == 'evidence_coverage_gap_requires_plan_revision'
+                    and any(parent in recovery and nodes[parent]['capability_id'] == EVIDENCE_GRAPH_CAPABILITY
+                            for parent in coverage_node['dependencies']))
             if not inspected_gap and not supplementation_exhausted(self.context):
                 return None
-        from .run_control import control_config, derive_completion
         if control_config(self.context.store.view)['target'] == 'evidence-prefix':
             return None
-        from .store_v2 import StateStoreError
-        try:
-            completion = derive_completion(self.context.store.view)
-        except (StateStoreError, ArtifactValidationError):
-            return None
+        if completion is None:
+            try:
+                completion = derive_completion(self.context.store.view)
+            except (StateStoreError, ArtifactValidationError):
+                return None
         if completion['verdict']['status'] not in {'accepted', 'accepted_with_open_questions'}:
             return None
         return dict(action_id='agent.proposal.admit', action_type='propose_finish',
@@ -360,7 +475,9 @@ class ResearchEvidenceAgentKernel:
         if supplementing(self.context.store.view):
             return None
         from .parameterized_planning import catalogue
-        ready = [n for n in plan['nodes'] if n['state'] == 'ready' and n['node_id'].startswith('node-revision-')]
+        from .preparation_planning import node_blockers
+        ready = [n for n in plan['nodes'] if n['state'] == 'ready' and n['node_id'].startswith(('node-revision-', 'node-continuation-'))
+                 and not node_blockers(self.context, n)]
         obligations = derive_research_obligation_state(plan)
         if ready:
             node = ready[0]
@@ -369,26 +486,74 @@ class ResearchEvidenceAgentKernel:
                     plan_node_id=node['node_id'], description='Execute the revision selected by Policy.'),
                 auto_rule_id='policy-selected-revision-v1',
                 obligation_state=obligations, obligation_state_sha256=obligation_state_sha256(obligations))
-        drafts = choices(self.context)
-        if not drafts:
+        from .research_revision import prioritized_request, feedback_request
+        priority = prioritized_request(self.context, plan) if self._prioritized_revision_enabled() else None
+        if priority is not None:
+            repairs = [n for n in plan['nodes'] if n['state'] == 'ready'
+                       and n['node_id'] in priority['repair_nodes'] and not node_blockers(self.context, n)]
+            if repairs:
+                node = repairs[0]
+                return PreparedAgentTurn(plan_node=node, legal_actions=(),
+                    auto_action=dict(action_type='execute_skill', capability_id=node['capability_id'],
+                        plan_node_id=node['node_id'], description='Execute the repair already selected for this revision.'),
+                    auto_rule_id='policy-selected-revision-repair-v1',
+                    obligation_state=obligations, obligation_state_sha256=obligation_state_sha256(obligations))
+        from .continuation_candidates import collect
+        drafts = collect(self.context, parent_ref=None if priority is None else self.context.store.view.reference(
+            'revision_requests', priority['request']['request_id']).as_dict())
+        if priority is not None:
+            from .output_feedback import repair_choices
+            from .atomization_planning import selected_materials
+            for option in repair_choices(self.context):
+                feedback_id = selected_materials(option)[0].removeprefix('repair:')
+                owner = feedback_request(self.context.store.view, feedback_id)
+                parent_ref = self.context.store.view.reference(
+                    'revision_requests', priority['request']['request_id']).as_dict()
+                if owner is not None and (owner['request_id'] == priority['request']['request_id']
+                        or owner.get('parent_ref') == parent_ref):
+                    drafts.append(option)
+        if not drafts and priority is None:
             return None
-        if any(n['state'] in {'pending', 'ready'} for n in plan['nodes']):
+        if priority is None and any(n['state'] in {'pending', 'ready'} and not node_blockers(self.context, n) for n in plan['nodes']):
             return None
         # The human request is a material, not an instruction to bypass Policy.
         from .evidence_planning import choices as evidence_choices, active_supplementation
-        if active_supplementation(self.context):
+        from .research_revision import pending_requests
+        bounded_return=any('consumer' in request and (self.context.store.view.get(
+            'revision_supplement_returns',request['request_id']) or {}).get('status') in {'no_material','failed'}
+            for request in pending_requests(self.context.store.view))
+        if priority is None and active_supplementation(self.context) and not bounded_return:
             drafts += evidence_choices(self.context)
         actions, materials = catalogue(drafts)
         focus = plan['nodes'][0]
-        actions.append(dict(action_type='pause', capability_id='agent.control.pause',
-            plan_node_id=focus['node_id'], description='Pause to resolve the revision scope.'))
+        if not any(action['action_type']=='pause' for action in actions):
+            actions.append(dict(action_type='pause', capability_id='agent.control.pause',
+                plan_node_id=focus['node_id'], description='Pause to resolve the revision scope.'))
         return PreparedAgentTurn(plan_node=focus,
             legal_actions=tuple(dict(action_id=self._legal_id(a), **a) for a in actions),
             materials=materials, obligation_state=obligations,
             obligation_state_sha256=obligation_state_sha256(obligations))
 
-    def prepare_native_invocation(self, *, view, capability_id: str, plan_node_id: str) -> PreparedSkillInvocation:
+    def prepare_native_invocation(self, *, view, capability_id: str, plan_node_id: str,
+                                  skill_spec=None) -> PreparedSkillInvocation:
         from .native_routing import native_routing_context
+        # Auditing a preparation replays its persisted contract, not the
+        # current registry. Live preparation omits this argument.
+        relation_version = None
+        analysis_version = None
+        if skill_spec is not None:
+            from .skill_contracts import validate_skill_spec
+            spec = validate_skill_spec(skill_spec)
+            if spec["capability_id"] != capability_id:
+                raise ArtifactValidationError("Prepared Skill capability differs from its coordinator.")
+            if capability_id in {'analysis.primary.generate', 'analysis.independent.generate'}:
+                analysis_version = spec['skill_version']
+                if analysis_version not in {'v1','v2','v3'}:
+                    raise ArtifactValidationError('Analysis generation Skill version is unsupported.')
+            if capability_id == "evidence.relation.review":
+                relation_version = spec["skill_version"]
+                if relation_version not in {"v2", "v3", "v4", "v5"}:
+                    raise ArtifactValidationError("Evidence relation Skill version is unsupported.")
 
         def bound(inputs):
             values = dict(inputs)
@@ -400,6 +565,8 @@ class ResearchEvidenceAgentKernel:
                 if prior is not None and prior != request_sha:
                     raise ArtifactValidationError("Skill inputs bind another research request.")
                 values["research_request_sha256"] = request_sha
+            from .preparation_planning import admit
+            admit(view, capability_id, values)
             return values
 
         context = native_routing_context(view)
@@ -407,18 +574,27 @@ class ResearchEvidenceAgentKernel:
                  and node["capability_id"] == capability_id and node["state"] == "ready"]
         if len(ready) != 1:
             raise ArtifactValidationError("Native research invocation is not the focused ready node.")
+        from .work_successor import inputs as successor_inputs
+        continued = successor_inputs(view, ready[0])
+        if continued is not None:
+            return PreparedSkillInvocation(inputs=bound(continued))
         revision = view.get('revision_selections', plan_node_id)
         if revision is not None and revision['purpose'] == 'revise':
             from .store_v2 import ObjectRef
             request = view.get('revision_requests', revision['request_id'])
             from .execution_state import read_skill_execution
             original = read_skill_execution(view, ObjectRef.parse(request['execution_ref']))['skill_invocation']
-            if original['capability_id'] != capability_id:
-                raise ArtifactValidationError('Revision capability differs from its producer.')
+            from .research_revision import REVIEW_CONSUMER_SCHEMA
+            consumer=request.get('consumer',{})
+            consumer_capability=(consumer['capability_id'] if consumer.get('schema_version')=='edara.preparation-author-consumer/v1'
+                else 'proposal.design.review' if consumer.get('schema_version')==REVIEW_CONSUMER_SCHEMA else original['capability_id'])
+            if consumer_capability != capability_id:
+                raise ArtifactValidationError('Revision capability differs from its explicit consumer.')
             nodes = {n['node_id']: n for n in context.plan['nodes']}
             if any(nodes[key]['state'] != 'verified' for key in ready[0]['dependencies']):
                 raise ArtifactValidationError('Revision inputs changed after selection; select current materials again.')
-            return PreparedSkillInvocation(inputs=bound(original['inputs']))
+            from .research_revision import consumer_inputs
+            return PreparedSkillInvocation(inputs=bound(consumer_inputs(view, request, ready[0])))
         request = view.get('repair_requests', plan_node_id)
         if request is not None:
             from .store_v2 import ObjectRef
@@ -431,8 +607,19 @@ class ResearchEvidenceAgentKernel:
                 if original['capability_id'] != capability_id:
                     raise ArtifactValidationError('Repair capability differs from its original attempt.')
                 return PreparedSkillInvocation(inputs=bound(original['inputs']))
+        from .scientific_feasibility import CAPABILITIES as SCIENCE_CAPABILITIES
+        if capability_id in SCIENCE_CAPABILITIES:
+            from .scientific_feasibility import inputs as scientific_inputs
+            return PreparedSkillInvocation(inputs=bound(scientific_inputs(view,ready[0])))
+        from .preparation_authority import CAPABILITIES as PREPARATION_CAPABILITIES
+        if capability_id in PREPARATION_CAPABILITIES:
+            from .preparation_selection import inputs
+            return PreparedSkillInvocation(inputs=bound(inputs(view,ready[0])))
         owner = self.coordinator_for(context, capability_id)
-        return PreparedSkillInvocation(inputs=bound(owner.prepare_invocation(context, ready[0])))
+        options = {"relation_version": relation_version} if capability_id == "evidence.relation.review" else {}
+        if capability_id in {'analysis.primary.generate','analysis.independent.generate'}:
+            options['analysis_version'] = analysis_version
+        return PreparedSkillInvocation(inputs=bound(owner.prepare_invocation(context, ready[0], **options)))
 
     def reduce_native_execution(self, *, view, invocation_id: str, result, output_refs):
         """Derive continuations from a prepared Skill without exposing a writer."""
@@ -464,6 +651,14 @@ class ResearchEvidenceAgentKernel:
         return self.coordinator_for(context, call["capability_id"]).reduce_execution(context, execution)
 
     def coordinator_for(self, context, capability_id):
+        from .scientific_feasibility import CAPABILITIES as SCIENCE_CAPABILITIES
+        if capability_id in SCIENCE_CAPABILITIES:
+            from .scientific_feasibility import Coordinator
+            return Coordinator()
+        from .preparation_authority import CAPABILITIES
+        if capability_id in CAPABILITIES:
+            from .preparation_selection import PreparationCoordinator
+            return PreparationCoordinator()
         return self.coordinators.owner(capability_id)
 
     def policy_obligations(self, prepared):

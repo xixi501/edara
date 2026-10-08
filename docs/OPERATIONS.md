@@ -1,176 +1,575 @@
 # 配置、运行、恢复与审计
 
-P24-X9 新运行使用 edara.api-research-config/v1。配置模板为 configs/evidence-prefix.json、configs/proposal-prefix.json 和 configs/exploratory-experiment.json，分别声明证据、设计和实验能力。`exploratory-experiment` 只表示允许真实实验执行，不固定实验范围；每次设计由 Policy 通过 `proposal.experiment.design` 选择 `exploratory` 或 `complete`，并保存范围理由、`scope_state_ref_sha256`、Policy view hash 和 StateRef 绑定。模板不包含凭据、已核实价格或本机资源，填写后才能进行真实运行。
+本文件说明操作方式；研究顺序及授权预算见 [长期计划](plan.md)，领域规则见 [架构](ARCHITECTURE.md)。原始 run、来源、响应和费用放在仓库外。P24-X18/P24-X19 已完成离线工程验收，结果见 [恢复验收](../evaluation/manifests/p24-x18-x19-recovery-acceptance-v1.json)。当前已授权真实续接至设计复核；按下述流程继承稳定成果、登记设计停止条件并继续，Subject 采集仍未放行。
 
-## 配置
+## 冻结配置
 
-研究端口固定为 policy、proposer、scientific_reviewer。每个端口显式声明模型身份、HTTPS 地址、凭据环境变量名、请求参数及调用和 token 上限。凭据不写入配置、请求上下文或 Git。独立 Reviewer 的身份不能与提出者混同。
+研究端口为 policy、proposer、scientific_reviewer，被测端口放在 subject_api.ports。每个端口显式声明模型、HTTPS 地址、环境变量名、请求参数与调用/token 上限。新 Jev 运行使用配置 v2；模板不含可直接运行的本机资源、费率或计费授权。
 
-P24-X11 的角色 limits 增加 model_context_window、output_reserve、safety_margin 和 context_batch_target。模板默认分别为 131072、32768、2048 和 6000；结合 request_input_token_bound=120000，单次完整 messages 的保守输入上界为 96256。这些是冻结配置值，不是服务商窗口探测结果；实际运行前须核对对应模型。批次还受有效输入预算四分之一约束，管理调用使用同一角色和原授权余额，不增加预算。
+当前装配使用 DeepSeek 主模型与 Subject、AutoDL Reviewer，以及 OpenRouter Jev。Reviewer 请求名为 GLM-5.3-flash，返回名 glm-5.3-flash 需明确列入允许列表；变量为 AUTODL_API_KEY。Jev 请求模型为 typesafe/jev-1.13，变量为 JEV，非流式端点为 https://openrouter.ai/api/alpha/decisions。运行时校验冻结身份和 usage，不自动转换模型大小写或切换服务商。
 
-公共模板显式配置 `model_call_recovery`，schema 为 `edara.agent-model-recovery-policy/v1`，`retry_delays_seconds` 为 `[5, 30]`。`preflight` 的同名报告显示 `status=enabled|disabled`、冻结延迟列表及 `automatic_retry=false`；它说明恢复授权，不代表未知已发送请求可自动重发，也不改变确定未发送请求的连接重连。历史配置缺少该字段时仍为 disabled，不能用新模板默认值回填。替代调用计入原角色、run 和 campaign 预算，旧不确定预留不释放，预算不足直接拒绝。
+Windows 用户变量由实际登录用户显式注入启动进程。例如：
 
-被测端口统一配置为 subject_api 下的 edara.subject-api-catalog/v1；ports 以明确名称映射到每个模型的身份、地址、凭据环境变量、请求参数、token 上限、billing_policy 和独立 ledger_path。实验计划按名称选择端口。单模型也使用该目录，不再接受另一套顶层单端口格式。
+~~~powershell
+$env:JEV = [Environment]::GetEnvironmentVariable('JEV', 'User')
+$env:AUTODL_API_KEY = [Environment]::GetEnvironmentVariable('AUTODL_API_KEY', 'User')
+$env:DEEPSEEK_API_KEY = [Environment]::GetEnvironmentVariable('DEEPSEEK_API_KEY', 'User')
+~~~
 
-hard_budget 限制整个 run 的模型调用、输入输出 token、费用、节点与计划变更；control.limits 限制决策步数、执行和网络消耗。研究模型使用冻结 campaign，Subject 使用各自账本，二者都计入 run 总预算。发送前预留，响应后记录实际费用；未知调用保留预留。不得通过重启、修改旧配置或重建账本清零额度。
+配置只存变量名，不打印或保存密钥。隔离账户的 User 环境不是桌面用户环境。文献来源使用 OPENALEX_API_KEY、OPENALEX_MAILTO、CROSSREF_MAILTO 和可选 SEMANTIC_SCHOLAR_API_KEY。
 
-memory 声明 hybrid 本地资源或明确的 lexical_baseline。parser 声明固定版本、资源路径与清单 hash。Windows 的运行、缓存、模型与解析资源位于 D 盘仓库外。
+| 配置项 | 操作要求 |
+|---|---|
+| campaign / hard_budget / control.limits | 共享 campaign 汇总研究、辅助判断和 Subject；同时核对 run 的调用、token、费用、执行及网络限制 |
+| model limits | 输入预算取配置上界和窗口扣除输出/余量后的较小值；保守估计包含消息封装，不当作实际 tokenizer |
+| memory / parser | 显式选择 hybrid 资源或 lexical_baseline，固定资源路径、清单 hash 和 parser 身份 |
+| analysis.container | 固定 Docker executable/context、image digest、CPU、内存、PID 与超时；镜像预装依赖，执行断网 |
+| paper | 需要 PDF 时显式配置 Tectonic，缺少编译器不能以草稿冒充 PDF |
+| model_call_recovery | P24-X18 恢复策略 v2 自动处理符合条件的研究调用，最多两次同输入替代，延迟 [5, 30]；v1 仍须显式恢复。preflight 展示实际有效授权；历史缺项不回填旧 config |
 
-P24-X12 的 `literature_sources` 可以使用 `arxiv`、`openalex`、`crossref` 和
-`semantic_scholar` 的任意非空子集。provider 凭据只通过环境变量注入：
-`OPENALEX_API_KEY`、`OPENALEX_MAILTO`、`CROSSREF_MAILTO` 和可选的
-`SEMANTIC_SCHOLAR_API_KEY`，不得写入 config、run 或 Git。每个来源独立记录速率、
-Retry-After、cooldown、失败类别和缓存命中。跨进程 journal 属于新 run 的运行证据，旧
-run 不读取新 provider 状态。
+USD campaign v2 中 Subject 的 billing_policy/ledger_path 指向同一研究账本。局部比较额度包含于总额，旧独立账本按其原契约读取；跨版本付费续接要求共享 campaign。发送前预留，响应后结算，未知调用保留预留，重启不清零。
 
-发现阶段在统一适配器边界记录 provider 能力。401/403 会在当前 run 内标记为
-`quarantined`，后续 query plan 自动过滤该来源且不重复发送；429、5xx 和 timeout
-只进入有界 cooldown。已生成的 query plan 不改写，执行时写入
-`provider_quarantined` 的 synthetic unavailable attempt。检索与全文 route 的能力状态
-分开维护，全文访问失败不移除发现来源。
+已授权的供应商价格或返回别名变更通过 campaign_pricing 的 amend_usd_campaign_pricing / amend_usd_response_alias 保存旧账本及绑定 hash，只追加记录，不改旧费率、总额或旧 run 权限。模型/配置变化需要新冻结配置；检查点机制不做通用配置迁移。P24-X18 的恢复授权单独追加在独立 continuation 中，旧冻结 config 保持原样。
 
-全部来源因认证或权限故障不可用时，搜索 receipt 的状态为
-`inconclusive_provider`，保留 provider snapshot 和原始 attempts；这不是
-`no_seed_found`，也不是科学拒绝。设计阶段可以带着明确的 open questions 继续，不能把
-缺失来源写成支持性证据。
+## 通用容量与共享金额预算（P24-X34）
 
-补充检索失败时按以下顺序处理：继续健康来源；完成有界的查询改写和一次引用扩展；
-最终写入 `inconclusive_provider`、`no_seed_found`、`no_relevant_candidate` 或
-`partial_fulltext_unavailable`。补充查询达到确定性上限仍未闭合时，保留 `accepted_with_open_questions` 和完整缺口记录，允许 Proposal/设计继续，但缺口只能作为限制或未决问题，不能写成支持性证据；后续检索入口仍保留。只有证据级补充完成全文、原子和关系复核后才能关闭
-缺口。停滞检测使用完整 coverage 语义状态；gap hash 或排列变化、重复解析同一来源都不
-算新增证据进展。运行时以历史最佳 accepted `(atom_id, relation)` pair 集合比较 coverage：
-只有严格新增 pair 才把无进展计数重置为零，相同、回退或仅 gap 顺序/hash 变化各计一次；连续两次
-无净新增即停止补证候选并进入 open-question Proposal 路径。Graph merge 只保留当前 query
-plan 仍包含的 `(atom_id, requested_need)` 历史 accepted relation；invalidated Evidence 不
-会因此重新变 active，完整 accepted Gate 仍要求 active Evidence。coverage 完整但所缺 active
-关系均有 invalidated Evidence 记录时，Proposal 仍按 open questions 接收，并显式记录失活关系
-和限制；缺少历史记录不能借此通过。工程进展、科学评审和真实费用分开
-报告；preflight 或 fake provider 通过不等于真实论文检索成功。
+开发运行可在配置中指定 `model_capacity`，格式为 `edara.model-output-capacity-profile/v2`，并绑定 `work_policy: budget_and_progress` 与原 campaign。`quota_policy` 为 `shared_cost_only/v1`。`roles` 必须覆盖所有研究角色；每项包含冻结的 `identity`、`base_url`，以及 `initial_max_tokens`、`max_output_tokens`、`model_context_window`、`safety_margin`、`reasoning_in_output`、`source_url`、`source_checked_on`、`verification`。角色身份与端点必须匹配配置；研究流程不判断模型名称。`verification` 区分 `endpoint_verified` 和 `documented_pending_endpoint`，原厂文档不能证明转接端点能力。
 
-analysis.container 明确 Docker executable、context、image digest、cpus、memory_bytes、pids_limit，analysis.timeout_seconds 声明超时。镜像预先具备 Python、numpy 和 scipy。执行时断网，不安装依赖。paper 使用英文，tectonic_executable 明确指定编译器。
+旧运行先从最新合法暂停头正式 repair，再用 `research model-capacity preview/apply` 绑定该 profile。随后执行 `research budget-policy --run-dir ... --expected-state-ref ... --expected-receipt-sha256 ... --reason ...`，将原 USD campaign 前瞻性转换到 `edara.llm-budget-policy/v4`；修改前的回执另存并绑定 hash，历史 attempts、价格和金额不变。命令不发送请求。若中断发生在归档之后、当前账本发布之前，重试只能复用相同归档。运行时必须同时具有容量授权和账本策略，不能只放开一侧。
+
+该策略下累计调用数、输入／输出 token 继续统计，剩余配额显示为 `null`（仅跟踪），不能解释为零余额。 TaskRoot 调用准入使用同一有效策略，不再叠加旧次数拦截；未绑定该策略的历史运行仍执行原次数限制，冻结 TaskRoot 和历史计数不改写。金额仍逐次预留；实际失败、未知请求、跨 repair 和重启的费用持续继承。实验承诺、样本规模、执行与网络资源、超时、幂等及科学 Gate 保留。未绑定的新旧运行继续执行各自原策略。
+
+初始输出量只是起点。确认截断后，各角色共用按前次实际额度翻倍、受端点上限和共享上下文约束的规则，再按账本余额约束请求。空正文且推理耗尽与已有正文的截断均保留真实回执；本版不拼接不完整 JSON，也不添加前缀续写协议。达到容量且无新材料或修复动作时保存无进展诊断。端点明确拒绝由现有 `model_provider_rejected` 路径暂停并保存原错误，不按原参数自动替换；应依据错误重新核定能力后正式授权。
+
+准入报告区分发送前保守计量与供应商实际 usage。当前请求构造器的 `utf8-bytes-plus-framing/v1` 是上界估计，不是实际 tokenizer 计数；不通过历史请求的比例估算别的请求。输入保留完整必要材料，输入、输出预留及安全边际之和不得超过上下文容量。
+
+当前规则、源码与执行范围查询先选择所需 continuation，再读取相应记录；同一固定快照共享轻量解析结果，不保留巨大 repair seed 的解析副本。完整 blob 读取、历史扫描、checkpoint 和投影校验独立执行，不由该缓存代替。性能报告必须分别记录查询与完整准备时间，不能将局部查询倍数当作端到端提速。
 
 ## 启动
 
-```powershell
+~~~powershell
 edara-agent preflight --config <config.json>
-edara-agent research run --topic <topic.md> --config <config.json> --run-dir <new-run>
+edara-agent research run --topic <topic.md> --config <config.json> --run-dir <new-run> --until design_ready
 edara-agent research status --run-dir <run>
-```
+~~~
 
-run-dir 必须为空目录。Windows 下完整运行路径还必须只含 ASCII 字符：隔离 Docling 进程在 run 下建立临时目录，原生 PDF 解析不支持中文路径；创建 run 时在建库和模型调用前检查此项。topic 原文字节保存到运行输入；topic 中的 URL 或重复提供的 --reference URL 是未核验线索。preflight 检查资源和冻结分析镜像；预检通过不证明 API 可达、Reviewer 接受或科学有效。最终 PDF 编译器缺失会报告，不能以草稿代替 PDF。
+`research run --until design_ready` 在首次调度前登记与 resume 相同的持久停止条件；到达受审设计后暂停，必须另行放行才可采集 Subject。不传此参数保持原启动行为。
 
-指定 evidence-prefix 或 proposal-prefix 配置时，预检不要求 Docker 分析镜像或 PDF 编译器；实验目标仍检查冻结镜像。研究端模型凭据、解析器资源、价格和 campaign 剩余预算须在启动前核对。模板研究目标与所选终点一致。
+新配置显式设置 `proposal_consumer: proposal-evidence-routing/v2` 才向新设计提供概率分析和 Subject v3 能力；安装新源码不自动改变旧配置。分析输入、输出指标及每组重复和回合必须采用实际提供的契约，文字描述不能替代执行配置。
 
-W09–W11 收口后，首个真实闭环只允许使用新的 ASCII-only 空 run 目录和现有 API topic，第一轮预算上限为 12 USD，并按当前 provider pricing 同时限制输入和输出 token。启动前逐项核对模型身份、provider endpoint、解析器资源、凭据环境、strict network、campaign 和预算；这些核对必须留在新 run 的 preflight 记录中。运行从 Evidence/Proposal 进入 `exploratory-experiment`，但具体范围由 Policy 在每次设计时选择；scope、理由、输入 hash、Proposal 版本和 StateRef 必须贯穿计划、执行、评审和后续 cycle。真实实验进入前另行通过冻结 Docker digest、断网、资源限制、身份和结果审计探针；Docker 不可用时暂停，不提供宿主机 fallback。该 run 的完成标准是至少一次实验执行、独立结果评审和一个合法的后续 Policy 动作，不宣称科学结论成立。
+run-dir 必须为空，Windows 使用 D 盘仓库外的 ASCII 路径，避免隔离 PDF parser 的路径限制。topic 原文和 reference URL 保存为未核验线索；preflight 通过不代表网络可达、Reviewer 接受或科学有效。
 
-真实运行期间未知发送、权限、状态完整性、预算和工程错误立即暂停；provider 暂时不可用沿用 `inconclusive_provider` 和既有有界恢复。首个 run 结束时必须保留 StateRef、调用和费用、来源、失败及限制，或者保留明确暂停诊断。
+evidence-prefix 和 proposal-prefix 不要求分析镜像或论文编译器；实验目标须核对冻结 Docker 环境及其断网、只读输入、身份和资源限制。Docker 不可用时保留暂停诊断，不在宿主机执行替代分析。具体实验范围由 Policy 提出并经审查，不能由配置模板预定科学结论。
 
-进入 `exploratory-experiment` 前必须另行通过 Docker daemon、冻结 image digest、UID、只读源码、断网、资源限制、退出状态、stdout/stderr 和结果文件探针，并将 `analysis.container` 从 `null` 改为冻结镜像配置。Docker 不可用只能暂停并记录诊断，禁止宿主机 fallback。
+## 暂停与恢复
 
-新运行捕获完整源码清单、配置、模型及 Skill 契约。修改源码后应创建新 run；本轮不提供跨版本迁移。历史 P24-X8 等运行始终使用原冻结 runtime。
+### 原目录继续（P24-X37）
 
-## 恢复
-
-```powershell
+~~~powershell
+edara-agent research pause --run-dir <run> --reason <reason>
 edara-agent research resume --run-dir <run>
 edara-agent research audit --run-dir <run>
-```
+~~~
 
-只在原源码和配置下恢复，恢复默认完整重放审计并执行领域验证。已完成模型调用和已保存响应复用原记录，不重复付费。Subject journal 中 prepared 表示尚未发送；dispatched 无完整响应表示结果不明，不能自动重发；captured 已保存服务商字节，可继续完成提取与结算；received 可复用规范响应。
+pause 向运行中的新 runtime 提交持久请求；当前响应保存后，在下一发送或调度边界停止。请求/确认按 ID 区分，不吞掉后来的请求。旧进程不能热补此能力。首次 Ctrl+C 同样请求协作暂停，再次中断强制退出后仍按 journal 判断请求状态。
 
-研究模型的已发送未知调用同样不盲重试。现有 recover-unknown-model-call 只处理其明确的研究模型调用，要求原状态 hash、调用 ID、理由及冻结恢复授权；它不授权重发未知 Subject 调用。操作前查看实际诊断，不通过改写 journal 解除状态。服务商确认截断后才允许创建新的容量请求；该请求保留原逻辑调用关联，并在 v2 model request 中记录旧参数、新参数、授权上限、上下文窗口和调整原因，旧请求不可改写。
+普通 `research resume` 在原目录、原 run 和原 campaign 中继续，默认不做全历史审计，也不复制历史或建立后继目录。启动检查当前头与投影，实际读取的对象仍校验内容和契约；新提交仍持有写锁并经过业务验证、原子提交。`research audit` 是独立的完整历史检查。
 
-该恢复命令先只读检查冻结授权、原调用与角色、替代链及剩余预算。缺授权、次数耗尽、StateStore 冻结预算不足或身份不符的拒绝不写入 interruption、替代调用、预算预留或运行状态，也不发请求。共享 campaign 余额仍在实际发送前校验和预留；只读预检不锁定其他 run 的余额。已有替代记录按原结果返回，不解除其他暂停。通过预检后才提交既有恢复记录；恢复是显式操作，不是把未知调用改标为未发送或删除旧费用。
+完成核验要求当前活动证据图及其覆盖材料齐备；剩余节点均为 verified 本身不代表材料齐备。旧实现已保存的提前完成决策若缺少这些材料，恢复时追加 `completion_materials_unavailable` 暂停结果并消费该决策，不生成科学完成记录、不重发原模型请求；原决策、失败与费用保留。
 
-上下文管理的原请求、原始研究目标、来源快照、批次、摘要及管理结果存于权威 StateStore。已保存的摘要及独立覆盖检查响应按调用日志复用；最终释放原执行和最后一次管理结果原子提交。检索索引不是恢复前提。history/explain 可查看管理过程，固定历史状态不会混入后来完成的摘要。已注册的结构化列表能力支持按冻结工作项拆分和续批，history 的 work_coverage 显示已完成和剩余项、来源状态与实际调用。成功批次不重发，最终科学提交只发生一次；未知发送不自动重发。context_management_blocked 表示没有满足契约的管理路线。不能通过扩大旧 run 配置、忽略必需材料、缩减研究目标或修改冻结 runtime 解除。
+方向重审后，已退役的 Evidence / Proposal 节点不阻挡当前已核验清单进入全文获取；仍活动的后续阶段节点继续阻止重复启动。阶段判断按固定来源重放旧菜单，既有来源、审查、失败和费用保留。
 
-摘要批次上限同时考虑生成模型和独立检查模型。跨操作复用仅适用于来源全文 hash、片段范围、摘要额度、实现和冻结模型配置一致的已审摘要；history 中的 source_summary_ref 指向原审查记录，当前复用没有新调用及费用。不同的来源或配置必须重新处理。
+源码或 Skill 变化记录为追加的 `resume_implementation` 来源记录，后续消费者按事件固定视图读取它；原请求、旧事件及原生产来源不改写。已准备工作使用保存的输入、Skill 契约和权限；当前实现不得借恢复扩大权限。旧契约不能被当前消费者解释时保留具体错误。已知错误结果须明确修订或重算受影响部分，源码 hash 变化本身不宣布科学结果失效。
 
-列表批次的非法输出反馈只属于该分区；修正时保留已接受条目，不能把其他批次的回答当作修正依据。同一来源此前已提取的原子身份随请求冻结，重复原子在输出适配层处理。查看成功批次时，received 表示响应已经保存且等待父 Skill 的最终科学提交，并不表示请求需要重发。
+未发送工作仍核对原预算与能力后发送；已发送但结果未知不重发。收到响应后按原操作、请求、响应及 reservation 复用，不因提示词模板改动重发。响应落盘而费用未结算时，在原账本锁内幂等补记；已结算只核对，账本缺失或绑定不符停止消费，不新增预留。PDF、搜索和 embedding 资源在对应工作需要时才加载。
 
-上下文计划的 schema 保持 `edara.agent-context-plan/v3`；新计划使用 `implementation=context-manager/v3`，保留 `implementation=context-manager/v2` 的历史读取与验证。支持的列表进入容量管理后优先按工作项拆分或续批；批次目标只计可变列表的规范序列化大小，固定提示、共享条件和契约仍完整保留，并计入实际请求的输入硬上限。单项仅超过批次目标时可继续，完整请求超过硬上限则暂停 `context_management_blocked`。原调用只有一项且截断时保留有界 `context.output_compact`；已有列表的子单项采用 `context.list_compact`。非法输出修正所需的已接受条目和反馈若超过硬上限，同样明确阻塞，不通过拆分丢失约束。成功批次继续复用，只有覆盖原清单全部工作后才提交父 Skill 结果。
+显式 checkpoint restore 和 repair 仍可用于确实需要独立历史分支或工作策略变更的操作，普通消费者修复无需经过它们。新的恢复交接记录引用原授权对象；checkpoint 截断后所需授权原文单独复制一次，不在新记录中递归嵌套旧预览。
 
-连接恢复仅用于能够确认未发送的请求，沿用持久化等待窗口和原预留。HTTP 200 不证明正文完整；不完整字节保留为诊断，不进入科学材料。已收到的空正文或非法 JSON 保留实际费用，并向对应操作提供输出修订反馈。科研模型的服务商确认截断进入 output_management_required，由 Policy 授权紧凑完整重生成；新调用仍受原角色与 campaign 预算约束。截断调用在上下文管理记录中消费，完整调用在科研执行中消费，两者均保留费用，不重复计费。Policy 自身的输出截断也使用有界重生成链，完整目录超限可分页；已保存的导航和决策响应复用，发送未知仍禁止自动重发。
+### 修复后从稳定阶段继续
 
-Policy 材料选择只接受提示中所选 Skill 的目录 `material_id`。模型看到目录 ID、Skill 和说明；
-说明保留候选题名、查询、阅读问题、选中章节和评审语义。`literature.atom.focus` 还展示
-`compatibility_group`，只用于判断哪些材料共享同一评审集合，不能作为材料 ID 输出。
-Kernel 的内部来源引用与依赖仍保存在完整 fixed view 中，不作为可选 ID。材料选择失败时，
-反馈记录所选 Skill、错误 ID 及该 Skill 当前合法目录 ID；核对原始输出和绑定的 fixed view，
-不能把内部 `gap:`、`parsed:` 等引用自动改成目录 ID，也不能改写失败响应。相同计划、材料和
-合法动作下三次输出失败后，运行暂停为 `policy_output_stagnation`；不会自动发起第四次调用。
-普通请求的完整 fixed view 与原请求在 `model_call_prepared` 同一事务提交到 `policy_catalogues`，
-并由原始 `context_ref` 校验绑定；分页先冻结目录，页面请求复用已有目录。两类请求均使用
-`policy_view_ref` 在固定读取范围内读取完整绑定；分页恢复仍限制于原请求展示的目录页，
-不重新发送已保存响应，也不从模型展示内容反推内部依赖。
+~~~powershell
+edara-agent research checkpoint list --run-dir <source-run>
+edara-agent research checkpoint changes --run-dir <source-run> --output <changes.json>
+edara-agent research checkpoint preview --run-dir <source-run> --changes <changes.json> --output <preview.json>
+edara-agent research checkpoint restore --run-dir <source-run> --preview <preview.json> --output <new-branch-directory>
+~~~
 
-Docker 恢复核对既有容器身份、输入和操作记录；不能因为暂时查不到状态而建立替代容器。编译失败保留已接受稿件，修复编译环境后恢复，不重跑实验。
+1. list 从已提交历史识别解析、原子评审、陈述提取完成、关系图构建完成、证据就绪、设计就绪和完整采集点，旧运行也可只读识别。两个证据中间点只保留处理成果，不表示科学准入通过。
+2. 编辑 changes，为每个源码差异填写 invalidates_from 和具体理由；可用值为五个阶段、后续 analysis 或 none。它记录开发者的影响判断，不能让模型自行认定科研兼容。
+3. preview 检查全部前缀、后续失效、未完成调用和实际重做范围，推荐最近兼容点；可用 --checkpoint 指定兼容点。v3 还冻结完整 new_skill_specs，并在 skill_changes 列出变化前后规格。源码、源状态、声明或清单变化后重新预览；旧版本 preview 不能直接用于新恢复。
+4. restore 持有源写锁，重新计算并核对预览，再复制前缀与可达材料，以当前验证器完整重放后追加冻结新 Skill 清单的执行分支；新目录保持 paused。检查后再显式 resume，不自动发请求。
 
-科学拒绝后的局部修订由 Policy 选择，再经联合设计评审。只修改分析计划时可复用该拒绝记录绑定的原采集；修改假设、方法或其他实验字段则重新采集。分析与论文均核对原采集卡，避免把不同题目、条件或重复的数据混用。事后分析修订必须在论文中披露。
+原 run_id/StateRef 表示继承历史，execution_branch_id 区分新执行和计费 scope。原目录保留稳定点之后的失败；祖先回执不重复计费，新调用仍计入同一 campaign。兼容性考虑较早研究轮次已经执行的最远阶段，不能只看检查点名称。
 
-Proposal-prefix 的评审使用固定的 W06 回合预算：最多三组 Reviewer→回应/修订，每次实际回应和对应 Reviewer 结果提交为独立 round，之后由现有 Policy 最多执行一次 `proposal_adjudicate`。裁决制品与真实 round 预算、当前 turn、`run_control` 和下一设计节点在同一 CommitBatch 提交；中断恢复继续原回合，不重复消费 Reviewer 或回应预算。有依据且绑定 Evidence 的 rebuttal 不强制生成方再次修改。`accept_limited` 只开放探索实验设计并保留不可省略的 limitations，不能直接进入 Evidence 或宣称科学有效；`resource_pending`、`hard_block`、权限、来源、预算和状态完整性错误进入暂停。没有新证据、真实错误、来源更正或用户目标变化时不得递归重开完整评审链；新的 reopen fact 必须来自可核验的新事实。
+statements_extracted 和 relation_graph_built 使用 v2 检查点描述符，影响声明仍归入 evidence_ready 阶段。新增 Skill 版本只处理后继新操作；已完成前缀必须按其原版本完整审计，旧 prepared invocation 的消费仍使用其保存的契约与权限。
 
-W06 重开只接受新提交、当前仍 active 且来源/关系身份未被历史裁决链消费的 Evidence，或现有显式人工修订请求与本次评审执行的受影响绑定。仅修改候选文字、视图 hash、receipt 或恢复旧来源不增加回合。重开链固定沿用起点证明，允许按同一非零 fact 连续提交第 1、2、3 轮；期间材料缩减、恢复或增加都不重置已用预算。历史记录、失活 Evidence 和此前裁决保留原样。
+preview 的 inherited_controls 显示设计边界的继承结果。源分支已有当前有效放行、选定检查点保留同一有效执行卡及生产执行/StateRef、依赖仍有效且当前 oracle 支持时，restore 继承该放行；其他情况保留停止条件并清除旧放行，记录原因。子分支无论是否继承放行都保持 paused，须显式 resume。
 
-主动信息需求使用统一 `research_request` 动作。Proposal、实验分析和论文阶段通过现有 Policy/Kernel 菜单发起请求；请求与其 query-plan 节点原子提交，后续检索与证据处理复用现有 Skill 链。父任务返回只提供新的决策机会，不自动关闭 EvidenceGap、重跑原研究或把 metadata 当作 Evidence。
+以下情况须先处理：不兼容的配置/存储/Skill 契约、损坏材料、后续已作废成果、未知已发送 Subject，以及仍活动的源写入者。恢复中断留下 checkpoint-building.json 时禁止 resume，不手动删标记冒充成功。没有兼容点时再从原 topic 新建 run；当前机制不做任意 Schema 迁移。
 
-有效结果提交后，Policy 会在当前任务菜单中看到补证、诊断实验、研究修订、显式论文准备、方向关闭/切换和任务级结束候选。结果 `outcome` 固定为 `positive`、`negative` 或 `inconclusive`，与 `scientifically_valid` 分离；三种有效结果都可继续研究或关闭方向，`prepare_paper` 必须先通过 `paper_ready`，不能按结果值自动写论文。选择继续研究时，`research_cycle` 记录与 turn 在同一 CommitBatch 绑定具体目标、理由、来源结果、保留前缀、受影响后缀和完成条件；同一父结果已有 cycle 记录时不得重复提供。有效阴性结果可使用 `finish_exploration` 正常结束并写入 summary、limitations 和 preserved refs，不建立科学 completion，也不要求论文。新实验设计产生新版本，恢复和 history 继续按 StateRef 读取旧结果、旧分析与旧执行卡。
+### 正式工程修复续接（P24-X28）
 
-Evidence relation 新运行使用 v2。关系审查先为每个 need 独立选择最多三个候选，再执行带
-`requested_need` 的独立 Reviewer pair；同一 statement 被多个 need 采用时分别计入 pair 和调用上界。
-accepted 需要四项关系检查全部通过，insufficient 不得影响同一 atom 的其他 need。coverage 按
-`(atom_id, requested_need)` 保留缺口，不能因另一个 need 已接受而关闭当前 gap。源码或 relation
-契约变化后必须创建新 run；历史 v1 run 不迁移、不改写，使用原冻结 runtime 审计和恢复。
+`research repair preview --run-dir <source> --changes <declaration.json> --reason <reason> --output <preview.json>` 读取暂停的结构或容量工程阻塞；显式开发策略还支持没有 Subject 和未决操作、仍等待放行的 design_ready 停点。后者只接受不使受审设计失效的源码变更，保留受审设计，后继仍暂停。预览冻结源 StateRef、完整源码差异、契约、草稿、响应、费用和恢复次数。完整保存的 received 响应可复用；活动或未知已发送请求、科学拒绝及资源耗尽不能借此重置。预览列出保留、派生、失效和待生成材料，无模型调用。
 
-## 导出与索引
+`research repair apply --run-dir <source> --preview <preview.json> --expected-state-ref <StateRef JSON> --output <child>` 在源写锁与现有 campaign 锁内复制完整历史，追加工程替代关系和唯一后继归属，执行自身要求的完整审计。旧 run 保持不变，旧未完成操作不伪造成功；原 Policy 选择和承诺是新操作的科学依据。相同申请幂等，换目录或预览包装不能产生另一份剩余额度；再次修复仅可从当前后继的最新暂停状态串行进行。
 
-历史查看与人工修订使用同一 StateStore：
+若 repair 已追加唯一后继事件，却在最终审计或目录发布前中断，可在独立进程使用 `python tools/finish_interrupted_repair.py --source-dir <source> --staging-dir <child.repair-building-N> --expected-source '<source StateRef JSON>' --expected-head '<committed StateRef JSON>' --expected-preview-sha256 <preview digest> --audit-cache-dir <cache>` 完成原申请。工具不加载完整 preview，与原申请保持同一源码、claim、目标目录和事件；核对源头、未开始的暂停头、完整科学及完整性审计后才原子发布，并再次发布本机可信缓存。源码或 claim 不符、不是唯一追加的修复事件、已有研究调用、审计失败均拒绝。它不创建新 claim、不重新生成材料，不解除容量重绑或设计暂停要求；已发布且尚未开始的同一目标可幂等核验。此路径避免让大型 preview 与完整审计副本同时驻留，不能用于跳过失败验证器。
 
-```powershell
+后继保持 paused；跨目录容量不隐式继承。按 model-capacity preview/apply 显式重绑，核对 campaign、累计恢复次数和 design_ready 停止条件，再纯计算验证下一请求。兼容性或容量无法证明时停止；不得自动退到更早点重新生成以刷新次数。普通 resume 按上文的原目录恢复规则处理源码变化。原稳定阶段 checkpoint restore 保持其原适用语义。 已转移的源和修复谱系前缀不能再 restore 成另一可继续分支。当前 repair 要求每份来源调用都能证明完整接收及累计生成次数；含无法证明未发送的 transport replacement 源仍拒绝续接，不能通过筛选活动调用隐藏未知尝试。
+
+### 自动有界恢复（P24-X18）
+
+确认未发送的可恢复连接故障自动等待，沿原请求和预留累计最多 600 秒；等待窗口持久化，重启不清零。符合条件的未知研究调用可在有效恢复策略 v2 下自动建立最多两次同输入替代，分别等待 5、30 秒。旧策略 v1 仍走显式恢复；重启后的普通 resume 遇到未确认的已发送请求保持暂停，不自动进入替代发送。Subject 未知调用不自动重采样。预算或次数耗尽、非适用故障时保留暂停和诊断。600 秒只约束未发送的连接等待；已发送后的响应读取超时由冻结模型容量对应的 transport 配置决定，另行记录。分批或摘要恢复保持原请求及已成功结果，仍检查当前工作是否允许继续。
+
+旧运行可在 paused 状态通过 `research recovery enable` 追加明确恢复授权；该入口不改祖先 config，不扩大原总预算，也不解除设计讨论边界或自动 resume。每次自动替代记录原因、原请求和替代链；保留未知调用的原预留，新请求独立计费。
+
+~~~powershell
+$recoveryStatus = edara-agent research status --run-dir <continuation> | ConvertFrom-Json
+$recoveryStateRef = $recoveryStatus.state_ref | ConvertTo-Json -Compress
+edara-agent research recovery enable --run-dir <continuation> --expected-state-ref $recoveryStateRef --reason 'Enable the approved bounded recovery policy on this continuation.'
+~~~
+
+--expected-state-ref 必须传入完整 JSON，包含 schema_version、run_id、sequence、sha256；此处使用 status 顶层的当前 state_ref，不能只传 hash。状态变化后重新检查并获取 StateRef。
+
+### 调用状态与恢复
+
+状态中的 `model_delivery` 分开报告累计连接尝试、已准备请求、记录的发送、替代请求/发送、已保存回答及待消费回答。`committed_output_reuses` 只统计已提交的输出复用记录；同一次调用的回答重复读取没有独立持久计数，`same_call_response_replays` 保持 `unknown`，不得拿已保存回答数代替复用次数。
+
+| 状态 | 处理 |
+|---|---|
+| 确认未发送 | 可恢复连接故障自动等待，沿持久窗口与原预留，最多 600 秒 |
+| prepared | 依 journal 继续合法发送 |
+| dispatched 且无完整响应 | 保留未知状态与预留；研究调用按有效 v2 授权有界替代，v1 显式恢复；Subject 不自动重采样 |
+| captured / received | 复用已保存原字节或规范响应，继续校验、结算和归约 |
+| committed | 复用已提交消费结果，不重复消费 |
+
+recover-unknown-model-call 保留显式研究调用恢复入口，要求原状态 hash、call ID、理由和有效恢复授权。先检查调用种类、替代链及预算；拒绝不写替代或新预留。已有替代幂等复用，不解除其他暂停。该入口不授权重采样未知 Subject。
+
+HTTP 200 不保证正文完整。错误字节、空正文、非法 JSON 和实际费用保留；只有服务商明确截断才进入有界完整重生成，不能拼接半截 JSON。Docker 恢复核对既有操作与容器身份，不因暂时查不到状态就另建容器。
+
+### 停在设计讨论点（P24-X19）
+
+~~~powershell
+edara-agent research resume --run-dir <continuation> --until design_ready
+~~~
+
+该边界持久化；当前受审执行卡就绪后暂停并报告 oracle 支持情况，不发 Subject 请求。重启或普通 resume 不解除它。设计讨论并确认放行后，使用当前状态和执行卡提交授权：
+
+~~~powershell
+$releaseStatus = edara-agent research status --run-dir <continuation> | ConvertFrom-Json
+$releaseStateRef = $releaseStatus.state_ref | ConvertTo-Json -Compress
+$executionCardSha256 = $releaseStatus.stage_boundary.design.execution_card_sha256
+edara-agent research stage release --run-dir <continuation> --execution-card-sha256 $executionCardSha256 --expected-state-ref $releaseStateRef --reason 'Release the reviewed current design after discussion.'
+edara-agent research resume --run-dir <continuation>
+~~~
+
+--expected-state-ref 使用 status 顶层完整 StateRef JSON，不使用 stage_boundary.design.state_ref 中的生产状态。release 自身保持 paused；随后 resume 才继续原有采集准入。提交 release 时卡或当前 StateRef 已变化则拒绝，卡修订后旧 release 不放行新卡。检查点继承规则见上文；释放边界不覆盖预算、oracle 能力缺口或科学拒绝。
+
+真实续接核对当前 run、恢复授权及 design_ready 停止条件，沿用原 20 USD campaign，局部验证 1 USD 包含于总额，不能重建账本清零。设计就绪前不放行采集；工程故障时保存实际停点和费用。修复日志、路由或消费者后，默认在原目录 resume，保留失败与尚未提交的响应。源码变化本身不要求复制运行；需要显式更换工作策略、配置授权或回退重算范围时，才使用相应 repair、容量或检查点入口。
+
+## 材料与上下文排障
+
+Jev 只增强自由选段；完整章节请求保持全文。每篇最多六段，六段以内不调用模型。发送前冻结全部合法候选、批次和费用；每批最多十六题，完整段落不拆分，输入预留 24k、输出核算 4k、余量 4k。超限、缺批、非法答案或预算不足明确暂停，不缩小候选或降级。
+
+已观察到的 score/概率分别保留两位小数，验证按每项 ±0.005 的舍入区间检查可行分布与均值；排序保留原 score。局部评价可在新目录按原请求/响应 hash 只读 replay；截断调用的显式容量补做保留旧失败及全部费用，完整成功或未知调用不能借此重发。
+
+证据提取输入的 parsed_index_sha256s 决定完整来源范围：初始提取绑定所有有效解析集合，定向补读仅绑定选定集合。诊断漏读时检查依赖和这份清单，不能只看最近的解析结果。
+
+单缺口补证还须核对新提取与关系评审中的 evidence_gap_sha256，以及它在原计划中匹配的 atom 和 need。新调用只评审该范围，旧版调用仍可能评审全计划；范围外仍有效的 accepted 关系继续用于 coverage，旧 insufficient 判断保留在历史中。新结果必须覆盖绑定候选全集，不能省略不足的配对。不能把候选池缩小误报为完整计划已满足，也不能按原文相同继承不同陈述的 Reviewer 结论。
+
+显式缺口提取返回空 statements 时，先核对 prepared 中的 gap、atom、need、parsed_index_sha256s、实际批次及已保存响应。合法空结果与来源绑定错误、非法响应、截断或 provider 故障分别诊断。P24-X23 的新提取 v5 可将合法 open gap 的空结果保存为集合 v2；关系评审 v4 以 no_statement_candidates_to_review/inconclusive 返回，不发送 Reviewer 请求。既有有效图参与完整 coverage，连续两次无新增仍按原机制停止该补证路线，缺口不关闭。旧版提取可复用 received 响应，但仍须满足保存的契约；不能把空内容伪装成科学通过。消费者修复可原目录恢复，旧失败、响应与费用保留。新增 codec 和 validator 不阻塞恢复，旧数据仍须有可用解释器，必要业务验证不得省略。
+
+方案准入不要求先耗尽补证次数：当前图及其最新覆盖已完成，覆盖仅因开放缺口失效，且图、焦点、证据计划和当前补证分支一致时，独立证据判定 accepted_with_open_questions 可提供进入 Proposal 的选项。人工补证仍须消费新材料；准入不等于方案审查通过，也不放行 Subject。历史菜单按冻结源码重放，旧缺口不会因本次修复自动恢复有效。
+
+provider 认证失败 quarantine，限流与暂时故障有界等待；发现和全文能力分开。补证区分 provider 不可用、无种子、无相关候选和全文不全。连续两次无新增 accepted pair 后停止该路线，带开放问题进入设计评审；材料充分、收益低和预算耗尽不能混成一个成功状态。
+
+context-manager/v3 保持 schema v3，优先对支持的列表拆分/续批。history 的 work_coverage 显示工作项、来源与成功/剩余批次；received 批次等待父 Skill 提交，不代表应重发。完整请求仍需满足硬上限，成功批次不能丢失，全部覆盖后才提交父结果。
+
+摘要和独立覆盖响应从 StateStore 复用；跨操作复用还须匹配来源 hash、位置、额度、实现与模型配置。单项不可分割内容过大时可能 context_management_blocked，保留原目标和材料；实现修复后从兼容检查点继续，不能改旧配置或删必需材料绕过。
+
+Policy 选择只能使用所选 Skill 的目录 material_id；compatibility_group 不是 ID。失败反馈应核对 frozen fixed view，不把内部 gap/parsed 引用自动改成目录 ID。相同计划、材料和动作下三次输出错误进入 policy_output_stagnation。
+
+Proposal 实验的结构输出 repair 保持原先冻结的 experiment_scope、scope_reason 及来源绑定，菜单仅提供对应原范围。改变 scope 应通过新的设计决策，不在格式修复中改写。
+
+X27 新决策保存完整 campaign 账本和授权证据，Policy 使用 task 与真实 campaign 的共同余量。状态中的历史 task 余额与捕获时 effective_budget 分别展示，后者标注 as_of_state_ref，不能当作此刻供应商账单。新实验在采集启动和恢复时重新保存 collection-budget-admission，预算不足保留原承诺、已有响应及诊断，新增 Subject 为 0；改额度须重新经过 Policy 决策。未收到且可能已发送的请求保持未知费用，不自动重发。
+
+P24-X26 新版实验在设计前要求 Policy 提交实验承诺。完整 `research export` 的 `execution_preflight` 汇总当前有效设计的规模、同卡响应复用、费用估算与能力缺口；快速 `research status` 不生成该预检，未指定历史 StateRef 时附带当前 campaign 账本；原实验和修订的科学内容不由预检改写。采集达到承诺上限会保留已有响应并暂停，普通恢复或结构修复不能提高额度。新版本路径仍须经过联合科学审查与原 `design_ready` 放行边界。
+
+新版主动补证把具体问题、用途、目标字段、完成条件和返回节点写入原子 research request；模型响应、返回和预算身份都保留在原账本和状态历史。同方向、同制品类型和字段共享语义额度，改名或换哈希不重新分配费用。普通 chat 与 Jev 检索调用都绑定该额度；实际查询尝试还计入 campaign，因此从较早检查点恢复不能增加三次查询额度。已收到响应按原请求复用；未知调用保留费用，不能作为零成本重试。查询额度归属从 prepared_state_ref 的历史状态读取，原始请求则按调用日志的精确引用读取；请求在该状态之后创建，不能在之前的固定视图中读取它。
+
+真实零结果、来源不可用和覆盖仍有缺口分别返回；返回包含材料引用与原完成条件，不能自动关闭科学缺口。未发送请求撞到金额或跨恢复次数上限时保留明确暂停，不伪造执行或模型回执。扩展实验生成新的承诺和设计；修订与最终联合审查都接收绑定结果及 Policy 目的。先补证再修订可以来自同一结果，各消费者绑定其决策时的意图。 无新增材料的返回沿不可变 Policy turn 绑定原结果动作；请求创建于选择提交之后，不能要求这两个 StateRef 相等。后续修订或扩展仍须产生新的 Policy 决策。以上路径已完成 P24-X26 本轮定点检查；真实设计和反馈闭环单独报告，Feature Registry 在真实交付完成前保留实施中状态。
+
+P24-X25 的新版 Proposal 先生成完整分片，材料和步骤批次截断时优先二分；不可再分的片段才在授权内提高请求额度。每个叶片最多三次实际生成，同一复合操作最多十二次额外恢复调用。新版骨架反馈列出缺少、多余字段及执行目标的错误值；片段仅在自身契约要求的位置携带 schema_version，不自动移除模型多写的字段。反馈版本持久化在原始请求中，审计按保存版本重建；无标记的旧分片仍使用原提示和错误文本。叶片格式修复留在同一组合操作内，保留成功前缀；同一 invocation 重启从原日志复用响应，计数不清零、不重新付费。旧分片版本的整体契约失败仍按原规则标记耗尽。X27 的 parts/v4（设计 v10、修订 v6）按字段责任重开实验与联动修订的局部草稿：完整未验证候选及来源进入反馈，已接受内容只能修改诊断涉及的字段；不可定位的错误不能猜测修复。成功二分决策、叶片计数和额外恢复计数均保留；跨 repair invocation 不另起整轮刷新额度。新版联动修订将完整有效的假设、方法绑定到每个实验片段；假设变化由代码重绑方法引用，受影响片段失效并保留累计调用。旧 parts/v3 的请求、局部诊断和最终失败顺序保持原样。科学材料或修订输入改变后才能开启新组合。每次请求仍经过原日志、费用预留和响应保存；达到次数或额度上限时保留阻塞，不能重复相同请求期待通过。
+
+容量变化使用 `research model-capacity preview --run-dir <paused-successor> --profile <profile.json> --output <preview.json>`，再用 `research model-capacity apply --run-dir <paused-successor> --preview <preview.json> --expected-state-ref '<StateRef JSON>' --reason '<reason>'`。preview 不调用模型；apply 追加独立分支的不可变容量授权，不改冻结配置，也不自动启动。只允许暂停且无活动请求的新后继，绑定原配置、预算、模型身份、状态和能力来源。当前 profile 保留 Proposer 初始 32768，授权上限 131072，窗口 1048576、输出预留 131072、余量 512；输入上限、模型、推理参数、其他角色、Subject 及累计预算不变。
+
+授权、上下文、请求验证、预留、客户端超时和状态使用同一个有效额度入口。实际请求还受剩余上下文、role/任务 token 与 campaign 余额限制。历史状态按当时授权审计；同目录重启保留分支授权，跨目录 restore 后必须重新 preview/apply，不能隐式继承。状态 `model_output_capacity` 显示当前授权引用与有效 Proposer 额度。
+
+
+PDF parser 使用同一固定 bootstrap 做预检和 -I -B 隔离运行，不依赖 PYTHONPATH。重试身份绑定 PDF、获取索引、配置、parser fingerprint 与来源状态；相同失败不反复建立新解析节点。部分成功只消费成功子集，失败继续作为缺口。
+
+## 科学修订、分析与结果
+
+分析计划 v2 不接收模型提供的权威 expected。采集前 oracle 检查结构化定义；当前参考 registry 为 mean-judgment-v1，支持范围以 oracle_capability 为准。缺口保存为 analysis_capability_unavailable，补足最小参考实现后冻结源码，从兼容点重新通过受影响准入；不能把原课题改成均值示例来绕过缺口。 开发策略选择分析生成 v3。格式恢复按已保存响应的实际结构错误区分工作；不同错误可继续修复，不受外层三次限制。遇到相同义务、相同修复动作且无新输入时，也保存 development_no_progress；普通 resume 不重新付费。设计仍在等待放行时，可以提交正式科学修订并执行重审；这不放行 Subject。新执行卡再次到 design_ready 后仍持久暂停。修订分析计划可以复用仍有效的采集响应，采集条件改变则必须重新核对请求身份和采集。
+
+主分析和独立实现隔离，权威 expected 对实现及代码 Reviewer 隐藏；固定案例应检出共同错误。结果科学拒绝经 Policy 选择补证或研究修订。仅分析计划改变且采集设计不变时，可复用原拒绝绑定的完整采集并披露事后分析；其他设计变化按依赖重采集。
+
+Proposal 评审最多三组回应与评审，之后最多一次裁决；重开必须绑定新事实或受影响的显式修订。文字、receipt 或恢复旧来源不能重置预算。accepted_with_open_questions/accept_limited 保留限制，不授予完整科学接受。
+
+正面、阴性和不确定的有效结果均可继续、关闭方向或形成结束报告。继续动作必须实际执行并绑定目标和完成条件，论文需另过 paper_ready。纯写作修订只重做写作，编译失败保留已接受稿件，不重跑实验。
+
+## 历史、修订、导出与索引
+
+~~~powershell
 edara-agent research history --run-dir <run> --state-ref '<StateRef JSON>' --format text
 edara-agent research diff --run-dir <run> --from-ref '<StateRef JSON>' --format text
 edara-agent research explain --run-dir <run> --artifact <sha256> --format text
-edara-agent research revision preview --run-dir <run> --artifact <sha256> --instructions '<revision request>' --format text
-edara-agent research revision apply --run-dir <run> --artifact <sha256> --instructions '<revision request>' --expected-state-ref '<preview StateRef JSON>'
-```
-
-preview 不调用模型、不提交事件，报告记录依赖上的确定影响与仍需科学判断的部分。apply 只在持久暂停或完成且没有未处理调用时追加请求；StateRef 变化后必须重新预览。当前支持模型 Skill 的主产物，存在多个有效生产执行时使用 --execution 指定 invocation_id；原始来源和确定性输出通过修订其上游处理。resume 使用原配置及剩余预算，由 Policy 选择后执行。产物实际变化后重新计算影响并重做受影响评审；返回相同产物时保留新执行记录并复用仍有效的下游。完成记录始终绑定其原状态，修订不会改写旧结论。
-
-首次 Ctrl+C 请求协作暂停：当前请求返回并持久保存后停止后续调度。再次中断强制退出后，恢复仍按逐调用日志处理，不能将已发送但结果未知的请求当成未发送。
-
-```powershell
+edara-agent research revision preview --run-dir <run> --artifact <sha256> --instructions '<request>' --format text
+edara-agent research revision apply --run-dir <run> --artifact <sha256> --instructions '<request>' --expected-state-ref '<preview StateRef JSON>'
 edara-agent research export --run-dir <run> --output <export.json>
 edara-agent research export --run-dir <run> --output <export.json> --paper-output <paper-dir>
 edara-agent rebuild-index --run-dir <run>
-edara-agent rebuild-index --run-dir <run> --state-ref '<StateRef JSON>'
-```
+~~~
 
-导出保留固定状态、科学材料、模型原始响应、Subject 调用审计及费用。完整论文交付包含英文 LaTeX、BibTeX、claim 追踪及 PDF；未完成状态不得标为科学完成。输出目录必须满足命令的空目录要求。
+revision preview 不调用模型、不提交事件；apply 在稳定暂停/完成且无未处理调用时追加修订请求，状态变化后重新预览。当前支持模型 Skill 的主产物，多生产执行时用 --execution 指定 invocation_id。同产物的新执行可复用仍有效后缀，旧完成记录不改写。
 
-独立科学与上下文镜像及其 CLI 已移除。StateStore 内部引用表、检查点和检索索引可重建，权威审计与原始材料不修改。status、audit、export 支持完整 JSON 的 --state-ref；历史 status 不混入当前 campaign 账本。状态读取、导出和审计不调用模型。快速 status 的 full_audit_not_run 不表示完整审计通过。新 runtime 拒绝与源码清单不同的 run；使用历史冻结环境审计旧 run，不给旧记录补造新契约或新结论。
+稳定暂停提交的显式人工修订，若全部待办都是其影响范围内尚未执行的后裔，可先进入原 Policy 修订菜单；不抢占已有请求，也不在提交时改写旧制品。修订失败只提供同请求修复或暂停，不回落到旧待办。成功提交沿原依赖规则失效旧节点，即使内容不变也不重绑旧待办；仍有效的已完成后缀可保留。历史菜单按冻结消费实现重放。
 
-rebuild-index 从权威记录生成新的本地检索索引，完成后原子替换当前索引；原索引损坏或缺失不阻止重建。索引格式不符时明确要求执行此命令，不在旧表上静默继续。指定历史 --state-ref 时只建立临时索引，不覆盖当前文件。删除索引不删除历史事实、冻结的请求正文或调用日志。
 
-## 排障与验证
+status/audit/export 支持固定 --state-ref；历史查询不混入当前费用。普通运行读取要求源码匹配，跨版本检查点入口提供显式历史检查，不给旧事件补造新契约。rebuild-index 从权威材料重建；指定历史 StateRef 时只建临时索引，删除派生索引不删除请求与事实。
 
-活动 API analysis 启动前必须在 analysis plan 声明 `oracle_registry_id=mean-judgment-v1`。Harness 从冻结 observations 生成并保存 oracle registry（版本、来源、生成时间、analysis plan hash 和 registry hash）；implementation、Reviewer 和 trial/formal manifest 只接收去掉 expected 的 plan。registry 缺失或 hash/案例不一致直接阻塞。`known_cases` 只用于诊断，不能替代 registry。Claim 的值、单位、双边范围和 review outcome 仍由独立 Reviewer 复核，代码只做结构与冻结材料绑定检查。
+完整导出包含科学材料、调用审计引用和历史费用快照；当前 campaign 总额通过无历史 StateRef 的 status 或共享账本报告读取。交付需要独立重建新版字段修复时，应一并保存公开读取接口取得的局部草稿、科学升级记录、预算依据和对应原始请求/响应。design_ready 的正常暂停不代表整项研究完成：用当前卡、独立整体 Review、预检及 awaiting_release 判定设计交付，不能以导出顶层 completeness 代替。论文交付包括英文 LaTeX、BibTeX、claim 追踪及 PDF；未完成状态照实导出，不标成科学完成。
 
-先查看 status 的 reason_code、预算和未完成调用，再定位具体操作。科学拒绝通过研究修订或新证据解决；格式和绑定错误在对应操作修复；缺失资源保留真实状态。不要改写历史原始响应、失败尝试或 Reviewer 结论。
+## 显式本机审计缓存
 
-新运行使用 edara.agent-run-control/v2。程序异常的类型和消息与 engineering_failure 暂停一起提交；重启后 status 仍能读取诊断。恢复不删除该历史控制事件，旧状态查看仍能看到当时的错误。
+开发运行可在配置中显式设置 `work_policy` 为 `{"schema_version":"edara.research-work-policy/v1","mode":"budget_and_progress","identity_rule":"scientific-lineage-and-atomic-duty/v1","progress_rule":"source-bound-obligations-and-actions/v1"}`。已有运行使用 `research repair preview --work-policy budget_and_progress`，再以该预览执行正式 apply；普通 resume 不切换策略。绑定后，设计生成及整体 Review 不再按三次／十二次停止，历史费用、失败、成功材料和调用身份继续保存。`development_no_progress` 表示相同来源义务上的同一修复动作已失败，应由开发代理复现并修复，普通 resume 不能重复付费碰运气。 若依赖响应仅多出准确匹配的 schema_version 标签，正式 repair 可绑定已有原始响应的确定性转换，避免重新生成；转换不改变失败记录和费用，也不免除独立覆盖审查。科学拒绝仍进入科学修订和重审。未绑定策略的历史调用保持下文所述原有次数规则。 完整状态导出的 `work_admission` 显示各角色及全局调用、token、执行、网络和 helper 限额；共享 campaign 仍在每次发送前检查，不能将旧分支或旧快照余额当成可新增授权。
 
-2026-09-18 风险课题真实 run 在证据响应已收到、归约尚未提交时因重复 qualifiers 暂停。该 run 保持冻结且监测关闭；工作树中的输出规范化修复仅用于新源码的新 run，不能写入旧冻结包或修改 source manifest。再次真实验证应从原 topic 创建新 run，先核对共享 campaign 的累计费用和剩余授权；旧 run 的费用和失败不重置。本轮工程修复先完成离线验收，不自动启动真实请求。
+`research repair apply`、`research model-capacity apply` 可添加 `--audit-cache-dir <absolute-external-cache-dir>`。目录必须在 run 之外，使用本机可信目录；缓存和新增测试、运行证据可放在空间充足的磁盘。未指定时仍完整审计，独立 `research audit` 始终完整审计。上述显式审计路径在源码变化后完整重放；普通 `resume --audit-cache-dir` 兼容接收参数并报告未使用缓存，不因此启用历史审计。
 
-pytest 统一使用：
+命中仍扫描全部已绑定前缀的事件、对象、外置 blob、投影和 checkpoint；只有未变前缀的业务验证计算可复用，新增尾部执行全部验证。函数身份采用规范化的可执行代码与独立源码 hash，避免导入路径写法和 Python 进程 hash seed 造成误失效。缓存缺失或源码、算法、validator/codec 身份不符会报告原因并回到完整审计；绑定历史发生变化则报完整性错误，不通过删除缓存自动掩盖损坏。运行输出记录阶段耗时、事件进度、模式、命中原因及扫描／重放数量；提速只按实测报告。repair staging 的已验证证据在最终目录发布后重新绑定，不把 staging 路径缓存当作最终目录凭据。若后继运行尚未准备新调用便发现工程问题，可从该暂停头再次正式 repair；此时原样转移种子、策略和目标 Skill，不新增工作身份、不清空历史。
+
+未绑定开发策略的 X29 依赖声明与覆盖审查继承原复合操作的累计额度；已成功片段复用，声明使用 execution owner，不建立新 owner 获得次数。X30 的阅读记录、覆盖审查和跨批核验属于一个有界整体 Review，只有真实最终调用能给出整体结论。不能把局部空问题列表、覆盖 ID 齐全或缓存命中解释为科学接受。未绑定 P24-X34 的历史路径继续使用原冻结模型、推理、输入和输出授权；旧 Reviewer 不继承旧 Proposer 的输出扩容。
+
+普通消费者修复验证后使用原目录 resume，已收到的响应直接按保存输入消费。若明确需要创建 repair 后继，则从最新合法暂停头生成 preview，核对来源、成功片段、失败和费用，再 apply；后继按实际暂停原因重绑容量。无进展或未知请求等阻塞不能靠重复 resume 消除。
+
+## 诊断与验证
+
+先看 status 的 reason_code、未完成调用和预算，再定位制品/请求。engineering_failure 保留异常类型和消息；原生 HTTP 错误在 control/provider_errors 中保存请求引用、账本 ID、错误样本与 hash，旧缺失正文记 unknown，不以再次请求补造。
+
+~~~powershell
+python tools/test_runner.py run -- <affected-tests> -q
+~~~
+
+默认使用 fake provider 和固定 fixture，临时目录在仓库外。先定点验证，公共契约收敛后按影响范围回归；只有安装、依赖或打包变化时增加安装检查。全量、补跑、Docker 隔离、真实付费研究和论文 PDF 分别记录，具体证据见 [评价与验收](../evaluation/README.md)。
+
+X28 新版分片使用代码装配共享定义；可解析结构错误只允许基线绑定的字段替换。状态展示须区分旧操作被工程替代、兼容草稿复用和当前待生成内容。context-manager/v4 在摘要前检查父请求可行性，成功提取独立保存，覆盖失败不重复提取；封顶且没有改变策略时停止。单请求总传输时限取现有冻结 timeout，helper 累计活动上限取原三轮提取与覆盖调用时限之和。新 delivery/v3 的耗时保存在原响应包，未知耗时保持未知；辅助调用不能依靠重启刷新活动预算。 新版 helper 仍受三轮限制，活动上限冻结为三倍提取与覆盖审查 timeout 之和；本配置为 8100 秒，不使用 Proposal 的十二次额外恢复额度。总传输时限同时覆盖连接、重试、TLS、发送、响应头和响应体；同步系统 DNS 的耗时计入同一时限，超时返回后不再发请求。
+
+A pause after a corrected dependency declaration can be repaired without generating it again. The successor retains the old independent findings and the newer declaration, then requests its missing source-bound recheck. Historical requests without dependency recheck v1 retain their original admission and replay behavior.
+
+Development configurations can select `context_wire_encoding: "utf8-structured/v1"`. Existing runs bind it with `research repair preview --context-wire-encoding utf8-structured/v1` and formal apply; preview v4 and continuation v7 retain the unchanged scientific repair seed and original campaign. Omission inherits a prior explicit selection; historical views without it retain the old algorithm. Every actual request still passes the frozen byte-plus-framing bound. Completed dependency coverage is included in necessary lower-bound checks before further paid dependency work.
+
+当完整直接 JSON 已能容纳，而已记录的结构化依赖审查持续截断时，可通过正式 `research repair preview --context-wire-encoding utf8-readable-first/v1` 和 apply 绑定直接表示优先策略。恢复请求必须携带准确的截断来源，并在原输入授权内真正采用直接 JSON；超限时不能把同一结构化请求换名发送。其余普通请求在直接 JSON 超限时仍可使用无损结构编码。两者均继承历史费用、失败和工作身份，模型、推理和输出授权不变。不能因改变编码就宣称科学审查通过。
+
+
+## 完整输入优先的开发运行（P24-X35）
+
+已有运行使用 `research repair preview --work-policy budget_and_progress_full_input`，核对并正式 apply；普通 resume 不切换工作策略。新建运行可显式配置 `work_policy` 为 `{"schema_version":"edara.research-work-policy/v2","mode":"budget_and_progress","identity_rule":"scientific-lineage-and-atomic-duty/v1","progress_rule":"source-bound-actions-and-policy-alternatives/v2","input_strategy":"full_first"}`。容量仍通过现有配置与正式授权绑定，不根据模型名称猜测端点能力。输出起点取冻结容量配置；后续扩容继续由现有通用规则和预算预留决定。
+
+复核完整来源请求、成功片段继承、真实最终审查回执及旧意见处置，再检查执行卡与 `design_ready` 持久暂停。结构化档案中的完整或分批模式只是实际输入路径，不代表科学通过。记录本地估算与供应商实际 token 的区别，以及各阶段调用数、耗时与累计 campaign 费用。实验 release、Subject 采集和 push 均需要各自已有授权；设计链测试不授予这些权限。
+
+恢复记录较大时，状态 digest 逐段处理相同的 canonical JSON，字节编码和历史 hash 不变。若已提交的恢复停在审计阶段，发布工具可通过显式 `--audit-changes` 声明使用不使 `design_ready` 失效的审计源码修复；完整验证后只发布原暂停记录。该声明只用于完成原发布；发布完成后，普通 resume 会记录当前消费实现。需要改变原策略或权限时另走对应的显式授权入口。
+
+新建 engineering repair 使用 recovery handoff v2，只记录当前恢复授权的 ObjectRef、作用域和原策略；原授权必须存在于完整保留的前缀并通过字节校验。它不再次嵌入原 JSON/base64，不重置调用、费用或未知请求。旧 handoff 及 checkpoint 恢复继续按原格式验证。
+
+审计内存只缓存最多 32 MiB 的原始字节；未缓存内容仍逐次读取并验证，全部依赖仍进入可信缓存证明。repair 先完成或命中源目录完整审计，再把同进程已验证的前缀结论用于副本；副本仍扫描全部历史对象、事件链和依赖，并重建、检查投影。新源码无有效缓存时仍完整执行业务验证。若已有唯一 repair claim 在提交前因审计工程错误中断，可显式提交不使 design_ready 失效的 audit_changes，完成原 claim 并保持原执行源码绑定、暂停状态及原费用。完成发布后可用普通 resume 记录当前消费实现；若尚有未完成发布或原 campaign 所有权冲突，先处理该具体状态，不通过重复发送绕过。
+
+
+## P24-X36: received Review recovery
+
+The explicit repair path (not the default for consumer-only fixes) may retain a pending Review invocation and its saved responses when only the consumer needs repair. This continuation preserves call identities, requests, original usage and the original capacity reference; it permits no new requests before consumption completes. The native loop then pauses with `capacity_reauthorization_required`, including after a restart between commit and pause. Use the existing capacity preview/apply before normal continuation. Zero additional spending is measured from journal and campaign differences, not by erasing execution usage. This explicit path still audits and copies prefixes; ordinary in-place resume does neither and reuses the saved response under its original authorization.
+
+显式 repair 预览逐次核对保存的请求、响应与调用身份；普通恢复不以重新生成的提示词作为响应复用条件。只有已明确收到响应且没有未知请求时，`research repair preview/apply` 才选择保留待消费 Review 的修复类型。核对 preview 的原 turn、容量引用、工作策略和 campaign lineage；apply 后先让 native 消费者提交原意见，再按暂停原因通过原容量接口绑定后续输出起点。接收意见成功仍然表示未决科学意见，不能当作审查通过。
+
+新建开发配置可显式设置 `proposal_consumer: proposal-evidence-routing/v2`。已有运行的普通 resume 可追加当前消费实现来源，使用 proposal-evidence-routing/v2 处理合法多对象意见；原响应、Skill 契约和权限保留。改变科学输入或工作策略仍须使用对应的修订/显式绑定入口。补证请求继续使用现有 `research_request/evidence_need`，Policy 提供本次关注意见，原账本及全部引用仍进入模型输入。没有新来源或新处置的重复动作被排除；其他科学修订选项继续开放。
+
+概率分析计划选择 `probability-item-paired-v1`，按提供的结构化能力说明填写参数，不依靠代码推断阈值、成本或统计界限。采集计划 v3 明确填写每个 turn 的全部字段，`seeds` 中的 null 表示未指定供应商采样 seed。预检报告给出实际唯一请求数和按请求分别舍入的费用估计；文字描述不能覆盖该枚举。设计阶段验收不执行真实 Subject，也不等同于 Docker 结果闭环验收。
+
+恢复时只把原任务授权范围内的已安装 Skill 提供给调度器；增加无关 Skill 不阻塞旧待办，也不扩大旧权限。新完整及分批 Review 在首次模型调用前保存一次绑定 invocation 的完整输入快照。恢复优先读此快照和已发送批次，已收到的调用不重新进行容量准入或发送；未发送部分仍检查当前有效授权。没有快照的历史记录可由保存请求重建完整来源；若原来源不足且当前重建内容无法匹配原根 hash，明确暂停，保留旧响应，不猜测或自动重发。
+
+已退役检索节点的供应商故障保留在历史记录中，不再阻止当前方向制定新查询；当前有效节点的故障重试规则不变。
+
+
+四项提速的原目录恢复须先取得匹配的协作暂停确认、持久 paused 状态及原进程退出证据。状态报告对照使用同一固定 view，前后各一次预热及三次无 profiler 热测量，比较完整报告字节和中位数；预览与新状态单独统计。新列表管理通过新 Skill 版本进入，旧已准备调用仍复用原请求和预留，不为提速重做已完成批次。
+
+P24-X39 提供 `research pair-evaluation prepare|authorize-limits|execute|replay`。prepare 固定完整陈述池、评分准则、旧词面 top3、已知判断和未选候选抽样顺序，并预检全部 Jev 请求及盲审上界。execute 仅允许持久 paused run 中追加授权绑定的请求，沿用原 journal、传输、网络和 campaign 账本；结果写入专用评估集合，不进入关系图或 Gate。replay 仅读取保存结果，不开启账本或模型客户端。评估命令采用现有原目录 resume 的当前投影与实际读取对象校验，每次新写入经过全部原验证器；完整历史重放通过显式 research audit 执行。
+
+只有明确授权后，authorize-limits 才追加网络总限额和 local-comparison 子额度修订；原配置、campaign manifest、费用和总预算不改写。实际报告显示有效子额度。完整计划超额时不发送部分评估。Jev 全部评分完成后若漏掉任一已知 accepted，停止盲审及上线；其余情况执行候选并集盲审，共有候选复用同一判断，Reviewer 不接触分数和选择方法。未知发送保留原调用和预留，恢复不自动重发；已收到响应复用原调用。正式选证尚未启用，只有质量和含 Jev 开销的效率验收均通过后才能追加上线绑定。原目录恢复还须核对当前待办、已完成审查不重做、零 Subject 和 design_ready 边界。
+
+
+### Failed comparison closure and autonomous continuation
+
+`research pair-evaluation close --run-dir ... --protocol ... --expected-state-ref ... --reason ... --output ...` appends a closure for a frozen comparison with a complete-context known accepted loss. The run must be paused. All comparison calls must be committed or proven unsent (zero connection attempts, no response or network operation); current transport evidence is checked before closing. The exact grant, results, call references and reservations remain intact. Closed comparisons permit replay but no new prepare, network, dispatch or result consumption. Only their explicitly bound unsent calls leave the active scientific-call and connection projections; charges and executor usage remain counted.
+
+`research work-continuation preview --run-dir ... --input task.json --output preview.json` previews the next work segment. The input contains `description`, original-run `source_refs`, `required` (`steps`, `executor_calls`, `network_requests`, `download_bytes`) and `cost_upper_microusd`. These bounds must describe the complete intended next segment, not a renamed duplicate scientific attempt. `research work-continuation apply --run-dir ... --input preview.json --reason ... --output receipt.json` requires the exact paused StateRef and unchanged monetary preflight, and increases only missing ceilings to current usage plus the requested segment. The frozen control configuration and historical usage are retained. Each actual send still runs the existing monetary, identity, per-request capacity and permission checks.
+
+`research work-continuation recover --run-dir ... --call-id ... --expected-state-ref ... --reason ... --output receipt.json` extends one exhausted eligible dispatched request chain by one replacement with a 30-second durable backoff. First verify the originating process has exited. It preserves the original request, prior retry index, failed/unknown charges and all diagnostics. Provider rejection, complete transfer without a saved response, ambiguous transfer boundaries and ineligible evidence must be diagnosed through their own paths; they cannot be relabeled as unknown. The new grant is specific to the exact unresolved predecessor and does not authorize a fourth or later replacement by itself.
+
+Both extensions capture the original campaign receipt and money ceiling for replay; neither increases monetary permission. An operator may authorize an automation to apply these commands after diagnosis and complete next-work preflight. Runtime pause is then a durable repair checkpoint, not a request for repeated human confirmation. Scientific refusal still requires different materials or a reviewed revision through the existing Policy/Reviewer path. Do not reset query counts, manufacture input changes or loosen scientific gates. A failed comparison remains closed; native research may continue under its original selector when separately authorized. The design boundary still prevents Subject collection.
+
+### Exact-call streaming recovery (P24-X41)
+
+`research work-continuation recover --stream` adds one explicit streaming replacement allowance only for an exact paused, exhausted v1 research request with a captured eligible interruption before response headers and zero response bytes. It preserves every original message, model, output limit and non-stream parameter. The v2 grant binds both request hashes, the preceding call and interruption, the increasing retry index, and unchanged campaign money evidence. It is not an endpoint capability assertion.
+
+After granting, prepare the replacement with `recover-unknown-model-call` for that exact predecessor, then resume the original run. A grant alone does not prepare a replacement or resume research. Streaming is scoped to this replacement chain; role/client defaults stay unchanged. Complete SSE bytes and normalized response, final usage and failures use the existing capture/settlement path. A missing final response remains an error. Do not combine responses from separate calls or discard earlier unknown charges.
+
+
+P24-X41 deadline recovery: `research work-continuation recover --double-response-timeout` appends a v3 authorization for the exact paused, exhausted, latest streaming call. A captured HTTP 200 body TimeoutError with positive bytes and elapsed time at its total deadline (at most 1800 seconds) is required. The next separately identified replacement alone receives twice that deadline, at most 3600 seconds. The grant binds predecessor, interruption, request hash, next retry index and campaign evidence; validators recompute the duration. Request input/output limits, provider options and role defaults stay fixed, and the transport restores its client timeout on success or failure. Partial responses and uncertain charges remain historical evidence, never a successful Review.
+
+### One readable whole-Review recovery (P24-X42)
+
+Use the existing `research pause` handshake first. Wait for the current response
+or diagnosed transfer failure, matching pause acknowledgement and process exit.
+Do not force-kill or start a second runner. A valid saved whole Review must be
+consumed before authorizing a new paid request.
+
+`research work-continuation review-preview --run-dir RUN --input TASK --output PREVIEW`
+uses a JSON task containing the exact `invocation_id`. `review-apply` accepts that
+PREVIEW as `--input`, with `--reason` and `--output`. Apply rechecks the complete
+StateRef, frozen snapshot, original prepared invocation, named calls and campaign
+receipt. It does not start a model call or expand work/money authorization. Resume
+uses the original run directory and existing implementation provenance binding.
+
+The grant admits exactly one new whole-Review request with the original model,
+reasoning settings and scientific materials, `stream=true`, `max_tokens=131072`
+and total response timeout 3600 seconds. No response replacement or automatic
+output doubling is authorized. Failures retain the actual raw delivery and costs.
+A complete reasoning-only response is diagnosed as `final_missing`, separately
+from truncation, wholly empty content, invalid formal output or transport failure.
+A valid scientific rejection is a delivered Review, not successful design approval.
+After the trial the runner stops; scientific revision and final `design_ready`
+acceptance must be assessed separately. No Subject collection or release follows
+from this trial. A grant cannot be reused to send another request.
+
+
+### Provider diagnosis before another whole Review (P24-X43/P24-X44)
+
+For a received response with reasoning but no final content, first examine the
+same call's raw transport, finish reason, usage and settled ledger record. Do not
+infer generation completion from HTTP 200 or `[DONE]`, classify a missing terminal
+reason as confirmed output truncation, or put reasoning into a Review result.
+
+The explicit Python diagnostic entry point is
+`evaluation.acceptance_probe.diagnostic_probe`. Supply the exact original
+campaign binding, approved endpoint/model, credential environment variable,
+request parameters, timeout and input bound. Custom tasks also require a stable
+validator identity. Keep a phase cost cap inside the original campaign ceiling;
+send each frozen variant at most once and reuse saved bytes after local parsing
+or validation errors. New probes retain partial transport and monetary failures.
+Do not infer that a provider honored an undocumented parameter merely because it
+accepted the request.
+
+Use small controlled comparisons before large requests. Successful subquestions
+are diagnostic evidence only and must not enter the scientific Review ledger.
+If changing the diagnostic validator is necessary, preserve the first result and
+record a separate offline revalidation against the same raw response. Do not
+repeat a paid request to fix a local validator.
+
+New live readiness checks do not authorize collection. Before a new boundary
+reached/release record, the existing original campaign writer captures current
+budget authority; missing or stale authority and design/collection preflight
+blockers prevent the boundary. The execution card must match the exact experiment
+used for preflight. Preserve old boundary records and the latest reviewed card.
+Do not turn an oracle definition failure into support by filling scientific
+placeholders, choosing an aggregation rule, or changing statistical units. Such
+ambiguities require explicit research revision and independent re-review.
+
+The one-shot readable Review trial still stops after its authorized send. A new
+strict Review contract or later staged review needs an explicit prospective
+binding through the existing continuation path. Neither these diagnostics nor
+the v7 helper functions clear a consumed grant, retire its failure, or silently
+resume the research run.
+
+
+### Closing the consumed answerless Review (P24-X45)
+
+`research work-continuation trial-close-preview` takes a JSON input containing
+`invocation_id`, the exact experiment artifact SHA as `target`, and concrete
+`instructions`; optional `execution_id` disambiguates its existing producer.
+`--run-dir`, `--input` and `--output` are required for this operation. The preview
+opens the original run read-only and binds its exact StateRef. It validates the
+failed one-shot delivery and the original revision-priority route. A valid
+saved answer, in-flight/unknown delivery, another pending operation, or another
+experiment target must not be closed with this interface.
+
+`trial-close-apply` takes that exact preview and `--reason`. Apply only when
+execution is authorized and the preview remains current. It appends one closure
+record without starting the run. Next, re-preview and submit the **matching**
+revision using the existing `research revision` interface at the new StateRef;
+the earlier preview's StateRef is no longer current. Closure without a matching
+revision cannot resume. Current campaign settlement must be inspected separately
+from `delivery_budget_attempt`, which records only the delivery's send-time
+reservation. Do not reset or refund a recorded failure.
+
+The continuation stops again at `revision_complete`, before a new whole Review.
+`closed_review_revision_complete_review_handoff_required` is an engineering
+handoff boundary, not `design_ready` or a scientific verdict. Define and verify
+the next review contract against the revised materials before crossing it; do
+not clear the closure or silently re-enable the old large request. A user request
+to prepare but not resume permits previews, source changes and fake verification,
+not closure apply, revision apply, model calls or automatic wake-up reactivation.
+### Continuing scientific revision into staged Review (P24-X46)
+
+After explicit user authorization, use `research work-continuation
+review-cycle-preview --run-dir RUN --output PREVIEW`, then `review-cycle-apply
+--run-dir RUN --input PREVIEW --reason REASON --output RECEIPT` at the same paused
+StateRef. Rebuild the preview if state or campaign accounting changed. This
+append-only authority permits the existing loop to cross the completed revision
+handoff; it does not revive the consumed trial, send a request or promise a
+scientific result. Resume the original directory with `--until design_ready`.
+
+Each new whole-review invocation automatically freezes its complete funded
+round before dispatching serial question reviews and independent synthesis.
+No new round can replace existing unclosed attempts. Complete saved responses
+are reused. Streaming, output limits, deadlines and conditional `low` or format
+correction remain explicit through transport replacement. An exhausted default
+plus conditional strategy pauses this chain; inspect the retained evidence and
+continue independent engineering work rather than repeatedly resending.
+
+On scientific rejection use the original issue-ledger/Policy revision route.
+On an unsupported analysis definition, retain the gap until scientific semantics
+are precise, implement the required capability and verify fixed reference cases.
+Do not fill truth values, convert unsupported semantics, clear historical
+objections or treat successful delivery as `design_ready`. Final handoff still
+requires the exact current independently reviewed card, valid dependencies,
+supported oracle, blocker-free preflight, zero Subject and no release.
+
+
+### Scientific failure during an explicit experiment revision
+
+A committed `proposal_scientific_revision_required` can append a request/v3 method revision bound to the existing experiment request. No manual status edit or second human revision submission is needed. The native loop repairs an interruption between failure recording and handoff without another model send. The original experiment request remains unresolved through upstream repair and is fulfilled only by its actual successful downstream experiment execution. A method with no material change does not authorize another identical paid experiment attempt; remaining diagnostics and budget checks still apply.
+
+
+For a complete Method final rejected only by v1 short-document lengths, cooperatively pause and verify response durability and process exit first. Use `research work-continuation method-document-preview --run-dir RUN --input INPUT --output PREVIEW` with the exact pending `invocation_id`, then `method-document-apply --input PREVIEW --reason REASON --output RECEIPT` at the unchanged paused StateRef. This P24-X48 recovery is available only for a native selected Method format repair, unchanged scientific inputs and one never-dispatched request (an initial waiting record with zero attempts is permitted). The original final must pass the complete v2 document validator unchanged. It grants no paid request and no scientific approval. Resume the original run normally after related verification; native execution reuses the saved final and receipt, and downstream independent review remains mandatory. Preserve all original failures, reservations and unknown charges. No grant is available for truncation, missing final, invalid lists, changed sources or possible send.
+
+
+New staged Review rounds use the P24-X49 UTF-8 wire contract (round v2). When diagnosing a full-round monetary stop, recompute all question envelopes with the actual versioned sender encoder, preserving final synthesis capacity and every authorized recovery. Resume only if the complete bound fits campaign accounting including unknown charges. Existing rounds retain their frozen encoding and cannot be rewritten to obtain a smaller bound. This lossless serialization change does not repair scientific definitions or relax review acceptance.
+
+
+For the exact citation-invalid answer followed by truncated repair, first verify both responses and natural process exit. `research work-continuation review-citation-preview --run-dir RUN --input INPUT --output PREVIEW` accepts `{invocation_id, phase}` and computes complete remaining funding. Apply the unchanged preview with `review-citation-apply --input PREVIEW --reason REASON --output RECEIPT`, then resume the original run. A new `cited_low` identity receives the original formal answer, precise original paths and full materials; it may send once. Saved response reuse is allowed; another provider send or generic recovery extension is not. A failure remains a delivery failure and requires new independent diagnosis; an actual valid scientific rejection returns to original revision. Never edit old source references or the Reviewer conclusion to pass validation.
+
+### Review reasoning-only truncation recovery (P24-X51)
+
+After natural/cooperative pause and exact process exit, use `research work-continuation review-reasoning-preview --run-dir RUN --input TASK_JSON --output PREVIEW`, where TASK_JSON contains `invocation_id`, `phase` and `proof_call_id` for an earlier valid low-effort phase in the same round. Apply with `review-reasoning-apply --run-dir RUN --input PREVIEW --reason REASON --output RECEIPT`. The exact-state preview checks both durable reasoning-only truncations, all preceding phase results, unchanged full materials/dependencies, no unresolved in-flight request, zero Subject, and the cost of one additional source recovery plus the entire remaining round including allowed recoveries.
+
+Apply once per frozen round; resume the original run with fresh logs. Source failures and charges stay retained. Future identical symptoms in this round use one distinct low strategy, with no transport replacement or output-limit escalation. A new complete response must pass the same unit or sole whole-review validator; otherwise save the stop and diagnose offline. Do not reuse the old generic recovery interface to bypass this limit.
+
+### Review formal output correction (P24-X52)
+
+After pause and exact process exit, `research work-continuation review-formal-preview --run-dir RUN --input TASK_JSON --output PREVIEW` accepts `invocation_id` and `phase`. It verifies the existing reasoning policy, complete invalid low answer, all preceding results, exact frozen sources/dependencies, zero Subject, absence of unresolved requests, and complete remaining-round funds. Apply with `review-formal-apply --run-dir RUN --input PREVIEW --reason REASON --output RECEIPT`. Changed state or budget evidence invalidates the preview.
+
+The new request keeps the original Reviewer and full materials, supplies the saved formal answer plus exact output schema and neutral validation diagnostics, and uses low/stream with 16,384 tokens/900 seconds per question or 32,768/1,800 for synthesis. One actual correction send per eligible phase is allowed, no replacement or renewed grant for the same round. An invalid correction remains a delivery failure, never a scientific rejection or approval. A valid rejection enters the original scientific revision process. Historical requests and their validators, failures, uncertain charges and consumed grants remain intact.
+
+### Exhausted staged Review closure (P24-X53)
+
+With the original process naturally/cooperatively exited, use `research work-continuation review-round-close-preview --run-dir RUN --input TASK_JSON --output PREVIEW` with `invocation_id`. Preview derives the exact original experiment target and source-bound revision instructions; it does not request a model or apply a scientific judgment. `review-round-close-apply --run-dir RUN --input PREVIEW --reason REASON --output RECEIPT` appends the closure once. A separate existing `research revision` submission must exactly match the preview target, producer and instructions at its new paused StateRef. Until that request exists, resume is blocked.
+
+After matching revision, resume the original run with the existing `--until design_ready` boundary. Policy/Proposer chooses the scientific revision or new evidence; whole Review remains required. Failed attempts, partial blockers, usage and all unknown charges stay immutable. This interface cannot close in-flight/unknown delivery, omit a call, substitute a valid whole answer, revive the old Review, or fund more attempts in the exhausted chain.
+
+
+### P24-X54: empty final answer after staged repair
+
+`research work-continuation review-missing-preview` takes `invocation_id` and `phase`; `review-missing-apply` consumes its exact paused preview. The native reasoning-recovery/v2 policy admits only a durable truncated or format-invalid default followed by a complete `final_missing` repair. Both responses, frozen materials, recursive dependencies, original Reviewer, zero Subject and the entire remaining review cost are bound. It permits one `reasoning_low` send in that source phase, with original stream/output/deadline and zero transport replacements. Existing low or extra source-phase attempts, overlapping calls, stale inputs and reused grants are rejected. Failure ends that strategy; it is not scientific rejection. Dossier/v10 retains both failures and the v2 policy; old policies and dossier/v6-v9 retain their original meanings. This does not resolve scientific preflight blockers or authorize collection.
+
+
+### P24-X55: prospective explicit Review output contract
+
+Newly frozen `review-cycle-round/v3` binds `edara.staged-review-output/v1`: a literal output JSON schema, exact required-source field paths and explicit status/issue coupling. Paths aid navigation and never replace scientific originals or select relevant evidence. All materials, unknown fields, counterevidence and historical objections remain intact. `required_source` remains input metadata; output references contain bare original JSON pointers. The existing scientific validators remain authoritative; schemas do not establish review coverage or a verdict.
+
+The native request dispatcher, source audit and full input funding use the frozen round version. Old round/v1-v2 keeps its exact original messages; changing code cannot reinterpret its failures or authorize another send. The current exhausted chain remains paused until a separately justified native continuation is available. Output correctness, valid scientific Review and reviewed design_ready remain distinct.
+
+
+### P24-X56: exhausted Review with deterministic blockers
+
+`review-preflight-close-preview/apply` appends closure/v2 only after a terminal low delivery with no valid unit. It binds every durable accounted attempt, current recursive dependencies, exact frozen preflight recomputation, and a full campaign receipt. No scientific verdict is manufactured. The original experiment producer receives only deterministic blockers through an exact matching native revision. Closed identities cannot send again; unchanged experiments cannot freeze another Review round. Closure/v1 retains its valid independent partial-blocker requirement, and historical replay uses saved budget evidence. A new revised experiment still needs the original independent whole Review and all existing scientific gates.
+
+
+P24-X57: Development Proposer paid delivery is fenced before request preparation and again before transport. Each unchanged atomic work/material binding permits one generation and one targeted repair, including at most one output expansion. A third request is blocked even after node/batch renaming; transport replacement identities share their original operation. Already received/committed responses remain available for free replay through unchanged validators and historical request reconstruction. This prospective admission fence does not alter old request bytes, model parameters, receipts, scientific definitions or Reviewer verdicts. Exhaustion requires a real material or delivery-strategy change before further paid work.
+
+
+### P24-X58 部署核验
+
+恢复前先核对准确进程、StateRef、在途调用、全部预留与结算。新后继必须能从失败执行重建输入和父任务义务，并通过 native Policy、请求来源、执行提交和审计。不得因为出现新菜单或单元测试通过就启动真实付费段。交付耗尽保留响应与费用，新增材料或经验证的登记策略才可能形成合法候选。
+
+完整输入配置的新消费者使用 proposal-parts/v10，历史 prepared invocation 保持原版本。部署证据须包含固定失败复现、原生后继执行与审计、历史评审恢复、新契约评审、预算拒绝及重复恢复的验证结果，并绑定实际源码。登记策略是固定白名单，不接受 Policy 自拟策略名或提示哈希作为新的尝试额度。
+
+每个新的 Proposal 原子交付段在发送前用当前 campaign 证据核算完整生成、修复与传输替代上界；不会把整份未知后续科研工作的费用记为零。整段资金不足时保留明确拒绝原因并停止付费。非金钱额度按下一合法段的实际缺额走现有 work-continuation preview/apply；不可通过改限额文件或旧恢复接口补次数。
+
+新一轮 Review 只在尚未开始时冻结新语义。每个问题都发送全部可读科学原材料；分项 16384/900 秒、整体 32768/1800 秒，stream=true。新轮次不能借用旧特殊恢复 grant；只有原授权 GLM 的 final_missing 条件允许 low。未知传输和未确定结算必须先处理，不按科学拒绝计。
+
+验收分别报告系统修复、有效评审交付和受审 design_ready。局限仍须在最终设计中保留；无独立整体评审、未处置异议、能力缺口、oracle 或执行预检阻断时不得完成。Subject 与 release 不在继续授权之内。
+
+### P24-X59：资源与实验准备（实施中）
+
+资源声明、验证结果和使用授权分别存储。research resources show/import/export/discover/probe/grant/revoke 使用版本化声明与持久操作 inbox；research requests list/show/respond 管理来源绑定的资源缺口。用户答复冻结请求和实际提供资源的版本，重复命令返回原收据，同 ID 不同内容拒绝。无关账本推进不会使答复过期，资源版本变化会要求重新核验。费用未确定显示 null，不解释为免费。
+
+资源导入文件使用 edara.resource-profile/v1，只导入声明，不隐式授权。敏感凭据不写入声明或模型材料。探测需要显式授权；本地数据核对实际字节，环境探测只检查原配置中批准的固定 Docker 镜像，不自动拉取镜像或安装宿主依赖。资源拒绝和主动暂停保持有效。
+
+新能力的安装不等于 run 授权。research preparation enable-preview --run-dir <run> --reason <scope> --output <preview.json> 仅预览；enable-apply --input <preview.json> --expected-state-ref <exact-json> 在准确暂停状态下原子追加能力授权和实现绑定，不能扩大原权限上限。启用前须验证原生调度、历史重放、完整付费段和实际 CLI 入口；原 run 首次准备及下游交接应单独保存运行证据，不能由离线测试代替。
+
+资源与答复的最小操作顺序如下，所有文件引用由运行目录对应的本机 CLI 读取：
+
+1. `research resources discover --run-dir <run> --output <profile.json>` 只列出配置中明确的资源声明；检查后用 `resources import --input <profile.json>` 提交。
+2. `resources show --run-dir <run>` 返回声明及版本。grant 文件必须绑定该声明的 SHA256，明确 actions、stages、max_bytes、max_cost_microusd 和 allowed_hosts；`resources grant --input <grant.json>` 不产生平台能力。再用 `resources probe --resource-id <id>` 保存实际验证。
+3. `research requests list/show --run-dir <run>` 查阅缺口；show 另需 `--request-id <id>`。答复 JSON 包含 action（provide/partial/decline/defer/withdraw）、message 和 resource_ids。`requests respond --request-id <id> --expected-request-sha256 <hash> --input <reply.json> --command-id <stable-id>` 冻结请求及资源版本并返回持久命令收据。
+4. 启用预览的 `--auto-resume-resources` 只授权资源等待状态在实际验收通过后进入原生恢复。用户主动暂停和 release 边界不会被覆盖；没有该选项时，资源就绪只更新条件。
+5. 声明 JSON 不能包含凭据。探测、下载、向作者展示资源位置分别需要对应 grant；未知费用不能填写为已确认零费用。提供资源、给予权限、验证资源、验证准备产物是不同记录。
+
+准备契约修复会在新请求中逐项检查保存候选的验收规则，并说明 JSON 路径只接受字面字段名和整数下标。运行收据自动记录产物摘要；该记录不能替代独立验收参考。补充诊断不改写历史反馈、请求或科学定义，也不刷新原生恢复次数。方法作者与准备程序交付分别遵守各自实际绑定的准入规则。
+
+固定 wheel 集合必须包括传递依赖，每个条目冻结名称、版本、wheel 文件名、SHA256、大小和资源 ID。系统在已授权镜像内离线解析并安装该集合，缺包、源码包或不兼容平台会失败并请求资源/修订；不会自动访问未授权的软件源。原 run 必须先完成准备能力启用和旧 prepared 请求的依赖核验，再恢复调度。
+
+research status --run-dir <run> --watch 默认每 5 秒检查状态和账本版本，变化时输出摘要；--format json 保留机器可读输出。显示准备节点、待答请求、已结算/未知/预留/剩余费用，以及独立进程观测时间。终端退出不暂停研究，也不放行 Subject；持久状态为 running 不等于进程仍存在。本轮不提供独立 Web 工作台。
+
+准备 Review 后发现独立诊断且原显式修订仍未完成时，research revision preview/apply 可附 --preparation-review <实际 Review invocation_id>，生成来源绑定的 v5 子请求。先原生暂停并确认匹配 ack、模型结算及研究进程退出；使用最新完整 --expected-state-ref 提交。该入口只追加诊断并保持暂停，由原生 resume/Policy 交原作者处理；不覆盖原 Review，不释放 Subject，不扩大恢复次数。普通 revision 的稳定空闲要求不变；无关请求、在途调用、已诊断目标或无关 Review 均拒绝。
+
+P24-X61：接入前置科学可行性时，先协作暂停并等待在途结果结算、匹配 ack 与准确进程退出，再使用 scientific_authority.activate 的准确 expected StateRef 追加授权，并由原生 implementation binding 记录当前源码和 Skill。授权不扩大 permission_ceiling、不重启原 run、不关闭已有准备修订。恢复仍通过原生 research resume；无第二套科研调度器。
+
+science.define 使用当前 Proposer；science.review 使用独立 Reviewer、16384 输出上限、900 秒和 stream=true。原生实际调用保留请求、响应、费用及有限恢复记录。发送前预算包括科学定义/前置评审、准备、拟议采集分配及后续分析评审保护；未知费用继续计入，实时余额重新准入。前置拒绝不是完成：科学问题进入来源绑定的作者修订，缺证据允许原生补证据，缺能力或预算停在对应责任阶段。不得将少量样本加上“探索性”字样视为评审通过，也不得以自报成功或产物哈希代替独立科学验收。
+
+前置通过仍需准备独立验收、执行预检与唯一独立整体科学评审。只有全部既有 design_ready 条件满足，才在 stage_boundary_reached / awaiting_release 暂停；fake 测试、准备通过、前置通过都不是科研完成。
+
+P24-X62：用户明确允许追加美元预算时，使用 campaign_pricing.amend_usd_campaign_funding，提供正整数 additional_microusd、准确的 expected_receipt_sha256 和授权原因。原 manifest 不变，旧 receipt 按哈希归档，追加 funding amendment 后再核算完整阶段。不得自动充值、清零未知费用或扩大独立 scope 上限。
+
+
+### 科学澄清与终局
+
+新 run 的科学讨论能力随原生能力清单启用；旧 run 必须在已结算的协作暂停处，通过 `scientific_dialogue.activate` 绑定准确 `expected` StateRef、授权原因和时间，再由原生 implementation binding 追加实现。先确认匹配 pause ack 和准确进程退出，不手写状态或关闭原修订。继续使用原 `research resume --run-dir <run> --until design_ready`。
+
+语法反馈中的 line/column/character 和片段只针对附哈希的解析文档，不可拿坐标直接修改另一份原始响应。剩余格式修复仍由原责任作者处理；补充已绑定上下文不重置计数。科学争议可定位追问、举证反驳、回上游修订或请求证据/能力；三轮有效往返或无进展后独立裁决。裁决拒绝、缺关键资源和预算不足都是准确停点，不是 `design_ready`。
+
+发送讨论段前保护剩余正式往返、独立终局、准备、采集承诺及后续分析评审；格式修复、输出截断与传输替代按实际合法组合计入。分项 Reviewer 固定 16384/900 秒，final 固定 32768/1800 秒，均 stream=true。不能用当前余额或短 prompt 推断整个目标付得起，也不能删除未知费用或提高模型恢复上限。
+
+### 双 topic 批量运行
+
+使用版本化 JSON 清单，顶层为 `schema_version: edara.research-batch/v1`，并包含：
+
+| 字段 | 内容 |
+|---|---|
+| `batch_id` | 稳定批次 ID |
+| `source_root`、`python` | 已固定源码目录、Python 可执行文件 |
+| `batch_dir`、`shared_root` | 批次日志/绑定目录、共享队列目录 |
+| `accounts` | `base_url`、`api_key_env`、显式 `account_id`，可选 `max_requests: 1` 或 `2` |
+| `entries` | 一至两个条目，每项 `id`、`topic`、`config`、`run_dir`、`campaign_dir`、`budget_microusd` |
+
+先用原生 campaign 流程分别创建 campaign，并让每份 config 冻结对应 receipt 与总额度；清单不创建或转移旧费用。模型和 Decision 服务使用的账户都须明确映射，凭据只用环境变量名。run、campaign、缓存、批次日志和共享队列目录不能重叠，源码、资源和固定 Docker 镜像可只读共享。
 
 ```powershell
-python tools/test_runner.py run -- tests -q
+edara-agent research batch start --manifest <batch.json>
+edara-agent research batch status --manifest <batch.json>
+edara-agent research batch pause --manifest <batch.json> --reason <reason>
+edara-agent research batch resume --manifest <batch.json>
 ```
 
-默认测试使用 fake provider 和固定 fixture。测试临时目录位于仓库外；失败保留目录用于诊断，确认无后续用途后再清理。完整离线闭环、实际 Docker 隔离、真实付费科研及论文 PDF 是不同的验证证据，分别报告。
+`start` 不替换已有 run；`resume` 核对原绑定的源码、topic/config 和目录，已达阶段边界的条目不再启动。Windows 子进程以 Hidden 启动，每次独立 stdout/stderr/result 文件。单个 run 使用原生 `research pause --run-dir <run>`，不会暂停另一条目；批量 pause 向清单各 run 分别提交原生暂停请求。
 
-PDF parser 子进程保持 `-I -B` 隔离，并由当前加载的 runtime 解析 package root 后通过固定 bootstrap 启动 `edara.pdf_worker`；不继承 `PYTHONPATH`，也不回退到旧 site-packages。`edara-agent preflight` 先执行同一 bootstrap 的 worker import probe。解析结果保留 PDF hash、parser fingerprint、错误 observation 和来源 StateRef；同一 fingerprint 的重复失败不会自动生成新的 parse node，只有输入、parser/runtime 或配置发生可审计变化时才由 Policy 选择显式重试。部分 PDF 成功时下游只消费成功子集，失败来源仍保留在 parsed index 中；全部失败进入 environment/resource/harness 路由。
-
-大型 literature list 在首个模型请求前按冻结 work IDs 和 capability-specific 输出预算进行容量预检，超限时先提交稳定 parent/child partitions；顺序、source refs、hash、coverage 和 StateRef 不变。小列表保持单次请求，已完成批次恢复时不重发。
-
-Parser retry identity now includes the acquired full-text index hash and parser configuration hash in the durable PDF parse execution, alongside the PDF hash, parser fingerprint, and source StateRef. A matching identity is terminal; only an audited input, configuration, or parser change can expose a new parse action.
+状态分别显示每个 topic 的真实阶段、进程、等待原因、结算、未知和预留。请求等待共享账户配额或 Retry-After 冷却时，不消耗恢复次数、不新建发送尝试；进程异常只释放本地占位，未知调用保留原账本处理。默认最多两个模型请求、每 run 一个，重型本地任务串行。两个真实进程的 fake provider 测试只能证明隔离和流程契约；新付费 topic 的研究内容和额度必须另由清单明确。

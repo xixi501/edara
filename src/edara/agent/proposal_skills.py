@@ -244,7 +244,9 @@ def _validate_bound_reviewer_receipt(
         or receipt["role"] != "research_reviewer"
         or receipt["endpoint_id"] != identity["provider_endpoint_id"]
         or receipt["configured_model"] != identity["model_id"]
-        or receipt["response_model"] != identity["model_id"]
+        or (receipt["response_model"] != identity["model_id"]
+            and not (callable(getattr(workspace, 'accepts_review_response', None))
+                     and workspace.accepts_review_response(identity, receipt['response_model'])))
     ):
         raise ArtifactValidationError(
             "Proposal reviewer receipt differs from its bound identity."
@@ -397,13 +399,22 @@ class _ProposalSkill:
         validated = validate_research_model_call(receipt)
         expected_role = ('research_reviewer' if self._bound_model_role in {'reviewer', 'scientific_reviewer'}
                          else f"research_{self._bound_model_role}")
+        receipt_model = self._model()
+        if (validated['role'] == 'research_reviewer' and expected_role == 'research_proposer'
+                and getattr(self, '_composite', None) in {'v6', 'v7', 'v8', 'v9', 'v10'}):
+            auxiliary = self._dependency_reviewer
+            current = _model_identity(auxiliary.identity, 'Proposal dependency Reviewer identity')
+            if current != self._dependency_reviewer_identity:
+                raise ArtifactValidationError('Proposal dependency Reviewer identity drifted.')
+            expected_role = 'research_reviewer'
+            receipt_model = getattr(auxiliary, 'model', None)
         if (
             validated["role"] != expected_role
             or validated["endpoint_id"] != current["provider_endpoint_id"]
             or validated["configured_model"] != current["model_id"]
             or (validated["response_model"] != current["model_id"]
-                and not (callable(getattr(self._model(), 'accepts_response_model', None))
-                         and self._model().accepts_response_model(validated['response_model'])))
+                and not (callable(getattr(receipt_model, 'accepts_response_model', None))
+                         and receipt_model.accepts_response_model(validated['response_model'])))
         ):
             raise ArtifactValidationError(
                 "Proposal model receipt identity differs from its bound port."
@@ -468,6 +479,32 @@ class _ProposalSkill:
         normalized_usage = self._validated_model_usage(validated, usage)
         reference = self.workspace.write_json(validated)
         return str(reference["sha256"]), normalized_usage
+
+    def _write_proposal_result(self, result):
+        """Persist each real receipt; a composition is provenance, never a receipt."""
+        from .proposal_composition import CompositeProposalResult, validate_composition
+        if not isinstance(result, CompositeProposalResult):
+            raise ArtifactValidationError("Composite Proposal port requires its structured result.")
+        if not result.receipts or len(result.receipts) != len(result.usages):
+            raise ArtifactValidationError("Composite Proposal receipts and usage differ.")
+        refs = []
+        total = dict(cost_microusd=0, executor_calls=1, model_calls=0, network_requests=0)
+        for receipt, usage in zip(result.receipts, result.usages):
+            validated = self._validated_model_receipt(receipt)
+            # Native output reuse carries the real historical receipt and zero new usage.
+            if usage == dict(cost_microusd=0, executor_calls=1, model_calls=0, network_requests=0):
+                normalized = dict(usage)
+            else:
+                normalized = self._validated_model_usage(validated, usage)
+            refs.append(str(self.workspace.write_json(validated)["sha256"]))
+            for field in ("cost_microusd", "model_calls", "network_requests"):
+                total[field] += normalized[field]
+        composition = validate_composition(result.composition)
+        if (composition['payload_sha256'] != _digest(result.payload)
+                or [row['receipt_sha256'] for row in composition['attempts']] != refs):
+            raise ArtifactValidationError("Proposal composition differs from its payload or ordered receipts.")
+        refs.append(str(self.workspace.write_json(composition)["sha256"]))
+        return result.payload, refs, total
 
     def _complete(
         self,
@@ -798,9 +835,11 @@ class MethodDesignSkill(_ProposalSkill):
         hypothesis_set = validate_hypothesis_set(
             self.workspace.read_json(str(call["inputs"]["hypothesis_set_sha256"]))
         )
+        from .preparation_revision import permits_linked_method
+        linked=permits_linked_method(self.workspace,call)
         if (view["schema_version"] != "edara.proposal-evidence-view/v4"
-                or candidate["status"] != "selected"
-                or hypothesis_set["selected_candidate_id"] != candidate["candidate_id"]
+                or (not linked and (candidate["status"] != "selected"
+                    or hypothesis_set["selected_candidate_id"] != candidate["candidate_id"]))
                 or hypothesis_set["evidence_view_sha256"] != _digest(view)):
             raise ArtifactValidationError("Method draft requires the selected candidate and current Evidence view.")
         _validate_candidate_evidence(candidate, view)
@@ -808,19 +847,33 @@ class MethodDesignSkill(_ProposalSkill):
 
     def _design(self, call, candidate, view):
         payload, receipt, usage = self.proposer.design_method(candidate=candidate, evidence_view=view)
-        receipt_sha, usage = self._write_model_receipt(receipt, usage)
+        from .method_document_recovery import artifact_schema
+        from .proposal_contracts import METHOD_DOCUMENT_SCHEMA
+        schema = artifact_schema(self.proposer, call)
+        resources=getattr(getattr(self.proposer,'model',None),'preparation_resources',None)
+        preparation=callable(resources) and resources() is not None
+        if preparation:
+            from .proposal_contracts import METHOD_PREPARATION_SCHEMA
+            schema=METHOD_PREPARATION_SCHEMA
+        if schema == METHOD_DOCUMENT_SCHEMA:
+            if usage != dict(cost_microusd=0, model_calls=0, executor_calls=1, network_requests=0):
+                raise ArtifactValidationError('Recovered Method document must reuse its saved final without a new call.')
+            receipt_sha = str(self.workspace.write_json(self._validated_model_receipt(receipt))['sha256'])
+        else:
+            receipt_sha, usage = self._write_model_receipt(receipt, usage)
         from .output_feedback import validate_generated
         payload = validate_generated(
             getattr(self.proposer, "model", None),
             lambda: _exact_model_payload(
                 payload,
-                fields=_METHOD_MODEL_FIELDS,
+                fields=_METHOD_MODEL_FIELDS | ({"preparation_requirements"} if preparation else set()),
                 context="Method proposer output",
             ),
         )
         method = validate_generated(
             getattr(self.proposer, "model", None),
             build_method_design,
+            schema_version=schema,
             candidate_sha256=_digest(candidate),
             evidence_view_sha256=_digest(view),
             evidence_ids=list(candidate["evidence_ids"]),
@@ -833,17 +886,26 @@ class MethodDesignSkill(_ProposalSkill):
 
 class MinimumExperimentDesignSkill(_ProposalSkill):
     def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *,
-                 subject_api_catalog=(), capability_id=EXPERIMENT_DESIGN_CAPABILITY) -> None:
+                 subject_api_catalog=(), capability_id=EXPERIMENT_DESIGN_CAPABILITY, composite=False,
+                 dependency_reviewer=None) -> None:
         super().__init__(workspace)
         self.proposer = proposer
         self.subject_api_catalog = tuple(dict(item) for item in subject_api_catalog)
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
         is_generic = capability_id == EXPERIMENT_DESIGN_CAPABILITY
         self._generic = is_generic
+        self._composite = composite
+        if composite in {'v6', 'v7', 'v8', 'v9', 'v10'}:
+            if dependency_reviewer is None:
+                raise ArtifactValidationError('Reviewed dependencies require a bound independent Reviewer.')
+            _independent_identities(self.proposer_identity, dependency_reviewer.identity)
+            self._dependency_reviewer = dependency_reviewer
+            self._dependency_reviewer_identity = dict(dependency_reviewer.identity)
+            self.proposer.dependency_reviewer = dependency_reviewer
         self._spec = build_skill_spec(
             skill_id=("skill.proposal.experiment-design" if is_generic
                       else "skill.proposal.minimum-experiment"),
-            skill_version="v6",
+            skill_version="v16" if composite == "v10" else "v15" if composite == "v9" else "v14" if composite == "v8" else "v13" if composite == "v7" else "v12" if composite == "v6" else "v11" if composite == "v5" else "v10" if composite == "v4" else "v9" if composite == "v3" else "v8" if composite == "v2" else "v7" if composite else "v6",
             capability_id=capability_id,
             input_schema=(
                 {"candidate_sha256": "sha256", "evidence_view_sha256": "sha256",
@@ -908,6 +970,7 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
                     and (
                         view.get("repair_requests", call["plan_node_id"]) is not None
                         or view.get("revision_selections", call["plan_node_id"]) is not None
+                        or view.get("work_successor_selections", call["plan_node_id"]) is not None
                     )
                 )
                 if (not repair_or_revision
@@ -919,14 +982,32 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
                              subject_api_catalog=self.subject_api_catalog)
         if self._generic:
             proposer_args.update(experiment_scope=selected_scope, scope_reason=selected_reason)
-        payload, receipt, usage = self.proposer.design_experiment(**proposer_args)
-        receipt_sha, usage = self._write_model_receipt(receipt, usage)
+        if self._composite in {'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10'} and view is not None:
+            from .experiment_commitment import commitment_for_inputs
+            commitment = commitment_for_inputs(view, call['inputs'])
+            if commitment is not None:
+                if commitment['materials'] != {key: call['inputs'][key] for key in ('candidate_sha256', 'method_sha256')}:
+                    raise ArtifactValidationError('Experiment inputs differ from the Policy allocation materials.')
+                proposer_args['experiment_commitment'] = commitment
+            from .result_action_intent import experiment_followup
+            followup = experiment_followup(view, call['inputs'])
+            if followup is not None:
+                proposer_args['result_followup'] = followup
+        if self._composite:
+            payload, model_refs, usage = self._write_proposal_result(
+                self.proposer.design_experiment_parts(**proposer_args))
+        else:
+            payload, receipt, usage = self.proposer.design_experiment(**proposer_args)
+            receipt_sha, usage = self._write_model_receipt(receipt, usage)
+            model_refs = [receipt_sha]
         from .output_feedback import validate_generated
+        hook=getattr(getattr(self.proposer,'model',None),'preparation_resources',None)
+        preparation=callable(hook) and hook() is not None
         payload = validate_generated(
             getattr(self.proposer, "model", None),
             lambda: _exact_model_payload(
                 payload,
-                fields=_EXPERIMENT_MODEL_REQUIRED_FIELDS,
+                fields=_EXPERIMENT_MODEL_REQUIRED_FIELDS | ({'preparation_requirements'} if preparation else set()),
                 optional=_EXPERIMENT_MODEL_OPTIONAL_FIELDS,
                 context="Experiment proposer output",
             ),
@@ -953,7 +1034,7 @@ class MinimumExperimentDesignSkill(_ProposalSkill):
             candidate_sha256=_digest(candidate), method_sha256=_digest(method), **payload,
         )
         reference = self.workspace.write_json(plan)
-        artifacts = [str(reference["sha256"]), receipt_sha]
+        artifacts = [str(reference["sha256"]), *model_refs]
         return self._complete(call, reason="experiment_designed", outputs={"experiment_plan_sha256": reference["sha256"]}, artifacts=artifacts, usage=usage)
 
 
@@ -963,8 +1044,13 @@ class ProposalDesignReviewSkill(_ProposalSkill):
         workspace: ResearchWorkspace,
         reviewer: ProposalReviewerPort,
         proposer_identity: Mapping[str, object],
+        *, execution_checks=False, batched=False,
     ) -> None:
         super().__init__(workspace)
+        self.execution_checks = execution_checks or batched
+        self.batched = batched
+        if batched and getattr(reviewer, 'review_version', None) not in {'v3', 'v4', 'v5'}:
+            raise ArtifactValidationError('Batched scientific review requires its versioned model port.')
         self.reviewer = reviewer
         self.proposer_identity, self.reviewer_identity = _independent_identities(
             proposer_identity, reviewer.identity
@@ -973,7 +1059,7 @@ class ProposalDesignReviewSkill(_ProposalSkill):
             raise ArtifactValidationError("Proposal reviewer identity drifted.")
         self._spec = build_skill_spec(
             skill_id="skill.proposal.design-review",
-            skill_version="v1",
+            skill_version="v5" if batched and reviewer.review_version == "v5" else "v4" if batched and reviewer.review_version == "v4" else "v3" if batched else "v2" if execution_checks else "v1",
             capability_id=DESIGN_REVIEW_CAPABILITY,
             input_schema={
                 "candidate_sha256": "sha256",
@@ -1012,11 +1098,51 @@ class ProposalDesignReviewSkill(_ProposalSkill):
         ):
             raise ArtifactValidationError("Proposal reviewer identity drifted.")
         from .proposal_review_state import design_review_feedback
-        feedback = design_review_feedback(self.workspace, call['inputs'])
-        drafts, receipt, usage = self.reviewer.review_design(candidate=candidate, method=method,
+        feedback = design_review_feedback(self.workspace, call['inputs'],
+            cycle_view=self.workspace.store.view() if self.execution_checks else None)
+        preflight = None
+        if self.execution_checks:
+            from .experiment_commitment import commitment_for_inputs
+            from .execution_preflight import execution_preflight, frozen_subject_config
+            from .effective_budget import budget_arguments
+            budget_view = self.workspace.store.view()
+            saved_hook = getattr(self.reviewer.model, 'saved_review_inputs', None)
+            saved_inputs = saved_hook() if callable(saved_hook) else None
+            preflight = saved_inputs.get('execution_preflight') if saved_inputs is not None else execution_preflight(experiment,
+                subject_config=frozen_subject_config(budget_view),
+                experiment_commitment=commitment_for_inputs(budget_view, experiment),
+                **budget_arguments(budget_view, experiment, at_state_ref=call['source_state_ref']))
+        from .scientific_authority import enabled as feasibility_enabled
+        if (preflight is not None and feasibility_enabled(self.workspace.store.view())
+                and any(i.get('blocks') in {'design','collection'} for i in preflight.get('issues',[]))):
+            from .preparation_planning import PreparationBlocked
+            raise PreparationBlocked([dict(reason='execution_preflight_required',diagnostics=preflight['issues'])])
+        reviewed = self.reviewer.review_design(candidate=candidate, method=method,
             experiment=experiment, evidence_view=view,
-            **({'research_feedback': feedback} if feedback is not None else {}))
-        receipt_sha, usage = self._write_model_receipt(receipt, usage)
+            **({'research_feedback': feedback} if feedback is not None else {}),
+            **({'execution_preflight': preflight} if preflight is not None else {}),
+            **({'experiment_commitment': commitment_for_inputs(self.workspace.store.view(), experiment)} if self.batched else {}))
+        review_artifacts = []
+        if self.batched:
+            from .proposal_review_v3 import BatchedReviewResult, validate_dossier
+            if not isinstance(reviewed, BatchedReviewResult):
+                raise ArtifactValidationError('Batched review requires its complete sourced dossier.')
+            dossier = validate_dossier(reviewed.dossier)
+            usage = dict(cost_microusd=0, executor_calls=1, model_calls=0, network_requests=0)
+            for receipt, call_usage in zip(reviewed.receipts, reviewed.usages):
+                receipt_sha, normalized = self._write_model_receipt(receipt, call_usage)
+                review_artifacts.append(receipt_sha)
+                for field in ('cost_microusd', 'model_calls', 'network_requests'):
+                    usage[field] += normalized[field]
+            if (len(reviewed.receipts) != len(reviewed.usages) or not reviewed.receipts
+                    or dossier['final_receipt_sha256'] != receipt_sha
+                    or [row['receipt_sha256'] for row in dossier['attempts']] != review_artifacts):
+                raise ArtifactValidationError('Batched review provenance differs from its actual model receipts.')
+            review_artifacts.append(str(self.workspace.write_json(dossier)['sha256']))
+            drafts = reviewed.issues
+        else:
+            drafts, receipt, usage = reviewed
+            receipt_sha, usage = self._write_model_receipt(receipt, usage)
         from .output_feedback import validate_generated
         def validate_review_output():
             if not isinstance(drafts, Sequence) or isinstance(drafts, (str, bytes)):
@@ -1047,7 +1173,7 @@ class ProposalDesignReviewSkill(_ProposalSkill):
         ledger = validate_generated(getattr(self.reviewer, "model", None), validate_review_output)
         issues = ledger["issues"]
         reference = self.workspace.write_json(ledger)
-        artifacts = [str(reference["sha256"]), receipt_sha]
+        artifacts = [str(reference["sha256"]), receipt_sha, *review_artifacts]
         return self._complete(
             call,
             reason="proposal_design_independently_reviewed",
@@ -1063,13 +1189,22 @@ class ProposalDesignReviewSkill(_ProposalSkill):
 
 
 class ProposalDesignReviseSkill(_ProposalSkill):
-    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort) -> None:
+    def __init__(self, workspace: ResearchWorkspace, proposer: ProposalProposerPort, *, composite=False,
+                 dependency_reviewer=None) -> None:
         super().__init__(workspace)
         self.proposer = proposer
         self.proposer_identity = self._bind_model_port(proposer, role="proposer")
+        self._composite = composite
+        if composite in {'v6', 'v7', 'v8', 'v9', 'v10'}:
+            if dependency_reviewer is None:
+                raise ArtifactValidationError('Reviewed dependencies require a bound independent Reviewer.')
+            _independent_identities(self.proposer_identity, dependency_reviewer.identity)
+            self._dependency_reviewer = dependency_reviewer
+            self._dependency_reviewer_identity = dict(dependency_reviewer.identity)
+            self.proposer.dependency_reviewer = dependency_reviewer
         self._spec = build_skill_spec(
             skill_id="skill.proposal.design-revise",
-            skill_version="v2",
+            skill_version="v12" if composite == "v10" else "v11" if composite == "v9" else "v10" if composite == "v8" else "v9" if composite == "v7" else "v8" if composite == "v6" else "v7" if composite == "v5" else "v6" if composite == "v4" else "v5" if composite == "v3" else "v4" if composite == "v2" else "v3" if composite else "v2",
             capability_id=DESIGN_REVISE_CAPABILITY,
             input_schema={"candidate_sha256": "sha256", "evidence_view_sha256": "sha256", "experiment_plan_sha256": "sha256", "ledger_sha256": "sha256", "method_sha256": "sha256", "strategy_code": "integer"},
             output_schema={"ledger_sha256": "sha256", "revised_candidate_sha256": "sha256", "revised_experiment_sha256": "sha256", "revised_method_sha256": "sha256", "revision_sha256": "sha256"},
@@ -1136,10 +1271,21 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         issues = [item for item in ledger['issues'] if item['status'] == 'open']
         if not issues:
             raise ArtifactValidationError('Linked revision requires actual open issues.')
-        payload, receipt, usage = self.proposer.revise_linked(
-            candidate=candidate, method=method, experiment=experiment,
-            issues=issues, strategy=strategy)
-        receipt_sha, usage = self._write_model_receipt(receipt, usage)
+        arguments = dict(candidate=candidate, method=method, experiment=experiment,
+                         issues=issues, strategy=strategy)
+        if self._composite in {'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10'}:
+            from .execution_preflight import frozen_subject_config
+            from .subject_api import subject_api_ports
+            setting = frozen_subject_config(self.workspace.store.view())
+            arguments['subject_api_catalog'] = [dict(port=name, identity=s['identity'], limits=s['limits'])
+                for name, s in subject_api_ports(setting)] if setting is not None else []
+        if self._composite:
+            payload, model_refs, usage = self._write_proposal_result(
+                self.proposer.revise_linked_parts(**arguments))
+        else:
+            payload, receipt, usage = self.proposer.revise_linked(**arguments)
+            receipt_sha, usage = self._write_model_receipt(receipt, usage)
+            model_refs = [receipt_sha]
         revision, revised = validate_generated(getattr(self.proposer, 'model', None),
             revise_linked_design, candidate=candidate, method=method, experiment=experiment,
             payload=payload, issues=issues)
@@ -1151,7 +1297,7 @@ class ProposalDesignReviseSkill(_ProposalSkill):
         return self._complete(call, reason='linked_design_revision_prepared', outputs=dict(
             revision_sha256=refs[0], revised_candidate_sha256=refs[1], revised_method_sha256=refs[2],
             revised_experiment_sha256=refs[3], ledger_sha256=refs[4]),
-            artifacts=[*refs, receipt_sha], usage=usage)
+            artifacts=[*refs, *model_refs], usage=usage)
 
 
 class ExecutionCardCompileSkill(_ProposalSkill):
@@ -1219,6 +1365,7 @@ class ProposalDesignCapabilityPack:
     proposer: ProposalProposerPort
     reviewer: ProposalReviewerPort
     subject_api_catalog: tuple[Mapping[str, object], ...] = ()
+    composite: bool = False
 
     def skills(self) -> tuple[SkillPort, ...]:
         _independent_identities(self.proposer.identity, self.reviewer.identity)
@@ -1230,15 +1377,19 @@ class ProposalDesignCapabilityPack:
             MethodDesignSkill(self.workspace, self.proposer),
             MinimumExperimentDesignSkill(
                 self.workspace, self.proposer, subject_api_catalog=self.subject_api_catalog,
+                composite=self.composite, dependency_reviewer=self.reviewer if self.composite in {'v6', 'v7', 'v8', 'v9', 'v10'} else None,
             ),
             MinimumExperimentDesignSkill(
                 self.workspace, self.proposer, subject_api_catalog=self.subject_api_catalog,
                 capability_id=LEGACY_EXPERIMENT_DESIGN_CAPABILITY,
             ),
             ProposalDesignReviewSkill(
-                self.workspace, self.reviewer, self.proposer.identity
+                self.workspace, self.reviewer, self.proposer.identity,
+                execution_checks=self.composite in {'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10'},
+                batched=self.composite in {'v6', 'v7', 'v8', 'v9', 'v10'},
             ),
-            ProposalDesignReviseSkill(self.workspace, self.proposer),
+            ProposalDesignReviseSkill(self.workspace, self.proposer, composite=self.composite,
+                dependency_reviewer=self.reviewer if self.composite in {'v6', 'v7', 'v8', 'v9', 'v10'} else None),
             ExecutionCardCompileSkill(self.workspace),
             ProposalPackageProjectSkill(self.workspace),
         )

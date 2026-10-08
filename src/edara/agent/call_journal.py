@@ -3,11 +3,12 @@ from __future__ import annotations
 import json
 
 from typing import Mapping, Sequence
-from .research_memory import CAPSULE_CODEC, CAPSULE_V2_CODEC, CAPSULE_V3_CODEC, CAPSULE_V4_CODEC, validate_context_capsule, validate_context_transition
+from .research_memory import CAPSULE_CODEC, CAPSULE_V2_CODEC, CAPSULE_V3_CODEC, CAPSULE_V4_CODEC, CAPSULE_V5_CODEC, validate_context_capsule, validate_context_transition
 from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectCodec, ObjectRef, StateReadView, StateRef, StateStoreError, StateUpdate, _key, canonical_bytes, digest
 
 REQUEST_SCHEMA = "edara.agent-model-request/v1"
 REQUEST_SCHEMA_V2 = "edara.agent-model-request/v2"
+from .decisions import REQUEST_SCHEMA as DECISIONS_REQUEST_SCHEMA, REQUEST_CODEC as DECISIONS_REQUEST_CODEC
 
 
 CALL_SCHEMA = "edara.agent-model-call/v1"
@@ -44,6 +45,9 @@ def validate_usage(value: object) -> dict[str, int] | None:
 
 
 def validate_request(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and value.get("schema_version") == DECISIONS_REQUEST_SCHEMA:
+        from .decisions import validate_request as validate_decisions_request
+        return validate_decisions_request(value)
     fields = {"schema_version", "operation_id", "context_ref", "model_identity", "messages", "parameters"}
     if not isinstance(value, dict) or value.get("schema_version") not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2}:
         raise StateStoreError("Model request fields differ.")
@@ -53,7 +57,7 @@ def validate_request(value: object) -> dict[str, object]:
         raise StateStoreError("Model request fields differ.")
     _key(value["operation_id"])
     ref = ObjectRef.parse(value["context_ref"])
-    if ref.kind != "context_capsule" or ref.object_schema not in {CAPSULE_CODEC.schema,CAPSULE_V2_CODEC.schema,CAPSULE_V3_CODEC.schema,CAPSULE_V4_CODEC.schema}:
+    if ref.kind != "context_capsule" or ref.object_schema not in {CAPSULE_CODEC.schema,CAPSULE_V2_CODEC.schema,CAPSULE_V3_CODEC.schema,CAPSULE_V4_CODEC.schema,CAPSULE_V5_CODEC.schema}:
         raise StateStoreError("Model request lacks its exact ContextCapsule.")
     if not isinstance(value["parameters"], dict) or not isinstance(value["model_identity"], dict):
         raise StateStoreError("Request identity and parameters must be explicit JSON.")
@@ -110,7 +114,7 @@ def validate_call(value: object) -> dict[str, object]:
     _key(value["call_id"])
     StateRef.parse(value["prepared_state_ref"])
     request = ObjectRef.parse(value["request_ref"])
-    if request.kind != "model_request" or request.object_schema not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2} or value["phase"] not in PHASES:
+    if request.kind != "model_request" or request.object_schema not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2, DECISIONS_REQUEST_SCHEMA} or value["phase"] not in PHASES:
         raise StateStoreError("Model call request or phase is invalid.")
     has_result = value["phase"] in {"received", "committed"}
     if has_result != (value["response_ref"] is not None):
@@ -147,7 +151,7 @@ from .model_recovery import CALL_SCHEMA as RETRY_CALL_SCHEMA
 RETRY_CALL_CODEC = ObjectCodec('model_call', RETRY_CALL_SCHEMA, validate_call)
 # Keep the original tuple order for callers that use the stable codec slots;
 # the additive v2 request codec is appended for read compatibility.
-CALL_CODECS = (REQUEST_CODEC, CALL_CODEC, RESPONSE_CODEC, RETRY_CALL_CODEC, REQUEST_CODEC_V2)
+CALL_CODECS = (REQUEST_CODEC, CALL_CODEC, RESPONSE_CODEC, RETRY_CALL_CODEC, REQUEST_CODEC_V2, DECISIONS_REQUEST_CODEC)
 
 
 def _call_id(run_id: str, operation_id: str) -> str:
@@ -201,7 +205,7 @@ def validate_call_transition(view: StateReadView, batch: CommitBatch) -> None:
         if (new["prepared_state_ref"] != view.state_ref.as_dict()
                 or not retry and capsule["state_ref"] != view.state_ref.as_dict()
                 or request["model_identity"] != capsule["model_identity"]
-                or request["messages"] != capsule["messages"]):
+                or (request.get("payload") != capsule.get("payload") if request["schema_version"] == DECISIONS_REQUEST_SCHEMA else request["messages"] != capsule["messages"])):
             raise StateStoreError("Request differs from its captured context or preparation state.")
         expected[("model_requests", item.key)] = request_ref
         if not retry:
@@ -266,8 +270,14 @@ class ModelCallJournal:
         request = {"schema_version": REQUEST_SCHEMA_V2 if parameter_adjustment is not None else REQUEST_SCHEMA,
             "operation_id": operation_id,
             "context_ref": context_ref.as_dict(), "model_identity": capsule["model_identity"],
-            "messages": capsule["messages"], "parameters": dict(parameters)}
-        if parameter_adjustment is not None:
+            "messages": capsule.get("messages"), "parameters": dict(parameters)}
+        from .decisions import CAPSULE_SCHEMA as DECISIONS_CAPSULE_SCHEMA, PROTOCOL
+        if capsule["schema_version"] == DECISIONS_CAPSULE_SCHEMA:
+            request = dict(schema_version=DECISIONS_REQUEST_SCHEMA, protocol=PROTOCOL,
+                operation_id=operation_id, context_ref=context_ref.as_dict(),
+                model_identity=capsule["model_identity"], payload=capsule["payload"],
+                output_token_bound=parameters["output_token_bound"])
+        elif parameter_adjustment is not None:
             request['parameter_adjustment'] = dict(parameter_adjustment)
         request_ref = self.store.put_object("model_request", request)
         if old is not None:
@@ -302,12 +312,21 @@ class ModelCallJournal:
         """Persist dispatch before returning the exact payload to the authorized Loop."""
         from .cooperative_pause import check_pause
         check_pause()
+        from .method_document_recovery import excluded_calls
+        if identifier in excluded_calls(self.store.view()):
+            raise StateStoreError("Document recovery permanently excluded this unsent request.")
         value = self.record(identifier)
         if value["phase"] == "dispatched":
             raise CallOutcomeUnknown("Provider outcome is unknown; do not automatically resend this request.")
         if value["phase"] != "prepared":
             raise StateStoreError("Reuse the saved response instead of dispatching again.")
         request = self.store.read_object(ObjectRef.parse(value["request_ref"]))
+        from .operator_commands import consume_pending
+        from .preparation_planning import admit_model_request
+        consume_pending(self.store)
+        admit_model_request(self.store.view(), request)
+        from .preparation_delivery import admit as admit_preparation
+        admit_preparation(self.store.view(),request)
         self._advance(value, "dispatched")
         return request
 

@@ -292,7 +292,7 @@ class FakeAtomProposer:
         evidence_gap: Mapping[str, object] | None,
         remaining_budget: Mapping[str, int],
     ):
-        assert evidence_gap is None and remaining_budget["model_calls"] >= 0
+        assert evidence_gap is None and (remaining_budget["model_calls"] is None or remaining_budget["model_calls"] >= 0)
         assignments = []
         candidates_by_chunk_index = {
             str(item["chunk_index_sha256"]): str(item["candidate_id"])

@@ -56,9 +56,9 @@ def test_readonly_open_defers_history_audit_but_checks_read_objects(tmp_path, mo
         with reopen(tmp_path, audit_on_open=False, expected_head=head) as store:
             assert store.view().get('records', 'one')['number'] == 2
             assert store.view(old).get('records', 'one')['number'] == 1
-    # Fast inspection is read-only; it cannot bypass audit before writing.
-    with pytest.raises(StateStoreError, match='Writable state'):
-        reopen(tmp_path, writable=True, audit_on_open=False)
+    # In-place recovery checks the current projection and validates new commits.
+    with reopen(tmp_path, writable=True, audit_on_open=False) as store:
+        assert store.head() == head
     with reopen(tmp_path, writable=True) as store:
         store._connection.execute('UPDATE objects SET payload=? WHERE digest=?',
                                   (b'broken', second.sha256))
@@ -233,6 +233,68 @@ def test_required_validator_runs_on_commit_and_audit(tmp_path):
             put(store, 1)
         assert store.head() == before
         assert store.verify()["verdict"] == "passed"
+
+
+def test_replay_shares_one_fixed_view_without_sharing_consumer_mutations(tmp_path, monkeypatch):
+    from edara.agent import store_v2
+
+    observed = []
+    base_views = []
+    orphan = None
+
+    def first(view, batch):
+        transition(view, batch)
+        if not view.replaying:
+            return
+        observed.append(('first', view))
+        old = view.get('records', 'one')
+        if old is not None:
+            old['number'] = -99
+        view.read_object(batch.updates[0].value)['number'] = -99
+        preview = view.preview_updates(batch.updates)
+        assert preview.get('records', 'one')['number'] == view.state_ref.sequence + 1
+
+    def second(view, batch):
+        transition(view, batch)
+        if not view.replaying:
+            return
+        observed.append(('second', view))
+        number = view.state_ref.sequence
+        old = view.get('records', 'one')
+        assert old is None if number == 0 else old['number'] == number
+        assert view.read_object(batch.updates[0].value)['number'] == number + 1
+        with pytest.raises(StateStoreError, match='scope'):
+            view.read_object(orphan)
+
+    validators = {'first': first, 'second': second}
+    with AgentStateStoreV2.create(tmp_path, codecs=CODECS, validators=validators,
+            source_manifest={'fixture': 'shared-replay-view'}) as store:
+        for number in (1, 2, 3):
+            put(store, number)
+        orphan = store.put_object('record', {'schema_version': 'fixture.record/v1',
+                                            'number': 4, 'text': 'outside every event'})
+        head = store.head()
+
+    original_init = store_v2.StateReadView.__init__
+
+    def tracked_init(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        if kwargs.get('version_refs') is not None and 'pending_keys' not in kwargs:
+            base_views.append(self)
+
+    monkeypatch.setattr(store_v2.StateReadView, '__init__', tracked_init)
+    with AgentStateStoreV2.open(tmp_path, codecs=CODECS, validators=validators,
+            expected_head=head) as store:
+        assert store.opening_audit['verdict'] == 'passed'
+    assert [name for name, _ in observed] == ['first', 'second'] * 3
+    assert len(base_views) == 3
+    for index, view in enumerate(base_views):
+        assert observed[2 * index][1] is observed[2 * index + 1][1] is view
+        assert view.state_ref.sequence == index
+        if index == 0:
+            assert view.get('records', 'one') is None
+        else:
+            assert view.version_ref('records', 'one') == view.state_ref
     with pytest.raises(StateStoreError, match="validators"):
         AgentStateStoreV2.open(tmp_path, codecs=CODECS, validators={})
     with pytest.raises(StateStoreError, match="Frozen"):
@@ -448,3 +510,41 @@ def test_deep_run_path_preserves_logical_identity_and_blob_recovery(tmp_path):
     with reopen(run_dir, expected_head=head) as recovered:
         assert recovered.verify()["verdict"] == "passed"
         assert recovered.view().get("records", "one")["number"] == 1
+
+
+def test_replay_version_bindings_do_not_depend_on_projections(tmp_path):
+    observed = []
+    replay_modes = []
+
+    def binding_validator(view, batch):
+        preview = view.preview_updates(batch.updates)
+        replay_modes.append(view.replaying)
+        assert preview.replaying == view.replaying
+        observed.append((view.state_ref, view.version_ref('records', 'one'),
+                         view.version_sequence('records', 'one'),
+                         preview.version_ref('records', 'one'),
+                         preview.version_sequence('records', 'one')))
+
+    validators = dict(VALIDATORS, version_binding_v1=binding_validator)
+    with AgentStateStoreV2.create(tmp_path, codecs=CODECS, validators=validators,
+                                 source_manifest={'fixture': 'version-bindings'}) as store:
+        first, _ = put(store, 1)
+        second, _ = put(store, 1, key='two')
+        head, _ = put(store, 2)
+        expected = list(observed)
+        assert replay_modes == [False] * 3
+        replay_modes.clear()
+        assert expected[-1][1] == first and expected[-1][0] == second
+        authority = store._connection.execute('SELECT * FROM events').fetchall()
+        store._connection.execute('DELETE FROM state_versions')
+        store._connection.execute('DELETE FROM current_state')
+    observed.clear()
+    with AgentStateStoreV2.open(tmp_path, codecs=CODECS, validators=validators,
+                               writable=True, rebuild_projections=True, expected_head=head) as store:
+        assert observed and len(observed) % len(expected) == 0
+        assert replay_modes and all(replay_modes)
+        assert not store.view().replaying
+        assert all(observed[i:i+len(expected)] == expected for i in range(0, len(observed), len(expected)))
+        assert store.view().version_ref('records', 'one') == head
+        assert store.view().version_ref('records', 'two') == second
+        assert store._connection.execute('SELECT * FROM events').fetchall() == authority

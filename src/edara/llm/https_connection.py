@@ -19,6 +19,7 @@ class ConnectionTrace:
         self.observer = observer
         self.recovery = recovery
         self.before_write = before_write
+        self.transfer_deadline = None
 
     def stage(self, phase):
         self.phase = phase
@@ -60,13 +61,19 @@ class TrackedHTTPSConnection(http.client.HTTPSConnection):
         self._deadline = None
 
     def _remaining(self):
-        remaining = self._deadline-time.monotonic()
+        deadline = self._deadline
+        if self.trace.transfer_deadline is not None:
+            deadline = min(deadline, self.trace.transfer_deadline)
+        remaining = deadline-time.monotonic()
         if remaining <= 0:
             raise TimeoutError('Connection deadline exhausted.')
         return remaining
 
     def _connect_socket(self, address, timeout, source_address):
         self.trace.stage('dns')
+        # The OS resolver itself is synchronous and cannot be cancelled here.
+        # Its elapsed time still consumes the shared deadline before any socket
+        # or model request is allowed to proceed.
         addresses = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)
         if not addresses:
             raise socket.gaierror(socket.EAI_NONAME, 'No address returned.')
@@ -95,9 +102,11 @@ class TrackedHTTPSConnection(http.client.HTTPSConnection):
         if self._deadline is None:
             self._deadline = time.monotonic()+self.timeout
         while True:
+            self._remaining()
             if self.trace.recovery is not None:
                 remaining = self.trace.recovery.before_attempt()
-                self._deadline = time.monotonic()+min(self.timeout, remaining if remaining is not None else self.timeout)
+                self._deadline = min(self._deadline, time.monotonic()+min(self.timeout, remaining if remaining is not None else self.timeout))
+            self._remaining()
             self.trace.begin()
             try:
                 http.client.HTTPConnection.connect(self)
@@ -121,9 +130,8 @@ class TrackedHTTPSConnection(http.client.HTTPSConnection):
             self.trace.finish('success')
             if self.trace.recovery is not None:
                 self.trace.recovery.finish('success')
-            # Connection recovery shares one deadline; response reading keeps
-            # the caller's original timeout rather than a new enlarged limit.
-            self.sock.settimeout(self.timeout)
+            # Connection, writes, headers and body share the transfer deadline.
+            self.sock.settimeout(self._remaining())
             return
 
     def send(self, data):
@@ -135,9 +143,11 @@ class TrackedHTTPSConnection(http.client.HTTPSConnection):
             # Mark BEFORE sendall: a write error may already have sent bytes.
             self.trace.request_write_started = True
             self.trace.stage('request_write')
+        self.sock.settimeout(self._remaining())
         return super().send(data)
 
     def getresponse(self):
+        self.sock.settimeout(self._remaining())
         self.trace.stage('response_headers')
         return super().getresponse()
 

@@ -23,19 +23,25 @@ from .paper_phase import (
 from .paper_skills import PAPER_EXPORT_CAPABILITY
 
 PROPOSAL_VALIDATORS = {
+    contracts.COMPLETE_PREPARATION_SCHEMA: contracts.validate_complete_preparation_experiment,
+    "edara.method-design/v3": contracts.validate_method_design,
+    contracts.EXPERIMENT_PREPARATION_SCHEMA: contracts.validate_preparation_experiment,
     REVISION_SCHEMA: validate_linked_revision,
     contracts.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA: contracts.validate_proposal_evidence_view,
     contracts.PROBLEM_ANCHOR_SCHEMA: contracts.validate_problem_anchor,
     contracts.HYPOTHESIS_CANDIDATE_SCHEMA: contracts.validate_hypothesis_candidate,
     contracts.HYPOTHESIS_SET_SCHEMA: contracts.validate_hypothesis_set,
     contracts.METHOD_DESIGN_SCHEMA: contracts.validate_method_design,
+    contracts.METHOD_DOCUMENT_SCHEMA: contracts.validate_method_design,
     contracts.COMPLETE_EXPERIMENT_PLAN_SCHEMA: contracts.validate_complete_experiment_plan,
     contracts.EXPERIMENT_PLAN_SCHEMA: contracts.validate_experiment_plan_v1,
     contracts.PROPOSAL_ISSUE_LEDGER_SCHEMA: contracts.validate_proposal_issue_ledger,
     contracts.PROPOSAL_ISSUE_LEDGER_V2_SCHEMA: contracts.validate_proposal_issue_ledger_v2,
     contracts.PROPOSAL_RESPONSE_SCHEMA: contracts.validate_proposal_response_v1,
     contracts.PROPOSAL_REVIEW_ROUND_SCHEMA: contracts.validate_proposal_review_round_v1,
+    contracts.PROPOSAL_REVIEW_ROUND_V2_SCHEMA: contracts.validate_proposal_review_round_v1,
     contracts.PROPOSAL_REVIEW_BUDGET_V2_SCHEMA: contracts.validate_proposal_review_budget_v2,
+    contracts.PROPOSAL_REVIEW_BUDGET_V3_SCHEMA: contracts.validate_proposal_review_budget_v2,
     contracts.PROPOSAL_ADJUDICATION_V2_SCHEMA: contracts.validate_proposal_adjudication_v2,
     contracts.COMPLETE_EXECUTION_CARD_SCHEMA: contracts.validate_complete_execution_card,
     PAPER_MATERIALS_SCHEMA: validate_paper_materials,
@@ -219,9 +225,16 @@ def validate_native_proposal_transition(view, batch):
     for update in batch.updates:
         if update.collection == 'skill_invocations':
             from .research_kernel import native_kernel
-            call = view.read_object(update.value)['invocation']
-            expected_inputs = native_kernel(view).prepare_native_invocation(view=view,
-                capability_id=call['capability_id'],plan_node_id=call['plan_node_id']).inputs
+            from .execution_state import validate_prepared_skill
+            prepared = validate_prepared_skill(view.read_object(update.value))
+            call = prepared['invocation']
+            from .engineering_repair import match_new_invocation, pending_repair
+            if match_new_invocation(view, call):
+                expected_inputs = pending_repair(view)['original_inputs']
+            else:
+                expected_inputs = native_kernel(view).prepare_native_invocation(view=view,
+                    capability_id=call['capability_id'],plan_node_id=call['plan_node_id'],
+                    skill_spec=prepared['skill_spec']).inputs
             if call['inputs'] != expected_inputs:
                 raise StateStoreError('Skill inputs differ from the fixed coordinator sources.')
         if update.collection != 'model_requests':
@@ -229,13 +242,32 @@ def validate_native_proposal_transition(view, batch):
         request = view.read_object(update.value)
         invocation_id = request['operation_id'].split(':model:',1)[0]
         prepared = view.get('skill_invocations',invocation_id)
+        if (prepared is not None and prepared['skill_spec']['skill_version'] in {'v2','v3'}
+                and prepared['invocation']['capability_id'] in {'analysis.primary.generate','analysis.independent.generate'}):
+            from .analysis_work_progress import validate_request
+            validate_request(view, request, prepared['invocation'])
         if prepared is None or prepared['invocation']['capability_id'] != DESIGN_REVIEW_CAPABILITY:
             continue
         from .output_context import scientific_prompt
         query = scientific_prompt(view, request)
         prompt = json.loads(query.split('\n<output_correction>\n',1)[0])
+        if prompt.get('operation') == 'proposal.review.staged':
+            from .proposal_review_staged import validate_request
+            validate_request(view, prepared, request, prompt)
+            continue
+        if prompt.get('operation') == 'proposal.review.readable':
+            from .review_handoff import validate_request
+            validate_request(view, prepared, request, prompt)
+            continue
+        if prepared['skill_spec']['skill_version'] in {'v4','v5'}:
+            from .proposal_review_v3 import validate_request_sources
+            validate_request_sources(view, prepared, prompt)
+            continue
         from .exploration_design import frozen_resources
-        if prompt.get('resource_summary') != frozen_resources(view):
+        from .preparation_materials import resource_view
+        resource_summary = resource_view(view, prepared['invocation'])
+        if resource_summary is None: resource_summary = frozen_resources(view)
+        if prompt.get('resource_summary') != resource_summary:
             raise StateStoreError('Proposal resource summary differs from its frozen environment.')
         if prompt.get('review_history',[]) != proposal_review_history(view,invocation_id):
             raise StateStoreError('Proposal review history differs from its issue-bound revision sources.')
@@ -317,7 +349,7 @@ def derive_proposal_completion(view):
         attempts=[view.read_object(ref) for _,ref in view.references('action_attempts')],
         review=ledger, review_sha256=hashes['issue_ledger'],
         receipt=workspace.read_json(ledger['reviewer_receipt_sha256']),
-        capability=DESIGN_REVIEW_CAPABILITY, output_name='ledger_sha256')
+        capability=DESIGN_REVIEW_CAPABILITY, output_name='ledger_sha256', state_view=view)
     return validate_proposal_completion(dict(schema_version=COMPLETION_SCHEMA,
         source_state_ref=view.state_ref.as_dict(),material_refs={key:ref.as_dict() for key,ref in refs.items()},
         verdict='proposal_design_completed'))

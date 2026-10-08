@@ -147,3 +147,44 @@ def test_confirmed_truncation_repairs_only_new_request_with_audited_capacity(tmp
         assert audit['source_call_id'] == call
         assert audit['adjusted_parameters'] == repaired
         assert journal.record(call)['phase'] == 'received'
+
+
+@pytest.mark.parametrize("last_output", [10, 21])
+def test_multi_response_commit_shares_only_frozen_usage_and_checks_each_response(tmp_path, monkeypatch, last_output):
+    from edara.agent import model_budget_state
+
+    with create(tmp_path) as store:
+        initialize(store)
+        journal = ModelCallJournal(store)
+        calls = []
+        for index, output in enumerate((10, last_output)):
+            call = journal.prepare(str(index), capsule(store), parameters={"max_tokens": 20})
+            journal.dispatch(call)
+            journal.save_response(call, b"saved response", usage={
+                "input_tokens": 100, "output_tokens": output, "total_tokens": 100 + output})
+            calls.append(call)
+        scans = []
+        original = model_budget_state.model_budget_usage
+        def observe(view, authorization=None):
+            scans.append(view.state_ref)
+            return original(view, authorization)
+        monkeypatch.setattr(model_budget_state, "model_budget_usage", observe)
+        source = store.view().references("inputs")[0][1]
+        updates = [StateUpdate("research_artifacts", "fixture", source)]
+        head = store.head()
+        if last_output > 20:
+            with pytest.raises(StateStoreError, match="exceeded its request"):
+                journal.commit_science(calls, updates)
+            assert store.head() == head
+            assert all(journal.record(call)["phase"] == "received" for call in calls)
+        else:
+            journal.commit_science(calls, updates)
+            assert all(journal.record(call)["phase"] == "committed" for call in calls)
+        assert scans == [head]
+        assert all(journal.saved_response(call)[0] == b"saved response" for call in calls)
+        # A later commit must recompute against its own view, not retain this cache.
+        scans.clear()
+        next_head = store.head()
+        journal.prepare("later", capsule(store), parameters={"max_tokens": 20})
+        assert scans == [next_head]
+        assert store.verify()["verdict"] == "passed"

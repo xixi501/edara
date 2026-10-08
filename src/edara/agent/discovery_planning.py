@@ -64,7 +64,7 @@ def proposal_recovery_nodes(plan):
                 return roots
             roots = expanded
 
-    human = descendants({n['node_id'] for n in active if n['node_id'].startswith('node-human-supplement-')})
+    human = descendants({n['node_id'] for n in active if n['node_id'].startswith(('node-human-supplement-', 'node-policy-supplement-'))})
     if any(n['capability_id'].startswith('proposal.') for n in active):
         if not human or any(n['node_id'] in human and n['capability_id'].startswith('proposal.') for n in active):
             return set()
@@ -120,10 +120,12 @@ def _retry_circuit_enabled(context):
     if manifest is None:
         return True
     from .runtime import package_sources
-    return manifest == {
-        'runtime_schema': 'edara.agent-runtime/v1',
-        'package_sources': package_sources(),
-    }
+    return (manifest.get('package_sources', {}).get('agent/discovery_planning.py')
+            in {package_sources()['agent/discovery_planning.py'],
+                # First implementation of the retired-outage predicate.
+                '0c9c81d14b497d563e2b48bee73297c2bb4978af787902c8b51de426cf453455',
+                # Frozen continuation implementation with the same predicate.
+                'f03132b299ff0d690a5f12e8e4f5ddc3f0197a20c223a941aa261c3dd8210c3f'})
 
 
 def choices(context, *, after_shortlist=False):
@@ -176,8 +178,9 @@ def choices(context, *, after_shortlist=False):
     feedback = []
     provider_retry_pending = False
     zero_result_feedback = False
+    current_routes_only = _retry_circuit_enabled(context)
     for k, n in nodes.items():
-        if k not in outputs:
+        if k not in outputs or (current_routes_only and n['state'] in {'superseded', 'invalidated'}):
             continue
         if n['capability_id'] == SEARCH_CAPABILITY:
             receipt = context.workspace.read_json(outputs[k]['search_receipt_sha256'])
@@ -212,8 +215,10 @@ def choices(context, *, after_shortlist=False):
                              'titles': [c['title'] for c in receipt['candidates']]})
         elif n['capability_id'] == SCREEN_CAPABILITY:
             feedback.append({'node_id': k, 'review': context.workspace.read_json(outputs[k]['review_sha256'])})
+    from .policy_evidence_need import query_available, developing_pending
     if (
-        query_plan_revision_available(execution_history(reader))
+        query_available(reader.view)
+        and (developing_pending(reader.view) or query_plan_revision_available(execution_history(reader)))
         and (not provider_retry_pending or zero_result_feedback)
     ):
         lineage = sorted(k for k in recovery if nodes[k]['capability_id'] == QUERY_PLAN_CAPABILITY)
@@ -302,12 +307,14 @@ def _retire_plan_nodes(
     retire,
     selected_capability,
     retirable_capabilities,
+    preserve_completed=frozenset(),
 ):
     return [
         item if item['state'] == 'invalidated'
         else {**item, 'state': 'superseded'} if (
             item['node_id'] in retire
             or item['state'] == 'failed'
+            and item['node_id'] not in preserve_completed
             and item['capability_id'] in (
                 retirable_capabilities | {selected_capability}
             )
@@ -340,6 +347,16 @@ def plan_nodes(view, turn):
     if turn['policy_decision']['add_nodes'] != [node]:
         raise StateStoreError('Discovery selection must schedule only its selected capability and exact inputs.')
     retire = set()
+    from .direction_feedback import planning_materials
+    directions = planning_materials(view, turn)
+    if directions:
+        from .task_control import research_request_for_node
+        retire = {n['node_id'] for n in plan['nodes'] if n['state'] == 'ready'
+                  and n['capability_id'] == 'agent.plan.extend'
+                  and (req := research_request_for_node(view, n['node_id'])) is not None
+                  and req['request_id'] in directions}
+        if len(directions) != 1 or len(retire) != 1:
+            raise StateStoreError('Successor selection lost its unique direction request.')
     if (node['node_id'].startswith('node-evidence-supplement-')
             and node['capability_id'] == 'literature.atom.focus'):
         retire = {n['node_id'] for n in plan['nodes']
@@ -351,11 +368,24 @@ def plan_nodes(view, turn):
                 if current['node_id'] not in retire and set(current['dependencies']) & retire:
                     retire.add(current['node_id'])
                     changed = True
+    # A completed discussion can correctly remain scientifically unapproved.
+    # Its later exchanges still depend on that formal record; selecting another
+    # round must not retire it as though it were an abandoned delivery failure.
+    preserve_completed = set()
+    from .scientific_dialogue import CAPABILITIES as DIALOGUE_CAPABILITIES
+    if node['capability_id'] in DIALOGUE_CAPABILITIES:
+        from .execution_state import read_skill_executions
+        preserve_completed = {row['skill_invocation']['plan_node_id']
+            for row in read_skill_executions(view)
+            if row['skill_invocation']['capability_id'] == node['capability_id']
+            and row['skill_result']['status'] == 'completed'
+            and row['skill_result']['outputs'].get('passed') is False}
     preserved = _retire_plan_nodes(
         plan['nodes'],
         retire=retire,
         selected_capability=node['capability_id'],
         retirable_capabilities=CAPABILITIES | ATOM_CAPABILITIES | EVIDENCE_CAPABILITIES,
+        preserve_completed=preserve_completed,
     )
     return [*preserved, {**node, 'state': 'ready', 'compatibility_stage_hint': None, 'legacy_step_id': None}]
 
@@ -380,6 +410,15 @@ def prepare_discovery_batch(store, turn, *, created_at):
 
 def selected_requests(view, turn):
     requests = [selected_request(view, turn)]
+    if requests[0][0]=='scientific_selections':
+        from .preparation import artifact_sha256
+        data=requests[0][2]['input']
+        requests.append(('scientific_inputs',artifact_sha256(data),data))
+    if requests[0][0]=='preparation_selections':
+        from .store_v2 import digest
+        spec=requests[0][2]['spec']
+        from .preparation import artifact_sha256
+        requests.append(('preparation_specs',artifact_sha256(spec),spec))
     node_id = turn['policy_decision']['add_nodes'][0]['node_id']
     if node_id.startswith('node-human-supplement-'):
         from .parameterized_planning import turn_materials
@@ -388,6 +427,11 @@ def selected_requests(view, turn):
         requests.append(('revision_selections', node_id, validate_selection({**body,
             'schema_version': SELECTION_SCHEMA, 'purpose': 'supplement',
             'request_id': turn_materials(view, turn)[0].removeprefix('supplement:')})))
+    from .direction_feedback import planning_materials
+    directions = planning_materials(view, turn)
+    if directions:
+        from .task_control import read_research_request
+        requests.append(('research_request_bindings', node_id, read_research_request(view, directions[0])))
     return requests
 
 
@@ -396,10 +440,20 @@ def selected_request(view, turn):
                 source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent'])
     action = turn['selected_action']
     node_id = turn['policy_decision']['add_nodes'][0]['node_id']
+    if node_id.startswith('node-science-'):
+        from .scientific_feasibility import COLLECTION,selection
+        return COLLECTION,node_id,selection(view,turn)
+    if node_id.startswith('node-preparation-'):
+        from .preparation_selection import COLLECTION,selection
+        return COLLECTION,node_id,selection(view,turn)
+    if node_id.startswith('node-continuation-'):
+        from .work_successor import COLLECTION, selection
+        return COLLECTION, node_id, selection(view, turn)
     if node_id.startswith('node-revision-'):
         from .parameterized_planning import turn_materials
         from .research_revision import SELECTION_SCHEMA, validate_selection
-        request_id = turn_materials(view, turn)[0].removeprefix('revision:')
+        from .research_revision import parse_revision_material
+        request_id, _ = parse_revision_material(turn_materials(view, turn)[0])
         return 'revision_selections', node_id, validate_selection(dict(
             schema_version=SELECTION_SCHEMA, request_id=request_id, purpose='revise', **body))
     from .research_design import CAPABILITY as DESIGN_BIND, REQUEST_SCHEMA as DESIGN_REQUEST, validate_request as validate_design_request

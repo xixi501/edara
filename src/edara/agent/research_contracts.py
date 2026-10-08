@@ -5,6 +5,7 @@ import json
 import re
 from typing import Mapping
 from edara.errors import ArtifactValidationError
+from .kernel_contracts import _model_name
 from .contracts import canonical_json_bytes
 
 RESEARCH_SCOPE_SCHEMA = "edara.research-scope/v1"
@@ -312,7 +313,7 @@ def validate_candidate_review(value: object) -> dict[str, object]:
         "schema_version": CANDIDATE_REVIEW_SCHEMA,
         "review_id": _identifier(raw["review_id"], "CandidateReview ID"),
         "candidate_set_sha256": _sha(raw["candidate_set_sha256"], "CandidateReview candidate-set hash"),
-        "reviewer_identity": {key: _identifier(identity[key], f"CandidateReview {key}") for key in sorted(identity)},
+        "reviewer_identity": {key: (_model_name if key == "model_id" else _identifier)(identity[key], f"CandidateReview {key}") for key in sorted(identity)},
         "items": sorted(items, key=lambda item: str(item["candidate_id"])),
         "status": raw["status"],
         "reason_code": _identifier(raw["reason_code"], "CandidateReview reason"),

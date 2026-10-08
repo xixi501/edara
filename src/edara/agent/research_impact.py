@@ -10,13 +10,18 @@ def input_versions(execution, view=None):
             if kind in {'sha256', 'sha256_list'}}
     if view is None:
         return bindings
-    from .research_evidence_contracts import RESEARCH_ARTIFACT_COLLECTION_SCHEMA
+    from .research_evidence_contracts import RESEARCH_ARTIFACT_COLLECTION_SCHEMA, RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA
     for field, values in bindings.items():
         expanded = set(values)
         pending = list(values)
         while pending:
             ref = view.reference('research_artifacts', pending.pop())
-            if ref is None or ref.object_schema != RESEARCH_ARTIFACT_COLLECTION_SCHEMA:
+            if ref is not None and ref.object_schema=='edara.scientific-feasibility-input/v1':
+                material=view.read_object(ref)
+                members={r['sha256'] for r in material['sources'].values()} - expanded
+                expanded.update(members);pending.extend(members)
+                continue
+            if ref is None or ref.object_schema not in {RESEARCH_ARTIFACT_COLLECTION_SCHEMA, RESEARCH_ARTIFACT_COLLECTION_V2_SCHEMA}:
                 continue
             collection = view.read_object(ref)
             members = {collection['source_sha256'], *collection['items']} - expanded

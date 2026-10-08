@@ -205,6 +205,22 @@ def evidence_relation_direct_refs(view, *, role, invocation_id):
 
 def bound_model_input(view, *, role, invocation_id):
     """Return a model prompt whose complete scientific input is already explicit."""
+    from .scientific_dialogue_skills import model_input as dialogue_model_input
+    dialogue = dialogue_model_input(view, role=role, invocation_id=invocation_id)
+    if dialogue is not None:
+        from .research_revision import revision_system
+        return dialogue[0], dict(dialogue[1], system=revision_system(view, invocation_id, dialogue[1]['system'], role=role))
+    from .scientific_skills import model_input as scientific_model_input
+    science=scientific_model_input(view,role=role,invocation_id=invocation_id)
+    if science is not None:
+        from .research_revision import revision_system
+        return science[0],dict(science[1],system=revision_system(view,invocation_id,science[1]['system'],role=role))
+    from .preparation_selection import model_input
+    preparation=model_input(view,role=role,invocation_id=invocation_id)
+    if preparation is not None:
+        from .research_revision import revision_system
+        return preparation[0], dict(preparation[1], system=revision_system(
+            view, invocation_id, preparation[1]['system'], role=role))
     review = atom_review_input(view, role=role, invocation_id=invocation_id)
     screen = literature_screen_input(view, role=role, invocation_id=invocation_id)
     bound = ((review[0],), review[1]) if review is not None else (
@@ -229,7 +245,7 @@ def validate_bound_model_input(binding, *, system, prompt):
 def context_sources(view, *, role, invocation_id=None, catalog=None):
     """Reviewer retrieval follows this invocation, never the whole run history."""
     prepared = view.get('skill_invocations', invocation_id) if invocation_id else None
-    if role != 'policy' and prepared is not None and prepared['invocation']['capability_id'].startswith('analysis.'):
+    if role != 'policy' and prepared is not None and prepared['invocation']['capability_id'].startswith(('analysis.','preparation.','science.')):
         # Analysis prompts carry their frozen inputs. Independent recomputation
         # must never retrieve the primary implementation or its answers.
         return set(), set()
@@ -391,12 +407,50 @@ class NativeResearchContext:
             if type(input_limit) is not int or not 0 < input_limit <= limit:
                 raise StateStoreError('Capacity probe must fit the frozen input budget.')
             limit = input_limit
+        from .engineering_repair import active_repair
+        prepared = view.get("skill_invocations", self.invocation_id) if self.invocation_id else None
+        new_parts = prepared is not None and (prepared["invocation"]["capability_id"],
+            prepared["skill_spec"]["skill_version"]) in {(
+                "proposal.experiment.design", "v11"), ("proposal.design.revise", "v7"),
+                ("proposal.experiment.design", "v12"), ("proposal.design.revise", "v8"),
+                ("proposal.design.review", "v3"), ("proposal.design.review", "v4"), ("proposal.design.review", "v5"),
+                ("proposal.experiment.design", "v13"), ("proposal.design.revise", "v9"),
+                ("proposal.experiment.design", "v14"), ("proposal.design.revise", "v10"), ("proposal.experiment.design", "v15"), ("proposal.design.revise", "v11")}
+        from .context_encoding import WIRE_ENCODING
+        from .context_wire_policy import effective as selected_wire
+        wire_encoding = selected_wire(view) or (WIRE_ENCODING if new_parts or active_repair(view) is not None else None)
+        try:
+            readable = json.loads(prompt).get('operation') == 'proposal.review.readable'
+        except (ValueError, AttributeError):
+            readable = False
+        if readable:
+            from .review_handoff import current
+            from .context_encoding import LITERAL_WIRE
+            if not current(view, self.invocation_id):
+                raise StateStoreError('Readable context lacks scoped authorization.')
+            wire_encoding = LITERAL_WIRE
+        try:
+            staged = json.loads(prompt).get('operation') == 'proposal.review.staged'
+        except (ValueError, AttributeError):
+            staged = False
+        if staged:
+            from .review_cycle import current
+            from .context_encoding import LITERAL_WIRE
+            if not current(view):
+                raise StateStoreError('Staged context lacks prospective cycle authority.')
+            wire_encoding = LITERAL_WIRE
+        from .work_successor import SUPPORTED
+        readable_parts = role == 'proposer' and prepared is not None and prepared['skill_spec']['skill_version'] == SUPPORTED.get(
+            prepared['invocation']['capability_id'])
+        if readable_parts:
+            from .context_encoding import LITERAL_WIRE
+            wire_encoding = LITERAL_WIRE
         def capture(bound, result=scoped):
             return build_context_capsule(result, instructions=system, model_identity=identity,
                 count_tokens=request_token_upper_bound, tokenizer_identity={'algorithm':'utf8-bytes-plus-framing/v1'},
                 token_limit=bound, request_token_limit=bound,
                 request_prompt=prompt, compact_request=True, capture_sources=True,
-                optional_token_target=min(optional_target, bound))
+                optional_token_target=min(optional_target, bound), wire_encoding=wire_encoding)
         try:
             return capture(limit)
         except ContextBudgetExceeded as error:
@@ -419,13 +473,20 @@ class NativeResearchContext:
 
 def validate_source_coverage(view, capsule, *, invocation):
     """Check mandatory coverage equally for requests and overflow snapshots."""
-    from .research_memory import CAPSULE_V4_SCHEMA, validate_captured_sources
+    from .research_memory import CAPSULE_V4_SCHEMA, CAPSULE_V5_SCHEMA, validate_captured_sources
     role = capsule['role']
     validate_captured_sources(view, capsule)
-    validate_bound_model_input(bound_model_input(view, role=role, invocation_id=invocation),
-        system=capsule['messages'][0]['content'], prompt=context_query(capsule))
+    from .context_encoding import prompt_matches
+    from .output_correction_context import replay_version
+    from .research_memory import context_query
+    with replay_version(context_query(capsule)):
+        binding = bound_model_input(view, role=role, invocation_id=invocation)
+    # Saved JSON contexts may normalize whitespace; scientific data and system text must match.
+    if binding is not None and (capsule['messages'][0]['content'] != binding[1]['system']
+                                or not prompt_matches(capsule, binding[1]['prompt'])):
+        raise StateStoreError('source-bound input prompt differs from its complete input.')
     allowed, required_sources = context_sources(view, role=role, invocation_id=invocation)
-    if capsule['schema_version'] != CAPSULE_V4_SCHEMA:
+    if capsule['schema_version'] not in {CAPSULE_V4_SCHEMA, CAPSULE_V5_SCHEMA}:
         raise StateStoreError('Native requests require direct source capture.')
     items = capsule['fragments']
     if any(item['source_ref']['sha256'] not in allowed
@@ -456,6 +517,44 @@ def validate_native_context_transition(view, batch):
             continue
         request = view.read_object(update.value)
         capsule = view.read_object(ObjectRef.parse(request['context_ref']))
+        from .evidence_pair_evaluation import CHAT_SCHEMA, validate_bound
+        if capsule['schema_version'] == CHAT_SCHEMA:
+            validate_bound(view, capsule, request)
+            continue
+        from .context_wire_policy import validate_capture
+        validate_capture(view,capsule, invocation_id=(request['operation_id'].split(':model:', 1)[0]
+            if capsule['role'] != 'policy' else None))
+        from .decisions import PROTOCOL, validate_bound_context, SERVICE
+        if request.get('protocol') == PROTOCOL:
+            validate_bound_context(view, capsule)
+            if request['operation_id'] != capsule['invocation_id'] + ':model:' + SERVICE + ':' + str(capsule['batch_index']):
+                raise StateStoreError('Decisions operation does not bind its batch.')
+            continue
+        calls = [item for item in batch.updates
+                 if item.collection == 'model_calls' and item.key == update.key]
+        if len(calls) > 1:
+            raise StateStoreError('Replacement request has ambiguous call bindings.')
+        call = view.read_object(calls[0].value) if calls else None
+        from .model_recovery import CALL_SCHEMA as RETRY_SCHEMA, validate_retry
+        if call is not None and call['schema_version'] == RETRY_SCHEMA:
+            from .call_journal import validate_call
+            from .research_memory import validate_context_capsule
+            from .store_v2 import digest
+            validate_call(call)
+            if (call['phase'] != 'prepared' or call['call_id'] != update.key
+                    or call['request_ref'] != update.value.as_dict()
+                    or view.reference('model_calls', update.key) is not None):
+                raise StateStoreError('Replacement request differs from its new prepared call.')
+            validate_retry(view, call)
+            validate_context_capsule(capsule)
+            if view.reference('contexts', capsule['capsule_sha256']) != ObjectRef.parse(request['context_ref']):
+                raise StateStoreError('Replacement context is not its original committed capture.')
+            # The immutable request retains its original StateRef. Only this
+            # validation projection uses the current state, so current work,
+            # routes and source constraints remain checked without rewriting it.
+            capsule = dict(capsule, state_ref=view.state_ref.as_dict())
+            capsule['capsule_sha256'] = digest({key: value for key, value in capsule.items()
+                                                if key != 'capsule_sha256'})
         from .context_management import validate_managed_request
         if validate_managed_request(view, request, capsule):
             continue
@@ -466,14 +565,16 @@ def validate_native_context_transition(view, batch):
             if request['operation_id'] != invocation + ':model:' + role + ':0':
                 raise StateStoreError('Source-bound model input belongs to its single captured model operation.')
         validate_source_coverage(view, capsule, invocation=invocation)
-        from .research_memory import CAPSULE_V4_SCHEMA
-        from .context_encoding import capsule_body, render_body
+        from .research_memory import CAPSULE_V4_SCHEMA, CAPSULE_V5_SCHEMA
+        from .context_encoding import capsule_body, render_body, render_wire_body
         retrieval = capsule_body(capsule)['sources']
         from .research_memory import SOURCE_COLUMNS
-        retrieval_count = request_token_upper_bound([{'role':'user','content':render_body(
-            {'source_columns':SOURCE_COLUMNS,'sources':retrieval}, references=capsule['query_encoding']=='references')}])
+        retrieval_body = {'source_columns':SOURCE_COLUMNS,'sources':retrieval}
+        retrieval_text = (render_wire_body(retrieval_body, encoding=capsule['wire_encoding'])[0] if capsule['schema_version'] == CAPSULE_V5_SCHEMA else
+            render_body(retrieval_body, references=capsule['query_encoding']=='references'))
+        retrieval_count = request_token_upper_bound([{'role':'user','content':retrieval_text}])
         configured = context_budget_for_role(view, role)['input_limit']
-        if (capsule.get('schema_version') != CAPSULE_V4_SCHEMA
+        if (capsule.get('schema_version') not in {CAPSULE_V4_SCHEMA, CAPSULE_V5_SCHEMA}
                 or capsule.get('retrieval_token_count') != retrieval_count
                 or capsule.get('retrieval_token_limit') != configured
                 or capsule['token_limit'] != configured):

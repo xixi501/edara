@@ -257,8 +257,9 @@ def current_proposal_sources(*, evidence_view, active_evidence, read_json):
 
 def validate_review_causality(*, plan: Mapping[str, object], executions: Sequence[Mapping],
                               attempts: Sequence[Mapping], review: Mapping, review_sha256: str,
-                              receipt: Mapping, capability: str, output_name: str) -> None:
+                              receipt: Mapping, capability: str, output_name: str, state_view=None) -> None:
     """Require one completed execution and its sibling native ActionAttempt."""
+    from .model_transport import reviewer_response_matches
     receipt = validate_research_model_call(receipt)
     receipt_sha = str(review["reviewer_receipt_sha256"])
     identity = review["reviewer_identity"]
@@ -266,7 +267,7 @@ def validate_review_causality(*, plan: Mapping[str, object], executions: Sequenc
             or receipt["role"] != "research_reviewer"
             or receipt["endpoint_id"] != identity["provider_endpoint_id"]
             or receipt["configured_model"] != identity["model_id"]
-            or receipt["response_model"] != identity["model_id"]):
+            or not reviewer_response_matches(state_view, identity, receipt["response_model"])):
         raise ArtifactValidationError("Proposal reviewer receipt identity differs.")
     active_ids = {item["node_id"] for item in plan["nodes"] if item["state"] not in {"invalidated", "superseded"}}
     matches = [item for item in executions

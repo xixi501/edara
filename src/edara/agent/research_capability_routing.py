@@ -445,7 +445,7 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
         from .discovery_planning import active_discovery
         from .atomization_planning import active_atomization
         if (context.store.view.get('run_control', 'current') is not None
-                and (active_discovery(context.plan) or active_atomization(context.plan))):
+                and (active_discovery(context.plan) or active_atomization(context.plan, source=context.store))):
             return CapabilityReduction()
         node_id = str(execution["skill_invocation"]["plan_node_id"])
         nodes = {str(item["node_id"]): item for item in context.plan["nodes"]}
@@ -769,6 +769,13 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
             return {"topic_sha256": topic_capsule["sha256"]}
 
         if capability_id == QUERY_PLAN_CAPABILITY:
+            from .policy_evidence_need import modern
+            from .task_control import research_request_for_node
+            bound_need = research_request_for_node(store.view, node_id)
+            if modern(bound_need):
+                return dict(scope_sha256=scope_sha256(), revision=1, parent_plan_sha256=ZERO_SHA256,
+                    evidence_gap_sha256=ZERO_SHA256, revision_source_sha256=ZERO_SHA256,
+                    prior_model_failure_sha256=ZERO_SHA256, discovery_request_sha256=ZERO_SHA256)
             from .discovery_planning import active_discovery
             request = store.view.reference('discovery_requests', 'current')
             selected_request = False
@@ -779,6 +786,11 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
             if store.view.get('run_control', 'current') is not None and selected_request:
                 plans = [e for e in execution_history(store) if e['skill_invocation']['capability_id'] == QUERY_PLAN_CAPABILITY
                          and e['skill_result']['status'] == 'completed' and e['skill_result']['outputs']['query_count'] > 0]
+                from .experiment_commitment import enabled
+                if enabled(store.view):
+                    active_nodes = {n['node_id'] for n in context.plan['nodes'] if n['state'] == 'verified'}
+                    plans = [e for e in plans if e['skill_invocation']['plan_node_id'] in active_nodes
+                             and e['skill_invocation']['inputs']['scope_sha256'] == scope_sha256()]
                 revision_source = request.sha256 if plans else ZERO_SHA256
                 parent_plan_sha256 = (
                     str(plans[-1]["skill_result"]["outputs"]["query_plan_sha256"])
@@ -822,11 +834,13 @@ class LiteratureDiscoveryCoordinator(_ResearchCoordinatorBase):
                 parent = validate_literature_query_plan_v2(
                     _workspace_read_json(context, parent_sha)
                 )
+                from .proposal_consumer import joint
+                from .native_proposal_state import proposal_gap_reference
+                selected_gap = (proposal_gap_reference(store.view,node_id).sha256 if joint(store.view)
+                    else _latest_active_typed_artifact(context,validate_evidence_gap))
                 return {
                     "discovery_request_sha256": ZERO_SHA256,
-                    "evidence_gap_sha256": _latest_active_typed_artifact(
-                        context, validate_evidence_gap
-                    ),
+                    "evidence_gap_sha256": selected_gap,
                     "parent_plan_sha256": parent_sha,
                     "prior_model_failure_sha256": ZERO_SHA256,
                     "revision": int(parent["revision"]) + 1,
@@ -1017,7 +1031,7 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
         node_id = str(execution["skill_invocation"]["plan_node_id"])
         nodes = context.plan["nodes"]
         from .atomization_planning import active_atomization
-        if context.store.view.get('run_control', 'current') is not None and active_atomization(context.plan):
+        if context.store.view.get('run_control', 'current') is not None and active_atomization(context.plan, source=context.store):
             # These steps consume an already selected material/plan or request its independent review.
             mechanical = {FULLTEXT_ACQUIRE_CAPABILITY: PDF_PARSE_CAPABILITY,
                           ATOM_PLAN_CAPABILITY: ATOM_EXTRACT_CAPABILITY,
@@ -1119,8 +1133,9 @@ class FullTextAtomizationCoordinator(_ResearchCoordinatorBase):
                 from .run_control import remaining_budget
                 budget = remaining_budget(context.store.view)
                 inputs.update(remaining_cost_microusd=budget['cost_microusd'],
-                              remaining_model_calls=budget['model_calls'],
-                              remaining_tokens=budget['input_tokens'] + budget['output_tokens'])
+                              remaining_model_calls=-1 if budget['model_calls'] is None else budget['model_calls'],
+                              remaining_tokens=-1 if budget['input_tokens'] is None else
+                                  budget['input_tokens'] + budget['output_tokens'])
             elif capability == ATOM_FOCUS_CAPABILITY:
                 inputs['atom_set_sha256'] = ancestor(ATOM_EXTRACT_CAPABILITY, 'atom_set_sha256')
         return inputs
@@ -1274,11 +1289,17 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                 EVIDENCE_COVERAGE_CAPABILITY,
                 result["outputs"]["evidence_graph_sha256"],
             )
+        dependencies = [node_id]
+        if capability_id == EVIDENCE_QUERY_CAPABILITY and context.store.view.get("run_control", "current") is not None:
+            # Initial evidence uses the retained, active source pool. Freeze its
+            # provenance in the plan; a later source must not replace this pool.
+            dependencies.extend(item["node_id"] for item in context.plan["nodes"]
+                if item["capability_id"] == PDF_PARSE_CAPABILITY and item["state"] == "verified")
         return CapabilityReduction(
             continuations=(
                 ()
                 if successor is None
-                else (self._continuation(successor[0], [node_id], successor[1]),)
+                else (self._continuation(successor[0], dependencies, successor[1]),)
             )
         )
 
@@ -1366,6 +1387,7 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
         self,
         context: CapabilityRoutingContext,
         node: Mapping[str, object],
+        *, relation_version: str | None = None,
     ) -> Mapping[str, object]:
         capability_id = str(node["capability_id"])
         if not self.owns(capability_id):
@@ -1397,6 +1419,12 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                 "focus_portfolio_sha256": focus_sha256,
             }
         if capability_id == EVIDENCE_STATEMENT_CAPABILITY:
+            # Selected supplemental reads already carry only their selected
+            # parse dependency. Initial extraction carries the complete pool.
+            parsed_sources = sorted({str(by_node[item["node_id"]]["parsed_index_sha256"])
+                for item in context.plan["nodes"] if item["node_id"] in node["dependencies"]
+                and item["capability_id"] == PDF_PARSE_CAPABILITY and item["state"] == "verified"})
+            native = context.store.view.get("run_control", "current") is not None
             from .evidence_planning import current_gap_sha256
             gap_sha256 = (
                 current_gap_sha256(context)
@@ -1404,6 +1432,10 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                 else None
             )
             if node_id.startswith(_PROPOSAL_REOPEN_SEARCH_PREFIX):
+                from .proposal_consumer import joint
+                from .native_proposal_state import proposal_gap_reference
+                selected_gap = (proposal_gap_reference(store.view,node_id).sha256 if joint(store.view)
+                    else _latest_active_typed_artifact(context,validate_evidence_gap))
                 return {
                     "atom_set_sha256": str(
                         latest_output(
@@ -1420,9 +1452,8 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                     "parsed_index_sha256": str(
                         dependency(PDF_PARSE_CAPABILITY, "parsed_index_sha256")
                     ),
-                    "evidence_gap_sha256": _latest_active_typed_artifact(
-                        context, validate_evidence_gap
-                    ),
+                    "evidence_gap_sha256": selected_gap,
+                    **({"parsed_index_sha256s": parsed_sources} if native else {}),
                 }
             inputs = {
                 "atom_set_sha256": str(
@@ -1443,10 +1474,34 @@ class EvidenceGraphCoordinator(_ResearchCoordinatorBase):
                     )
                 ),
             }
-            if context.store.view.get("run_control", "current") is not None:
+            if native:
+                if not parsed_sources:
+                    raise ArtifactValidationError("Native evidence extraction lacks explicit parsed source dependencies.")
+                inputs["parsed_index_sha256"] = parsed_sources[0]
+                inputs["parsed_index_sha256s"] = parsed_sources
                 inputs["evidence_gap_sha256"] = gap_sha256 or ZERO_SHA256
             return inputs
         if capability_id == EVIDENCE_RELATION_CAPABILITY:
+            if relation_version not in {None, "v2", "v3", "v4", "v5"}:
+                raise ArtifactValidationError("Evidence relation Skill version is unsupported.")
+            if (relation_version != "v2"
+                    and context.store.view.get("run_control", "current") is not None):
+                # Carry the exact extraction binding through this dependency;
+                # a later current_gap or unrelated latest plan cannot retarget it.
+                producers = [execution for execution in execution_history(store)
+                    if execution["skill_invocation"]["capability_id"] == EVIDENCE_STATEMENT_CAPABILITY
+                    and execution["skill_invocation"]["plan_node_id"] in node["dependencies"]
+                    and execution["skill_result"]["status"] == "completed"]
+                if len(producers) != 1:
+                    raise ArtifactValidationError("Evidence relation review lacks its unique completed extraction dependency.")
+                producer = producers[0]
+                bound = producer["skill_invocation"]["inputs"]
+                return {
+                    "atom_set_sha256": str(bound["atom_set_sha256"]),
+                    "evidence_plan_sha256": str(bound["evidence_plan_sha256"]),
+                    "evidence_gap_sha256": str(bound.get("evidence_gap_sha256", ZERO_SHA256)),
+                    "statement_index_sha256": str(producer["skill_result"]["outputs"]["statement_index_sha256"]),
+                }
             if node_id.startswith(_PROPOSAL_RECOVERY_RELATION_PREFIX):
                 digest = node_id.removeprefix(
                     _PROPOSAL_RECOVERY_RELATION_PREFIX

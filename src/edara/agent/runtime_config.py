@@ -58,31 +58,61 @@ def template(target='exploratory-experiment'):
         }[target],
             constraints=['Stay within the captured topic and frozen permissions.'],
             uncertainties=['Scientific feasibility requires independent review.']), billing_policy=None, campaign=None)
+    from .model_recovery import AUTOMATIC_POLICY
+    result['model_call_recovery'] = copy.deepcopy(AUTOMATIC_POLICY)
     return result
 
 
 def model_authorization(config):
     from edara.llm.budget import policy_sha256
+    from .model_budget_state import AUTHORIZATION_SCHEMA_V2
     priced = config['billing_policy'] is not None
-    return validate_model_authorization(dict(schema_version=AUTHORIZATION_SCHEMA,
+    value = dict(schema_version=AUTHORIZATION_SCHEMA,
         billing_policy_sha256=policy_sha256(config['billing_policy']) if priced else None,
-        roles={role:dict(identity=value['identity'], base_url=value['base_url'],
-            billing_mode='priced' if priced else 'unpriced_authorized', **value['limits'])
-            for role,value in config['roles'].items()}))
+        roles={role: dict(identity=setting['identity'], base_url=setting['base_url'],
+            billing_mode='priced' if priced else 'unpriced_authorized', **setting['limits'])
+            for role, setting in config['roles'].items()})
+    if 'decision_services' in config:
+        value.update(schema_version=AUTHORIZATION_SCHEMA_V2, services=config['decision_services'])
+    baseline = validate_model_authorization(value)
+    if 'model_capacity' in config:
+        from .model_capacity import _after
+        return _after(baseline, config['model_capacity'])
+    return baseline
 
 
 def validate_config(value, *, target=None):
     from edara.agent.model_transport import PARAMETERS
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
-    fields = set(template('evidence-prefix'))
+    fields = set(template('evidence-prefix')) - {'model_call_recovery'}
+    if isinstance(value, dict) and 'model_capacity' in value:
+        from .model_capacity import validate_profile, PROFILE_V2
+        from edara.llm.budget import cost_only
+        if (validate_profile(value['model_capacity'])['schema_version'] != PROFILE_V2
+                or value.get('work_policy') is None or value.get('campaign') is None
+                or not cost_only(value.get('billing_policy') or {})):
+            raise StateStoreError('Generic capacity requires development work and a shared monetary policy.')
+        fields.add('model_capacity')
+    if isinstance(value, dict) and 'context_wire_encoding' in value:
+        from .context_wire_policy import validate as validate_wire
+        validate_wire(value['context_wire_encoding'])
+        fields.add('context_wire_encoding')
+    if isinstance(value, dict) and 'work_policy' in value:
+        from .research_work_policy import validate as validate_work_policy
+        validate_work_policy(value['work_policy'])
+        fields.add('work_policy')
+    if isinstance(value, dict) and 'proposal_consumer' in value:
+        from .proposal_consumer import validate as validate_consumer
+        validate_consumer(value['proposal_consumer'])
+        fields.add('proposal_consumer')
     if isinstance(value, dict) and 'model_call_recovery' in value:
         from .model_recovery import validate_policy
         validate_policy(value['model_call_recovery'])
         fields.add('model_call_recovery')
     if isinstance(value,dict) and 'response_model_exception' in value:
         from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
-        if (value['schema_version'] != SCHEMA
+        if (value['schema_version'] not in {SCHEMA, 'edara.api-research-config/v2'}
                 or value['response_model_exception'] != RESPONSE_MODEL_EXCEPTION
                 or value.get('campaign') is None):
             raise StateStoreError('Temporary model response exception requires its exact authorized campaign configuration.')
@@ -91,7 +121,13 @@ def validate_config(value, *, target=None):
         from .subject_api import validate_subject_catalog
         validate_subject_catalog(value['subject_api'])
         fields.add('subject_api')
-    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] != SCHEMA:
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.api-research-config/v2':
+        from .decisions import SERVICE, validate_service
+        fields.add('decision_services')
+        if not isinstance(value.get('decision_services'), dict) or set(value['decision_services']) != {SERVICE}:
+            raise StateStoreError('New configuration requires its explicit decision service.')
+        validate_service(value['decision_services'][SERVICE])
+    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] not in {SCHEMA, 'edara.api-research-config/v2'}:
         raise StateStoreError('API research requires its current configuration; use the frozen runtime for old runs.')
     config = copy.deepcopy(value)
     from .research_cycle import validate_cycle_config
@@ -127,7 +163,17 @@ def validate_config(value, *, target=None):
         item = config['roles'][role]
         if set(item) != set(defaults['roles'][role]) or set(item['parameters']) != PARAMETERS:
             raise StateStoreError('Model role configuration is incomplete.')
-        if item['api_key_env'] != defaults['roles'][role]['api_key_env']:
+        autodl_reviewer = (role == 'scientific_reviewer'
+            and config['schema_version'] == 'edara.api-research-config/v2'
+            and item['base_url'] == 'https://www.autodl.art/api/v1'
+            and item['identity'] == dict(adapter_id='openai-compatible-research-reviewer-v1',
+                model_id='GLM-5.3-flash', provider_endpoint_id='autodl-openai')
+            and item['api_key_env'] == 'AUTODL_API_KEY')
+        is_autodl_binding = (item['api_key_env'] == 'AUTODL_API_KEY'
+            or item['base_url'] == 'https://www.autodl.art/api/v1'
+            or item['identity'].get('provider_endpoint_id') == 'autodl-openai')
+        if ((is_autodl_binding and not autodl_reviewer) or
+                (not is_autodl_binding and item['api_key_env'] != defaults['roles'][role]['api_key_env'])):
             raise StateStoreError('Runtime credential names differ from the authorized role names.')
         params = item['parameters']
         if (type(params['max_tokens']) is not int or not 0 < params['max_tokens'] <= item['limits']['request_output_token_bound']

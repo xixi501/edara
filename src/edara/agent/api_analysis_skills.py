@@ -14,7 +14,7 @@ from .container_execution import file_manifest
 from .contracts import canonical_json_bytes
 from .proposal_skills import _ProposalSkill
 from .proposal_contracts import ZERO_SHA256, validate_complete_execution_card
-from .output_feedback import validate_generated
+from .output_feedback import ModelOutputError, validate_generated
 from .skill_contracts import build_skill_spec
 from .store_v2 import StateStoreError
 
@@ -60,10 +60,10 @@ def _model_visible_plan(plan):
 class _AnalysisSkill(_ProposalSkill):
     adapter_mode = 'registered_api_analysis'
 
-    def configure(self, capability, inputs, outputs, model=None, identity=None, role=None):
+    def configure(self, capability, inputs, outputs, model=None, identity=None, role=None, *, version="v1"):
         if model is not None:
             self._bind_model_port(SimpleNamespace(model=model, identity=identity), role=role)
-        self._spec = build_skill_spec(skill_id='skill.' + capability, skill_version='v1',
+        self._spec = build_skill_spec(skill_id='skill.' + capability, skill_version=version,
             capability_id=capability, input_schema={key: 'sha256' for key in inputs},
             output_schema={key: 'boolean' if key in {'accepted', 'passed', 'scientifically_valid'}
                            else 'sha256' for key in outputs},
@@ -116,12 +116,16 @@ class _AnalysisSkill(_ProposalSkill):
 
 
 class AnalysisGenerateSkill(_AnalysisSkill):
-    def __init__(self, workspace, model, identity, *, role):
+    def __init__(self, workspace, model, identity, *, role, version="v1"):
         super().__init__(workspace)
         self.role = role
+        if version not in {"v1", "v2", "v3"}:
+            raise ValueError("Unknown analysis generation version.")
+        self.version = version
+        self.development = version != "v1"
         self.configure(PRIMARY_GENERATE if role == 'primary' else INDEPENDENT_GENERATE,
             (*BASE, 'revision_feedback_sha256'), (*BASE, role + '_implementation_sha256'),
-            model, identity, 'proposer')
+            model, identity, 'proposer', version=version)
 
     def revision_material(self, base, reference):
         if reference == ZERO_SHA256:
@@ -181,6 +185,9 @@ class AnalysisGenerateSkill(_AnalysisSkill):
         revision = self.revision_material(base, call['inputs']['revision_feedback_sha256'])
         if revision is not None:
             material['revision'] = revision
+        if self.development:
+            from .analysis_work_progress import admitted_material
+            material.update(admitted_material(self.workspace.store.view(), call))
         payload, receipt, usage = self.ask('implement_' + self.role + '_analysis',
             material,
             dict(exact_fields=['code'], code='Complete Python source for analyze.py. Entry: analyze.py --input manifest.json '
@@ -190,17 +197,23 @@ class AnalysisGenerateSkill(_AnalysisSkill):
                      quantities=[dict(key='frozen key', value='finite number or null', unit='frozen unit',
                          n='number of independent observations', missing_reason='null or explicit reason')],
                      limitations=['limitations supported by the data'])))
+        def invalid(message, obligation):
+            if self.version == 'v3':
+                raise ModelOutputError(message, errors={obligation: message})
+            raise ArtifactValidationError(message)
+
         def validate_source():
-            _exact(payload, {'code'})
+            if not isinstance(payload, dict) or set(payload) != {'code'}:
+                invalid('Analysis model output fields differ from the contract.', 'source_fields')
             code = payload['code']
             if not isinstance(code, str) or not code.strip():
-                raise ArtifactValidationError('Analysis code is empty.')
+                invalid('Analysis code is empty.', 'source_content')
             try:
                 ast.parse(code, filename='analyze.py')
-            except SyntaxError as error:
-                raise ArtifactValidationError('Analysis code has invalid Python syntax.') from error
+            except SyntaxError:
+                invalid('Analysis code has invalid Python syntax.', 'source_syntax')
             return code
-        code = self.generated(validate_source)
+        code = validate_source() if self.version == 'v3' else self.generated(validate_source)
         code_sha = self.workspace.write_bytes(code.encode('utf-8'), suffix='experiment')['sha256']
         record = contract.validate_implementation(contract.record(contract.IMPLEMENTATION_SCHEMA,
             analysis_plan_sha256=base['analysis_plan_sha256'], code_sha256=code_sha, role=self.role,
@@ -422,11 +435,12 @@ class APIAnalysisCapabilityPack:
     reviewer_identity: dict
     executor: object
     root: Path
+    development: bool = False
 
     def skills(self):
         skills = []
         for role in ('primary', 'independent'):
-            skills.extend((AnalysisGenerateSkill(self.workspace, self.proposer, self.proposer_identity, role=role),
+            skills.extend((AnalysisGenerateSkill(self.workspace, self.proposer, self.proposer_identity, role=role, version='v3' if self.development else 'v1'),
                 AnalysisCodeReviewSkill(self.workspace, self.reviewer, self.reviewer_identity, role=role),
                 AnalysisRunSkill(self.workspace, self.executor, self.root, role=role)))
         return (*skills, AnalysisVerifySkill(self.workspace),

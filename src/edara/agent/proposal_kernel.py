@@ -36,13 +36,15 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
             return super().policy_obligations(prepared)
         return list(prepared.obligation_state['obligations'])
 
-    def prepare_native_invocation(self, *, view, capability_id, plan_node_id):
-        prepared = super().prepare_native_invocation(view=view,capability_id=capability_id,plan_node_id=plan_node_id)
+    def prepare_native_invocation(self, *, view, capability_id, plan_node_id, skill_spec=None):
+        prepared = super().prepare_native_invocation(view=view,capability_id=capability_id,
+            plan_node_id=plan_node_id,skill_spec=skill_spec)
         if capability_id in self.proposal_coordinator.capability_ids:
             from .native_routing import native_routing_context
             context = native_routing_context(view)
             node = next(n for n in context.plan['nodes'] if n['node_id'] == plan_node_id)
-            if ProposalDesignCoordinator(context).scientific_rejection_exhausted(
+            from .research_work_policy import effective, full_input
+            if not (hasattr(view, 'state_ref') and full_input(effective(view))) and ProposalDesignCoordinator(context).scientific_rejection_exhausted(
                     context, node, inputs=prepared.inputs):
                 raise ArtifactValidationError('Scientific review rejected these unchanged inputs three times.')
         from .research_evidence_skills import EVIDENCE_STATEMENT_CAPABILITY
@@ -79,6 +81,18 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         management = None if _skip_context_management else self.prepare_context_management_turn(plan)
         if management is not None:
             return management
+        from .direction_feedback import prepare_direction_turn
+        successor = prepare_direction_turn(self.context, plan)
+        if successor is not None:
+            return successor
+        from .scientific_feasibility import prepare_turn as prepare_science
+        scientific=prepare_science(self,plan)
+        if scientific is not None:
+            return scientific
+        from .preparation_selection import prepare_turn
+        preparation=prepare_turn(self,plan)
+        if preparation is not None:
+            return preparation
         revision = self.prepare_revision_turn(plan)
         if revision is not None:
             return revision
@@ -291,6 +305,11 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
                             cycle_reason="The valid result is sufficient for a task-level report without a paper.",
                             cycle_parent_result_review_sha256=cycle_review["review_sha256"],
                         )
+                if self.context is not None:
+                    from .experiment_commitment import enabled
+                    if enabled(self.context.store.view):
+                        from .direction_feedback import SCHEMA as assessment_schema
+                        action['direction_assessment_schema'] = assessment_schema
                 actions.append({"action_id": self._proposal_legal_id(action), **action})
         focus = (
             nodes[drafts[0].plan_node_id]

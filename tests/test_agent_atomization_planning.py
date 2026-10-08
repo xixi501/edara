@@ -459,3 +459,88 @@ with f.open_store(Path(sys.argv[1])) as store:
     result = subprocess.run([sys.executable, '-B', '-c', code, str(tmp_path)], env=env, check=True, capture_output=True, text=True)
     restored = json.loads(result.stdout)
     assert restored.keys() == calls.keys() and set(restored.values()) == {'committed'}
+
+
+@pytest.mark.parametrize('capability', ['evidence.statement.extract', 'proposal.compose'])
+@pytest.mark.parametrize('state', ['superseded', 'invalidated', 'failed', 'verified'])
+@pytest.mark.parametrize('current', [True, False])
+def test_retired_downstream_nodes_allow_current_atomization(capability, state, current):
+    from edara.agent.atomization_planning import active_atomization
+    from edara.agent.runtime import package_sources
+    nodes = [dict(capability_id=SHORTLIST_VERIFY_CAPABILITY, state='verified'),
+             dict(capability_id=capability, state=state)]
+    plan = dict(nodes=nodes)
+    original = copy.deepcopy(plan)
+    sources = dict(package_sources(), unrelated_module='different')
+    if not current:
+        sources['agent/atomization_planning.py'] = '0' * 64
+    source = SimpleNamespace(source_manifest={'package_sources': sources})
+    assert active_atomization(plan, source=source) is (current and state in {'superseded', 'invalidated'})
+    assert plan == original
+    nodes.append(dict(capability_id=ATOM_FOCUS_CAPABILITY, state='verified'))
+    assert not active_atomization(plan, source=source)
+
+
+def test_reconsidered_shortlist_offers_fulltext_and_retains_historical_menu(tmp_path):
+    from edara.agent.research_kernel import ResearchEvidenceAgentKernel
+    from edara.agent.research_capability_routing import research_node, FullTextAtomizationCoordinator
+    from edara.agent.runtime import package_sources
+    from edara.agent.atomization_planning import choices
+
+    from edara.agent.native_routing import NativeRoutingState
+    class BoundSource(NativeRoutingState):
+        def __init__(self, reader, sources):
+            super().__init__(reader.view)
+            self.sources = sources
+        @property
+        def source_manifest(self):
+            return {'package_sources': self.sources}
+
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, *_ = f.setup(store, initialize=True)
+        shortlist(loop, policy)
+        context = native_routing_context(store.view())
+        plan = copy.deepcopy(context.plan)
+        plan['nodes'].append(research_node('evidence.statement.extract', [], 'old-failure', state='superseded'))
+        sources = dict(package_sources(), unrelated_module='different')
+        current = replace(context, plan=plan, store=BoundSource(context.store, sources))
+        historical = replace(current, store=BoundSource(context.store,
+            dict(sources, **{'agent/atomization_planning.py': '0' * 64})))
+        def menu(ctx):
+            return ResearchEvidenceAgentKernel(context=ctx).prepare_turn(plan=plan)
+        old_menu = menu(historical)
+        assert not choices(historical)
+        prepared = menu(current)
+        assert FULLTEXT_ACQUIRE_CAPABILITY in {a['capability_id'] for a in prepared.legal_actions}
+        assert 'agent.control.reconsider_direction' not in {a['capability_id'] for a in prepared.legal_actions}
+        assert menu(historical) == old_menu
+        assert plan['nodes'][-1]['state'] == 'superseded'
+        execution = dict(skill_invocation=dict(capability_id=FULLTEXT_ACQUIRE_CAPABILITY, plan_node_id='selected-fulltext'),
+            skill_result=dict(outputs={'fulltext_index_sha256': 'a' * 64}))
+        reduction = FullTextAtomizationCoordinator().reduce_execution(current, execution)
+        assert len(reduction.continuations) == 1
+        assert reduction.continuations[0]['capability_id'] == PDF_PARSE_CAPABILITY
+        assert not store.view().references('subject_calls')
+
+
+@pytest.mark.parametrize('source', ['current', 'prior_retired_outage_fix', 'frozen_continuation', 'prior_batch_cost_fix', 'older'])
+def test_routing_guards_survive_unrelated_source_changes(monkeypatch, source):
+    from edara.agent.discovery_planning import _retry_circuit_enabled
+    from edara.agent.research_kernel import ResearchEvidenceAgentKernel
+    from edara.agent.runtime import package_sources
+    from edara.agent import run_control
+    sources = dict(package_sources(), unrelated_module='different')
+    if source == 'prior_retired_outage_fix':
+        sources['agent/discovery_planning.py'] = '0c9c81d14b497d563e2b48bee73297c2bb4978af787902c8b51de426cf453455'
+    elif source == 'frozen_continuation':
+        sources['agent/discovery_planning.py'] = 'f03132b299ff0d690a5f12e8e4f5ddc3f0197a20c223a941aa261c3dd8210c3f'
+    elif source == 'prior_batch_cost_fix':
+        sources['agent/run_control.py'] = 'cf379ed480e9975c99726d299ce32ea667cdee457adfe2da34d6207ff02fa957'
+    elif source == 'older':
+        sources['agent/discovery_planning.py'] = sources['agent/run_control.py'] = '0' * 64
+    context = SimpleNamespace(store=SimpleNamespace(source_manifest={'package_sources': sources}, view=object()))
+    def missing(view):
+        raise run_control.CompletionMaterialsUnavailable('No active evidence graph')
+    monkeypatch.setattr(run_control, 'completion_materials', missing)
+    assert _retry_circuit_enabled(context) is (source != 'older')
+    assert ResearchEvidenceAgentKernel(context=context)._completion_materials_ready({}) is (source == 'older')

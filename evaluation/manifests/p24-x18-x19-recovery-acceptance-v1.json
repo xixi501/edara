@@ -1,0 +1,491 @@
+{
+  "boundaries": {
+    "design_ready_delivered": false,
+    "github_push": false,
+    "new_paid_calls": 0,
+    "new_real_subject_calls": 0,
+    "original_events_and_unknown_costs_preserved": true,
+    "real_continuation_created": false,
+    "real_continuation_started": false,
+    "real_scientific_closure": false
+  },
+  "campaign": {
+    "attempted_calls": 216,
+    "charged_and_reserved_microusd": 1282603,
+    "limit_microusd": 20000000,
+    "new_cost_microusd": 0,
+    "provider_invoice": false
+  },
+  "checks": {
+    "automatic_model_recovery": true,
+    "persistent_design_boundary": true
+  },
+  "earlier_attempts": [
+    "Initial recovery runner used an unsupported argument, corrected before tests ran.",
+    "A Jev fake transport omitted its response-header phase; fixed fixture before full automatic recovery suite.",
+    "Stage fixture initially opened a writable store without audit, then used an incomplete codec set; fixtures corrected.",
+    "Two large stage test attempts and an in-progress new CLI attempt were interrupted during fixture/source sequencing; no pass claim.",
+    "Child historical-oracle attempt had no surviving process and no final result; not counted. Root reran the case and retained its successful JUnit result.",
+    "Initial supplemental patch applicability check rejected Windows CRLF patch text without modifying repository files; patch normalized before application.",
+    "Registry validation caught a noncanonical JSON serialization before the supplemental freeze; canonical encoding restored and registry/catalog verified."
+  ],
+  "evidence_files": [
+    {
+      "name": "source-freeze.json",
+      "sha256": "eafc419f0d62b64e4dbc36a27732a7fbb4356282cf508af91390a1e1ecc25509"
+    },
+    {
+      "name": "verification-history.json",
+      "sha256": "8d73da4f5ee4685eb6bac44d63dbe3a26a8b6b4a291822af1da7e45592825c5a"
+    },
+    {
+      "name": "independent-review.json",
+      "sha256": "2bde1a101ab6a41810216da8cf39de14f62d00241dda6429c3b6f62981896367"
+    },
+    {
+      "name": "coverage-review.json",
+      "sha256": "18acc434f5c5621adc9af2eb22783866b824f760f06af60223369a438c0a6443"
+    },
+    {
+      "name": "coverage-resolution.json",
+      "sha256": "e12a0544756b58187a50f41870b1ede0c23139eccf2d91aad860533dd6b0791c"
+    },
+    {
+      "name": "run06-changes-reviewed.json",
+      "sha256": "2c1d600f644b7d6a3b07d2976e918822adad0f45c370f8afacad9b3ab7bfd5d2"
+    },
+    {
+      "name": "run06-preview.json",
+      "sha256": "1a109c25cc2bb710c5c813b05dcbd12a977749ce28155d1f6485844603de19ee"
+    },
+    {
+      "name": "budget-readonly.json",
+      "sha256": "44ae894236a69308171082217a6d8184f5e840563d236d4d34ec96c0f8269d12"
+    },
+    {
+      "name": "parent-readonly.json",
+      "sha256": "f969e5f9a346e0776ab7744cb105d570379ed98934471ccc75bca8d3b83f3e8e"
+    },
+    {
+      "name": "resource-preflight.json",
+      "sha256": "53acab537d8caad8ec3bec92425cbc6592b9474c59a4de6512400ec2f18b6966"
+    },
+    {
+      "name": "full-offline-regression/summary.json",
+      "sha256": "c663127ea4cfd580315ed51a218cf7c67b507e6287d530f958ce3d0332fe8c53"
+    },
+    {
+      "name": "full-offline-regression/final-snapshot.json",
+      "sha256": "b22e68da33f160eb7a5f718d55d7f70dcf7e14ea2e8e47c54337b784fe326338"
+    },
+    {
+      "name": "supplemental-verification.json",
+      "sha256": "d2d824578ced43e9b25c6e512cbc604368319e3bca6fcbab538e0b5b709bf2ce"
+    },
+    {
+      "name": "final-governance-portable.json",
+      "sha256": "1b1aa2f73003d13da068aa184387702f386e07a1f9ad5ea4b71c714848e3a6f6"
+    }
+  ],
+  "feature_ids": [
+    "P24-X18",
+    "P24-X19"
+  ],
+  "final_governance": {
+    "failed": 0,
+    "junit_sha256": "9a7bbcbf40fe7326bc230ae6d6a6863664606f99fc5207025b0ea66ac2ae2196",
+    "log_sha256": "32c454c3a7bd5c9f7249f70c8a29c464e71c1e6ca1f57d70edd60fcce936fc34",
+    "passed": 14,
+    "scope": "Final authority documents, registry and catalog after acceptance publication; no runtime changes.",
+    "seconds": 44.99256769998465,
+    "source_commit": "d222ee81096a0a88b5aafe730066842dd77593cb",
+    "status": "passed"
+  },
+  "fixed_tests": [
+    "tests/test_agent_automatic_recovery.py::test_automatic_exhaustion_reopen_keeps_three_calls_and_unknown_charges",
+    "tests/test_agent_automatic_recovery.py::test_automatic_preparation_preserves_request_response_and_budget",
+    "tests/test_agent_automatic_recovery.py::test_connection_wait_pause_keeps_deadline_and_does_not_attempt",
+    "tests/test_agent_automatic_recovery.py::test_enable_paused_branch_is_explicit_idempotent_and_preserves_config",
+    "tests/test_agent_automatic_recovery.py::test_enabling_v2_does_not_reset_existing_manual_replacement_chain",
+    "tests/test_agent_automatic_recovery.py::test_frozen_config_snapshot_keeps_original_json_bytes",
+    "tests/test_agent_automatic_recovery.py::test_invalid_failure_bytes_are_not_reclassified_as_a_provider_rejection",
+    "tests/test_agent_automatic_recovery.py::test_loop_restores_known_failure_diagnosis_instead_of_unknown",
+    "tests/test_agent_automatic_recovery.py::test_native_jev_replacement_keeps_candidate_pool_charges_and_saved_response",
+    "tests/test_agent_automatic_recovery.py::test_prepared_replacement_offline_wait_does_not_spend_another_retry",
+    "tests/test_agent_automatic_recovery.py::test_prepared_replacement_reopen_does_not_allocate_again",
+    "tests/test_agent_automatic_recovery.py::test_side_file_interruption_is_recovered_after_crash_before_event",
+    "tests/test_agent_automatic_recovery.py::test_side_file_rejection_never_becomes_unknown",
+    "tests/test_agent_automatic_recovery.py::test_stale_enable_rejected_without_authorization_write",
+    "tests/test_agent_automatic_recovery.py::test_transport_error_classifier_accepts_only_network_failures",
+    "tests/test_agent_automatic_recovery.py::test_transport_error_classifier_does_not_hide_local_failures",
+    "tests/test_agent_automatic_recovery.py::test_v2_budget_failure_creates_no_interruption_or_replacement",
+    "tests/test_agent_automatic_recovery.py::test_v2_fixed_cap_and_v1_manual_policy",
+    "tests/test_agent_recovery_cli.py::test_cli_recovery_enable_persists_authority_without_resume_or_refresh",
+    "tests/test_agent_recovery_cli.py::test_cli_recovery_rejects_bad_authority_before_state_change",
+    "tests/test_agent_recovery_cli.py::test_cli_resume_until_arms_real_boundary_before_loop_resume",
+    "tests/test_agent_recovery_cli.py::test_cli_stage_release_binds_card_and_state_without_resuming",
+    "tests/test_agent_recovery_cli.py::test_cli_stage_release_cannot_bypass_design_admission",
+    "tests/test_agent_recovery_loop.py::test_native_loop_jev_recovery_commits_complete_selection",
+    "tests/test_agent_recovery_loop.py::test_native_loop_recovers_captured_policy_proposer_and_reviewer",
+    "tests/test_agent_recovery_loop.py::test_uncertain_call_does_not_hide_an_unrelated_storage_failure",
+    "tests/test_agent_stage_boundary.py::test_checkpoint_before_design_does_not_inherit_later_release",
+    "tests/test_agent_stage_boundary.py::test_checkpoint_preserves_only_the_same_current_released_design",
+    "tests/test_agent_stage_boundary.py::test_crash_around_compile_is_caught_before_policy",
+    "tests/test_agent_stage_boundary.py::test_design_boundary_survives_resume_and_blocks_subject",
+    "tests/test_agent_stage_boundary.py::test_explicit_release_binds_design_and_allows_collection",
+    "tests/test_agent_stage_boundary.py::test_invalidated_design_does_not_reuse_its_release",
+    "tests/test_agent_stage_boundary.py::test_oracle_report_has_no_expected_answers_and_reports_gap",
+    "tests/test_agent_stage_boundary.py::test_pending_collection_cannot_cross_unreleased_design",
+    "tests/test_agent_stage_boundary.py::test_reviewed_design_revision_requires_new_card_release",
+    "tests/test_agent_stage_checkpoints.py::test_checkpoint_preserves_consumed_replacement_chain",
+    "tests/test_agent_store_v2.py::test_replay_version_bindings_do_not_depend_on_projections"
+  ],
+  "full_regression_followup": {
+    "all_initial_failures_resolved": true,
+    "evidence": "supplemental-regression/shard-2.xml",
+    "failed": 0,
+    "files": [
+      "tests/test_migration_boundary.py",
+      "tests/test_migration_completeness.py"
+    ],
+    "junit_sha256": "7dc6f9d7f4640278a8dfa2f62bbdd68b3e91391132774ef7938b5accd7671f60",
+    "passed": 14,
+    "runtime_source_commit": "654c4987304d44443957933b05775e01e4fe5dbb",
+    "runtime_sources_unchanged": true,
+    "schema_version": "edara.regression-followup/v1",
+    "scope": "Only the fourteen governance tests are counted here; the same supplemental group also contains one failing new pending-collection fixture, recorded separately. Not a second full regression.",
+    "source_commit": "95688e16339d55e0978aa84b5c029e259fa0f3f6",
+    "status": "passed"
+  },
+  "independent_review": {
+    "method": "Read-only implementation and test review; no execution.",
+    "source_commit": "654c4987304d44443957933b05775e01e4fe5dbb",
+    "verdict": "no_evidenced_blocking_issue"
+  },
+  "limitations": [
+    "Fake-provider engineering tests do not establish real provider recovery or scientific validity.",
+    "Jev runtime reopen test recreates runtime objects; separate OS-process coverage is identified explicitly in the coverage record.",
+    "Dispatch records mark the write boundary, not proof that a provider received a request.",
+    "Saved-response read count is not durably observable and is reported as unknown.",
+    "Real continuation and reviewed scientific design delivery are deferred by the user."
+  ],
+  "offline_regression": {
+    "counts": {
+      "errors": 0,
+      "failures": 3,
+      "passed": 1153,
+      "skipped": 2,
+      "tests": 1158
+    },
+    "elapsed_seconds": 3893.25399430003,
+    "fail_fast": false,
+    "file_count": 102,
+    "finished_at": "2026-09-29T13:17:05.805524Z",
+    "groups": [
+      {
+        "counts": {
+          "errors": 0,
+          "failures": 0,
+          "passed": 364,
+          "skipped": 1,
+          "tests": 365
+        },
+        "elapsed_seconds": 3860.7963418000145,
+        "exit_code": 0,
+        "group": 1,
+        "junit_sha256": "d430ae3b69682f28dd5c7f3da57f7d02bb74f9c49269468989d55e7857693505",
+        "log_sha256": "72f28d079b03040d6cf046f303ace441dc9e68cc8dee313a671fd80b49ac01d2",
+        "skipped": [
+          {
+            "classname": "tests.test_agent_research_context",
+            "message": "Explicit prepared local BGE resource required; no automatic download.",
+            "name": "test_local_bge_native_context_with_explicit_resource",
+            "time": "0.006"
+          }
+        ]
+      },
+      {
+        "counts": {
+          "errors": 0,
+          "failures": 2,
+          "passed": 415,
+          "skipped": 1,
+          "tests": 418
+        },
+        "elapsed_seconds": 3199.015615500044,
+        "exit_code": 1,
+        "group": 2,
+        "junit_sha256": "91f01e60a22d7ecfc58eb10ab6c521c10aa83ed6ebd21339949b984947809069",
+        "log_sha256": "7d4b8a9dce5add53313290f9c7b9e5c05bb6d277cb4d573f44b6f84960a2b969",
+        "skipped": [
+          {
+            "classname": "tests.test_paper_phase",
+            "message": "Tectonic is not configured for this test session.",
+            "name": "test_paper_export_compiles_pdf_with_tectonic",
+            "time": "0.006"
+          }
+        ]
+      },
+      {
+        "counts": {
+          "errors": 0,
+          "failures": 1,
+          "passed": 374,
+          "skipped": 0,
+          "tests": 375
+        },
+        "elapsed_seconds": 3892.045482699992,
+        "exit_code": 1,
+        "group": 3,
+        "junit_sha256": "cc76317e1dae96b08ea23ba1bf2e926588f89ba41b614701f959594e4d1e5a06",
+        "log_sha256": "fc200e51703a1ff9853cad1659863a09e15a0ed9fbc539e300985f8b90e4650f",
+        "skipped": []
+      }
+    ],
+    "parallel_groups": 3,
+    "source_commit": "654c4987304d44443957933b05775e01e4fe5dbb",
+    "source_unchanged": true,
+    "started_at": "2026-09-29T12:12:12.226034Z",
+    "status": "failed",
+    "test_filters": []
+  },
+  "readonly_preview": {
+    "accepted_atoms": 18,
+    "applied": false,
+    "incomplete_parent_calls": 5,
+    "preview_sha256": "b68a9d349bfdde9a150a4bf820dec908984d4ae57a64358198d5a75233e16cb3",
+    "sequence": 547,
+    "stage": "atoms_reviewed"
+  },
+  "runtime_source_commit": "654c4987304d44443957933b05775e01e4fe5dbb",
+  "schema_version": "edara.recovery-engineering-acceptance/v1",
+  "second_full_regression": false,
+  "source_commit": "d222ee81096a0a88b5aafe730066842dd77593cb",
+  "source_manifest_sha256": "eafc419f0d62b64e4dbc36a27732a7fbb4356282cf508af91390a1e1ecc25509",
+  "supplemental_verification": {
+    "all_initial_failures_resolved": true,
+    "followup": {
+      "corrected": "Only fixture pricing and selection of the actual execute_skill turn; production runtime unchanged.",
+      "counts": {
+        "errors": 0,
+        "failures": 0,
+        "passed": 4,
+        "skipped": 0,
+        "tests": 4
+      },
+      "elapsed_seconds": 274.3612260998925,
+      "junit_sha256": "530ffdf0f6ba4aecf5b235f8361c0a6767b271fafbb697c29a2f7850f4392418",
+      "log_sha256": "88340d41535bc4de3fa26fb52f914297c33fbf2ee010a1337e1fa9c04b64a779",
+      "source_commit": "d222ee81096a0a88b5aafe730066842dd77593cb"
+    },
+    "initial_run": {
+      "counts": {
+        "errors": 0,
+        "failures": 3,
+        "passed": 24,
+        "skipped": 0,
+        "tests": 27
+      },
+      "elapsed_seconds": 692.2058894999791,
+      "evidence": "supplemental-regression/summary.json",
+      "groups": [
+        {
+          "counts": {
+            "errors": 0,
+            "failures": 2,
+            "passed": 5,
+            "skipped": 0,
+            "tests": 7
+          },
+          "elapsed_seconds": 691.14876250003,
+          "exit_code": 1,
+          "group": 1,
+          "junit_sha256": "e542936df0bdec657a0971a4a4e8110e3a17e8fe6e4367d98757f6a3603f44be",
+          "log_sha256": "f414a768bc9573fae6011c0f18c6e3b2a4cbe6ee3a205a6ff82a82d07757fdf4"
+        },
+        {
+          "counts": {
+            "errors": 0,
+            "failures": 1,
+            "passed": 19,
+            "skipped": 0,
+            "tests": 20
+          },
+          "elapsed_seconds": 465.3526813000208,
+          "exit_code": 1,
+          "group": 2,
+          "junit_sha256": "7dc6f9d7f4640278a8dfa2f62bbdd68b3e91391132774ef7938b5accd7671f60",
+          "log_sha256": "d50dfcfba3f53ecca9785a425cab9cdc0d0ab3a6645450c3273c37ece22f29ce"
+        }
+      ],
+      "sha256": "a22c162940b43603797a214db80485923bbcdced797385afb9e594462c2df90e",
+      "source_commit": "95688e16339d55e0978aa84b5c029e259fa0f3f6"
+    },
+    "paid_calls": 0,
+    "real_subject_calls": 0,
+    "runtime_source_commit": "654c4987304d44443957933b05775e01e4fe5dbb",
+    "runtime_sources_unchanged": true,
+    "schema_version": "edara.supplemental-verification/v1",
+    "scope": "Initial failures and fixture corrections retained; followup is not another full regression.",
+    "source_commit": "d222ee81096a0a88b5aafe730066842dd77593cb",
+    "status": "passed",
+    "unique_case_count": 27
+  },
+  "targeted_history": [
+    {
+      "failed": 10,
+      "name": "initial_preflight_cli_loop_combined",
+      "passed": 18,
+      "reason": "8 Windows Docling ASCII-path fixture failures; 2 wrong injected operation names. Neither asserted a runtime regression.",
+      "seconds": 379.6
+    },
+    {
+      "name": "preflight_scoped",
+      "passed": 14,
+      "seconds": 1.86
+    },
+    {
+      "failed": 1,
+      "name": "cli_non_ascii_probe",
+      "passed": 0,
+      "reason": "Test root used Chinese characters; corrected ASCII temporary root.",
+      "seconds": 2.26
+    },
+    {
+      "failed": 1,
+      "name": "cli_during_source_edits",
+      "passed": 0,
+      "reason": "Frozen source check detected parallel implementation edits; rerun after source freeze.",
+      "seconds": 212.12
+    },
+    {
+      "evidence": "recovery-loop.xml",
+      "name": "native_recovery_loop",
+      "passed": 3,
+      "seconds": 324.26
+    },
+    {
+      "evidence": "cli.xml",
+      "name": "cli_frozen",
+      "passed": 12,
+      "seconds": 416.51
+    },
+    {
+      "deselected": 1,
+      "name": "legacy_recovery_and_unsent",
+      "passed": 47,
+      "reason": "Legacy giant joint test deferred to full regression.",
+      "seconds": 40.24
+    },
+    {
+      "name": "automatic_recovery_after_diagnostics_fix",
+      "passed": 39,
+      "reported_by": "memory_contracts",
+      "seconds": 30.0
+    },
+    {
+      "failed": 1,
+      "name": "stage_before_projection_fix",
+      "passed": 1,
+      "reason": "Real prefix replay bug: version references depended on empty projections; fixed and retesting.",
+      "seconds": 210.49
+    },
+    {
+      "evidence": "store.xml",
+      "name": "store_with_projection_fix",
+      "passed": 31,
+      "seconds": 9.12
+    },
+    {
+      "name": "new_recovery_cli",
+      "passed": 10,
+      "reported_by": "memory_contracts",
+      "seconds": 17.34
+    },
+    {
+      "evidence": "../jev-study-2026-09-29/P24-X19-\u9636\u6bb5\u95e8\u95e9\u5b9a\u70b9\u6d4b\u8bd5-20260929.json",
+      "name": "stage_boundary_original_eight",
+      "passed": 8,
+      "seconds": 791.05
+    },
+    {
+      "name": "native_jev_delivery_counters",
+      "passed": 1,
+      "reported_by": "memory_contracts",
+      "seconds": 11.94
+    },
+    {
+      "evidence": "store-final.xml",
+      "name": "store_final_replay_boundary",
+      "passed": 31,
+      "seconds": 10.43,
+      "sha256": "cbfda50c7b95f66078e07bd04fe28d14781bd48d7bf569737b45c2e61982ab82",
+      "source_commit": "654c4987304d44443957933b05775e01e4fe5dbb"
+    },
+    {
+      "evidence": "stage-historical-oracle.xml",
+      "name": "historical_oracle_replay_final",
+      "passed": 1,
+      "seconds": 269.01,
+      "sha256": "1c34a554c318f72c414a78046616f15850cd851ccfd232ee23eddb6dade1e597",
+      "source_commit": "654c4987304d44443957933b05775e01e4fe5dbb"
+    },
+    {
+      "evidence": "full-offline-regression/summary.json",
+      "failed": 3,
+      "name": "complete_offline_regression",
+      "passed": 1153,
+      "reason": "Three documentation/catalog failures; no runtime failures. Repairs and direct supplemental cases are being tested separately.",
+      "seconds": 3893.25399430003,
+      "sha256": "c663127ea4cfd580315ed51a218cf7c67b507e6287d530f958ce3d0332fe8c53",
+      "skipped": 2,
+      "source_commit": "654c4987304d44443957933b05775e01e4fe5dbb",
+      "source_unchanged": true,
+      "test_file_count": 102
+    },
+    {
+      "evidence": "supplemental-regression/summary.json",
+      "failed": 3,
+      "name": "supplemental_initial",
+      "passed": 24,
+      "reason": "Two Jev fixtures lacked native role prices; one pending-collection fixture had a planning turn instead of execute_skill.",
+      "seconds": 692.2058894999791,
+      "source_commit": "95688e16339d55e0978aa84b5c029e259fa0f3f6"
+    },
+    {
+      "evidence": "supplemental-followup-1/result.json",
+      "failed": 0,
+      "name": "supplemental_fixture_followup",
+      "passed": 4,
+      "seconds": 274.3612260998925,
+      "source_commit": "d222ee81096a0a88b5aafe730066842dd77593cb"
+    },
+    {
+      "evidence": "final-governance/result.json",
+      "failed": 0,
+      "junit_sha256": "9a7bbcbf40fe7326bc230ae6d6a6863664606f99fc5207025b0ea66ac2ae2196",
+      "log_sha256": "32c454c3a7bd5c9f7249f70c8a29c464e71c1e6ca1f57d70edd60fcce936fc34",
+      "name": "final_publication_governance",
+      "passed": 14,
+      "scope": "Final authority documents, registry and catalog after acceptance publication; no runtime changes.",
+      "seconds": 44.99256769998465,
+      "source_commit": "d222ee81096a0a88b5aafe730066842dd77593cb",
+      "status": "passed"
+    }
+  ],
+  "test_conditions": {
+    "caches": {
+      "index_cache": "fixture-defined",
+      "provider_cache": "not_applicable",
+      "saved_response_reuse": "tested explicitly"
+    },
+    "paid_credentials": "not passed to test processes",
+    "providers": "fake providers and fixed fixtures",
+    "timing": {
+      "network_latency": "not_measured",
+      "reported": "pytest wall time under the recorded parallelism",
+      "retry_delays": "fixed clocks where configured; not a real provider latency benchmark"
+    }
+  },
+  "verdict": "passed"
+}

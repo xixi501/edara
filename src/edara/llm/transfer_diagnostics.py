@@ -46,6 +46,25 @@ def read_response(open_response, request, *, timeout, observer=None, connection_
         timeout_seconds=timeout, request_sha256=hashlib.sha256(request.data).hexdigest(),
         http_status=None, response_headers={}, headers_elapsed_seconds=None)
     chunks = []
+    deadline = started + timeout
+    if connection_trace is not None:
+        connection_trace.transfer_deadline = deadline
+
+    def remaining(response=None):
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise TimeoutError('Provider request exceeded its total response deadline.')
+        # urllib's socket timeout otherwise restarts on every read. Bound the
+        # next blocking read by the remaining time of the whole transfer.
+        stream = response
+        for name in ('fp', 'raw', '_sock'):
+            if stream is None:
+                break
+            stream = getattr(stream, name, None)
+        if stream is not None and hasattr(stream, 'settimeout'):
+            stream.settimeout(seconds)
+        return seconds
+
     def connection_details():
         if connection_trace is not None:
             diagnostic.update(schema_version='edara.model-transfer/v2',
@@ -54,7 +73,9 @@ def read_response(open_response, request, *, timeout, observer=None, connection_
             if diagnostic['phase'] == 'open':
                 diagnostic['phase'] = connection_trace.phase
     try:
+        remaining()
         with open_response() as response:
+            remaining(response)
             diagnostic.update(phase='body', http_status=getattr(response, 'status', None),
                 headers_elapsed_seconds=time.monotonic()-started)
             headers = getattr(response, 'headers', {})
@@ -63,13 +84,21 @@ def read_response(open_response, request, *, timeout, observer=None, connection_
             # read1 preserves already received chunks if a later socket read
             # times out. File-like test adapters may only expose read().
             if hasattr(response, 'read1'):
-                while chunk := response.read1(65536):
-                    chunks.append(chunk)
-                remaining = getattr(response, 'length', None)
-                if remaining is not None and remaining > 0:
-                    raise http.client.IncompleteRead(b'', remaining)
+                while True:
+                    remaining(response)
+                    chunk = response.read1(65536)
+                    if chunk:
+                        chunks.append(chunk)
+                    remaining(response)
+                    if not chunk:
+                        break
+                remaining_bytes = getattr(response, 'length', None)
+                if remaining_bytes is not None and remaining_bytes > 0:
+                    raise http.client.IncompleteRead(b'', remaining_bytes)
             else:
+                remaining(response)
                 chunks.append(response.read())
+                remaining(response)
             if check_body is not None:
                 check_body(b''.join(chunks))
     except (OSError, urllib.error.URLError, http.client.HTTPException) as error:

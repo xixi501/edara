@@ -4,6 +4,7 @@ from __future__ import annotations
 from .store_v2 import CommitBatch, ObjectCodec, StateRef, StateStoreError, StateUpdate, digest
 
 NETWORK_SCHEMA = 'edara.agent-network-operation/v1'
+PREPARATION_NETWORK_SCHEMA = 'edara.agent-network-operation/v2'
 
 
 class NetworkBudgetExceeded(StateStoreError):
@@ -13,7 +14,11 @@ class NetworkBudgetExceeded(StateStoreError):
 def validate_network_operation(value):
     fields = {'schema_version', 'operation_id', 'invocation_id', 'request_sha256', 'phase',
               'source_state_ref', 'reserved_bytes', 'received_bytes', 'outcome'}
-    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] != NETWORK_SCHEMA:
+    if isinstance(value, dict) and value.get('schema_version') == PREPARATION_NETWORK_SCHEMA:
+        fields.add('operation_kind')
+        if value.get('operation_kind') not in {'preparation_data', 'preparation_dependency'}:
+            raise StateStoreError('Unregistered preparation network operation.')
+    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] not in {NETWORK_SCHEMA, PREPARATION_NETWORK_SCHEMA}:
         raise StateStoreError('Network operation fields differ.')
     StateRef.parse(value['source_state_ref'])
     if (value['phase'] not in {'prepared', 'received'} or not value['invocation_id']
@@ -28,6 +33,13 @@ def validate_network_operation(value):
 
 
 NETWORK_CODEC = ObjectCodec('network_operation', NETWORK_SCHEMA, validate_network_operation, 'artifact_json')
+PREPARATION_NETWORK_CODEC = ObjectCodec('network_operation', PREPARATION_NETWORK_SCHEMA, validate_network_operation, 'artifact_json')
+
+def preparation_category(view, invocation_id):
+    prepared = view.get('skill_invocations', invocation_id)
+    capability = None if prepared is None else prepared['invocation']['capability_id']
+    return {'preparation.acquire': 'preparation_data', 'preparation.environment': 'preparation_dependency'}.get(capability)
+
 
 
 def network_usage(view):
@@ -45,11 +57,19 @@ def validate_network_transition(view, batch):
         if update.value.kind != 'network_operation' or update.key != row['operation_id']:
             raise StateStoreError('Network collection binding differs.')
         old = view.get('network_operations', update.key)
+        category=preparation_category(view,row['invocation_id'])
+        if ((category is not None and (row['schema_version']!=PREPARATION_NETWORK_SCHEMA or row.get('operation_kind')!=category))
+                or (row['schema_version']==PREPARATION_NETWORK_SCHEMA and row['operation_kind']!=category)):
+            raise StateStoreError('Network operation category differs from its native capability.')
         if old is None:
             from .task_state import read_task_root
             root = read_task_root(view)
             control = view.get('run_control', 'current')
-            if (not root['permission_ceiling']['network'] or control is None or control['status'] != 'running'
+            from .evidence_pair_evaluation import permitted_call
+            model_call = view.get('model_calls', row['invocation_id'])
+            evaluation = (control is not None and control['status'] == 'paused' and model_call is not None
+                and permitted_call(view, model_call))
+            if (not root['permission_ceiling']['network'] or control is None or (control['status'] != 'running' and not evaluation)
                     or row['phase'] != 'prepared' or row['source_state_ref'] != view.state_ref.as_dict()):
                 raise StateStoreError('Network request lacks an active authorized task.')
             model_call = view.get('model_calls', row['invocation_id'])
@@ -70,6 +90,7 @@ def validate_network_transition(view, batch):
                     or usage['download_bytes'] + sum(r['reserved_bytes'] for r in pending) > limits['max_download_bytes']):
                 raise NetworkBudgetExceeded('Network request or download budget is exhausted.')
         elif (old['phase'] != 'prepared' or row['phase'] != 'received'
+              or row['schema_version'] != old['schema_version'] or row.get('operation_kind') != old.get('operation_kind')
               or any(row[k] != old[k] for k in ('invocation_id','request_sha256','source_state_ref','reserved_bytes'))):
             raise StateStoreError('Network result cannot rewrite or repeat its reservation.')
 
@@ -88,6 +109,9 @@ class NetworkJournal:
             raise StateStoreError('Existing network attempt must be reconciled, not silently resent.')
         row = dict(schema_version=NETWORK_SCHEMA, operation_id=key, **identity, phase='prepared',
                    source_state_ref=view.state_ref.as_dict(), reserved_bytes=byte_limit, received_bytes=0, outcome=None)
+        category = preparation_category(view, invocation_id)
+        if category is not None:
+            row.update(schema_version=PREPARATION_NETWORK_SCHEMA, operation_kind=category)
         ref = self.store.put_object('network_operation', row)
         self.store.commit(view.state_ref, CommitBatch((StateUpdate('network_operations', key, ref),), reason='network_prepared'))
         return key

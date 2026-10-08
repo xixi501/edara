@@ -251,13 +251,13 @@ class DeepSeekEvidenceProposer:
     def _json(value: object) -> str:
         return canonical_json_bytes(value).decode("utf-8").strip()
 
-    def frame(self, topic: Mapping[str, object]):
+    def frame(self, topic: Mapping[str, object], *, request_context=None):
         payload, receipt, usage = self.model.call(
             system="You are E-DARA's scientific scoping proposer. Return exact JSON only.",
             prompt=self._json(dict(instruction=(
                 "Frame the captured topic without adding facts. Return exactly fields objects,tasks,methods,mechanisms,"
                 "constraints,unknowns,include,exclude; each is a non-empty list of concise strings."
-            ), topic_input=topic)),
+            ), topic_input=topic, **({'request_context': request_context} if request_context is not None else {}))),
         )
         if set(payload) != {
             "constraints",
@@ -385,7 +385,11 @@ class DeepSeekEvidenceProposer:
                 + self._json(available)
                 + " Gap: "
                 + self._json(evidence_gap)
-                + " Budget: "
+                + " Remaining run allowance (available to spend, not spending to date; "
+                "1 USD = 1,000,000 cost_microusd; model_calls and tokens are also remaining "
+                "allowances). The transport separately enforces the cumulative campaign ceiling: "
+                + ("Null quotas are tracked without a separate cumulative stopping limit. "
+                   if any(v is None for v in remaining_budget.values()) else "")
                 + self._json(remaining_budget)
             ),
         )
@@ -677,9 +681,9 @@ def atom_review_messages(atom_set):
 
 
 class GLMEvidenceReviewer:
-    def __init__(self, model: ResearchJSONModel) -> None:
+    def __init__(self, model: ResearchJSONModel, *, identity=None) -> None:
         self.model = model
-        self.identity = dict(RESEARCH_REVIEWER_IDENTITY)
+        self.identity = dict(RESEARCH_REVIEWER_IDENTITY if identity is None else identity)
 
     @staticmethod
     def _json(value: object) -> str:
@@ -791,8 +795,8 @@ class GLMEvidenceReviewer:
         from .research_list import call_list
         return call_list(self.model, atom_review_messages(atom_set), decode)
 
+    @staticmethod
     def relation_messages(
-        self,
         *,
         evidence_plan: Mapping[str, object],
         atom_set: Mapping[str, object],
@@ -905,7 +909,7 @@ class GLMEvidenceReviewer:
                 "Do not perform extended analysis. "
                 "Return exact JSON immediately."
             ),
-            prompt=self._json(dict(instructions=(
+            prompt=GLMEvidenceReviewer._json(dict(instructions=(
                 'Return exactly {"relations":[...]}. Each item has target_atom_id,statement_sha256,requested_need,relation,status,'
                 "quote_location_accurate,proposition_supported,condition_mechanism_sufficient,cross_sentence_complete,reason_code. "
                 "Copy identities. relation is supports,contradicts,extends,bounds only when status=accepted and all four checks "

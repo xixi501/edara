@@ -237,7 +237,7 @@ def test_explicit_unknown_dispatch_recovery_creates_one_bounded_replacement(tmp_
             store.view().get('model_interruptions', call),
         )
         assert diagnostic['status'] == 'unknown' and diagnostic['received_bytes'] == 0
-        assert store.view().get('run_control', 'current')['status'] == 'running'
+        assert store.view().get('run_control', 'current')['status'] == 'paused'
         assert recovery.recover_unknown_dispatch(
             store,
             call,
@@ -246,6 +246,7 @@ def test_explicit_unknown_dispatch_recovery_creates_one_bounded_replacement(tmp_
             created_at=c.NOW,
         ) == replacement
 
+        store.commit(store.head(), control_batch(store, status='running', reason_code='resumed', created_at=c.NOW))
         value = c.transport(store, ledger).obtain(call)
         assert json.loads(value[0]) == {'answer': 'fixture'}
         assert state['connects'] == 1

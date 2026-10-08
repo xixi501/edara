@@ -12,13 +12,26 @@ from .store_v2 import ObjectRef, StateStoreError
 from .output_feedback import ModelOutputError
 
 
-def design_review_feedback(workspace, inputs):
+def design_review_feedback(workspace, inputs, *, cycle_view=None, intent_before_sequence=None):
     from .api_analysis import REVIEW_SCHEMA, validate_review, validate_execution
     from .paper_phase import (PAPER_REVIEW_SCHEMA, validate_paper_review,
         validate_paper_manuscript, validate_paper_materials)
+    from .research_revision import review_scientific_feedback
+    escalation=None if cycle_view is None else review_scientific_feedback(cycle_view,inputs)
+    def bind_feedback(value):
+        return value if escalation is None else dict(value or {},generation_scientific_escalation=escalation)
     reference = inputs['research_review_sha256']
     if reference == contracts.ZERO_SHA256:
-        return None
+        if cycle_view is not None:
+            from .result_action_intent import experiment_followup, revised_design_feedback
+            inherited = revised_design_feedback(cycle_view, inputs, before_sequence=intent_before_sequence)
+            if inherited is not None:
+                return bind_feedback(dict(revised_from_feedback=inherited))
+            experiment = workspace.read_json(inputs['experiment_plan_sha256'])
+            followup = experiment_followup(cycle_view, experiment)
+            if followup is not None:
+                return bind_feedback(dict(expansion_followup=followup))
+        return bind_feedback(None)
     review = workspace.read_json(reference)
     if review.get('schema_version') == REVIEW_SCHEMA:
         review = validate_review(review)
@@ -39,7 +52,13 @@ def design_review_feedback(workspace, inputs):
     for key in ('candidate_sha256', 'method_sha256', 'experiment_plan_sha256', 'evidence_view_sha256'):
         if card[key] != inputs[key]:
             raise StateStoreError('Scientific feedback belongs to another design.')
-    return dict(review_sha256=reference, review=review, **context)
+    feedback = dict(review_sha256=reference, review=review, **context)
+    if cycle_view is not None:
+        from .research_cycle import review_followup_intent
+        intent = review_followup_intent(cycle_view, reference, before_sequence=intent_before_sequence)
+        if intent is not None:
+            feedback['followup_intent'] = intent
+    return bind_feedback(feedback)
 
 
 def validate_proposal_review_response(view, execution, batch):
@@ -50,6 +69,27 @@ def validate_proposal_review_response(view, execution, batch):
     if result['status'] != 'completed':
         return
     workspace = ResearchArtifactReadView(view,staged_refs=tuple(r for r in batch.audit_refs if r.kind=='research_artifact'))
+    if prepared['skill_spec']['skill_version'] in {'v3', 'v4', 'v5'}:
+        from .proposal_review_v3 import audit_review
+        rebuilt = audit_review(view, batch, prepared, result)
+        actual = workspace.read_json(result['outputs']['ledger_sha256'])
+        inputs = rebuilt.dossier['frozen_inputs']
+        roles = read_model_authorization(view)['roles']
+        proposer, reviewer = roles['proposer']['identity'], roles['scientific_reviewer']['identity']
+        receipt_sha = rebuilt.dossier['final_receipt_sha256']
+        issues = [contracts.build_proposal_issue_from_finding(finding,
+            candidate_sha256=call['inputs']['candidate_sha256']) for finding in rebuilt.issues]
+        review_sha = contracts.build_proposal_design_review_binding(proposer_identity=proposer,
+            reviewer_identity=reviewer, reviewer_receipt_sha256=receipt_sha, issues=issues,
+            candidate=inputs['candidate'], method=inputs['method'], experiment_plan=inputs['experiment'],
+            evidence_view=inputs['evidence_view'])
+        expected = contracts.build_proposal_issue_ledger(candidate_sha256=call['inputs']['candidate_sha256'],
+            review_sha256=review_sha, proposer_identity=proposer, reviewer_identity=reviewer,
+            reviewer_receipt_sha256=receipt_sha, issues=issues)
+        if (actual != expected or result['outputs']['accepted'] != (not issues)
+                or result['outputs']['issue_count'] != len(issues)):
+            raise StateStoreError('Proposal verdict differs from its final whole-design scientific response.')
+        return
     calls=[]
     from .output_context import consumed_calls, scientific_prompt
     managed = consumed_calls(view)
@@ -70,14 +110,29 @@ def validate_proposal_review_response(view, execution, batch):
             'evidence_view':workspace.read_json(call['inputs']['evidence_view_sha256'])}
     inputs.update(method=workspace.read_json(call['inputs']['method_sha256']),
                   experiment=workspace.read_json(call['inputs']['experiment_plan_sha256']))
-    feedback = design_review_feedback(workspace, call['inputs'])
+    feedback = design_review_feedback(workspace, call['inputs'],
+        cycle_view=view if prepared['skill_spec']['skill_version'] == 'v2' else None)
     if feedback is not None:
         inputs['research_feedback'] = feedback
+    if prepared['skill_spec']['skill_version'] == 'v2':
+        from .experiment_commitment import commitment_for_inputs
+        from .execution_preflight import execution_preflight, frozen_subject_config
+        from .effective_budget import budget_arguments
+        inputs['execution_preflight'] = execution_preflight(inputs['experiment'],
+            subject_config=frozen_subject_config(view),
+            experiment_commitment=commitment_for_inputs(view, inputs['experiment']),
+            **budget_arguments(view, inputs['experiment'], at_state_ref=call['source_state_ref']))
     model_inputs = dict(inputs)
     model_inputs['evidence_view'] = contracts.build_proposal_model_input(inputs['evidence_view'])
     if (request['messages'][0]['content']!=_REVIEWER_SYSTEM or prompt['inputs']!=model_inputs
             or prompt['operation'] != 'review_design'):
         raise StateStoreError('Proposal review request differs from its bound candidate and sources.')
+    from .direction_feedback import history
+    if prompt.get('direction_feedback', []) != history(view):
+        raise StateStoreError('Design review direction feedback differs from committed history.')
+    from .policy_evidence_need import feedback as evidence_feedback
+    if prompt.get('evidence_feedback', []) != evidence_feedback(view):
+        raise StateStoreError('Design review evidence returns differ from committed requests.')
     roles=read_model_authorization(view)['roles']
     reviewer=roles['scientific_reviewer']['identity'];proposer=roles['proposer']['identity']
     if request['model_identity']!=reviewer:

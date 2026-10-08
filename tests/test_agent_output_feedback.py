@@ -76,11 +76,12 @@ def choose_repair(prompt):
         reason_code='repair_invalid_fields',material_ids=[material['material_id']],research_intent=intent))
 
 
-@pytest.mark.parametrize('defect', ['fields', 'json', 'trailing_notes', 'empty'])
+@pytest.mark.parametrize('defect', ['fields', 'json', 'json_extra_bracket', 'legacy_json', 'trailing_notes', 'empty'])
 def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypatch, defect):
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,_,_,_ = setup(store,initialize=True)
-        bad = {'fields':json.dumps({'wrong_field':'preserve me'}), 'json':'{',
+        bad = {'fields':json.dumps({'wrong_field':'preserve me'}), 'json':'{', 'legacy_json':'{',
+               'json_extra_bracket':'{"objects":["synthetic scope"]],"tasks":["synthetic scope"]}',
                'trailing_notes':json.dumps(SCOPE)+'\nExtra unvalidated review notes.', 'empty':'',
                'truncated':'{"objects":[', 'truncated_parseable':json.dumps(SCOPE)}[defect]
         transport = attach_proposer(store,loop,[bad,json.dumps(SCOPE)])
@@ -104,8 +105,11 @@ def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypat
         assert attempts[0]['result']['state']=='rejected' and attempts[0]['output_artifacts']==[]
         repair_transport = Transport(store,f.POLICY_IDENTITY,[choose_repair])
         policy = NativePolicyModel(repair_transport,context_factory=f.context_factory,parameters=PARAMETERS)
-        loop.step(created_at=f.NOW,policy_model=policy)
-        loop.step(created_at=f.NOW,policy_model=policy)
+        from edara.agent.output_correction_context import replay_version, CURRENT
+        from contextlib import nullcontext
+        with replay_version('historical prompt') if defect == 'legacy_json' else nullcontext():
+            loop.step(created_at=f.NOW,policy_model=policy)
+            loop.step(created_at=f.NOW,policy_model=policy)
         assert transport.sends==2 and '<output_correction>' in transport.prompts[-1], (loop.status(),feedbacks(store.view()))
         requests = [store.read_object(ref) for _,ref in store.view().references('model_requests')]
         proposer_requests = [r for r in requests if r['model_identity']==transport.identity]
@@ -117,10 +121,21 @@ def test_failed_skill_commits_and_policy_selects_new_attempt(tmp_path, monkeypat
             assert 'preserve unaffected fields' in correction['instruction']
         else:
             assert 'previous_output' not in correction
-        if defect in {'json','trailing_notes'}:
+        if defect in {'json','json_extra_bracket','legacy_json','trailing_notes'}:
             assert correction['previous_invalid_text']==bad
         else:
             assert 'previous_invalid_text' not in correction
+        if defect == 'legacy_json':
+            assert 'context_version' not in correction and 'json_syntax_diagnostic' not in correction
+        else:
+            assert correction['context_version'] == CURRENT
+            if defect in {'json','json_extra_bracket','trailing_notes'}:
+                from edara.llm.client import parse_json_response
+                with pytest.raises(json.JSONDecodeError) as failed:
+                    parse_json_response(bad)
+                diagnostic = correction['json_syntax_diagnostic']
+                assert (diagnostic['pos'],diagnostic['lineno'],diagnostic['colno']) == (
+                    failed.value.pos,failed.value.lineno,failed.value.colno)
         assert len(feedbacks(store.view()))==1
         attempts = [store.read_object(ref) for _,ref in store.view().references('action_attempts')]
         assert {a['result']['state'] for a in attempts}=={'rejected','completed'}
@@ -616,7 +631,7 @@ def test_current_feedback_excludes_resolved_inputs_but_keeps_history(monkeypatch
     from edara.agent.output_feedback import feedback_applicable, repair_choices
     import edara.agent.output_feedback as module
     from edara.agent import execution_state
-    original = dict(plan_node_id='failed',capability_id='analysis.primary.generate',
+    original = dict(invocation_id='legacy-failed',plan_node_id='failed',capability_id='analysis.primary.generate',
                     inputs={'analysis_plan_sha256':'1'*64})
     ref = dict(schema_version='edara.agent-object-ref/v2',run_id='r',sha256='4'*64,
                kind='prepared_skill',object_schema='edara.agent-prepared-skill/v2',size_bytes=1)
@@ -625,7 +640,8 @@ def test_current_feedback_excludes_resolved_inputs_but_keeps_history(monkeypatch
     nodes = {'failed':dict(node_id='failed',capability_id=original['capability_id'],state='failed',dependencies=['prefix']),
              'prefix':dict(node_id='prefix',capability_id='prefix',state='verified',dependencies=[]),
              'next':dict(node_id='next',capability_id=original['capability_id'],state='ready',dependencies=['prefix'])}
-    view = SimpleNamespace(read_object=lambda _:dict(invocation=original))
+    view = SimpleNamespace(read_object=lambda _:dict(invocation=original),
+                           get=lambda *_:dict(skill_spec=dict(skill_version='v1')))
     history=[]
     monkeypatch.setattr(execution_state,'read_skill_executions',lambda _:history)
     monkeypatch.setattr(module,'feedbacks',lambda _:[feedback])
@@ -660,9 +676,11 @@ def test_proposal_repairs_and_ready_skills_share_policy_menu(monkeypatch):
     kernel=ProposalAgentKernel.__new__(ProposalAgentKernel)
     kernel.context=context
     kernel.prepare_revision_turn=lambda _:None
+    import edara.agent.direction_feedback as direction
+    monkeypatch.setattr(direction, 'prepare_direction_turn', lambda *_:None)
     import edara.agent.research_revision as revision
     monkeypatch.setattr(revision, 'supplementing', lambda _:False)
-    context.store = SimpleNamespace(view=object())
+    context.store = SimpleNamespace(view=SimpleNamespace(get=lambda *_:None))
     kernel.proposal_coordinator=SimpleNamespace(_validate_context=lambda _:None,
         capability_ids={capability,ready['capability_id']},prepare_actions=lambda _:[draft],
         joint_review_choices=lambda _:[], adjudication_choice=lambda _:None,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from edara.errors import ArtifactValidationError
 from .contracts import canonical_json_bytes
@@ -100,13 +101,38 @@ def bind_selection(view, action, ids):
             + ' Copy exact materials[].material_id values for this Skill; internal binding references are not selectable.')
     selected = [available[key] for key in sorted(ids)]
     capability = action['capability_id']
+    scientific=[m for m in selected if any(v.startswith('science:') for v in m['binding']['material_ids'])]
+    if scientific:
+        if len(selected)!=1 or len(scientific[0]['binding']['material_ids'])!=1:
+            raise ArtifactValidationError('Scientific selection requires one exact source.')
+        b=scientific[0]['binding'];key=b['material_ids'][0].removeprefix('science:')
+        if not re.fullmatch('[0-9a-f]{64}',key): raise ArtifactValidationError('Invalid scientific material identity.')
+        return dict(node_id='node-science-'+key,capability_id=capability,dependencies=b['dependencies'],state='pending'),b['material_ids']
+    preparations=[m for m in selected if any(v.startswith('preparation:') for v in m['binding']['material_ids'])]
+    if preparations:
+        if len(selected)!=1 or len(preparations[0]['binding']['material_ids'])!=1:
+            raise ArtifactValidationError('Preparation selects exactly one frozen source binding.')
+        b=preparations[0]['binding'];key=b['material_ids'][0].removeprefix('preparation:')
+        if not re.fullmatch('[0-9a-f]{64}',key): raise ArtifactValidationError('Invalid preparation material identity.')
+        return dict(node_id='node-preparation-'+key,capability_id=capability,dependencies=b['dependencies'],state='pending'),b['material_ids']
+    successors = [m for m in selected if any(v.startswith('continuation:') for v in m['binding']['material_ids'])]
+    if successors:
+        if len(selected) != 1 or len(successors[0]['binding']['material_ids']) != 1:
+            raise ArtifactValidationError('Continuation selects one frozen source binding.')
+        binding = successors[0]['binding']
+        key = binding['material_ids'][0].removeprefix('continuation:')
+        if not re.fullmatch('[0-9a-f]{64}', key):
+            raise ArtifactValidationError('Continuation material identity is invalid.')
+        return dict(node_id='node-continuation-' + key, capability_id=capability,
+            dependencies=binding['dependencies'], state='pending'), binding['material_ids']
     revisions = [m for m in selected if any(v.startswith('revision:') for v in m['binding']['material_ids'])]
     if revisions:
         if len(selected) != 1 or len(revisions[0]['binding']['material_ids']) != 1:
             raise ArtifactValidationError('Revision selects one request and its producing inputs.')
         binding = revisions[0]['binding']
-        node_id = 'node-' + binding['material_ids'][0].removeprefix('revision:')
-        return dict(node_id=node_id, capability_id=capability, dependencies=binding['dependencies'], state='pending'), binding['material_ids']
+        from .research_revision import bind_revision_material
+        node = bind_revision_material(binding['material_ids'][0],capability,binding['dependencies'])
+        return node, binding['material_ids']
     proposal = [m for m in selected if any(v.startswith('proposal:') for v in m['binding']['material_ids'])]
     if proposal:
         if len(selected) != 1 or len(proposal[0]['binding']['material_ids']) != 1:

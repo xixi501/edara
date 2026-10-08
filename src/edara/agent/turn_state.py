@@ -6,7 +6,7 @@ from .contracts import _created_at
 from .model_transport import read_provider_delivery, provider_response_content
 from .native_policy import POLICY_PROMPT_BYTES
 from .plan_state import read_plan
-from .policy import POLICY_VIEW_V3_SCHEMA, POLICY_VIEW_V4_SCHEMA, _RESEARCH_POLICY_SYSTEM_PROMPT, _RESEARCH_POLICY_USER_TEMPLATE, validate_agent_policy_view_v3, validate_policy_decision_v2
+from .policy import POLICY_VIEW_V3_SCHEMA, POLICY_VIEW_V4_SCHEMA, POLICY_VIEW_V5_SCHEMA, POLICY_VIEW_V6_SCHEMA, _RESEARCH_POLICY_SYSTEM_PROMPT, _RESEARCH_POLICY_USER_TEMPLATE, validate_agent_policy_view_v3, validate_policy_decision_v2
 from .research_kernel import ResearchEvidenceAgentKernel
 from .skill_contracts import canonical_sha256
 from .research_memory import context_query
@@ -58,12 +58,17 @@ def policy_materials_match(actual, expected, legal_actions) -> bool:
 
 TURN_CODECS = (ObjectCodec("turn_decision", TURN_SCHEMA, validate_turn_decision, "artifact_json"),
                ObjectCodec("policy_view", POLICY_VIEW_V3_SCHEMA, validate_agent_policy_view_v3, "artifact_json"),
-               ObjectCodec("policy_view", POLICY_VIEW_V4_SCHEMA, validate_agent_policy_view_v3, "artifact_json"))
+               ObjectCodec("policy_view", POLICY_VIEW_V4_SCHEMA, validate_agent_policy_view_v3, "artifact_json"),
+               ObjectCodec("policy_view", POLICY_VIEW_V5_SCHEMA, validate_agent_policy_view_v3, "artifact_json"),
+               ObjectCodec("policy_view", POLICY_VIEW_V6_SCHEMA, validate_agent_policy_view_v3, "artifact_json"))
 
 
 def pending_turn(view):
     from .context_management import suspended_turns
-    suspended = suspended_turns(view)
+    from .engineering_repair import superseded_turns
+    from .review_trial_closure import closed_turns
+    from .preparation_holds import held_turns
+    suspended = suspended_turns(view) | superseded_turns(view) | closed_turns(view) | held_turns(view)
     turns = [(key, ref) for key, ref in view.references("turn_decisions")
              if view.reference("turn_outcomes", key) is None and key not in suspended]
     if len(turns) > 1:
@@ -83,7 +88,7 @@ def validate_turn_transition(view, batch):
     from .native_routing import native_routing_context
     plan = read_plan(view)
     if (view.get('run_control', 'current') is not None and plan is not None and
-            (active_discovery(plan) or active_atomization(plan) or
+            (active_discovery(plan) or active_atomization(plan, source=view) or
              active_supplementation(native_routing_context(view)))
             and any(u.collection == 'plan_nodes' for u in batch.updates)
             and not any(u.collection == 'run_control' for u in batch.updates)):
@@ -112,6 +117,19 @@ def validate_turn_transition(view, batch):
             if len(policy_views) != 1 or policy_views[0].value != policy_ref or policy_views[0].key != turn["turn_id"]:
                 raise StateStoreError("Policy turn must capture its complete decision view.")
             policy_view = validate_agent_policy_view_v3(view.read_object(policy_ref))
+            if policy_view['schema_version'] in {POLICY_VIEW_V5_SCHEMA, POLICY_VIEW_V6_SCHEMA}:
+                from .failed_work import project
+                source = view.at(StateRef.parse(policy_view['source_state_ref']))
+                if policy_view['failed_work_view'] != project(source):
+                    raise StateStoreError('Policy failure facts differ from their captured state.')
+            if policy_view['schema_version'] == POLICY_VIEW_V6_SCHEMA:
+                from .resources import snapshot
+                from .preparation_authority import current
+                source = view.at(StateRef.parse(policy_view['source_state_ref']))
+                if current(source) is None or policy_view['resource_view'] != snapshot(source,model_visible=True):
+                    raise StateStoreError('Policy resources differ from the enabled source state.')
+            from .effective_budget import validate_policy_binding
+            validate_policy_binding(view, policy_view)
             from .output_feedback import prior_policy_failure
             if policy_view['prior_policy_failure'] != prior_policy_failure(view):
                 raise StateStoreError('Policy correction differs from its committed feedback.')
@@ -119,6 +137,10 @@ def validate_turn_transition(view, batch):
             expected_materials = (
                 list(prepared.materials) if prepared.materials is not None else None
             )
+            if policy_view['schema_version']==POLICY_VIEW_V6_SCHEMA and expected_materials is None:
+                # v6 always carries an explicit catalogue, including an empty
+                # list on already-bound execution choices.
+                expected_materials=[]
             actual_materials = policy_view.get("materials")
             # A source-updated decision may carry materials for a capability
             # that the halt guard has since removed from the legal actions.
@@ -179,7 +201,10 @@ def validate_turn_transition(view, batch):
         raise StateStoreError("Policy view has no corresponding decision.")
     cycles = [update for update in batch.updates if update.collection == "research_cycles"]
     if decisions:
-        selected_action = turn["selected_action"]
+        from .result_action_intent import resolved_action
+        selected_action = resolved_action(turn["selected_action"], turn.get("policy_decision"))
+        from .direction_feedback import record_for_turn
+        record_for_turn(view, turn)
         cycle_action = selected_action.get("cycle_action")
         if cycle_action is None:
             if cycles:
@@ -242,7 +267,7 @@ def validate_turn_transition(view, batch):
                 nodes.update({u.key: view.read_object(u.value)['node'] for u in batch.updates if u.collection == 'plan_nodes'})
                 headers = [u for u in batch.updates if u.collection == 'plan']
                 expected_requests = {(collection, key): body for collection, key, body in selected_requests(view, turn)}
-                requests = [u for u in batch.updates if u.collection in {'discovery_requests', 'atomization_requests', 'repair_requests', 'research_design_requests', 'revision_selections'}]
+                requests = [u for u in batch.updates if u.collection in {'discovery_requests', 'atomization_requests', 'repair_requests', 'research_design_requests', 'revision_selections', 'research_request_bindings', 'work_successor_selections', 'preparation_selections', 'preparation_specs', 'scientific_selections', 'scientific_inputs'}]
                 if (update.collection != 'turn_outcomes' or len(headers) != 1 or headers[0].value != update.value
                         or sorted(nodes.values(), key=lambda n:n['node_id']) != sorted(expected_nodes, key=lambda n:n['node_id'])
                         or len(requests) != len(expected_requests)
@@ -319,7 +344,12 @@ def validate_turn_transition(view, batch):
         for update in batch.updates:
             if update.collection == collection and sum(item.collection == binding and item.value == update.value
                                                        for item in batch.updates) != 1:
-                raise StateStoreError("Native execution lacks its decision binding.")
+                from .engineering_repair import match_new_invocation
+                record = view.read_object(update.value)
+                prepared = (record if collection == "skill_invocations" else
+                    view.read_object(ObjectRef.parse(record["prepared_ref"])))
+                if not match_new_invocation(view, prepared["invocation"]):
+                    raise StateStoreError("Native execution lacks its decision binding.")
 
 
 def prepare_turn_batch(store, *, source_state_ref, selected_action, created_at, auto_rule_id=None,

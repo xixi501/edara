@@ -184,6 +184,41 @@ def test_interrupted_transfer_preserves_partial_and_remains_uncertain(tmp_path, 
         assert store.verify()['verdict'] == 'passed'
 
 
+@pytest.mark.parametrize('status', [403, 429, 503])
+def test_http_error_body_bound_to_native_call_with_external_ledger(tmp_path, monkeypatch, status):
+    import hashlib
+    import io
+    import urllib.error
+    from email.message import Message
+    raw = b'{"error":{"code":"1302","message":"fixture limit"}}'
+    requests = []
+    def urlopen(request, timeout):
+        requests.append(request)
+        raise urllib.error.HTTPError(request.full_url, status, 'rejected', Message(), io.BytesIO(raw))
+    monkeypatch.setattr('urllib.request.urlopen', urlopen)
+    from edara.agent.campaign_budget import CampaignLedger, create_usd_campaign
+    binding = create_usd_campaign(tmp_path / 'shared-campaign', policy=_policy(), scope_limits_microusd={})
+    with create(tmp_path / 'run', config={'campaign': binding, 'billing_policy': _policy()}) as store, \
+            CampaignLedger(binding, scope_id=store.head().run_id) as ledger:
+        call, _ = prepare(store)
+        with pytest.raises(LLMError):
+            transport(store, ledger).obtain(call)
+        record = ModelCallJournal(store).record(call)
+        error = json.loads((store.run_dir / 'control' / 'provider_errors' / (call + '.json')).read_text())
+        assert error['request_ref'] == record['request_ref']
+        assert base64.b64decode(error['response_body_sample_base64']) == raw
+        diagnostic = error['diagnostics'][0]
+        assert diagnostic['response_body_sample_sha256'] == hashlib.sha256(raw).hexdigest()
+        assert diagnostic['http_status'] == status
+        assert diagnostic['call_id'] == ledger.receipt()['attempts'][0]['reservation_id']
+        assert record['phase'] == 'dispatched' and record['response_ref'] is None
+        with pytest.raises(CallOutcomeUnknown):
+            transport(store, ledger).obtain(call)
+        assert len(requests) == 1
+        assert ledger.receipt()['attempts'][0]['status'] == 'billing_uncertain'
+        assert store.verify()['verdict'] == 'passed'
+
+
 def test_chunked_transfer_keepalive_and_complete_response_are_saved_exactly(tmp_path, monkeypatch):
     import http.client
     import io
@@ -469,6 +504,11 @@ def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, m
             ResearchEvidenceAgentKernel().reduce_native_execution(view=store.view(),
                 invocation_id=invocation["invocation_id"], result=result, output_refs=output_refs)
         model.bind_execution(invocation["invocation_id"])
+        original_call = model.call
+        def repaired_consumer(**kwargs):
+            kwargs['system'] += '\nConsumer implementation changed after delivery.'
+            return original_call(**kwargs)
+        monkeypatch.setattr(model, 'call', repaired_consumer)
         assert skill.execute(invocation) == result
         assert model.call_ids == [saved_call] and len(requests) == 1
         plan = read_plan(store.view())
@@ -552,3 +592,72 @@ def test_explicit_response_alias_survives_journal_reopen_without_resend(tmp_path
             store.verify()
     assert len(requests)==1
     assert requests[0]['model']=='deepseek-v4-flash'
+
+
+def test_provider_model_names_preserve_case_without_relaxing_endpoint_ids():
+    from edara.agent.kernel_contracts import _model_identity
+    from edara.agent.model_transport import read_provider_delivery, DELIVERY_SCHEMA
+    from edara.errors import ArtifactValidationError
+    identity = dict(IDENTITY, model_id='GLM-5.3-flash')
+    assert _model_identity(identity, 'reviewer') == identity
+    with pytest.raises(ArtifactValidationError):
+        _model_identity(dict(identity, provider_endpoint_id='AUTODL'), 'reviewer')
+    raw = response_bytes(model='GLM-5.3-flash')
+    saved = json.dumps(dict(schema_version=DELIVERY_SCHEMA, budget_attempt=None,
+        provider_response_base64=base64.b64encode(raw).decode())).encode()
+    usage = dict(input_tokens=5, output_tokens=2, total_tokens=7)
+    assert read_provider_delivery(saved, model_id='GLM-5.3-flash', usage=usage)[0]['model'] == 'GLM-5.3-flash'
+    with pytest.raises(StateStoreError, match='identity'):
+        read_provider_delivery(saved, model_id='glm-5.3-flash', usage=usage)
+
+
+@pytest.mark.parametrize('binding', ['allowed', 'old_schema', 'missing_alias', 'wrong_endpoint', 'wrong_requested_model'])
+def test_response_alias_requires_frozen_endpoint_and_model_binding(tmp_path, monkeypatch, binding):
+    import copy
+    from edara.agent.model_transport import read_provider_delivery, NativeResearchJSONModel
+    policy = _policy()
+    policy['pricing'][0]['response_model_aliases'].append('Model-A')
+    config = dict(schema_version='edara.api-research-config/v2', billing_policy=copy.deepcopy(policy),
+                  roles={'proposer':dict(identity=IDENTITY, base_url=BASE_URL)})
+    if binding == 'old_schema': config['schema_version'] = 'edara.api-research-config/v1'
+    if binding == 'missing_alias': config['billing_policy']['pricing'][0]['response_model_aliases'] = [MODEL]
+    if binding == 'wrong_endpoint': config['roles']['proposer']['base_url'] = 'https://different.test'
+    if binding == 'wrong_requested_model': config['roles']['proposer']['identity'] = dict(IDENTITY,model_id='other')
+    raw = response_bytes(model='Model-A')
+    usage = dict(input_tokens=5,output_tokens=2,total_tokens=7)
+    attempt = dict(base_url=BASE_URL,model=MODEL)
+    saved = json.dumps(dict(schema_version='edara.agent-provider-delivery/v1',
+        provider_response_base64=base64.b64encode(raw).decode(),budget_attempt=attempt)).encode()
+    with create(tmp_path,config=config) as store:
+        runner = transport(store,LLMBudgetLedger(_policy(),tmp_path/'billing.json'))
+        native = NativeResearchJSONModel(runner,role='proposer',context_factory=None,parameters=PARAMETERS)
+        assert native.accepts_response_model('Model-A') is (binding == 'allowed')
+        assert not native.accepts_response_model('unrelated')
+        if binding == 'allowed':
+            response, _ = read_provider_delivery(saved,model_id=MODEL,usage=usage,view=store.view())
+            assert response['model'] == 'Model-A'
+        else:
+            with pytest.raises(StateStoreError,match='model identity'):
+                read_provider_delivery(saved,model_id=MODEL,usage=usage,view=store.view())
+
+
+def test_explicit_alias_response_reopens_without_call_or_fee_duplication(tmp_path,monkeypatch):
+    import sys
+    policy = _policy()
+    policy['pricing'][0]['response_model_aliases'].append('Model-A')
+    monkeypatch.setattr(sys.modules[__name__], '_policy', lambda: policy)
+    config = dict(schema_version='edara.api-research-config/v2',billing_policy=policy,
+                  roles={'proposer':dict(identity=IDENTITY,base_url=BASE_URL)})
+    ledger = LLMBudgetLedger(policy,tmp_path/'billing.json')
+    requests=[]
+    fake_http(monkeypatch,response_bytes(model='Model-A'),requests)
+    with create(tmp_path,config=config) as store:
+        call,_ = prepare(store)
+        result=transport(store,ledger).obtain(call)
+        receipt=ledger.receipt()
+        assert receipt['attempts'][0]['response_model']=='Model-A'
+    with reopen(tmp_path) as store:
+        assert transport(store,ledger).obtain(call)==result
+        assert ledger.receipt()==receipt
+        assert len(requests)==1 and requests[0]['model']==MODEL
+        assert store.verify()['verdict']=='passed'

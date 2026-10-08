@@ -88,3 +88,88 @@ def test_execution_card_freezes_analysis_and_offers_collection_without_mutating_
             coordinator.prepare_actions(native_routing_context(store.view()))
     with pytest.raises(ArtifactValidationError, match="fixed native"):
         ProposalDesignCoordinator(CapabilityRoutingContext(plan=before, workspace=MemoryWorkspace()))
+
+@pytest.mark.parametrize("original_scope", ["exploratory", "complete"])
+def test_experiment_repair_menu_preserves_frozen_scope(tmp_path, original_scope):
+    from edara.agent.execution_state import PREPARED_SCHEMA
+    from edara.agent.output_feedback import feedback_applicable
+    from edara.agent.proposal_kernel import ProposalAgentKernel
+    from edara.agent.proposal_skills import EXPERIMENT_DESIGN_CAPABILITY, MinimumExperimentDesignSkill
+    from edara.agent.skill_contracts import build_skill_invocation, canonical_sha256
+    from edara.agent.store_v2 import ObjectCodec
+    from proposal_fixture import FakeProposer
+
+    schema = "fixture.proposal-routing/v1"
+    codec = ObjectCodec("fixture_record", schema, lambda value: value, "artifact_json")
+    with AgentStateStoreV2.create(
+        tmp_path / "experiment-repair-menu",
+        codecs=(*test_agent_task_state.CODECS, *PROPOSAL_CODECS, codec),
+        validators=test_agent_task_state.VALIDATORS,
+        source_manifest={"fixture": "experiment repair menu; no model calls"},
+    ) as store:
+        task = payload(store)
+        task["allowed_capabilities"] = sorted({"agent.plan.extend", EXPERIMENT_DESIGN_CAPABILITY})
+        task["config_capsule"] = store.put_blob(
+            "run_capsule", CAPSULE_SCHEMA, canonical_json_bytes(template("proposal-prefix"))
+        ).as_dict()
+        initialize_task(store, task)
+        plan_id = "plan-" + read_task_root(store.view())["task_id"].removeprefix("task-")
+        nodes = [
+            node("normal", EXPERIMENT_DESIGN_CAPABILITY, state="ready"),
+            node("original", EXPERIMENT_DESIGN_CAPABILITY, state="ready"),
+            node("repair", EXPERIMENT_DESIGN_CAPABILITY, state="ready"),
+        ]
+        store.commit(store.head(), CommitBatch(prepare_plan_updates(
+            store, expected_head=store.head(), plan_id=plan_id, nodes=nodes, created_at=NOW,
+        )))
+        source = store.head()
+        inputs = dict(
+            candidate_sha256="a" * 64, evidence_view_sha256="b" * 64, method_sha256="c" * 64,
+            experiment_scope=original_scope, scope_reason="Retain the original bounded decision.",
+            policy_view_sha256="d" * 64, scope_state_ref_sha256=canonical_sha256(source.as_dict()),
+        )
+        spec = MinimumExperimentDesignSkill(MemoryWorkspace(), FakeProposer()).skill_spec
+        invocation = build_skill_invocation(
+            skill_spec=spec, source_state_ref=source.as_dict(), plan_node_id="original",
+            granted_permissions=spec["required_permissions"], inputs=inputs, created_at=NOW,
+        )
+        prepared_ref = store.put_object("prepared_skill", dict(
+            schema_version=PREPARED_SCHEMA, node_ref=store.view().reference("plan_nodes", "original").as_dict(),
+            skill_spec=spec, invocation=invocation,
+        ))
+        # The fixture supplies only the records routing consumes; no journal,
+        # transport or scientific execution is needed for this read-only menu.
+        feedback = dict(schema_version=schema, feedback_id="feedback-fixture",
+                        prepared_ref=prepared_ref.as_dict(), source_state_ref=source.as_dict())
+        feedback_ref = store.put_object("fixture_record", feedback)
+        request_ref = store.put_object("fixture_record", dict(
+            schema_version=schema, feedback_id=feedback["feedback_id"],
+        ))
+        nodes[1] = dict(nodes[1], state="failed")
+        store.commit(store.head(), CommitBatch((
+            *prepare_plan_updates(store, expected_head=store.head(), plan_id=plan_id,
+                                  nodes=nodes, created_at=NOW),
+            StateUpdate("fixture_prepared", "original", prepared_ref),
+            StateUpdate("output_feedback", feedback["feedback_id"], feedback_ref),
+            StateUpdate("repair_requests", "repair", request_ref),
+        )))
+        view = store.view()
+        assert feedback_applicable(view, feedback, selected_repair_node="repair")
+        context = native_routing_context(view)
+        before, head = deepcopy(context.plan), store.head()
+        original = deepcopy(store.read_object(prepared_ref))
+        actions = [action.as_mapping() for action in ProposalDesignCoordinator(context).prepare_actions(context)]
+        normal = [action for action in actions if action["plan_node_id"] == "normal"]
+        repair = [action for action in actions if action["plan_node_id"] == "repair"]
+        assert {action["experiment_scope"] for action in normal} == {"exploratory", "complete"}
+        assert len(repair) == 1
+        assert (repair[0]["experiment_scope"], repair[0]["scope_reason"]) == (
+            original_scope, inputs["scope_reason"],
+        )
+        frozen = ProposalAgentKernel(context).prepare_native_invocation(
+            view=view, capability_id=EXPERIMENT_DESIGN_CAPABILITY, plan_node_id="repair",
+        )
+        assert frozen.inputs == inputs
+        assert store.read_object(prepared_ref) == original
+        assert context.plan == before and store.head() == head
+        assert not view.references("model_calls") and not view.references("executions")

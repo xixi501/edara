@@ -90,8 +90,12 @@ def validate_task_transition(view: StateReadView, batch: CommitBatch) -> None:
             raise StateStoreError("Task initialization must capture only its declared inputs and root.")
         return
     root = read_task_root(view)
+    from .stage_checkpoints import validate_continuation_transition
+    validate_continuation_transition(view, batch)
     if any(update.collection in {"inputs", "run_capsules"} for update in batch.updates):
         raise StateStoreError("Captured task inputs cannot change after initialization.")
+    from .preparation_authority import capabilities
+    allowed_capabilities = capabilities(view)
     nodes = {key for key, _ in view.references("plan_nodes")}
     for update in batch.updates:
         if update.collection == "plan":
@@ -99,12 +103,12 @@ def validate_task_transition(view: StateReadView, batch: CommitBatch) -> None:
                 raise StateStoreError("Plan identity differs from its immutable task.")
         elif update.collection == "plan_nodes":
             node = view.read_object(update.value)["node"]
-            if node["capability_id"] not in root["allowed_capabilities"]:
+            if node["capability_id"] not in allowed_capabilities:
                 raise StateStoreError("Plan capability exceeds the task allowlist.")
             nodes.add(update.key)
         elif update.collection == "skill_invocations":
             invocation = view.read_object(update.value)["invocation"]
-            if invocation["capability_id"] not in root["allowed_capabilities"]:
+            if invocation["capability_id"] not in allowed_capabilities:
                 raise StateStoreError("Skill capability exceeds the task allowlist.")
             if any(not root["permission_ceiling"].get(permission, False)
                    for permission in invocation["granted_permissions"]):
@@ -114,7 +118,9 @@ def validate_task_transition(view: StateReadView, batch: CommitBatch) -> None:
             if call["phase"] == "prepared":
                 if not root["permission_ceiling"]["model_calls"]:
                     raise StateStoreError("Task does not authorize model calls.")
-                if len(view.references("model_calls")) >= root["hard_budget"]["max_model_calls"]:
+                from .model_capacity import cost_only
+                if (not cost_only(view)
+                        and len(view.references("model_calls")) >= root["hard_budget"]["max_model_calls"]):
                     raise StateStoreError("Task model-call budget is exhausted.")
     if len(nodes) > root["hard_budget"]["max_plan_nodes"]:
         raise StateStoreError("Task plan-node budget is exhausted.")

@@ -1,4 +1,4 @@
-"""Deterministic native artifact export, without historical checkpoint adapters."""
+"""Deterministic native artifact export with immutable continuation lineage."""
 from __future__ import annotations
 import html
 import json
@@ -15,6 +15,7 @@ def export_payload(store, *, reference=None):
     from .paper_phase import PAPER_EXPORT_SCHEMA, PAPER_MANUSCRIPT_SCHEMA, PAPER_MATERIALS_SCHEMA, PAPER_REVIEW_SCHEMA
     from .native_proposal_state import PROPOSAL_VALIDATORS
     from .research_cycle import CYCLE_SCHEMA
+    from .stage_checkpoints import execution_scope, continuations
     from .research_evidence_contracts import STAGE0_V2_VALIDATORS, STAGE1_VALIDATORS, STAGE2_VALIDATORS
     view = store.view(reference)
     materials = []
@@ -32,6 +33,7 @@ def export_payload(store, *, reference=None):
     cycles = [dict(ref=item['ref'], value=item['value']) for item in materials
               if item['ref']['object_schema'] == CYCLE_SCHEMA]
     return dict(schema_version='edara.api-research-export/v1',state_ref=view.state_ref.as_dict(),
+        execution_branch_id=execution_scope(view), checkpoint_continuations=continuations(view),
         status=run_status(view), completeness='completed' if control and control['status']=='completed' else 'incomplete',
         completion=completion,plan=read_plan(view),evidence=read_evidence(view,include_invalidated=True),
         materials=materials,research_cycles=cycles,
@@ -39,7 +41,8 @@ def export_payload(store, *, reference=None):
         output_feedback=[view.read_object(r) for _,r in view.references('output_feedback')],
         audit_references={name:[r.as_dict() for _,r in view.references(name)] for name in
             ('action_attempts','model_calls','contexts','control_events','completions','output_feedback',
-             'output_receipts','output_compositions','output_reuses','subject_calls')},
+             'output_receipts','output_compositions','output_reuses','method_document_recoveries','subject_calls',
+             'stage_boundaries','model_recovery','model_interruptions','model_replacement_authorizations')},
         scientific_boundary=('Scientific completion requires the frozen analysis, independent recomputation and '
             'result review. Each artifact retains its failures, missing data and limitations.'))
 

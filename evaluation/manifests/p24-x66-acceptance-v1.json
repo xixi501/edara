@@ -1,0 +1,42 @@
+{
+  "bound_commit": "c868ed010c15bf1a50032da86dbf09799462b65d",
+  "boundaries": {
+    "full_repository_suite_rerun": false,
+    "historical_scientific_records_rewritten": false,
+    "paid_model_calls": 0,
+    "provider": "fake",
+    "real_run_scientific_acceptance": false
+  },
+  "checks": {
+    "feature_66": true
+  },
+  "feature_id": "P24-X66",
+  "schema_version": "edara.p24-x66-acceptance/v1",
+  "source_sha256": {
+    "src/edara/agent/account_queue.py": "7e78b3c0ff3c5657dd8dabc2ba6e74d1e07971a3224767932f0e73d0392419ab",
+    "src/edara/agent/batch.py": "614aa15aa4f3ad3a7bd6aaec27287a377f9e49a63210eaee8a49bd2b699d6645",
+    "src/edara/agent/cli.py": "8e9931e65536e2958163c019ae10abaad4cbc3b82ecb6e85e2e5758fbcbe8cfb",
+    "src/edara/agent/container_execution.py": "3e75bb8dfd0fe366ed19cc43028ec806421e787621edfa42fa9b43f3304cea40",
+    "src/edara/agent/decision_transport.py": "7295ba4c207381fe1f8c7435cae18d97c9d6da0ba5f2a94960b8b2f8cd5665ae",
+    "src/edara/agent/runtime.py": "39d919d7afbde2a58efa1ea7aa49a60847746e343de81401a96054ca5e481570",
+    "src/edara/agent/runtime_config.py": "c4275cc7d7d0e0554bc85072e9323bd042d3b7fdd9ac9e317b19fb30053a1d2b",
+    "src/edara/llm/client.py": "5a984bd15653c3d1cfbc681ab7af3a207afcf188f8fb2334cc647c66fb44c7b1",
+    "tests/test_batch_execution.py": "73bca91404e357c8a051537c13d81e273fdc72957442ba07eefcb6a7f7e6547a"
+  },
+  "test_runs": [
+    {
+      "elapsed_seconds": 34.65,
+      "passed": 13,
+      "scope": "Batch lifecycle, queues, budget isolation and process recovery"
+    },
+    {
+      "elapsed_seconds": 611.84,
+      "passed": 1,
+      "scope": "Two real OS processes completing native fake topics at design_ready"
+    }
+  ],
+  "validation_notes": [
+    "Focused validation includes corrected implementation or fixture failures; it was not an initially clean full-suite run."
+  ],
+  "verdict": "passed"
+}

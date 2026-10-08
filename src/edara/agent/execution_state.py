@@ -54,11 +54,19 @@ def validate_execution_transition(view: StateReadView, batch: CommitBatch) -> No
         raise StateStoreError("Prepared Skills and results cannot be overwritten or committed twice.")
     if update.collection == "skill_invocations":
         pending = {key for key, _ in view.references("skill_invocations")} - {key for key, _ in view.references("executions")}
+        from .engineering_repair import superseded_invocations
+        from .review_trial_closure import closed_invocations
+        from .preparation_holds import held_invocations
+        pending -= superseded_invocations(view) | closed_invocations(view) | held_invocations(view)
         if pending:
             raise StateStoreError("Resume the pending Skill before preparing another execution.")
         if update.value.kind != "prepared_skill":
             raise StateStoreError("Preparation contains another object kind.")
         prepared = validate_prepared_skill(view.read_object(update.value))
+        from .stage_checkpoints import continued_skill_specs
+        frozen = continued_skill_specs(view)
+        if frozen is not None and prepared['skill_spec'] not in frozen:
+            raise StateStoreError('Prepared Skill differs from the frozen continuation registry.')
         call = prepared["invocation"]
         if call["source_state_ref"] != view.state_ref.as_dict():
             raise StateStoreError("Skill preparation uses another source state.")
@@ -71,6 +79,9 @@ def validate_execution_transition(view: StateReadView, batch: CommitBatch) -> No
     else:
         if update.value.kind != "skill_execution":
             raise StateStoreError("Execution contains another object kind.")
+        from .preparation_holds import held_invocations
+        if update.key in held_invocations(view):
+            raise StateStoreError("Held preparation cannot commit a downstream execution.")
         execution = validate_execution_record(view.read_object(update.value))
         prepared_ref = ObjectRef.parse(execution["prepared_ref"])
         if view.reference("skill_invocations", update.key) != prepared_ref:

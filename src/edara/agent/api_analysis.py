@@ -9,6 +9,15 @@ from edara.errors import ArtifactValidationError
 from .store_v2 import ObjectCodec
 
 PLAN_SCHEMA = 'edara.api-analysis-plan/v1'
+PLAN_SCHEMA_V2 = 'edara.api-analysis-plan/v2'
+MEAN_PARAMETERS = dict(quantity_key='mean', input_field='model_content.judgment',
+    aggregation='arithmetic_mean', population='all_observations', missing='reject_invalid',
+    analysis_unit='individual_observation', comparison='none', uncertainty='none', quantity_unit='fraction')
+
+
+class OracleUnavailable(Exception):
+    """A scientific plan needs an explicit engineering capability before collection."""
+
 RESULT_SCHEMA = 'edara.api-analysis-result/v1'
 IMPLEMENTATION_SCHEMA = 'edara.api-analysis-implementation/v1'
 CODE_REVIEW_SCHEMA = 'edara.api-analysis-code-review/v1'
@@ -25,12 +34,24 @@ def oracle_capability(plan):
     plan = validate_plan(plan)
     registry_id = plan.get('oracle_registry_id')
     keys = sorted(item['key'] for item in plan['critical_quantities'])
+    from . import probability_analysis
+    if registry_id == probability_analysis.REGISTRY_ID:
+        reason = None
+        try:
+            probability_analysis.validate(plan.get('oracle_parameters'), plan['critical_quantities'])
+        except (ArtifactValidationError, ValueError, TypeError, KeyError):
+            reason = 'unsupported_probability_definition'
+        return dict(supported=reason is None, registry_id=registry_id,
+            supported_registry_ids=[probability_analysis.REGISTRY_ID],required_quantity_keys=keys,reason=reason)
     if registry_id is None:
         reason = 'missing_oracle_registry'
     elif registry_id != ORACLE_REGISTRY_ID:
         reason = 'unsupported_oracle_registry'
     elif keys != ['mean'] or len(plan['critical_quantities']) != 1:
         reason = 'unsupported_quantity_shape'
+    elif plan['schema_version'] == PLAN_SCHEMA_V2 and (plan['oracle_parameters'] != MEAN_PARAMETERS
+            or plan['critical_quantities'][0]['unit'] != MEAN_PARAMETERS['quantity_unit']):
+        reason = 'unsupported_metric_definition'
     else:
         reason = None
     return {
@@ -70,11 +91,13 @@ def model_visible_plan(plan):
     visible = dict(plan)
     cases = []
     for case in plan.get('external_validation_cases', ()):
-        cases.append({
+        visible_case = {
             'name': case['name'],
             'observations': [dict(row) for row in case['observations']],
-            'expected': 'harness-owned; withheld from the implementation model',
-        })
+        }
+        if plan['schema_version'] == PLAN_SCHEMA:
+            visible_case['expected'] = 'harness-owned; withheld from the implementation model'
+        cases.append(visible_case)
     if cases:
         visible['external_validation_cases'] = cases
     return visible
@@ -88,9 +111,17 @@ def fixed_oracle_registry(plan):
         raise ArtifactValidationError(
             'Oracle capability gap: ' + str(capability['reason'])
         )
+    from . import probability_analysis
+    if plan.get('oracle_registry_id') == probability_analysis.REGISTRY_ID:
+        return probability_analysis.registry(plan)
     quantity = plan['critical_quantities'][0]
     cases = []
-    for case in plan.get('external_validation_cases', ()):
+    requested_cases = list(plan.get('external_validation_cases', ()))
+    if plan['schema_version'] == PLAN_SCHEMA_V2:
+        requested_cases = [dict(name='harness-unequal-mean', observations=[{'model_content': '{"judgment": 0.2}'}, {'model_content': '{"judgment": 0.8}'}]),
+            dict(name='harness-unequal-count', observations=[{'model_content': '{"judgment": 0.1}'}, {'model_content': '{"judgment": 0.3}'}, {'model_content': '{"judgment": 0.8}'}]),
+            *[dict(case, name='requested-' + case['name']) for case in requested_cases]]
+    for case in requested_cases:
         values = []
         for row in case['observations']:
             try:
@@ -121,6 +152,8 @@ def _sha256_json(value):
 
 def validation_cases(plan, registry=None):
     if registry is None:
+        if plan['schema_version'] == PLAN_SCHEMA_V2:
+            return fixed_oracle_registry(plan)['cases']
         return list(plan.get('external_validation_cases', ()))
     validate_oracle_registry(registry)
     if registry.get('analysis_plan_sha256') != _sha256_json(plan):
@@ -132,7 +165,8 @@ def validate_oracle_registry(value):
     fields = {'registry_id', 'version', 'source', 'generated_at',
               'analysis_plan_sha256', 'cases', 'registry_sha256'}
     _fields(value, fields, ORACLE_REGISTRY_SCHEMA)
-    if value['registry_id'] != ORACLE_REGISTRY_ID or value['version'] != 1:
+    from .probability_analysis import REGISTRY_ID
+    if value['registry_id'] not in {ORACLE_REGISTRY_ID, REGISTRY_ID} or value['version'] != 1:
         raise ArtifactValidationError('Oracle registry identity differs.')
     _text(value['source'], 'Oracle registry source')
     _text(value['generated_at'], 'Oracle registry generation time')
@@ -160,10 +194,17 @@ def validate_plan(value):
     allowed_fields = (base_fields | {'schema_version'},
                       base_fields | {'schema_version', 'external_validation_cases'},
                       base_fields | {'schema_version', 'external_validation_cases', 'oracle_registry_id'})
+    native = isinstance(value, Mapping) and value.get('schema_version') == PLAN_SCHEMA_V2
+    if native:
+        allowed_fields = (base_fields | {'schema_version', 'external_validation_cases', 'oracle_registry_id', 'oracle_parameters'},)
     if not isinstance(value, Mapping) or not any(set(value) == fields for fields in allowed_fields):
         raise ArtifactValidationError(f'{PLAN_SCHEMA} fields differ.')
-    if value['schema_version'] != PLAN_SCHEMA:
+    if value['schema_version'] not in {PLAN_SCHEMA, PLAN_SCHEMA_V2}:
         raise ArtifactValidationError(f'Expected {PLAN_SCHEMA}.')
+    if native:
+        if not isinstance(value['oracle_parameters'], dict):
+            raise ArtifactValidationError('Analysis oracle parameters must be explicit structured definitions.')
+        _sha256_json(value['oracle_parameters'])
     if 'oracle_registry_id' in value:
         _text(value['oracle_registry_id'], 'Analysis oracle registry')
     for name in ('question', 'unit_of_analysis', 'metrics', 'comparisons', 'uncertainty', 'missing_data_rule'):
@@ -189,11 +230,12 @@ def validate_plan(value):
         # Historical v1 proposal artifacts remain readable; active analysis execution
         # rejects a plan without the harness-owned cases before any code runs.
         return dict(value)
-    if not isinstance(cases, list) or not cases:
+    if not isinstance(cases, list) or (not cases and not native):
         raise ArtifactValidationError('Analysis requires harness-owned external validation cases.')
     names = []
     for case in cases:
-        if not isinstance(case, Mapping) or set(case) != {'name', 'observations', 'expected'}:
+        expected_fields = {'name', 'observations'} if native else {'name', 'observations', 'expected'}
+        if not isinstance(case, Mapping) or set(case) != expected_fields:
             raise ArtifactValidationError('External validation case fields differ.')
         names.append(_text(case['name'], 'External validation case name'))
         observations = case['observations']
@@ -202,6 +244,8 @@ def validate_plan(value):
         for row in observations:
             if not isinstance(row, Mapping):
                 raise ArtifactValidationError('External validation observations must be objects.')
+        if native:
+            continue
         expected = validate_result(case['expected'])
         expected_by_key = {item['key']: item for item in expected['quantities']}
         if set(expected_by_key) != set(keys):
@@ -431,7 +475,7 @@ def validate_review(value):
     return dict(value)
 
 
-VALIDATORS = {PLAN_SCHEMA: validate_plan, RESULT_SCHEMA: validate_result,
+VALIDATORS = {PLAN_SCHEMA: validate_plan, PLAN_SCHEMA_V2: validate_plan, RESULT_SCHEMA: validate_result,
     IMPLEMENTATION_SCHEMA: validate_implementation, CODE_REVIEW_SCHEMA: validate_code_review,
     EXECUTION_SCHEMA: validate_execution, VERIFICATION_SCHEMA: validate_verification,
     REVIEW_SCHEMA: validate_review, ORACLE_REGISTRY_SCHEMA: validate_oracle_registry}

@@ -3,6 +3,8 @@ from __future__ import annotations
 import base64
 import json
 import hashlib
+import math
+from contextlib import contextmanager
 from edara.llm.budget import BudgetReservation
 from edara.llm.client import LLMClient, parse_json_response
 from .call_journal import ModelCallJournal
@@ -15,6 +17,7 @@ from .store_v2 import ObjectRef, StateStoreError, canonical_bytes
 
 DELIVERY_SCHEMA = "edara.agent-provider-delivery/v1"
 STREAM_DELIVERY_SCHEMA = "edara.agent-provider-delivery/v2"
+TIMED_DELIVERY_SCHEMA = "edara.agent-provider-delivery/v3"
 
 
 PARAMETERS = {"max_tokens", "temperature", "json_mode", "request_options", "response_format_json"}
@@ -28,6 +31,18 @@ class ProviderOutputEmpty(StateStoreError):
     """The provider returned no usable answer; the raw delivery remains saved."""
 
     code = 'model_output_empty'
+
+
+def actual_capacity_audit(view, parameters, *, role, feedback=None):
+    """Audit the final send parameters, not an increase later capped by the Skill."""
+    if feedback is not None:
+        call = view.get('model_calls', feedback['call_ids'][-1])
+        if call is not None:
+            source = view.read_object(ObjectRef.parse(call['request_ref']))
+            if parameters == source['parameters']:
+                return None
+    from .model_budget_state import repair_audit
+    return repair_audit(view, parameters, role=role, feedback=feedback)
 
 
 def _provider_usage(raw: bytes):
@@ -44,6 +59,35 @@ def _provider_usage(raw: bytes):
         return None
 
 
+def _frozen_response_alias(view, *, base_url, model_id, response_model):
+    try:
+        config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+    except (ValueError, UnicodeError):
+        return False
+    if not isinstance(config, dict) or config.get('schema_version') != 'edara.api-research-config/v2':
+        return False
+    # A campaign may grow, but only this run's captured role and aliases authorize consumption.
+    if not any(role['base_url'] == base_url and role['identity']['model_id'] == model_id
+               for role in config['roles'].values()):
+        return False
+    policy = config.get('billing_policy') or {}
+    return any(row['base_url'] == base_url and row['model'] == model_id
+               and response_model in row.get('response_model_aliases', [model_id])
+               for row in policy.get('pricing', []))
+
+
+def reviewer_response_matches(view, identity, response_model):
+    if response_model == identity['model_id']:
+        return True
+    if view is None:
+        return False
+    config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+    role = config.get('roles', {}).get('scientific_reviewer')
+    return (role is not None and role['identity'] == identity
+            and _frozen_response_alias(view, base_url=role['base_url'], model_id=identity['model_id'],
+                                       response_model=response_model))
+
+
 def read_provider_delivery(saved: bytes, *, model_id: str, usage, view=None):
     """Validate saved bytes identically during response reuse and state audit."""
     try:
@@ -57,6 +101,14 @@ def read_provider_delivery(saved: bytes, *, model_id: str, usage, view=None):
             if set(envelope) != {"schema_version", "provider_transport_base64", "provider_response_base64", "budget_attempt"}:
                 raise ValueError("delivery fields")
             base64.b64decode(envelope["provider_transport_base64"], validate=True)
+        elif envelope.get("schema_version") == TIMED_DELIVERY_SCHEMA:
+            fields = {"schema_version", "provider_response_base64", "budget_attempt", "transfer_elapsed_milliseconds"}
+            if "provider_transport_base64" in envelope:
+                fields.add("provider_transport_base64")
+                base64.b64decode(envelope["provider_transport_base64"], validate=True)
+            if (set(envelope) != fields or type(envelope["transfer_elapsed_milliseconds"]) is not int
+                    or envelope["transfer_elapsed_milliseconds"] < 0):
+                raise ValueError("delivery timing fields")
         else:
             raise ValueError("delivery fields")
         raw = base64.b64decode(envelope["provider_response_base64"], validate=True)
@@ -78,7 +130,13 @@ def read_provider_delivery(saved: bytes, *, model_id: str, usage, view=None):
                 and attempt.get('model') == model_id == RESPONSE_MODEL_EXCEPTION['requested_model']
                 and response.get('model') == RESPONSE_MODEL_EXCEPTION['response_model']):
             exception = RESPONSE_MODEL_EXCEPTION
-    if not isinstance(response, dict) or response.get("model") != model_id and exception is None:
+    attempt = envelope['budget_attempt']
+    alias = (isinstance(response, dict) and response.get('model') != model_id
+        and view is not None and isinstance(attempt, dict)
+        and attempt.get('model') == model_id
+        and _frozen_response_alias(view, base_url=attempt.get('base_url'), model_id=model_id,
+                                   response_model=response.get('model')))
+    if not isinstance(response, dict) or response.get("model") != model_id and exception is None and not alias:
         raise StateStoreError("Saved provider response model identity is missing or differs.")
     if _provider_usage(raw) != usage:
         raise StateStoreError("Saved provider usage differs from its journal record.")
@@ -105,6 +163,32 @@ def research_request_sha256(identity, messages):
         "system": messages[0]["content"], "user": messages[1]["content"], "json_mode": True})).hexdigest()
 
 
+def activity_milliseconds(view, call_id):
+    """Read durable provider activity; missing facts cannot become zero time."""
+    call = view.get('model_calls', call_id)
+    if call is None:
+        raise StateStoreError('Activity lacks its model call.')
+    if call['phase'] == 'prepared':
+        return 0
+    if call['response_ref'] is not None:
+        envelope = json.loads(view.read_blob(ObjectRef.parse(call['response_ref'])))
+        if envelope.get('schema_version') != TIMED_DELIVERY_SCHEMA:
+            return None
+        request = view.read_object(ObjectRef.parse(call['request_ref']))
+        read_provider_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
+            model_id=request['model_identity']['model_id'], usage=call['usage'], view=view)
+        return envelope['transfer_elapsed_milliseconds']
+    interruption = view.get('model_interruptions', call_id)
+    if interruption is None:
+        return None
+    from .model_recovery import transfer
+    diagnostic = transfer(view, interruption)
+    elapsed = diagnostic.get('elapsed_seconds')
+    if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
+        return None
+    return math.ceil(elapsed * 1000)
+
+
 class JournalModelTransport:
     def __init__(self, journal: ModelCallJournal, *, client: LLMClient, identity, ledger=None):
         self.journal = journal
@@ -113,6 +197,9 @@ class JournalModelTransport:
         self.ledger = ledger
         self._client_settings = (client.base_url, client.model, client.api_key_env,
                                  client.response_format_json, client.billing_mode)
+
+    def activity_milliseconds(self, call_id):
+        return activity_milliseconds(self.journal.store.view(), call_id)
 
     def _validate_client(self, request):
         client = self.client
@@ -124,6 +211,10 @@ class JournalModelTransport:
         if (role is None or role["identity"] != self.identity or role["base_url"] != client.base_url
                 or role["billing_mode"] != client.billing_mode):
             raise StateStoreError("Transport differs from its frozen task model authorization.")
+        from .model_capacity import cost_only as development_cost_only
+        from edara.llm.budget import cost_only as ledger_cost_only
+        if development_cost_only(view) and self.ledger is not None and not ledger_cost_only(self.ledger.receipt()['policy']):
+            raise StateStoreError('Development capacity requires its explicit shared monetary ledger amendment.')
         parameters = request["parameters"]
         if (client.base_url, client.model, client.api_key_env, client.response_format_json, client.billing_mode) != self._client_settings:
             raise StateStoreError("Transport endpoint or configured client identity drifted.")
@@ -135,8 +226,17 @@ class JournalModelTransport:
                 or type(parameters["response_format_json"]) is not bool
                 or parameters["response_format_json"] != client.response_format_json):
             raise StateStoreError("Transport parameters must be explicit and capability-probed.")
+        from .work_continuation import permits_stream_options
+        from .review_handoff import for_operation
+        trial = for_operation(view, request['operation_id'])
+        trial_options = bool(trial and parameters == trial['parameters'] and
+            parameters['request_options'] == dict(client.request_options, stream=True))
+        from .review_cycle import for_operation as cycle_operation
+        cycle = cycle_operation(view, request['operation_id'])
+        cycle_options = bool(cycle and parameters == cycle['parameters'])
         if (client.max_retries != 0 or client.runtime_instruction
-                or client.request_options != parameters["request_options"]):
+                or (client.request_options != parameters["request_options"]
+                    and not permits_stream_options(view, request, client.request_options) and not trial_options and not cycle_options)):
             raise StateStoreError("Transport retry, instructions or request options drifted.")
         payload = client._build_payload(request["messages"], max_tokens=parameters["max_tokens"],
             temperature=parameters["temperature"], json_mode=True,
@@ -198,10 +298,80 @@ class JournalModelTransport:
         wait_for_call(call)
         return self._obtain_once(self.last_call_id)
 
+    @contextmanager
+    def _recovery_response_timeout(self, record):
+        from .work_continuation import response_timeout
+        original = self.client.timeout
+        self.client.timeout = response_timeout(self.journal.store.view(), record, original)
+        try:
+            yield
+        finally:
+            self.client.timeout = original
+
+    @contextmanager
+    def _saved_billing_bounds(self, request, recovery):
+        """The original unsent reservation owns its bounds, not a new client floor."""
+        client = self.client
+        from edara.llm.request_wire import ASCII_JSON, encode_request_payload
+        previous = (client.billing_prompt_token_upper_bound, client.billing_completion_token_upper_bound,
+                    getattr(client, "request_wire_encoding", ASCII_JSON))
+        try:
+            from .review_cycle import for_operation as cycle_operation
+            cycle = cycle_operation(self.journal.store.view(), request['operation_id'])
+            client.request_wire_encoding = ASCII_JSON if cycle is None else cycle.get('request_wire_encoding', ASCII_JSON)
+            if cycle is not None:
+                client.billing_prompt_token_upper_bound = cycle['input_bound']
+                client.billing_completion_token_upper_bound = request['parameters']['max_tokens']
+            identifier = None if recovery is None else recovery.row()['reservation_id']
+            if identifier is not None and self.ledger is not None:
+                attempts = {item['reservation_id']: item for item in self.ledger.receipt()['attempts']}
+                attempt = attempts.get(identifier)
+                if attempt is not None:
+                    parameters = request['parameters']
+                    payload = client._build_payload(request['messages'], max_tokens=parameters['max_tokens'],
+                        temperature=parameters['temperature'], json_mode=True,
+                        request_options_override=parameters['request_options'])
+                    if (attempt['base_url'] != client.base_url or attempt['model'] != client.model
+                            or attempt['input_token_upper_bound'] < len(encode_request_payload(payload, client.request_wire_encoding)) + 1024
+                            or attempt['output_token_limit'] < parameters['max_tokens']):
+                        raise StateStoreError('Saved reservation cannot cover its captured request.')
+                    client.billing_prompt_token_upper_bound = attempt['input_token_upper_bound']
+                    client.billing_completion_token_upper_bound = attempt['output_token_limit']
+            yield
+        finally:
+            (client.billing_prompt_token_upper_bound, client.billing_completion_token_upper_bound,
+             client.request_wire_encoding) = previous
+
     def _obtain_once(self, call_id: str) -> tuple[str, dict[str, int] | None]:
+        from .method_document_recovery import excluded_calls
+        if call_id in excluded_calls(self.journal.store.view()):
+            raise StateStoreError('Document recovery permanently excluded this unsent request.')
         record = self.journal.record(call_id)
         request = self.journal.store.read_object(ObjectRef.parse(record["request_ref"]))
-        self._validate_client(request)
+        from .engineering_repair import assert_active_operation, assert_active_scope
+        assert_active_operation(self.journal.store.view(), request["operation_id"])
+        received = record['phase'] in {'received', 'committed'}
+        if not received:
+            assert_active_scope(self.journal.store, self.ledger)
+            self._validate_client(request)
+            # Also fence already-prepared requests and direct transport callers.
+            from .proposal_delivery_admission import admit
+            from .output_context import scientific_prompt
+            admit(self.journal.store.view(), request['operation_id'],
+                  scientific_prompt(self.journal.store.view(), request))
+        from .campaign_budget import CampaignLedger
+        if isinstance(self.ledger, CampaignLedger):
+            if not received:
+                from .proposal_delivery_budget import ensure_paid_segment
+                ensure_paid_segment(self.journal.store, ObjectRef.parse(record['request_ref']))
+                from .preparation_delivery import ensure_paid_segment as ensure_preparation_segment
+                ensure_preparation_segment(self.journal.store,ObjectRef.parse(record['request_ref']))
+            from .policy_evidence_need import allowance_at_call, query_at_call
+            allowance = allowance_at_call(self.journal.store, record)
+            query = query_at_call(self.journal.store, record)
+            if not received:
+                self.ledger.bind_request(call_id, record['request_ref']['sha256'], research_allowance=allowance,
+                    research_query_id=query)
         if record["phase"] not in {"received", "committed"}:
             from .connection_recovery import ConnectionRecovery, validate_recovery_transition
             native = validate_recovery_transition in self.journal.store._validators.values()
@@ -212,11 +382,13 @@ class JournalModelTransport:
                 raise CallOutcomeUnknown('Provider outcome is unknown; do not resend.')
             recovery = ConnectionRecovery(self.journal.store,call_id) if native else None
             from .campaign_budget import CampaignLedger
-            if isinstance(self.ledger,CampaignLedger):
-                self.ledger.bind_request(call_id,record['request_ref']['sha256'])
             self.client._require_api_key()
             if not native:
                 request = self.journal.dispatch(call_id)
+
+            transfer_activity = {}
+            context = self.journal.store.read_object(ObjectRef.parse(request["context_ref"]))
+            timed_delivery = context.get("schema_version") == "edara.agent-context-capsule/v5"
 
             def capture(raw, budget_attempt):
                 streaming = parameters["request_options"].get("stream") is True
@@ -239,9 +411,19 @@ class JournalModelTransport:
                     envelope = {"schema_version": DELIVERY_SCHEMA,
                                 "provider_response_base64": base64.b64encode(raw).decode("ascii"),
                                 "budget_attempt": budget_attempt}
+                if timed_delivery:
+                    if "milliseconds" not in transfer_activity:
+                        raise StateStoreError("New provider delivery lacks its completed transfer timing.")
+                    envelope.update(schema_version=TIMED_DELIVERY_SCHEMA,
+                        transfer_elapsed_milliseconds=transfer_activity["milliseconds"])
                 self.journal.save_response(call_id, canonical_bytes(envelope), usage=_provider_usage(normalized))
 
             def transfer_diagnostic(diagnostic, partial):
+                if diagnostic.get("status") == "complete":
+                    elapsed = diagnostic.get("elapsed_seconds")
+                    if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
+                        raise StateStoreError("Completed transfer has invalid elapsed time.")
+                    transfer_activity["milliseconds"] = math.ceil(elapsed * 1000)
                 from edara.artifacts import atomic_write_json
                 from .store_v2 import _checked_path
                 path = _checked_path(self.journal.store.run_dir / 'control' / 'model_transfers' / (call_id + '.json'))
@@ -273,24 +455,45 @@ class JournalModelTransport:
             # parsing or reconciling its price ledger. Errors remain errors.
             from edara.errors import LLMError
             try:
-                self.client.chat(request["messages"], max_tokens=parameters["max_tokens"],
-                    temperature=parameters["temperature"], json_mode=True,
-                    request_options_override=parameters["request_options"], response_observer=capture,
-                    transfer_observer=transfer_diagnostic, connection_observer=None if native else connection_event,
-                    connection_recovery=recovery,
-                    before_request_write=(lambda:self.journal.dispatch(call_id)) if native else None)
+                with self._saved_billing_bounds(request, recovery), self._recovery_response_timeout(record):
+                    self.client.chat(request["messages"], max_tokens=parameters["max_tokens"],
+                        temperature=parameters["temperature"], json_mode=True,
+                        request_options_override=parameters["request_options"], response_observer=capture,
+                        transfer_observer=transfer_diagnostic, connection_observer=None if native else connection_event,
+                        connection_recovery=recovery,
+                        before_request_write=(lambda:self.journal.dispatch(call_id)) if native else None)
             except LLMError as error:
+                # A shared campaign receipt is outside the run directory, so
+                # the legacy receipt-path lookup cannot persist these errors.
+                # Keep the bounded provider body linked to its native request;
+                # it is diagnostic evidence, never a successful model answer.
+                diagnostics = getattr(error, 'provider_error_diagnostics', ())
+                if diagnostics:
+                    from edara.artifacts import atomic_write_json
+                    from .store_v2 import _checked_path
+                    sample = getattr(error, 'provider_error_body_sample', None)
+                    value = dict(call_id=call_id, request_ref=record['request_ref'],
+                        diagnostics=list(diagnostics), response_body_sample_base64=(
+                            None if sample is None else base64.b64encode(sample).decode('ascii')))
+                    path = _checked_path(self.journal.store.run_dir / 'control' /
+                        'provider_errors' / (call_id + '.json'))
+                    if path.exists():
+                        raise StateStoreError('A provider error already exists for this call.') from error
+                    atomic_write_json(path, value)
                 # Local reservation/persistence failures keep their domain
                 # meaning; the client has already retained the billing reserve.
                 if isinstance(error.__cause__, StateStoreError):
                     raise error.__cause__
                 raise
         saved, usage = self.journal.saved_response(call_id)
-        response, attempt = read_provider_delivery(saved, model_id=self.identity["model_id"], usage=usage,
+        response, attempt = read_provider_delivery(saved, model_id=request['model_identity']["model_id"], usage=usage,
             view=self.journal.store.view())
         from .campaign_budget import CampaignLedger
         if isinstance(self.ledger,CampaignLedger):
-            self.ledger.check_request(attempt,request_id=call_id,request_sha256=record['request_ref']['sha256'])
+            if not self.ledger.permits_store(self.journal.store):
+                raise StateStoreError('Saved response requires its original campaign binding and lock.')
+            self.ledger.check_request(attempt, request_id=call_id, request_sha256=record['request_ref']['sha256'],
+                saved_binding={'research_allowance': allowance, 'research_query_id': query} if received else None)
         self._settle(attempt, response['model'], usage)
         return provider_response_content(response), usage
 
@@ -346,14 +549,77 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         from edara.llm.budget import RESPONSE_MODEL_EXCEPTION
         view = self.transport.journal.store.view()
         config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
+        if _frozen_response_alias(view, base_url=self.transport.client.base_url,
+                model_id=self.transport.identity['model_id'], response_model=model):
+            return True
         return (config.get('response_model_exception') == RESPONSE_MODEL_EXCEPTION
                 and self.transport.client.base_url == RESPONSE_MODEL_EXCEPTION['base_url']
                 and self.transport.identity['model_id'] == RESPONSE_MODEL_EXCEPTION['requested_model']
                 and model == RESPONSE_MODEL_EXCEPTION['response_model'])
 
+    def revision_feedback(self):
+        view=self.transport.journal.store.view()
+        if self._operation_prefix is None:
+            return None
+        prepared=view.get('skill_invocations',self._operation_prefix)
+        if prepared is None:
+            return None
+        from .result_action_intent import revision_feedback
+        return revision_feedback(view,prepared['invocation'])
+
+    def evidence_feedback(self):
+        from .policy_evidence_need import feedback
+        return feedback(self.transport.journal.store.view())
+
+    def direction_feedback(self):
+        from .direction_feedback import history
+        return history(self.transport.journal.store.view())
+
+    def preparation_resources(self):
+        """Freeze resource context at invocation preparation, including replay."""
+        from .preparation_authority import current
+        from .resources import snapshot
+        from .store_v2 import StateRef
+        view=self.transport.journal.store.view()
+        prepared=view.get('skill_invocations',self._operation_prefix)
+        if prepared is None:
+            return None
+        source=view.at(StateRef.parse(prepared['invocation']['source_state_ref']))
+        return snapshot(source,model_visible=True) if current(source) is not None else None
+
+    def scientific_repair(self):
+        from .scientific_preflight import repair_material
+        view=self.transport.journal.store.view()
+        prepared=view.get('skill_invocations',self._operation_prefix)
+        return None if prepared is None else repair_material(view,prepared['invocation'])
+
+    def scientific_materials(self):
+        from .scientific_materials import material_view
+        view=self.transport.journal.store.view()
+        prepared=view.get('skill_invocations',self._operation_prefix)
+        return None if prepared is None else material_view(view,prepared['invocation'])
+
+    def preparation_materials(self):
+        from .preparation_materials import material_view
+        view = self.transport.journal.store.view()
+        prepared = view.get('skill_invocations', self._operation_prefix)
+        return None if prepared is None else material_view(view, prepared['invocation'], self.role)
+
     def research_goal(self):
         from .design_context_coverage import goal_context
         return goal_context(self.transport.journal.store.view())
+
+    def dependency_review_history(self):
+        from .proposal_dependency_history import history
+        view = self.transport.journal.store.view()
+        return history(view, view.get('skill_invocations', self._operation_prefix)['invocation'])
+
+    def research_goal_sources(self):
+        """Return full original topic values for versioned whole-design reading."""
+        view = self.transport.journal.store.view()
+        return [dict(source_ref=ref.as_dict(), value=view.read_object(ref))
+                for _, ref in view.references('inputs')
+                if ref.object_schema in {'edara.research-topic-input/v2', 'edara.research-topic-input/v3'}]
 
     def bind_execution(self, invocation_id: str):
         from .store_v2 import _key
@@ -373,6 +639,18 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         self.last_payload = None
         self.reuses = []
 
+    def literal_context_repair(self, entry):
+        from .context_readability_repair import build
+        view = self._planning_view or self.transport.journal.store.view()
+        invocation = view.get('skill_invocations',self._operation_prefix)['invocation']
+        return build(view,invocation,entry)
+
+    def authoring_capabilities(self):
+        from .design_capabilities import for_invocation
+        view = self._planning_view or self.transport.journal.store.view()
+        prepared = view.get('skill_invocations',self._operation_prefix)
+        return None if prepared is None else for_invocation(view,prepared['invocation'])
+
     def context_fits(self, *, system: str, prompt: str, batch_target=False):
         """Read-only capacity probe; it never creates a call or reserves money."""
         if self._operation_prefix is None:
@@ -387,6 +665,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             self._planning_view = store.view(reference)
         view = self._planning_view
         system = revision_system(view, self._operation_prefix, system, role=self.role)
+        from .evidence_need_context import model_system
+        system = model_system(self.transport.journal.store,view.get('skill_invocations',self._operation_prefix),system)
         target = None
         if batch_target:
             from .model_budget_state import context_budget_for_role, read_model_authorization
@@ -417,14 +697,149 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 _operation=request['operation_id'], _captured=captured)
         self._ordinal = ordinal + 1
 
-    def call(self, *, system: str, prompt: str, _operation=None, _captured=None):
+    def save_proposal_draft(self, record, *, receipt=None):
+        from .proposal_drafts import save
+        return save(self, record, receipt=receipt)
+
+    def output_capacity(self):
+        from .model_capacity import role_capacity
+        return role_capacity(self.transport.journal.store.view(), self.role)
+
+    def research_work_policy(self):
+        from .research_work_policy import effective
+        view = self.transport.journal.store.view()
+        prepared = view.get('skill_invocations', self._operation_prefix)
+        return effective(view, None if prepared is None else prepared['invocation'])
+
+    def proposal_repair_seed(self):
+        from .engineering_repair import seed_for_invocation
+        view = self.transport.journal.store.view()
+        prepared = view.get("skill_invocations", self._operation_prefix)
+        return None if prepared is None else seed_for_invocation(view, prepared["invocation"])
+
+    def delivery_profile(self):
+        view = self.transport.journal.store.view()
+        prepared = view.get('skill_invocations', self._operation_prefix)
+        if prepared is not None:
+            from .work_successor import SUPPORTED, PROFILE
+            if prepared['skill_spec']['skill_version'] == SUPPORTED.get(prepared['invocation']['capability_id']):
+                return PROFILE
+        return None
+
+    def _authorized_output(self, amount, *, legacy):
+        capacity = self.output_capacity()
+        return (amount in legacy if capacity is None else
+            type(amount) is int and 0 < amount <= capacity['max_output_tokens'])
+
+    def call_proposal_part(self, *, system: str, prompt: str, max_tokens: int):
+        """One journaled part; the compositor owns bounded structural recovery."""
+        view = self.transport.journal.store.view()
+        prepared = view.get('skill_invocations', self._operation_prefix)
+        versions = {('proposal.experiment.design', 'v7'): 'proposal-parts/v1',
+                    ('proposal.design.revise', 'v3'): 'proposal-parts/v1',
+                    ('proposal.experiment.design', 'v8'): 'proposal-parts/v2',
+                    ('proposal.design.revise', 'v4'): 'proposal-parts/v2',
+                    ('proposal.experiment.design', 'v9'): 'proposal-parts/v3',
+                    ('proposal.design.revise', 'v5'): 'proposal-parts/v3',
+                    ('proposal.experiment.design', 'v10'): 'proposal-parts/v4',
+                    ('proposal.design.revise', 'v6'): 'proposal-parts/v4',
+                    ('proposal.experiment.design', 'v11'): 'proposal-parts/v5',
+                    ('proposal.design.revise', 'v7'): 'proposal-parts/v5',
+                    ('proposal.experiment.design', 'v12'): 'proposal-parts/v6',
+                    ('proposal.design.revise', 'v8'): 'proposal-parts/v6',
+                    ('proposal.experiment.design', 'v13'): 'proposal-parts/v7',
+                    ('proposal.design.revise', 'v9'): 'proposal-parts/v7',
+                    ('proposal.experiment.design', 'v14'): 'proposal-parts/v8',
+                    ('proposal.design.revise', 'v10'): 'proposal-parts/v8',
+                    ('proposal.experiment.design', 'v15'): 'proposal-parts/v9',
+                    ('proposal.design.revise', 'v11'): 'proposal-parts/v9',
+                    ('proposal.experiment.design', 'v16'): 'proposal-parts/v10',
+                    ('proposal.design.revise', 'v12'): 'proposal-parts/v10'}
+        expected = None if prepared is None else versions.get((
+            prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']))
+        if expected is None:
+            raise StateStoreError('Proposal parts require the versioned composite Skill.')
+        body = json.loads(prompt)
+        composition = body.get('inputs', {}).get('composition', {})
+        from .model_capacity import validate_request_capacity
+        validate_request_capacity(view, self.role, composition)
+        if (not body.get('operation', '').startswith('proposal.composition.')
+                or composition.get('implementation') != expected):
+            raise StateStoreError('Proposal part lacks its frozen composition request.')
+        if expected in {'proposal-parts/v7', 'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10'} and (self.research_work_policy() is None or composition.get('work_policy') != self.research_work_policy()):
+            raise StateStoreError('Development Proposal lacks its frozen work policy.')
+        if expected in {'proposal-parts/v6', 'proposal-parts/v7', 'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10'} and composition.get('purpose') == 'dependency_coverage':
+            if (self.role != 'scientific_reviewer' or not self._authorized_output(max_tokens, legacy={32768})
+                    or composition.get('role') != self.role or composition.get('accounting_owner') != 'execution'):
+                raise StateStoreError('Dependency coverage requires its frozen independent Reviewer capacity.')
+        elif self.role != 'proposer' or not self._authorized_output(max_tokens, legacy={32768, 65536, 131072}):
+            raise StateStoreError('Proposal part output capacity is not authorized.')
+        from .proposal_delivery_admission import admit
+        admit(view, f'{self._operation_prefix}:model:{self.role}:{self._ordinal}', prompt)
+        return self.call(system=system, prompt=prompt, _proposal_max_tokens=max_tokens)
+
+    def saved_review_inputs(self):
+        from .proposal_review_v3 import saved_full_inputs
+        return saved_full_inputs(self.transport.journal.store.view(), self._operation_prefix)
+
+    def saved_review_calls(self):
+        from .proposal_review_v3 import saved_review_calls
+        return saved_review_calls(self.transport.journal.store.view(), self._operation_prefix)
+
+    def save_review_inputs(self, frozen):
+        from .proposal_review_v3 import save_review_inputs
+        save_review_inputs(self.transport.journal.store, self._operation_prefix, frozen)
+
+    def call_staged_review(self, *, phase, variant, system, prompt):
+        from .review_cycle import for_operation
+        from .proposal_review_staged import expected_messages, operation
+        from .research_revision import revision_system
+        from .evidence_need_context import model_system
+        store = self.transport.journal.store
+        operation_id = operation(self._operation_prefix, phase, variant)
+        spec = for_operation(store.view(), operation_id)
+        if self.role != 'scientific_reviewer' or not spec or dict(system=system, prompt=prompt) != expected_messages(store.view(), self._operation_prefix, phase, variant):
+            raise StateStoreError('Staged Review requires its exact frozen phase and observed recovery strategy.')
+        system = revision_system(store.view(), self._operation_prefix, system, role=self.role)
+        system = model_system(store, store.view().get('skill_invocations', self._operation_prefix), system)
+        return self.call(system=system, prompt=prompt, _operation=operation_id, _proposal_max_tokens=spec['parameters']['max_tokens'])
+
+    def call_readable_review(self, *, system, prompt, max_tokens):
+        from .review_handoff import current
+        from .proposal_review_readable import messages
+        view = self.transport.journal.store.view()
+        grant = current(view, self._operation_prefix)
+        if (not grant or self.role != 'scientific_reviewer' or max_tokens != 131072
+                or dict(system=system, prompt=prompt) != messages(self.saved_review_inputs())):
+            raise StateStoreError('Readable Review requires its exact one-shot authorization.')
+        self._ordinal = int(grant['operation_id'].rsplit(':', 1)[1])
+        return self.call(system=system, prompt=prompt, _proposal_max_tokens=max_tokens)
+
+    def call_proposal_review(self, *, system: str, prompt: str, max_tokens: int):
+        """A bounded independent review unit using the frozen Reviewer capacity."""
+        if self.role != 'scientific_reviewer' or not self._authorized_output(max_tokens, legacy={32768}):
+            raise StateStoreError('Whole-design review cannot change its frozen role or output ceiling.')
+        prepared = self.transport.journal.store.view().get('skill_invocations', self._operation_prefix)
+        body = json.loads(prompt)
+        if (prepared is None or prepared['invocation']['capability_id'] != 'proposal.design.review'
+                or prepared['skill_spec']['skill_version'] not in {'v3', 'v4', 'v5'}
+                or not body.get('operation', '').startswith('proposal.review.')
+                or body.get('inputs', {}).get('review_composition', {}).get('implementation') != ('proposal-review/v5' if prepared['skill_spec']['skill_version'] == 'v5' else 'proposal-review/v4' if prepared['skill_spec']['skill_version'] == 'v4' else 'proposal-review/v3')):
+            raise StateStoreError('Whole-design review unit lacks its frozen versioned invocation.')
+        if prepared['skill_spec']['skill_version'] in {'v4','v5'} and (self.research_work_policy() is None or body['inputs']['review_composition'].get('work_policy') != self.research_work_policy()):
+            raise StateStoreError('Development Review lacks its frozen work policy.')
+        from .model_capacity import validate_request_capacity
+        validate_request_capacity(self.transport.journal.store.view(), self.role, body['inputs']['review_composition'])
+        return self.call(system=system, prompt=prompt, _proposal_max_tokens=max_tokens)
+
+    def call(self, *, system: str, prompt: str, _operation=None, _captured=None, _proposal_max_tokens=None):
         if self._operation_prefix is None:
             raise StateStoreError("Research model lacks its bound Skill invocation.")
         operation = _operation or f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
         journal = self.transport.journal
         original_operation = operation
         from .output_context import operation_for, context_for, scientific_prompt
-        if _operation is None:
+        if _operation is None and _proposal_max_tokens is None:
             operation = operation_for(journal.store.view(), operation)
         from .output_feedback import repair_feedback
         view = journal.store.view()
@@ -432,8 +847,43 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         from .research_revision import revision_system
         if _operation is None:
             system = revision_system(view, self._operation_prefix, system, role=self.role)
-        feedback = None if prepared is None or _operation is not None else repair_feedback(view, prepared['invocation'])
+            from .evidence_need_context import model_system
+            system = model_system(journal.store, prepared, system)
+        feedback = None if prepared is None or _operation is not None or _proposal_max_tokens is not None else repair_feedback(view, prepared['invocation'])
         capacity_feedback = None
+        if _proposal_max_tokens is not None and _proposal_max_tokens > self.parameters['max_tokens'] and self.output_capacity() is None:
+            if not self.call_ids:
+                seed = self.proposal_repair_seed()
+                body = json.loads(prompt)
+                node = body['inputs']['composition']['node_id']
+                entries = [] if seed is None else [entry for entry in seed['entries']
+                    if entry['row']['node_id'] == node]
+                if not entries or entries[-1]['row']['status'] != 'truncated':
+                    raise StateStoreError('Proposal capacity increase lacks its preceding truncated call.')
+                source_id = entries[-1]['row']['call_id']
+            else:
+                source_id = self.call_ids[-1]
+            prior = view.get('model_calls', source_id)
+            prior_request = view.read_object(ObjectRef.parse(prior['request_ref']))
+            response, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(prior['response_ref'])),
+                model_id=prior_request['model_identity']['model_id'], usage=prior['usage'], view=view)
+            # A formatting correction keeps the already-authorized larger
+            # envelope and its original truncation evidence. It must not
+            # misclassify a complete invalid JSON response as truncation.
+            if response['choices'][0].get('finish_reason') != 'length':
+                adjustment = prior_request.get('parameter_adjustment')
+                if adjustment is None:
+                    raise StateStoreError('Proposal capacity increase lacks confirmed truncation.')
+                source_id = adjustment['source_call_id']
+            source = view.get('model_calls', source_id)
+            source_request = view.read_object(ObjectRef.parse(source['request_ref']))
+            source_prompt = json.loads(scientific_prompt(view, source_request))
+            current_prompt = json.loads(prompt)
+            before = source_prompt['inputs']['composition']
+            after = current_prompt['inputs']['composition']
+            if any(before[key] != after[key] for key in ('root_sha256', 'node_id', 'dependencies_sha256')):
+                raise StateStoreError('Proposal capacity evidence belongs to another part.')
+            capacity_feedback = {'call_ids': [source_id]}
         if ':output:' in operation:
             _original, plan_sha = operation.rsplit(':output:', 1)
             plan_ref = view.reference('context_plans', plan_sha)
@@ -481,35 +931,103 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         else:
             request = journal.store.read_object(ObjectRef.parse(existing["request_ref"]))
             context = journal.store.read_object(ObjectRef.parse(request["context_ref"]))
+            if (prepared is None or request['operation_id'] != operation
+                    or context['role'] != self.role
+                    or view.reference('plan_nodes', prepared['invocation']['plan_node_id']) !=
+                    ObjectRef.parse(prepared['node_ref'])):
+                raise StateStoreError('Saved operation differs from its original prepared work.')
+            # Saved input is authoritative. A consumer repair is not a new request.
+            system = context['messages'][0]['content']
+            prompt = scientific_prompt(view, request)
         # Reusing a result must preserve the original task prompt and all
         # selected sources; do not rebuild context against a later commit.
         from .context_encoding import prompt_matches
-        managed = False
-        input_managed = False
-        from .context_management import merged_prompt
-        for key, ref in journal.store.view().references('context_plans'):
-            plan = journal.store.read_object(ref)
-            if (plan['cause'] == 'input_capacity' and plan['operation_id'] == operation and plan['system'] == system and plan['prompt'] == prompt
-                    and journal.store.view().reference('context_resolutions', key) is not None):
-                input_managed = True
-                managed = context_query(context) == merged_prompt(journal.store.view(), ref)
-        if ':output:' in operation and not input_managed:
-            managed = (context_query(context) == context_query(context_for(journal.store.view(), operation))
-                       and scientific_prompt(journal.store.view(), {'operation_id': operation}) == prompt)
-        if (context["role"] != self.role or context["messages"][0]["content"] != system
-                or not (managed or prompt_matches(context, prompt))):
-            raise StateStoreError("Research prompt differs from its captured operation context.")
-        from .model_budget_state import repair_parameters, repair_audit, affordable_parameters
+        if existing is None:
+            managed = False
+            input_managed = False
+            from .context_management import merged_prompt
+            for key, ref in journal.store.view().references('context_plans'):
+                plan = journal.store.read_object(ref)
+                if (plan['cause'] == 'input_capacity' and plan['operation_id'] == operation and plan['system'] == system and plan['prompt'] == prompt
+                        and journal.store.view().reference('context_resolutions', key) is not None):
+                    input_managed = True
+                    managed = context_query(context) == merged_prompt(journal.store.view(), ref)
+            if ':output:' in operation and not input_managed:
+                managed = (context_query(context) == context_query(context_for(journal.store.view(), operation))
+                           and scientific_prompt(journal.store.view(), {'operation_id': operation}) == prompt)
+            if (context["role"] != self.role or context["messages"][0]["content"] != system
+                    or not (managed or prompt_matches(context, prompt))):
+                raise StateStoreError("Research prompt differs from its captured operation context.")
+        from .model_budget_state import repair_parameters, affordable_parameters
         parameters = (request['parameters'] if existing is not None else
             repair_parameters(journal.store.view(),self.parameters,role=self.role,
-                feedback=feedback or capacity_feedback))
+                feedback=capacity_feedback or feedback))
         if existing is None:
+            if prepared is not None and prepared['invocation']['capability_id'] in {'science.review','science.clarify','science.adjudicate'}:
+                parameters=dict(parameters,max_tokens=16384,request_options=dict(parameters['request_options'],stream=True))
+            if _proposal_max_tokens is not None:
+                parameters = dict(parameters, max_tokens=(_proposal_max_tokens if self.output_capacity() is not None else min(parameters['max_tokens'], _proposal_max_tokens)))
             parameters = affordable_parameters(self.transport,context,operation,parameters,
                 default_limit=self.parameters['max_tokens'])
-        capacity_adjustment = repair_audit(view, parameters, role=self.role,
-            feedback=capacity_feedback)
-        call_id = journal.prepare(operation, context, parameters=parameters,
-            parameter_adjustment=capacity_adjustment)
+            capacity = self.output_capacity()
+            if capacity is not None:
+                available = capacity['model_context_window'] - context['token_count'] - capacity['safety_margin']
+                parameters['max_tokens'] = min(parameters['max_tokens'], available, capacity['max_output_tokens'])
+                if parameters['max_tokens'] <= 0:
+                    from .proposal_composition import PartCapacityUnavailable
+                    raise PartCapacityUnavailable('No output space remains after the complete required input.')
+                if _proposal_max_tokens is not None:
+                    body = json.loads(prompt).get('inputs', {})
+                    meta = body.get('composition', body.get('review_composition', {}))
+                    action = meta.get('work_progress', {}).get('action', '')
+                    if 'expand_output/' in action:
+                        ids = []
+                        for key in reversed(self.call_ids):
+                            prior_call = view.get('model_calls', key)
+                            prior_request = view.read_object(ObjectRef.parse(prior_call['request_ref']))
+                            source_body = json.loads(scientific_prompt(view, prior_request)).get('inputs', {})
+                            source_meta = source_body.get('composition', source_body.get('review_composition', {}))
+                            if all(source_meta.get(k) == meta.get(k) for k in ('root_sha256', 'node_id')):
+                                ids = [key]
+                                break
+                        if not ids and 'composition' in body:
+                            seed = self.proposal_repair_seed()
+                            ids = [] if seed is None else [e['row']['call_id'] for e in seed['entries']
+                                if e['row']['node_id'] == meta.get('node_id')]
+                        if ids:
+                            prior_call = view.get('model_calls', ids[-1])
+                            prior_request = view.read_object(ObjectRef.parse(prior_call['request_ref']))
+                            if parameters['max_tokens'] <= prior_request['parameters']['max_tokens']:
+                                from .proposal_composition import PartCapacityUnavailable
+                                raise PartCapacityUnavailable('No larger output fits the complete input and remaining budget.')
+
+        if _proposal_max_tokens is not None:
+            self.last_request_max_tokens = parameters['max_tokens']
+            if existing is None and capacity_feedback is not None:
+                prior = view.get('model_calls', capacity_feedback['call_ids'][-1])
+                prior_request = view.read_object(ObjectRef.parse(prior['request_ref']))
+                if parameters['max_tokens'] <= prior_request['parameters']['max_tokens']:
+                    from .proposal_composition import PartCapacityUnavailable
+                    raise PartCapacityUnavailable('No larger Proposal leaf request fits its frozen capacity and remaining budget.')
+        from .review_handoff import for_operation
+        trial = for_operation(view, operation)
+        from .review_cycle import for_operation as cycle_operation
+        cycle = cycle_operation(view, operation)
+        if cycle and existing is None:
+            if parameters['max_tokens'] != cycle['parameters']['max_tokens']:
+                raise StateStoreError('Staged output does not fit its frozen capacity.')
+            parameters = dict(cycle['parameters'])
+        if trial and existing is None:
+            if parameters['max_tokens'] != trial['parameters']['max_tokens']:
+                raise StateStoreError('Complete readable Review exceeds its exact output/budget envelope.')
+            parameters = dict(trial['parameters'])
+        if existing is None:
+            capacity_adjustment = actual_capacity_audit(view, parameters, role=self.role,
+                feedback=capacity_feedback)
+            call_id = journal.prepare(operation, context, parameters=parameters,
+                parameter_adjustment=capacity_adjustment)
+        else:
+            call_id = existing['call_id']
         self.last_receipt = None
         self.last_usage = None
         output_error = None
@@ -574,7 +1092,12 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             if feedback is not None and feedback['field'] is not None:
                 raise ModelOutputError('Repair response is not exact JSON.',field=feedback['field'],accepted=feedback['accepted'],
                     errors=feedback['errors'],candidate_source_call_id=feedback['candidate_source_call_id']) from error
-            raise ModelOutputError("Research response content is not exact JSON.") from error
+            from .output_correction_context import syntax_diagnostic
+            diagnostic = syntax_diagnostic(content)
+            details = {'response': 'Research response content is not exact JSON.'}
+            if diagnostic is not None:
+                details['json_syntax'] = json.dumps(diagnostic, ensure_ascii=False, sort_keys=True)
+            raise ModelOutputError("Research response content is not exact JSON.", errors=details) from error
         if not isinstance(payload, dict) and not (feedback is not None and feedback['field'] is not None):
             from .output_feedback import ModelOutputError
             raise ModelOutputError("Research response content must be a JSON object.")

@@ -202,3 +202,54 @@ else:
         result=subprocess.run([*args,phase],capture_output=True,text=True,timeout=30)
         assert result.returncode==0,result.stderr
         assert json.loads(result.stdout)==dict(connections=count,attempts=1,deadline=1600,audit='passed')
+
+
+@pytest.mark.parametrize('underfunded', [False, True])
+def test_saved_unsent_reservation_survives_runtime_billing_floor_change(tmp_path, monkeypatch, underfunded):
+    store, ledger, call, now = setup(tmp_path, monkeypatch)
+    from edara.agent.cooperative_pause import PauseRequested
+    from edara.agent.store_v2 import ObjectRef
+    from contextlib import contextmanager
+    runner = c.transport(store, ledger)
+    with store:
+        original_check = recovery.ConnectionRecovery
+        def stop_before_send(s, k):
+            manager = original_check(s, k)
+            manager.before_attempt = lambda: (_ for _ in ()).throw(PauseRequested())
+            return manager
+        monkeypatch.setattr(recovery, 'ConnectionRecovery', stop_before_send)
+        with pytest.raises(PauseRequested):
+            runner.obtain(call)
+        request_ref = store.view().get('model_calls', call)['request_ref']
+        original = ledger.receipt()['attempts'][0]
+        assert store.view().get('model_calls', call)['phase'] == 'prepared'
+    monkeypatch.setattr(recovery, 'ConnectionRecovery', original_check)
+    sockets = c.sockets(monkeypatch, 'none')
+    with AgentStateStoreV2.open(tmp_path, codecs=c.CODECS, validators=c.VALIDATORS, writable=True) as store:
+        ledger = LLMBudgetLedger(c.model._policy(), tmp_path/'billing.json')
+        runner = c.transport(store, ledger)
+        runner.client.billing_prompt_token_upper_bound = original['input_token_upper_bound'] + 5000
+        runner.client.billing_completion_token_upper_bound = original['output_token_limit'] + 100
+        bounds = (runner.client.billing_prompt_token_upper_bound, runner.client.billing_completion_token_upper_bound)
+        if underfunded:
+            # Simulate a larger serialized envelope without altering saved history or the ledger.
+            build = runner.client._build_payload
+            count = [0]
+            def oversized(*args, **kwargs):
+                result = build(*args, **kwargs)
+                count[0] += 1
+                if count[0] > 1:
+                    result['extra'] = 'x' * original['input_token_upper_bound']
+                return result
+            monkeypatch.setattr(runner.client, '_build_payload', oversized)
+            with pytest.raises(StateStoreError, match='cannot cover'):
+                runner.obtain(call)
+            assert not sockets['writes'] and ledger.receipt()['attempts'][0]['charged_cost_microusd'] == original['charged_cost_microusd']
+        else:
+            assert json.loads(runner.obtain(call)[0]) == {'answer':'fixture'}
+            assert sum(w.startswith(b'POST ') for w in sockets['writes']) == 1
+            assert ledger.receipt()['attempts'][0]['reserved_cost_microusd'] == original['reserved_cost_microusd']
+        assert bounds == (runner.client.billing_prompt_token_upper_bound, runner.client.billing_completion_token_upper_bound)
+        assert len(ledger.receipt()['attempts']) == 1
+        assert store.view().get('model_calls', call)['request_ref'] == request_ref
+        assert store.verify()['verdict'] == 'passed'

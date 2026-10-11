@@ -377,8 +377,6 @@ def derive_proposal_completion(view):
 
 
 def target_completion(view):
-    if proposal_delivery.enabled(view):
-        return proposal_delivery.derive_completion(view)
     from .run_control import control_config, derive_completion
     if control_config(view)['target']=='resource-preparation':
         from .resource_selection import completion
@@ -386,6 +384,8 @@ def target_completion(view):
     from .proposal_capability_routing import PROPOSAL_CAPABILITIES
     if any(n['state'] not in {'invalidated','superseded'} and n['capability_id'] in PROPOSAL_CAPABILITIES
            for n in read_plan(view)['nodes']):
+        if proposal_delivery.enabled(view):
+            return proposal_delivery.derive_completion(view)
         return (derive_proposal_completion(view) if control_config(view)['target'] == 'proposal-prefix'
                 else derive_experiment_completion(view))
     return derive_completion(view)

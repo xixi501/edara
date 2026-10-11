@@ -22,8 +22,10 @@ from .paper_phase import (
 )
 from .paper_skills import PAPER_EXPORT_CAPABILITY
 from . import proposal_conditions
+from . import proposal_delivery
 
 PROPOSAL_VALIDATORS = {
+    proposal_delivery.PLAN: proposal_delivery.validate_plan,
     proposal_conditions.ANCHOR: proposal_conditions.validate_anchor,
     proposal_conditions.CANDIDATE: proposal_conditions.validate_candidate,
     proposal_conditions.SET: proposal_conditions.validate_set,
@@ -79,6 +81,7 @@ def validate_proposal_completion(value):
     return value
 
 PROPOSAL_CODECS += (ObjectCodec('completion', COMPLETION_SCHEMA, validate_proposal_completion, 'artifact_json'),)
+PROPOSAL_CODECS += (ObjectCodec('completion', proposal_delivery.COMPLETION, proposal_delivery.validate_completion, 'artifact_json'),)
 
 def evidence_sources(view):
     return [dict(evidence=item, relation=view.read_object(ObjectRef.parse(item['artifact'])),
@@ -374,6 +377,8 @@ def derive_proposal_completion(view):
 
 
 def target_completion(view):
+    if proposal_delivery.enabled(view):
+        return proposal_delivery.derive_completion(view)
     from .run_control import control_config, derive_completion
     if control_config(view)['target']=='resource-preparation':
         from .resource_selection import completion
@@ -387,6 +392,11 @@ def target_completion(view):
 
 
 def completion_status(completion, target):
+    if completion['schema_version'] == proposal_delivery.COMPLETION:
+        proposal_delivery.validate_completion(completion)
+        if target != 'proposal-prefix':
+            raise StateStoreError('Research proposal delivery cannot complete an execution task.')
+        return 'completed'
     if target=='resource-preparation':
         from .resource_discovery import validate_completion
         validate_completion(completion)

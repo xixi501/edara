@@ -1,0 +1,178 @@
+"""A reviewed research design is a deliverable, never an executed experiment."""
+import json
+from copy import deepcopy
+
+from edara.errors import ArtifactValidationError
+from . import proposal_contracts as pc
+from . import proposal_conditions as conditions
+from .store_v2 import ObjectRef, StateRef, StateStoreError
+
+PLAN = 'edara.research-proposal-plan/v1'
+COMPLETION = 'edara.research-proposal-completion/v1'
+TEXT_FIELDS = {'research_question', 'claim', 'development_split', 'analysis_plan',
+               'resource_budget', 'success_rule', 'failure_interpretation', 'inconclusive_interpretation'}
+LIST_FIELDS = {'baselines', 'ablations', 'independent_variables', 'dependent_variables',
+               'control_variables', 'metrics', 'procedures', 'stop_conditions', 'unknowns'}
+PAYLOAD_FIELDS = TEXT_FIELDS | LIST_FIELDS | {'condition_tests'}
+MATERIALS = {'anchor', 'candidates', 'comparison', 'candidate', 'method',
+             'experiment_plan', 'issue_ledger', 'evidence_view'}
+
+
+def enabled(view):
+    root = view.get('task', 'root')
+    if root is None:
+        return False
+    config = json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
+    return (config.get('condition_aware_proposal', {}).get('delivery') == 'research_proposal'
+            and config.get('control', {}).get('target') == 'proposal-prefix')
+
+
+def validate_plan(value):
+    raw = pc._exact(value, PAYLOAD_FIELDS | {'schema_version', 'plan_id', 'candidate_sha256',
+        'method_sha256', 'evidence_view_sha256', 'experiment_status'}, 'Research proposal plan')
+    if raw['schema_version'] != PLAN or raw['experiment_status'] != 'not_run':
+        raise ArtifactValidationError('A research proposal plan cannot claim experiment execution.')
+    for key in ('candidate_sha256', 'method_sha256', 'evidence_view_sha256'):
+        pc._sha(raw[key], 'Research plan ' + key)
+    for key in TEXT_FIELDS:
+        pc._text(raw[key], 'Research plan ' + key)
+    for key in LIST_FIELDS:
+        pc._texts(raw[key], 'Research plan ' + key, allow_empty=key in {'unknowns', 'ablations'})
+    if not isinstance(raw['condition_tests'], list) or not raw['condition_tests']:
+        raise ArtifactValidationError('Research plan must address its adopted conditions.')
+    ids = []
+    for test in raw['condition_tests']:
+        pc._exact(test, {'use_id', 'test', 'supports', 'falsifies', 'inconclusive'}, 'Condition test')
+        ids.append(pc._identifier(test['use_id'], 'Tested material use'))
+        for key in ('test', 'supports', 'falsifies', 'inconclusive'):
+            pc._text(test[key], 'Condition test ' + key)
+    if len(ids) != len(set(ids)):
+        raise ArtifactValidationError('Research plan repeats a condition test.')
+    return pc._content_bound(deepcopy(raw), id_field='plan_id', prefix='research-proposal-plan')
+
+
+def build_plan(**fields):
+    body = dict(fields, schema_version=PLAN, experiment_status='not_run')
+    return validate_plan(dict(body, plan_id=pc._derived('research-proposal-plan', body)))
+
+
+def bind_plan(plan, *, candidate, method, evidence_view):
+    plan = validate_plan(plan)
+    candidate = conditions.validate_candidate(candidate)
+    method = pc.validate_method_design(method)
+    pc.validate_proposal_evidence_view(evidence_view)
+    from .proposal_skills import _validate_design_chain
+    _validate_design_chain(candidate=candidate, method=method, experiment=plan, evidence_view=evidence_view)
+    if candidate['status'] != 'selected' or plan['evidence_view_sha256'] != pc._digest(evidence_view):
+        raise ArtifactValidationError('Research plan requires the selected candidate and current Evidence.')
+    if {row['use_id'] for row in plan['condition_tests']} != {row['use_id'] for row in candidate['material_uses']}:
+        raise ArtifactValidationError('Research plan omitted a selected mechanism condition.')
+    return plan
+
+
+def validate_completion(value):
+    pc._exact(value, {'schema_version', 'source_state_ref', 'material_refs', 'verdict',
+        'review_status', 'experiment_status'}, 'Research proposal completion')
+    if (value['schema_version'] != COMPLETION or value['verdict'] != 'research_proposal_reviewed'
+            or value['review_status'] not in {'accepted', 'open_issues'} or value['experiment_status'] != 'not_run'):
+        raise StateStoreError('Research proposal completion cannot assert executed or accepted science.')
+    state = StateRef.parse(value['source_state_ref'])
+    if set(value['material_refs']) != MATERIALS:
+        raise StateStoreError('Research proposal completion omitted its decision provenance.')
+    for key, reference in value['material_refs'].items():
+        ref = ObjectRef.parse(reference)
+        if ref.kind != 'research_artifact' or ref.run_id != state.run_id:
+            raise StateStoreError('Research proposal completion crossed run boundaries.')
+    return deepcopy(value)
+
+
+def read_selection(read, comparison_sha256, *, candidate, evidence_view, rubrics):
+    comparison = conditions.validate_comparison(read(comparison_sha256))
+    if pc._digest(comparison) != comparison_sha256:
+        raise StateStoreError('Selection record differs from its bound hash.')
+    candidates = conditions.validate_set(read(comparison['hypothesis_set_sha256']))
+    anchor = conditions.validate_anchor(read(candidates['anchor_sha256']))
+    conditions.bind_comparison(comparison, candidates=candidates, anchor=anchor,
+                               evidence_view=evidence_view, rubrics=rubrics)
+    if comparison['outcome'] != 'selected' or candidate['status'] != 'selected' or candidate['parent_candidate_id'] != comparison['selected_candidate_id']:
+        raise StateStoreError('Downstream design must consume the actual selected candidate.')
+    original = next(c for c in candidates['candidates'] if c['candidate_id'] == comparison['selected_candidate_id'])
+    changing = {'candidate_id', 'revision', 'parent_candidate_id', 'status', 'trigger_reason'}
+    if any(candidate[k] != original[k] for k in candidate if k not in changing):
+        raise StateStoreError('Selection changed the scientific candidate after comparison.')
+    return comparison
+
+
+def derive_completion(view):
+    """Use the actual active skills and independent Review, including its failures."""
+    from .execution_state import read_skill_executions
+    from .plan_state import read_plan
+    from .proposal_skills import DESIGN_REVIEW_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY
+    from .completion_checks import validate_review_causality
+    from .native_proposal_state import derive_native_evidence_view
+    from .proposal_rubrics import effective as frozen_from_view
+    if not enabled(view):
+        raise StateStoreError('Research proposal delivery was not part of this frozen task.')
+    graph = read_plan(view)
+    nodes = {n['node_id']: n for n in graph['nodes']}
+    executions = [e for e in read_skill_executions(view)
+        if nodes[e['skill_invocation']['plan_node_id']]['state'] == 'verified'
+        and e['skill_result']['status'] == 'completed']
+    reviews = [e for e in executions if e['skill_invocation']['capability_id'] == DESIGN_REVIEW_CAPABILITY]
+    if not reviews:
+        raise StateStoreError('Research proposal delivery requires a committed independent Review.')
+    review = reviews[-1]
+    inputs = review['skill_invocation']['inputs']
+    hashes = {key: inputs[key + '_sha256'] for key in ('candidate', 'method', 'experiment_plan', 'evidence_view')}
+    hashes['issue_ledger'] = review['skill_result']['outputs']['ledger_sha256']
+    def read(sha):
+        ref = view.reference('research_artifacts', sha)
+        if ref is None:
+            raise StateStoreError('Research proposal delivery lacks an active artifact.')
+        return view.read_object(ref)
+    candidate, method, plan, evidence = (read(hashes[k]) for k in ('candidate', 'method', 'experiment_plan', 'evidence_view'))
+    bind_plan(plan, candidate=candidate, method=method, evidence_view=evidence)
+    selections = [e for e in executions if e['skill_invocation']['capability_id'] == HYPOTHESIS_SELECT_CAPABILITY
+        and e['skill_result']['outputs'].get('selected_candidate_sha256') == hashes['candidate']]
+    if len(selections) != 1:
+        raise StateStoreError('Research proposal delivery needs one actual selected candidate decision.')
+    selection = selections[0]
+    hashes['comparison'] = selection['skill_result']['outputs']['comparison_sha256']
+    if inputs.get('comparison_sha256') != hashes['comparison']:
+        raise StateStoreError('Research proposal Review did not consume the selected condition checks.')
+    comparison = conditions.validate_comparison(read(hashes['comparison']))
+    hashes['candidates'] = comparison['hypothesis_set_sha256']
+    candidates = conditions.validate_set(read(hashes['candidates']))
+    hashes['anchor'] = candidates['anchor_sha256']
+    anchor = conditions.validate_anchor(read(hashes['anchor']))
+    conditions.bind_comparison(comparison, candidates=candidates, anchor=anchor,
+        evidence_view=evidence, rubrics=frozen_from_view(view)['specification'])
+    if comparison['outcome'] != 'selected' or candidate['parent_candidate_id'] != comparison['selected_candidate_id']:
+        raise StateStoreError('Delivered candidate is not the independently selected source.')
+    original = next(c for c in candidates['candidates'] if c['candidate_id'] == comparison['selected_candidate_id'])
+    changing = {'candidate_id', 'revision', 'parent_candidate_id', 'status', 'trigger_reason'}
+    if any(candidate[k] != original[k] for k in candidate if k not in changing):
+        raise StateStoreError('Selection changed the scientific candidate after comparison.')
+    if evidence != derive_native_evidence_view(view, evidence['completion_ref'], source_state_ref=evidence['source_state_ref']):
+        raise StateStoreError('Research proposal delivery uses stale Evidence.')
+    ledger = pc.validate_proposal_issue_ledger(read(hashes['issue_ledger']))
+    if ledger['candidate_sha256'] != hashes['candidate']:
+        raise StateStoreError('Research proposal Review assessed another candidate.')
+    validate_review_causality(plan=graph, executions=executions,
+        attempts=[view.read_object(ref) for _, ref in view.references('action_attempts')],
+        review=ledger, review_sha256=hashes['issue_ledger'],
+        receipt=read(ledger['reviewer_receipt_sha256']), capability=DESIGN_REVIEW_CAPABILITY,
+        output_name='ledger_sha256', state_view=view)
+    return validate_completion(dict(schema_version=COMPLETION, source_state_ref=view.state_ref.as_dict(),
+        material_refs={key: view.reference('research_artifacts', sha).as_dict() for key, sha in hashes.items()},
+        verdict='research_proposal_reviewed', review_status='open_issues' if any(i['status'] == 'open' for i in ledger['issues']) else 'accepted',
+        experiment_status='not_run'))
+
+
+def load_packet(view):
+    """Only the active source-bound delivery can enter benchmark export."""
+    completion = derive_completion(view)
+    materials = {key: view.read_object(ObjectRef.parse(ref)) for key, ref in completion['material_refs'].items()}
+    if any(pc._digest(materials[key]) != ref['sha256'] for key, ref in completion['material_refs'].items()):
+        raise StateStoreError('Delivered research material differs from its source reference.')
+    return dict(completion=completion, materials=materials, state_ref=view.state_ref.as_dict())

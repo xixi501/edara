@@ -1562,6 +1562,9 @@ def validate_complete_preparation_experiment(value):
 
 
 def validate_experiment_plan(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.research-proposal-plan/v1':
+        from .proposal_delivery import validate_plan
+        return validate_plan(value)
     if isinstance(value, Mapping) and value.get('schema_version') == COMPLETE_PREPARATION_SCHEMA:
         return validate_complete_preparation_experiment(value)
     if isinstance(value, Mapping) and value.get('schema_version') == EXPERIMENT_PREPARATION_SCHEMA:

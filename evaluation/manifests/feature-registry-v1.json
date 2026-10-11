@@ -791,7 +791,10 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/test_proposal_conditions.py::test_selection_rejects_unresolved_conflict"
+          "tests/test_ai_idea_bench_judging.py::test_two_families_six_scores_alias_and_replay_without_new_billing",
+          "tests/test_condition_aware_native.py::test_native_conditioned_proposal_review_delivery_and_replay",
+          "tests/test_proposal_conditions.py::test_selection_rejects_unresolved_conflict",
+          "tests/test_proposal_delivery.py::test_research_plan_binds_selected_conditions_without_subject_api"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -857,14 +860,41 @@
       "expected_behavior": "Bind a literature-grounded problem, two candidates, independent condition comparison and selected downstream design; evaluate one fixed-reference fulltext development case with isolated answers and a 30 USD campaign.",
       "feature_id": "P222-X7",
       "implementation": {
-        "boundary": "Approved plan. Shared interfaces are being implemented; no runtime or quality validation claimed yet.",
-        "commits": [],
+        "boundary": "Native condition-aware authoring, selection, research-proposal delivery and fixed-reference adapter implemented. Targeted synthetic checks passed with retained failures and fixes; final production-profile integration and paid development case are pending. No scientific benefit or baseline superiority claimed.",
+        "commits": [
+          "4741b1c397338c8414312d4279006dd3836b9d24",
+          "f0f70b02862d5045f7a14d5f3fbc023fd44d74d9",
+          "05dc1d36c03d4966628505e328017588d8fc21b5",
+          "53eb1a19aa37ce560945945a68fe2189496ede57",
+          "4008c43ece8584773ae39db0baa49e0969f9dcdd",
+          "ebba71ab6d2d67807d402c1241e6f029cb618547",
+          "6963bff4e330399f9565025680960906fd60bfce",
+          "bd03833dd9952f43c8f35771f8ac64f9704c2fd7",
+          "c9f99646755ee98e447279b124148975cbe90b28",
+          "8143f42899ffdffd3089fd47982d627e8a5edeba",
+          "23b161edadc45060acfd1d92b45c0349a8890497",
+          "a785c3a6d8b31759cf0186d6ea2a15d5a6a08d46",
+          "2c1bdd39bfdfab6aebc3b2f55ffbf4228e3dac29"
+        ],
         "paths": [
-          "src/edara/agent/proposal_contracts.py",
-          "src/edara/agent/proposal_skills.py",
-          "src/edara/agent/proposal_model_ports.py",
+          "evaluation/ai_idea_bench.py",
+          "evaluation/ai_idea_bench_judging.py",
+          "src/edara/agent/condition_aware_proposal.py",
+          "src/edara/agent/fixed_literature.py",
           "src/edara/agent/native_proposal_state.py",
-          "src/edara/agent/proposal_conditions.py"
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_condition_runtime.py",
+          "src/edara/agent/proposal_conditions.py",
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_delivery.py",
+          "src/edara/agent/proposal_delivery_skills.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_review_state.py",
+          "src/edara/agent/proposal_rubrics_native.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "tools/ai_idea_bench.py"
         ]
       },
       "non_goals": [

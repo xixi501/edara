@@ -7,7 +7,7 @@
     "retained_boundary": "evidence_ready",
     "scientific_prefix": "checkpoint",
     "operational_history": "latest_source_head",
-    "continuation_schema": "edara.checkpoint-continuation/v4",
+    "continuation_schema": "edara.checkpoint-continuation/v8",
     "required_bindings": ["source_head", "checkpoint", "new_sources", "skill_specs", "wire_encoding", "source_tail", "budget_owner_scope", "ownership_claim"],
     "source_tail": "Immutable failed execution/output feedback and pending context references; retain originals without replaying pending work.",
     "new_anchor_structural_repairs": 1,

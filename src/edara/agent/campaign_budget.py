@@ -659,35 +659,69 @@ class CampaignLedger(LLMBudgetLedger):
         self._request = binding
 
 
+    def scope_budget_summary(self):
+        """Count a continuation against every inherited allocation, without rebilling."""
+        from .evidence_pair_evaluation import scope_limits
+        if self._campaign_handle is None:
+            raise StateStoreError('Scope budget inspection requires the campaign writer lock.')
+        parents = {r['successor_scope']: r['source_scope'] for r in self.repair_claims()}
+        # Historical stage continuations precede campaign ownership claims. Their
+        # validated store ancestry remains part of the allocation, including the
+        # source tail that may be later than the retained scientific checkpoint.
+        lineage = [*self.ancestor_scopes, self.scope_id]
+        if len(lineage) != len(set(lineage)):
+            raise StateStoreError('Campaign allocation ancestry repeats an execution scope.')
+        edges = {(parent, child) for parent, child in zip(lineage, lineage[1:])}
+        edges.update((parent, child) for child, parent in parents.items())
+        ancestors = {self.scope_id}
+        while True:
+            expanded = ancestors | {parent for parent, child in edges if child in ancestors}
+            if expanded == ancestors:
+                break
+            ancestors = expanded
+        receipt = self.receipt()
+        attempts = {a['reservation_id']: a for a in receipt['attempts']}
+        bindings = {}
+        for path in self._binding_root.glob('*.json'):
+            if path.stem not in attempts:
+                raise StateStoreError('Campaign request binding lacks its charged reservation.')
+            bindings[path.stem] = json.loads(_checked_path(path).read_bytes())['scope_id']
+        unbound = sum(a['charged_cost_microusd'] for key, a in attempts.items() if key not in bindings)
+        allocations = []
+        for owner, ceiling in sorted(scope_limits(self.root, self.manifest, self.binding).items()):
+            if owner not in ancestors:
+                continue
+            members = {owner}
+            while True:
+                expanded = members | {child for parent, child in edges if parent in members}
+                if expanded == members:
+                    break
+                members = expanded
+            charged = unbound + sum(attempts[key]['charged_cost_microusd']
+                                   for key, scope in bindings.items() if scope in members)
+            allocations.append(dict(owner_scope=owner, limit_microusd=ceiling,
+                                    charged_cost_microusd=charged, member_scopes=sorted(members)))
+        return dict(scope_id=self.scope_id, allocations=allocations)
+
     def reserve(self, **kwargs):
         if self._campaign_handle is None or self._request is None:
             raise StateStoreError('Campaign reservation lacks an active writer or request binding.')
+        self.assert_repair_owner(self.scope_id)
         for path in self._binding_root.glob('*.json'):
             previous = json.loads(_checked_path(path).read_bytes())
             if previous['scope_id']==self.scope_id and previous['request_id']==self._request['request_id']:
                 raise LLMBudgetError('request_already_reserved','An existing campaign request cannot be resent.')
         self._check_research_allowance(**kwargs)
         self._check_experiment_allocation(**kwargs)
-        from .evidence_pair_evaluation import scope_limits
-        ceiling = scope_limits(self.root, self.manifest, self.binding).get(self.scope_id)
-        if ceiling is not None:
+        allocations = self.scope_budget_summary()['allocations']
+        if allocations:
             from edara.llm.budget import _policy_price_index, _priced_microusd
             receipt = self.receipt()
-            attempts = {a['reservation_id']: a for a in receipt['attempts']}
-            charged = 0
-            bound = set()
-            for path in self._binding_root.glob('*.json'):
-                bound.add(path.stem)
-                if json.loads(_checked_path(path).read_bytes())['scope_id'] == self.scope_id:
-                    charged += attempts[path.stem]['charged_cost_microusd']
-            # A crash between reservation and binding cannot reopen a scope's
-            # allowance. Charge unassigned reservations conservatively as well.
-            charged += sum(row['charged_cost_microusd'] for key, row in attempts.items() if key not in bound)
             price = _policy_price_index(receipt['policy'])[(kwargs['base_url'], kwargs['model'])]
             prospective = _priced_microusd(kwargs['input_token_upper_bound'], price['input_microusd_per_million_tokens'])
             prospective += _priced_microusd(kwargs['output_token_limit'], price['output_microusd_per_million_tokens'])
-            if charged + prospective > ceiling:
-                raise LLMBudgetError('scope_budget_exhausted', 'Campaign sub-allocation is exhausted.')
+            if any(a['charged_cost_microusd'] + prospective > a['limit_microusd'] for a in allocations):
+                raise LLMBudgetError('scope_budget_exhausted', 'Campaign inherited sub-allocation is exhausted.')
         if self.response_model_exception is not None and (
             kwargs['base_url']==self.response_model_exception['base_url']
             and kwargs['model']==self.response_model_exception['requested_model']

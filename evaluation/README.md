@@ -2,9 +2,11 @@
 
 本文件定义验证方法与证据边界；当前工作顺序见 [长期计划](../docs/plan.md)。[Feature Registry](manifests/feature-registry-v1.json) 绑定功能、实现提交、验收与回退，[Test Catalog](manifests/test-catalog-v1.json) 绑定测试源码。代码存在、组件通过、完整流程完成和科学有效性分别报告。
 
+下一对话将讨论 idea/Proposal 的论文贡献与公开 benchmark，目前尚未选定基准、协议或新预算。评测须对应明确主张，区分想法质量、方案质量和实验反馈增益，记录模型、检索、时间、token 与费用；开发样本和最终测试隔离，保留失败，避免只依赖系统自身 Rubrics 或单一模型 Judge。现有 M4 run 是未完成的工程与科研流程案例，不能充当改进后系统的独立效果证明。
+
 ## P222-X6：首轮原生实验验收
 
-最新现场：v18 已恢复并实际执行 Method 修订，但 #3388 因 author alignment 字段不完整失败；#3389 / paused / no_legal_action 因已有格式修复被旧 engineering stop 遮蔽，原响应和费用保留。已补同一请求的原生 output_feedback 格式修复菜单，保持原重试额度和旧 v18 菜单重建（旧源码 SHA 6f503eb464dc0c95318ddb0b6c32ed08bd646ff016e0ff8d7ee3dfcddde34676）。40 项定向检查通过，#3389 现场只读预览确认旧菜单停止、新菜单仅该 Method 格式修复和暂停，head/账本不变且零端口。v19 已冻结并于 14:09:02（北京时间）启动唯一后台 runner，父 PID 41768，身份见 continuation-v19/process.json，日志同目录；不要重复启动。仍复用修订请求 revision-d090845d781e33ea56d0052b8bf1b4c1fc69c3e1155fe5ff312139c37d2c4ffe。启动前 352 attempts、350 completed、2 billing_uncertain，共 4.134993 USD（已结算 3.448093、未知上界 0.686900），总上限 40 USD，Subject 0，M4 未完成。原 JEV 未动，最终完整审计与零端口重放仍在交付边界合并一次。
+最新现场：按用户“暂时停下来，不继续 run”的要求，v20 已在 #3408 / paused / user_paused 停止，digest c05f86201341c222f2d01d7892ebc879881bf57004074fad4550cda4a74f320f。原生暂停请求 30d6e68386c645dbba81997f94144b59 已确认，continuation-v20/run-pause.json 已保存，提升权限只读 CIM 确认后台 runner 全部退出。未经用户新的恢复授权，不得启动或 resume。v20 没有新增模型调用；353 attempts、351 completed、2 billing_uncertain，累计保守费用 4.138919 USD（已结算 3.452019、未知上界 0.686900），无预留或活动未完成请求。Subject 0，首轮实验与结果 Review 尚未完成，M4 未完成。Method 格式修复仍待执行，既有请求和失败保留。最新路由补丁已冻结 v20，44 项定向检查和 #3405 实际只读预览通过，但用户暂停前尚未真实执行该修复。原 JEV 未动，账本 SHA 113b41dca7f4db815f7f9ba68db20577eaa9f328eb25da8a5f7a272546368332 复核一致。本次为用户中间暂停，没有完整审计；未来最终交付的冻结审计与零端口重放仍待一次合并执行。
 
 验收分四部分：准备数据/来源/标签与旧版兼容定向检查；联合启用 Rubrics、上下文整理、发现、准备、采集、双分析及结果决定的原生 fake 全链；新 topic 的独立 campaign 真实运行；冻结源码下零发送、零下载、零容器启动的完整保存证据重放。真实运行只有通过独立设计审查、正式采集、双分析、核验、结果 Review 及 Policy 决定才能记为 M4 流程完成。科学有效性与 positive/negative/inconclusive 另行报告。
 

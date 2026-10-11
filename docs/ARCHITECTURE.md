@@ -24,6 +24,8 @@ research-proposal-plan/v1 保存数据划分、基线、变量、消融、指标
 
 补证仍只在既有 Policy 检查点发生；来源改变按真实依赖退休并重新审查下游。新交付边界不要求科学实验、资源准备或 Subject，旧任务按原契约读取。固定参考评测可附 `fixed_literature` v1：目录仅枚举允许论文，全文端口核对本地 PDF 大小与哈希，禁止外部回退；相关性和科学接受仍由原生选择及审查决定。
 
+该 research_proposal profile 不启用实验设计的 developing/v2 补证入口：`experiment_commitment.enabled` 不接纳研究方案 Skill。独立 Review 留下 `required_action=request_evidence` 的 open issue 后，`ProposalDesignCoordinator.research_request_choices` 仍可提供旧式普通补证请求，不携带 v2 evidence-need schema；同时允许带 open issues 交付。因此不能将通用实验流程的动态补证入口描述为研究方案模式可以任意调用的能力。
+
 ## P222-X6：准备数据、概率聚合与首轮结果边界
 
 新任务显式启用 `prepared_subject_data` v1，依赖 Rubrics、资源发现和多文件准备。Method 声明一个 `authors_only`、在 `experiment_design` 前完成的准备数据 JSON。`edara.prepared-subject-data/v1` 将可见 `materials/items` 与 `truths` 分开；每个标签绑定已获取输入的路径、字节哈希、行号、字段和显式映射。准备验收独立回读 CSV/TSV/JSON/JSONL 原始行，失效来源阻断消费。

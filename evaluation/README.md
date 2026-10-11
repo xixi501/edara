@@ -24,6 +24,10 @@
 
 当前已选定上述 AI Idea Bench 全文开发协议和独立预算。后续效果结论仍须对应明确主张，区分想法质量、方案质量和实验反馈增益；开发样本与最终测试隔离。旧 M4 是未完成的流程案例，不能充当新条件机制的独立效果证明。
 
+后续候选核对于 2026-10-12，本轮不接入或运行新样本：[AgentIdeaBench Active](https://github.com/HKUST-KnowComp/AgentIdeaBench) 从细分领域生成 80–150 词假设，最多 10 次 SEARCH/FETCH，检索标题、摘要及参考文献，不提供全文。`max_tokens=6000` 是单次调用上限，循环与重试另计；正式适配必须固定实现 commit，统计总调用、工具和 token。代码 MIT，发布数据 CC BY 4.0，[数据卡](https://github.com/HKUST-KnowComp/AgentIdeaBench/blob/main/DATA_CARD.md) 排除摘要／正文及部分受供应商条款约束的输出。官方聚合成绩可作注明条件的参考；我们的全文输入及多阶段调用不能直接与其排名比较，也不能只保留成功输出。
+
+[IG-Bench](https://github.com/VisionXLab/IdeasHaveGenomes) 的 Exam 面向谱系推理，Arena 面向开放 Proposal，后者可作为机制继承与组合的补充候选。官方 Arena 入口接收外部已生成方案后评分，尚不能据此确定统一生成或检索预算；默认 Judge 来自同一模型家族。仓库 License 仍标为 TBD，官方 Hugging Face 链接是论文页，尚未核实完整数据许可及全部材料。因此暂不复制或适配，待这些条件明确后再决定。谱系评分不能替代单项／组合条件诊断，也不能把继承得分提高解释为创新性提高。
+
 ## P222-X6：首轮原生实验验收
 
 最新现场：按用户“暂时停下来，不继续 run”的要求，v20 已在 #3408 / paused / user_paused 停止，digest c05f86201341c222f2d01d7892ebc879881bf57004074fad4550cda4a74f320f。原生暂停请求 30d6e68386c645dbba81997f94144b59 已确认，continuation-v20/run-pause.json 已保存，提升权限只读 CIM 确认后台 runner 全部退出。未经用户新的恢复授权，不得启动或 resume。v20 没有新增模型调用；353 attempts、351 completed、2 billing_uncertain，累计保守费用 4.138919 USD（已结算 3.452019、未知上界 0.686900），无预留或活动未完成请求。Subject 0，首轮实验与结果 Review 尚未完成，M4 未完成。Method 格式修复仍待执行，既有请求和失败保留。最新路由补丁已冻结 v20，44 项定向检查和 #3405 实际只读预览通过，但用户暂停前尚未真实执行该修复。原 JEV 未动，账本 SHA 113b41dca7f4db815f7f9ba68db20577eaa9f328eb25da8a5f7a272546368332 复核一致。本次为用户中间暂停，没有完整审计；未来最终交付的冻结审计与零端口重放仍待一次合并执行。

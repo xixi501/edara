@@ -3,8 +3,10 @@
 The source suffix is diagnostic evidence, never an active plan or pending call.
 """
 from copy import deepcopy
+from contextlib import contextmanager
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .store_v2 import (AgentStateStoreV2, CommitBatch, ObjectRef, StateRef,
     StateStoreError, StateUpdate, canonical_bytes, digest, _checked_path)
@@ -233,6 +235,18 @@ def _copy_originals(source, child, refs):
     return tuple(copied.values())
 
 
+@contextmanager
+def _open_prefix(store, staging, reference):
+    # Never seed this recovery with a prior audit certificate. Only its own
+    # completed rebuild may spare the opening audit a second domain replay.
+    store.copy_prefix_for_replay(staging, reference)
+    with TemporaryDirectory(prefix=staging.name + '.audit-', dir=staging.parent) as cache:
+        with AgentStateStoreV2.open(staging, codecs=tuple(store._codecs.values()), validators=store._validators,
+                writable=True, rebuild_projections=True, expected_head=reference, allow_codec_superset=True,
+                audit_on_open=True, incremental_audit=False, audit_cache_dir=Path(cache)) as child:
+            yield child
+
+
 def restore_locked(store, report, destination, *, created_at):
     from . import stage_checkpoints as cp, model_recovery, stage_boundary
     from .campaign_budget import CampaignLedger
@@ -285,9 +299,7 @@ def restore_locked(store, report, destination, *, created_at):
             number += 1
         checkpoint = report['selected']
         reference = StateRef.parse(checkpoint['state_ref'])
-        store.copy_prefix_for_replay(staging, reference)
-        with AgentStateStoreV2.open(staging, codecs=tuple(store._codecs.values()), validators=store._validators,
-                writable=True, rebuild_projections=True, expected_head=reference, allow_codec_superset=True) as child:
+        with _open_prefix(store, staging, reference) as child:
             branch_id = claim['successor_scope']
             snapshots = report['inherited_controls']
             refs = _tail_refs(report['source_tail'])

@@ -240,3 +240,56 @@ def test_source_tail_retains_failure_after_repair_selection(monkeypatch, head_no
     assert tail['failed_work']['diagnostic_only'] is True
     assert tail['usage_delta']['models']['proposer']['calls'] == 3
     assert reads == [2, 3, 4]
+
+
+def test_recovery_prefix_uses_only_its_new_external_rebuild_cache(tmp_path, monkeypatch):
+    from edara.agent.store_v2 import AgentStateStoreV2
+    from test_agent_audit_cache import CODECS, OBSERVED, observing_transition, put, transition
+
+    source_dir = tmp_path / 'source'
+    old_cache = tmp_path / 'staging.audit-old'
+    old_cache.mkdir()
+    old_report = old_cache / 'untrusted-audit.json'
+    old_report.write_text('{"verdict":"passed"}', encoding='utf-8')
+    opened_caches = []
+    open_store = AgentStateStoreV2.open
+
+    def inspected_open(cls, run_dir, **options):
+        cache = options['audit_cache_dir']
+        assert cache.is_absolute() and cache.is_dir() and not list(cache.iterdir())
+        assert cache != old_cache and cache.parent == tmp_path
+        assert run_dir not in cache.parents and source_dir not in cache.parents
+        assert options['audit_on_open'] is True and options['incremental_audit'] is False
+        assert options['rebuild_projections'] is True and options['expected_head'] == head
+        opened_caches.append(cache)
+        return open_store(run_dir, **options)
+
+    validators = dict(observing=observing_transition, original=transition)
+    with AgentStateStoreV2.create(source_dir, codecs=CODECS, validators=validators,
+            source_manifest={'fixture': 'recovery-rebuild-once'}) as source:
+        put(source, 1)
+        put(source, 2)
+        head = source.head()
+        copy_prefix = source.copy_prefix_for_replay
+
+        def inspected_copy(destination, reference, **options):
+            assert not options  # No source audit cache enters this new rebuild.
+            return copy_prefix(destination, reference)
+
+        monkeypatch.setattr(source, 'copy_prefix_for_replay', inspected_copy)
+        monkeypatch.setattr(AgentStateStoreV2, 'open', classmethod(inspected_open))
+        for number in range(2):
+            OBSERVED.clear()
+            with recovery._open_prefix(source, tmp_path / ('staging-' + str(number)), head) as child:
+                assert child.head() == head
+                assert OBSERVED == [(0, None), (1, 1)]
+                report = child.opening_audit
+                assert report['projection_rebuild']['audit_mode'] == 'full'
+                assert report['projection_rebuild']['domain_replayed_events'] == 2
+                assert report['audit_mode'] == 'verified-prefix-plus-tail'
+                assert report['domain_replayed_events'] == 0
+                assert opened_caches[-1].exists()
+            assert not opened_caches[-1].exists()
+        assert source.head() == head
+    assert len(set(opened_caches)) == 2
+    assert old_report.read_text(encoding='utf-8') == '{"verdict":"passed"}'

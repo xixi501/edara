@@ -1,5 +1,17 @@
 # 配置、运行、恢复与审计
 
+## P222-X7：研究方案开发案例
+
+使用 `template('proposal-prefix', proposal_rubrics=True, policy_source_context=True)`，另设 `condition_aware_proposal={schema_version:'edara.condition-aware-proposal-config/v1', delivery:'research_proposal', requirements:[...]}`。`requirements` 写任务的方案交付要求。固定参考实验再设置经校验的 `fixed_literature` 配置，绑定允许论文元数据、本地 PDF 哈希、文件大小与获取失败。不要把目标答案目录交给生成端；不配置 Subject、准备环境或实际实验任务。
+
+首例生成与审查共用独立美元 campaign，预先确定 run ID 并将其 scope 固定为最多 24,000,000 microusd；`ai-idea-bench-evaluation` scope 最多 6,000,000，总上限 30,000,000。主 policy 与 hard budget 采用同一总上限，各阶段实际发送仍受 scope 约束。冻结显式模型标识、单价来源日期、请求参数与调用上限，不能静默替换模型。生成 writer 关闭后才能开启评价 writer；旧 M4/JEV 不恢复，费用独立。
+
+先通过定向测试，再冻结 package 源码、评测脚本、topic、config、材料清单与实际运行标识。Windows 原生解析使用仓库外 ASCII 路径；Campaign 测试需设置 `EDARA_TEST_ROOT` 为仓库外 D 盘路径，并经 `python tools/test_runner.py run -- ...` 执行。保留首次失败及修复后的补验，不能把补验写成一次全绿。
+
+评测入口 `python tools/ai_idea_bench.py` 提供 `prepare`、`bind-fulltexts`、`export`、`preview`、`evaluate`，参数见 `--help`。`export/preview/evaluate` 从 `--source-run` 的实际 native 交付重新推导，不能导入任意成品 JSON 冒充完成。评价配置添加两个 `benchmark_judges`（judge_id、model_family、role），对应完整显式 role 配置；生成端配置不得包含隐藏答案。`preview` 不调用模型；`evaluate --replay-only` 只消费保存响应，缺失或未知发送不重发。外部评委只接收方案和公开来源，不接收内部 Reviewer 及比较评级。
+
+研究方案 reviewed 可以有 open_issues，实验状态始终 not_run。无有效方案则保留 incomplete 案例与未评分项；预算不足保存现场，不换案例、不增加预算。终态只对同一冻结源码执行一次完整 `store.verify()`，同时确认 ledger、run 制品和 head 未改变，以此合并最终审计和零网络保存证据重放。
+
 本文件说明操作方式；研究顺序及授权预算见 [长期计划](plan.md)，领域规则见 [架构](ARCHITECTURE.md)。原始 run、来源、响应和费用放在仓库外。P24-X18/P24-X19 已完成离线工程验收，结果见 [恢复验收](../evaluation/manifests/p24-x18-x19-recovery-acceptance-v1.json)。此前至设计复核的真实续接授权属于历史阶段；原 JEV run、原账本和自动跟进继续停止。P222-X6 的新 topic 任务具有独立的首轮实验授权和新 campaign。
 
 ## P222-X6：从 topic 执行一次实验

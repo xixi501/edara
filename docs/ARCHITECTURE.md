@@ -2,6 +2,18 @@
 
 本文描述运行机制及已批准的契约；功能状态与验收绑定见 Feature Registry，研究顺序见 [长期计划](plan.md)，具体命令见 [操作说明](OPERATIONS.md)。P24-X18/P24-X19 已完成离线工程验收，证据见 [恢复验收](../evaluation/manifests/p24-x18-x19-recovery-acceptance-v1.json)。真实推进的阶段与预算见长期计划；离线验收不代表真实研究阶段完成。历史运行由其冻结源码和契约解释。
 
+## P222-X7：条件参与的文献到研究方案链
+
+新任务显式启用 `condition_aware_proposal` v1，限定 `proposal-prefix` 与已冻结 Rubrics。检索、全文解析、选段、原子审查、陈述与关系审查沿用原生能力；`focus` 仍整理材料。`proposal.problem.anchor` 通过作者调用综合具体不足、证据、改进目标和未知边界，产生 problem-anchor/v2。`hypothesis.compose` 同一调用生成两个不同的 hypothesis-candidate/v2，绑定同一 anchor 和 Evidence 快照。
+
+候选 `material_uses` 指明采用哪个 atom、哪些关系、原始适用条件、目标事实、转化理由和受影响主张。条件必须对应受审原子；全部 `evidence_ids` 只表示可用目录。独立 `hypothesis.select` 逐项复核 supported、unknown、contradicted，再按同一组阶段 Rubrics 返回 selected、revise 或 stop，没有额外加权创新分。未知必须有可区分验证；未处理的关键反证不能选中。冲突处置必须引用候选中已有的限定、修改或边界研究，不能用未来修订承诺通过。
+
+hypothesis-comparison/v1 绑定实际候选内容、问题、Evidence 和 Rubrics 哈希。针对性修订最多一次，只改变指定候选，另一候选保留。允许选第二候选；错误 ID、过期版本及无可选结果不能默认接受第一项。只有胜出者展开 Method。Method、研究计划及整体 Reviewer 实际读取胜出者和独立比较；原响应、alignment 与意见分开保存，并核对实际消费记录。
+
+research-proposal-plan/v1 保存数据划分、基线、变量、消融、指标、步骤、资源估算、分析与结果解释，以及每个 adopted use 的 condition test。research-proposal-completion/v1 由活跃且来源一致的执行和独立 Review 推导，引用问题、两个候选、比较、胜出者、方法、计划、issue ledger 和 Evidence。`review_status` 为 accepted/open_issues，`experiment_status` 为 not_run。它不能完成 exploratory-experiment 目标，也不放宽执行卡。
+
+补证仍只在既有 Policy 检查点发生；来源改变按真实依赖退休并重新审查下游。新交付边界不要求科学实验、资源准备或 Subject，旧任务按原契约读取。固定参考评测可附 `fixed_literature` v1：目录仅枚举允许论文，全文端口核对本地 PDF 大小与哈希，禁止外部回退；相关性和科学接受仍由原生选择及审查决定。
+
 ## P222-X6：准备数据、概率聚合与首轮结果边界
 
 新任务显式启用 `prepared_subject_data` v1，依赖 Rubrics、资源发现和多文件准备。Method 声明一个 `authors_only`、在 `experiment_design` 前完成的准备数据 JSON。`edara.prepared-subject-data/v1` 将可见 `materials/items` 与 `truths` 分开；每个标签绑定已获取输入的路径、字节哈希、行号、字段和显式映射。准备验收独立回读 CSV/TSV/JSON/JSONL 原始行，失效来源阻断消费。

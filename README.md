@@ -12,6 +12,8 @@ P24-X29—X31 增加经独立审查的步骤依赖输入、有界分批整体 Re
 
 P24-X32 增加显式 `budget_and_progress` 开发策略：新设计与分批 Review 按共享预算和可核验进展推进，取消原三次生成／十二次额外调用停止线。相同义务上的无进展重复会保存诊断并暂停，正式 repair 继承成功材料、失败和费用。P24-X33 的分析能力及完整离线执行链仍在实施；真实研究完成须单独验收。
 
+`condition_aware_proposal` 提供显式研究方案交付：从受审原子和关系综合问题，生成两个候选，独立检查条件与反证后选择，只有胜出者展开方法和实验计划。方案审查与科学实验完成分开记录。当前实施与首例开发评测见 [plan222](plan222.md)；机制和评测通过不等于已证明质量收益。
+
 ## 恢复
 
 新任务可显式启用 `resource_discovery` v1，自主选择公开 GitHub/Hugging Face 数据，并从官方 PyPI 解析完整 binary wheel 依赖。独立 `resource-preparation` 工程目标复用原生 Policy、Kernel、StateStore 和六阶段准备链，无需 Subject 或 PDF 解析资源。首次获取计算实际 SHA-256，固定容器决定 wheel tags，安装离线执行。配置、预算与失败边界见 [操作说明](docs/OPERATIONS.md#p222-x5自主资源发现)。准备通过不代表科研结论有效。

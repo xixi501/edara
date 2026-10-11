@@ -12,6 +12,10 @@
 
 P222-X8 的 continuation 继承原生成子额度；查看 `scope_budget_summary()` 的全部 `allocations`，不能只用当前 scope 的费用推算余额。新预算快照使用 `effective-budget-evidence/v2` 保存祖先归属，Policy 和发送均受累计余额约束。费用读取不得把未结算的 `reserved` 自动转成失败；需保留原状态或明确报告未评估的部分。
 
+`evidence_ready` 续接使用显式 wire encoding 的 checkpoint preview v4，再按该预览恢复至新的绝对目录。源 latest head 的失败、消耗及原始 pending 随 v8 作为诊断保存，科学输入来自兼容前缀。先核对无活动 writer、原账本无未结算预留、冻结源码和逐文件失效声明；预览变化必须重新核对，不接受旧预览。恢复默认保持暂停，唯一后继经原生 resume 执行；同一恢复请求复用已经完成的后继，不创建第二个 writer。新 anchor 首次输出后至多一次结构修复，同类失败耗尽即停止。
+
+已审计的旧终态不例行重扫；恢复保留目标前缀打开时必要的 Gate 校验。新冻结源码的最终 `store.verify()` 与保存证据重放合并一次。旧 source 的审计与后继审计分别绑定各自源码和 head，不能相互代替。
+
 先通过定向测试，再冻结 package 源码、评测脚本、topic、config、材料清单与实际运行标识。Windows 原生解析使用仓库外 ASCII 路径；Campaign 测试需设置 `EDARA_TEST_ROOT` 为仓库外 D 盘路径，并经 `python tools/test_runner.py run -- ...` 执行。保留首次失败及修复后的补验，不能把补验写成一次全绿。
 
 评测入口 `python tools/ai_idea_bench.py` 提供 `prepare`、`bind-fulltexts`、`export`、`preview`、`evaluate`，参数见 `--help`。`export/preview/evaluate` 从 `--source-run` 的实际 native 交付重新推导，不能导入任意成品 JSON 冒充完成。评价配置添加两个 `benchmark_judges`（judge_id、model_family、role），对应完整显式 role 配置；生成端配置不得包含隐藏答案。`preview` 不调用模型；`evaluate --replay-only` 只消费保存响应，缺失或未知发送不重发。外部评委只接收方案和公开来源，不接收内部 Reviewer 及比较评级。

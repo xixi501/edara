@@ -924,7 +924,12 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/test_agent_stage_checkpoints.py::test_negative_atom_review_is_a_stable_result"
+          "tests/test_checkpoint_evidence_recovery.py::test_recovered_evidence_completes_native_proposal_and_rejects_retired_export",
+          "tests/test_checkpoint_evidence_recovery.py::test_anchor_structural_repair_bound_cannot_be_reset_by_old_failure_or_new_spec",
+          "tests/test_campaign_inherited_allocations.py::test_source_tail_cost_and_all_ancestor_limits_survive_another_continuation",
+          "tests/test_campaign_inherited_allocations.py::test_transferred_owner_cannot_reserve_an_already_bound_request",
+          "tests/test_ai_idea_bench_costs.py::test_capture_reserved_receipt_never_constructs_settling_ledger",
+          "tests/test_checkpoint_evidence_recovery.py::test_recovered_real_context_preserves_capacity_gate"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -985,12 +990,20 @@
       "expected_behavior": "Keep reviewed evidence, source tail, unique writer and inherited budget; complete the existing development case without changing its scientific mechanism.",
       "feature_id": "P222-X8",
       "implementation": {
-        "boundary": "Authorized protocol registered before implementation; no scientific benefit claimed.",
-        "commits": [],
+        "boundary": "Inherited generation allocation and native evidence-prefix recovery; engineering acceptance and the real case are recorded separately. No scientific benefit claimed.",
+        "commits": [
+          "5348fbb3ba4f47194d823376a0e3936ecf30ad7c",
+          "1f5d7275fbf4b4a1971de5df8b0da7b9a3685e24",
+          "147f9d856af888fcb4a0ba6fadefe65cbec2d590",
+          "3a66c33fbc33bcd3dc9746bfc0f043366c00fd62",
+          "02d693b23704d24987e0f8a4a9517e257b269e85"
+        ],
         "paths": [
+          "src/edara/agent/checkpoint_recovery.py",
           "src/edara/agent/stage_checkpoints.py",
           "src/edara/agent/campaign_budget.py",
-          "evaluation/ai_idea_bench.py"
+          "src/edara/agent/effective_budget.py",
+          "evaluation/ai_idea_bench_costs.py"
         ]
       },
       "non_goals": [

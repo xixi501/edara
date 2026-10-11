@@ -1,0 +1,359 @@
+{
+  "boundary": "Read-only relevance observation on real M3 component feedback. No native Policy decision, StateStore transition, task-quality oracle or scientific acceptance is inferred. Full specification and original feedback bytes are frozen; only optional feedback is scored.",
+  "cumulative_campaign_totals": {
+    "attempted_calls": 240,
+    "charged_cost_microusd": 455173,
+    "charged_tokens": 883364,
+    "reported_tokens": 795400
+  },
+  "replay": {
+    "ledger_sha256": "7913638203514984c035402a7a387b8ee33f8521dda91a988c6a0c7e8cb99e4b",
+    "ledger_unchanged": true,
+    "model_dispatches": 0,
+    "summaries": {
+      "summary-3aac7d7c1bbaeb6950c8b1925d75123111a63061c762c2fb1ee39dde54c8b8c6.json": "3aac7d7c1bbaeb6950c8b1925d75123111a63061c762c2fb1ee39dde54c8b8c6"
+    },
+    "summary_unchanged": true
+  },
+  "schema_version": "edara.m3-feedback-shadow-summary/v1",
+  "source_code_sha256": "3d382235b99774c4efc9421e447f8e4a512586db5616b9bda004de8b321fca98",
+  "source_summary_file_sha256": "3aac7d7c1bbaeb6950c8b1925d75123111a63061c762c2fb1ee39dde54c8b8c6",
+  "sources": [
+    {
+      "candidates": {
+        "f0": {
+          "label": "revision-0:operation/stderr.log",
+          "sha256": "85f242cbf66c503bb9863511d29a904b6893842dc3afdba6a2ff07036fdd361f",
+          "size_bytes": 5502
+        },
+        "f1": {
+          "label": "revision-0:operation/stdout.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size_bytes": 0
+        },
+        "f2": {
+          "label": "revision-0:receipt.json",
+          "sha256": "586b45b918a24925c273f7d9996fd648c06c567a5f70e8bcdd1fbe62bce42360",
+          "size_bytes": 1193
+        },
+        "f3": {
+          "label": "revision-0:review.json",
+          "sha256": "f3567bc19f1a144bfb29dc61f99fe46bc466f1655a1356abf978e41f880ce9ea",
+          "size_bytes": 357
+        },
+        "f4": {
+          "label": "revision-1:operation/stderr.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size_bytes": 0
+        },
+        "f5": {
+          "label": "revision-1:operation/stdout.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size_bytes": 0
+        },
+        "f6": {
+          "label": "revision-1:receipt.json",
+          "sha256": "7ef455d7d13a10ab55a79c5bdfa8ff62d51926091520e4335beed7d6aef2bc92",
+          "size_bytes": 1339
+        },
+        "f7": {
+          "label": "revision-1:review.json",
+          "sha256": "c536d74816e7207eb002cf80dfa2d795908e0e5e7b97d5e4922ba8b0c4af478b",
+          "size_bytes": 357
+        }
+      },
+      "failures": [
+        {
+          "file_sha256": "79313a0d246809b003b2161bde1950fd675375398d251ae16113782c8602094e",
+          "record": {
+            "code": null,
+            "dispatched": true,
+            "error_type": "ProviderOutputTruncated",
+            "name": "m2-shadow-d7935fc96857827a4869-ordinary_judge",
+            "request_sha256": "79f1558df9195f042cce3b6f75668cc94f1adb4c223e5090c4e6f0153e6db29a",
+            "saved_response": true
+          }
+        }
+      ],
+      "snapshot_file_sha256": "d7935fc96857827a4869e5b460497630611f4286edbcf9ff1c0b763e3815f0bc",
+      "specification": {
+        "sha256": "0a6a0c9a5399b3215d1e8cd82bf11760260e9ded75e026b11356813b5bcddbf6",
+        "size_bytes": 2065
+      },
+      "task": "stdlib"
+    },
+    {
+      "candidates": {
+        "f0": {
+          "label": "revision-0:operation/stderr.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size_bytes": 0
+        },
+        "f1": {
+          "label": "revision-0:operation/stdout.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size_bytes": 0
+        },
+        "f2": {
+          "label": "revision-0:receipt.json",
+          "sha256": "b5dd1fcfbf65ccad7851c20547981d0cd27a6e2a12ffb98733eb9f86b31c2ae6",
+          "size_bytes": 3167
+        },
+        "f3": {
+          "label": "revision-0:review.json",
+          "sha256": "584862000fe54276c200b573dc86ea1b54fd190e24ef8411e52a37dc32ffc363",
+          "size_bytes": 357
+        }
+      },
+      "failures": [],
+      "snapshot_file_sha256": "b71ec7734cb725022a8e8cd8341107eb1565576ba0476085a59ac259fd4d66b6",
+      "specification": {
+        "sha256": "ccaf374d09801bce2b10bd4d76b851537e56cdcf2de361d9647412a2f0d314a1",
+        "size_bytes": 3591
+      },
+      "task": "numpy"
+    },
+    {
+      "candidates": {
+        "f0": {
+          "label": "revision-0:operation/stderr.log",
+          "sha256": "0c72b5661842eb44c94dc331f69bd2ce27bdeea45a66ef84e126c2fb77534c8b",
+          "size_bytes": 496
+        },
+        "f1": {
+          "label": "revision-0:operation/stdout.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size_bytes": 0
+        },
+        "f2": {
+          "label": "revision-0:receipt.json",
+          "sha256": "e69d9f4edb08e04c6bc32b5c96587d6e57de16e9e73cfa2982ddb9817047c874",
+          "size_bytes": 1193
+        },
+        "f3": {
+          "label": "revision-1:operation/stderr.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size_bytes": 0
+        },
+        "f4": {
+          "label": "revision-1:operation/stdout.log",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size_bytes": 0
+        },
+        "f5": {
+          "label": "revision-1:receipt.json",
+          "sha256": "3d4a022912e055646cbb8b45a223630c8783e14fd7e01792dd2984b9481bd9cb",
+          "size_bytes": 1339
+        },
+        "f6": {
+          "label": "revision-1:review.json",
+          "sha256": "0f0c01a7224b94f333e97f2777a9bcae6eec25c05b212eb19c90afc8ecf8f4e2",
+          "size_bytes": 357
+        }
+      },
+      "failures": [],
+      "snapshot_file_sha256": "90f9835238e15d0e4a3674b0961ec9883bd1d37100a4f11e38663eaed05a5942",
+      "specification": {
+        "sha256": "b582e6df73f1cde7295d336116055a915f7ec35f82042fdc6b9f9ff432d8b630",
+        "size_bytes": 2063
+      },
+      "task": "fault"
+    }
+  ],
+  "tasks": [
+    {
+      "checkpoint_status": "passed",
+      "results": [
+        {
+          "arm": "jev",
+          "call_metrics": [
+            {
+              "billing_status": "completed",
+              "charged_cost_microusd": 243,
+              "elapsed_seconds": 0.7503274999980931,
+              "name": "m2-shadow-d7935fc96857827a4869-jev",
+              "request_body_bytes": 16224,
+              "request_body_sha256": "28ecb2fa256ba6c02cf1149155f62c5c36a4c22d5efbd5ad1678823021eae6b2",
+              "response_body_bytes": 3790,
+              "status": "received"
+            }
+          ],
+          "oracle": null,
+          "scores": {
+            "f0": 3.13,
+            "f1": 1.03,
+            "f2": 3.1,
+            "f3": 1.84,
+            "f4": 1.54,
+            "f5": 1.06,
+            "f6": 3.08,
+            "f7": 2.01
+          },
+          "selected_ids": [
+            "f0",
+            "f2",
+            "f6",
+            "f7"
+          ],
+          "status": "completed"
+        },
+        {
+          "arm": "ordinary_judge",
+          "call_metrics": [
+            {
+              "billing_status": "completed",
+              "charged_cost_microusd": 5999,
+              "elapsed_seconds": 19.885406299996248,
+              "name": "m2-shadow-d7935fc96857827a4869-ordinary_judge",
+              "request_body_bytes": 14257,
+              "request_body_sha256": "3677c75ef146822f57b1fc386bdc248865b40e3343c05738951ed323318791f7",
+              "response_body_bytes": 18906,
+              "status": "received"
+            }
+          ],
+          "oracle": null,
+          "scores": null,
+          "selected_ids": [],
+          "status": "failed"
+        }
+      ],
+      "snapshot_sha256": "d7935fc96857827a4869e5b460497630611f4286edbcf9ff1c0b763e3815f0bc",
+      "source_task_passed": true,
+      "task": "stdlib"
+    },
+    {
+      "checkpoint_status": "passed",
+      "results": [
+        {
+          "arm": "jev",
+          "call_metrics": [
+            {
+              "billing_status": "completed",
+              "charged_cost_microusd": 143,
+              "elapsed_seconds": 0.6255036000002292,
+              "name": "m2-shadow-b71ec7734cb725022a8e-jev",
+              "request_body_bytes": 10462,
+              "request_body_sha256": "95f177bf998f61debfe304b082d9d1c5903e0d776ccafa3199f086bec85eec80",
+              "response_body_bytes": 1988,
+              "status": "received"
+            }
+          ],
+          "oracle": null,
+          "scores": {
+            "f0": 0.69,
+            "f1": 0.64,
+            "f2": 2.15,
+            "f3": 1.84
+          },
+          "selected_ids": [
+            "f2"
+          ],
+          "status": "completed"
+        },
+        {
+          "arm": "ordinary_judge",
+          "call_metrics": [
+            {
+              "billing_status": "completed",
+              "charged_cost_microusd": 1734,
+              "elapsed_seconds": 4.285767699999269,
+              "name": "m2-shadow-b71ec7734cb725022a8e-ordinary_judge",
+              "request_body_bytes": 10796,
+              "request_body_sha256": "58f40ad2ec02dcabcc82176c23d977cbfc4968f2d13caef144aca325d471b1ec",
+              "response_body_bytes": 3779,
+              "status": "received"
+            }
+          ],
+          "oracle": null,
+          "scores": {
+            "f0": 1,
+            "f1": 1,
+            "f2": 2,
+            "f3": 2
+          },
+          "selected_ids": [
+            "f2",
+            "f3"
+          ],
+          "status": "completed"
+        }
+      ],
+      "snapshot_sha256": "b71ec7734cb725022a8e8cd8341107eb1565576ba0476085a59ac259fd4d66b6",
+      "source_task_passed": true,
+      "task": "numpy"
+    },
+    {
+      "checkpoint_status": "passed",
+      "results": [
+        {
+          "arm": "jev",
+          "call_metrics": [
+            {
+              "billing_status": "completed",
+              "charged_cost_microusd": 147,
+              "elapsed_seconds": 0.8045076999987941,
+              "name": "m2-shadow-90f9835238e15d0e4a36-jev",
+              "request_body_bytes": 10203,
+              "request_body_sha256": "c2487546f20337538cfa31b8fe661678c56c78b9802ef579103496686b3e1aeb",
+              "response_body_bytes": 3338,
+              "status": "received"
+            }
+          ],
+          "oracle": null,
+          "scores": {
+            "f0": 3.16,
+            "f1": 1,
+            "f2": 3.08,
+            "f3": 1.33,
+            "f4": 1.06,
+            "f5": 3.17,
+            "f6": 2.06
+          },
+          "selected_ids": [
+            "f0",
+            "f2",
+            "f5",
+            "f6"
+          ],
+          "status": "completed"
+        },
+        {
+          "arm": "ordinary_judge",
+          "call_metrics": [
+            {
+              "billing_status": "completed",
+              "charged_cost_microusd": 2801,
+              "elapsed_seconds": 8.02315880000242,
+              "name": "m2-shadow-90f9835238e15d0e4a36-ordinary_judge",
+              "request_body_bytes": 8530,
+              "request_body_sha256": "e04f4d3badbcec5fd93d1fc9609253c89b78707a26e1e374cbb223733f2700b7",
+              "response_body_bytes": 8077,
+              "status": "received"
+            }
+          ],
+          "oracle": null,
+          "scores": {
+            "f0": 4,
+            "f1": 1,
+            "f2": 4,
+            "f3": 2,
+            "f4": 1,
+            "f5": 4,
+            "f6": 4
+          },
+          "selected_ids": [
+            "f0",
+            "f2",
+            "f3",
+            "f5",
+            "f6"
+          ],
+          "status": "completed"
+        }
+      ],
+      "snapshot_sha256": "90f9835238e15d0e4a3674b0961ec9883bd1d37100a4f11e38663eaed05a5942",
+      "source_task_passed": true,
+      "task": "fault"
+    }
+  ]
+}

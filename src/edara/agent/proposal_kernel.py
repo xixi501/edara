@@ -81,6 +81,13 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         management = None if _skip_context_management else self.prepare_context_management_turn(plan)
         if management is not None:
             return management
+        from .first_result_boundary import decision_turn
+        boundary = decision_turn(self, plan)
+        if boundary is not None:
+            return boundary
+        from .resource_selection import prepare_turn as prepare_resources
+        resources=prepare_resources(self,plan)
+        if resources is not None:return resources
         from .direction_feedback import prepare_direction_turn
         successor = prepare_direction_turn(self.context, plan)
         if successor is not None:

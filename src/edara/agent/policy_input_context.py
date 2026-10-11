@@ -161,6 +161,9 @@ def call_chain(state, call_id, fixed):
 
 
 def decide(model, fixed):
+    from .policy_source_context import effective, decide as source_decide
+    if effective(model.transport.journal.store.view()) is not None:
+        return source_decide(model, fixed)
     from .model_transport import ProviderOutputEmpty, ProviderOutputTruncated
     from .model_budget_state import affordable_parameters
     from .output_feedback import ModelOutputError

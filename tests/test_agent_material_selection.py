@@ -412,6 +412,7 @@ def test_statement_menu_uses_execution_exhaustion(monkeypatch, case, blocked):
     if case == 'legacy_menu':
         sources['agent/evidence_planning.py'] = '0'*64
     view = SimpleNamespace(get=lambda *_: None,
+        state_ref=SimpleNamespace(sequence=0), references=lambda _: [],
         reference=lambda collection, key: key if collection == 'executions' else None)
     context = SimpleNamespace(store=SimpleNamespace(view=view, source_manifest={'package_sources': sources}))
     monkeypatch.setattr(stage_checkpoints, 'effective_skill_specs', lambda _: [spec])

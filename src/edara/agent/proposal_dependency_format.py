@@ -64,7 +64,7 @@ def validate_proof(view, proof, field, saved, inputs, invocation_id):
     from .engineering_repair import seed_for_invocation
     from .store_v2 import ObjectRef
     normalization = proof[field + '_normalization']
-    if inputs['composition']['implementation'] not in {'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10'}:
+    if inputs['composition']['implementation'] not in {'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10', 'proposal-parts/v11'}:
         raise StateStoreError('Historical dependency proof cannot acquire a new normalization.')
     prepared = view.get('skill_invocations', invocation_id)
     if prepared is None:

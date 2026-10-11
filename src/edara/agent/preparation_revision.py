@@ -11,6 +11,8 @@ INSTRUCTIONS = ('Complete the current scientific design preparation contract. Ex
 
 def failed_preparation(view, source_ref):
     from .execution_state import read_skill_execution
+    from .preparation_workspace import enabled,unresolved_failures
+    unresolved=unresolved_failures(view,source_ref)
     failures=[]
     for _, ref in view.references('executions'):
         row=read_skill_execution(view,ref);call,result=row['skill_invocation'],row['skill_result']
@@ -18,6 +20,7 @@ def failed_preparation(view, source_ref):
             continue
         if result['outputs'].get('passed') is not False:continue
         spec=view.get('research_artifacts',result['outputs']['spec_sha256'])
+        if enabled(spec) and call['invocation_id'] not in unresolved:continue
         if spec['source_ref']==source_ref.as_dict():
             failures.append((call['source_state_ref']['sequence'], ref, view.get('research_artifacts',result['outputs']['record_sha256'])))
     return max(failures,key=lambda row:row[0])[1:] if failures else None
@@ -31,6 +34,9 @@ def targets(view):
            if ref.object_schema==SCHEMA}
     result=[]
     for ref,node,design in active_designs(view):
+        # Resource engineering sources have their own bounded discovery/version
+        # loop and the existing two implementation revisions, not a Method author.
+        if design['schema_version']=='edara.resource-preparation-requirement/v1':continue
         if ref.sha256 in prior:continue
         if design.get('method_sha256'):
             from .preparation_planning import blockers
@@ -49,7 +55,11 @@ def build(view,target,*,created_at):
     ref,node=rows[0]
     failure=failed_preparation(view,ref)
     instructions=INSTRUCTIONS
-    origin=dict(kind='preparation_contract',activation_ref=view.reference('preparation_authorization','current').as_dict())
+    activation=view.reference('preparation_authorization','current')
+    if activation is None:
+        from .task_state import read_task_root
+        activation=ObjectRef.parse(read_task_root(view)['config_capsule'])
+    origin=dict(kind='preparation_contract',activation_ref=activation.as_dict())
     if failure is not None:
         failure_ref,record=failure
         origin.update(kind='preparation_validation',failure_execution_ref=failure_ref.as_dict())

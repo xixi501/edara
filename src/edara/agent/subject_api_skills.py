@@ -27,12 +27,14 @@ def subject_execution_usage(view, invocation, collection, *, execution_card):
         raise StateStoreError('Subject collection differs from its execution inputs.')
     from .proposal_contracts import validate_complete_execution_card
     card = validate_complete_execution_card(execution_card)
+    from .prepared_subject_data import admit_card
+    admit_card(view, card)
     if canonical_sha256(card) != invocation['inputs']['execution_card_sha256']:
         raise StateStoreError('Subject audit lacks its exact frozen execution card.')
     from .subject_api import validate_collection_plan as validate_frozen_collection
     plan = validate_frozen_collection(card['subject_api'])
-    from .subject_schedule import SCHEMA as SCHEDULE_SCHEMA
-    scheduled = plan['schema_version'] == SCHEDULE_SCHEMA
+    from .subject_schedule import SCHEMAS as SCHEDULE_SCHEMAS
+    scheduled = plan['schema_version'] in SCHEDULE_SCHEMAS
     conditions = [dict(row, protocol=row.get('protocol', plan['protocol']),
                        rounds=row.get('rounds', plan['rounds'])) for row in plan['conditions']]
     for field in ('protocol', 'items', 'conditions', 'agents', 'rounds', 'repetitions', 'shared_initial_judgments'):
@@ -178,7 +180,7 @@ class SubjectAPIBatchExperimentSkill:
         card = validate_complete_execution_card(self.workspace.read_json(card_sha))
         from .experiment_commitment import commitment_for_inputs
         self._experiment_commitment = commitment_for_inputs(self.workspace.store.view(), card)
-        if card.get('subject_api', {}).get('schema_version') in {'edara.subject-api-experiment/v2','edara.subject-api-experiment/v3'}:
+        if card.get('subject_api', {}).get('schema_version') in {'edara.subject-api-experiment/v2','edara.subject-api-experiment/v3','edara.subject-api-experiment/v4'}:
             from .execution_preflight import execution_preflight, frozen_subject_config
             preview = execution_preflight(card,
                 subject_config=frozen_subject_config(self.workspace.store.view()),
@@ -187,6 +189,8 @@ class SubjectAPIBatchExperimentSkill:
                 raise ArtifactValidationError('Subject preflight requires design revision: ' + str(preview['issues']))
         if card.get('execution_target') != 'subject_api':
             raise ArtifactValidationError('Subject collection requires a frozen subject_api execution card.')
+        from .prepared_subject_data import admit_card
+        admit_card(self.workspace.store.view(), card)
         from .api_analysis import oracle_capability, fixed_oracle_registry, OracleUnavailable, PLAN_SCHEMA_V2
         analysis_plan = validate_analysis_plan(card['analysis_plan'])
         if self.require_structured_plan and analysis_plan['schema_version'] != PLAN_SCHEMA_V2:
@@ -214,9 +218,11 @@ class SubjectAPIBatchExperimentSkill:
             rounds=condition.get('rounds', plan['rounds'])) for condition in plan['conditions']])
         journal = SubjectCallJournal(self.workspace)
         identities = {agent['port']: self._identity(agent['port']) for agent in plan['agents']}
+        from .first_result_boundary import bind_collection
+        bind_collection(self.workspace.store, card_sha)
         records, artifact_hashes, responses_by_request = [], set(), {}
-        from .subject_schedule import SCHEMA as SCHEDULE_SCHEMA, collect
-        if plan['schema_version'] == SCHEDULE_SCHEMA:
+        from .subject_schedule import SCHEMAS as SCHEDULE_SCHEMAS, collect
+        if plan['schema_version'] in SCHEDULE_SCHEMAS:
             records,artifact_hashes,responses_by_request = collect(self,plan,call,card_sha,journal,identities)
         else:
             for item in plan['items']:

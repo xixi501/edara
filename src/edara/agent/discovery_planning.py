@@ -410,6 +410,10 @@ def prepare_discovery_batch(store, turn, *, created_at):
 
 def selected_requests(view, turn):
     requests = [selected_request(view, turn)]
+    if requests[0][0]=='resource_selections':
+        from .preparation import artifact_sha256
+        request=requests[0][2]['request']
+        requests.append(('resource_requests_native',artifact_sha256(request),request))
     if requests[0][0]=='scientific_selections':
         from .preparation import artifact_sha256
         data=requests[0][2]['input']
@@ -440,6 +444,9 @@ def selected_request(view, turn):
                 source_state_ref=turn['source_state_ref'], research_intent=turn['policy_decision']['research_intent'])
     action = turn['selected_action']
     node_id = turn['policy_decision']['add_nodes'][0]['node_id']
+    if node_id.startswith('node-resource-'):
+        from .resource_selection import COLLECTION,selection
+        return COLLECTION,node_id,selection(view,turn)
     if node_id.startswith('node-science-'):
         from .scientific_feasibility import COLLECTION,selection
         return COLLECTION,node_id,selection(view,turn)

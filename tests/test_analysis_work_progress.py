@@ -2,7 +2,7 @@
 from copy import deepcopy
 import pytest
 from edara.agent import analysis_work_progress as work
-from edara.agent.research_work_policy import POLICY,admit
+from edara.agent.research_work_policy import POLICY,FULL_POLICY,admit
 from edara.agent.proposal_composition import PartCapacityUnavailable
 from edara.agent import api_analysis as contract
 
@@ -17,9 +17,9 @@ class View:
         return self.artifacts.get(key)
 
 
-@pytest.fixture
-def inputs(monkeypatch):
-    monkeypatch.setattr(work,'effective',lambda view,call:POLICY)
+@pytest.fixture(params=[POLICY,FULL_POLICY],ids=['v1','v2'])
+def inputs(monkeypatch,request):
+    monkeypatch.setattr(work,'effective',lambda view,call:request.param)
     view=View()
     call=dict(invocation_id='first',capability_id='analysis.primary.generate',inputs=dict(
         collection_sha256='a'*64,analysis_plan_sha256='b'*64,revision_feedback_sha256='0'*64))

@@ -70,14 +70,14 @@ def compressible_fields(plan):
         return []
     query = body.get('query')
     if isinstance(query, dict) and (
-            query.get('inputs', {}).get('review_composition', {}).get('implementation') in {'proposal-review/v13','proposal-review/v14'}
-            or query.get('inputs', {}).get('composition', {}).get('implementation') == 'proposal-parts/v10'):
+            query.get('inputs', {}).get('review_composition', {}).get('implementation') in {'proposal-review/v13','proposal-review/v14','proposal-review/v15'}
+            or query.get('inputs', {}).get('composition', {}).get('implementation') in {'proposal-parts/v10', 'proposal-parts/v11'}):
         # These contracts require complete readable scientific material at every
         # receiver. Input overflow cannot authorize a summary of that material.
         return []
     def contains_proposal_projection(value):
         if isinstance(value, dict):
-            if value.get('schema_version') == 'edara.proposal-model-input/v1':
+            if value.get('schema_version') in {'edara.proposal-model-input/v1','edara.proposal-model-input/v2'}:
                 return True
             return any(contains_proposal_projection(child) for child in value.values())
         if isinstance(value, list):

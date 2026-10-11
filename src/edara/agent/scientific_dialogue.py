@@ -7,12 +7,15 @@ AUTH = 'edara.scientific-dialogue-authorization/v1'
 INPUT = 'edara.scientific-dialogue-input/v1'
 RECORD = 'edara.scientific-dialogue-record/v1'
 CONTEXT = 'edara.scientific-dialogue-context/v1'
+INPUT_V2 = 'edara.scientific-dialogue-input/v2'
+RECORD_V2 = 'edara.scientific-dialogue-record/v2'
+CONTEXT_V2 = 'edara.scientific-dialogue-context/v2'
 CAPABILITIES = ('science.respond', 'science.clarify', 'science.adjudicate')
 MAX_ROUNDS = 3
 
 
-def specs():
-    return [build_skill_spec(skill_id='skill.'+cap,skill_version='v1',capability_id=cap,
+def specs(*, rubrics=False):
+    return [build_skill_spec(skill_id='skill.'+cap,skill_version='v2' if rubrics else 'v1',capability_id=cap,
         input_schema={'input_sha256':'sha256','definition_sha256':'sha256'},
         output_schema={'record_sha256':'sha256','passed':'boolean'},
         required_permissions=['filesystem_read','filesystem_write','model_calls'],
@@ -87,7 +90,7 @@ def chain_key(sources,issues):
 def validate_input(value):
     exact(value,{'schema_version','scientific_input_ref','definition_ref','review_ref','history',
         'chain_key','round_index','mode','reopens'},'scientific dialogue input')
-    if value['schema_version']!=INPUT or value['mode'] not in CAPABILITIES:
+    if value['schema_version'] not in {INPUT, INPUT_V2} or value['mode'] not in CAPABILITIES:
         raise StateStoreError('Unknown scientific dialogue mode.')
     for key in ('scientific_input_ref','definition_ref','review_ref'):ObjectRef.parse(value[key])
     if value['reopens'] is not None:
@@ -115,16 +118,26 @@ def citations(rows,sources):
 
 def validate_record(value):
     base={'schema_version','input_sha256','model_receipt_sha256','capability','payload'}
+    newer = isinstance(value, dict) and value.get('schema_version') == RECORD_V2
+    assessed = newer and value.get('capability') != 'science.respond'
+    if assessed:
+        base.add('assessment')
     exact(value,base,'scientific dialogue record')
-    if value['schema_version']!=RECORD or value['capability'] not in CAPABILITIES:
+    if value['schema_version'] not in {RECORD, RECORD_V2} or value['capability'] not in CAPABILITIES:
         raise StateStoreError('Unknown scientific dialogue record.')
     from .preparation import sha
     for key in ('input_sha256','model_receipt_sha256'):sha(value[key],key)
     if not isinstance(value['payload'],dict):raise StateStoreError('Dialogue requires its exact formal model answer.')
+    if assessed:
+        from .proposal_rubrics import validate_assessment
+        assessment = validate_assessment(value['assessment'])
+        if (assessment['model_receipt_sha256'] != value['model_receipt_sha256']
+                or assessment['ratings'] != value['payload'].get('ratings')):
+            raise StateStoreError('Dialogue ratings changed their actual reviewer answer.')
     return value
 
 
-def validate_payload(cap,payload,sources,definition,issues):
+def validate_payload(cap,payload,sources,definition,issues,*,rubrics=False):
     from .scientific_definition import check_issue_paths,texts
     known={issue_id(i) for i in issues}
     if cap=='science.respond':
@@ -139,7 +152,17 @@ def validate_payload(cap,payload,sources,definition,issues):
             string(row['reason'],'response reason');citations(row['citations'],sources)
         return payload
     fields={'outcome','issues','rationale','answers','limitations','allowed_claims','no_progress'}
+    if rubrics:
+        fields.add('ratings')
     exact(payload,fields,'scientific reviewer dialogue')
+    if rubrics:
+        from .proposal_rubrics import validate_ratings
+        from .scientific_definition import validate_issue
+        validate_ratings(payload['ratings'])
+        if not isinstance(payload['issues'], list):
+            raise StateStoreError('Scientific reviewer issues must be a list.')
+        for row in payload['issues']:
+            validate_issue(row, rubrics=True)
     outcomes=({'continue','scientific_revision','missing_evidence','missing_capability','budget_insufficient','ready_for_adjudication'}
         if cap=='science.clarify' else {'pass','accept_limited','scientific_revision','missing_evidence','missing_capability','budget_insufficient','reject'})
     if payload['outcome'] not in outcomes or type(payload['no_progress']) is not bool:
@@ -171,7 +194,7 @@ def validate_payload(cap,payload,sources,definition,issues):
     return payload
 
 
-VALIDATORS={INPUT:validate_input,RECORD:validate_record}
+VALIDATORS={INPUT:validate_input,INPUT_V2:validate_input,RECORD:validate_record,RECORD_V2:validate_record}
 
 
 def history(view):
@@ -315,7 +338,9 @@ def available(view,sources,definition,review,data,dependency):
     from .policy_evidence_need import pending
     if pending(view):return None
     from .preparation import artifact_sha256
-    body=validate_input(dict(schema_version=INPUT,scientific_input_ref=view.reference('research_artifacts',artifact_sha256(data)).as_dict(),
+    from .scientific_definition import INPUT_V2 as SCIENTIFIC_INPUT_V2
+    body=validate_input(dict(schema_version=INPUT_V2 if data['schema_version']==SCIENTIFIC_INPUT_V2 else INPUT,
+        scientific_input_ref=view.reference('research_artifacts',artifact_sha256(data)).as_dict(),
         definition_ref=view.reference('research_artifacts',artifact_sha256(definition)).as_dict(),
         review_ref=view.reference('research_artifacts',artifact_sha256(review)).as_dict(),
         history=[r[0].as_dict() for r in state['chain']],chain_key=state['chain_key'],
@@ -355,7 +380,11 @@ def final_review_context(view,invocation_id):
         basis,definition,review,sources,exchanges,issues=_context(read,data)
         early.append(dict(ref=ref.as_dict(),record=record,input=data,scientific_input=basis,
             definition=definition,initial_review=review,original_sources=sources,exchanges=exchanges,issues=issues))
-    return dict(context,schema_version=CONTEXT,max_rounds=MAX_ROUNDS,early_adjudications=early)
+    from .proposal_rubrics import effective, stage_view
+    config = effective(source)
+    extra = {} if config is None else {'proposal_rubrics': stage_view(config, 'review')}
+    return dict(context,schema_version=CONTEXT_V2 if config is not None else CONTEXT,
+        max_rounds=MAX_ROUNDS,early_adjudications=early,**extra)
 
 
 def stop_findings(view):

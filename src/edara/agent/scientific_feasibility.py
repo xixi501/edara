@@ -27,12 +27,16 @@ def records(view, sources):
     """Only successful native executions can establish scientific provenance."""
     from .execution_state import read_skill_executions
     result = {}
+    from .proposal_rubrics_native import scientific_binding
+    binding = scientific_binding(view, sources)
     for execution in read_skill_executions(view):
         call, done = execution['skill_invocation'], execution['skill_result']
         if call['capability_id'] not in BASE_CAPABILITIES or done['status'] != 'completed':
             continue
         original = view.get('research_artifacts', call['inputs']['input_sha256'])
         if original is None or original['sources'] != sources:
+            continue
+        if {k: original[k] for k in ('proposal_rubrics', 'author_alignments') if k in original} != binding:
             continue
         record = view.get('research_artifacts', done['outputs']['record_sha256'])
         if record is not None:
@@ -70,6 +74,10 @@ def issues_for(view, sources):
 def preparation_source_issues(view,ref):
     from .preparation_planning import artifact
     source=view.read_object(ref)
+    if source['schema_version']=='edara.resource-preparation-requirement/v1':
+        from .resource_selection import requirement_sources
+        return [] if any(source_ref==ref for source_ref,_,_ in requirement_sources(view)) else [dict(
+            code='resource_author_source_missing',owner='method',source='resource',path='/',message='Resource requirements require their original native author execution.')]
     method=ref if source['schema_version'].startswith('edara.method-design/') else artifact(view,source['method_sha256'])[0]
     result=issues_for(view,sources_for(view,method))
     if result:return result
@@ -132,6 +140,10 @@ def available(context):
         if 'science.define' not in found:
             capability, definition = 'science.define', '0'*64
             data = dict(schema_version=contract.INPUT, sources=sources, experiment_commitment=None)
+            from .proposal_rubrics_native import scientific_binding
+            binding = scientific_binding(view, sources)
+            if binding:
+                data.update(schema_version=contract.INPUT_V2, **binding)
             deps = [node['node_id']]
         else:
             record, call, data = found['science.define']
@@ -151,7 +163,10 @@ def available(context):
                 continue
             capability, definition = 'science.review', artifact_sha256(record)
             deps = [call['plan_node_id']]
-        key = digest(dict(sources=sources, capability=capability, definition=definition))
+        identity = dict(sources=sources, capability=capability, definition=definition)
+        if data['schema_version'] == contract.INPUT_V2:
+            identity.update({k: data[k] for k in ('proposal_rubrics', 'author_alignments')})
+        key = digest(identity)
         name = 'node-science-' + key
         if view.get(COLLECTION, name) is not None:
             continue
@@ -219,6 +234,60 @@ def inputs(view,node):
     return dict(input_sha256=artifact_sha256(row['input']), definition_sha256=row['definition_sha256'])
 
 
+def _source_revision_turn(kernel, plan, findings, shared):
+    """A source-bound operator repair may revise its Method, not approve it."""
+    manifest = getattr(kernel.context.store, 'source_manifest', None)
+    repair_routing = True
+    if manifest is not None and 'package_sources' in manifest:
+        from .runtime import package_sources
+        current = package_sources()['agent/scientific_feasibility.py']
+        saved = manifest['package_sources'].get('agent/scientific_feasibility.py')
+        if saved not in {current, '6f503eb464dc0c95318ddb0b6c32ed08bd646ff016e0ff8d7ee3dfcddde34676'}:
+            return None  # Saved stop menus retain their original priority.
+        repair_routing = saved == current
+    from .research_revision import active_requests, node_request, feedback_request, SCHEMA
+    requests = active_requests(kernel.context.store.view)
+    if len(requests) != 1 or requests[0]['schema_version'] != SCHEMA:
+        return None
+    request = requests[0]
+    if not any(request['target_ref'] == sources.get('method') and any(i['owner']=='engineering' for i in issues)
+               for sources, _, issues in findings):
+        return None
+    def owns(owner):
+        return owner is not None and owner['request_id']==request['request_id']
+    turn = kernel.prepare_revision_turn(plan)
+    if turn is None and repair_routing:
+        from .output_feedback import repair_choices
+        from .atomization_planning import selected_materials
+        from .parameterized_planning import catalogue
+        from .kernel_types import PreparedAgentTurn
+        drafts = [a for a in repair_choices(kernel.context)
+            if a['capability_id']=='proposal.method.design' and owns(feedback_request(
+                kernel.context.store.view, selected_materials(a)[0].removeprefix('repair:')))]
+        if drafts:
+            actions, materials = catalogue(drafts)
+            actions.append(dict(action_type='pause',capability_id='agent.control.pause',
+                plan_node_id=plan['nodes'][0]['node_id'],description='Pause the source-bound Method repair.'))
+            turn = PreparedAgentTurn(plan_node=plan['nodes'][0],materials=materials,
+                legal_actions=tuple(dict(action_id=kernel._legal_id(a),**a) for a in actions),**shared)
+    if turn is None:return None
+    if turn.auto_action is not None:
+        action = turn.auto_action
+        return turn if (action['capability_id']=='proposal.method.design' and owns(
+            node_request(kernel.context.store.view, action['plan_node_id']))) else None
+    materials = []
+    for row in turn.materials or ():
+        ids = row['binding']['material_ids']
+        if row['capability_id']!='proposal.method.design' or len(ids)!=1:continue
+        if ids == ['revision:'+request['request_id']] or (ids[0].startswith('repair:') and owns(
+                feedback_request(kernel.context.store.view,ids[0].removeprefix('repair:')))):
+            materials.append(row)
+    if not materials:return None
+    from dataclasses import replace
+    return replace(turn,materials=tuple(materials),legal_actions=tuple(a for a in turn.legal_actions
+        if a['action_type']=='pause' or a['capability_id']=='proposal.method.design'))
+
+
 def prepare_turn(kernel, plan):
     if kernel.context is None or not enabled(kernel.context.store.view):
         return None
@@ -251,9 +320,13 @@ def prepare_turn(kernel, plan):
                 diagnostics=dict(scientific_dialogue_stop=discussion_stops),**shared)
     if not drafts:
         from .scientific_revision import findings,mixed_budget_revision
-        stops=[i for _,_,issues in findings(kernel.context.store.view) if not mixed_budget_revision(issues)
+        current_findings = findings(kernel.context.store.view)
+        stops=[i for _,_,issues in current_findings if not mixed_budget_revision(issues)
             for i in issues if i['owner'] in {'engineering','budget'}]
         if not stops:return None
+        if all(i['owner']=='engineering' for i in stops):
+            revision = _source_revision_turn(kernel, plan, current_findings, shared)
+            if revision is not None:return revision
         action=dict(action_type='pause',capability_id='agent.control.pause',plan_node_id=plan['nodes'][0]['node_id'],
             description='Resolve the actual capability or budget gap before further paid work: '+json.dumps(stops,ensure_ascii=False))
         return PreparedAgentTurn(plan_node=plan['nodes'][0],legal_actions=(dict(action_id=kernel._legal_id(action),**action),),
@@ -310,6 +383,9 @@ def validate_execution(view,batch):
             validate_dialogue(view,batch,call,done,read)
             continue
         data=contract.validate_input(read(call['inputs']['input_sha256']))
+        from .proposal_rubrics_native import scientific_binding
+        if {k: data[k] for k in ('proposal_rubrics', 'author_alignments') if k in data} != scientific_binding(view, data['sources']):
+            raise StateStoreError('Scientific execution changed its frozen Rubrics or native author coverage.')
         record=read(done['outputs']['record_sha256'])
         if record['input_sha256']!=call['inputs']['input_sha256']:
             raise StateStoreError('Scientific result changed its frozen material.')
@@ -324,6 +400,14 @@ def validate_execution(view,batch):
             passed=not contract.diagnostics(record,sources)
         else:
             contract.validate_review(record)
+            newer = data['schema_version'] == contract.INPUT_V2
+            if (record['schema_version'] == contract.REVIEW_V2) != newer:
+                raise StateStoreError('Scientific review version differs from its frozen input.')
+            if newer:
+                from .proposal_rubrics_native import assessment
+                if record['assessment'] != assessment(data, call['inputs']['definition_sha256'],
+                        record['model_receipt_sha256'], record['assessment']['ratings']):
+                    raise StateStoreError('Scientific ratings changed their actual material bindings.')
             definition=contract.validate_definition(read(call['inputs']['definition_sha256']))
             if (record['definition_sha256']!=call['inputs']['definition_sha256']
                     or definition['input_sha256']!=record['input_sha256']
@@ -350,7 +434,10 @@ def validate_execution(view,batch):
                 payloads.append(effective_payload(view,key,batch.audit_refs))
         fields=(set(contract.DEFINITION_FIELDS)-{'experiment_commitment'} if call['capability_id']=='science.define'
                 else {'outcome','issues','rationale'})
-        if payloads!=[{k:record[k] for k in fields}]:
+        expected_payload = {k:record[k] for k in fields}
+        if call['capability_id']=='science.review' and record['schema_version']==contract.REVIEW_V2:
+            expected_payload['ratings'] = record['assessment']['ratings']
+        if payloads!=[expected_payload]:
             raise StateStoreError('Scientific record differs from its actual consumed model answer.')
         if passed!=done['outputs']['passed']:
             raise StateStoreError('Scientific result contradicts its findings.')

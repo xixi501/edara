@@ -8,7 +8,11 @@ CAPABILITIES = tuple('preparation.' + x for x in ('acquire', 'environment', 'gen
 CONTRACT = 'native-preparation/v1'
 
 
-def specs():
+def specs(*, version='v1', environment_version=None):
+    if version not in {'v1','v2'}:
+        raise StateStoreError('Unknown preparation capability version.')
+    if environment_version not in {None,'v3'} or environment_version=='v3' and version!='v2':
+        raise StateStoreError('Environment v3 requires preparation workspace v2.')
     result = []
     for capability in CAPABILITIES:
         permissions = ['filesystem_read', 'filesystem_write']
@@ -18,7 +22,8 @@ def specs():
             permissions.append('external_execution')
         if capability in {'preparation.acquire', 'preparation.environment'}:
             permissions.append('network')
-        result.append(build_skill_spec(skill_id='skill.' + capability, skill_version='v1',
+        result.append(build_skill_spec(skill_id='skill.' + capability,
+            skill_version=environment_version if capability=='preparation.environment' and environment_version else version,
             capability_id=capability, input_schema={'spec_sha256': 'sha256', 'previous_sha256': 'sha256'},
             output_schema={'spec_sha256': 'sha256', 'record_sha256': 'sha256', 'passed': 'boolean'},
             required_permissions=permissions, evidence_requirement='independent_evaluator',
@@ -48,7 +53,17 @@ CODEC = ObjectCodec('preparation_authorization', SCHEMA, validate, 'artifact_jso
 
 def current(view):
     value = view.get('preparation_authorization', 'current')
-    return None if value is None else validate(value)
+    if value is not None:
+        return validate(value)
+    from .preparation_workspace import effective
+    if effective(view) is None:
+        return None
+    from .task_state import read_task_root
+    root=read_task_root(view)
+    if not set(CAPABILITIES)<=set(root['allowed_capabilities']):
+        raise StateStoreError('Workspace configuration lacks its original preparation capability authorization.')
+    return dict(contract='native-preparation/v2',created_at=root['created_at'],auto_resume_resources=False,
+                skill_specs=specs(version='v2'))
 
 
 def capabilities(view):

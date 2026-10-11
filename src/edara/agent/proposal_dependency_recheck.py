@@ -22,7 +22,7 @@ def duties(authority):
     recheck = authority['dependency_recheck']
     if (set(recheck) != {'schema_version','source_draft_sha256','source_call_id','declaration','coverage'}
             or recheck['schema_version'] != SCHEMA
-            or authority['composition']['implementation'] not in {'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10'}
+            or authority['composition']['implementation'] not in {'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10', 'proposal-parts/v11'}
             or authority['composition']['purpose'] != 'dependency_coverage'):
         raise StateStoreError('Dependency recheck contract differs.')
     ids = authority['source_ids']

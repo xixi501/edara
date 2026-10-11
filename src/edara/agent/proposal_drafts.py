@@ -47,7 +47,7 @@ def validate_transition(view, batch):
     for update in batch.updates:
         if update.collection != COLLECTION:
             continue
-        if update.value.object_schema in {SCHEMA_V3, 'edara.proposal-local-draft/v4', 'edara.proposal-local-draft/v5', 'edara.proposal-local-draft/v6', 'edara.proposal-local-draft/v7'}:
+        if update.value.object_schema in {SCHEMA_V3, 'edara.proposal-local-draft/v4', 'edara.proposal-local-draft/v5', 'edara.proposal-local-draft/v6', 'edara.proposal-local-draft/v7', 'edara.proposal-local-draft/v8'}:
             _validate_v3_update(view, update)
             continue
         if update.value.object_schema == SCHEMA_V2:
@@ -135,7 +135,7 @@ def validate_transition(view, batch):
 
 def save(model, record, *, receipt=None):
     """Persist after validation; replay checks the same record without appending."""
-    if record['contract_version'] in {'edara.proposal-part-contract/v4', 'edara.proposal-part-contract/v5', 'edara.proposal-part-contract/v6', 'edara.proposal-part-contract/v7', 'edara.proposal-part-contract/v8'}:
+    if record['contract_version'] in {'edara.proposal-part-contract/v4', 'edara.proposal-part-contract/v5', 'edara.proposal-part-contract/v6', 'edara.proposal-part-contract/v7', 'edara.proposal-part-contract/v8', 'edara.proposal-part-contract/v9'}:
         return _save_v3(model, record, receipt=receipt)
     if record['contract_version'] == 'edara.proposal-part-contract/v3':
         return _save_v2(model, record, receipt=receipt)
@@ -330,10 +330,12 @@ SCHEMA_V4 = 'edara.proposal-local-draft/v4'
 SCHEMA_V5 = 'edara.proposal-local-draft/v5'
 SCHEMA_V6 = 'edara.proposal-local-draft/v6'
 SCHEMA_V7 = 'edara.proposal-local-draft/v7'
+SCHEMA_V8 = 'edara.proposal-local-draft/v8'
 
 
 def validate_v3(value):
-    readable = isinstance(value, dict) and value.get('schema_version') == SCHEMA_V7
+    rubric = isinstance(value, dict) and value.get('schema_version') == SCHEMA_V8
+    readable = rubric or isinstance(value, dict) and value.get('schema_version') == SCHEMA_V7
     full = readable or isinstance(value, dict) and value.get('schema_version') == SCHEMA_V6
     normalized = full or isinstance(value, dict) and value.get('schema_version') == SCHEMA_V5
     development = normalized or isinstance(value, dict) and value.get('schema_version') == SCHEMA_V4
@@ -347,9 +349,9 @@ def validate_v3(value):
         fields.add('work_policy')
         validate_policy(value['work_policy'])
         validate_progress(value['attempt_row']['work_progress'])
-    if (not isinstance(value, dict) or set(value) != fields or value['schema_version'] != (SCHEMA_V7 if readable else SCHEMA_V6 if full else SCHEMA_V5 if normalized else SCHEMA_V4 if development else SCHEMA_V3)
-            or value['implementation'] != ('proposal-parts/v10' if readable else 'proposal-parts/v9' if full else 'proposal-parts/v8' if normalized else 'proposal-parts/v7' if development else 'proposal-parts/v6')
-            or value['contract_version'] != ('edara.proposal-part-contract/v8' if readable else 'edara.proposal-part-contract/v7' if full else 'edara.proposal-part-contract/v6' if normalized else 'edara.proposal-part-contract/v5' if development else 'edara.proposal-part-contract/v4')
+    if (not isinstance(value, dict) or set(value) != fields or value['schema_version'] != (SCHEMA_V8 if rubric else SCHEMA_V7 if readable else SCHEMA_V6 if full else SCHEMA_V5 if normalized else SCHEMA_V4 if development else SCHEMA_V3)
+            or value['implementation'] != ('proposal-parts/v11' if rubric else 'proposal-parts/v10' if readable else 'proposal-parts/v9' if full else 'proposal-parts/v8' if normalized else 'proposal-parts/v7' if development else 'proposal-parts/v6')
+            or value['contract_version'] != ('edara.proposal-part-contract/v9' if rubric else 'edara.proposal-part-contract/v8' if readable else 'edara.proposal-part-contract/v7' if full else 'edara.proposal-part-contract/v6' if normalized else 'edara.proposal-part-contract/v5' if development else 'edara.proposal-part-contract/v4')
             or value['status'] not in {'unvalidated', 'validated', 'invalidated'}):
         raise StateStoreError('Owned Proposal draft fields differ.')
     StateRef.parse(value['source_state_ref'])
@@ -385,6 +387,7 @@ CODEC_V4 = ObjectCodec('proposal_draft', SCHEMA_V4, validate_v3, 'artifact_json'
 CODEC_V5 = ObjectCodec('proposal_draft', SCHEMA_V5, validate_v3, 'artifact_json')
 CODEC_V6 = ObjectCodec('proposal_draft', SCHEMA_V6, validate_v3, 'artifact_json')
 CODEC_V7 = ObjectCodec('proposal_draft', SCHEMA_V7, validate_v3, 'artifact_json')
+CODEC_V8 = ObjectCodec('proposal_draft', SCHEMA_V8, validate_v3, 'artifact_json')
 
 
 def _validate_v3_update(view, update):
@@ -405,7 +408,8 @@ def _validate_v3_update(view, update):
                 ('proposal.experiment.design', 'v13'), ('proposal.design.revise', 'v9'),
                 ('proposal.experiment.design', 'v14'), ('proposal.design.revise', 'v10'),
                 ('proposal.experiment.design', 'v15'), ('proposal.design.revise', 'v11'),
-                ('proposal.experiment.design', 'v16'), ('proposal.design.revise', 'v12')}):
+                ('proposal.experiment.design', 'v16'), ('proposal.design.revise', 'v12'),
+                ('proposal.experiment.design', 'v17'), ('proposal.design.revise', 'v13')}):
         raise StateStoreError('Owned Proposal draft lacks its versioned invocation.')
     call = view.get('model_calls', value['call_id'])
     if call is None or call['phase'] not in {'received', 'committed'}:
@@ -421,7 +425,7 @@ def _validate_v3_update(view, update):
     source = inputs['composition']
     from .model_capacity import validate_request_capacity
     validate_request_capacity(view, value['role'], source)
-    if value['schema_version'] in {SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7}:
+    if value['schema_version'] in {SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8}:
         from .research_work_policy import effective, admit
         from .proposal_parts_v7 import authority_progress
         operation = 'design_experiment' if prepared['invocation']['capability_id'] == 'proposal.experiment.design' else 'revise_linked_design'
@@ -430,11 +434,11 @@ def _validate_v3_update(view, update):
         if value['work_policy'] != effective(view, prepared['invocation']) or source['work_policy'] != value['work_policy'] or source['work_progress'] != value['attempt_row']['work_progress']:
             raise StateStoreError('Development draft differs from its frozen work policy.')
         prior = [view.read_object(ref)['attempt_row'] for _,ref in view.references(COLLECTION)
-            if ref.object_schema in {SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7} and view.read_object(ref)['invocation_id'] == value['invocation_id']
+            if ref.object_schema in {SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8} and view.read_object(ref)['invocation_id'] == value['invocation_id']
             and view.read_object(ref)['ordinal'] < value['ordinal']]
         from .engineering_repair import seed_for_invocation
         seed = seed_for_invocation(view, prepared['invocation'])
-        if seed and value['schema_version'] != SCHEMA_V7:
+        if seed and value['schema_version'] not in {SCHEMA_V7, SCHEMA_V8}:
             prior.extend(e['row'] for e in seed['entries'])
         admit(source['work_progress'], prior)
     if (request['operation_id'] != value['invocation_id'] + ':model:' + value['role'] + ':' + str(value['model_ordinal'])
@@ -523,11 +527,12 @@ def _save_v3(model, record, *, receipt=None):
     store = model.transport.journal.store
     prepared = store.view().get('skill_invocations', model._operation_prefix)
     receipt = store.put_object('research_artifact', model.last_receipt if receipt is None else receipt)
-    readable = record['contract_version'] == 'edara.proposal-part-contract/v8'
+    rubric = record['contract_version'] == 'edara.proposal-part-contract/v9'
+    readable = rubric or record['contract_version'] == 'edara.proposal-part-contract/v8'
     full = readable or record['contract_version'] == 'edara.proposal-part-contract/v7'
     normalized = full or record['contract_version'] == 'edara.proposal-part-contract/v6'
     development = normalized or record['contract_version'] == 'edara.proposal-part-contract/v5'
-    value = validate_v3(dict(schema_version=SCHEMA_V7 if readable else SCHEMA_V6 if full else SCHEMA_V5 if normalized else SCHEMA_V4 if development else SCHEMA_V3, implementation='proposal-parts/v10' if readable else 'proposal-parts/v9' if full else 'proposal-parts/v8' if normalized else 'proposal-parts/v7' if development else 'proposal-parts/v6',
+    value = validate_v3(dict(schema_version=SCHEMA_V8 if rubric else SCHEMA_V7 if readable else SCHEMA_V6 if full else SCHEMA_V5 if normalized else SCHEMA_V4 if development else SCHEMA_V3, implementation='proposal-parts/v11' if rubric else 'proposal-parts/v10' if readable else 'proposal-parts/v9' if full else 'proposal-parts/v8' if normalized else 'proposal-parts/v7' if development else 'proposal-parts/v6',
         invocation_id=model._operation_prefix, source_state_ref=prepared['invocation']['source_state_ref'],
         receipt_ref=receipt.as_dict(), **record))
     key = digest(value)

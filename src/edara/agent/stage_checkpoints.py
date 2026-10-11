@@ -289,6 +289,10 @@ def preview(store, changes, new_sources, *, checkpoint_id=None):
                 error = 'Unknown dispatched Subject call must be resolved before checkpoint continuation.'
             if repair_blocker is not None:
                 error = repair_blocker
+            from .first_result_boundary import checkpoint_blocker
+            boundary_error = checkpoint_blocker(store.view(StateRef.parse(candidate['state_ref'])), head)
+            if boundary_error is not None:
+                error = boundary_error
         except StateStoreError as exc:
             blocked, error = [], str(exc)
         reports.append(dict(checkpoint=candidate, compatible=not blocked and error is None,
@@ -308,6 +312,9 @@ def preview(store, changes, new_sources, *, checkpoint_id=None):
     inherited_controls = dict(model_recovery=model_recovery.continuation_snapshot(head, compact='detached'),
                               stage_boundary=stage_boundary.continuation_snapshot(head, compact=True,
                                   retained_view=None if chosen is None else store.view(StateRef.parse(chosen['state_ref']))))
+    from . import first_result_boundary
+    if first_result_boundary.enabled(head):
+        inherited_controls['first_result_boundary'] = first_result_boundary.snapshot(head)
     from .runtime import skill_specs
     from .task_state import read_task_root
     config = json.loads(head.read_blob(ObjectRef.parse(read_task_root(head)['config_capsule'])))
@@ -357,13 +364,22 @@ def validate_continuation_transition(view, batch):
     allowed = {'checkpoint_continuations', 'run_control', 'control_events', 'run_summaries'}
     if row['schema_version'] in {CONTINUATION_V2, CONTINUATION_V3}:
         snapshots = row['inherited_controls']
-        if not isinstance(snapshots, dict) or set(snapshots) != {'model_recovery', 'stage_boundary'}:
+        from . import first_result_boundary
+        names = {'model_recovery', 'stage_boundary'}
+        if first_result_boundary.enabled(view):
+            names.add('first_result_boundary')
+        if not isinstance(snapshots, dict) or set(snapshots) != names:
             raise StateStoreError('Continuation must bind both inherited operational controls explicitly.')
         for name, collection in [('model_recovery', 'model_recovery'), ('stage_boundary', 'stage_boundaries')]:
             inherited = [u for u in batch.updates if u.collection == collection]
             if len(inherited) != (0 if snapshots[name] is None else 1):
                 raise StateStoreError('Inherited operational controls must be committed with their continuation.')
         allowed.update({'model_recovery', 'stage_boundaries'})
+        if 'first_result_boundary' in names:
+            inherited = [u for u in batch.updates if u.collection == first_result_boundary.COLLECTION]
+            if len(inherited) != (0 if snapshots['first_result_boundary'] is None else 1):
+                raise StateStoreError('Restoration must inherit the first-result boundary from the source head.')
+            allowed.add(first_result_boundary.COLLECTION)
     if any(u.collection not in allowed for u in batch.updates):
         raise StateStoreError('Continuation cannot change inherited scientific state.')
     controls = [view.read_object(u.value) for u in batch.updates if u.collection == 'run_control']
@@ -423,7 +439,10 @@ def _restore_locked(store, report, destination, *, created_at):
         from . import model_recovery, stage_boundary
         snapshots = report['inherited_controls']
         authority_refs = []
-        for name, field in [('model_recovery', 'authority_ref'), ('stage_boundary', 'source_ref')]:
+        fields = [('model_recovery', 'authority_ref'), ('stage_boundary', 'source_ref')]
+        if 'first_result_boundary' in snapshots:
+            fields.append(('first_result_boundary', 'source_ref'))
+        for name, field in fields:
             if snapshots[name] is not None:
                 original = ObjectRef.parse(snapshots[name][field])
                 copied = child.put_blob(original.kind, original.object_schema, store.read_blob(original))
@@ -436,6 +455,9 @@ def _restore_locked(store, report, destination, *, created_at):
                      stage_boundary.prepare_inherited_boundary(child,
                         snapshot=snapshots['stage_boundary'], branch_id=branch_id,
                         source_head=report['source_head'], created_at=created_at)]
+        if snapshots.get('first_result_boundary') is not None:
+            from .first_result_boundary import update
+            inherited.append(update(child, snapshots['first_result_boundary']['record']))
         record = dict(schema_version=CONTINUATION_V3, branch_id=branch_id, checkpoint=checkpoint,
                       source_head=report['source_head'], changes=report['changes'],
                       new_sources=report['new_sources'], parent_scope=execution_scope(child.view()),

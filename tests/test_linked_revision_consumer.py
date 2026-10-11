@@ -174,7 +174,8 @@ def test_revision_system_preserves_legacy_rendering_and_compacts_complete_unicod
     source={'candidate':{'完整分析问题':'零假设与备择解释。'*300},'diagnostics':['不能改变冻结定义。']}
     monkeypatch.setattr(revision,'invocation_request',lambda *args:request)
     monkeypatch.setattr(scientific,'scientific_revision_source',lambda *args:source)
-    current=revision.revision_system(SimpleNamespace(),'call','SYSTEM',role='proposer')
+    view=SimpleNamespace(get=lambda *_:None, references=lambda *_:[])
+    current=revision.revision_system(view,'call','SYSTEM',role='proposer')
     body=json.loads(current.split('):\n',1)[1])
     assert body['failed_scientific_source']==source
     assert '零假设' in current and '\\u96f6' not in current
@@ -183,7 +184,7 @@ def test_revision_system_preserves_legacy_rendering_and_compacts_complete_unicod
     request['schema_version']=revision.SCHEMA
     expected='SYSTEM\n\nHuman revision request (does not override source validity or scientific review):\n'+json.dumps(
         {k:request[k] for k in ('request_id','target_ref','instructions')},ensure_ascii=True,sort_keys=True)
-    assert revision.revision_system(SimpleNamespace(),'call','SYSTEM',role='proposer')==expected
+    assert revision.revision_system(view,'call','SYSTEM',role='proposer')==expected
 
 
 @pytest.mark.parametrize('accepted',[True,False],ids=['accepted-keeps-expansion-unresolved','refused-uses-real-new-ledger'])

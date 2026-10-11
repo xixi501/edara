@@ -267,7 +267,7 @@ def validate_turn_transition(view, batch):
                 nodes.update({u.key: view.read_object(u.value)['node'] for u in batch.updates if u.collection == 'plan_nodes'})
                 headers = [u for u in batch.updates if u.collection == 'plan']
                 expected_requests = {(collection, key): body for collection, key, body in selected_requests(view, turn)}
-                requests = [u for u in batch.updates if u.collection in {'discovery_requests', 'atomization_requests', 'repair_requests', 'research_design_requests', 'revision_selections', 'research_request_bindings', 'work_successor_selections', 'preparation_selections', 'preparation_specs', 'scientific_selections', 'scientific_inputs'}]
+                requests = [u for u in batch.updates if u.collection in {'discovery_requests', 'atomization_requests', 'repair_requests', 'research_design_requests', 'revision_selections', 'research_request_bindings', 'work_successor_selections', 'preparation_selections', 'preparation_specs', 'scientific_selections', 'scientific_inputs','resource_selections','resource_requests_native'}]
                 if (update.collection != 'turn_outcomes' or len(headers) != 1 or headers[0].value != update.value
                         or sorted(nodes.values(), key=lambda n:n['node_id']) != sorted(expected_nodes, key=lambda n:n['node_id'])
                         or len(requests) != len(expected_requests)
@@ -375,4 +375,6 @@ def prepare_turn_batch(store, *, source_state_ref, selected_action, created_at, 
         cycle_ref = store.put_object("research_artifact", cycle)
         updates.append(StateUpdate("research_artifacts", cycle_ref.sha256, cycle_ref))
         updates.append(StateUpdate("research_cycles", cycle["cycle_id"], cycle_ref))
+        from .first_result_boundary import decision_updates
+        updates.extend(decision_updates(store, turn, cycle, created_at=created_at, pending_updates=updates))
     return CommitBatch(tuple(updates), reason="turn_selected")

@@ -69,7 +69,7 @@ def validate_proposal_review_response(view, execution, batch):
     if result['status'] != 'completed':
         return
     workspace = ResearchArtifactReadView(view,staged_refs=tuple(r for r in batch.audit_refs if r.kind=='research_artifact'))
-    if prepared['skill_spec']['skill_version'] in {'v3', 'v4', 'v5'}:
+    if prepared['skill_spec']['skill_version'] in {'v3', 'v4', 'v5', 'v6'}:
         from .proposal_review_v3 import audit_review
         rebuilt = audit_review(view, batch, prepared, result)
         actual = workspace.read_json(result['outputs']['ledger_sha256'])
@@ -83,9 +83,15 @@ def validate_proposal_review_response(view, execution, batch):
             reviewer_identity=reviewer, reviewer_receipt_sha256=receipt_sha, issues=issues,
             candidate=inputs['candidate'], method=inputs['method'], experiment_plan=inputs['experiment'],
             evidence_view=inputs['evidence_view'])
-        expected = contracts.build_proposal_issue_ledger(candidate_sha256=call['inputs']['candidate_sha256'],
+        builder, extra = contracts.build_proposal_issue_ledger, {}
+        if prepared['skill_spec']['skill_version'] == 'v6':
+            from .proposal_rubrics_review import build_ledger
+            from .proposal_rubrics_native import final_assessment
+            builder = build_ledger
+            extra['assessment'] = final_assessment(inputs, receipt_sha, rebuilt.dossier['final_response']['ratings'])
+        expected = builder(candidate_sha256=call['inputs']['candidate_sha256'],
             review_sha256=review_sha, proposer_identity=proposer, reviewer_identity=reviewer,
-            reviewer_receipt_sha256=receipt_sha, issues=issues)
+            reviewer_receipt_sha256=receipt_sha, issues=issues, **extra)
         if (actual != expected or result['outputs']['accepted'] != (not issues)
                 or result['outputs']['issue_count'] != len(issues)):
             raise StateStoreError('Proposal verdict differs from its final whole-design scientific response.')

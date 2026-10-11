@@ -119,8 +119,12 @@ def effective_policy(root, manifest, binding, receipt, *, authority_reader=None)
     # Check strict growth before following the chain, so it cannot cycle.
     if (_size(policy) <= _size(previous['policy'])
             or policy != extend(previous['policy'], amendment[field])
-            or receipt['attempts'][:len(previous['attempts'])] != previous['attempts']):
+            or len(receipt['attempts']) < len(previous['attempts'])):
         raise StateStoreError('USD pricing amendment changed limits, prices or previous attempts.')
+    for old, current in zip(previous['attempts'], receipt['attempts']):
+        if old != current:
+            from .campaign_settlement import verify
+            verify(root, binding, old, current, authority_reader=authority_reader)
     expected = _with_policy(previous, policy, is_alias=is_alias)
     if (receipt['schema_version'] != expected['schema_version']
             or receipt.get('pricing_epochs') != expected.get('pricing_epochs')):

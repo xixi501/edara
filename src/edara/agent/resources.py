@@ -148,14 +148,19 @@ def validate_transition(view, batch):
         receipt = receipts.get(row['command_id'])
         if receipt is None or receipt['status'] != 'applied':
             # Scientific requests and verification are admitted only with their native execution.
-            from .preparation import validate_resource_effect
+            if row['command_id'].startswith('native-resource-acquisition-'):
+                from .resource_state import validate_resource_effect
+            else:
+                from .preparation import validate_resource_effect
             validate_resource_effect(view, batch, u, row)
         if u.collection == 'resource_grants':
             d = view.reference('resources', u.key)
+            d = next((x.value for x in relevant if x.collection=='resources' and x.key==u.key),d)
             if d is None or row['payload']['declaration_sha256'] != d.sha256:
                 raise StateStoreError('Grant belongs to a different resource declaration.')
         if u.collection == 'resource_verifications':
             d = view.reference('resources', u.key)
+            d = next((x.value for x in relevant if x.collection=='resources' and x.key==u.key),d)
             if d is None or row['payload']['declaration_sha256'] != d.sha256:
                 raise StateStoreError('Verification belongs to a different resource declaration.')
 
@@ -220,8 +225,16 @@ def snapshot(view, *, model_visible=False):
             d = {k: d[k] for k in ('resource_id', 'kind', 'available')}
         rows.append(dict(declaration=d, declaration_ref=ref.as_dict(), grant=g, verification=v))
     requests = [get(view, 'resource_requests', key) for key, _ in view.references('resource_requests')]
-    return dict(schema_version='edara.resource-view/v2', source_state_ref=view.state_ref.as_dict(),
+    value=dict(schema_version='edara.resource-view/v2', source_state_ref=view.state_ref.as_dict(),
                 resources=rows, requests=requests, configured_constraints=configured_constraints(view))
+    from .resource_discovery import effective
+    if effective(view) is not None:
+        value['schema_version']='edara.resource-view/v3'
+        from .resource_state import acquisitions
+        value['discovery_manifests']=[dict(acquisition_ref=ref.as_dict(),inputs=row['payload']['inputs'],
+            environment=row['payload']['environment'],files=[{k:f[k] for k in ('path','source','url','revision','sha256','size_bytes')} for f in row['payload']['files']])
+            for ref,row in acquisitions(view)]
+    return value
 
 
 def validate_profile(value):

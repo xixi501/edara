@@ -16,7 +16,7 @@ def input_versions(execution, view=None):
         pending = list(values)
         while pending:
             ref = view.reference('research_artifacts', pending.pop())
-            if ref is not None and ref.object_schema=='edara.scientific-feasibility-input/v1':
+            if ref is not None and ref.object_schema in {'edara.scientific-feasibility-input/v1', 'edara.scientific-feasibility-input/v2'}:
                 material=view.read_object(ref)
                 members={r['sha256'] for r in material['sources'].values()} - expanded
                 expanded.update(members);pending.extend(members)

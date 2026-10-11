@@ -3,6 +3,794 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_scientific_revision_boundary.py::test_new_scientific_findings_keep_the_real_model_boundary",
+          "tests/test_scientific_feasibility.py::test_native_feasibility_revision_cycle",
+          "tests/test_proposal_rubrics_native.py::test_native_rubrics_author_science_parts_review_and_offline_replay",
+          "tests/test_proposal_rubrics.py::test_native_author_request_rejects_changed_rule_evidence_or_parent",
+          "tests/test_proposal_rubrics.py::test_resume_reads_only_frozen_task_not_working_tree",
+          "tests/test_proposal_rubrics_parts.py::test_linked_revision_updates_science_and_maps_all_author_fields",
+          "tests/test_proposal_rubrics_science.py::test_dialogue_uses_frozen_ratings_and_cannot_refresh_round_allowance",
+          "tests/test_review_cycle.py::test_native_round_resume_low_and_independent_rejection"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Original run remains stopped and is not upgraded; old/new native fake workflows and replay are checked independently."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.rubrics_native_chain",
+            "metric_id": "rubrics_native_chain",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.historical_replay",
+            "metric_id": "historical_replay",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "93fc6b037187b7528dc4a9368e0d59085ebfc4a6",
+        "dirty": true,
+        "dirty_patch_sha256": "0ad39b4340e834f735fc8e8bbff184be87cac656f5a88ed1acabfbcd60b2ce9b",
+        "input_bundle_sha256": "211696d2dea3b6611c0237d8452623990e2fa88a5c19281840291c3ba9c72681",
+        "inputs": [
+          {
+            "path": "src/edara/agent/scientific_revision.py",
+            "sha256": "63931cd66191bd1abcdb6442ca9d56ddf0f0d3c9b7c26606836c037ee3d0c8b5"
+          },
+          {
+            "path": "src/edara/agent/preparation_revision.py",
+            "sha256": "9d4283af3ac9eda352a5cc3f37ed653d3a7518b04507c2cfe989545fa60557a9"
+          },
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "39d919d7afbde2a58efa1ea7aa49a60847746e343de81401a96054ca5e481570"
+          },
+          {
+            "path": "src/edara/agent/runtime_config.py",
+            "sha256": "c4275cc7d7d0e0554bc85072e9323bd042d3b7fdd9ac9e317b19fb30053a1d2b"
+          },
+          {
+            "path": "src/edara/agent/proposal_model_ports.py",
+            "sha256": "e8cdb00f7909392aca924dd38e45661e4839273f8dfc8ef5e068a7088dc96015"
+          },
+          {
+            "path": "src/edara/agent/proposal_skills.py",
+            "sha256": "41b65f79c72b284610df5b65206a8276aeb3114ef5249f97cdd96261f037a394"
+          },
+          {
+            "path": "src/edara/agent/proposal_contracts.py",
+            "sha256": "571f66e67d5b5c28560bc1ab7608f53a9766e03438392d30a1b713af9af615af"
+          },
+          {
+            "path": "src/edara/agent/scientific_skills.py",
+            "sha256": "bd6c41d750c8c84028e0e568dc61c61504a71cc57dcf299f0864d15f16a8cef6"
+          },
+          {
+            "path": "src/edara/agent/scientific_feasibility.py",
+            "sha256": "f550323aa2bb56c47f1dd5d5dfbf13acc27e6660f44681ff4c8b6ba25bbc0cc4"
+          },
+          {
+            "path": "src/edara/agent/review_cycle.py",
+            "sha256": "df0ff28afefe367436239a55d35e074ce9ed17ebaf0f442b23ff4cd9c442f161"
+          },
+          {
+            "path": "src/edara/agent/resume_state.py",
+            "sha256": "63d393e5b4322b0bc313d3cc1c1bfe37005b00e27546455bf768b837e038852d"
+          }
+        ],
+        "observation": "\u5b9e\u65bd\u524d\u6e90\u7801\u53ca\u5df2\u6709\u6587\u6863\u5dee\u5f02\u5df2\u8bb0\u5f55\uff1b\u6821\u51c6\u8349\u6848\u7b49\u5f85\u7528\u6237\u96c6\u4e2d\u5ba1\u6838\uff0c\u672a\u542f\u7528\u8fd0\u884c\u3002"
+      },
+      "consumers": [
+        "Proposal \u4f5c\u8005\u4e0e\u8054\u52a8\u4fee\u8ba2",
+        "\u65e9\u671f\u79d1\u5b66\u5b9a\u4e49\u53ca\u72ec\u7acb\u8bc4\u5ba1",
+        "\u6709\u9650\u8ba8\u8bba\u3001\u6700\u7ec8 Review\u3001\u6062\u590d\u548c\u5ba1\u8ba1"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "\u5728 full_input \u65b0\u4efb\u52a1\u4e2d\u51bb\u7ed3\u7edf\u4e00\u89c4\u5219\uff0c\u8d2f\u7a7f\u4f5c\u8005\u3001\u72ec\u7acb\u8bc4\u5ba1\u53ca\u539f\u4fee\u8ba2\u94fe\uff0c\u4fdd\u7559\u65e7\u7248\u672c\u91cd\u653e\u3002",
+      "feature_id": "P222-X1",
+      "implementation": {
+        "boundary": "Approved v1 frozen; full-input native author, early science, dialogue, linked revision, final Review and recovery consumers implemented. Targeted checks passed; new native fake workflow including received-response reuse and full offline replay passed, as did four legacy Review recovery and three M0 scientific revision/dialogue cases. Working tree remains uncommitted, so Registry accepted/commit binding is pending. Detailed source hashes, initial failures and reruns are in p222-m0-m1-engineering-record-v1.json. Real smoke not run: existing synthetic-seed engineering entry unavailable; no scientific-quality improvement claim.",
+        "commits": [],
+        "paths": [
+          "evaluation/manifests/p222-m0-m1-engineering-record-v1.json",
+          "evaluation/manifests/p222-rubrics-calibration-draft-v1.json",
+          "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/proposal_evidence_v5.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_parts_v11.py",
+          "src/edara/agent/proposal_rubrics.py",
+          "src/edara/agent/proposal_rubrics_data.py",
+          "src/edara/agent/proposal_rubrics_native.py",
+          "src/edara/agent/proposal_rubrics_review.py",
+          "src/edara/agent/review_cycle.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/agent/scientific_dialogue.py",
+          "src/edara/agent/scientific_feasibility.py",
+          "src/edara/agent/scientific_revision.py",
+          "src/edara/agent/scientific_skills.py",
+          "tests/test_proposal_rubrics.py",
+          "tests/test_proposal_rubrics_native.py",
+          "tests/test_proposal_rubrics_parts.py",
+          "tests/test_proposal_rubrics_review.py",
+          "tests/test_proposal_rubrics_science.py",
+          "tests/test_scientific_revision_boundary.py"
+        ]
+      },
+      "non_goals": [
+        "M2-M7\u3001\u5bf9\u7167\u6216\u6d88\u878d\u3001\u8bc4\u5206\u72b6\u6001\u673a\u3001\u539f JEV \u6062\u590d",
+        "\u51c6\u5907\u548c\u5206\u6790\u4f5c\u8005\u7684\u8f93\u51fa\u5951\u7ea6\u91cd\u6784\u3001\u5b8c\u6574\u540e\u7eed\u9884\u7b97\u4fdd\u62a4\u6539\u9020"
+      ],
+      "problem": "\u5f53\u524d\u4f5c\u8005\u3001\u65e9\u671f\u79d1\u5b66\u8bc4\u5ba1\u548c\u6574\u4f53 Review \u6ca1\u6709\u5171\u540c\u51bb\u7ed3\u7684\u6761\u6b3e\u3001\u9636\u6bb5\u89c6\u56fe\u53ca\u8986\u76d6\u8bb0\u5f55\u3002",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "stage-3",
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "\u7edf\u4e00 Proposal Rubrics \u4e0e\u6765\u6e90\u7ed1\u5b9a\u7684\u4f5c\u8005\u8bc4\u5ba1\u4fee\u8ba2"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_policy_source_context.py::test_native_readback_commits_and_replays",
+          "tests/test_policy_source_context.py::test_native_reopen_never_resends_saved_calls",
+          "tests/test_policy_source_context.py::test_native_pagination_retains_readback_and_single_read_allowance",
+          "tests/test_policy_source_context.py::test_exact_folding_preserves_similar_scientific_and_required_material",
+          "tests/test_agent_native_policy.py::test_native_policy_reuses_original_view_and_response_after_reopen"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Synthetic fixed cases and read-only historical input statistics; no original run execution."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.native_readback",
+            "metric_id": "native_readback",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.legacy_replay",
+            "metric_id": "legacy_replay",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "93fc6b037187b7528dc4a9368e0d59085ebfc4a6",
+        "dirty": true,
+        "dirty_patch_sha256": "dce98bcd0ff7ce55d607a47d4f9bd94c85a2472379fee4fc52db69ab11f6d4a0",
+        "input_bundle_sha256": "1ce988aea04ef050e3ded1d7ebf660241a51db93b059fe95f6088dc2802d856c",
+        "inputs": [
+          {
+            "path": "src/edara/agent/native_policy.py",
+            "sha256": "cda1984850af3f507d2922784347b1f17342ad74530534d24e6b3766525dc1ef"
+          },
+          {
+            "path": "src/edara/agent/policy_input_context.py",
+            "sha256": "05096d286a6234fa8a5a396ce457f8ae6d4112c8a9915620586d228a47c65bef"
+          },
+          {
+            "path": "src/edara/agent/policy_output_context.py",
+            "sha256": "13a5c8ed3827742feb9018ada725649a4d59f1c53cea1a38da0491358a3b65a8"
+          },
+          {
+            "path": "src/edara/agent/research_context.py",
+            "sha256": "22ebb4028b83daf64f031f4738cefaafb65ebef3993ee4975cb6db98dc0d1360"
+          },
+          {
+            "path": "src/edara/agent/research_memory.py",
+            "sha256": "287de0ce3dd59e0af037a662d99b0fd7f4bd687b22cf69f83e1f6e611317a133"
+          },
+          {
+            "path": "src/edara/agent/runtime_config.py",
+            "sha256": "c4275cc7d7d0e0554bc85072e9323bd042d3b7fdd9ac9e317b19fb30053a1d2b"
+          }
+        ],
+        "observation": "Registry inputs bind baseline commit bytes. Actual pre-M2 working-tree bytes and prior 68-file match are preserved in p222-m2-baseline-v1.json; original JEV stays stopped."
+      },
+      "consumers": [
+        "Native Policy",
+        "Policy input management",
+        "request admission and offline replay"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/policy_input_context.py",
+          "src/edara/agent/research_memory_sources.py"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "Opt-in new tasks retain required inputs, fold exact optional tool feedback duplicates, and read frozen source fragments through the existing Policy input/call chain.",
+      "feature_id": "P222-X2",
+      "implementation": {
+        "boundary": "Opt-in source catalogue, exact optional feedback folding, once-per-decision exact readback and existing Policy navigation/journal recovery implemented. Native fake commit/replay, three reopen boundaries, fixed multi-page protocol and legacy checks passed with initial failures and targeted reruns preserved in p222-m2-engineering-record-v1.json. M2 remains partial; Judge and real task quality/total-cost evaluation pending. No real model costs. Uncommitted working tree, so accepted/commit and rollback binding remain pending.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/policy_source_context.py",
+          "src/edara/agent/native_policy.py",
+          "src/edara/agent/policy_input_context.py",
+          "src/edara/agent/policy_output_context.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/agent/runtime_registration.py",
+          "tests/test_policy_source_context.py",
+          "tests/test_agent_material_selection.py",
+          "evaluation/manifests/p222-m2-baseline-v1.json",
+          "evaluation/manifests/p222-m2-context-overhead-v1.json",
+          "evaluation/manifests/p222-m2-engineering-record-v1.json"
+        ]
+      },
+      "non_goals": [
+        "Paid model or Judge evaluation; semantic compression; Proposal full-input changes; M3-M7; original JEV resume"
+      ],
+      "problem": "Optional Policy fragments can be omitted but cannot be requested by the model with frozen provenance.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Policy deterministic context organization and exact source readback"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_policy_context_comparison.py::test_full_fake_four_arm_calls_and_saved_response_recovery",
+          "tests/test_policy_context_comparison.py::test_unknown_outcomes_are_charged_and_never_resent"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Synthetic fixed cases and read-only historical input statistics; no original run execution."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.source_bound_acceptance",
+            "metric_id": "source_bound_acceptance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "93fc6b037187b7528dc4a9368e0d59085ebfc4a6",
+        "dirty": true,
+        "dirty_patch_sha256": "c91f803b38e6e1b19b4e89c0ed917d5d751454b29487072b632ed995db62bbc9",
+        "input_bundle_sha256": "1f7c93bbd63bede7742323dc8cee67bc85b7353d592342cbd33098cd360022ea",
+        "inputs": [
+          {
+            "path": "evaluation/passage_pilot.py",
+            "sha256": "b34afa509e58d8f6930ebae4ef2d8aeea954e223e52487a8f6340e34fe02783e"
+          },
+          {
+            "path": "evaluation/checkpoint_runner.py",
+            "sha256": "3576f6b7d7af41648f0b1ac54a077af2b9ad50e3e1a6eb7fd9fd5262275a8afc"
+          }
+        ],
+        "observation": "User approved expanded M2/M3; current prior slice hashes match. Old JEV and ledger remain stopped. New campaign total USD20, M2 USD8, M3 USD12."
+      },
+      "consumers": [
+        "Offline context evaluation"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/policy_input_context.py",
+          "src/edara/agent/research_memory_sources.py"
+        ],
+        "feature_ids": [
+          "P222-X2"
+        ]
+      },
+      "expected_behavior": "Source-bound context strategy comparison with real models",
+      "feature_id": "P222-X3",
+      "implementation": {
+        "boundary": "Frozen source-isolated synthetic comparison completed with recorded failures; real M3 feedback shadow is read-only and has no quality oracle. Aggregate managed costs increased. Historical and current source bindings are separate. No online Policy mutation or general scientific-quality claim. Uncommitted; implementation and rollback commits absent.",
+        "commits": [],
+        "paths": [
+          "evaluation/policy_context_comparison.py",
+          "evaluation/policy_context_shadow.py",
+          "tools/compare_policy_context.py",
+          "tests/test_policy_context_comparison.py",
+          "tests/test_policy_context_shadow.py"
+        ]
+      },
+      "non_goals": [
+        "Original JEV resume, M4, autonomous resource discovery, arbitrary Dockerfile or host shell"
+      ],
+      "problem": "Source-bound context strategy comparison with real models",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Source-bound context strategy comparison with real models"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_preparation_workspace.py::test_native_multifile_failure_revision_and_replay",
+          "tests/test_preparation_workspace_docker.py::test_actual_multifile_conflicting_versions_and_failed_revision",
+          "tests/test_preparation_workspace_pilot.py::test_component_generation_review_execution_and_resume",
+          "tests/test_preparation_workspace_integrity.py::test_operation_manifest_order_preserves_binding_and_rejects_tampering",
+          "tests/test_preparation_workspace_messages.py::test_v2_author_and_reviewer_share_actual_execution_contract",
+          "tests/test_passage_pilot_unknown_support.py::test_known_child_growth_keeps_both_lineage_layers_and_never_retries_unknown"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Synthetic fixed cases and read-only historical input statistics; no original run execution."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.source_bound_acceptance",
+            "metric_id": "source_bound_acceptance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "93fc6b037187b7528dc4a9368e0d59085ebfc4a6",
+        "dirty": true,
+        "dirty_patch_sha256": "c91f803b38e6e1b19b4e89c0ed917d5d751454b29487072b632ed995db62bbc9",
+        "input_bundle_sha256": "44c5958ccbdaa960d2b65bc66de28faaea777f79b933f39d64d6d6870d0df434",
+        "inputs": [
+          {
+            "path": "src/edara/agent/preparation.py",
+            "sha256": "1747e57a776a5a85292e242d1a3c99cf57a9f7a3967220346a7e1b27673e717b"
+          },
+          {
+            "path": "src/edara/agent/preparation_skills.py",
+            "sha256": "b4b95aebceb099cc941cb8f68bb19859e42fc61bc099a60b823e7eea9a99721d"
+          },
+          {
+            "path": "src/edara/agent/preparation_selection.py",
+            "sha256": "71b2f8bbd3026699787b06444dea95b0fa8ccaca252be3e0fcbad922912cdf43"
+          },
+          {
+            "path": "src/edara/agent/preparation_delivery.py",
+            "sha256": "dfea8953f425f3550ee95ef8efd51e2b6527df102b8a9fd704a9d12f89e933ce"
+          },
+          {
+            "path": "src/edara/agent/container_execution.py",
+            "sha256": "3e75bb8dfd0fe366ed19cc43028ec806421e787621edfa42fa9b43f3304cea40"
+          }
+        ],
+        "observation": "User approved expanded M2/M3; current prior slice hashes match. Old JEV and ledger remain stopped. New campaign total USD20, M2 USD8, M3 USD12."
+      },
+      "consumers": [
+        "Native preparation author, reviewer, execution and recovery"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/preparation_acquisition.py",
+          "src/edara/agent/container_execution.py",
+          "src/edara/agent/campaign_budget.py"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "Versioned multi-file preparation workspace and log-driven repair",
+      "feature_id": "P222-X4",
+      "implementation": {
+        "boundary": "Opt-in new-run v2 only. Complete snapshots, fixed image/wheels, at most two code revisions with full logs and independent review. Fake native and real Docker/model component evidence are separate; engineering acceptance completed for this slice. An explicit user-approved, exact-request unknown-outcome exception permits one replacement of the timed-out M3 component review, preserving original unknown charges, source/request/transfer evidence and revision count; replacement uncertainty never authorizes another send. No implementation or rollback commit yet. Native fake store.verify, actual Docker engineering checks and three live model/component tasks completed with preserved failures and zero-send replays; evidence in p222-m2-m3-delivery-v1.json. Exact known-truncation growth after the one authorized unknown replacement retains both lineage layers. General experimentation and M4 remain outside this slice.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/preparation_workspace.py",
+          "src/edara/agent/preparation.py",
+          "src/edara/agent/preparation_authority.py",
+          "src/edara/agent/preparation_skills.py",
+          "src/edara/agent/preparation_state.py",
+          "src/edara/agent/preparation_selection.py",
+          "src/edara/agent/preparation_delivery.py",
+          "src/edara/agent/preparation_execution.py",
+          "evaluation/preparation_workspace_pilot.py",
+          "tools/run_preparation_workspace_pilot.py",
+          "tests/test_preparation_workspace.py",
+          "tests/test_preparation_workspace_docker.py",
+          "tests/test_preparation_workspace_pilot.py",
+          "src/edara/agent/preparation_revision.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "evaluation/passage_pilot.py",
+          "tests/test_preparation_workspace_integrity.py",
+          "tests/test_preparation_workspace_messages.py",
+          "tests/test_passage_pilot_unknown_support.py"
+        ]
+      },
+      "non_goals": [
+        "Original JEV resume, M4, autonomous resource discovery, arbitrary Dockerfile or host shell"
+      ],
+      "problem": "Versioned multi-file preparation workspace and log-driven repair",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Versioned multi-file preparation workspace and log-driven repair"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_preparation_delivery.py::test_output_route_stops_at_original_delivery_allowance",
+          "tests/test_preparation_workspace.py::test_native_multifile_failure_revision_and_replay",
+          "tests/test_preparation_workspace_messages.py::test_preparation_envelope_replays_both_saved_renderings",
+          "tests/test_resource_discovery.py::test_binary_backtracking_transitive_markers_extras",
+          "tests/test_resource_discovery.py::test_resolver_does_not_fetch_unexplored_release_metadata",
+          "tests/test_resource_native.py::test_native_complete_discovery_preparation_and_readonly_replay",
+          "tests/test_resource_native.py::test_ordinary_research_cannot_bypass_resource_obligation",
+          "tests/test_resource_native.py::test_recovery_keeps_completed_operations_and_original_accounting"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "New native engineering tasks; original JEV remains stopped. Live failures and fixed-case evidence are recorded separately."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.source_bound_acceptance",
+            "metric_id": "source_bound_acceptance",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "93fc6b037187b7528dc4a9368e0d59085ebfc4a6",
+        "dirty": true,
+        "dirty_patch_sha256": "d55bd67ecf3930b94a5b44d9cb7b919c2c9a96d914427cda0fa537e62b1d21ea",
+        "input_bundle_sha256": "eab25961236e1f53cd57779444100e0dfd0baa0be8393e9f175af555cde492f2",
+        "inputs": [
+          {
+            "path": "src/edara/agent/preparation_acquisition.py",
+            "sha256": "8b6b8c4e40902a5894bca6a36faffe3e434fb7a7a9a95e330aafebd9872a8d19"
+          },
+          {
+            "path": "src/edara/agent/resources.py",
+            "sha256": "c5bd5c9cb1a6af9ba8b9b10e36971bbf0605079ec8246418750ed592c2ea366f"
+          },
+          {
+            "path": "src/edara/agent/runtime.py",
+            "sha256": "39d919d7afbde2a58efa1ea7aa49a60847746e343de81401a96054ca5e481570"
+          },
+          {
+            "path": "src/edara/agent/runtime_config.py",
+            "sha256": "c4275cc7d7d0e0554bc85072e9323bd042d3b7fdd9ac9e317b19fb30053a1d2b"
+          }
+        ],
+        "observation": "User approved the complete M3 discovery slice; shared USD20, two tasks each 1GiB, single file 256MiB; original JEV stopped. Baseline input references bind actual HEAD blobs; dirty starting bytes are separately recorded in p222-m3-discovery-baseline-v1.json and the saved dirty patch."
+      },
+      "consumers": [
+        "Native resource-preparation target",
+        "Experimental method author",
+        "Original preparation chain"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/preparation_acquisition.py",
+          "src/edara/agent/container_execution.py",
+          "src/edara/agent/campaign_budget.py"
+        ],
+        "feature_ids": [
+          "P222-X4"
+        ]
+      },
+      "expected_behavior": "Native source-authorized discovery, immutable acquisition, binary dependency resolution and independent preparation verification.",
+      "feature_id": "P222-X5",
+      "implementation": {
+        "boundary": "Authorized M3 discovery slice passes fixed checks, GitHub and HF native live preparation acceptance, and zero-live-operation replay. Working tree remains uncommitted; no implementation/rollback commit binding. See p222-m3-discovery-engineering-v1.json.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/resource_discovery.py",
+          "src/edara/agent/resource_fetch.py",
+          "src/edara/agent/resource_sources.py",
+          "src/edara/agent/resource_resolver.py",
+          "src/edara/agent/resource_selection.py",
+          "src/edara/agent/resource_skills.py",
+          "src/edara/agent/resource_state.py",
+          "src/edara/agent/resource_usage.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "evaluation/resource_discovery_pilot.py"
+        ]
+      },
+      "non_goals": [
+        "Original JEV resume",
+        "M4-M7",
+        "Source distributions and Dockerfile builds",
+        "Private resources and container model APIs"
+      ],
+      "problem": "Resource preparation requires manually declared identities and dependency closures.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Native resource discovery, binary dependency locking and preparation acceptance"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_agent_store_v2.py::test_projection_rebuild_validates_historical_reads_from_verified_events",
+          "tests/test_agent_task_control.py::test_direction_reconsideration_atomically_retires_source_evidence",
+          "tests/test_agent_unsent_recovery.py::test_clock_crossing_wait_boundary_never_sleeps_negative",
+          "tests/test_first_result_boundary.py::test_bound_collection_rejects_card_change_and_boundary_reset",
+          "tests/test_first_result_boundary.py::test_topic_to_atomic_first_result_decision_and_no_resume",
+          "tests/test_m4_native.py::test_all_m4_features_topic_to_first_decision_and_offline_replay",
+          "tests/test_preparation_environment_recovery.py::test_native_environment_timeout_recovery_is_once_and_replays",
+          "tests/test_prepared_subject_data.py::test_all_collection_consumers_reject_a_changed_prepared_binding",
+          "tests/test_prepared_subject_data.py::test_bound_parts_copy_data_without_author_item_transcription",
+          "tests/test_prepared_subject_data.py::test_known_probability_must_match_actual_source_column",
+          "tests/test_prepared_subject_data.py::test_prepared_config_and_method_are_explicit",
+          "tests/test_prepared_subject_data.py::test_source_rows_are_independently_checked",
+          "tests/test_prepared_subject_data.py::test_truth_and_subject_projections_do_not_share_fields",
+          "tests/test_probability_analysis_registry.py::test_legacy_mean_capability_bytes_stay_unchanged",
+          "tests/test_probability_analysis_v2.py::test_missing_observations_and_duplicate_identity_are_not_success",
+          "tests/test_probability_analysis_v2.py::test_multimodel_members_and_reference_registry",
+          "tests/test_probability_analysis_v2.py::test_truth_and_member_contract_rejects_invalid_definitions",
+          "tests/test_resource_inspection_batches.py::test_native_failed_batch_reaches_remaining_candidate_and_replays",
+          "tests/test_resource_inspection_batches.py::test_native_selector_requests_next_batch_without_reinterpreting_stop",
+          "tests/test_resource_inspection_batches.py::test_native_transient_document_retry_preserves_failure_and_replays",
+          "tests/test_resource_research_context.py::test_selector_v3_exposes_remaining_ids_and_requires_explicit_empty_selection",
+          "tests/test_rubric_path_recovery.py::test_explicit_hypothesis_contract_rebuilds_both_saved_prompt_versions",
+          "tests/test_rubric_path_recovery.py::test_metadata_preview_uses_the_same_opt_in_versions_as_live",
+          "tests/test_rubric_path_recovery.py::test_method_limit_recovery_requires_only_the_demonstrated_old_byte_error",
+          "tests/test_rubric_path_recovery.py::test_method_limits_contract_replays_prior_requests_without_changing_validation",
+          "tests/test_rubric_path_recovery.py::test_new_pointer_contract_recovery_requires_exact_old_error_and_unused_version"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "New opt-in contracts; retain historical replay and stopped JEV."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.first_result_decision",
+            "metric_id": "first_result_decision",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "CHANGELOG.md",
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "docs/plan.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "93fc6b037187b7528dc4a9368e0d59085ebfc4a6",
+        "dirty": true,
+        "dirty_patch_sha256": "5f2a562647ade2cf9b215bd08b035d4e66cf53215d1dfd7a9f18e417f24786fc",
+        "input_bundle_sha256": "fa8f590efe884c5b6c4fd1e23b703002d186f02e561170022bb6fa8694e8a188",
+        "inputs": [
+          {
+            "path": "src/edara/agent/subject_api.py",
+            "sha256": "27ac4b822de697aac2489552a61792b85d1e9e9ec2a34c86160d9644c5591789"
+          },
+          {
+            "path": "src/edara/agent/api_analysis.py",
+            "sha256": "af9aca87b3455ee66a6d1f8654b3b6e46bd15d8a8f217daadfc5537ff40f59b5"
+          },
+          {
+            "path": "src/edara/agent/research_cycle.py",
+            "sha256": "895735695e2fb385f86e745e3ffcbec8f3ab1d0c6b82938ad3d704df2ad9697a"
+          }
+        ],
+        "observation": "User approved M4 plus required M3, a fresh topic run and an independent USD20 campaign. Dirty starting bytes are recorded in p222-m4-baseline-v1.json."
+      },
+      "consumers": [
+        "Proposal authors and independent reviewers",
+        "Subject collection and analysis",
+        "Native Policy and recovery"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent/subject_api.py",
+          "src/edara/agent/research_cycle.py"
+        ],
+        "feature_ids": [
+          "P222-X1",
+          "P222-X2",
+          "P222-X5"
+        ]
+      },
+      "expected_behavior": "Fresh topic research with exact prepared data, independent probability checks, one frozen collection and a durable first-result Policy decision.",
+      "feature_id": "P222-X6",
+      "implementation": {
+        "boundary": "Opt-in prepared data v1, Subject v4 and probability registry v2; one collection followed by an atomic Policy decision and pause. Joint fake and directed engineering checks pass. Live topic exploration ended before Proposal because its completed-evidence admission was absent from the actual Policy menu; the completed frontier is now routed for new consumers while frozen historical menus retain their semantics. Live continuation reached verified resource preparation and native scientific revisions, then paused before collection because complete prospective funding exceeded the remaining original campaign. M4 is incomplete; final evidence is recorded separately. Existing versions retain semantics; no M5-M7 or original JEV resume. Prepared Subject tasks use versioned resource author inputs with frozen research constraints, Subject capability metadata and prepared-data contract; prior search descriptions are hash-bound outside the planning projection while complete inspected material is retained. Legacy v1 requests replay unchanged. Prepared Subject inspection v2 advances bounded batches within the same saved search before replanning or exhausting rounds; old v1 inspections and Policy menus retain their original prefix-only behavior. Each batch preserves the configured inspection count and cumulative network/download budget, exact candidate provenance, failures and scientific selection. Inspection v3 advertises one journaled retry for zero-byte transient transport failure; HTTP rejection, budget rejection and nonempty partial delivery are not retried. Saved v1/v2 inspections retain original behavior and all failed receipts remain. Inspection v4 exposes the exact remaining saved candidate frontier to Policy; selector v3 can explicitly request the next inspection batch without selecting uninspected data or changing a prior stop. Old menus and selector requests retain their saved contracts. Prepared Subject environment Skill v3 uses same-mount pip staging with unchanged wheels, image and resource ceilings; a saved v2 environment timeout may receive one Policy-selected v3 execution, preserving its failed operation and old replay. Prepared Subject Hypothesis v3 explicitly defines the Rubrics envelope and payload-relative pointer root; a saved v2 envelope-root error may select this new input contract once, without changing scientific values, validators, original failures or the new contract failure ceiling. Saved prompt renderings remain exact. Method v4 supplies exact prepared-data byte/item ceilings in its author contract. One demonstrated old Method byte-ceiling failure may select this contract once; unchanged science and validators remain mandatory. Saved requests rebuild their original contract without the new limits. Authorized USD funding can retain and resume one proven unsent native reservation through append-only settlement evidence. Frozen amendment receipts and original failed charges remain; completed historical attempts cannot change. Captured policy authority replays without live campaign reads. Scientific Skill v3 uses its current frozen sources and Policy allocation without injecting ancestor author revisions into system context; direct scientific revision obligations retain references and instructions. Saved v1/v2 prompts keep their original routing and same-call correction. Method Skill v5 asks its scientific author to declare repeated typed parameters through existing json_equals acceptance.expected values; it does not infer scientific constants or introduce an artifact field. Historical Method v3/v4 requests retain their exact prompts and original failure limits. The M4 pilot may explicitly defer a full audit at an intermediate pause while saving run-pause.json; a first-result decision or completed run always performs the full audit. Runtime Skill metadata advertises the current Method contract. Scientific Skill v4 explicitly assesses declared design before preparation and complete ExperimentPlan; independent_samples is source-author-declared planned N, never inferred from ranges or future products. Current defects still block through unchanged validators and independent Review. Saved v1-v3 requests retain exact semantics. Final pilot audit runs once after live ports close and also serves as the saved-evidence replay. New source-bound stop routing exposes only the current Method operator revision and its owned repairs through the existing native menu; unrelated continuations, downstream work, budget stops and historical menus retain their gates. When that Method fails format validation, the same source-bound route may expose its already available native output_feedback repair choice, preserving original feedback, quota and saved pre-fix menus; no new request or attempt allowance is manufactured.",
+        "commits": [],
+        "paths": [
+          "evaluation/p222_m4_pilot.py",
+          "src/edara/agent/analysis_work_progress.py",
+          "src/edara/agent/api_analysis.py",
+          "src/edara/agent/connection_recovery.py",
+          "src/edara/agent/design_capabilities.py",
+          "src/edara/agent/execution_preflight.py",
+          "src/edara/agent/first_result_boundary.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/native_loop.py",
+          "src/edara/agent/output_correction_context.py",
+          "src/edara/agent/output_feedback.py",
+          "src/edara/agent/preparation_acquisition.py",
+          "src/edara/agent/preparation_authority.py",
+          "src/edara/agent/preparation_planning.py",
+          "src/edara/agent/preparation_selection.py",
+          "src/edara/agent/preparation_skills.py",
+          "src/edara/agent/preparation_state.py",
+          "src/edara/agent/preparation_workspace.py",
+          "src/edara/agent/prepared_subject_data.py",
+          "src/edara/agent/probability_analysis.py",
+          "src/edara/agent/probability_analysis_v2.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "src/edara/agent/proposal_composition.py",
+          "src/edara/agent/proposal_composition_audit.py",
+          "src/edara/agent/proposal_kernel.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_part_contract.py",
+          "src/edara/agent/proposal_rubrics_native.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/research_cycle.py",
+          "src/edara/agent/research_kernel.py",
+          "src/edara/agent/resource_discovery.py",
+          "src/edara/agent/resource_fetch.py",
+          "src/edara/agent/resource_selection.py",
+          "src/edara/agent/resource_skills.py",
+          "src/edara/agent/resource_state.py",
+          "src/edara/agent/result_action_intent.py",
+          "src/edara/agent/runtime.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/agent/runtime_registration.py",
+          "src/edara/agent/scientific_admission.py",
+          "src/edara/agent/scientific_materials.py",
+          "src/edara/agent/stage_checkpoints.py",
+          "src/edara/agent/store_v2.py",
+          "src/edara/agent/subject_api.py",
+          "src/edara/agent/subject_api_skills.py",
+          "src/edara/agent/subject_schedule.py",
+          "src/edara/agent/task_control.py",
+          "src/edara/agent/turn_state.py",
+          "tests/development_loop_fixture.py",
+          "tests/m4_native_fixture.py",
+          "tests/resource_discovery_fixture.py",
+          "tests/test_agent_proposal_admission.py",
+          "tests/test_agent_stage_checkpoints.py",
+          "tests/test_agent_store_v2.py",
+          "tests/test_agent_task_control.py",
+          "tests/test_agent_unsent_recovery.py",
+          "tests/test_analysis_work_progress.py",
+          "tests/test_first_result_boundary.py",
+          "tests/test_joint_proposal_control.py",
+          "tests/test_m4_native.py",
+          "tests/test_preparation_environment_recovery.py",
+          "tests/test_prepared_subject_data.py",
+          "tests/test_probability_analysis_v2.py",
+          "tests/test_proposal_rubrics_native.py",
+          "tests/test_resource_inspection_batches.py",
+          "tests/test_resource_research_context.py",
+          "tests/test_rubric_path_recovery.py",
+          "tests/test_scientific_feasibility.py",
+          "src/edara/agent/campaign_budget.py",
+          "src/edara/agent/campaign_pricing.py",
+          "src/edara/agent/campaign_settlement.py",
+          "tests/test_campaign_unsent_settlement.py",
+          "src/edara/agent/scientific_authority.py",
+          "src/edara/agent/scientific_skills.py",
+          "src/edara/agent/research_revision.py",
+          "tests/test_scientific_current_sources.py",
+          "tests/test_scientific_stage_contract.py",
+          "src/edara/agent/resume_state.py",
+          "tests/test_method_parameter_bindings.py",
+          "tests/test_proposal_rubrics_science.py",
+          "tests/test_linked_revision_consumer.py",
+          "tests/test_output_correction_context.py",
+          "tests/test_p222_pilot_audit_boundary.py",
+          "src/edara/agent/scientific_feasibility.py",
+          "tests/test_scientific_source_revision_route.py"
+        ]
+      },
+      "non_goals": [
+        "Original JEV resume",
+        "M5-M7",
+        "GPU, arbitrary builds or general CPU experiment backend"
+      ],
+      "problem": "Verified preparation is not bound to Subject data; probability aggregation and bounded first-round completion lack native contracts.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Prepared Subject data, explicit probability aggregation and first-result boundary"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_agent_evidence_state.py::test_evidence_atomic_sources_conflict_and_gap_history",
           "tests/test_agent_evidence_state.py::test_reviewer_response_cannot_be_rewritten_into_evidence",
           "tests/test_agent_evidence_state.py::test_source_retirement_preserves_independent_branch_and_history",

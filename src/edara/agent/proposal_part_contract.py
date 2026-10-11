@@ -206,6 +206,15 @@ def _scheduled_subject_schema(*, part=False):
     return schema
 
 
+def _bound_subject_schema():
+    from .prepared_subject_data import SUBJECT_SCHEMA
+    schema = _scheduled_subject_schema()
+    schema['properties']['schema_version']['enum'] = [SUBJECT_SCHEMA]
+    schema['properties']['data_binding'] = dict(type='object', additionalProperties=True)
+    schema['required'].append('data_binding')
+    return schema
+
+
 def describe_part(part, *, dependencies=None, work=None, contract_version=VERSION):
     """Return the same machine-readable shape used by initial validation."""
     if contract_version == VERSION_V3:
@@ -453,7 +462,8 @@ def validate_subject_payload(value, *, contract_version=VERSION):
     if contract_version != VERSION:
         raise ArtifactValidationError('Unsupported Proposal part contract version.')
     issues = []
-    _check(value, _scheduled_subject_schema() if value.get('schema_version') == 'edara.subject-api-experiment/v3'
+    _check(value, _bound_subject_schema() if value.get('schema_version') == 'edara.subject-api-experiment/v4'
+        else _scheduled_subject_schema() if value.get('schema_version') == 'edara.subject-api-experiment/v3'
         else _subject_schema(), '/subject_api', 'protocol', issues)
     if not issues:
         _protocol_rules(value, issues)
@@ -514,7 +524,9 @@ def diagnose_assembled(payload, *, candidate_sha256=None, method_sha256=None):
         else:
             _check(payload[name], schema, '/' + name, OWNERS[name], issues)
     if payload.get('execution_target') == 'subject_api':
-        _check(payload.get('subject_api'), _scheduled_subject_schema()
+        _check(payload.get('subject_api'), _bound_subject_schema()
+            if (payload.get('subject_api') or {}).get('schema_version') == 'edara.subject-api-experiment/v4'
+            else _scheduled_subject_schema()
             if (payload.get('subject_api') or {}).get('schema_version') == 'edara.subject-api-experiment/v3'
             else _subject_schema(), '/subject_api', 'protocol', issues)
     elif payload.get('execution_target') == 'local_code' and payload.get('subject_api') is not None:
@@ -849,6 +861,16 @@ def describe_authoring(part, *, dependencies=None, work=None):
         schema['required']=sorted([*schema['required'],'preparation_requirements'])
         result['preparation_contract']='native-preparation/v1'
     result['inherited_bindings'] = inherited
+    if (dependencies or {}).get('prepared_subject_data') is not None:
+        if kind == 'protocol':
+            schema['properties']['protocol'] = _without(schema['properties']['protocol'], {'materials'})
+            schema = _without(schema, {'item_manifest'})
+            result['output_schema'] = schema
+            inherited.update({'/protocol/materials': 'prepared_subject_data.data.materials',
+                '/item_manifest': 'prepared_subject_data.data.items'})
+        if kind == 'analysis':
+            inherited.update({'/analysis_plan/oracle_parameters/population': 'prepared_subject_data.data.truths',
+                '/analysis_plan/oracle_parameters/truth_kind': 'prepared_subject_data.data.truth_kind'})
     result['instruction'] = ('Return only authored fields. Inherited fields are materialized by code; '
         'stable IDs are references and must cover the frozen manifest exactly. '
         'Request scientific revision if the frozen definitions cannot support the intended analysis.')
@@ -899,12 +921,27 @@ def materialize_part(part, authored, dependencies=None, *, work=None):
             raise PartContractError(issues)
         result['analysis_plan'].update(schema_version=PLAN_SCHEMA_V2,
             unit_of_analysis=scientific['sampling']['unit_of_analysis'])
+        prepared = dependencies.get('prepared_subject_data')
+        if prepared is not None:
+            from .prepared_subject_data import population
+            from .probability_analysis_v2 import REGISTRY_ID, validate_authoring_shape
+            plan = result['analysis_plan']
+            if plan['oracle_registry_id'] != REGISTRY_ID or {'population', 'truth_kind'} & plan['oracle_parameters'].keys():
+                raise PartContractError([dict(path='/analysis_plan/oracle_parameters', code='prepared_truth_binding',
+                    message='Use probability v2 and omit inherited population/truth_kind.', owner=kind, kind='structural')])
+            plan['oracle_parameters'].update(population=population(prepared['data']), truth_kind=prepared['data']['truth_kind'])
+            validate_authoring_shape(plan['oracle_parameters'])
         for row, frozen in zip(result['measurements'], scientific['measurements']):
             row['definition'] = frozen['definition']
     elif kind == 'protocol':
         from .subject_api import SUBJECT_EXPERIMENT_SCHEMA_V2
         result['protocol']['schema_version'] = ('edara.subject-api-experiment/v3'
             if dependencies.get('authoring_capabilities') else SUBJECT_EXPERIMENT_SCHEMA_V2)
+        prepared = dependencies.get('prepared_subject_data')
+        if prepared is not None:
+            result['protocol']['materials'] = deepcopy(prepared['data']['materials'])
+            result['item_manifest'] = [dict(item_id=row['item_id'], instruction=row['prompt'],
+                ground_truth_rule='Use the independently source-verified prepared truth.') for row in prepared['data']['items']]
     elif kind == 'procedures':
         expected = [row['step_id'] for row in (work or [])]
         actual = [row['step_id'] for row in result['procedures']]

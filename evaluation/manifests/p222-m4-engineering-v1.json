@@ -1,0 +1,334 @@
+{
+  "baseline": {
+    "path": "evaluation/manifests/p222-m4-baseline-v1.json",
+    "sha256": "bc2c6844e81695adc3b52ef46b455d912d44e5f4b06af3414b1ea6a5d0a39eaa"
+  },
+  "branch": "main",
+  "checks": {
+    "checkpoint_recovery": "passed_after_repairs",
+    "directed": "passed",
+    "direction_evidence_retirement": "passed with full historical audit",
+    "feature_registry": "passed",
+    "first_result_decision": false,
+    "frozen_source_binding": "254 package files and pilot match current source",
+    "full_regression": "not_run",
+    "git_diff_check": "passed",
+    "joint_native": "passed after saved-head repairs and complete offline terminal replay",
+    "live": "ended_before_proposal_capability_gap",
+    "packaging": "unchanged; no wheel or clean-install repeat",
+    "python_ast": "49 changed Python files passed",
+    "saved_boundary_continuation": "passed",
+    "saved_evidence_replay": "both frozen histories passed; no external operations; ledger and raw artifacts unchanged"
+  },
+  "commands": [
+    {
+      "result": "11 passed",
+      "seconds": 8.7,
+      "selector": "probability v2 and legacy registry"
+    },
+    {
+      "result": "19 passed, 1 sandbox hardlink failure",
+      "seconds": 94.42,
+      "selector": "scheduled Subject, probability and Rubrics"
+    },
+    {
+      "result": "6 passed",
+      "seconds": 4.42,
+      "selector": "scheduled Subject escalated retry"
+    },
+    {
+      "result": "1 passed",
+      "seconds": 1.92,
+      "selector": "bound preparation composition"
+    },
+    {
+      "result": "2 passed, 1 deselected",
+      "seconds": 917.39,
+      "selector": "first result fresh topic and changed control node"
+    },
+    {
+      "result": "33 passed",
+      "seconds": 11.91,
+      "selector": "store v2 including projection rebuild historical views"
+    },
+    {
+      "result": "18 passed, 30 deselected",
+      "seconds": 3.61,
+      "selector": "prepared data, probability, schedule and science mock repairs"
+    },
+    {
+      "result": "79 passed, 9 failed",
+      "seconds": 735.59,
+      "selector": "Rubrics, API analysis and stage checkpoints before recovery fix"
+    },
+    {
+      "result": "8 passed, 9 deselected",
+      "seconds": 951.33,
+      "selector": "remaining corrected checkpoint cases"
+    },
+    {
+      "junit": {
+        "external_test_file": "p222-m4-directed-final-v2.xml",
+        "sha256": "9af5920c742eb0dca2ffc87f27d13322860089184089aac4bea5460f2d728dde"
+      },
+      "result": "159 passed, 10 deselected",
+      "seconds": 30.93,
+      "selector": "final directed: store, prepared data, probability v2/legacy, schedule, API analysis, Rubrics, science; not native"
+    },
+    {
+      "junit": {
+        "external_test_file": "p222-m4-saved-continuation-v4.xml",
+        "sha256": "7e26212ed03b6906fd99104acccb7a7182ffb6bfb7a0d7f79993a47d83e24cc6"
+      },
+      "result": "1 passed, 2 deselected",
+      "seconds": 587.5,
+      "selector": "saved first-result decision, actual checkpoint continuation and resume denial"
+    },
+    {
+      "junit": {
+        "external_test_file": "p222-m4-analysis-policy-v2.xml",
+        "sha256": "6f1d9a06ba377f9ae798cd9673c9a6125c9301b5835e651569f86994bfedd3c1"
+      },
+      "result": "43 passed, 4 deselected",
+      "seconds": 3.64,
+      "selector": "joint routing non-native plus v1/v2 analysis work and formatting progress"
+    },
+    {
+      "junit": {
+        "external_test_file": "p222-m4-native-recovery-v2.xml",
+        "sha256": "edec8809fcaaeb8aeffee53140fbe50d9a7b7bc9e422230e48310a7e34e8cf56"
+      },
+      "result": "flow completed; obsolete fixture HTTP assertion failed",
+      "seconds": 2532.57,
+      "selector": "combined native saved-head analysis recovery"
+    },
+    {
+      "junit": {
+        "external_test_file": "p222-m4-native-recovery-v3.xml",
+        "sha256": "0603821b143c0996ef9d9131f57476ddaa01bce5c89ab110250a32dff24663c9"
+      },
+      "result": "1 passed",
+      "seconds": 1971.11,
+      "selector": "combined native saved terminal acquisition receipt and complete offline audit"
+    },
+    {
+      "junit": {
+        "external_test_file": "p222-m4-direction-evidence-v2.xml",
+        "sha256": "46b69c053f9a6020ec205e1de743a59d8a4a745def221a5072bc2fe378473040"
+      },
+      "result": "27 passed, 1 new fixture replay failure",
+      "seconds": 188.12,
+      "selector": "Direction controls and source evidence after the atomic invalidation fix"
+    },
+    {
+      "junit": {
+        "external_test_file": "p222-m4-direction-evidence-v3.xml",
+        "sha256": "ee9eeec34c472593b30ecfda8c5b76512d98d2b51a47b3fb709e184b54b349b8"
+      },
+      "result": "1 passed",
+      "seconds": 95.14,
+      "selector": "Native reconsideration retires source evidence atomically and fully replays"
+    },
+    {
+      "result": "two passed; zero sends/downloads/container operations; same final ledger",
+      "seconds": [
+        18.835337,
+        301.480566
+      ],
+      "selector": "Final frozen live saved-evidence replay"
+    }
+  ],
+  "feature_id": "P222-X6",
+  "head": "93fc6b037187b7528dc4a9368e0d59085ebfc4a6",
+  "historical_evidence_note": "Do not rewrite X5 engineering: its embedded live-index SHA differs from the current live-index; the prior final delivery binds both existing files.",
+  "implementation_commits": [],
+  "live_attempts": [
+    {
+      "instance": "initial",
+      "reason": "Engineering operator pause for proven irreducible selection input; native reason code user_paused.",
+      "run_id": "c5f8ea5e-591a-456d-b04d-775a54173c89",
+      "state_sequence": 306,
+      "status": "paused",
+      "subject_calls": 0,
+      "verification": "full audit passed",
+      "verification_seconds": 43.263
+    },
+    {
+      "continuation": {
+        "changed_package_files": [
+          "edara/agent/task_control.py"
+        ],
+        "instance": "continuation-v3",
+        "mode": "native in-place recovery",
+        "source_state_sequence": 898,
+        "status": "completed_exploration_only"
+      },
+      "instance": "attempt-v2",
+      "reason": "The actual Policy menu omitted an otherwise valid Proposal admission; native direction controls eventually ended exploration. See frozen admission-gap diagnostic.",
+      "repair": "One inspected candidate per round; shared campaign and cumulative download allocation; no scientific answer supplied.",
+      "run_id": "5b0471a1-75d2-4825-ab09-719f6d3ff3c9",
+      "state_sequence": 1039,
+      "status": "completed_exploration_only",
+      "subject_calls": 0,
+      "verification": "full terminal audit and final saved evidence replay passed",
+      "verification_seconds": 298.891
+    }
+  ],
+  "live_index": {
+    "path": "evaluation/manifests/p222-m4-live-index-v1.json",
+    "sha256": "7ba3449df673cd108ebcecd6e9d4f86abde311209cabc7cc0d6c35ad9b7ad0b8"
+  },
+  "live_m4_complete": false,
+  "original_jev": {
+    "automation": "PAUSED",
+    "ledger_sha256": "113b41dca7f4db815f7f9ba68db20577eaa9f328eb25da8a5f7a272546368332",
+    "reason_code": "engineering_failure",
+    "sequence": 9163,
+    "state_sha256": "b7a0ebbd46cbcb910c9dec8b08ab27951c9ab38280816e3ac799ab6b36cb512e",
+    "status": "paused",
+    "unchanged": true
+  },
+  "performance_observation": {
+    "after": {
+      "result_sha256": "6db43722c03fe328a7772ebe32815b957d15e91dcc90d48f8eddfd6bf363e301",
+      "seconds": 18.457229400009965,
+      "state_ref": {
+        "run_id": "bdd4a259-cb56-415f-8a08-eef122a40078",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 574,
+        "sha256": "ea6c8c8a77c98a166d03c656af0d73b886bc3f975961dfa20751c532bf540142"
+      },
+      "unchanged_decision": true
+    },
+    "before": {
+      "result_sha256": "6db43722c03fe328a7772ebe32815b957d15e91dcc90d48f8eddfd6bf363e301",
+      "seconds": 42.79482399999688,
+      "state_ref": {
+        "run_id": "bdd4a259-cb56-415f-8a08-eef122a40078",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 574,
+        "sha256": "ea6c8c8a77c98a166d03c656af0d73b886bc3f975961dfa20751c532bf540142"
+      }
+    },
+    "execution_history_reads": 137,
+    "fixture_session": "abafc4cc5ea6",
+    "function_calls": 27201188,
+    "interpretation": "Repeated history reads across preparation/scientific blockers dominate this joined fixture decision. This measurement is not an end-to-end benchmark or a fixed performance claim; no unrelated cache or broad refactor was added.",
+    "operation": "read-only native_kernel.prepare_turn",
+    "preparation_node_blocker_calls": 47,
+    "resolution": "Minimal readiness and ownership filter moved before preparation blockers; no cache added.",
+    "seconds": 43.5344645,
+    "source_sequence": 574,
+    "sqlite_cumulative_seconds": 15.018,
+    "sqlite_execute_calls": 26110
+  },
+  "protocol": {
+    "path": "evaluation/manifests/p222-m4-protocol-v1.json",
+    "sha256": "61fec248fd4b67cc78b0758759d6b2d8008f30bae5cd7d198c73f31a3471f218"
+  },
+  "remaining": [
+    "Repair the completed-evidence to Proposal menu gap while preserving historical Policy menu reconstruction.",
+    "Choose a compatible new recovery branch or fresh run without rewriting the terminal exploration and its scientific decisions.",
+    "Validate autonomous formal data selection/preparation, independent design Review, real Subject collection, both analyses, result Review and first-result Policy decision. M4 remains incomplete.",
+    "M5-M7 remain outside this delivery; original JEV remains stopped."
+  ],
+  "retained_failures": [
+    {
+      "reason": "Joint fixture lacked analysis.timeout_seconds; corrected fixture.",
+      "test_session": "bebb799b90e6"
+    },
+    {
+      "reason": "Resource discovery preparation incorrectly required a Method scientific definition; fixed pre-Method admission after source verification.",
+      "test_session": "1af81fe6f093"
+    },
+    {
+      "reason": "Joint fixture omitted the scientific acceptance basis for prepared data; added the explicit independent-reference declaration.",
+      "test_session": "8ecd36aeb336"
+    },
+    {
+      "reason": "Rubrics MemoryWorkspace fixture lacked optional store; preserve old in-memory behavior.",
+      "test_session": "c787"
+    },
+    {
+      "reason": "Nine checkpoint restores depended on absent projections while rebuilding history; replay now reconstructs historical views from verified events.",
+      "test_session": "0e85e20e18e9"
+    },
+    {
+      "reason": "First-result all-pause Policy menu incorrectly treated as no legal action; fixed the cycle-action exception. Saved responses retained for recovery regression.",
+      "test_session": "1f99817a0a3d"
+    },
+    {
+      "reason": "Old unit mock used object() for a read view; supplied an explicit empty optional-feature view.",
+      "test_session": "a5fc/1fab"
+    },
+    {
+      "reason": "After the actual recovery fix, old assertions expected retired Skill versions and automatic new capability grants; updated to current successors within original authority.",
+      "test_session": "4499dff1a8e5/768bf750f4bc/d2fd940bc0fd"
+    },
+    {
+      "reason": "Obsolete synthetic fixtures used an incorrect sampling location or a two-call allocation for four calls; replaced by corrected fixtures, not production budget changes.",
+      "result": "interrupted",
+      "test_session": "f7e783d518e2/cf6690a91369"
+    },
+    {
+      "reason": "Fixture truth source data/data.csv did not equal acquired data.csv. Original rejected receipt retained; corrected fixture only.",
+      "result": "interrupted after genuine source verification rejection",
+      "test_session": "038bb6cbdbb1"
+    },
+    {
+      "reason": "Mistyped test file name; corrected selector in the final directed batch.",
+      "result": "zero tests",
+      "test_session": "4ccb01097a27"
+    },
+    {
+      "reason": "Additional saved-fixture continuation test reached the runtime config guard; fixture uses a minimal config. Test now supplies its actual successor Skill registry explicitly.",
+      "result": "1 failed, 2 deselected; 138.06 seconds",
+      "test_session": "9dc6084c101d"
+    },
+    {
+      "reason": "Additional continuation fixture supplied a partial fake package manifest. Test now supplies a complete current package manifest; production compatibility rules are unchanged.",
+      "result": "1 failed, 2 deselected; 236.61 seconds",
+      "test_session": "da4a79007814"
+    },
+    {
+      "reason": "Checkpoint copy, prefix audit and child audit succeeded with zero new calls. Final check used full runtime.open_store on a primitive fixture without a physical topic file; changed the test to its original StateStore entry point.",
+      "result": "1 failed, 2 deselected; 422.32 seconds",
+      "test_session": "84bed1a7aafd"
+    },
+    {
+      "reason": "Joint native history completed source-bound preparation, design and independent whole Review. Before first Subject send, the fake ContentPort lacked the required shared campaign ledger. Production live ports already bind this ledger. The corrected fixture adds both ledger and bind_request, then reuses an independent copy of the exact saved pending head.",
+      "result": "1 failed; 2852.73 seconds",
+      "test_session": "abafc4cc5ea6"
+    },
+    {
+      "reason": "After four source-bound Subject calls, analysis generation rejected full-input work policy v2. Fixed analysis progress and formatting admission to bind the actual frozen v1 or v2 policy; next recovery retains all four responses.",
+      "result": "1 failed; 404.81 seconds",
+      "test_session": "48121fddedbe"
+    },
+    {
+      "reason": "Related routing regression exposed old minimal mocks without store/view/reference for optional consumers. Fixed explicit fixture contexts; no production weakening.",
+      "result": "22 passed, 3 failed, 4 deselected; 4.35 seconds",
+      "test_session": "9ffb70fb6c92"
+    },
+    {
+      "reason": "The recovered joint chain reached the atomic first-result decision and pause at #707 with the same four Subject calls. Its in-memory fixture still asserted a new HTTP call in the current process. Corrected the assertion to inspect the preserved successful acquisition record, and replay the saved terminal state without resuming or collecting again.",
+      "result": "1 failed; 2532.57 seconds",
+      "test_session": "5f3eb996a797"
+    },
+    {
+      "reason": "Sandbox denied Windows durable blob hardlink publication; escalated same-scope rerun.",
+      "result": "26 failed, 2 passed; 10.84 seconds",
+      "test_session": "0df287423b03"
+    },
+    {
+      "reason": "Direction evidence invalidation and native control passed, but the new test replaced the Kernel for all historical turns. Scope its synthetic menu to the new control turn so full audit retains original historical decisions.",
+      "result": "27 passed, 1 failed; 188.12 seconds",
+      "test_session": "375dfb2f756d"
+    }
+  ],
+  "rollback_commits": [],
+  "schema_version": "edara.engineering-record/v1",
+  "scientific_validity": "not_established",
+  "status": "engineering_passed_live_incomplete",
+  "test_boundary": "All pytest batches use tools/test_runner.py and the external test root. Batches overlap; do not sum them as unique tests or describe repaired reruns as a failure-free full regression."
+}

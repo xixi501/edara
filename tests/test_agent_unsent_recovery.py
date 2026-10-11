@@ -110,6 +110,35 @@ def test_wait_record_cannot_reset_deadline(tmp_path,monkeypatch):
             store.commit(store.head(),CommitBatch((StateUpdate('connection_recovery',call,store.put_object('connection_recovery',row)),)))
 
 
+@pytest.mark.parametrize('boundary',[1001.0,1600.0])
+def test_clock_crossing_wait_boundary_never_sleeps_negative(tmp_path,monkeypatch,boundary):
+    store,_,call,_=setup(tmp_path,monkeypatch)
+    with store:
+        manager=recovery.ConnectionRecovery(store,call)
+        manager.before_attempt()
+        manager.finish('failed',TimeoutError())
+        row=manager.row()
+        manager.save(row | dict(next_attempt_at=boundary))
+        ticks=iter((boundary-.02,boundary-.01,boundary+.01))
+        manager.clock=lambda:next(ticks,boundary+.01)
+        sleeps=[]
+        def sleep(seconds):
+            assert 0<seconds<=1
+            sleeps.append(seconds)
+        manager.sleep=sleep
+        if boundary==1600:
+            with pytest.raises(recovery.ConnectionUnavailable):manager.before_attempt()
+            assert manager.row()['attempts']==1
+        else:
+            manager.before_attempt()
+            assert manager.row()['attempts']==2
+            manager.finish('success')
+        assert len(sleeps)==1
+        assert manager.row()['deadline']==1600
+        assert store.view().get('model_calls',call)['phase']=='prepared'
+        assert store.verify()['verdict']=='passed'
+
+
 def test_certificate_error_is_not_automatically_retried(tmp_path,monkeypatch):
     store,ledger,call,now=setup(tmp_path,monkeypatch)
     state=c.sockets(monkeypatch,'cert')

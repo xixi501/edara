@@ -54,6 +54,10 @@ def admit_request(view,request):
         issues=preparation_source_issues(view,source_ref)
         if issues:raise PreparationBlocked(issues)
         source=view.read_object(source_ref)
+        # Discovery profiling precedes Method authoring and has its own priced
+        # preparation admission. It cannot have a scientific definition yet.
+        if source['schema_version']=='edara.resource-preparation-requirement/v1':
+            return
         method=source_ref if source['schema_version'].startswith('edara.method-design/') else artifact(view,source['method_sha256'])[0]
         data=records(view,sources_for(view,method))['science.define'][2]
         from .model_budget_state import read_model_authorization

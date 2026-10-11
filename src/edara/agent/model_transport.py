@@ -64,7 +64,10 @@ def _frozen_response_alias(view, *, base_url, model_id, response_model):
         config = json.loads(view.read_blob(ObjectRef.parse(read_task_root(view)['config_capsule'])))
     except (ValueError, UnicodeError):
         return False
-    if not isinstance(config, dict) or config.get('schema_version') != 'edara.api-research-config/v2':
+    if not isinstance(config, dict) or not (
+            config.get('schema_version') == 'edara.api-research-config/v2'
+            or config.get('schema_version') == 'edara.api-research-config/v1'
+            and config.get('resource_discovery') is not None):
         return False
     # A campaign may grow, but only this run's captured role and aliases authorize consumption.
     if not any(role['base_url'] == base_url and role['identity']['model_id'] == model_id
@@ -599,11 +602,33 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         prepared=view.get('skill_invocations',self._operation_prefix)
         return None if prepared is None else material_view(view,prepared['invocation'])
 
+    def proposal_rubrics_materials(self):
+        from .proposal_rubrics_native import review_binding
+        view = self.transport.journal.store.view()
+        prepared = view.get('skill_invocations', self._operation_prefix)
+        return {} if prepared is None else review_binding(view, prepared['invocation'])
+
+    def proposal_author_coverage(self, materials):
+        from .proposal_rubrics_native import author_coverage
+        view = self.transport.journal.store.view()
+        prepared = view.get('skill_invocations', self._operation_prefix)
+        return {} if prepared is None else author_coverage(view, prepared['invocation'], materials)
+
     def preparation_materials(self):
         from .preparation_materials import material_view
         view = self.transport.journal.store.view()
         prepared = view.get('skill_invocations', self._operation_prefix)
         return None if prepared is None else material_view(view, prepared['invocation'], self.role)
+
+    def prepared_subject_config(self):
+        from .prepared_subject_data import effective
+        return effective(self.transport.journal.store.view())
+
+    def prepared_subject_data(self):
+        from .prepared_subject_data import available
+        view = self.transport.journal.store.view()
+        prepared = view.get('skill_invocations', self._operation_prefix)
+        return None if prepared is None else available(view, prepared['invocation'])
 
     def research_goal(self):
         from .design_context_coverage import goal_context
@@ -721,8 +746,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         view = self.transport.journal.store.view()
         prepared = view.get('skill_invocations', self._operation_prefix)
         if prepared is not None:
-            from .work_successor import SUPPORTED, PROFILE
-            if prepared['skill_spec']['skill_version'] == SUPPORTED.get(prepared['invocation']['capability_id']):
+            from .work_successor import readable_skill, PROFILE
+            if readable_skill(prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']):
                 return PROFILE
         return None
 
@@ -754,7 +779,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                     ('proposal.experiment.design', 'v15'): 'proposal-parts/v9',
                     ('proposal.design.revise', 'v11'): 'proposal-parts/v9',
                     ('proposal.experiment.design', 'v16'): 'proposal-parts/v10',
-                    ('proposal.design.revise', 'v12'): 'proposal-parts/v10'}
+                    ('proposal.design.revise', 'v12'): 'proposal-parts/v10',
+                    ('proposal.experiment.design', 'v17'): 'proposal-parts/v11',
+                    ('proposal.design.revise', 'v13'): 'proposal-parts/v11'}
         expected = None if prepared is None else versions.get((
             prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']))
         if expected is None:
@@ -766,9 +793,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         if (not body.get('operation', '').startswith('proposal.composition.')
                 or composition.get('implementation') != expected):
             raise StateStoreError('Proposal part lacks its frozen composition request.')
-        if expected in {'proposal-parts/v7', 'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10'} and (self.research_work_policy() is None or composition.get('work_policy') != self.research_work_policy()):
+        if expected in {'proposal-parts/v7', 'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10', 'proposal-parts/v11'} and (self.research_work_policy() is None or composition.get('work_policy') != self.research_work_policy()):
             raise StateStoreError('Development Proposal lacks its frozen work policy.')
-        if expected in {'proposal-parts/v6', 'proposal-parts/v7', 'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10'} and composition.get('purpose') == 'dependency_coverage':
+        if expected in {'proposal-parts/v6', 'proposal-parts/v7', 'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10', 'proposal-parts/v11'} and composition.get('purpose') == 'dependency_coverage':
             if (self.role != 'scientific_reviewer' or not self._authorized_output(max_tokens, legacy={32768})
                     or composition.get('role') != self.role or composition.get('accounting_owner') != 'execution'):
                 raise StateStoreError('Dependency coverage requires its frozen independent Reviewer capacity.')

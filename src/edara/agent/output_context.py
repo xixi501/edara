@@ -15,6 +15,10 @@ def plans_for(view, operation):
 
 
 def route(view, plan):
+    call=view.get('model_calls',plan['call_id']) if plan.get('call_id') else None
+    if call is not None:
+        from .preparation_delivery import repair_available
+        if not repair_available(view,view.read_object(ObjectRef.parse(call['request_ref']))):return None
     # Compact regeneration has its own finite allowance; it never consumes the
     # scientific Skill's model-output failures or resends a truncated request.
     return 'context.output_compact' if len(plans_for(view, plan['operation_id'])) <= 3 else None

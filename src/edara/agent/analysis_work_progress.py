@@ -1,12 +1,13 @@
-"""Source-bound analysis repair admission for explicitly selected generation v2."""
+"""Source-bound analysis repair under the frozen v1 or v2 work policy."""
 import json
 from .store_v2 import ObjectRef, StateStoreError, digest
-from .research_work_policy import POLICY, effective, request_progress, admit
+from .research_work_policy import POLICY, FULL_POLICY, effective, request_progress, admit
 from .proposal_contracts import ZERO_SHA256
 
 
 def progress(view, call, *, format_feedback=None):
-    if effective(view, call) != POLICY:
+    policy = effective(view, call)
+    if policy not in (POLICY, FULL_POLICY):
         raise StateStoreError('Development analysis requires its frozen work policy.')
     inputs = call['inputs']
     from . import api_analysis as contract
@@ -53,7 +54,7 @@ def progress(view, call, *, format_feedback=None):
         issues = [dict(path=key, code='invalid_format') for key in format_feedback['errors']]
         action = 'repair_format'
     return request_progress(lineage=view.state_ref.run_id,role=role,purpose='analysis_implementation',
-        identities=['code'],bindings=bindings,action=action,obligations=issues)
+        identities=['code'],bindings=bindings,action=action,obligations=issues,policy=policy)
 
 
 def format_recovery_enabled(view, call):
@@ -61,7 +62,7 @@ def format_recovery_enabled(view, call):
         return False
     prepared = view.get('skill_invocations', call['invocation_id'])
     return (prepared is not None and prepared['skill_spec']['skill_version'] == 'v3'
-        and effective(view, call) == POLICY)
+        and effective(view, call) in (POLICY, FULL_POLICY))
 
 
 def invocation_progress(view, call):
@@ -94,7 +95,7 @@ def prior_attempts(view, call):
 def admitted_material(view,call):
     value=invocation_progress(view,call)
     admit(value,prior_attempts(view,call))
-    return dict(work_policy=POLICY,work_progress=value)
+    return dict(work_policy=effective(view,call),work_progress=value)
 
 
 def validate_request(view,request,call):

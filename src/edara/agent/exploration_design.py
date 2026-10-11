@@ -363,7 +363,7 @@ def project_joint_package(skill, call):
     if view['schema_version'] not in {
         c.PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
         c.PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA,
-        c.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA,
+        c.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA, "edara.proposal-evidence-view/v5",
     }:
         raise ArtifactValidationError('Joint package is restricted to exploratory material.')
     _validate_design_chain(candidate=candidate, method=method, experiment=experiment, evidence_view=view)

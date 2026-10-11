@@ -351,6 +351,9 @@ def _review_rule(value: object, context: str) -> tuple[str, Mapping[str, object]
 
 
 def validate_proposal_evidence_view(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.proposal-evidence-view/v5':
+        from .proposal_evidence_v5 import validate
+        return validate(value)
     native = isinstance(value, dict) and value.get('schema_version') in {
         PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
         PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA,
@@ -518,6 +521,9 @@ def build_proposal_model_input(value: object) -> dict[str, object]:
     projection removes machine-only object references and makes the one common
     quote/statement equality explicit without changing either source string.
     """
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.proposal-evidence-view/v5':
+        from .proposal_evidence_v5 import model_input
+        return model_input(value)
     view = validate_proposal_evidence_view(value)
     rows = []
     for item in view["evidence"]:
@@ -1603,6 +1609,10 @@ def build_proposal_issue_from_finding(
 ) -> dict[str, object]:
     """Map a reviewer finding through the immutable code-owned rule table."""
 
+    if isinstance(finding, dict) and 'criterion_id' in finding:
+        from .proposal_rubrics_review import build_issue
+        return build_issue(finding, candidate_sha256=candidate_sha256, allowed_rules=allowed_rules)
+
     raw = _exact(
         finding,
         {"evidence_ids", "message", "rule_id"},
@@ -1632,6 +1642,9 @@ def build_proposal_issue_from_finding(
 
 
 def _issue(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and 'criterion_id' in value:
+        from .proposal_rubrics_review import validate_issue
+        return validate_issue(value)
     raw = _exact(
         value,
         {"candidate_sha256", "evidence_ids", "failure_class", "issue_id", "message", "owner_path", "required_action", "rule_id", "status", "target_paths"},
@@ -1669,6 +1682,9 @@ def _issue(value: object) -> dict[str, object]:
 
 
 def validate_proposal_issue_ledger(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.proposal-issue-ledger/v3':
+        from .proposal_rubrics_review import validate_ledger
+        return validate_ledger(value)
     raw = _exact(
         value,
         {
@@ -2372,7 +2388,7 @@ def build_proposal_design_review_binding(
     exploratory = (
         view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA
         or (
-            view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA
+            view["schema_version"] in {PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA, "edara.proposal-evidence-view/v5"}
             and view.get("evidence_status") == "inconclusive"
         )
     )
@@ -2795,10 +2811,18 @@ def validate_proposal_evidence_source_bindings(
     *,
     evidence_prefix_verdict: object,
     evidence_sources: object,
+    read_source=None,
 ) -> dict[str, object]:
     """Rebuild and compare the W12 view against its accepted W11 source artifacts."""
 
     view = validate_proposal_evidence_view(evidence_view)
+    if view['schema_version'] == 'edara.proposal-evidence-view/v5':
+        from .proposal_evidence_v5 import _legacy, verify_sources
+        if read_source is None:
+            raise ArtifactValidationError('Conditional Evidence requires its canonical source reader.')
+        validate_proposal_evidence_source_bindings(_legacy(view),
+            evidence_prefix_verdict=evidence_prefix_verdict, evidence_sources=evidence_sources)
+        return verify_sources(view, read_source)
     sources = dict(evidence_prefix_verdict=evidence_prefix_verdict, evidence_sources=evidence_sources)
     if view['schema_version'] in {
         PROPOSAL_EVIDENCE_VIEW_V2_SCHEMA,
@@ -2928,6 +2952,7 @@ def evaluate_proposal_prefix(
     issue_ledger: object,
     obligation_state: object,
     evaluator_identity: Mapping[str, object],
+    read_source=None,
 ) -> dict[str, object]:
     """Derive the proposal-prefix verdict from validated, cross-bound artifacts."""
 
@@ -2937,6 +2962,7 @@ def evaluate_proposal_prefix(
         evidence_view,
         evidence_prefix_verdict=evidence_prefix_verdict,
         evidence_sources=evidence_sources,
+        read_source=read_source,
     )
     candidates = validate_hypothesis_set(hypothesis_set)
     review = validate_hypothesis_review(hypothesis_review)
@@ -2988,7 +3014,7 @@ def evaluate_proposal_prefix(
     exploratory = (
         view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V3_SCHEMA
         or (
-            view["schema_version"] == PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA
+            view["schema_version"] in {PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA, "edara.proposal-evidence-view/v5"}
             and view.get("evidence_status") == "inconclusive"
         )
     )

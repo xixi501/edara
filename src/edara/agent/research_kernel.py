@@ -71,7 +71,9 @@ class ResearchEvidenceAgentKernel:
             returned_to_proposal = bool(evidence_returns(self.context.store.view)) and not any(
                 n['capability_id'].startswith('proposal.') and n['state'] not in {'invalidated','superseded'}
                 for n in plan['nodes'])
-            if active_discovery(plan) or active_atomization(plan, source=self.context.store) or supplement or human_supplement or repairs or designs or selected_material_node or returned_to_proposal:
+            completed_admission = (self._evidence_admission(plan)
+                                   if self._completed_admission_enabled() else None)
+            if active_discovery(plan) or active_atomization(plan, source=self.context.store) or supplement or human_supplement or repairs or designs or selected_material_node or returned_to_proposal or completed_admission is not None:
                 if human_supplement:
                     from .discovery_planning import proposal_recovery_nodes, selected_node
                     from .research_evidence_skills import EVIDENCE_COVERAGE_CAPABILITY
@@ -90,7 +92,7 @@ class ResearchEvidenceAgentKernel:
                           atom_choices(self.context) if active_atomization(plan, source=self.context.store) else choices(self.context))
                 drafts += repairs
                 drafts += designs
-                admission = self._evidence_admission(plan)
+                admission = completed_admission or self._evidence_admission(plan)
                 if admission is not None and supplement:
                     from .evidence_planning import supplementation_exhausted
                     if supplementation_exhausted(self.context):
@@ -350,6 +352,16 @@ class ResearchEvidenceAgentKernel:
             return False
         return True
 
+    def _completed_admission_enabled(self):
+        # Historical Policy menus are reconstructed with their frozen source
+        # identity. Only the new consumer exposes the completed frontier.
+        manifest = getattr(self.context.store, 'source_manifest', None)
+        if manifest is None or 'package_sources' not in manifest:
+            return True
+        from .runtime import package_sources
+        return (manifest['package_sources'].get('agent/research_kernel.py')
+                == package_sources()['agent/research_kernel.py'])
+
     def _scoped_evidence_admission(self):
         manifest = getattr(self.context.store, 'source_manifest', None)
         if manifest is None or 'package_sources' not in manifest:
@@ -358,6 +370,7 @@ class ResearchEvidenceAgentKernel:
         # Saved Policy menus retain their original admission semantics.
         return (manifest['package_sources'].get('agent/research_kernel.py')
                 in {package_sources()['agent/research_kernel.py'],
+                    'f4aefe50ca0e7e1383893d0b491e736ede19beaee2b872c73f7229c6616b4e20',
                     '79e2525b28c146a820cd64cc1bab9fc445c6237306620e2cb961b7e8490858d9',
                     '8151e1f912b0c73fbc361b3fee933eb9034f62fe3dc644bdfadfaddb64e804a0'})
 
@@ -371,6 +384,7 @@ class ResearchEvidenceAgentKernel:
         from .runtime import package_sources
         return (manifest['package_sources'].get('agent/research_kernel.py')
                 in {package_sources().get('agent/research_kernel.py', 'unavailable'),
+                    'f4aefe50ca0e7e1383893d0b491e736ede19beaee2b872c73f7229c6616b4e20',
                     '79e2525b28c146a820cd64cc1bab9fc445c6237306620e2cb961b7e8490858d9'})
 
     def _admission_coverage(self, plan, completion):
@@ -607,6 +621,10 @@ class ResearchEvidenceAgentKernel:
                 if original['capability_id'] != capability_id:
                     raise ArtifactValidationError('Repair capability differs from its original attempt.')
                 return PreparedSkillInvocation(inputs=bound(original['inputs']))
+        from .resource_discovery import CAPABILITIES as RESOURCE_CAPABILITIES
+        if capability_id in RESOURCE_CAPABILITIES:
+            from .resource_selection import inputs
+            return PreparedSkillInvocation(inputs=bound(inputs(view,ready[0])))
         from .scientific_feasibility import CAPABILITIES as SCIENCE_CAPABILITIES
         if capability_id in SCIENCE_CAPABILITIES:
             from .scientific_feasibility import inputs as scientific_inputs
@@ -651,6 +669,10 @@ class ResearchEvidenceAgentKernel:
         return self.coordinator_for(context, call["capability_id"]).reduce_execution(context, execution)
 
     def coordinator_for(self, context, capability_id):
+        from .resource_discovery import CAPABILITIES as RESOURCE_CAPABILITIES
+        if capability_id in RESOURCE_CAPABILITIES:
+            from .resource_selection import Coordinator
+            return Coordinator()
         from .scientific_feasibility import CAPABILITIES as SCIENCE_CAPABILITIES
         if capability_id in SCIENCE_CAPABILITIES:
             from .scientific_feasibility import Coordinator
@@ -694,9 +716,24 @@ def native_kernel(view):
     """Choose rules from the frozen task target, never from a caller's preference."""
     if view.get('run_control', 'current') is not None:
         from .run_control import control_config
+        if control_config(view)['target']=='resource-preparation':
+            from .native_routing import native_routing_context
+            return ResourcePreparationKernel(native_routing_context(view))
         if control_config(view)['target'] in {'proposal-prefix', 'exploratory-experiment'}:
             from .native_routing import native_routing_context
             from .proposal_kernel import ProposalAgentKernel
             return ProposalAgentKernel(native_routing_context(view))
     from .native_routing import native_routing_context
     return ResearchEvidenceAgentKernel(native_routing_context(view) if view.get('run_control', 'current') is not None else None)
+
+
+class ResourcePreparationKernel(ResearchEvidenceAgentKernel):
+    kernel_id='resource-preparation-kernel-v1'
+    def prepare_turn(self,*,plan,_skip_context_management=False):
+        management = None if _skip_context_management else self.prepare_context_management_turn(plan)
+        if management is not None:
+            return management
+        from .preparation_selection import prepare_turn as prepare
+        from .resource_selection import prepare_turn as discover
+        prepared=prepare(self,plan)
+        return prepared if prepared is not None else discover(self,plan,standalone=True)

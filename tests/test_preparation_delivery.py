@@ -56,6 +56,18 @@ def test_preparation_does_not_double_output_or_replenish_transfer():
     assert not transport_allowance(view,old,1)
 
 
+def test_output_route_stops_at_original_delivery_allowance(monkeypatch):
+    from edara.agent import output_context
+    view=View();first=view.add('original:model:proposer:0',phase='received')
+    original_get=view.get
+    view.get=lambda collection,key:first if collection=='model_calls' else original_get(collection,key)
+    monkeypatch.setattr(output_context,'plans_for',lambda view,operation:[])
+    plan=dict(call_id=first['call_id'],operation_id='original:model:proposer:0')
+    assert output_context.route(view,plan)=='context.output_compact'
+    view.add('original:model:proposer:0:output:repair',phase='received')
+    assert output_context.route(view,plan) is None
+
+
 def test_full_preparation_funding_rejects_before_spending(tmp_path,monkeypatch):
     from test_work_continuation import setup
     from edara.agent.work_continuation import budget_evidence,check_money

@@ -205,6 +205,9 @@ def evidence_relation_direct_refs(view, *, role, invocation_id):
 
 def bound_model_input(view, *, role, invocation_id):
     """Return a model prompt whose complete scientific input is already explicit."""
+    from .resource_selection import model_input as resource_input
+    resource=resource_input(view,role=role,invocation_id=invocation_id)
+    if resource is not None:return resource
     from .scientific_dialogue_skills import model_input as dialogue_model_input
     dialogue = dialogue_model_input(view, role=role, invocation_id=invocation_id)
     if dialogue is not None:
@@ -245,7 +248,7 @@ def validate_bound_model_input(binding, *, system, prompt):
 def context_sources(view, *, role, invocation_id=None, catalog=None):
     """Reviewer retrieval follows this invocation, never the whole run history."""
     prepared = view.get('skill_invocations', invocation_id) if invocation_id else None
-    if role != 'policy' and prepared is not None and prepared['invocation']['capability_id'].startswith(('analysis.','preparation.','science.')):
+    if role != 'policy' and prepared is not None and prepared['invocation']['capability_id'].startswith(('analysis.','preparation.','science.','resource.')):
         # Analysis prompts carry their frozen inputs. Independent recomputation
         # must never retrieve the primary implementation or its answers.
         return set(), set()
@@ -439,9 +442,9 @@ class NativeResearchContext:
             if not current(view):
                 raise StateStoreError('Staged context lacks prospective cycle authority.')
             wire_encoding = LITERAL_WIRE
-        from .work_successor import SUPPORTED
-        readable_parts = role == 'proposer' and prepared is not None and prepared['skill_spec']['skill_version'] == SUPPORTED.get(
-            prepared['invocation']['capability_id'])
+        from .work_successor import readable_skill
+        readable_parts = role == 'proposer' and prepared is not None and readable_skill(
+            prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version'])
         if readable_parts:
             from .context_encoding import LITERAL_WIRE
             wire_encoding = LITERAL_WIRE

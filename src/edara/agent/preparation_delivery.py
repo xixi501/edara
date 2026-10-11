@@ -36,9 +36,20 @@ def binding(view, request):
     requirement['environment'].pop('resource_id',None)
     requirement['environment']['wheels']=[{k:v for k,v in item.items() if k!='resource_id'} for item in requirement['environment']['wheels']]
     # The operation/node/batch name and grants do not replenish a delivery budget.
-    return dict(profile='native-preparation/v1',requirement=requirement,
+    result=dict(profile='native-preparation/v1',requirement=requirement,
                 phase=call['capability_id'],
                 program_sha256=call['inputs']['previous_sha256'] if call['capability_id']=='preparation.review' else None)
+    from . import preparation_workspace as workspace
+    if workspace.enabled(spec):
+        requirement['acceptance']=[{k:v for k,v in rule.items() if k!='rule_id'} for rule in requirement['acceptance']]
+        read=lambda sha:view.get('research_artifacts',sha)
+        previous=read(call['inputs']['previous_sha256'])
+        revision=(workspace.generation_metadata(read,spec,previous)['revision']
+                  if call['capability_id']=='preparation.generate' else previous['revision'])
+        result.update(profile='native-preparation/v2',code_revision=revision)
+        if call['capability_id']=='preparation.review':
+            result['program_sha256']=digest(previous['files'])
+    return result
 
 
 def admit(view, request):
@@ -59,6 +70,17 @@ def admit(view, request):
     for old in prior.values():
         if old['parameters']!=request['parameters'] or old['model_identity']!=request['model_identity']:
             raise StateStoreError('Preparation repair cannot change its frozen model parameters or output limit.')
+
+
+def repair_available(view,request):
+    """Do not offer another output repair after the frozen delivery allowance."""
+    fixed=binding(view,request)
+    if fixed is None:return True
+    operations=set()
+    for _,ref in view.references('model_calls'):
+        call=view.read_object(ref);old=view.read_object(ObjectRef.parse(call['request_ref']))
+        if binding(view,old)==fixed:operations.add(old['operation_id'])
+    return len(operations)<2
 
 
 def transport_allowance(view,call,index):
@@ -89,8 +111,10 @@ def facts(view,request):
                    if p['base_url']==role['base_url'] and p['model']==role['identity']['model_id'])
         unit=(_priced_microusd(role['request_input_token_bound'],price['input_microusd_per_million_tokens'])+
               _priced_microusd(parameters['max_tokens'],price['output_microusd_per_million_tokens']))
+        versions=3 if fixed['profile']=='native-preparation/v2' else 1
         roles[name]=dict(identity=role['identity'],parameters=parameters,
-            input_bound=role['request_input_token_bound'],max_deliveries=2,transport_replacements=1,cost_upper_microusd=3*unit)
+            input_bound=role['request_input_token_bound'],max_deliveries=2*versions,
+            transport_replacements=versions,cost_upper_microusd=3*versions*unit)
     name='proposer' if fixed['phase']=='preparation.generate' else 'scientific_reviewer'
     frozen=roles[name]
     actual=request['parameters']
@@ -168,9 +192,10 @@ def remaining_upper(view,segment,request):
         call=view.read_object(ref)
         previous=view.read_object(ObjectRef.parse(call['request_ref']))
         fixed=binding(view,previous)
-        if fixed is None or fixed['requirement']!=segment['binding']['requirement']:continue
+        if fixed is None or fixed['requirement']!=segment['binding']['requirement'] or fixed['profile']!=segment['binding']['profile']:continue
         if call['phase'] not in {'dispatched','received','committed'}:continue
         # Replacement calls have distinct durable rows; count each row once.
         sent[fixed['phase']]+=1
-    return sum(max(0,3-sent[cap])*segment['roles'][role]['cost_upper_microusd']//3
+    return sum(max(0,(r:=segment['roles'][role])['max_deliveries']+r['transport_replacements']-sent[cap])
+               *r['cost_upper_microusd']//(r['max_deliveries']+r['transport_replacements'])
                for cap,role in [('preparation.generate','proposer'),('preparation.review','scientific_reviewer')])

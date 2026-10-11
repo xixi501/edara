@@ -108,6 +108,9 @@ def scientific_instructions(kind, contract):
 
 
 def materialize_response(kind, raw, inputs):
+    if inputs['composition']['implementation'] == 'proposal-parts/v11':
+        from .proposal_parts_v11 import materialize_response as rubric_response
+        return rubric_response(kind, raw, inputs)
     if isinstance(raw, dict) and set(raw) == {'scientific_revision_required'}:
         reason = raw['scientific_revision_required']
         if not isinstance(reason, str) or not reason.strip():
@@ -259,9 +262,13 @@ class OwnedRunner(_DraftRunner):
         generic_limit = output_limit(self.port.model, previous=None if previous is None else dict(previous, requested_max_tokens=limit, status='invalid')) if self.development else None
         if generic_limit is not None:
             limit = generic_limit
-        elif self.implementation == 'proposal-parts/v10':
+        elif self.implementation in {'proposal-parts/v10', 'proposal-parts/v11'}:
             limit = min(limit, LIMITS[0])
         repair = previous.get('field_repair') if previous else None
+        if self.implementation == 'proposal-parts/v11':
+            repair = None
+            if previous:
+                previous = {k:v for k,v in previous.items() if k not in {'field_repair','unvalidated_candidate'}}
         if repair is None and previous and previous.get('unvalidated_candidate') is not None:
             try:
                 repair = field_repair_plan(kind, previous['unvalidated_candidate'],
@@ -278,7 +285,7 @@ class OwnedRunner(_DraftRunner):
                 self.fail('Proposal composition exhausted its twelve extra recovery calls.')
             if previous and previous['status'] == 'truncated':
                 generic = output_limit(self.port.model, previous=dict(previous, requested_max_tokens=limit)) if self.development else None
-                limit = (generic if generic is not None else limit if self.implementation == 'proposal-parts/v10'
+                limit = (generic if generic is not None else limit if self.implementation in {'proposal-parts/v10', 'proposal-parts/v11'}
                          else LIMITS[min(LIMITS.index(limit) + 1, len(LIMITS)-1)])
             logical = dict(original_inputs=self.inputs, dependencies=dependencies,
                 composition=dict(implementation=self.implementation, root_sha256=self.root, node_id=node,
@@ -391,7 +398,7 @@ class OwnedRunner(_DraftRunner):
             previous = dict(status=status, diagnostic=error, diagnostics=issues, candidate_source_call_id=call_id)
             if self.development:
                 previous['requested_max_tokens'] = limit
-            if repair is None and raw is not None:
+            if repair is None and raw is not None and self.implementation != 'proposal-parts/v11':
                 try:
                     repair = field_repair_plan(kind, raw, issues, source_call_id=call_id,
                         dependencies=dependencies, work=work)

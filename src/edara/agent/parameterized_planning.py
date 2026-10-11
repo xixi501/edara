@@ -101,6 +101,13 @@ def bind_selection(view, action, ids):
             + ' Copy exact materials[].material_id values for this Skill; internal binding references are not selectable.')
     selected = [available[key] for key in sorted(ids)]
     capability = action['capability_id']
+    resources=[m for m in selected if any(v.startswith('resource:') for v in m['binding']['material_ids'])]
+    if resources:
+        if len(selected)!=1 or len(resources[0]['binding']['material_ids'])!=1:
+            raise ArtifactValidationError('Resource selection requires one frozen request.')
+        binding=resources[0]['binding'];key=binding['material_ids'][0].removeprefix('resource:')
+        if not re.fullmatch('[0-9a-f]{64}',key):raise ArtifactValidationError('Invalid resource material identity.')
+        return dict(node_id='node-resource-'+key,capability_id=capability,dependencies=binding['dependencies'],state='pending'),binding['material_ids']
     scientific=[m for m in selected if any(v.startswith('science:') for v in m['binding']['material_ids'])]
     if scientific:
         if len(selected)!=1 or len(scientific[0]['binding']['material_ids'])!=1:

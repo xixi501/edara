@@ -129,12 +129,14 @@ def reconcile(store,*,created_at):
     view=store.view()
     if pending_turn(view) is not None:return False
     from .preparation_revision import _safe_model_boundary
-    if not findings(view):return False
-    _safe_model_boundary(view)
+    current=findings(view)
+    if not current:return False
     prior={view.read_object(r)['origin']['record_ref']['sha256']
         for _,r in view.references('revision_requests') if r.object_schema in {SCHEMA,MIXED_SCHEMA,SOURCE_SCHEMA}}
-    for _,ref,issues in findings(view):
+    for _,ref,issues in current:
         if ref.sha256 in prior or revision_schema(issues) is None:continue
+        # Only new work needs a settled boundary; no-ops must not mask recovery.
+        _safe_model_boundary(view)
         value=build(view,ref.sha256,created_at=created_at)
         record=store.put_object('revision_request',value)
         store.commit(view.state_ref,CommitBatch((StateUpdate('revision_requests',value['request_id'],record),),

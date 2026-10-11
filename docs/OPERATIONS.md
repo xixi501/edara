@@ -1,6 +1,102 @@
 # 配置、运行、恢复与审计
 
-本文件说明操作方式；研究顺序及授权预算见 [长期计划](plan.md)，领域规则见 [架构](ARCHITECTURE.md)。原始 run、来源、响应和费用放在仓库外。P24-X18/P24-X19 已完成离线工程验收，结果见 [恢复验收](../evaluation/manifests/p24-x18-x19-recovery-acceptance-v1.json)。当前已授权真实续接至设计复核；按下述流程继承稳定成果、登记设计停止条件并继续，Subject 采集仍未放行。
+本文件说明操作方式；研究顺序及授权预算见 [长期计划](plan.md)，领域规则见 [架构](ARCHITECTURE.md)。原始 run、来源、响应和费用放在仓库外。P24-X18/P24-X19 已完成离线工程验收，结果见 [恢复验收](../evaluation/manifests/p24-x18-x19-recovery-acceptance-v1.json)。此前至设计复核的真实续接授权属于历史阶段；原 JEV run、原账本和自动跟进继续停止。P222-X6 的新 topic 任务具有独立的首轮实验授权和新 campaign。
+
+## P222-X6：从 topic 执行一次实验
+
+调用 `runtime_config.template('exploratory-experiment', proposal_rubrics=True, policy_source_context=True, preparation_workspace=True, resource_discovery=True, prepared_subject_data=True)`，填写重新核实的模型身份、价格、解析资源和固定 CPU 镜像。三个研究角色及所有 Subject 使用同一个新 campaign；Subject 配置中的 ledger 路径及 billing policy 必须一致。默认不启用在线 Judge。原 JEV 的停止约束不因新任务授权改变。
+
+工程 runner `evaluation/p222_m4_pilot.py` 提供 `prepare`、`probe`、`freeze`、`run`、`replay`。真实运行先完成联合 fake 验收，再冻结全部包源码；从仓库外 topic 新建任务，不导入旧 Proposal 或批准。所有失败与探针费用计入同一预算。`replay` 必须使用该 run 的冻结源码，只读执行完整 `store.verify()`，不装配 live ports。
+
+首轮边界建立后，修改数据、提示、模型或日程不能开启第二次采集。相同请求可按原日志恢复，兼容的分析修复可复用采集；丢失已有响应的早期检查点不能作为续接起点。`first_result_decision_saved` 表示已保存下一步决定并暂停，普通 resume 会拒绝越界。科学拒绝、预算或能力停点均应保留，不能报告 M4 流程完成。
+
+`direction_control_finish_exploration` 的 `completed` 只表示探索任务已结束。历史 M4 尝试在 Proposal 前以此终止，没有结果 Review 或首轮实验决定。入口修复保留历史菜单；恢复前仍须运行检查点兼容预览。若后续方向切换已退休原证据，不能回滚复活该检查点；零 Subject 时可在同一授权 campaign 下从 topic 新开尝试，绑定旧终态、失败、费用和累计下载，不导入旧批准。
+
+输入超出保守配置、而同一模型已有更大公开容量时，可在兼容检查点的暂停续接分支使用现有 `model-capacity` v2 预览与授权。精确身份、来源日期、输入容量与输出限制单独保存；原配置、请求和费用不改写。授予容量本身不发送请求，也不解除首轮边界。资源检查 v2 按保存搜索分批前进，每批最多 `max_inspections` 个，历史失败保留；不修改旧搜索轮数或旧检查结果。
+
+资源检查 v3 可对尚未收到正文的瞬时连接失败重试一次，每次都占用原网络额度并保存回执。恢复时通过正式实现绑定采用新 Skill 版本，旧暂停和原失败不改写；不能把已保存的 HTTP 拒绝或科学拒绝换成连接错误。实际重试和复用必须能在完整 `store.verify()` 中由保存响应重建。
+
+检查 v4 的 Policy 菜单显示保存搜索中剩余候选及下一批；选择作者 v3 可返回 `inspect_more`，继续同一轮的有界检查。先前明确 `stop` 不会因此变成继续。因材料视图缺失而恢复时，保留原菜单、暂停和费用，并用新冻结源码在原生实现绑定后继续；不人工选择数据或代写适用性结论。
+
+prepared Subject 任务可在原生实现绑定后采用环境安装 v3：对旧 v2 非 OOM 的安装超时，Policy 可选择一次同挂载暂存恢复，保留原 wheel、镜像、CPU／内存／超时及失败操作。Hypothesis v3 的明确路径根契约也仅为已证明的 v2 `/payload/...` 错误提供一次新策略入口；相同输入已执行 v3 后不能再次以旧失败刷新额度。原模型内容与科学验证器保持权威，不能把格式恢复记成科学通过。
+
+Method v4 将既有准备数据上限 1 MiB／256 项明确交给作者。旧 v3 若只因超过字节上限失败，其余 JSON、仅作者可见和实验设计前完成条件正确，可由 Policy 选择一次新契约恢复；不得改写失败输出或直接代填科学方法。连接等待的计时修复沿用原截止时间；只有原生发送门证明未发送的请求，才可按现有恢复协议复用原请求与预留。
+
+prepared Subject 的新 Method v5 提示作者在现有准备验收 `json_equals.expected` 中保存自己确定的参数及其 JSON 类型，供科学定义绑定准确的标量路径；不能将数值绑定到整段文字，也不能将预算绑定到 ExperimentPlan 中不存在的字段。science v3 使用当前 input 的 Hypothesis、Method 和 commitment；祖先作者修订材料不再重复注入 system，直接科学修订仍保留原问题、引用和义务。科学验证器不变。旧 Method v3/v4 与 science v1/v2 请求按保存版本重建，升级不会刷新原来的一次恢复额度。
+
+science v4 明确前置阶段仅评估已声明的设计、准备规则及独立验收计划；未来准备产物、实际可用数量和完整 ExperimentPlan 尚未生成，本身不构成工程缺口。`independent_samples` 是来源作者明确声明的计划独立单位数，不能从范围、上限或重复数推算；来源缺少该定义仍回交作者。完整计划出现后核对显式 experiment 参数绑定，当前未实现顶层计划样本数与实际数量的专用自动比较。真实来源冲突仍阻断，旧诊断不删除，science v1–v3 请求保持原样。
+
+前置 engineering stop 不能遮蔽修复其当前 Method 的显式原生请求。新源码仅将准确匹配该 Method 的唯一 operator v1 请求及其自有格式修复交给现有 Policy 菜单；自动动作核对请求归属，菜单只保留该请求的 Method 材料和暂停。无关 continuation、下游动作和 budget stop 不获得入口；准备、科学 Review 和发送 Gate 不变。历史菜单按 source manifest 保持原停止语义，恢复不创建重复修订请求。
+
+`preparation_budget_insufficient` 可能发生在 science.define 的发送前：完整段计算还包括作者、可行性 Review、准备、采集和历史最高分析预留，不能仅用 campaign 尚有余额判断可以续跑。保留已冻结 Policy 分配、prepared 请求及账本保守占用；现有通用研究修订要求空闲模型边界，普通 resume 不会重新分配资金。用户明确追加总预算时，可通过 `amend_usd_campaign_funding` 绑定原账本哈希追加额度；原 manifest、价格、失败和原费用快照保留。完整段重新满足预算门后，才恢复原未发送请求。追加总额本身不改 task 的原硬上限、科学分配或首轮停止边界；不能编辑旧请求或清除费用来通过发送门。
+
+非终态工程恢复使用独立冻结源码目录和 `evaluation/p222_m4_pilot.py resume --output <recovery-evidence> --run-dir <existing-run>`，账本与配置沿用原任务；对应 `replay` 使用相同参数和冻结源码。终态不通过普通 resume 重开。已发出的调用先落盘或保留未知费用，再恢复或新开；不要并行启动同一 campaign 的 writer。资源作者 v2 由 prepared Subject 配置启用，旧 prepared invocation 继续按保存的 v1 重建，不能用新输入替换历史响应。
+
+追加预算后的原生未发送请求仍使用原 reservation。只有准确匹配保存的 prepared 请求、发送状态和账本所有权，才允许追加恢复授权及结算 witness；历史已完成项不能变化。旧费用快照和未知上界记录保留，实际结算通过 witness 接入完整审计和离线 captured policy_files，不创建重复费用。
+
+普通工程恢复使用 `--defer-intermediate-audit`：中间暂停只保存 `run-pause.json`，其中标记审计尚未完成。完整审计只在最终交付或证据一致性异常时执行，不在每次修复后重复。新版 runner 在首轮结果决定或 completed 后先关闭 live runtime，再一次执行冻结源码的只读 `store.verify()`，同时保存 `replay-result.json` 和引用它的 `run-result.json`；交付直接使用这份回执，不再对同一终态重复重放。旧冻结入口保留原行为，中间暂停回执不能冒充最终验收。
+
+## P222-X5：自主资源发现
+
+使用 `runtime_config.template('resource-preparation')` 生成新配置，再填写 Policy、作者、独立 Reviewer、已核实价格、campaign 和已有 CPU 镜像 digest。该目标启用发现与准备工作区；普通 `exploratory-experiment` 使用 `template(..., resource_discovery=True, preparation_workspace=True)` 显式开启。创建走原 `research run` 入口；不要修改历史 config capsule 来升级。工程目标不需要 Subject 或 PDF 解析资源。
+
+HF `search` 是数据集名称片段匹配，不是多关键词全文检索。作者仍须比较候选并说明选择依据；使用条件不足、无合适文件、缺 wheel 或冲突时保存诊断，调整需求或停止。源码构建、任意 Dockerfile、GPU 和容器模型 API 尚不支持。
+
+默认每任务下载上限 1 GiB、单文件 256 MiB，搜索、说明、metadata、wheel、重定向、失败和重复传输均计入。X5 两条真实任务另建共享 20 USD campaign，合计最多 2 GiB，包含失败、修复、补跑和未知费用；不继承下文 X3/X4 历史余额。补验须从原任务额度扣除已用及未知网络开销，费用继续记入同一账本。
+
+原生 runner 为 `evaluation/resource_discovery_pilot.py`：`prepare` 冻结配置、topic、源码和新 campaign；`run --source github` 或 `huggingface` 执行；`replay` 只读完整审计，不构造 live ports，不发送模型、不下载、不创建或启动容器。输出位于仓库外。源码或提示改变后保留旧快照与旧运行，历史审计使用原冻结源码，不能用新提示解释旧请求。未知结果使用原恢复协议，不能默默重发。
+
+共享 campaign 的两条任务顺序执行，排他锁会拒绝并发写账本。GitHub 搜索与核心 API 的匿名额度分开计算；检查本地原始响应中的 `X-RateLimit-Remaining`、`X-RateLimit-Reset` 和 `Retry-After`，不要把搜索成功理解为文件检查额度仍可用。获取失败记录保留本地异常栈的位置，区分 HTTP 状态与本地错误；已保存的失败不会静默重发。
+
+验收 runner 的新配置为作者及 Reviewer 预留 32768 输出、96000 输入上界，保持固定角色身份和价格；旧配置及交付次数不原地放宽。达到输出上限、安装超时或来源不合格时保留原证据。新的资源版本可以引用原 Agent 的选择及真实失败反馈；仍须通过原生查询、身份核验、独立审查和准备验收，并扣除此前全部用量。
+
+验收 v14 在新任务冻结作者 `request_options.reasoning_effort=low`，沿用 DeepSeek 作者、GLM Reviewer 与原价格；此前默认 high 的调用、输出截断和格式失败保留。该参数来自提供商的官方接口，不改写旧配置。准备提示版本兼容只重建已保存的两种文本，不重发模型或修改原始响应。
+
+原 JEV 与自动跟进保持停止。实际结果、失败和补验见评价记录；未提交工作树不提供假的实现或回退 commit。
+
+## P222-X3 / X4：独立对照与准备工作区（历史轮次）
+
+新任务可通过 `template(..., preparation_workspace=True)` 冻结多文件准备 v2；原配置不能通过修改历史 capsule 升级。容器仍使用已登记 digest 镜像、明确资源 grant 和完整 wheel lock。Docker 不可用时保留阻塞，不能改用宿主执行。源文件、环境文件、日志和结果均应按保存身份核验后重用。
+
+离线上下文对照入口为 `tools/compare_policy_context.py`：依次 `freeze-suite --protocol equal-capacity-v3`、`preview`、`run --split development`、检查开发结果后 `freeze-development`，最后 `run --split check`。传入独立配置、suite 和仓库外 root；配置使用已有 campaign，scope 为 `p222-m2-context`。相同目录恢复复用保存响应，未知发送不自动重发。修改策略须新版本并保留旧失败；参考答案不得进入模型输入。历史 v1/v2 只用于省略压力开发检查，不能用其不等的可选容量推导公平对照结论。
+
+真实准备组件验收入口为 `tools/run_preparation_workspace_pilot.py`，参数为 `--config`、`--output`、`--numpy-resource`、`--docker`、`--context` 和 `--image`。`--prepare-only` 冻结工程输入；`--environment-only` 通过明确 grant 获取固定 wheel 并在容器离线安装，不调用模型。随后去掉该选项执行两个模型编程任务及独立故障夹具。输出目录须在仓库外；`reports/` 保留不可变报告，`report.json` 仅指向最新报告。该入口生成组件证据，未替代原生科研调度。
+
+组件 runner 的容器时限通过 `--timeout-seconds` 冻结，范围 1–600 秒；已有规格不能原地换时限。完整角色输入默认上界 120000，显式配置可提高到 512000，须先核对真实端点容量，不能省略环境文件清单来适配。保存的响应明确因输出长度截断时，可用重复的 `--completion-limit NAME=TOKENS` 定点扩大到不超过 32768；保留原响应、费用和原 manifest，并追加绑定旧响应及新 runner 源码的 continuation。相同输入的其余响应直接复用，未知发送不允许换额度重发。扩大作者上限仍需预留完整后续审查费用，不能刷新代码修订次数。
+
+如果已保存的生成响应是完整文件映射、仅缺少 `files` 外层，可显式使用 `--wrap-files-call NAME`。该操作只增加 JSON 包装，不改任何代码字节或原响应，保存单独格式修复制品及哈希，费用为 0、代码修订次数不变；随后仍须独立审查和实际执行。没有该选项时，原字段错误继续明确拒绝；不适用于缺文件、路径非法或需要修改代码的响应。
+
+2026-10-09 的真实 NumPy 运行暴露了文件清单排序差异：文件及哈希相同，但 `Path` 与完整字符串顺序不同。`--binding-order-fix` 仅允许已登记的单一验证器源码哈希转换，其余源码、规格和输入必须一致；原 operation 与 binding 哈希保留，恢复只读复用已完成结果。这不是通用源码迁移开关。未知请求的补发则必须有单独的明确用户授权、准确原请求及账本绑定；每次授权最多一次，原未知费用不得释放。
+
+2026-10-09 扩展任务另行授权独立 campaign 上限 20 USD，M2 为 8 USD、M3 为 12 USD，互不自动挪用，包含失败、补跑和未知费用。价格按已核对端点冻结，预检保留完整输入及后续审查费用。运行结果与工程记录分别说明 fake 原生提交和真实模型／Docker 组件执行，不能互相替代为真实科研闭环证明。
+
+## P222-X2：显式启用 Policy 原文回读
+
+仅为新任务生成配置：`template('proposal-prefix', proposal_rubrics=True, policy_source_context=True)`。其他合法 target 也可使用该选项；省略它保持旧行为。模板仍需按原流程配置合法身份、资源、价格及 campaign，生成模板本身不授权调用。X2 首段只做离线/fake 验证，真实费用为 0；后续独立对照按 X3 授权执行。原 JEV 及自动跟进继续停止。
+
+`policy_source_context` 保存完整 v1 策略和阅读指令；不手工修改已有 run 的配置。模型只能请求当前 `available_sources` 中的片段 ID。一次回读可选择多个片段；后续完整输入超限则保留原响应并按既有 `context_management_blocked` 暂停，不截断原文或追加第二次回读。模型仍可按原协议翻材料目录页，已回读内容和额度随同一个决策保留。
+
+恢复继续使用原 `policy_source_catalogues` 和调用 journal：已收到的导航响应及最终响应直接复用；只在内存装配、尚未发送的后续请求会重新装配并首次发送，已保存请求仍走既有 journal 恢复规则。目录为空表示当前有界候选目录没有可列出的回读片段，不代表不存在其他材料。目录、回读正文和额外 Policy 调用都有开销；本功能是显式选择的能力，不是默认省费承诺。
+
+## P222-X1 当前启用边界
+
+Rubrics v1 已经用户集中审核并冻结。配置和新消费者已接入，原生 fake 全链及离线重放验收通过；逐次检查及失败记录见 evaluation 中 P222-X1 工程记录。当前是未提交工作树实现，真实模型烟测未运行。旧任务仍使用原冻结配置，不能通过修改现有 run 的配置给历史调用补注规则。
+
+创建新任务配置时使用 `edara.agent.runtime_config.template('proposal-prefix', proposal_rubrics=True)`；实验目标可改为 `exploratory-experiment`。此入口同时选择 full-input work policy、joint Proposal consumer，并复制完整 v1 规范到 `proposal_rubrics`。默认 `template(...)` 不增加该字段；启用规则但缺少相应 work policy、consumer 或目标时校验拒绝。
+
+将生成的配置保存到独立文件，按既有流程填写实际角色身份、endpoint、已核对的价格、campaign 和资源。该模板自身不授权真实调用。已有 `edara-agent research run --config ...` 创建任务时冻结完整配置；预检、发送和恢复使用同一契约选择。恢复只读取原 config capsule，不能用工作树的新规则替换它。要生成配置而不执行任务，可在已安装环境运行：
+
+```python
+import json
+from edara.agent.runtime_config import template
+config = template('proposal-prefix', proposal_rubrics=True)
+with open('proposal-rubrics-v1.json', 'x', encoding='utf-8') as handle:
+    json.dump(config, handle, ensure_ascii=False, indent=2)
+```
+
+本轮原 JEV、原 campaign 和自动跟进保持停止。独立真实烟测上限为 10 USD（包括失败与未知费用）；不得用 fake 回执冒充真实来源。当前生产创建入口从 topic 开始，没有导入合成 W11 前置材料并保留独立来源身份的入口；若烟测需要新增此类基础设施，本轮不扩建，单独记录为未运行。
+
+本轮烟测结果为未运行：没有创建真实 campaign，没有读取调用凭据，实际和未知费用均为 0。作者及 Reviewer 的真实身份、endpoint、响应身份和价格尚未为本轮冻结，不能从下文历史端口说明直接继承。后续若另行讨论真实任务，可从合法 topic 入口开始；这不属于本轮有限接口烟测的已完成证据。
 
 ## 冻结配置
 

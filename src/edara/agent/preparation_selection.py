@@ -50,9 +50,17 @@ def available(context):
         ids|={x['resource_id'] for x in requirement['environment']['wheels']}
         refs={c+'/'+rid:ref.as_dict() for rid in sorted(ids) for c in ('resources','resource_grants','resource_verifications')
               if (ref:=view.reference(c,rid)) is not None}
-        spec=build_spec(source_ref,requirement,refs,created_at=current(view)['created_at'])
+        from . import preparation_workspace as workspace
+        spec=build_spec(source_ref,requirement,refs,created_at=current(view)['created_at'],workspace=workspace.effective(view))
         from .preparation_resources import source_dependencies
         previous='0'*64;dependencies=source_dependencies(node)
+        if workspace.enabled(spec):
+            from .scientific_feasibility import preparation_source_issues
+            from .scientific_authority import enabled as science_enabled
+            if science_enabled(view) and preparation_source_issues(view,source_ref):continue
+            row=workspace.available_chain(context,spec,dependencies)
+            if row is not None:result.append(row)
+            continue
         for phase in ORDER:
             cap='preparation.'+phase;key=binding_key(spec,cap,previous);node_id='node-preparation-'+key
             prior=view.get(COLLECTION,node_id)
@@ -77,9 +85,12 @@ def available(context):
 def candidates(context):
     result=[]
     for row in available(context):
+        recovery=''
+        if row['capability_id']=='preparation.environment' and row['key']!=binding_key(row['spec'],row['capability_id'],row['previous_sha256']):
+            recovery=' One v3 recovery of the saved v2 installation timeout uses same-mount staging; image, wheels and resource limits remain frozen, and the failed operation is retained.'
         node=dict(node_id=row['node_id'],capability_id=row['capability_id'],dependencies=row['dependencies'],state='pending')
         result.append(dict(action_type='propose_plan_delta',capability_id=row['capability_id'],plan_node_id=row['node_id'],
-            description='Prepare '+row['spec']['requirement']['description']+'; '+row['capability_id']+'.'
+            description='Prepare '+row['spec']['requirement']['description']+'; '+row['capability_id']+'.'+recovery
                 +'\n<node>\n'+json.dumps(node,sort_keys=True)+'\n</node>\n<materials>\n'
                 +json.dumps(['preparation:'+row['key']])+'\n</materials>'))
     return result
@@ -167,7 +178,15 @@ def model_input(view,*,role,invocation_id):
     spec_ref=view.reference('research_artifacts',call['inputs']['spec_sha256'])
     previous_ref=view.reference('research_artifacts',call['inputs']['previous_sha256'])
     if spec_ref is None or previous_ref is None: raise StateStoreError('Preparation model has uncommitted inputs.')
-    body=messages(cap,view.read_object(spec_ref),view.read_object(previous_ref))
+    def read(sha):
+        ref=view.reference('research_artifacts',sha)
+        if ref is None:raise StateStoreError('Preparation source is outside its frozen view.')
+        return view.read_object(ref)
+    def read_bytes(sha):
+        ref=view.reference('research_artifacts',sha)
+        if ref is None:raise StateStoreError('Preparation logs are outside the frozen view.')
+        return view.read_blob(ref)
+    body=messages(cap,view.read_object(spec_ref),view.read_object(previous_ref),read=read,read_bytes=read_bytes)
     from .output_feedback import repair_feedback, corrected_output_prompt, previous_output
     feedback=repair_feedback(view,call)
     if feedback is not None:

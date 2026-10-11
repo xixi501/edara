@@ -47,8 +47,11 @@ from .scientific_definition import VALIDATORS as SCIENTIFIC_VALIDATORS
 from .scientific_feasibility import SELECTION as SCIENTIFIC_SELECTION, validate_selection as validate_scientific_selection
 
 from .scientific_dialogue import VALIDATORS as DIALOGUE_VALIDATORS
+from .proposal_rubrics import VALIDATORS as RUBRICS_VALIDATORS
 
 RESEARCH_VALIDATORS = {
+    **__import__('edara.agent.resource_discovery',fromlist=['VALIDATORS']).VALIDATORS,
+    **RUBRICS_VALIDATORS,
     **DIALOGUE_VALIDATORS,
     **SCIENTIFIC_VALIDATORS,
     SCIENTIFIC_SELECTION: validate_scientific_selection,
@@ -62,11 +65,13 @@ RESEARCH_VALIDATORS = {
     'edara.proposal-composition/v5': validate_proposal_composition,
     'edara.proposal-composition/v6': validate_proposal_composition,
     'edara.proposal-composition/v7': validate_proposal_composition,
+    'edara.proposal-composition/v8': validate_proposal_composition,
     DOSSIER_SCHEMA: validate_dossier,
     'edara.proposal-review-dossier/v2': validate_dossier,
     'edara.proposal-review-dossier/v3': validate_dossier,
     'edara.proposal-review-dossier/v4': validate_dossier,
     'edara.proposal-review-dossier/v12': validate_dossier,
+    'edara.proposal-review-dossier/v13': validate_dossier,
     'edara.proposal-review-dossier/v6': validate_dossier,
     'edara.proposal-review-dossier/v7': validate_dossier,
     'edara.proposal-review-dossier/v8': validate_dossier,

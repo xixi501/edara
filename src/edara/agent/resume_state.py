@@ -102,6 +102,9 @@ def prepared_consumer(skill, prepared):
         raise StateStoreError('Current consumer cannot execute the saved task permissions/contract.')
     bound = copy(skill)
     bound._spec = deepcopy(spec)
+    if spec['capability_id'] == 'proposal.method.design':
+        bound.proposer = copy(skill.proposer)
+        bound.proposer.typed_method_parameters = spec['skill_version'] == 'v5'
     # A saved invocation owns its representation as well as its permissions.
     offsets = {'proposal.experiment.design': 6, 'proposal.design.revise': 2}
     offset = offsets.get(spec['capability_id'])

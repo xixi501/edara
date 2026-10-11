@@ -153,7 +153,7 @@ def _dossier(view, execution):
     result = execution['skill_result']
     for sha in result.get('output_artifact_sha256', []):
         ref = view.reference('research_artifacts', sha)
-        if ref is not None and ref.object_schema == SCHEMA:
+        if ref is not None and ref.object_schema in {SCHEMA, 'edara.proposal-review-dossier/v13'}:
             return view.read_object(ref)
     return None
 

@@ -1,0 +1,55 @@
+{
+  "branch": "main",
+  "dirty_patch_sha256": "dce98bcd0ff7ce55d607a47d4f9bd94c85a2472379fee4fc52db69ab11f6d4a0",
+  "head": "93fc6b037187b7528dc4a9368e0d59085ebfc4a6",
+  "historical_policy_sample": {
+    "count": 20,
+    "exact_optional_duplicates_each": 0,
+    "omitted_each": 2,
+    "optional_selected_each": 0,
+    "scope": "Read-only metadata sample; no run execution or quality evaluation.",
+    "source_sequence_range": [
+      8709,
+      9139
+    ]
+  },
+  "original_jev": {
+    "event_sequence": 9163,
+    "event_sha256": "b7a0ebbd46cbcb910c9dec8b08ab27951c9ab38280816e3ac799ab6b36cb512e",
+    "ledger_sha256": "113b41dca7f4db815f7f9ba68db20577eaa9f328eb25da8a5f7a272546368332",
+    "reason_code": "engineering_failure",
+    "status": "paused"
+  },
+  "prior_engineering_record": "evaluation/manifests/p222-m0-m1-engineering-record-v1.json",
+  "prior_source_hash_check": {
+    "count": 68,
+    "mismatches": 0
+  },
+  "schema_version": "edara.p222-m2-baseline/v1",
+  "working_tree_inputs": [
+    {
+      "path": "src/edara/agent/native_policy.py",
+      "sha256": "cda1984850af3f507d2922784347b1f17342ad74530534d24e6b3766525dc1ef"
+    },
+    {
+      "path": "src/edara/agent/policy_input_context.py",
+      "sha256": "05096d286a6234fa8a5a396ce457f8ae6d4112c8a9915620586d228a47c65bef"
+    },
+    {
+      "path": "src/edara/agent/policy_output_context.py",
+      "sha256": "13a5c8ed3827742feb9018ada725649a4d59f1c53cea1a38da0491358a3b65a8"
+    },
+    {
+      "path": "src/edara/agent/research_context.py",
+      "sha256": "561749547ebe885bc2b93f29064b49d787f9685d8938fb29c765693d8cc5cf55"
+    },
+    {
+      "path": "src/edara/agent/research_memory.py",
+      "sha256": "287de0ce3dd59e0af037a662d99b0fd7f4bd687b22cf69f83e1f6e611317a133"
+    },
+    {
+      "path": "src/edara/agent/runtime_config.py",
+      "sha256": "faee187a73d3a78d32e8d2d63e48201dd38a37daf6dc40e9c7bf57cae510a05f"
+    }
+  ]
+}

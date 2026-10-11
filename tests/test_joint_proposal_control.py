@@ -33,7 +33,7 @@ def test_supplemental_search_cannot_admit_using_old_coverage(existing_design):
              plan_node('node-human-supplement-query', QUERY_PLAN_CAPABILITY)]
     if existing_design:
         nodes.append(plan_node('old-design', DESIGN_REVIEW_CAPABILITY, ['old-coverage']))
-    kernel = ResearchEvidenceAgentKernel(SimpleNamespace())
+    kernel = ResearchEvidenceAgentKernel(SimpleNamespace(store=SimpleNamespace(source_manifest={'package_sources':{}})))
     assert kernel._evidence_admission(dict(nodes=nodes)) is None
 
 
@@ -128,7 +128,8 @@ def test_rejected_analysis_result_returns_to_design():
     coordinator = object.__new__(routing.ProposalDesignCoordinator)
     source = execution('result-review', routing.RESULT_REVIEW,
                        dict(result_review_sha256='a' * 64, scientifically_valid=False))
-    candidates = coordinator.successors(None, source)
+    context = SimpleNamespace(store=SimpleNamespace(view=SimpleNamespace(get=lambda *_:None)))
+    candidates = coordinator.successors(context, source)
     assert candidates[0]['capability_id'] == DESIGN_REVIEW_CAPABILITY
     assert candidates[0]['dependencies'] == ['result-review']
 
@@ -182,7 +183,7 @@ def test_exhausted_review_preserves_local_revision_choices(monkeypatch):
     nodes = [plan_node(entry['skill_invocation']['plan_node_id'], DESIGN_REVIEW_CAPABILITY)
              for entry in history]
     nodes.append({**plan_node('ready-review', DESIGN_REVIEW_CAPABILITY), 'state':'ready'})
-    context = SimpleNamespace(store=SimpleNamespace(view=SimpleNamespace(get=lambda *_: None, references=lambda *_: ())), plan=dict(nodes=nodes),
+    context = SimpleNamespace(store=SimpleNamespace(view=SimpleNamespace(get=lambda *_: None, reference=lambda *_:None, references=lambda *_: ())), plan=dict(nodes=nodes),
         task_root=dict(allowed_capabilities=[DESIGN_REVIEW_CAPABILITY, DESIGN_REVISE_CAPABILITY]))
     coordinator = object.__new__(routing.ProposalDesignCoordinator)
     coordinator._validate_context = lambda _:None

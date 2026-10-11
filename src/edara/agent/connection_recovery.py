@@ -136,9 +136,11 @@ class ConnectionRecovery:
             row=row | dict(manual_resume_ref=control['control_id'])
             self.save(row)
         if not self.manual and row['next_attempt_at'] is not None:
-            while self.clock()<min(row['next_attempt_at'],row['deadline']):
+            while True:
                 check_pause()
-                self.sleep(min(1,min(row['next_attempt_at'],row['deadline'])-self.clock()))
+                remaining=min(row['next_attempt_at'],row['deadline'])-self.clock()
+                if remaining<=0:break
+                self.sleep(min(1,remaining))
             if self.clock()>=row['deadline']:
                 self.save(row | dict(phase='exhausted'))
                 raise ConnectionUnavailable('Automatic connection waiting window exhausted.')

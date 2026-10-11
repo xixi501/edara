@@ -43,8 +43,8 @@ def execution_preflight(experiment, *, subject_config=None, reusable_request_key
         conditions=conditions, agents=[row['agent_id'] for row in plan['agents']],
         repetitions=plan['repetitions']))
     requests = {request_identity(row, shared_initial_judgments=plan['shared_initial_judgments']) for row in grid}
-    from .subject_schedule import SCHEMA as SCHEDULE_SCHEMA, enumerate_calls
-    scheduled = list(enumerate_calls(plan)) if plan['schema_version'] == SCHEDULE_SCHEMA else None
+    from .subject_schedule import SCHEMAS as SCHEDULE_SCHEMAS, enumerate_calls
+    scheduled = list(enumerate_calls(plan)) if plan['schema_version'] in SCHEDULE_SCHEMAS else None
     if scheduled is not None:
         requests = {row['physical_key'] for row in scheduled}
     reused = set(reusable_request_keys)
@@ -57,7 +57,9 @@ def execution_preflight(experiment, *, subject_config=None, reusable_request_key
         result['issues'].append(dict(kind='analysis_capability_gap',
             reason=result['analysis_capability']['reason'], blocks='collection'))
     from .probability_analysis import REGISTRY_ID
-    if experiment['analysis_plan'].get('oracle_registry_id') == REGISTRY_ID and result['analysis_capability']['supported']:
+    from .probability_analysis_v2 import REGISTRY_ID as REGISTRY_V2
+    registry_id = experiment['analysis_plan'].get('oracle_registry_id')
+    if registry_id in {REGISTRY_ID, REGISTRY_V2} and result['analysis_capability']['supported']:
         definitions = experiment['analysis_plan']['oracle_parameters']
         population = {r['item_id']:{k:r[k] for k in ('outcome','generative_probability')} for r in definitions['population']}
         actual = {r['item_id']:r['ground_truth'] for r in plan['items']}
@@ -66,8 +68,10 @@ def execution_preflight(experiment, *, subject_config=None, reusable_request_key
         expected = set(grid)
         for analysis in definitions['analyses']:
             for arm in analysis['arms']:
-                selected = {(item,arm['condition_id'],replicate,arm['agent_id'],arm['round'])
-                    for item in population for replicate in arm['replicates']}
+                selected = ({(item,m['condition_id'],m['replicate'],m['agent_id'],m['round'])
+                    for item in population for m in arm['members']} if registry_id == REGISTRY_V2 else
+                    {(item,arm['condition_id'],replicate,arm['agent_id'],arm['round'])
+                    for item in population for replicate in arm['replicates']})
                 if not selected <= expected:
                     result['issues'].append(dict(kind='analysis_arm_not_collected',analysis_id=analysis['analysis_id'],
                         arm_id=arm['arm_id'],blocks='design'))

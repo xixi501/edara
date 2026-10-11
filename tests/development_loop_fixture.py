@@ -15,7 +15,7 @@ from edara.agent.contracts import canonical_json_bytes
 from edara.agent.api_analysis import PLAN_SCHEMA_V2, MEAN_PARAMETERS
 
 
-def setup(store, compiler, monkeypatch, *, topic='correction', revise=False, target='proposal-prefix', full=False, joint=False):
+def setup(store, compiler, monkeypatch, *, topic='correction', revise=False, target='proposal-prefix', full=False, joint=False, initialize_task=True):
     initialize = base.initialize_task
     def configured(store, root):
         config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
@@ -27,7 +27,7 @@ def setup(store, compiler, monkeypatch, *, topic='correction', revise=False, tar
     with monkeypatch.context() as local:
         local.setattr(base, 'initialize_task', configured)
         loop, policy, subject, transports = base.setup(store, compiler, topic=topic, revise=revise,
-            gap_mode='supplement' if revise else 'admit', target=target, role_limits={role:dict(
+            gap_mode='supplement' if revise else 'admit', target=target, initialize=initialize_task, role_limits={role:dict(
                 request_input_token_bound=120000, request_output_token_bound=32768,
                 max_input_tokens=20000000,max_output_tokens=2400000,max_calls=576,
                 model_context_window=1048576,output_reserve=32768,safety_margin=512)

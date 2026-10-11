@@ -28,6 +28,9 @@ def call_chain(view, call_id, policy_view):
     call = view.get('model_calls', call_id)
     if call is not None:
         request = view.read_object(ObjectRef.parse(call['request_ref']))
+        if ':sources-v1:' in request['operation_id']:
+            from .policy_source_context import call_chain as source_chain
+            return source_chain(view, call_id, policy_view)
         if ':page:' in request['operation_id']:
             from .policy_input_context import call_chain as page_chain
             return page_chain(view, call_id, policy_view)

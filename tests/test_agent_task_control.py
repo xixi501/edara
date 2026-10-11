@@ -196,6 +196,47 @@ def test_direction_control_consumes_turn_and_preserves_atomic_record(tmp_path, m
         assert store.view().get("run_control", "current")["reason_code"] == "direction_control_close_direction"
 
 
+def test_direction_reconsideration_atomically_retires_source_evidence(tmp_path, monkeypatch):
+    from edara.agent.evidence_state import read_evidence
+    from edara.agent.store_v2 import ObjectRef
+    import edara.agent.task_control as control
+
+    with f.open_store(tmp_path, create=True) as store:
+        loop, policy, transport, _, reviewer_transport = f.setup(store, initialize=True)
+        loop.initialize_direction(created_at=f.NOW)
+        for _ in range(80):
+            loop.step(created_at=f.NOW, policy_model=policy)
+            if read_evidence(store.view()):
+                break
+        before = store.head()
+        evidence = read_evidence(store.view())
+        assert evidence
+        sends = reviewer_transport.sends
+        import edara.agent.native_loop as native_module
+        import edara.agent.research_kernel as kernel_module
+        original_kernel = kernel_module.native_kernel
+        _install_control_menu(store, monkeypatch)
+        control_kernel = kernel_module.native_kernel
+        def historical_kernel(view):
+            return original_kernel(view) if view.state_ref.sequence < before.sequence else control_kernel(view)
+        monkeypatch.setattr(native_module, 'native_kernel', historical_kernel)
+        monkeypatch.setattr(kernel_module, 'native_kernel', historical_kernel)
+        retire = control.direction_retired_nodes
+        # Exercise the verified-node retirement used by the experiment configuration.
+        monkeypatch.setattr(control, 'direction_retired_nodes',
+            lambda plan, **_: retire(plan, retire_verified=True))
+        _select_real_control(loop=loop, policy=policy, transport=transport,
+            control_kind='reconsider_direction')
+        assert read_evidence(store.view()) == []
+        invalidated = read_evidence(store.view(), include_invalidated=True)
+        assert {r['evidence_id'] for r in invalidated} == {r['evidence_id'] for r in evidence}
+        assert all(r['status'] == 'invalidated' and
+            ObjectRef.parse(r['invalidation_trigger']).kind == 'plan_header' for r in invalidated)
+        assert read_evidence(store.view(before)) == evidence
+        assert reviewer_transport.sends == sends
+        assert store.verify()['verdict'] == 'passed'
+
+
 def test_finish_exploration_is_task_result_without_scientific_completion(tmp_path, monkeypatch):
     from edara.agent.kernel_types import PreparedAgentTurn
     from edara.agent.plan_state import read_plan

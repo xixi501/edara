@@ -771,6 +771,20 @@ class AgentStateStoreV2:
         reference = reference or self.head()
         if reference.run_id != self.run_id or self._event(reference.sequence)[0] != reference:
             raise StateStoreError("View belongs to a different run or commit.")
+        history = getattr(self, '_replay_history', None)
+        if history is not None:
+            if reference.sequence > self._replay_through:
+                raise StateStoreError('Replay cannot read an unverified future state.')
+            state, versions = {}, {}
+            for key, entries in history.items():
+                entry = next((row for row in reversed(entries) if row[0].sequence <= reference.sequence), None)
+                if entry is not None:
+                    versions[key], state[key] = entry
+            if _state_digest(state) != self._event(reference.sequence)[1]['state_sha256']:
+                raise StateStoreError('Verified replay ancestor digest differs.')
+            for ref in staged_refs:
+                self._verified_content(ref)
+            return StateReadView(self, reference, state, staged_refs, version_refs=versions)
         if not staged_refs and self._view_cache is not None and self._view_cache.state_ref == reference:
             return self._view_cache
         state = self._projected_state(reference)
@@ -918,15 +932,24 @@ class AgentStateStoreV2:
         if sequences != list(range(len(sequences))) or not sequences:
             raise StateStoreError("Event history is empty or discontinuous.")
         self._report_audit('events', total=len(sequences), force=True)
-        for sequence in sequences:
-            reference, event = self._event(sequence)
-            batch, state = self._audit_event(reference, event, previous, terminal, state,
-                version_refs, verified_objects,
-                validate_domain=verified_prefix is None or sequence > verified_prefix.sequence)
-            versions.extend((item.collection, item.key, sequence, item.value.sha256) for item in batch.updates)
-            version_refs.update(((item.collection, item.key), reference) for item in batch.updates)
-            previous, terminal = reference, batch.terminal
-            self._report_audit('events', sequence=sequence, total=len(sequences))
+        # Domain validators may read earlier fixed views while projections are
+        # absent or corrupt. Derive those views only from already checked events.
+        self._replay_history, self._replay_through = {}, -1
+        try:
+            for sequence in sequences:
+                reference, event = self._event(sequence)
+                batch, state = self._audit_event(reference, event, previous, terminal, state,
+                    version_refs, verified_objects,
+                    validate_domain=verified_prefix is None or sequence > verified_prefix.sequence)
+                versions.extend((item.collection, item.key, sequence, item.value.sha256) for item in batch.updates)
+                version_refs.update(((item.collection, item.key), reference) for item in batch.updates)
+                for item in batch.updates:
+                    self._replay_history.setdefault((item.collection, item.key), []).append((reference, item.value))
+                self._replay_through = sequence
+                previous, terminal = reference, batch.terminal
+                self._report_audit('events', sequence=sequence, total=len(sequences))
+        finally:
+            self._replay_history = None
         return previous, state, versions
 
     def verify(

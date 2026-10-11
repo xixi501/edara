@@ -1345,7 +1345,10 @@ def direction_control_batch(store, *, turn_id: str, direction: Mapping[str, obje
         result_ref = store.put_object("research_artifact", result)
         updates = (*updates, StateUpdate("task_results", turn_id, result_ref))
         audits.append(result_ref)
-    return CommitBatch(updates, audit_refs=tuple(audits), reason="direction_control")
+    batch = CommitBatch(updates, audit_refs=tuple(audits), reason="direction_control")
+    from .evidence_state import prepare_evidence_updates
+    return CommitBatch((*updates, *prepare_evidence_updates(store, batch)),
+                       audit_refs=batch.audit_refs, reason=batch.reason)
 
 
 def read_task_result(view, turn_id: str) -> dict[str, object] | None:

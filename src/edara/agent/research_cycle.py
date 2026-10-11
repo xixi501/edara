@@ -258,6 +258,9 @@ def result_review_policy_input(view, *, completion_conditions=()):
 
 
 def validate_cycle_config(value):
+    from .first_result_boundary import CONFIG as FIRST_RESULT_CONFIG
+    if value == FIRST_RESULT_CONFIG:
+        return dict(value)
     if not isinstance(value, dict) or value != {
             'schema_version': CONFIG_SCHEMA, 'completion': 'policy_stop'}:
         raise StateStoreError('Continuous research requires the versioned Policy-stop contract.')

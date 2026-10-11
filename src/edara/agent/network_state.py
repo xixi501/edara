@@ -137,7 +137,7 @@ class NetworkTransport:
     def bind_execution(self, invocation_id):
         self.invocation_id = invocation_id
 
-    def open(self, opener, request, *, timeout, max_bytes=8 * 1024 * 1024):
+    def open(self, opener, request, *, timeout, max_bytes=8 * 1024 * 1024, capture_http_errors=False):
         from urllib.request import HTTPRedirectHandler
         transport = self
 
@@ -159,6 +159,11 @@ class NetworkTransport:
         key, max_bytes = self._prepare(request.full_url, max_bytes)
         try:
             response = opener.open(request, timeout=timeout)
+        except __import__('urllib.error',fromlist=['HTTPError']).HTTPError as error:
+            if not capture_http_errors:
+                self.journal.receive(key, byte_count=0, outcome='failed')
+                raise
+            response=error
         except BaseException:
             self.journal.receive(key, byte_count=0, outcome='failed')
             raise

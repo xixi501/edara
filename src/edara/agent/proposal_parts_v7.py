@@ -154,7 +154,7 @@ def authority_progress(authority, operation):
             action = 'literal_context/expand_output/' + str(meta['requested_output_tokens'])
         else:
             action = 'literal_context'
-    if meta['implementation'] == 'proposal-parts/v10' and authority.get('previous_error', {}).get('status') == 'truncated':
+    if meta['implementation'] in {'proposal-parts/v10', 'proposal-parts/v11'} and authority.get('previous_error', {}).get('status') == 'truncated':
         action = 'repair_format/truncated'
     return request_progress(lineage=digest(dict(operation=operation, original_inputs=authority['original_inputs'])),
         role=meta.get('role', 'proposer'), purpose=purpose, identities=identities,

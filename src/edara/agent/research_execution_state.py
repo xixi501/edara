@@ -51,7 +51,7 @@ def assess_research_result(capability, result, read_json, *, discovery=False):
     if capability.startswith('science.') and outputs.get('passed') is not True:
         return dict(failed=True,provider_fault=False,screen_revision=False,evidence_gap=False,
             result=_validate_result(dict(state='rejected',failure_class='gate_rejected',outcome='not_assessed',reason_code='scientific_feasibility_requires_action')))
-    if capability.startswith('preparation.') and outputs.get('passed') is not True:
+    if capability.startswith(('preparation.','resource.')) and outputs.get('passed') is not True:
         return dict(failed=True,provider_fault=False,screen_revision=False,evidence_gap=False,
             result=_validate_result(dict(state='rejected',failure_class='gate_rejected',outcome='not_assessed',reason_code='preparation_validation_failed')))
     if capability == ATOM_EXTRACT_CAPABILITY:
@@ -370,7 +370,7 @@ def _audit_model_consumption(view, batch, execution_ref):
             raise StateStoreError('Scientific action exclusion lacks its actual prior execution.')
     from .proposal_composition_audit import audit_composition
     proposal_recoveries = audit_composition(view, batch, prepared, result)
-    if (prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']) in {('proposal.design.review', 'v3'), ('proposal.design.review', 'v4'), ('proposal.design.review', 'v5')}:
+    if (prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']) in {('proposal.design.review', 'v3'), ('proposal.design.review', 'v4'), ('proposal.design.review', 'v5'), ('proposal.design.review', 'v6')}:
         from .proposal_review_v3 import audit_recovery_calls
         proposal_recoveries |= audit_recovery_calls(view, batch, prepared, result)
     from .subject_api_skills import CAPABILITY as SUBJECT_CAPABILITY, subject_execution_usage
@@ -455,7 +455,8 @@ def _derive_attempt(view, execution_ref, output_refs):
     result = validate_skill_result(execution["skill_result"], skill_spec=spec, invocation=call)
     from .preparation_authority import CAPABILITIES as PREPARATION_CAPABILITIES
     from .scientific_feasibility import CAPABILITIES as SCIENCE_CAPABILITIES
-    primary_outputs = RESEARCH_PRIMARY_OUTPUT | PROPOSAL_PRIMARY_OUTPUT | {c:'record_sha256' for c in (*PREPARATION_CAPABILITIES,*SCIENCE_CAPABILITIES)}
+    from .resource_discovery import CAPABILITIES as RESOURCE_CAPABILITIES
+    primary_outputs = RESEARCH_PRIMARY_OUTPUT | PROPOSAL_PRIMARY_OUTPUT | {c:'record_sha256' for c in (*PREPARATION_CAPABILITIES,*SCIENCE_CAPABILITIES,*RESOURCE_CAPABILITIES)}
     if call["capability_id"] not in primary_outputs:
         raise StateStoreError("Research attempt capability has no registered result rule.")
     refs = {ref.sha256: ref for ref in output_refs}

@@ -6,14 +6,20 @@ SCHEMA = 'edara.scientific-feasibility-authorization/v1'
 CAPABILITIES = ('science.define', 'science.review')
 
 
-def specs():
-    return [build_skill_spec(skill_id='skill.' + cap, skill_version='v1', capability_id=cap,
+def specs(*, rubrics=False, current_sources=False, stage_aware=False):
+    return [build_skill_spec(skill_id='skill.' + cap, skill_version=('v4' if stage_aware else 'v3' if current_sources else 'v2') if rubrics else 'v1', capability_id=cap,
         input_schema={'input_sha256':'sha256', 'definition_sha256':'sha256'},
         output_schema={'record_sha256':'sha256', 'passed':'boolean'},
         required_permissions=['filesystem_read','filesystem_write','model_calls'],
         evidence_requirement='independent_evaluator',
         failure_classes=['gate_rejected','harness_failure','plan_error','budget_exhausted'],
         idempotency='content_hash', compensation_action=None) for cap in CAPABILITIES]
+
+
+def current_source_request(view, invocation_id):
+    prepared = view.get('skill_invocations', invocation_id)
+    return (prepared is not None and prepared['invocation']['capability_id'] in CAPABILITIES
+            and prepared['skill_spec']['skill_version'] in {'v3','v4'})
 
 
 def enabled(view):

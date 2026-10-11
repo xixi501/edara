@@ -1,0 +1,56 @@
+{
+  "authorization": "User-approved M4 plus necessary M3; frozen acceptance requirements are recorded without weakening after failures.",
+  "completion_rule": "M4 is complete only after the real full chain. A precollection scientific refusal, unsupported capability or budget stop retains evidence and leaves M4 incomplete.",
+  "feature_id": "P222-X6",
+  "invariants": [
+    "Original JEV stopped at #9163 with original ledger unchanged",
+    "main remains at the existing HEAD; no commit, push, merge or branch switch",
+    "M5-M7 excluded",
+    "Historical X5 live-index hash discrepancy remains documented"
+  ],
+  "limits": {
+    "campaign_microusd": 20000000,
+    "download_bytes": 1073741824,
+    "gpu": false,
+    "max_subject_collections": 1,
+    "online_judge": false,
+    "source_builds": false
+  },
+  "requirements": {
+    "directed": [
+      "exact binding and invalid sources",
+      "truth isolation",
+      "multi-agent aggregation",
+      "binary-label restrictions",
+      "historical request and replay semantics"
+    ],
+    "live": [
+      "autonomous source discovery and preparation",
+      "independent scientific design review",
+      "formal Subject API collection",
+      "primary and independent analysis with deterministic checks",
+      "scientific result Review",
+      "formal Policy next-step decision and pause"
+    ],
+    "native_fake": [
+      "topic to first-result decision",
+      "received-response interruption and reuse",
+      "analysis-only repair preserves collection",
+      "changed card, node or recovery prefix cannot authorize a second collection",
+      "full offline store.verify"
+    ],
+    "replay": [
+      "frozen package sources",
+      "full store.verify",
+      "zero model sends, downloads and container starts",
+      "unchanged ledger and original artifacts"
+    ]
+  },
+  "schema_version": "edara.m4-acceptance-protocol/v1",
+  "scope": [
+    "source-bound prepared data and Subject v4",
+    "explicit condition/agent/round/replicate probability registry v2",
+    "one immutable collection and atomic first-result Policy decision",
+    "fresh topic with independent review and all features jointly enabled"
+  ]
+}

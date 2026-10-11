@@ -11,6 +11,8 @@ from .preparation import sha, artifact_sha256
 DEFINITION = 'edara.scientific-definition/v1'
 REVIEW = 'edara.scientific-feasibility-review/v1'
 INPUT = 'edara.scientific-feasibility-input/v1'
+INPUT_V2 = 'edara.scientific-feasibility-input/v2'
+REVIEW_V2 = 'edara.scientific-feasibility-review/v2'
 OWNERS = {'hypothesis', 'method', 'analysis', 'evidence', 'engineering', 'budget'}
 OUTCOMES = {'pass', 'scientific_revision', 'missing_evidence', 'missing_capability', 'budget_insufficient'}
 SOURCE_KEYS = {'goal', 'hypothesis', 'method', 'evidence'}
@@ -28,14 +30,21 @@ def texts(value, label, *, empty=False):
     return value
 
 
-def validate_issue(row):
-    exact(row, {'code', 'owner', 'source', 'path', 'message'}, 'scientific diagnostic')
+def validate_issue(row, *, rubrics=None):
+    if rubrics is None:
+        rubrics = isinstance(row, dict) and 'criterion_id' in row
+    exact(row, {'code', 'owner', 'source', 'path', 'message'} |
+          ({'criterion_id', 'required_change'} if rubrics else set()), 'scientific diagnostic')
     for key in row:
         string(row[key], 'diagnostic.' + key)
     if row['owner'] not in OWNERS or row['source'] not in SOURCE_KEYS | {'definition', 'experiment'}:
         raise StateStoreError('Diagnostic must name its responsible author and source.')
     if not row['path'].startswith('/'):
         raise StateStoreError('Diagnostic requires an explicit JSON pointer.')
+    if rubrics:
+        from .proposal_rubrics import CRITERIA
+        if row['criterion_id'] not in CRITERIA:
+            raise StateStoreError('Scientific issue requires an exact frozen criterion.')
     return row
 
 
@@ -63,14 +72,19 @@ def check_issue_paths(issues,sources):
 
 
 def validate_input(value):
-    exact(value, {'schema_version', 'sources', 'experiment_commitment'}, 'feasibility input')
-    if value['schema_version'] != INPUT:
+    newer = isinstance(value, dict) and value.get('schema_version') == INPUT_V2
+    exact(value, {'schema_version', 'sources', 'experiment_commitment'} |
+          ({'proposal_rubrics', 'author_alignments'} if newer else set()), 'feasibility input')
+    if value['schema_version'] not in {INPUT, INPUT_V2}:
         raise StateStoreError('Unknown scientific input.')
     exact(value['sources'], SOURCE_KEYS, 'scientific sources')
     for ref in value['sources'].values():
         ObjectRef.parse(ref)
     from .experiment_commitment import validate_commitment
     validate_commitment(value['experiment_commitment'])
+    if newer:
+        from .proposal_rubrics_native import validate_scientific_binding
+        validate_scientific_binding(value)
     return value
 
 
@@ -148,7 +162,7 @@ def validate_definition(value):
     if not isinstance(value['source_diagnostics'], list):
         raise StateStoreError('Author diagnostics must be explicit.')
     for row in value['source_diagnostics']:
-        validate_issue(row)
+        validate_issue(row, rubrics=False)
     from .experiment_commitment import validate_commitment
     validate_commitment(value['experiment_commitment'])
     return value
@@ -207,9 +221,10 @@ def schedule_summary(plan):
 
 
 def validate_review(value):
+    newer = isinstance(value, dict) and value.get('schema_version') == REVIEW_V2
     exact(value, {'schema_version', 'input_sha256', 'definition_sha256', 'model_receipt_sha256',
-                  'outcome', 'issues', 'rationale'}, 'scientific feasibility review')
-    if value['schema_version'] != REVIEW or value['outcome'] not in OUTCOMES:
+                  'outcome', 'issues', 'rationale'} | ({'assessment'} if newer else set()), 'scientific feasibility review')
+    if value['schema_version'] not in {REVIEW, REVIEW_V2} or value['outcome'] not in OUTCOMES:
         raise StateStoreError('Unknown scientific feasibility outcome.')
     for key in ('input_sha256', 'definition_sha256', 'model_receipt_sha256'):
         sha(value[key], key)
@@ -217,7 +232,13 @@ def validate_review(value):
     if not isinstance(value['issues'], list):
         raise StateStoreError('Feasibility issues must be explicit.')
     for issue in value['issues']:
-        validate_issue(issue)
+        validate_issue(issue, rubrics=newer)
+    if newer:
+        from .proposal_rubrics import validate_assessment
+        assessment = validate_assessment(value['assessment'])
+        if (assessment['model_receipt_sha256'] != value['model_receipt_sha256']
+                or assessment['material_sha256'][-1] != value['definition_sha256']):
+            raise StateStoreError('Scientific assessment changed its reviewer or definition.')
     if (value['outcome'] == 'pass') != (not value['issues']):
         raise StateStoreError('Only an issue-free feasibility review may pass.')
     required_owner = {'missing_evidence':'evidence', 'missing_capability':'engineering',
@@ -227,7 +248,8 @@ def validate_review(value):
     return value
 
 
-VALIDATORS = {INPUT: validate_input, DEFINITION: validate_definition, REVIEW: validate_review}
+VALIDATORS = {INPUT: validate_input, INPUT_V2: validate_input, DEFINITION: validate_definition,
+              REVIEW: validate_review, REVIEW_V2: validate_review}
 
 
 

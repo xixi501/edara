@@ -14,6 +14,7 @@ UTF8_ROUND_SCHEMA = 'edara.review-cycle-round/v2'
 EXPLICIT_ROUND_SCHEMA = 'edara.review-cycle-round/v3'
 SEMANTIC_ROUND_SCHEMA = 'edara.review-cycle-round/v4'
 DIALOGUE_ROUND_SCHEMA = 'edara.review-cycle-round/v5'
+RUBRICS_ROUND_SCHEMA = 'edara.review-cycle-round/v6'
 from .review_output_contract import CONTRACT as OUTPUT_CONTRACT
 from edara.llm.request_wire import ASCII_JSON, UTF8_JSON, encode_request_payload
 
@@ -22,7 +23,7 @@ def round_wire_encoding(row):
     schema = row.get('schema_version', ROUND_SCHEMA)
     if schema == ROUND_SCHEMA:
         return ASCII_JSON
-    if schema not in {UTF8_ROUND_SCHEMA,EXPLICIT_ROUND_SCHEMA,SEMANTIC_ROUND_SCHEMA,DIALOGUE_ROUND_SCHEMA} or row.get('request_wire_encoding') != UTF8_JSON:
+    if schema not in {UTF8_ROUND_SCHEMA,EXPLICIT_ROUND_SCHEMA,SEMANTIC_ROUND_SCHEMA,DIALOGUE_ROUND_SCHEMA,RUBRICS_ROUND_SCHEMA} or row.get('request_wire_encoding') != UTF8_JSON:
         raise StateStoreError('Review round wire encoding differs.')
     return UTF8_JSON
 
@@ -44,8 +45,11 @@ def semantic_spec(grant):
         max_deliveries=2, cost_multiplier=4)
 
 
-def dialogue_spec(grant):
-    from .proposal_final_adjudication import CONTRACT, SCHEMA, IMPLEMENTATION
+def dialogue_spec(grant, *, rubrics=False):
+    if rubrics:
+        from .proposal_rubrics_review import CONTRACT, SCHEMA, IMPLEMENTATION
+    else:
+        from .proposal_final_adjudication import CONTRACT, SCHEMA, IMPLEMENTATION
     return dict(semantic_spec(grant), implementation=IMPLEMENTATION, output_contract=CONTRACT,
         dossier_schema=SCHEMA, audit_version='staged-source-replay/v3', classification_version='final-limitations/v2')
 
@@ -97,7 +101,7 @@ def prospective_facts(view, invocation_id):
     prepared=view.get('skill_invocations',invocation_id)
     if (current(view) is not None or not prepared or not enabled(view)
             or prepared['invocation']['capability_id']!='proposal.design.review'
-            or prepared['skill_spec']['skill_version']!='v5'
+            or prepared['skill_spec']['skill_version'] not in {'v5','v6'}
             or not enabled(view.at(StateRef.parse(prepared['invocation']['source_state_ref'])))
             or view.references('subject_calls') or view.reference('executions',invocation_id)):
         raise StateStoreError('New Review cycle needs an authorized prospective independent invocation.')
@@ -218,7 +222,7 @@ def round_facts(view, invocation_id):
     from .proposal_review_v3 import saved_full_inputs
     grant = current(view); prepared = view.get('skill_invocations',invocation_id)
     if (not grant or not prepared or prepared['invocation']['capability_id'] != 'proposal.design.review'
-            or prepared['skill_spec']['skill_version'] != 'v5' or unresolved_before_review(view,prepared)
+            or prepared['skill_spec']['skill_version'] not in {'v5','v6'} or unresolved_before_review(view,prepared)
             or view.references('subject_calls') or view.reference('executions',invocation_id)):
         raise StateStoreError('Review round requires current completed revision and an unexecuted independent Review.')
     from .review_trial_closure import closed
@@ -281,7 +285,7 @@ def freeze_round(model, inputs):
     from .resume_state import continuation_enabled
     from .scientific_dialogue import final_review_context
     dialogue=final_review_context(view,invocation)
-    semantics=(dialogue_spec(current(view)) if dialogue is not None else
+    semantics=(dialogue_spec(current(view), rubrics='proposal_rubrics' in inputs) if dialogue is not None else
         semantic_spec(current(view)) if continuation_enabled(view) else None)
     bounds={}
     for q in base['questions']:
@@ -289,7 +293,10 @@ def freeze_round(model, inputs):
         if semantics is not None:
             from .review_semantics import messages as explicit_messages
         if dialogue is not None:
-            from .proposal_final_adjudication import messages as dialogue_messages
+            if 'proposal_rubrics' in inputs:
+                from .proposal_rubrics_review import messages as dialogue_messages
+            else:
+                from .proposal_final_adjudication import messages as dialogue_messages
             msg=dialogue_messages(inputs,q['question_id'],dialogue_context=dialogue)
         else:
             msg=explicit_messages(inputs,q['question_id'])
@@ -312,14 +319,14 @@ def freeze_round(model, inputs):
     if semantics is not None:
         row.update(schema_version=SEMANTIC_ROUND_SCHEMA, output_contract=semantics['output_contract'], semantics=semantics)
     if dialogue is not None:
-        row.update(schema_version=DIALOGUE_ROUND_SCHEMA, dialogue_context=dialogue)
+        row.update(schema_version=RUBRICS_ROUND_SCHEMA if 'proposal_rubrics' in inputs else DIALOGUE_ROUND_SCHEMA, dialogue_context=dialogue)
     ref=store.put_object('review_cycle_round',row)
     store.commit(store.head(),CommitBatch((StateUpdate(ROUNDS,invocation,ref),),audit_refs=(ref,evidence_ref),reason='complete_review_round_frozen'))
     return row
 
 
 def validate_round(value):
-    if not isinstance(value,dict) or value.get('schema_version') not in {ROUND_SCHEMA,UTF8_ROUND_SCHEMA,EXPLICIT_ROUND_SCHEMA,SEMANTIC_ROUND_SCHEMA,DIALOGUE_ROUND_SCHEMA}:
+    if not isinstance(value,dict) or value.get('schema_version') not in {ROUND_SCHEMA,UTF8_ROUND_SCHEMA,EXPLICIT_ROUND_SCHEMA,SEMANTIC_ROUND_SCHEMA,DIALOGUE_ROUND_SCHEMA,RUBRICS_ROUND_SCHEMA}:
         raise StateStoreError('Invalid review round.')
     expected_fields={'schema_version','source_state_ref','invocation_id','authorization_ref','prepared_ref','snapshot_ref','frozen_inputs_sha256','questions','dependencies','input_bounds','money','budget_evidence_ref'}
     if value['schema_version']!=ROUND_SCHEMA: expected_fields.add('request_wire_encoding')
@@ -331,8 +338,11 @@ def validate_round(value):
         expected_fields.update({'output_contract', 'semantics'})
         if value.get('output_contract') != CONTRACT or value.get('semantics', {}).get('output_contract') != CONTRACT:
             raise StateStoreError('Review semantic contract differs.')
-    if value['schema_version']==DIALOGUE_ROUND_SCHEMA:
-        from .proposal_final_adjudication import CONTRACT, validate_context
+    if value['schema_version'] in {DIALOGUE_ROUND_SCHEMA,RUBRICS_ROUND_SCHEMA}:
+        if value['schema_version']==RUBRICS_ROUND_SCHEMA:
+            from .proposal_rubrics_review import CONTRACT, validate_context
+        else:
+            from .proposal_final_adjudication import CONTRACT, validate_context
         expected_fields.update({'output_contract', 'semantics', 'dialogue_context'})
         if value.get('output_contract') != CONTRACT or value.get('semantics', {}).get('output_contract') != CONTRACT:
             raise StateStoreError('Final Review dialogue contract differs.')
@@ -435,10 +445,10 @@ def validate_transition(view,batch):
             evidence=json.loads(view.read_blob(ObjectRef.parse(row['budget_evidence_ref'])))
             if row.get('semantics') is not None:
                 grant=view.read_object(ObjectRef.parse(row['authorization_ref']))
-                spec=dialogue_spec(grant) if row['schema_version']==DIALOGUE_ROUND_SCHEMA else semantic_spec(grant)
+                spec=dialogue_spec(grant, rubrics=row['schema_version']==RUBRICS_ROUND_SCHEMA) if row['schema_version'] in {DIALOGUE_ROUND_SCHEMA,RUBRICS_ROUND_SCHEMA} else semantic_spec(grant)
                 if row['semantics'] != spec:
                     raise StateStoreError('Frozen semantics exceed the registered authorized round.')
-            if row['schema_version']==DIALOGUE_ROUND_SCHEMA:
+            if row['schema_version'] in {DIALOGUE_ROUND_SCHEMA,RUBRICS_ROUND_SCHEMA}:
                 from .scientific_dialogue import final_review_context
                 if row['dialogue_context'] != final_review_context(view,u.key):
                     raise StateStoreError('Final dialogue lost its exact source-bound Reviewer and author history.')
@@ -468,4 +478,5 @@ CODECS=(ObjectCodec('review_cycle_authorization',SCHEMA,validate),
         ObjectCodec('review_cycle_round',UTF8_ROUND_SCHEMA,validate_round),
         ObjectCodec('review_cycle_round',EXPLICIT_ROUND_SCHEMA,validate_round),
         ObjectCodec('review_cycle_round',SEMANTIC_ROUND_SCHEMA,validate_round),
-        ObjectCodec('review_cycle_round',DIALOGUE_ROUND_SCHEMA,validate_round))
+        ObjectCodec('review_cycle_round',DIALOGUE_ROUND_SCHEMA,validate_round),
+        ObjectCodec('review_cycle_round',RUBRICS_ROUND_SCHEMA,validate_round))

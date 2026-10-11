@@ -156,22 +156,56 @@ def _list_result(result, field):
 
 
 class _ProposalModelPort:
-    def __init__(self, model: ProposalJSONModel, identity: Mapping[str, object], *, resource_summary=None, parts_version='v1') -> None:
+    def __init__(self, model: ProposalJSONModel, identity: Mapping[str, object], *, resource_summary=None, parts_version='v1', rubrics=None, explicit_rubric_paths=False) -> None:
         self.model = model
         self.identity = dict(identity)
         self.resource_summary = resource_summary
-        if parts_version not in {'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10'}:
+        self.explicit_rubric_paths = explicit_rubric_paths
+        self.typed_method_parameters = explicit_rubric_paths
+        from copy import deepcopy
+        from .proposal_rubrics import validate_config
+        self.rubrics = None if rubrics is None else deepcopy(validate_config(rubrics))
+        if parts_version not in {'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11'}:
             raise ValueError('Unsupported Proposal parts version.')
         self.parts_version = parts_version
 
     def prepare_call(self, *, system, operation, contract, inputs, instruction, include_context=True):
         """Build exactly the request used for capacity admission and dispatch."""
         model_inputs = dict(inputs)
-        if model_inputs.get('composition', {}).get('implementation') == 'proposal-parts/v10':
+        rubric_stage = None
+        if self.rubrics is not None:
+            from .proposal_rubrics import author_contract, stage_view
+            from .proposal_evidence_v5 import validate as validate_evidence
+            from .store_v2 import StateStoreError
+            stages = {'compose_hypothesis': 'hypothesis', 'design_method': 'method'}
+            part = model_inputs.get('composition', {}).get('implementation') == 'proposal-parts/v11'
+            if operation not in stages and not part:
+                raise StateStoreError('This Rubrics consumer has not been connected to its versioned contract.')
+            validate_evidence(model_inputs['original_inputs']['evidence_view'] if part else model_inputs.get('evidence_view'))
+            rubric_stage = stage_view(self.rubrics, 'experiment' if part else stages[operation])
+            contract = author_contract(contract)
+            from .output_correction_context import rubric_path_instruction
+            instruction += rubric_path_instruction(self.explicit_rubric_paths)
+            if part:
+                instruction += (' Alignment paths must name persistent authored fields, not the root, scientific_manifest, '
+                    'procedure_manifest, item_manifest or changed_fields. Name individual rows for items and procedures; '
+                    'explain empty paths when this part does not own a final field. Return complete payload on repairs.')
+            system = system.replace('smallest falsifiable design', 'smallest checkable design')
+        if model_inputs.get('composition', {}).get('implementation') in {'proposal-parts/v10', 'proposal-parts/v11'}:
             from copy import deepcopy
             from .probability_analysis import REGISTRY_ID, parameter_schema
             contract = deepcopy(contract)
-            contract['registered_parameter_schemas'] = {REGISTRY_ID: parameter_schema()}
+            (contract['payload'] if rubric_stage is not None else contract)['registered_parameter_schemas'] = {REGISTRY_ID: parameter_schema()}
+            if model_inputs.get('original_inputs', {}).get('prepared_subject_data') is not None:
+                from .probability_analysis_v2 import REGISTRY_ID as V2, parameter_schema as v2_schema
+                schema = v2_schema()
+                schema['properties'].pop('population'); schema['properties'].pop('truth_kind')
+                schema['required'] = [k for k in schema['required'] if k not in {'population', 'truth_kind'}]
+                (contract['payload'] if rubric_stage is not None else contract)['registered_parameter_schemas'] = {V2: schema}
+                instruction += (' Prepared data fixes population and truth_kind; omit them from authored oracle_parameters. '
+                    'Omit protocol.materials and item_manifest: they are copied from the verified preparation. '
+                    'Do not provide Rubrics alignment to those inherited fields. Choose explicit observation members '
+                    'for every aggregate. Decision loss is derived from probability thresholds, not an observed action.')
             instruction = instruction.replace('Resolve source_objects references as exact complete JSON values. ',
                 'Inputs contain complete literal scientific material; read those values directly. ')
             instruction += (' Registered parameter schemas apply only to the named capability. '
@@ -188,6 +222,48 @@ class _ProposalModelPort:
             )
         request = {'operation': operation, 'instruction': instruction,
                    'output_contract': contract, 'inputs': model_inputs}
+        data_config = getattr(self.model, 'prepared_subject_config', None)
+        if callable(data_config) and data_config() is not None:
+            from .prepared_subject_data import contract as prepared_contract
+            from .output_correction_context import prepared_limits_enabled
+            request['prepared_subject_data_contract'] = prepared_contract(limits=prepared_limits_enabled(
+                operation=='design_method' and self.explicit_rubric_paths))
+            from .output_correction_context import method_parameters_enabled
+            if operation == 'design_method' and method_parameters_enabled(self.typed_method_parameters):
+                request['method_parameter_binding_contract'] = dict(
+                    schema_version='edara.method-parameter-binding-guidance/v1',
+                    instruction='Author repeated scientific parameters as typed literal values, not only numbers embedded in prose. '
+                        'For a declared parameter-freezing preparation output, use an existing json_equals acceptance rule whose '
+                        'expected object contains the author-chosen parameter map, with the output pointer naming that map. '
+                        'A schema marker or parameter count alone does not freeze the values. Keep the map consistent with the '
+                        'current hypothesis and method; resolve discrepancies through scientific revision, never copy values '
+                        'from a superseded design. This is an author specification, not evidence that preparation has run.',
+                    source_binding='science.define can bind each literal using its actual Method path '
+                        '/preparation_requirements/<index>/acceptance/<index>/expected/<parameter>. '
+                        'Use actual authored names and indices; do not bind a number to /formalism, /baseline_difference '
+                        'or scientific_rules text. Do not add an unsupported top-level Method field.',
+                    consumer_binding='A deferred experiment binding must name a real field of the registered ExperimentPlan. '
+                        'Counts derived from agent lists or the physical call schedule are not imaginary numeric fields. '
+                        'The supplied Policy experiment_commitment is a separate frozen budget authority; do not invent an '
+                        '/experiment_commitment path in ExperimentPlan or copy old allocations into scientific parameters.',
+                    acceptance='The independently authored literal map can check that preparation preserves the design. '
+                        'It does not verify source outcomes, analysis correctness, or scientific validity; retain those '
+                        'separate independent acceptance obligations.')
+        if rubric_stage is not None:
+            request['proposal_rubrics'] = rubric_stage
+            coverage = getattr(self.model, 'proposal_author_coverage', None)
+            if callable(coverage):
+                originals = inputs.get('original_inputs', inputs)
+                materials = {key: originals[key] for key in ('candidate','parent','method','experiment') if key in originals}
+                request['upstream_coverage'] = coverage(materials)
+            request['instruction'] += (' Apply the frozen stage-relative criteria before authoring. Return payload and '
+                'alignment in this same response. Alignment explains literal payload paths, source Evidence and '
+                'deferred duties; it cannot approve this design. Preserve conditions and distinguish source findings, '
+                'assumptions and extrapolation. Descriptive, replication, small and negative studies are legitimate '
+                'when their question, verification and claims match. For a descriptive study, explicitly state that '
+                'there is no intervention and why; provide a checkable expectation without inventing a causal mechanism. '
+                'Retain unresolved upstream duties with their responsible stage and resolution. Address duties due at '
+                'this stage in actual content; a reviewer routes remaining gaps through the existing issue process.')
         feedback = getattr(self.model, 'direction_feedback', None)
         if include_context and feedback is not None and (records := feedback()):
             request['direction_feedback'] = records
@@ -223,6 +299,9 @@ class _ProposalModelPort:
         resources = getattr(self.model, 'preparation_resources', None)
         if include_context and callable(resources) and (resource_view := resources()) is not None:
             request['resource_summary'] = resource_view
+            if resource_view.get('discovery_manifests'):
+                request['instruction'] += (' Cite the exact acquired resource_id, path, SHA256 and size from discovery_manifests in every relevant preparation input. '
+                    'The chosen packages and image are fixed. Any incompatible Method change requires an explicit revision by its original author.')
             request['instruction'] += (' Design within verified and authorized resources first. Declarations are not permissions. '
                 'Unknown resources are not available. Declare preparation requirements or resource requests explicitly; '
                 'do not substitute invented input material or scientific definitions.')
@@ -242,6 +321,7 @@ class _ProposalModelPort:
     def _call(self, *, system, operation, contract, inputs, instruction, max_tokens=None, include_context=True):
         messages = self.prepare_call(system=system, operation=operation, contract=contract,
             inputs=inputs, instruction=instruction, include_context=include_context)
+        system = messages['system']
         prompt = messages['prompt']
         request = json.loads(prompt)
         if max_tokens is None:
@@ -269,9 +349,12 @@ class ProposalModelProposer(_ProposalModelPort):
             contract=_field_contract(_HYPOTHESIS_MODEL_FIELDS, string_lists=("assumptions", "unknowns")),
             inputs={"anchor": anchor, "evidence_view": evidence_view, "parent": parent,
                     "trigger_reason": trigger_reason},
-            instruction=("Produce one hypothesis with an intervention, observable prediction and explicit "
+            instruction=(("State the question, declared study type, observable expectation and explicit verification rule. "
+                         "For descriptive or replication work, explain why intervention or causal attribution is not applicable. "
+                         "When parent is present, propose a substantively distinct explanation or question and a discriminating observation.")
+                         if self.rubrics is not None else ("Produce one hypothesis with an intervention, observable prediction and explicit "
                          "falsification rule. When parent is present, propose a competing causal mechanism "
-                         "and a discriminating prediction, rather than paraphrasing the parent."),
+                         "and a discriminating prediction, rather than paraphrasing the parent.")),
         )
 
     def design_method(self, *, candidate, evidence_view):
@@ -285,7 +368,10 @@ class ProposalModelProposer(_ProposalModelPort):
             system=_PROPOSER_SYSTEM, operation="design_method",
             contract=contract,
             inputs={"candidate": candidate, "evidence_view": evidence_view},
-            instruction="Specify the smallest intervention, its location, formalism and exact difference from baseline.",
+            instruction=("Specify the method, comparison, source conditions, formalism and exact baseline difference. "
+                         "For descriptive or replication work, explain any absence of intervention and its verification design."
+                         if self.rubrics is not None else
+                         "Specify the smallest intervention, its location, formalism and exact difference from baseline."),
         )
 
     def design_experiment(self, *, candidate, method, subject_api_catalog=(),
@@ -319,18 +405,19 @@ class ProposalModelProposer(_ProposalModelPort):
         )
 
     def design_experiment_parts(self, *, candidate, method, subject_api_catalog=(),
-                                experiment_scope=None, scope_reason=None, experiment_commitment=None, result_followup=None):
+                                experiment_scope=None, scope_reason=None, experiment_commitment=None, result_followup=None, evidence_view=None):
         from .proposal_composition import design_experiment_parts
         return design_experiment_parts(self, candidate=candidate, method=method,
             subject_api_catalog=list(subject_api_catalog), experiment_scope=experiment_scope,
             scope_reason=scope_reason,
+            **({'evidence_view': evidence_view} if evidence_view is not None else {}),
             **({'experiment_commitment': experiment_commitment} if experiment_commitment is not None else {}),
             **({'result_followup': result_followup} if result_followup is not None else {}))
 
-    def revise_linked_parts(self, *, candidate, method, experiment, issues, strategy, subject_api_catalog=None):
+    def revise_linked_parts(self, *, candidate, method, experiment, issues, strategy, subject_api_catalog=None, evidence_view=None):
         from .proposal_composition import revise_linked_parts
         return revise_linked_parts(self, candidate=candidate, method=method,
-            experiment=experiment, issues=issues, strategy=strategy, subject_api_catalog=subject_api_catalog)
+            experiment=experiment, issues=issues, strategy=strategy, subject_api_catalog=subject_api_catalog, evidence_view=evidence_view)
 
     def revise_linked(self, *, candidate, method, experiment, issues, strategy):
         from .exploration_design import linked_revision_projection
@@ -358,10 +445,10 @@ class ProposalModelProposer(_ProposalModelPort):
 
 
 class ProposalModelReviewer(_ProposalModelPort):
-    def __init__(self, model, identity, *, review_history=None, resource_summary=None, review_version='v2'):
-        super().__init__(model, identity, resource_summary=resource_summary)
+    def __init__(self, model, identity, *, review_history=None, resource_summary=None, review_version='v2', rubrics=None):
+        super().__init__(model, identity, resource_summary=resource_summary, rubrics=rubrics)
         self.review_history = review_history
-        if review_version not in {'v2', 'v3', 'v4', 'v5'}:
+        if review_version not in {'v2', 'v3', 'v4', 'v5', 'v6'}:
             raise ValueError('Unsupported scientific review version.')
         self.review_version = review_version
 
@@ -379,7 +466,7 @@ class ProposalModelReviewer(_ProposalModelPort):
 
     def review_design(self, *, candidate, method, experiment, evidence_view, research_feedback=None, execution_preflight=None,
                       experiment_commitment=None):
-        if self.review_version in {'v3', 'v4', 'v5'}:
+        if self.review_version in {'v3', 'v4', 'v5', 'v6'}:
             from .proposal_review_v3 import review_design
             return review_design(self, dict(candidate=candidate, method=method, experiment=experiment,
                 evidence_view=evidence_view,

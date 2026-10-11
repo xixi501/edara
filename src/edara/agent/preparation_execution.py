@@ -95,15 +95,25 @@ def manifest_entry(path, data):
     return dict(path=path,sha256=hashlib.sha256(data).hexdigest(),size_bytes=len(data))
 
 
-def verify_operation_binding(operation, *, spec, operation_id, source, inputs):
+def verify_operation_binding(operation, *, spec, operation_id, source=None, inputs, sources=None):
     from .preparation import artifact_sha256
+    def same_manifest(actual,expected):
+        for rows in (actual,expected):
+            if (not isinstance(rows,list)
+                    or any(not isinstance(row,dict) or not isinstance(row.get('path'),str) for row in rows)
+                    or len({row['path'] for row in rows})!=len(rows)):
+                return False
+        return sorted(actual,key=lambda row:row['path'])==sorted(expected,key=lambda row:row['path'])
     binding=operation['binding'];env=spec['requirement']['environment']
     expected=dict(operation_id=operation_id,kind='preparation',purpose='preparation',
         preparation_spec_sha256=artifact_sha256(spec),image=env['image'],entrypoint='prepare.py',
         arguments=['--input','/inputs/manifest.json','--output','/outputs/result.json'],
-        source_files=[manifest_entry('prepare.py',source)],
+        source_files=([manifest_entry('prepare.py',source)] if sources is None else
+                      [manifest_entry(p,b) for p,b in sorted(sources.items())]),
         input_files=sorted(inputs,key=lambda row:row['path']),
         **{k:env[k] for k in ('cpus','memory_bytes','pids_limit','timeout_seconds')})
-    if (any(binding.get(k)!=v for k,v in expected.items())
+    manifests={'source_files','input_files'}
+    if (any(binding.get(k)!=v for k,v in expected.items() if k not in manifests)
+            or any(not same_manifest(binding.get(k),expected[k]) for k in manifests)
             or operation['binding_sha256']!=hashlib.sha256(canonical_json_bytes(binding)).hexdigest()):
         raise StateStoreError('Preparation operation differs from its approved code, frozen inputs or execution limits.')

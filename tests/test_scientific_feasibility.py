@@ -544,7 +544,7 @@ def test_scientific_output_repair_precedes_preparation(monkeypatch,capability):
         authority='agent',previous_plan=None,created_at='2026-01-01T00:00:00Z',nodes=[
         dict(node_id='method',capability_id='proposal.method.design',dependencies=[],state='verified',
             compatibility_stage_hint=None,legacy_step_id=None)])
-    context=SimpleNamespace(store=SimpleNamespace(view=object()),plan=plan)
+    context=SimpleNamespace(store=SimpleNamespace(view=SimpleNamespace(get=lambda *args:None)),plan=plan)
     monkeypatch.setattr(scientific,'enabled',lambda view:True)
     monkeypatch.setattr(scientific,'candidates',lambda ctx:[])
     monkeypatch.setattr(output_feedback,'repair_choices',lambda ctx:[option])

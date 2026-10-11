@@ -18,7 +18,7 @@ def _progress(prompt):
     if not body.get('operation', '').startswith('proposal.composition.'):
         return None
     meta = body.get('inputs', {}).get('composition', {})
-    if meta.get('implementation') == 'proposal-parts/v10':
+    if meta.get('implementation') in {'proposal-parts/v10', 'proposal-parts/v11'}:
         from .work_successor import PROFILE
         if meta.get('delivery_profile') != PROFILE or 'work_progress' not in meta:
             raise StateStoreError('Registered readable delivery lacks mandatory progress/profile metadata.')

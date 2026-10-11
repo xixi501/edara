@@ -82,6 +82,32 @@ def test_readonly_open_rejects_corrupt_projection_and_wrong_head(tmp_path):
         reopen(tmp_path, audit_on_open=False, expected_head=head)
 
 
+def test_projection_rebuild_validates_historical_reads_from_verified_events(tmp_path):
+    import json
+    def historical(view, batch):
+        transition(view, batch)
+        for update in batch.updates:
+            row = view.read_object(update.value)
+            if row['number'] == 3:
+                source = StateRef.parse(json.loads(row['text']))
+                ancestor = view.at(source)
+                assert ancestor.get('records', 'one')['number'] == 1
+                assert ancestor.version_sequence('records', 'one') == source.sequence
+    validators = {'history': historical}
+    with AgentStateStoreV2.create(tmp_path, codecs=CODECS, validators=validators,
+            source_manifest={'fixture': 'historical-replay'}) as store:
+        first, _ = put(store, 1)
+        put(store, 2)
+        head, _ = put(store, 3, text=json.dumps(first.as_dict()))
+        store._connection.execute('DELETE FROM current_state')
+        store._connection.execute('DELETE FROM state_versions')
+        store._connection.commit()
+    with AgentStateStoreV2.open(tmp_path, codecs=CODECS, validators=validators,
+            writable=True, rebuild_projections=True, expected_head=head) as store:
+        assert store.view().get('records', 'one')['number'] == 3
+        assert store.verify()['verdict'] == 'passed'
+
+
 def test_incremental_verify_replays_only_the_checkpoint_suffix(tmp_path):
     with create(tmp_path) as store:
         for number in range(1, 11):

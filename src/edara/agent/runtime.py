@@ -90,7 +90,7 @@ class _DeferredResource:
 
 def _skill_registry(workspace, config, *, proposer, reviewer, literature_provider,
                     acquisition, parser, models, selector, proposal_proposer,
-                    proposal_reviewer, executor, analysis_root, preparation_acquirer=None):
+                    proposal_reviewer, executor, analysis_root, preparation_acquirer=None, resource_fetch=None):
     """Assemble the same contracts for live ports and metadata-only preview."""
     from .native_proposal_state import NativeEvidenceBindSkill
     from .proposal_skills import ProposalDesignCapabilityPack
@@ -105,6 +105,13 @@ def _skill_registry(workspace, config, *, proposer, reviewer, literature_provide
     if selector is not None:
         skills = [PassageRankSkill(workspace, selector) if s.skill_spec['capability_id'] == PASSAGE_RANK_CAPABILITY else s for s in skills]
     target = config['control']['target']
+    if target=='resource-preparation':skills=[]
+    if config.get('resource_discovery'):
+        from .resource_skills import ResourceSkill
+        from .resource_discovery import CAPABILITIES as RESOURCE_CAPABILITIES
+        skills.extend(ResourceSkill(workspace,cap,model=models['proposer'],identity=config['roles']['proposer']['identity'],
+            fetch=resource_fetch,executor=executor,root=analysis_root.parent/'resource-discovery',
+            model_version='v2' if config.get('prepared_subject_data') else 'v1') for cap in RESOURCE_CAPABILITIES)
     if target in {'proposal-prefix', 'exploratory-experiment'}:
         from .subject_api import subject_api_ports
         subject_setting = config.get('subject_api')
@@ -112,9 +119,9 @@ def _skill_registry(workspace, config, *, proposer, reviewer, literature_provide
             {'port': name, 'identity': setting['identity'], 'limits': setting['limits']}
             for name, setting in subject_api_ports(subject_setting)
         ) if subject_setting is not None else ()
-        skills.extend([NativeEvidenceBindSkill(workspace),
+        skills.extend([NativeEvidenceBindSkill(workspace, rubrics=config.get('proposal_rubrics')),
             *ProposalDesignCapabilityPack(workspace, proposal_proposer, proposal_reviewer,
-                subject_api_catalog=subject_planning_catalog, composite="v10" if full_input(config.get("work_policy")) else "v8" if config.get("work_policy") else "v6").skills()])
+                subject_api_catalog=subject_planning_catalog, composite="v11" if config.get('proposal_rubrics') else "v10" if full_input(config.get("work_policy")) else "v8" if config.get("work_policy") else "v6").skills()])
     if target == 'exploratory-experiment':
         from .api_analysis_skills import APIAnalysisCapabilityPack
         from .paper_skills import PaperCapabilityPack, PaperModelPort
@@ -131,17 +138,22 @@ def _skill_registry(workspace, config, *, proposer, reviewer, literature_provide
     for capability in CAPABILITIES:
         role='scientific_reviewer' if capability=='preparation.review' else 'proposer'
         skills.append(PreparationSkill(workspace,capability,model=models[role],identity=config['roles'][role]['identity'],
-            executor=executor,root=analysis_root.parent/'preparation',acquirer=preparation_acquirer))
+            executor=executor,root=analysis_root.parent/'preparation',acquirer=preparation_acquirer,
+            version='v2' if config.get('preparation_workspace') else 'v1',
+            environment_version='v3' if config.get('prepared_subject_data') else None))
+    if target=='resource-preparation':return SkillRegistry(skills)
     from .scientific_skills import ScientificSkill
     from .scientific_authority import CAPABILITIES as SCIENCE_CAPABILITIES
     for cap in SCIENCE_CAPABILITIES:
         role='scientific_reviewer' if cap=='science.review' else 'proposer'
-        skills.append(ScientificSkill(workspace,cap,model=models[role],identity=config['roles'][role]['identity']))
+        skills.append(ScientificSkill(workspace,cap,model=models[role],identity=config['roles'][role]['identity'],
+            rubrics=config.get('proposal_rubrics')))
     from .scientific_dialogue_skills import DialogueSkill
     from .scientific_dialogue import CAPABILITIES as DIALOGUE_CAPABILITIES
     for cap in DIALOGUE_CAPABILITIES:
         role="proposer" if cap=="science.respond" else "scientific_reviewer"
-        skills.append(DialogueSkill(workspace,cap,model=models[role],identity=config["roles"][role]["identity"]))
+        skills.append(DialogueSkill(workspace,cap,model=models[role],identity=config["roles"][role]["identity"],
+            rubrics=config.get('proposal_rubrics')))
     return SkillRegistry(skills)
 
 
@@ -160,9 +172,11 @@ def skill_specs(config):
     # Skill constructors bind these identities and inspect non-None model/selector
     # presence only. Assembly opens no provider, parser, execution or workspace resources.
     unused = object()
-    proposer = SimpleNamespace(identity=config['roles']['proposer']['identity'], model=unused)
+    proposer = SimpleNamespace(identity=config['roles']['proposer']['identity'], model=unused,
+        rubrics=config.get('proposal_rubrics'),explicit_rubric_paths=bool(config.get('prepared_subject_data')),
+        typed_method_parameters=bool(config.get('prepared_subject_data')))
     reviewer = SimpleNamespace(identity=config['roles']['scientific_reviewer']['identity'], model=unused,
-        review_version='v5' if full_input(config.get('work_policy')) else 'v4' if config.get('work_policy') else 'v3')
+        review_version='v6' if config.get('proposal_rubrics') else 'v5' if full_input(config.get('work_policy')) else 'v4' if config.get('work_policy') else 'v3')
     registry = _skill_registry(unused, config, proposer=proposer, reviewer=reviewer,
         literature_provider=unused, acquisition=unused, parser=unused,
         models={'proposer': unused, 'scientific_reviewer': unused},
@@ -301,23 +315,28 @@ def build_live_ports(store, workspace, config, context):
     if target in {'proposal-prefix', 'exploratory-experiment'}:
         resource_summary = None
         proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'],
-            resource_summary=resource_summary, parts_version='v10' if full_input(config.get('work_policy')) else 'v8' if config.get('work_policy') else 'v6')
+            rubrics=config.get('proposal_rubrics'),explicit_rubric_paths=bool(config.get('prepared_subject_data')),
+            resource_summary=resource_summary, parts_version='v11' if config.get('proposal_rubrics') else 'v10' if full_input(config.get('work_policy')) else 'v8' if config.get('work_policy') else 'v6')
         proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
             review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix),
-            resource_summary=resource_summary, review_version='v5' if full_input(config.get('work_policy')) else 'v4' if config.get('work_policy') else 'v3')
+            rubrics=config.get('proposal_rubrics'), resource_summary=resource_summary, review_version='v6' if config.get('proposal_rubrics') else 'v5' if full_input(config.get('work_policy')) else 'v4' if config.get('work_policy') else 'v3')
     executor = None
-    if target == 'exploratory-experiment':
+    if target in {'exploratory-experiment','resource-preparation'}:
         from .container_execution import DockerExperimentExecutor
         analysis = config['analysis']
         executor = DockerExperimentExecutor(**{
             **analysis['container'], 'executable': Path(analysis['container']['executable']),
             'timeout_seconds': analysis['timeout_seconds']})
     from .preparation_acquisition import PreparationAcquirer
+    resource_fetch=None
+    if config.get('resource_discovery'):
+        from .resource_fetch import ResourceFetch
+        resource_fetch=ResourceFetch(network_transport,store.run_dir/'resource-discovery'/'http',config['resource_discovery'])
     registry = _skill_registry(workspace, config, proposer=proposer, reviewer=reviewer,
         literature_provider=literature_provider, acquisition=acquisition, parser=parser,
         models=models, selector=selector, proposal_proposer=proposal_proposer,
         proposal_reviewer=proposal_reviewer, executor=executor, analysis_root=store.run_dir/'analysis',
-        preparation_acquirer=PreparationAcquirer(network_transport))
+        preparation_acquirer=PreparationAcquirer(network_transport),resource_fetch=resource_fetch)
     # The model-under-test is an explicit, independently budgeted Harness
     # port.  It is never inferred from the research roles and is only built
     # when the frozen run configuration contains a subject_api section.
@@ -329,7 +348,7 @@ def build_live_ports(store, workspace, config, context):
         subject_ports = {}
         for name, setting in subject_api_ports(subject_setting):
             subject_ledger_path = Path(setting['ledger_path'])
-            if config['schema_version'] == 'edara.api-research-config/v2':
+            if config['schema_version'] == 'edara.api-research-config/v2' or config.get('prepared_subject_data'):
                 if setting['billing_policy'] != config['billing_policy'] or subject_ledger_path != ledger.receipt_path:
                     raise StateStoreError('New Subject configuration requires the single frozen campaign ledger.')
                 subject_ledger = ledger
@@ -441,7 +460,7 @@ def _assemble(store, config, input_refs, context, ports_builder):
         registry,policy,models,network = supplied[:4]
         subject_port = supplied[4] if len(supplied) == 5 else None
         registry = _with_subject_skill(registry, workspace, subject_port, config)
-        if store.view().get('task', 'root') is None:
+        if store.view().get('task', 'root') is None and not config.get('preparation_workspace'):
             from .skill import SkillRegistry
             from .preparation_authority import CAPABILITIES
             registry=SkillRegistry([s for key,s in registry._skills.items() if key not in CAPABILITIES])
@@ -475,7 +494,7 @@ def create_run(path, *, topic_path, config, target,
     from .research_evidence_skills import build_research_topic_input
     config = validate_config(config,target=target)
     path = local_directory(path,must_exist=False)
-    if ports_builder is None and sys.platform == 'win32' and not str(path).isascii():
+    if ports_builder is None and target!='resource-preparation' and sys.platform == 'win32' and not str(path).isascii():
         raise StateStoreError('Windows run directory must be ASCII for isolated Docling parsing.')
     if path.exists() and any(path.iterdir()):
         raise StateStoreError('A new run requires an empty directory; use resume for existing work.')
@@ -507,7 +526,7 @@ def create_run(path, *, topic_path, config, target,
         root = dict(objective=topic['topic'],constraints=sorted(config['research']['constraints']),
             uncertainties=sorted(config['research']['uncertainties']),stop_conditions=['Deliver the independently checked target or an explicit pause.'],
             created_at=now(),initial_input_capsules=[input_ref.as_dict()],hard_budget=config['hard_budget'],
-            permission_ceiling=dict(credential_access=True,external_execution=target=='exploratory-experiment',filesystem_read=True,
+            permission_ceiling=dict(credential_access=True,external_execution=target in {'exploratory-experiment','resource-preparation'},filesystem_read=True,
                 filesystem_write=True,model_calls=True,network=True,
                 subject_api=target=='exploratory-experiment'),
             allowed_capabilities=sorted(['agent.plan.extend',*registry._skills]),

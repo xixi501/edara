@@ -972,6 +972,23 @@ def revision_context(view, request):
 
 
 def revision_system(view, invocation_id, system, *, role):
+    from .scientific_authority import current_source_request, CAPABILITIES as SCIENCE_CAPABILITIES
+    if current_source_request(view, invocation_id):
+        if role not in {'proposer', 'scientific_reviewer'}:
+            return system
+        request = invocation_request(view, invocation_id)
+        if request is None:
+            return system
+        producer = read_skill_execution(view, ObjectRef.parse(request['execution_ref']))
+        if producer['skill_invocation']['capability_id'] not in SCIENCE_CAPABILITIES:
+            return system
+        # Keep a directly targeted scientific obligation, but its old source
+        # documents cannot replace the new operation's explicit current input.
+        body = {k:request[k] for k in ('request_id','target_ref','instructions')}
+        if request.get('origin', {}).get('kind') == 'scientific_feasibility':
+            body['finding_ref'] = request['origin']['record_ref']
+            body['original_source_refs'] = request['origin']['sources']
+        return system + '\n\nDirect scientific revision obligation (references identify historical findings; assess the current input sources):\n' + json.dumps(body, ensure_ascii=True, sort_keys=True)
     if role != 'proposer':
         return system
     request = invocation_request(view, invocation_id)

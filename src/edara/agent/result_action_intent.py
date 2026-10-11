@@ -28,7 +28,7 @@ def resolved_action(selected, decision):
     if not selected.get('result_action_intent_schema'):
         return selected
     value = validate((decision or {}).get('result_action_intent'))
-    return dict(selected, next_objective=value['objective'], cycle_reason=value['rationale'],
+    return dict(selected, next_objective=None if selected.get('cycle_action') == 'stop' else value['objective'], cycle_reason=value['rationale'],
                 cycle_completion_conditions=value['completion_conditions'])
 
 

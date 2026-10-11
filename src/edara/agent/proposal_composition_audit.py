@@ -5,6 +5,7 @@ import json
 from .store_v2 import ObjectRef, StateStoreError
 from .skill_contracts import canonical_sha256 as digest
 from .proposal_composition import SCHEMA, validate_composition
+from .proposal_rubrics import effective as effective_rubrics
 
 
 class SavedPartsModel:
@@ -54,9 +55,9 @@ class SavedPartsModel:
         return role_capacity(self.view, self.role)
 
     def delivery_profile(self):
-        from .work_successor import SUPPORTED, PROFILE
+        from .work_successor import readable_skill, PROFILE
         prepared = self.view.get('skill_invocations', self.invocation['invocation_id'])
-        return PROFILE if prepared['skill_spec']['skill_version'] == SUPPORTED.get(self.invocation['capability_id']) else None
+        return PROFILE if readable_skill(self.invocation['capability_id'], prepared['skill_spec']['skill_version']) else None
 
     def research_work_policy(self):
         from .research_work_policy import effective
@@ -107,17 +108,30 @@ class SavedPartsModel:
         from .scientific_materials import material_view
         return material_view(self.view,self.invocation)
 
+    def proposal_author_coverage(self, materials):
+        from .proposal_rubrics_native import author_coverage
+        return author_coverage(self.view, self.invocation, materials)
+
     def preparation_materials(self):
         from .preparation_materials import material_view
         return material_view(self.view, self.invocation, self.role)
+
+    def prepared_subject_config(self):
+        from .prepared_subject_data import effective
+        return effective(self.view)
+
+    def prepared_subject_data(self):
+        from .prepared_subject_data import available
+        return available(self.view, self.invocation)
 
     def research_goal(self):
         from .design_context_coverage import goal_context
         return goal_context(self.view)
 
     def save_proposal_draft(self, record, *, receipt=None):
-        from .proposal_drafts import SCHEMA as DRAFT_SCHEMA, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, COLLECTION, validate, validate_v2, validate_v3
-        readable = record['contract_version'] == 'edara.proposal-part-contract/v8'
+        from .proposal_drafts import SCHEMA as DRAFT_SCHEMA, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, COLLECTION, validate, validate_v2, validate_v3
+        rubric = record['contract_version'] == 'edara.proposal-part-contract/v9'
+        readable = rubric or record['contract_version'] == 'edara.proposal-part-contract/v8'
         full = readable or record['contract_version'] == 'edara.proposal-part-contract/v7'
         normalized = full or record['contract_version'] == 'edara.proposal-part-contract/v6'
         development = normalized or record['contract_version'] == 'edara.proposal-part-contract/v5'
@@ -126,7 +140,7 @@ class SavedPartsModel:
         if newer:
             DRAFT_SCHEMA, validate = SCHEMA_V2, validate_v2
         if newest:
-            DRAFT_SCHEMA, validate = SCHEMA_V7 if readable else SCHEMA_V6 if full else SCHEMA_V5 if normalized else SCHEMA_V4 if development else SCHEMA_V3, validate_v3
+            DRAFT_SCHEMA, validate = SCHEMA_V8 if rubric else SCHEMA_V7 if readable else SCHEMA_V6 if full else SCHEMA_V5 if normalized else SCHEMA_V4 if development else SCHEMA_V3, validate_v3
         receipt = self.last_receipt if receipt is None else receipt
         matches = [validate(self.view.read_object(ref)) for _, ref in self.view.references(COLLECTION)
             if ref.object_schema == DRAFT_SCHEMA and self.view.read_object(ref)['invocation_id'] == self.invocation['invocation_id']
@@ -134,7 +148,7 @@ class SavedPartsModel:
         if len(matches) != 1:
             raise StateStoreError('Proposal replay lacks its unique persisted local draft.')
         saved = matches[0]
-        implementation = 'proposal-parts/v10' if readable else 'proposal-parts/v9' if full else 'proposal-parts/v8' if normalized else 'proposal-parts/v7' if development else 'proposal-parts/v6' if newest else 'proposal-parts/v5' if newer else 'proposal-parts/v4' if record['contract_version'] == 'edara.proposal-part-contract/v2' else 'proposal-parts/v3'
+        implementation = 'proposal-parts/v11' if rubric else 'proposal-parts/v10' if readable else 'proposal-parts/v9' if full else 'proposal-parts/v8' if normalized else 'proposal-parts/v7' if development else 'proposal-parts/v6' if newest else 'proposal-parts/v5' if newer else 'proposal-parts/v4' if record['contract_version'] == 'edara.proposal-part-contract/v2' else 'proposal-parts/v3'
         expected = dict(schema_version=DRAFT_SCHEMA, implementation=implementation,
             invocation_id=self.invocation['invocation_id'], source_state_ref=self.invocation['source_state_ref'],
             receipt_ref=saved['receipt_ref'], **record)
@@ -269,17 +283,18 @@ def audit_composition(view, batch, prepared, result):
     """Return recovery call IDs only after independent deterministic reconstruction."""
     from .proposal_skills import EXPERIMENT_DESIGN_CAPABILITY, DESIGN_REVISE_CAPABILITY
     call, version = prepared['invocation'], prepared['skill_spec']['skill_version']
-    initial = call['capability_id'] == EXPERIMENT_DESIGN_CAPABILITY and version in {'v7', 'v8', 'v9', 'v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16'}
-    linked = call['capability_id'] == DESIGN_REVISE_CAPABILITY and version in {'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11', 'v12'}
+    initial = call['capability_id'] == EXPERIMENT_DESIGN_CAPABILITY and version in {'v7', 'v8', 'v9', 'v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16', 'v17'}
+    linked = call['capability_id'] == DESIGN_REVISE_CAPABILITY and version in {'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11', 'v12', 'v13'}
     if not (initial or linked) or result['status'] != 'completed':
         return set()
-    readable = (initial and version == 'v16') or (linked and version == 'v12')
+    rubric = (initial and version == 'v17') or (linked and version == 'v13')
+    readable = rubric or (initial and version == 'v16') or (linked and version == 'v12')
     full = readable or (initial and version == 'v15') or (linked and version == 'v11')
     normalized = full or (initial and version == 'v14') or (linked and version == 'v10')
     development = normalized or (initial and version == 'v13') or (linked and version == 'v9')
     newest = development or (initial and version == 'v12') or (linked and version == 'v8')
     owned = newest or (initial and version == 'v11') or (linked and version == 'v7')
-    refs = [r for r in batch.audit_refs if r.object_schema == ('edara.proposal-composition/v7' if readable else 'edara.proposal-composition/v6' if full else 'edara.proposal-composition/v5' if normalized else 'edara.proposal-composition/v4' if development else 'edara.proposal-composition/v3' if newest else 'edara.proposal-composition/v2' if owned else SCHEMA)
+    refs = [r for r in batch.audit_refs if r.object_schema == ('edara.proposal-composition/v8' if rubric else 'edara.proposal-composition/v7' if readable else 'edara.proposal-composition/v6' if full else 'edara.proposal-composition/v5' if normalized else 'edara.proposal-composition/v4' if development else 'edara.proposal-composition/v3' if newest else 'edara.proposal-composition/v2' if owned else SCHEMA)
             and r.sha256 in result['output_artifact_sha256']]
     if len(refs) != 1:
         raise StateStoreError('New Proposal execution requires exactly one composition record.')
@@ -293,7 +308,8 @@ def audit_composition(view, batch, prepared, result):
     model = SavedPartsModel(view, call, batch)
     port = ProposalModelProposer(model, read_model_authorization(view)['roles']['proposer']['identity'],
                                 resource_summary=frozen_resources(view),
-                                parts_version='v10' if readable else 'v9' if full else 'v8' if normalized else 'v7' if development else 'v6' if newest else 'v5' if owned else 'v4' if version in {'v10', 'v6'} else 'v3' if version in {'v9', 'v5'} else 'v2' if version in {'v8', 'v4'} else 'v1')
+                                rubrics=effective_rubrics(view) if rubric else None,
+                                parts_version='v11' if rubric else 'v10' if readable else 'v9' if full else 'v8' if normalized else 'v7' if development else 'v6' if newest else 'v5' if owned else 'v4' if version in {'v10', 'v6'} else 'v3' if version in {'v9', 'v5'} else 'v2' if version in {'v8', 'v4'} else 'v1')
     reviewer_model = None
     if newest:
         from .proposal_model_ports import ProposalModelReviewer
@@ -320,8 +336,8 @@ def audit_composition(view, batch, prepared, result):
         setting = config.get('subject_api')
         catalog = [dict(port=name, identity=s['identity'], limits=s['limits'])
                    for name, s in subject_api_ports(setting)] if setting is not None else []
-        extra = {}
-        if version in {'v8', 'v9', 'v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16'}:
+        extra = {'evidence_view': workspace.read_json(inputs['evidence_view_sha256'])} if rubric else {}
+        if version in {'v8', 'v9', 'v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16', 'v17'}:
             from .experiment_commitment import commitment_for_inputs
             commitment = commitment_for_inputs(view, inputs)
             if commitment is not None:
@@ -351,8 +367,8 @@ def audit_composition(view, batch, prepared, result):
         ledger = workspace.read_json(inputs['ledger_sha256'])
         issues = [i for i in ledger['issues'] if i['status'] == 'open']
         strategy = {0:'narrow_hypothesis', 1:'revise_method', 2:'revise_experiment'}[inputs['strategy_code']]
-        extra = {}
-        if version in {'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11', 'v12'}:
+        extra = {'evidence_view': workspace.read_json(inputs['evidence_view_sha256'])} if rubric else {}
+        if version in {'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11', 'v12', 'v13'}:
             from .execution_preflight import frozen_subject_config
             from .subject_api import subject_api_ports
             setting = frozen_subject_config(view)
@@ -388,12 +404,13 @@ def audit_scientific_escalation(view, batch, prepared, record):
     from .subject_api import subject_api_ports
     call = prepared['invocation']
     capability, version = call['capability_id'], prepared['skill_spec']['skill_version']
-    if (capability,version) not in {('proposal.experiment.design','v11'),('proposal.design.revise','v7'),('proposal.experiment.design','v12'),('proposal.design.revise','v8'),('proposal.experiment.design','v13'),('proposal.design.revise','v9'),('proposal.experiment.design','v14'),('proposal.design.revise','v10'),('proposal.experiment.design','v15'),('proposal.design.revise','v11'),('proposal.experiment.design','v16'),('proposal.design.revise','v12')}:
+    if (capability,version) not in {('proposal.experiment.design','v11'),('proposal.design.revise','v7'),('proposal.experiment.design','v12'),('proposal.design.revise','v8'),('proposal.experiment.design','v13'),('proposal.design.revise','v9'),('proposal.experiment.design','v14'),('proposal.design.revise','v10'),('proposal.experiment.design','v15'),('proposal.design.revise','v11'),('proposal.experiment.design','v16'),('proposal.design.revise','v12'),('proposal.experiment.design','v17'),('proposal.design.revise','v13')}:
         raise StateStoreError('Scientific escalation lacks its versioned Proposal invocation.')
     workspace = ResearchArtifactReadView(view,
         staged_refs=tuple(ref for ref in batch.audit_refs if ref.kind=='research_artifact'))
     model = SavedPartsModel(view,call,batch)
     port = ProposalModelProposer(model,read_model_authorization(view)['roles']['proposer']['identity'],
+        rubrics=effective_rubrics(view) if (capability, version) in {('proposal.experiment.design','v17'),('proposal.design.revise','v13')} else None,
         resource_summary=frozen_resources(view),parts_version='v' + str(int(version[1:]) - (6 if capability == 'proposal.experiment.design' else 2)))
     reviewer_model = None
     if port.parts_version != 'v5':
@@ -413,7 +430,7 @@ def audit_scientific_escalation(view, batch, prepared, record):
         if capability=='proposal.experiment.design':
             from .experiment_commitment import commitment_for_inputs
             from .result_action_intent import experiment_followup
-            extra = {}
+            extra = {'evidence_view': workspace.read_json(inputs['evidence_view_sha256'])} if port.parts_version == 'v11' else {}
             commitment = commitment_for_inputs(view,inputs)
             if commitment is not None:
                 if commitment['materials'] != {key:inputs[key] for key in ('candidate_sha256','method_sha256')}:
@@ -430,7 +447,8 @@ def audit_scientific_escalation(view, batch, prepared, record):
             issues = [issue for issue in ledger['issues'] if issue['status']=='open']
             strategy = {0:'narrow_hypothesis',1:'revise_method',2:'revise_experiment'}[inputs['strategy_code']]
             port.revise_linked_parts(candidate=candidate,method=method,experiment=experiment,
-                issues=issues,strategy=strategy,subject_api_catalog=catalog)
+                issues=issues,strategy=strategy,subject_api_catalog=catalog,
+                **({'evidence_view':workspace.read_json(inputs['evidence_view_sha256'])} if port.parts_version=='v11' else {}))
     except CompositeScientificRevisionRequired as error:
         if model.index != len(model.rows) or build_record(view,call,error) != record:
             raise StateStoreError('Scientific escalation differs from actual part deliveries or assembly diagnostics.')

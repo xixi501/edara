@@ -470,8 +470,7 @@ def feedback_applicable(view, value, nodes=None, *, selected_repair_node=None):
     continuing = (selected is not None and selected['state'] == 'ready' and request is not None
                   and request['feedback_id'] == value['feedback_id']
                   and selected['dependencies'] == node['dependencies'] if node is not None else False)
-    if node is None or (node['state'] != 'failed' and not (continuing and node['state'] == 'superseded')) or any(
-            nodes[d]['state'] != 'verified' for d in node['dependencies']):
+    if node is None or (node['state'] != 'failed' and not (continuing and node['state'] == 'superseded')) or not repair_dependencies_ready(view, original, node, nodes):
         return False
     inputs = original['inputs']
     for execution in read_skill_executions(view):
@@ -483,6 +482,32 @@ def feedback_applicable(view, value, nodes=None, *, selected_repair_node=None):
         if call['capability_id'] == original['capability_id'] and call['inputs'] == inputs:
             return False
     return True
+
+
+def repair_dependencies_ready(view, invocation, node, nodes):
+    if all(nodes[d]['state'] == 'verified' for d in node['dependencies']):
+        return True
+    # A code revision consumes the actual failed run/review as its fixed input.
+    # Formatting that revision must retain the same failure, not require it to pass.
+    if invocation['capability_id'] != 'preparation.generate':
+        return False
+    from .preparation_workspace import enabled, generation_metadata
+    from .execution_state import read_skill_executions
+    read=lambda sha:view.get('research_artifacts',sha)
+    spec=read(invocation['inputs']['spec_sha256'])
+    previous=invocation['inputs']['previous_sha256']
+    if spec is None or not enabled(spec):return False
+    try:
+        if not generation_metadata(read,spec,read(previous))['revision']:return False
+    except (StateStoreError,KeyError,TypeError):
+        return False
+    return any(node['dependencies']==[row['skill_invocation']['plan_node_id']]
+        and nodes[node['dependencies'][0]]['state']=='failed'
+        and row['skill_result']['status']=='completed'
+        and row['skill_result']['outputs'].get('record_sha256')==previous
+        and row['skill_result']['outputs'].get('spec_sha256')==invocation['inputs']['spec_sha256']
+        and row['skill_result']['outputs'].get('passed') is False
+        for row in read_skill_executions(view))
 
 
 def repair_choices(context):
@@ -511,7 +536,10 @@ def repair_choices(context):
         repeated = (not format_recovery_enabled(view, invocation) and
                     (same_failure_count(view, value) >= 3
                     or 'proposal_composition_exhausted' in value['errors']))
-        if repeated:
+        from .proposal_rubrics_native import explicit_path_recovery
+        from .prepared_subject_data import explicit_limits_recovery
+        new_limits = repeated and explicit_limits_recovery(view,value)
+        if repeated and not (explicit_path_recovery(view,value) or new_limits):
             continue
         if invocation['capability_id'].startswith('preparation.'):
             # One targeted correction across the same specification lineage.
@@ -520,12 +548,13 @@ def repair_choices(context):
             failed=[v for v in feedbacks(view) if v.get('prepared_ref') is not None
                 and binding(view,dict(operation_id=view.read_object(ObjectRef.parse(v['prepared_ref']))['invocation']['invocation_id']+':model:proposer:0'))==fixed]
             if len(failed)>1: continue
-        if not all(nodes[k]['state']=='verified' for k in original['dependencies']):
+        if not repair_dependencies_ready(view, invocation, original, nodes):
             continue
         node = dict(node_id='node-repair-'+digest(value['feedback_id']), capability_id=value['capability_id'],
                     dependencies=original['dependencies'],state='pending')
         choices.append(dict(action_type='propose_plan_delta',capability_id=value['capability_id'],
-            plan_node_id=node['node_id'],description='Repair the failed output using these fixed inputs. '
+            plan_node_id=node['node_id'],description=('One Method v4 contract recovery: the author now receives the unchanged prepared-data ceiling of 1048576 bytes (1 MiB) and 256 items. '
+            'Preserve the scientific method and original failures. ' if new_limits else '')+'Repair the failed output using these fixed inputs. '
             'Explain the correction in research_intent; valid candidates are retained. Errors: '
             + json.dumps(value['errors'],ensure_ascii=True)+'\n<node>\n'+canonical_json_bytes(node).decode().strip()
             +'\n</node>\n<materials>\n'+json.dumps(['repair:'+value['feedback_id']])+'\n</materials>'))

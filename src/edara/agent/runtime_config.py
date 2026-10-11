@@ -13,8 +13,8 @@ PAPER_RUNTIME_SCHEMA = 'edara.paper-runtime-config/v1'
 ROLES = ('policy', 'proposer', 'scientific_reviewer')
 
 
-def template(target='exploratory-experiment'):
-    if target not in {'evidence-prefix', 'proposal-prefix', 'exploratory-experiment'}:
+def template(target='exploratory-experiment', *, proposal_rubrics=False, policy_source_context=False, preparation_workspace=False, resource_discovery=False, prepared_subject_data=False):
+    if target not in {'evidence-prefix', 'proposal-prefix', 'exploratory-experiment', 'resource-preparation'}:
         raise StateStoreError('Unknown native task target.')
     # Real W11 observations showed that the original profile could exhaust its
     # non-monetary envelope before the first independent atom review.  Keep a
@@ -55,11 +55,43 @@ def template(target='exploratory-experiment'):
             'evidence-prefix': 'Build reviewed, source-bound evidence and identify remaining research gaps.',
             'proposal-prefix': 'Develop a research question, hypotheses, methods and experimental design with joint independent review.',
             'exploratory-experiment': 'Produce an independently verified API experiment and an English paper.',
+            'resource-preparation': 'Discover public data and binary dependencies and independently verify their preparation.',
         }[target],
             constraints=['Stay within the captured topic and frozen permissions.'],
             uncertainties=['Scientific feasibility requires independent review.']), billing_policy=None, campaign=None)
     from .model_recovery import AUTOMATIC_POLICY
     result['model_call_recovery'] = copy.deepcopy(AUTOMATIC_POLICY)
+    if proposal_rubrics:
+        if target not in {'proposal-prefix', 'exploratory-experiment'}:
+            raise StateStoreError('Rubrics requires a Proposal task target.')
+        from .proposal_rubrics import configuration
+        from .research_work_policy import FULL_POLICY
+        from .proposal_consumer import JOINT
+        result.update(proposal_rubrics=configuration(), work_policy=copy.deepcopy(FULL_POLICY),
+                      proposal_consumer=JOINT)
+    if policy_source_context:
+        from .policy_source_context import configuration
+        result['policy_source_context'] = configuration()
+    if preparation_workspace or target=='resource-preparation':
+        from .preparation_workspace import configuration
+        if target not in {'exploratory-experiment','resource-preparation'}:
+            raise StateStoreError('Preparation workspace requires the experiment target.')
+        result['preparation_workspace']=configuration()
+    if resource_discovery or target=='resource-preparation':
+        from .resource_discovery import configuration
+        result['resource_discovery']=configuration()
+        result['control']['limits'].update(max_network_requests=400,max_download_bytes=1024**3)
+    if target=='resource-preparation':
+        result['memory']=dict(mode='lexical_baseline',model_root=None,resource_manifest_sha256=None)
+        result['control']['limits'].update(max_network_requests=400,max_download_bytes=1024**3)
+    if prepared_subject_data:
+        from .prepared_subject_data import configuration
+        if target != 'exploratory-experiment' or not (proposal_rubrics and preparation_workspace and resource_discovery):
+            raise StateStoreError('Prepared Subject data requires Rubrics, discovery and preparation in an experiment task.')
+        result['prepared_subject_data'] = configuration()
+        from .first_result_boundary import CONFIG as FIRST_RESULT_CONFIG
+        result['research_cycle'] = dict(FIRST_RESULT_CONFIG)
+        result['research']['intent'] = 'Complete one independently reviewed API experiment, analyze it independently, save the Policy next-step decision, and pause.'
     return result
 
 
@@ -86,6 +118,44 @@ def validate_config(value, *, target=None):
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
     fields = set(template('evidence-prefix')) - {'model_call_recovery'}
+    if isinstance(value, dict) and 'prepared_subject_data' in value:
+        from .prepared_subject_data import validate_config as validate_data
+        validate_data(value['prepared_subject_data'])
+        if (value.get('control', {}).get('target') != 'exploratory-experiment'
+                or not all(value.get(k) for k in ('proposal_rubrics', 'resource_discovery', 'preparation_workspace'))):
+            raise StateStoreError('Prepared Subject data requires its complete research consumers.')
+        fields.add('prepared_subject_data')
+    if isinstance(value,dict) and 'resource_discovery' in value:
+        from .resource_discovery import validate_config as validate_discovery
+        setting=validate_discovery(value['resource_discovery'])
+        if value.get('control',{}).get('target') not in {'exploratory-experiment','resource-preparation'} or not value.get('preparation_workspace'):
+            raise StateStoreError('Discovery requires an enabled preparation workspace and supported target.')
+        limits=value['control']['limits']
+        if limits['max_download_bytes']>setting['max_download_bytes'] or limits['max_network_requests']>setting['max_network_requests']:
+            raise StateStoreError('Task network limits exceed the discovery allocation.')
+        fields.add('resource_discovery')
+    if value.get('control',{}).get('target')=='resource-preparation' and not value.get('resource_discovery'):
+        raise StateStoreError('Resource preparation requires explicit discovery authority.')
+    if isinstance(value,dict) and 'preparation_workspace' in value:
+        from .preparation_workspace import validate_config as validate_workspace
+        validate_workspace(value['preparation_workspace'])
+        if value.get('control',{}).get('target') not in {'exploratory-experiment','resource-preparation'}:
+            raise StateStoreError('Preparation workspace requires the experiment target.')
+        fields.add('preparation_workspace')
+    if isinstance(value, dict) and 'policy_source_context' in value:
+        from .policy_source_context import validate_config as validate_source_context
+        validate_source_context(value['policy_source_context'])
+        fields.add('policy_source_context')
+    if isinstance(value, dict) and 'proposal_rubrics' in value:
+        from .proposal_rubrics import validate_config as validate_rubrics
+        from .research_work_policy import full_input
+        from .proposal_consumer import JOINT
+        validate_rubrics(value['proposal_rubrics'])
+        if (not full_input(value.get('work_policy'))
+                or value.get('proposal_consumer') != JOINT
+                or value.get('control', {}).get('target') not in {'proposal-prefix', 'exploratory-experiment'}):
+            raise StateStoreError('Rubrics requires the full-input work policy and joint Proposal consumer.')
+        fields.add('proposal_rubrics')
     if isinstance(value, dict) and 'model_capacity' in value:
         from .model_capacity import validate_profile, PROFILE_V2
         from edara.llm.budget import cost_only
@@ -164,7 +234,7 @@ def validate_config(value, *, target=None):
         if set(item) != set(defaults['roles'][role]) or set(item['parameters']) != PARAMETERS:
             raise StateStoreError('Model role configuration is incomplete.')
         autodl_reviewer = (role == 'scientific_reviewer'
-            and config['schema_version'] == 'edara.api-research-config/v2'
+            and (config['schema_version'] == 'edara.api-research-config/v2' or config.get('resource_discovery') is not None)
             and item['base_url'] == 'https://www.autodl.art/api/v1'
             and item['identity'] == dict(adapter_id='openai-compatible-research-reviewer-v1',
                 model_id='GLM-5.3-flash', provider_endpoint_id='autodl-openai')
@@ -193,6 +263,8 @@ def validate_config(value, *, target=None):
             or not 1 <= analysis['timeout_seconds'] <= 86400):
         raise StateStoreError('Analysis runtime configuration is invalid.')
     container = analysis['container']
+    if frozen_target=='resource-preparation' and container is None:
+        raise StateStoreError('Resource preparation requires its frozen target container.')
     if container is not None:
         if not isinstance(container, dict) or set(container) != {
                 'executable', 'context', 'image', 'cpus', 'memory_bytes', 'pids_limit'}:
@@ -216,6 +288,18 @@ def validate_config(value, *, target=None):
         if (set(binding) != {'directory','manifest_sha256','bucket'} or binding['bucket']!='research'
                 or config['billing_policy'] is None):
             raise StateStoreError('Research runtime cannot use the independent Judge budget.')
+    if config.get('prepared_subject_data'):
+        from .first_result_boundary import CONFIG as FIRST_RESULT_CONFIG
+        if config['research_cycle'] != FIRST_RESULT_CONFIG:
+            raise StateStoreError('Prepared Subject tasks require the frozen first-result stop boundary.')
+        if config['network']['mode'] != 'offline':
+            if config['campaign'] is None:
+                raise StateStoreError('Prepared Subject tasks require one campaign for every role and Subject.')
+            from .subject_api import subject_api_ports
+            ledger = Path(config['campaign']['directory']) / 'research.json'
+            if any(s['billing_policy'] != config['billing_policy'] or Path(s['ledger_path']) != ledger
+                    for _, s in subject_api_ports(config['subject_api'])):
+                raise StateStoreError('Prepared Subjects must use the same frozen campaign ledger and prices.')
     model_authorization(config)
     return config
 

@@ -88,10 +88,17 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             raise StateStoreError("Native research initialization requires an absent plan.")
         root = read_task_root(view)
         frame = minimum_research_evidence_nodes()[0]
+        from .run_control import control_config
+        extra=[]
+        if control_config(view)['target']=='resource-preparation':
+            from .resource_selection import initial_node
+            frame,request=initial_node(view)
+            ref=self.store.put_object('research_artifact',request)
+            extra=[StateUpdate('resource_requests_native','initial',ref),StateUpdate('research_artifacts',ref.sha256,ref)]
         frame["state"] = "ready"
         updates = prepare_plan_updates(self.store, expected_head=view.state_ref,
             plan_id="plan-" + root["task_id"].removeprefix("task-"), nodes=[frame], created_at=created_at)
-        return self.store.commit(view.state_ref, CommitBatch(updates, reason="research_plan_initialized"))
+        return self.store.commit(view.state_ref, CommitBatch(tuple(updates)+tuple(extra), reason="research_plan_initialized"))
 
     def initialize_direction(self, *, created_at):
         """Register the first active direction without changing the frozen task root."""
@@ -170,7 +177,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 )
                 return None
         if prepared.auto_action is None and (not prepared.legal_actions or
-                all(a['action_type'] == 'pause' for a in prepared.legal_actions)):
+                all(a['action_type'] == 'pause' and not a.get('cycle_action') for a in prepared.legal_actions)):
             import json
             diagnostic_payload = prepared.diagnostics
             from .resume_state import continuation_enabled
@@ -226,7 +233,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 selected_action=prepared.auto_action, auto_rule_id=prepared.auto_rule_id,
                 research_cycle=cycle)
             from .run_control import summary_updates
-            batch = CommitBatch((*batch.updates, *summary_updates(self.store, created_at=created_at, lightweight=True,
+            batch = batch if any(u.collection == 'run_control' for u in batch.updates) else CommitBatch((*batch.updates, *summary_updates(self.store, created_at=created_at, lightweight=True,
                                                                   pending_updates=batch.updates)),
                                 batch.audit_refs, batch.reason, batch.terminal)
             self.store.commit(view.state_ref, batch)
@@ -321,11 +328,13 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 research_cycle=cycle,
             )
             from .run_control import summary_updates
-            batch = CommitBatch((*batch.updates, *summary_updates(self.store, created_at=created_at, lightweight=True,
+            batch = batch if any(u.collection == 'run_control' for u in batch.updates) else CommitBatch((*batch.updates, *summary_updates(self.store, created_at=created_at, lightweight=True,
                                                                   pending_updates=batch.updates)),
                                 batch.audit_refs, batch.reason, batch.terminal)
             ModelCallJournal(self.store).commit_science(policy_model.last_call_ids, batch.updates,
                 audit_refs=batch.audit_refs, expected_head=self.store.head())
+        if self.store.view().get('run_control', 'current')['status'] == 'paused':
+            return None
         return pending_turn(self.store.view())
 
     def execute_pending(self, *, created_at, repair=None):
@@ -699,6 +708,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
         from .research_revision import record_pending_autonomous_request
         record_pending_autonomous_request(self.store, created_at=created_at)
         from .preparation_resources import reconcile
+        from .resource_state import reconcile as reconcile_resources
+        reconcile_resources(self.store)
         reconcile(self.store)
         # Resolve unknown transmissions before suspending unsent downstream work.
         recovered = self._recover_pending_models(created_at=created_at)

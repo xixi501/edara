@@ -10,6 +10,12 @@ COLLECTION = 'work_successor_selections'
 SUPPORTED = {'proposal.experiment.design': 'v16', 'proposal.design.revise': 'v12'}
 
 
+def readable_skill(capability, version):
+    # Delivery selection is separate from authorizing a new successor strategy.
+    return version == SUPPORTED.get(capability) or (capability, version) in {
+        ('proposal.experiment.design', 'v17'), ('proposal.design.revise', 'v13')}
+
+
 def identity(binding):
     return digest({k: binding[k] for k in ('source_execution_ref', 'capability_id', 'inputs', 'delivery_profile')})
 

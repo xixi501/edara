@@ -460,6 +460,16 @@ class CampaignLedger(LLMBudgetLedger):
             self._campaign_handle.close()
             self._campaign_handle = None
 
+    def _persist_locked(self):
+        if self.manifest.get('schema_version') == USD_SCHEMA and self._policy != self.manifest['policy']:
+            from .campaign_settlement import preserve
+            previous = json.loads(_checked_path(self._receipt_path).read_bytes())
+            current = self._receipt_locked()
+            validate_budget_receipt(current)
+            preserve(self, previous, current)
+            _effective_campaign(self.root, self.manifest, self.binding, current)
+        super()._persist_locked()
+
     def __enter__(self):
         return self
 
@@ -771,6 +781,9 @@ class CampaignLedger(LLMBudgetLedger):
                 if value!=expected:raise StateStoreError('Campaign reservation belongs to different request bytes.')
                 matches.append(path.stem)
         if len(matches)>1:raise StateStoreError('Campaign request has duplicate reservations.')
+        if matches:
+            from .campaign_settlement import authorize
+            authorize(self, store, call_id, matches[0])
         return matches[0] if matches else None
 
     def check_request(self, attempt, *, request_id, request_sha256, saved_binding=None):

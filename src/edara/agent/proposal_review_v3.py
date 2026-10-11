@@ -17,6 +17,7 @@ from .proposal_composition import PartCapacityUnavailable
 from .proposal_contracts import PROPOSAL_REVIEW_RULES
 from .store_v2 import StateStoreError
 from .skill_contracts import canonical_sha256 as digest
+from .proposal_rubrics import effective as effective_rubrics
 
 DOSSIER_SCHEMA = 'edara.proposal-review-dossier/v1'
 IMPLEMENTATION = 'proposal-review/v3'
@@ -127,7 +128,12 @@ def _text(value):
 
 
 def _finding(value, evidence_ids):
-    _exact(value, ('rule_id', 'evidence_ids', 'message'), 'Invalid scientific finding fields.')
+    extra = ()
+    if isinstance(value,dict) and 'criterion_id' in value:
+        from .proposal_rubrics_review import FINDING_FIELDS, validate_finding
+        validate_finding(value)
+        extra = tuple(FINDING_FIELDS)
+    _exact(value, ('rule_id', 'evidence_ids', 'message') + extra, 'Invalid scientific finding fields.')
     if not isinstance(value['rule_id'], str) or value['rule_id'] not in PROPOSAL_REVIEW_RULES:
         raise ModelOutputError('Scientific finding uses an unknown review rule.')
     _ids(value['evidence_ids'], evidence_ids)
@@ -235,6 +241,8 @@ def prior_findings(sources):
         original = row['value']
         proposal = all(k in original for k in ('rule_id', 'evidence_ids', 'message'))
         finding = {k: original[k] for k in ('rule_id', 'evidence_ids', 'message')} if proposal else original
+        if proposal and 'criterion_id' in original:
+            finding.update({k: original[k] for k in ('criterion_id', 'locations', 'required_change')})
         ids = sorted(row['source_ids'])
         result.append(dict(finding_id=digest(dict(origin='prior_review', original_sha256=key, source_ids=ids)),
             source_ids=ids, finding=deepcopy(finding), original_finding=original, legacy_finding=not proposal))
@@ -340,6 +348,13 @@ def freeze_inputs(port, inputs):
         if original is not None:
             return original
     frozen = deepcopy(inputs)
+    if getattr(port, 'review_version', None) == 'v6':
+        from .proposal_rubrics import stage_view
+        hook = getattr(port.model, 'proposal_rubrics_materials', None)
+        binding = hook() if callable(hook) else None
+        if not binding or binding.get('proposal_rubrics') != stage_view(port.rubrics, 'review'):
+            raise StateStoreError('Rubrics Review lacks its current native author coverage.')
+        frozen.update(deepcopy(binding))
     for name in ('research_goal', 'research_goal_sources', 'direction_feedback', 'revision_feedback', 'evidence_feedback'):
         hook = getattr(port.model, name, None)
         if callable(hook):
@@ -391,6 +406,9 @@ def saved_review_calls(view, invocation_id):
 
 
 def _check_prepared_inputs(view, prepared, frozen):
+    from .proposal_rubrics_native import review_binding
+    if {k:frozen[k] for k in ('proposal_rubrics','author_coverage') if k in frozen} != review_binding(view, prepared['invocation']):
+        raise StateStoreError('Saved review differs from its frozen rules or native author coverage.')
     for field, key in [('candidate', 'candidate_sha256'), ('method', 'method_sha256'),
                        ('experiment', 'experiment_plan_sha256'), ('evidence_view', 'evidence_view_sha256')]:
         ref = view.reference('research_artifacts', prepared['invocation']['inputs'][key])
@@ -410,7 +428,7 @@ def save_review_inputs(store, invocation_id, frozen):
     if saved_review_calls(view, invocation_id):
         return
     prepared = view.get('skill_invocations', invocation_id)
-    if prepared is None or prepared['skill_spec']['skill_version'] not in {'v3', 'v4', 'v5'}:
+    if prepared is None or prepared['skill_spec']['skill_version'] not in {'v3', 'v4', 'v5', 'v6'}:
         return
     implementation = 'proposal-review/' + prepared['skill_spec']['skill_version']
     row = dict(schema_version=SNAPSHOT_SCHEMA,
@@ -433,7 +451,7 @@ def validate_snapshot_transition(view, batch):
         if (set(row) != {'schema_version', 'prepared_ref', 'implementation', 'frozen_inputs', 'root_sha256'}
                 or row['schema_version'] != SNAPSHOT_SCHEMA or prepared is None
                 or prepared['invocation']['capability_id'] != 'proposal.design.review'
-                or prepared['skill_spec']['skill_version'] not in {'v3', 'v4', 'v5'}
+                or prepared['skill_spec']['skill_version'] not in {'v3', 'v4', 'v5', 'v6'}
                 or row['prepared_ref'] != view.reference('skill_invocations', update.key).as_dict()
                 or row['implementation'] != 'proposal-review/' + prepared['skill_spec']['skill_version']
                 or row['root_sha256'] != digest(dict(implementation=row['implementation'], frozen_inputs=row['frozen_inputs']))
@@ -451,7 +469,8 @@ def validate_snapshot_transition(view, batch):
         reviewer = ProposalModelReviewer(model,
             read_model_authorization(view)['roles']['scientific_reviewer']['identity'],
             review_history=lambda: proposal_review_history(view, update.key),
-            resource_summary=frozen_resources(view), review_version=prepared['skill_spec']['skill_version'])
+            resource_summary=frozen_resources(view), review_version=prepared['skill_spec']['skill_version'],
+            rubrics=effective_rubrics(view) if prepared['skill_spec']['skill_version']=='v6' else None)
         expected = freeze_inputs(reviewer, bound_review_inputs(view, invocation, ResearchArtifactReadView(view)))
         if row['frozen_inputs'] != expected:
             raise StateStoreError('Review snapshot omitted or changed original scientific inputs.')
@@ -831,7 +850,7 @@ class ReviewRunner:
 
 
 def validate_dossier(value):
-    if isinstance(value, dict) and value.get('schema_version') in {'edara.proposal-review-dossier/v6','edara.proposal-review-dossier/v7','edara.proposal-review-dossier/v8','edara.proposal-review-dossier/v9','edara.proposal-review-dossier/v10','edara.proposal-review-dossier/v11','edara.proposal-review-dossier/v12'}:
+    if isinstance(value, dict) and value.get('schema_version') in {'edara.proposal-review-dossier/v6','edara.proposal-review-dossier/v7','edara.proposal-review-dossier/v8','edara.proposal-review-dossier/v9','edara.proposal-review-dossier/v10','edara.proposal-review-dossier/v11','edara.proposal-review-dossier/v12','edara.proposal-review-dossier/v13'}:
         from .proposal_review_staged import validate_dossier as validate_staged
         return validate_staged(value)
     if isinstance(value, dict) and value.get('schema_version') == 'edara.proposal-review-dossier/v4':
@@ -965,6 +984,8 @@ def review_design(port, inputs):
     if authority and not current(model.transport.journal.store.view(), model._operation_prefix):
         from .proposal_review_staged import run
         return run(port, freeze_inputs(port, inputs))
+    if getattr(port, 'review_version', None) == 'v6':
+        raise StateStoreError('Rubrics Review requires its prospective funded native round.')
     if hasattr(model, 'transport') and current(model.transport.journal.store.view(), model._operation_prefix):
         from .proposal_review_readable import run
         return run(port, freeze_inputs(port, inputs))
@@ -1021,6 +1042,10 @@ class SavedReviewModel:
     def scientific_materials(self):
         from .scientific_materials import material_view
         return material_view(self.view,self.invocation)
+
+    def proposal_rubrics_materials(self):
+        from .proposal_rubrics_native import review_binding
+        return review_binding(self.view, self.invocation)
 
     def preparation_materials(self):
         from .preparation_materials import material_view
@@ -1155,10 +1180,13 @@ def validate_request_sources(view, prepared, prompt):
     from .exploration_design import frozen_resources
     invocation = prepared['invocation']
     model = SavedReviewModel(view, invocation, CommitBatch(()))
-    full = prepared['skill_spec']['skill_version'] == 'v5'
+    rubric = prepared['skill_spec']['skill_version'] == 'v6'
+    full = rubric or prepared['skill_spec']['skill_version'] == 'v5'
     reviewer = ProposalModelReviewer(model, read_model_authorization(view)['roles']['scientific_reviewer']['identity'],
         review_history=lambda: proposal_review_history(view, invocation['invocation_id']),
-        resource_summary=frozen_resources(view), review_version='v5' if full else 'v4')
+        resource_summary=frozen_resources(view),
+        rubrics=effective_rubrics(view) if rubric else None,
+        review_version='v6' if rubric else 'v5' if full else 'v4')
     frozen = freeze_inputs(reviewer, bound_review_inputs(view, invocation, ResearchArtifactReadView(view)))
     sources = build_materials(frozen, whole_fields=True)
     body = prompt.get('inputs', {})
@@ -1197,9 +1225,10 @@ def audit_review(view, batch, prepared, result):
     from .exploration_design import frozen_resources
     invocation = prepared['invocation']
     if (invocation['capability_id'] != 'proposal.design.review'
-            or prepared['skill_spec']['skill_version'] not in {'v3', 'v4', 'v5'} or result['status'] != 'completed'):
+            or prepared['skill_spec']['skill_version'] not in {'v3', 'v4', 'v5', 'v6'} or result['status'] != 'completed'):
         return None
-    full = prepared['skill_spec']['skill_version'] == 'v5'
+    rubric = prepared['skill_spec']['skill_version'] == 'v6'
+    full = rubric or prepared['skill_spec']['skill_version'] == 'v5'
     development = full or prepared['skill_spec']['skill_version'] == 'v4'
     refs = [r for r in batch.audit_refs if r.kind == 'research_artifact'
         and r.object_schema == ('edara.proposal-review-dossier/v3' if full else 'edara.proposal-review-dossier/v2' if development else DOSSIER_SCHEMA) and r.sha256 in result['output_artifact_sha256']]
@@ -1208,10 +1237,13 @@ def audit_review(view, batch, prepared, result):
     dossier = validate_dossier(view.read_object(refs[0]))
     workspace = ResearchArtifactReadView(view, staged_refs=tuple(r for r in batch.audit_refs if r.kind == 'research_artifact'))
     model = SavedReviewModel(view, invocation, batch)
-    full = prepared['skill_spec']['skill_version'] == 'v5'
+    rubric = prepared['skill_spec']['skill_version'] == 'v6'
+    full = rubric or prepared['skill_spec']['skill_version'] == 'v5'
     reviewer = ProposalModelReviewer(model, read_model_authorization(view)['roles']['scientific_reviewer']['identity'],
         review_history=lambda: proposal_review_history(view, invocation['invocation_id']),
-        resource_summary=frozen_resources(view), review_version='v5' if full else 'v4' if development else 'v3')
+        resource_summary=frozen_resources(view),
+        rubrics=effective_rubrics(view) if rubric else None,
+        review_version='v6' if rubric else 'v5' if full else 'v4' if development else 'v3')
     frozen = freeze_inputs(reviewer, bound_review_inputs(view, invocation, workspace))
     if frozen != dossier['frozen_inputs']:
         raise StateStoreError('Scientific dossier changed the full goal, source design, feedback or execution constraints.')
@@ -1230,6 +1262,6 @@ def audit_recovery_calls(view, batch, prepared, result):
     if rebuilt is None:
         return set()
     categories = ({'final_missing', 'format_invalid', 'truncated'}
-        if rebuilt.dossier['schema_version'] in {'edara.proposal-review-dossier/v6','edara.proposal-review-dossier/v7','edara.proposal-review-dossier/v8','edara.proposal-review-dossier/v9','edara.proposal-review-dossier/v10','edara.proposal-review-dossier/v11','edara.proposal-review-dossier/v12'}
+        if rebuilt.dossier['schema_version'] in {'edara.proposal-review-dossier/v6','edara.proposal-review-dossier/v7','edara.proposal-review-dossier/v8','edara.proposal-review-dossier/v9','edara.proposal-review-dossier/v10','edara.proposal-review-dossier/v11','edara.proposal-review-dossier/v12','edara.proposal-review-dossier/v13'}
         else {'invalid', 'truncated'})
     return {row['call_id'] for row in rebuilt.dossier['attempts'] if row['status'] in categories}

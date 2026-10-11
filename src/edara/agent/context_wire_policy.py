@@ -40,15 +40,15 @@ def validate_capture(view,capsule, *, invocation_id=None):
         query = json.loads(context_query(capsule))
     except (ValueError, TypeError):
         query = {}
-    from .work_successor import SUPPORTED, PROFILE
+    from .work_successor import readable_skill, PROFILE
     invocation_id = invocation_id or capsule.get('invocation_id')
     prepared = view.get('skill_invocations', invocation_id) if invocation_id else None
-    if prepared is not None and prepared['skill_spec']['skill_version'] == SUPPORTED.get(prepared['invocation']['capability_id']):
+    if prepared is not None and readable_skill(prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']):
         meta = query.get('inputs', {}).get('composition', {}) if isinstance(query, dict) else {}
         if (capsule.get('wire_encoding') != LITERAL_WIRE or capsule['role'] != 'proposer'
-                or meta.get('implementation') != 'proposal-parts/v10' or meta.get('delivery_profile') != PROFILE):
+                or meta.get('implementation') not in {'proposal-parts/v10', 'proposal-parts/v11'} or meta.get('delivery_profile') != PROFILE):
             raise StateStoreError('Readable Proposal changed its registered literal delivery binding.')
-        from .proposal_parts_v10 import projected_inputs
+        from .proposal_parts_v6 import projected_inputs
         projected_inputs(query['inputs'])
         return
     if isinstance(query, dict) and query.get('operation') == 'proposal.review.readable':
@@ -68,10 +68,13 @@ def validate_capture(view,capsule, *, invocation_id=None):
         meta = inputs.get('review_composition', {})
         from .review_semantics import IMPLEMENTATION as semantic_implementation
         from .proposal_final_adjudication import IMPLEMENTATION as dialogue_implementation
+        rubric_round = meta.get('implementation') == 'proposal-review/v15'
+        if rubric_round:
+            from .proposal_rubrics_review import IMPLEMENTATION as dialogue_implementation
         if meta.get('implementation') == dialogue_implementation:
-            from .review_cycle import ROUNDS, DIALOGUE_ROUND_SCHEMA
+            from .review_cycle import ROUNDS, DIALOGUE_ROUND_SCHEMA, RUBRICS_ROUND_SCHEMA
             row=view.get(ROUNDS,invocation_id) if invocation_id else None
-            if (row is None or row['schema_version']!=DIALOGUE_ROUND_SCHEMA
+            if (row is None or row['schema_version']!=(RUBRICS_ROUND_SCHEMA if rubric_round else DIALOGUE_ROUND_SCHEMA)
                     or row['frozen_inputs_sha256']!=digest(inputs.get('materials'))
                     or row['dialogue_context']!=inputs.get('scientific_dialogue')
                     or row['semantics']['implementation']!=dialogue_implementation

@@ -118,3 +118,21 @@ for d in packages.values():
 pathlib.Path(a.output).write_text(json.dumps({'packages':sorted(
     [{'name':d.metadata['Name'],'version':d.version} for d in packages.values()],key=lambda row:row['name'])}))
 """
+
+
+def environment_program(skill_version):
+    if skill_version in {'v1','v2'}:return ENVIRONMENT_PROGRAM
+    if skill_version!='v3':raise StateStoreError('Unknown environment installer version.')
+    # pip --target first installs into TMPDIR, then moves into its target.
+    # Separate Docker bind mounts turn that move into a full file copy.
+    return ENVIRONMENT_PROGRAM.replace(
+        'subprocess.run([sys.executable',
+        "import os,shutil\nstaging=pathlib.Path('/outputs/.pip-staging')\nstaging.mkdir()\nos.environ['TMPDIR']=str(staging)\nsubprocess.run([sys.executable"
+    ).replace('normalize=lambda name:', "shutil.rmtree(staging)\nnormalize=lambda name:")
+
+
+def environment_operation_key(spec,skill_version):
+    from .store_v2 import digest
+    body=dict(spec=spec,environment=spec['requirement']['environment'])
+    if skill_version=='v3':body['installer_sha256']=digest(environment_program(skill_version))
+    return digest(body)

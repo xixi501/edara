@@ -23,7 +23,7 @@ def materialize_response(node, raw, inputs):
         if isinstance(plan, dict) and plan.get('oracle_registry_id') == REGISTRY_ID:
             validate_authoring_shape(plan.get('oracle_parameters'))
     purpose = inputs['composition'].get('purpose', 'part')
-    if purpose in {'dependency_declaration', 'dependency_coverage'} and inputs['composition']['implementation'] in {'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10'}:
+    if purpose in {'dependency_declaration', 'dependency_coverage'} and inputs['composition']['implementation'] in {'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10', 'proposal-parts/v11'}:
         from .proposal_dependency_format import normalize
         return deepcopy(raw), normalize(raw, inputs)
     if purpose == 'dependency_declaration':
@@ -36,6 +36,9 @@ def materialize_response(node, raw, inputs):
 
 def projected_inputs(authority):
     """Send a proven projection; retain the exact authority separately in the draft."""
+    if authority['composition']['implementation'] == 'proposal-parts/v11':
+        from .proposal_parts_v11 import projected_inputs as rubric_inputs
+        return rubric_inputs(authority)
     if authority['composition']['implementation'] == 'proposal-parts/v10':
         from .proposal_parts_v10 import projected_inputs as readable_inputs
         return readable_inputs(authority)
@@ -56,7 +59,7 @@ def projected_inputs(authority):
             packet['dependency_recheck'] = deepcopy(result['dependency_recheck'])
         if 'coverage_feedback' in result:
             packet['coverage_feedback'] = result['coverage_feedback']
-        if result['composition']['implementation'] in {'proposal-parts/v7', 'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10'}:
+        if result['composition']['implementation'] in {'proposal-parts/v7', 'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10', 'proposal-parts/v11'}:
             for key in ('previous_error', 'error_history', 'literal_context_repair'):
                 if key in result:
                     packet[key] = deepcopy(result[key])
@@ -284,7 +287,7 @@ class OwnedRunner(V5Runner):
         reviewer = self.port.dependency_reviewer
         inv = views.inventory(self.inputs, dependencies)
         known = {}
-        if self.implementation in {'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10'}:
+        if self.implementation in {'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10', 'proposal-parts/v11'}:
             for node,review in self.auxiliary_cache.items():
                 if (not node.endswith('/review') or not review['reusable'] or review['candidate']['issues']):
                     continue
@@ -330,7 +333,7 @@ class OwnedRunner(V5Runner):
             review = self.auxiliary_cache.get(node + '/review')
             # A newer saved declaration needs a new independent review after repair.
             # Keep the old review as the source of unresolved duties, never as its proof.
-            stale_review = bool(self.implementation in {'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10'} and review
+            stale_review = bool(self.implementation in {'proposal-parts/v8', 'proposal-parts/v9', 'proposal-parts/v10', 'proposal-parts/v11'} and review
                 and review.get('authority_inputs', {}).get('candidate_declaration') != declaration)
             if review is not None and review['reusable'] and not stale_review:
                 authority = review.get('authority_inputs')

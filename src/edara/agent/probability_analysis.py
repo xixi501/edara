@@ -169,11 +169,17 @@ def _reference_arms(observations, population, arms):
 
 def calculate(plan, observations, *, independent=False):
     p = validate(plan['oracle_parameters'], plan['critical_quantities'])
+    return _calculate(plan, observations, p, independent=independent)
+
+
+def _calculate(plan, observations, p, *, independent=False, select_arms=None, metrics=METRICS):
     population = p['population']; ids = [i['item_id'] for i in population]
     truth = {i['item_id']:i for i in population}
     results = {}
     for analysis in p['analyses']:
-        if independent:
+        if select_arms is not None:
+            arms = select_arms(observations, population, analysis['arms'])
+        elif independent:
             arms = _reference_arms(observations,population,analysis['arms'])
         else:
             aggregated = primary.aggregate_probability_observations(observations,item_ids=ids,
@@ -183,13 +189,14 @@ def calculate(plan, observations, *, independent=False):
         pair = reference.paired_comparison if independent else primary.paired_metric_comparison
         interval = reference.interval if independent else primary.mean_bootstrap_interval
         shift = reference.concentration if independent else primary.shift_concentration
-        metrics = {}
+        metric_names = metrics
+        losses_by_arm = {}
         for name, probabilities in arms.items():
-            metrics[name] = {metric:{} for metric in METRICS}
+            losses_by_arm[name] = {metric:{} for metric in metric_names}
             for key, probability in probabilities.items():
                 values = (losses([probability],[truth[key]['outcome']],**analysis['loss']) if probability is not None else {})
-                for metric in METRICS:
-                    metrics[name][metric][key] = (None if probability is None else
+                for metric in metric_names:
+                    losses_by_arm[name][metric][key] = (None if probability is None else
                         (reference.tail_error if independent else primary.tail_probability_error)([probability],
                             [truth[key]['generative_probability']],cutoff=analysis['tail_cutoff'])['value']
                         if metric=='tail_error' else values[metric][0])
@@ -210,8 +217,8 @@ def calculate(plan, observations, *, independent=False):
                 result = calculated[statistic.split('_')[1]]
                 value,reason = result['value'],result['missing_reason']
             elif subset:
-                a = {key:metrics[left][metric][key] for key in subset}
-                b = {key:0.0 if right is None else metrics[right][metric][key] for key in subset}
+                a = {key:losses_by_arm[left][metric][key] for key in subset}
+                b = {key:0.0 if right is None else losses_by_arm[right][metric][key] for key in subset}
                 penalty = None if analysis['missing_penalties'] is None else analysis['missing_penalties'][metric]
                 paired = pair(a,b,item_ids=subset,missing_rule=analysis['missing_rule'],
                     left_penalties=None if penalty is None else {key:penalty for key in subset if a[key] is None},

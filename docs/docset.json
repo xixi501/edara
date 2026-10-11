@@ -185,6 +185,18 @@
       ],
       "kind": "manual_document",
       "lifecycle": "active",
+      "owner_role": "project_maintainer",
+      "path": "plan222.md",
+      "replacement_paths": [],
+      "role": "current_stage_research_roadmap"
+    },
+    {
+      "authoritative_sources": [
+        "src/edara/agent",
+        "evaluation/manifests/feature-registry-v1.json"
+      ],
+      "kind": "manual_document",
+      "lifecycle": "active",
       "owner_role": "runtime_operations_owner",
       "path": "docs/OPERATIONS.md",
       "replacement_paths": [],
@@ -285,5 +297,5 @@
   },
   "runtime_markdown_assets": [],
   "schema_version": "edara.public-docset/v2",
-  "target_manual_document_count": 10
+  "target_manual_document_count": 11
 }

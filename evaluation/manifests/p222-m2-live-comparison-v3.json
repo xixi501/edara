@@ -1,0 +1,1117 @@
+{
+  "all_m2_before_shadow_accounting": {
+    "attempted_calls": 219,
+    "charged_cost_microusd": 266871,
+    "charged_tokens": 524556,
+    "reported_tokens": 481400
+  },
+  "check": {
+    "completed": 94,
+    "expected": 96,
+    "summary": {
+      "arms": [
+        {
+          "arm": "baseline",
+          "cases": 24,
+          "cases_with_critical_omissions": 0,
+          "charged_cost_microusd": 21328,
+          "completed": 24,
+          "http_body_bytes": 183234,
+          "measurement": "Source correctness means next-action material binding, not answer citation accuracy. HTTP bodies only; excludes TLS framing and headers. Original saved network time, never replay wall time.",
+          "network_seconds": 50.04960270000083,
+          "response_body_bytes": 49714,
+          "source_correct": 24,
+          "task_correct": 24,
+          "unknown_calls": 0
+        },
+        {
+          "arm": "deterministic",
+          "cases": 24,
+          "cases_with_critical_omissions": 0,
+          "charged_cost_microusd": 23230,
+          "completed": 24,
+          "http_body_bytes": 199614,
+          "measurement": "Source correctness means next-action material binding, not answer citation accuracy. HTTP bodies only; excludes TLS framing and headers. Original saved network time, never replay wall time.",
+          "network_seconds": 52.24934850000136,
+          "response_body_bytes": 53113,
+          "source_correct": 24,
+          "task_correct": 24,
+          "unknown_calls": 0
+        },
+        {
+          "arm": "jev",
+          "cases": 24,
+          "cases_with_critical_omissions": 4,
+          "charged_cost_microusd": 26182,
+          "completed": 24,
+          "http_body_bytes": 324528,
+          "measurement": "Source correctness means next-action material binding, not answer citation accuracy. HTTP bodies only; excludes TLS framing and headers. Original saved network time, never replay wall time.",
+          "network_seconds": 96.81412520000595,
+          "response_body_bytes": 96759,
+          "source_correct": 24,
+          "task_correct": 24,
+          "unknown_calls": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "cases": 24,
+          "cases_with_critical_omissions": 4,
+          "charged_cost_microusd": 69217,
+          "completed": 22,
+          "http_body_bytes": 297594,
+          "measurement": "Source correctness means next-action material binding, not answer citation accuracy. HTTP bodies only; excludes TLS framing and headers. Original saved network time, never replay wall time.",
+          "network_seconds": 216.07181919998766,
+          "response_body_bytes": 222957,
+          "source_correct": 22,
+          "task_correct": 22,
+          "unknown_calls": 0
+        }
+      ],
+      "boundary": "Synthetic, source-isolated native Policy prompt/capsule/decision-contract replay; not a committed native research run, scientific acceptance, or general task-quality estimate. Judge results affect only offline comparison requests.",
+      "contrasts": [
+        {
+          "arm": "deterministic",
+          "case_id": "check-exact_duplicates-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 55,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 705,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-exact_duplicates-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 163,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 7631,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-exact_duplicates-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1914,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5755,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-exact_duplicates-0",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -595,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 705,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-exact_duplicates-0",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -430,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 7631,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-exact_duplicates-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 532,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5755,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-exact_duplicates-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 129,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 7629,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-exact_duplicates-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1716,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5753,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-exact_duplicates-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 24,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 705,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-exact_duplicates-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 136,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 705,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-exact_duplicates-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 700,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 7629,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-exact_duplicates-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1485,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5753,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-similar_distinct-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 2912,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5197,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-similar_distinct-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 16,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-similar_distinct-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 241,
+          "critical_omission_delta": 1,
+          "http_body_delta_bytes": 5558,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-similar_distinct-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 78,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-similar_distinct-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 181,
+          "critical_omission_delta": 1,
+          "http_body_delta_bytes": 5558,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-similar_distinct-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 2274,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5197,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-similar_distinct-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 2468,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5197,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-similar_distinct-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 84,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-similar_distinct-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 459,
+          "critical_omission_delta": 1,
+          "http_body_delta_bytes": 5558,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-similar_distinct-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 70,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-similar_distinct-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 555,
+          "critical_omission_delta": 1,
+          "http_body_delta_bytes": 5558,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-similar_distinct-1",
+          "classification": "incomplete",
+          "cost_delta_microusd": 4413,
+          "critical_omission_delta": 2,
+          "http_body_delta_bytes": -2849,
+          "repeat": 1
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-updated_conclusion-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 130,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-updated_conclusion-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 366,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5687,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-updated_conclusion-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 4736,
+          "critical_omission_delta": 1,
+          "http_body_delta_bytes": 5308,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-updated_conclusion-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 218,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-updated_conclusion-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 115,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5687,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-updated_conclusion-0",
+          "classification": "incomplete",
+          "cost_delta_microusd": 4077,
+          "critical_omission_delta": 2,
+          "http_body_delta_bytes": -2841,
+          "repeat": 1
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-updated_conclusion-1",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -136,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-updated_conclusion-1",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -88,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5690,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-updated_conclusion-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 2982,
+          "critical_omission_delta": 1,
+          "http_body_delta_bytes": 5310,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-updated_conclusion-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 726,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5690,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-updated_conclusion-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 3795,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5329,
+          "repeat": 1
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-updated_conclusion-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 34,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-cross_definition-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1072,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5200,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-cross_definition-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 42,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-cross_definition-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 191,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5561,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-cross_definition-0",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -366,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-cross_definition-0",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -253,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5561,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-cross_definition-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1213,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5200,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-cross_definition-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 172,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5563,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-cross_definition-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1092,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5202,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-cross_definition-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1485,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-cross_definition-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 567,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-cross_definition-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 27,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5563,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-cross_definition-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 805,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5202,
+          "repeat": 1
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-tail_counterevidence-0",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -55,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-tail_counterevidence-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 193,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5859,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-tail_counterevidence-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1050,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 6003,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-tail_counterevidence-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 80,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-tail_counterevidence-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 237,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5859,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-tail_counterevidence-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1391,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 6003,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-tail_counterevidence-1",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -193,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5857,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-tail_counterevidence-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 657,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 6001,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-tail_counterevidence-1",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -283,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-tail_counterevidence-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1177,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 6001,
+          "repeat": 1
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-tail_counterevidence-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 139,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-tail_counterevidence-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 253,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5857,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-unresolved_obligation-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1243,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5171,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-unresolved_obligation-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 36,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-unresolved_obligation-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 130,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5027,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-unresolved_obligation-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 29,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-unresolved_obligation-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 246,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5027,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-unresolved_obligation-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1269,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5171,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-unresolved_obligation-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1593,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5171,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-unresolved_obligation-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 56,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-unresolved_obligation-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 192,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5027,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "check-unresolved_obligation-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 58,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 1
+        },
+        {
+          "arm": "jev",
+          "case_id": "check-unresolved_obligation-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 542,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5027,
+          "repeat": 1
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "check-unresolved_obligation-1",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 2023,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5171,
+          "repeat": 1
+        }
+      ]
+    }
+  },
+  "development": {
+    "completed": 23,
+    "expected": 24,
+    "summary": {
+      "arms": [
+        {
+          "arm": "baseline",
+          "cases": 6,
+          "cases_with_critical_omissions": 0,
+          "charged_cost_microusd": 5414,
+          "completed": 6,
+          "http_body_bytes": 46170,
+          "measurement": "Source correctness means next-action material binding, not answer citation accuracy. HTTP bodies only; excludes TLS framing and headers. Original saved network time, never replay wall time.",
+          "network_seconds": 12.314392099997349,
+          "response_body_bytes": 12760,
+          "source_correct": 6,
+          "task_correct": 6,
+          "unknown_calls": 0
+        },
+        {
+          "arm": "deterministic",
+          "cases": 6,
+          "cases_with_critical_omissions": 0,
+          "charged_cost_microusd": 5919,
+          "completed": 6,
+          "http_body_bytes": 50241,
+          "measurement": "Source correctness means next-action material binding, not answer citation accuracy. HTTP bodies only; excludes TLS framing and headers. Original saved network time, never replay wall time.",
+          "network_seconds": 13.082372000004398,
+          "response_body_bytes": 13869,
+          "source_correct": 6,
+          "task_correct": 6,
+          "unknown_calls": 0
+        },
+        {
+          "arm": "jev",
+          "cases": 6,
+          "cases_with_critical_omissions": 1,
+          "charged_cost_microusd": 7017,
+          "completed": 6,
+          "http_body_bytes": 81940,
+          "measurement": "Source correctness means next-action material binding, not answer citation accuracy. HTTP bodies only; excludes TLS framing and headers. Original saved network time, never replay wall time.",
+          "network_seconds": 19.992573799994716,
+          "response_body_bytes": 25961,
+          "source_correct": 6,
+          "task_correct": 6,
+          "unknown_calls": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "cases": 6,
+          "cases_with_critical_omissions": 1,
+          "charged_cost_microusd": 20504,
+          "completed": 5,
+          "http_body_bytes": 71053,
+          "measurement": "Source correctness means next-action material binding, not answer citation accuracy. HTTP bodies only; excludes TLS framing and headers. Original saved network time, never replay wall time.",
+          "network_seconds": 67.75872769999842,
+          "response_body_bytes": 69630,
+          "source_correct": 5,
+          "task_correct": 5,
+          "unknown_calls": 0
+        }
+      ],
+      "boundary": "Synthetic, source-isolated native Policy prompt/capsule/decision-contract replay; not a committed native research run, scientific acceptance, or general task-quality estimate. Judge results affect only offline comparison requests.",
+      "contrasts": [
+        {
+          "arm": "deterministic",
+          "case_id": "development-exact_duplicates-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 52,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 681,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "development-exact_duplicates-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 250,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 7721,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "development-exact_duplicates-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 2041,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5845,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "development-similar_distinct-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 390,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "development-similar_distinct-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1262,
+          "critical_omission_delta": 1,
+          "http_body_delta_bytes": 5629,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "development-similar_distinct-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 4268,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5273,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "development-updated_conclusion-0",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -299,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5765,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "development-updated_conclusion-0",
+          "classification": "incomplete",
+          "cost_delta_microusd": 3921,
+          "critical_omission_delta": 2,
+          "http_body_delta_bytes": -2817,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "development-updated_conclusion-0",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -282,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "development-cross_definition-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 279,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "development-cross_definition-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 83,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5639,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "development-cross_definition-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 2511,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5278,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "development-tail_counterevidence-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1275,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 6069,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "development-tail_counterevidence-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 78,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "development-tail_counterevidence-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 197,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5925,
+          "repeat": 0
+        },
+        {
+          "arm": "ordinary_judge",
+          "case_id": "development-unresolved_obligation-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 1074,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5235,
+          "repeat": 0
+        },
+        {
+          "arm": "deterministic",
+          "case_id": "development-unresolved_obligation-0",
+          "classification": "lower_cost_same_observed_result",
+          "cost_delta_microusd": -12,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 678,
+          "repeat": 0
+        },
+        {
+          "arm": "jev",
+          "case_id": "development-unresolved_obligation-0",
+          "classification": "higher_cost_same_observed_result",
+          "cost_delta_microusd": 110,
+          "critical_omission_delta": 0,
+          "http_body_delta_bytes": 5091,
+          "repeat": 0
+        }
+      ]
+    }
+  },
+  "failures": {
+    "check": [
+      {
+        "arm": "ordinary_judge",
+        "case_id": "check-similar_distinct-1",
+        "cost_microusd": 5221,
+        "error": "Provider output token limit reached; saved response is incomplete.",
+        "repeat": 1
+      },
+      {
+        "arm": "ordinary_judge",
+        "case_id": "check-updated_conclusion-0",
+        "cost_microusd": 5231,
+        "error": "Provider output token limit reached; saved response is incomplete.",
+        "repeat": 1
+      }
+    ],
+    "development": [
+      {
+        "arm": "ordinary_judge",
+        "case_id": "development-updated_conclusion-0",
+        "cost_microusd": 5228,
+        "error": "Provider output token limit reached; saved response is incomplete.",
+        "repeat": 0
+      }
+    ]
+  },
+  "frozen_roles": {
+    "context_judge": {
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "base_url": "https://api.deepseek.com",
+      "identity": {
+        "adapter_id": "openai-compatible-context-judge-v1",
+        "model_id": "deepseek-flash",
+        "provider_endpoint_id": "deepseek-official"
+      },
+      "parameters": {
+        "json_mode": true,
+        "max_tokens": 4096,
+        "request_options": {},
+        "response_format_json": true,
+        "temperature": 0
+      }
+    },
+    "policy": {
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "base_url": "https://api.deepseek.com",
+      "identity": {
+        "adapter_id": "openai-compatible-policy-v1",
+        "model_id": "deepseek-flash",
+        "provider_endpoint_id": "deepseek-official"
+      },
+      "parameters": {
+        "json_mode": true,
+        "max_tokens": 4096,
+        "request_options": {},
+        "response_format_json": true,
+        "temperature": 0
+      }
+    }
+  },
+  "historical_versions": {
+    "replacement_policy": "Unknown sends are never resent; all historical failures and charges remain.",
+    "v1": "Ordinary Judge omitted explicit JSON-mode token; HTTP400 and interruption retained.",
+    "v2": "Corrected JSON interface. Both v1/v2 are controlled-omission development stress, not fair-budget efficacy comparisons.",
+    "v2_exact_readbacks": 3
+  },
+  "interpretation": "Twelve source-isolated synthetic template cases, twice each. Same full capacity. All managed-arm aggregate costs increased; 9 paired observations cost less at the same observed result, 61 cost more and 2 were incomplete. No broad research-quality or invoice claim. Jev/ordinary selection omitted some oracle-marked fragments despite correct next actions; no online activation.",
+  "protocol": "equal-capacity-v3",
+  "report_bindings": [
+    {
+      "relative_path": "m2-v3/check-report-c57f43b2608947c46e8d503a51bc40368634999dc937e028bd210c4ccd131aed.json",
+      "sha256": "c57f43b2608947c46e8d503a51bc40368634999dc937e028bd210c4ccd131aed"
+    },
+    {
+      "relative_path": "m2-v3/development-report-e5bb5fc54a39495df19cd1c1e42d37e2d7074bd5b627b2e10bffda091787d368.json",
+      "sha256": "e5bb5fc54a39495df19cd1c1e42d37e2d7074bd5b627b2e10bffda091787d368"
+    }
+  ],
+  "saved_real_response_replay": {
+    "accounting_boundary": "Totals are shared campaign totals at replay, including the first M3 generation. No call or fee was added by replay.",
+    "evidence_sha256": "3c6996bf99498b4d718a54a8a0606888859cec8fed7737bff92c3306966fea83",
+    "network_dispatches": 0,
+    "protocol": "equal-capacity-v3",
+    "replay_only": true,
+    "results": {
+      "check": {
+        "completed": 94,
+        "expected": 96
+      },
+      "development": {
+        "completed": 23,
+        "expected": 24
+      }
+    },
+    "totals_after": {
+      "attempted_calls": 220,
+      "charged_cost_microusd": 277041,
+      "charged_tokens": 533876,
+      "reported_tokens": 490720
+    },
+    "totals_before": {
+      "attempted_calls": 220,
+      "charged_cost_microusd": 277041,
+      "charged_tokens": 533876,
+      "reported_tokens": 490720
+    }
+  },
+  "schema_version": "edara.p222-m2-live-comparison/v3",
+  "source_binding": {
+    "files": [
+      {
+        "path": "evaluation/policy_context_comparison.py",
+        "sha256": "b78cdea8fc6e3c1603b3cb2cd938fb97b5837b442a88d01d1256291da88c0797"
+      },
+      {
+        "path": "evaluation/policy_context_shadow.py",
+        "sha256": "3d382235b99774c4efc9421e447f8e4a512586db5616b9bda004de8b321fca98"
+      },
+      {
+        "path": "evaluation/passage_pilot.py",
+        "sha256": "b34afa509e58d8f6930ebae4ef2d8aeea954e223e52487a8f6340e34fe02783e"
+      },
+      {
+        "path": "tools/compare_policy_context.py",
+        "sha256": "209e0a9a6afbe03371c73ac32ccf2e6ef7b4b5cc9b6a299502ab53cdf3ed3d4c"
+      },
+      {
+        "path": "evaluation/manifests/p222-m2-context-suite-v3.json",
+        "sha256": "1c2023d767c9e5c45ebbc05e19702ccbc4da49a7cb59ef9829aa6ebfff7e63cd"
+      },
+      {
+        "path": "src/edara/agent/policy.py",
+        "sha256": "22c12974967b288eaf15b7f09b5bfe6f6675738d6bc4f88159b46b63b1cb1881"
+      },
+      {
+        "path": "src/edara/agent/policy_source_context.py",
+        "sha256": "fb6c3c08499b1fd4d09b027684e7a5d4ee74bff4c323af9682f002cd50b33dd3"
+      },
+      {
+        "path": "src/edara/agent/research_memory.py",
+        "sha256": "287de0ce3dd59e0af037a662d99b0fd7f4bd687b22cf69f83e1f6e611317a133"
+      },
+      {
+        "path": "src/edara/agent/decisions.py",
+        "sha256": "f299cf23dafc6d71f7e263de99e11ccd400962f231c57a193670bb537baf0185"
+      },
+      {
+        "path": "src/edara/agent/campaign_budget.py",
+        "sha256": "ba1ead553dbdd1965d7da2c54c6f6ba1dc4c45b4eb765dec68d399e10c89fab3"
+      },
+      {
+        "path": "src/edara/llm/client.py",
+        "sha256": "5a984bd15653c3d1cfbc681ab7af3a207afcf188f8fb2334cc647c66fb44c7b1"
+      },
+      {
+        "path": "src/edara/llm/budget.py",
+        "sha256": "16df996b8823b5046da47706bfc5170c32a20031c8a48e9df0ad3b99f93ca7b0"
+      }
+    ],
+    "protocol": "equal-capacity-v3"
+  },
+  "suite_path": "evaluation/manifests/p222-m2-context-suite-v3.json",
+  "suite_sha256": "1c2023d767c9e5c45ebbc05e19702ccbc4da49a7cb59ef9829aa6ebfff7e63cd",
+  "unknown_cost_microusd": 27698
+}

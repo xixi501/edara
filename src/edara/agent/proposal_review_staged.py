@@ -176,7 +176,9 @@ def classify(view, call, inputs, phase, units):
         try:
             from .review_cycle import for_call
             spec=for_call(view,call)
-            if spec and spec['round'].get('dialogue_context') is not None:
+            if spec and spec['round']['schema_version'] == 'edara.review-cycle-round/v6':
+                from . import proposal_rubrics_review as contract
+            elif spec and spec['round'].get('dialogue_context') is not None:
                 from . import proposal_final_adjudication as contract
             elif spec and spec['round'].get('semantics'):
                 from . import review_semantics as contract
@@ -252,12 +254,15 @@ def expected_messages(view, invocation, phase, variant):
         wanted='low' if category=='final_missing' else 'repair' if category in {'format_invalid','truncated'} else None
         if variant!=wanted: raise StateStoreError('Recovery strategy does not match the actual delivery failure.')
         if variant=='repair': feedback=dict(category=category,error=error)
-    from .review_cycle import ROUNDS,EXPLICIT_ROUND_SCHEMA,SEMANTIC_ROUND_SCHEMA,DIALOGUE_ROUND_SCHEMA,validate_round
+    from .review_cycle import ROUNDS,EXPLICIT_ROUND_SCHEMA,SEMANTIC_ROUND_SCHEMA,DIALOGUE_ROUND_SCHEMA,RUBRICS_ROUND_SCHEMA,validate_round
     row=view.get(ROUNDS,invocation)
     if row is None: raise StateStoreError('Staged messages require their frozen round.')
-    if row['schema_version']==DIALOGUE_ROUND_SCHEMA:
+    if row['schema_version'] in {DIALOGUE_ROUND_SCHEMA,RUBRICS_ROUND_SCHEMA}:
         validate_round(row)
-        from .proposal_final_adjudication import messages as dialogue_messages
+        if row['schema_version']==RUBRICS_ROUND_SCHEMA:
+            from .proposal_rubrics_review import messages as dialogue_messages
+        else:
+            from .proposal_final_adjudication import messages as dialogue_messages
         return dialogue_messages(inputs,phase,units if phase=='final' else None,feedback,
             dialogue_context=row['dialogue_context'])
     if row['schema_version']==SEMANTIC_ROUND_SCHEMA:
@@ -304,10 +309,14 @@ def validate_request(view,prepared,request,prompt):
 
 def make_result(inputs,units,final,attempts,receipts,usages,round_ref,recovery_refs=None,reasoning_ref=None,formal_ref=None,dialogue_context=None):
     from .proposal_review_v3 import BatchedReviewResult
-    dialogue=round_ref['object_schema']=='edara.review-cycle-round/v5'
+    rubric=round_ref['object_schema']=='edara.review-cycle-round/v6'
+    dialogue=rubric or round_ref['object_schema']=='edara.review-cycle-round/v5'
     semantic=dialogue or round_ref['object_schema']=='edara.review-cycle-round/v4'
     if dialogue:
-        from .proposal_final_adjudication import validate_final as validate_dialogue_final, validate_context
+        if rubric:
+            from .proposal_rubrics_review import validate_final as validate_dialogue_final, validate_context
+        else:
+            from .proposal_final_adjudication import validate_final as validate_dialogue_final, validate_context
         validate_context(dialogue_context);validate_dialogue_final(final,inputs,units)
     elif semantic:
         from .review_semantics import validate_final as validate_semantic_final
@@ -332,7 +341,10 @@ def make_result(inputs,units,final,attempts,receipts,usages,round_ref,recovery_r
             raise ModelOutputError('New round cannot adopt historical special recovery grants.')
         dossier.update(schema_version=semantic_schema,implementation=semantic_implementation)
     if dialogue:
-        from .proposal_final_adjudication import SCHEMA as dialogue_schema, IMPLEMENTATION as dialogue_implementation
+        if rubric:
+            from .proposal_rubrics_review import SCHEMA as dialogue_schema, IMPLEMENTATION as dialogue_implementation
+        else:
+            from .proposal_final_adjudication import SCHEMA as dialogue_schema, IMPLEMENTATION as dialogue_implementation
         dossier.update(schema_version=dialogue_schema,implementation=dialogue_implementation,
             dialogue_context=deepcopy(dialogue_context))
     validate_dossier(dossier)
@@ -344,7 +356,11 @@ def validate_dossier(value):
     from .store_v2 import ObjectRef
     try:
         from .review_semantics import SCHEMA as semantic_schema, IMPLEMENTATION as semantic_implementation
-        from .proposal_final_adjudication import SCHEMA as dialogue_schema, IMPLEMENTATION as dialogue_implementation
+        rubric=value.get('schema_version')=='edara.proposal-review-dossier/v13'
+        if rubric:
+            from .proposal_rubrics_review import SCHEMA as dialogue_schema, IMPLEMENTATION as dialogue_implementation
+        else:
+            from .proposal_final_adjudication import SCHEMA as dialogue_schema, IMPLEMENTATION as dialogue_implementation
         dialogue=value.get('schema_version')==dialogue_schema
         semantic=dialogue or value.get('schema_version')==semantic_schema
         missing=value.get('schema_version')==MISSING_SCHEMA
@@ -379,7 +395,10 @@ def validate_dossier(value):
         if set(recovery_refs)-set(units): raise ModelOutputError('Unknown recovered scientific phase.')
         if set(units)!=set(value['question_reviews']): raise ModelOutputError('Dossier includes unknown question reviews.')
         if dialogue:
-            from .proposal_final_adjudication import validate_final as validate_dialogue_final, validate_context
+            if rubric:
+                from .proposal_rubrics_review import validate_final as validate_dialogue_final, validate_context
+            else:
+                from .proposal_final_adjudication import validate_final as validate_dialogue_final, validate_context
             validate_context(value['dialogue_context'])
             validate_dialogue_final(value['final_response'],value['frozen_inputs'],units)
         elif semantic:
@@ -388,7 +407,7 @@ def validate_dossier(value):
         else:
             validate_final(value['final_response'],value['frozen_inputs'],units)
         ref=ObjectRef.parse(value['round_ref'])
-        if ref.kind!='review_cycle_round' or ref.object_schema not in ({'edara.review-cycle-round/v5'} if dialogue else {'edara.review-cycle-round/v4'} if semantic else {'edara.review-cycle-round/v1','edara.review-cycle-round/v2','edara.review-cycle-round/v3'}):
+        if ref.kind!='review_cycle_round' or ref.object_schema not in ({'edara.review-cycle-round/v6'} if rubric else {'edara.review-cycle-round/v5'} if dialogue else {'edara.review-cycle-round/v4'} if semantic else {'edara.review-cycle-round/v1','edara.review-cycle-round/v2','edara.review-cycle-round/v3'}):
             raise ModelOutputError('Dossier lacks its funded frozen round.')
         expected=[]
         for phase in [*units,'final']:

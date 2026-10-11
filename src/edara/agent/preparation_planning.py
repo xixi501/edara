@@ -72,6 +72,12 @@ def verified_receipt(view, source_ref, requirement):
 
 
 def blockers(view, capability, inputs, *, stage=None):
+    from .resource_discovery import effective as discovery_enabled
+    if capability in {'proposal.method.design','proposal.design.revise'} and discovery_enabled(view) is not None:
+        from .resource_selection import completion
+        try:completion(view)
+        except StateStoreError:
+            return [dict(reason='resource_discovery_unresolved',next_condition='Complete the source-bound discovery and independent preparation obligation before authoring the Method.')]
     from .scientific_feasibility import blockers as scientific_blockers
     scientific=scientific_blockers(view,capability,inputs)
     if scientific:return scientific
@@ -97,6 +103,9 @@ def blockers(view, capability, inputs, *, stage=None):
     if stage is None: return []
     result=[]
     for ref,method in methods(view,inputs):
+        from .prepared_subject_data import effective as prepared_data, validate_method
+        if prepared_data(view) is not None and method['schema_version'] == 'edara.method-design/v3':
+            validate_method(method)
         from .preparation_revision import operator_blocked
         if operator_blocked(view, ref.as_dict()):
             result.append(dict(reason='preparation_operator_revision_required', source_ref=ref.as_dict(),
@@ -153,6 +162,9 @@ def admit_model_request(view, request):
 def node_blockers(context, node):
     """Gate ready candidates from typed, active dependency outputs."""
     view = context.store.view
+    if node['capability_id'] in {'proposal.method.design','proposal.design.revise'}:
+        blocked=blockers(view,node['capability_id'],{})
+        if blocked:return blocked
     from .scientific_authority import enabled as science_enabled
     if current(view) is None and not science_enabled(view):return []
     if node['capability_id'].startswith('preparation.'):

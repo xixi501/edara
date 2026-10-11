@@ -59,6 +59,9 @@ class NativePolicyModel:
         system, prompt = native_policy_messages(journal.store.view(), view)
         operation = "policy:" + digest(view)
         from . import policy_input_context
+        from .policy_source_context import effective
+        if effective(journal.store.view()) is not None:
+            return policy_input_context.decide(self, view)
         existing = journal.find_operation(operation)
         if existing is None and journal.store.view().reference('policy_catalogues', digest(view)) is not None:
             return policy_input_context.decide(self, view)

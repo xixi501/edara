@@ -474,6 +474,9 @@ def _unique_rows(value, key, label, maximum):
 
 
 def validate_collection_plan(value):
+    from .prepared_subject_data import SUBJECT_SCHEMA, validate_subject_plan
+    if isinstance(value, Mapping) and value.get('schema_version') == SUBJECT_SCHEMA:
+        return validate_subject_plan(value)
     from .subject_schedule import SCHEMA, validate
     if isinstance(value, Mapping) and value.get('schema_version') == SCHEMA:
         return validate(value)

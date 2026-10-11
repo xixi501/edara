@@ -14,11 +14,13 @@ P24-X32 增加显式 `budget_and_progress` 开发策略：新设计与分批 Rev
 
 ## 恢复
 
+新任务可显式启用 `resource_discovery` v1，自主选择公开 GitHub/Hugging Face 数据，并从官方 PyPI 解析完整 binary wheel 依赖。独立 `resource-preparation` 工程目标复用原生 Policy、Kernel、StateStore 和六阶段准备链，无需 Subject 或 PDF 解析资源。首次获取计算实际 SHA-256，固定容器决定 wheel tags，安装离线执行。配置、预算与失败边界见 [操作说明](docs/OPERATIONS.md#p222-x5自主资源发现)。准备通过不代表科研结论有效。
+
 普通 `research resume` 在原目录复用已完成成果和保存的响应，默认不全历史审计、不复制 run。源码或消费者修复记录为新的消费来源，旧请求仍按保存的输入、契约和权限处理；未知发送不自动重发，已收到响应的费用按原 reservation 幂等结算。完整历史检查使用独立的 `research audit`。确需独立分支或回到较早阶段时，仍可显式使用 checkpoint restore／repair；具体边界见 [操作说明](docs/OPERATIONS.md#暂停与恢复)。
 
 P24-X18/P24-X19 支持网络恢复及设计讨论暂停：可恢复的发送前连接故障自动等待最多 600 秒；恢复策略 v2 在授权内最多两次同输入研究调用替代，延迟 5、30 秒，v1 保留显式恢复。旧 run 在暂停状态显式追加授权，原配置与累计费用不改写；Subject 未知调用不自动重采样。
 
-resume --until design_ready 将运行停在当前受审执行卡就绪处，继续采集须有绑定该卡和 StateRef 的 stage release。检查点只为同一仍有效且当前 oracle 支持的设计继承放行，否则保留停止条件、清除旧放行；新分支始终 paused。当前已授权从稳定点推进真实研究至设计复核，仍不开始 Subject 采集。工程验证及真实停点分别记录在 [评价说明](evaluation/README.md)。配置、存储和 Skill 契约仍须兼容。不支持任意旧实验导入、训练实验或存储 Schema 迁移；具体状态、命令与拒绝条件见 [操作说明](docs/OPERATIONS.md#暂停与恢复)。
+resume --until design_ready 将运行停在当前受审执行卡就绪处，继续采集须有绑定该卡和 StateRef 的 stage release。检查点只为同一仍有效且当前 oracle 支持的设计继承放行，否则保留停止条件、清除旧放行；新分支始终 paused。原 JEV run、原账本和自动跟进继续保持停止；2026-10-10 获准的 P222-X6 使用独立 campaign，从原 topic 新建任务，最多执行一轮正式 Subject 采集。工程验证及真实停点分别记录在 [评价说明](evaluation/README.md)。配置、存储和 Skill 契约仍须兼容。不支持任意旧实验导入、训练实验或存储 Schema 迁移；具体状态、命令与拒绝条件见 [操作说明](docs/OPERATIONS.md#暂停与恢复)。
 
 检查点覆盖解析、原子评审、陈述提取完成、关系图构建完成、证据就绪、设计就绪和完整采集；检查点 restore 本身不自动发起模型调用。
 
@@ -31,7 +33,7 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -e . -r requirements-dev.txt
 ~~~
 
-基础安装不含模型和 PDF 解析资源；可选依赖为 `agent-memory` 和 `pdf`。分析需要预先准备、按 digest 冻结的 Docker 镜像；论文 PDF 使用显式配置的 Tectonic。Windows 的运行与资源放在 D 盘仓库外，运行目录使用 ASCII 路径。
+基础安装不含模型和 PDF 解析资源；可选依赖为 `agent-memory` 和 `pdf`。分析需要预先准备、按 digest 冻结的 Docker 镜像；论文 PDF 使用显式配置的 Tectonic。Windows 的运行与资源放在 D 盘仓库外；使用 PDF 解析器的任务运行目录需要 ASCII 路径，独立资源准备目标没有该解析器限制。
 
 将 [研究配置模板](configs/exploratory-experiment.json) 复制到仓库外，填写模型与被测端口、环境变量名、资源、已核实费率、预算和分析镜像。模板不能直接用于付费运行。
 
@@ -46,6 +48,10 @@ edara-agent research resume --run-dir <run>
 topic 中的 URL 和 `--reference URL` 只是未核验线索。发现支持 arXiv、OpenAlex、Crossref 和 Semantic Scholar；限流、全文失败和没有相关候选分别记录。已保存响应按日志复用，未知调用按其有效恢复授权处理，原响应、预留和替代费用保留。
 
 准备能力通过 `research preparation enable-preview/enable-apply` 对单个暂停 run 显式启用；`research resources` 分开管理声明、验证和许可，`research requests` 接收资源缺口答复。原生 Policy 可安排程序生成、独立审查、固定 Docker 环境执行与产物验收，再交接下游。首版依赖使用包含传递依赖的固定哈希 wheel 集合；缺失环境形成请求，不在宿主机任意安装。准备通过不替代科学 Review 或采集许可，历史 run 不自动获得新能力。具体操作见 [操作说明](docs/OPERATIONS.md)。
+
+新任务可显式冻结多文件准备工作区 v2：完整源码快照、固定环境版本、原始日志，以及最多两次代码修订后的独立审查和执行验收。Policy 原文回读也须显式启用。两项均保留旧任务契约；当前 Judge 仅用于离线对照，不自动修改在线 Policy 输入。验收分别记录原生 fake 流程和真实模型／Docker 组件，尚不证明通用科研任务有效性。
+
+新任务可显式启用 `prepared_subject_data` v1 和 `research_cycle` v2：程序将准备回执及来源行绑定到 Subject v4 与概率 registry v2，支持明确成员集合的多 Agent 聚合，区分实际二元标签和来源支持的生成概率。首次发送前冻结采集身份；结果 Review 后保存 Policy 下一步决定并原子暂停，普通恢复不能执行第二轮。此能力的工程检查与真实运行状态分别记录在 [评价说明](evaluation/README.md)。此前联合 fake 通过；入口路由现已修复，并补齐资源作者的冻结科研与数据契约输入。历史真实终态、失败和费用保留；新尝试完成资源准备及科学修订后，在正式采集前因完整段预算不足暂停，零 Subject，M4 尚未完成。
 
 `research status --run-dir <run> --watch` 提供每 5 秒检查、变化时刷新的终端状态视图，显示实际进程观测、准备依赖、用户请求和费用；目前不提供独立 Web 工作台。
 

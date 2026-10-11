@@ -117,3 +117,41 @@ def test_current_kernel_uses_scoped_admission(admission):
     from edara.agent.runtime import package_sources
     admission.store.source_manifest = {'package_sources': package_sources()}
     assert admission.kernel._evidence_admission(admission.plan)['action_id'] == 'agent.proposal.admit'
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_completed_evidence_menu_with_failed_resource_history(admission, monkeypatch, legacy):
+    from edara.agent import (direction_feedback, output_feedback, research_design,
+        research_revision, policy_evidence_need, task_control, discovery_planning,
+        atomization_planning)
+    from edara.agent.runtime import package_sources
+    kernel = admission.kernel
+    admission.plan['nodes'][2]['node_id'] = 'completed-query'
+    admission.plan['nodes'][3]['dependencies'] = ['completed-query']
+    admission.plan['nodes'][4]['state'] = 'verified'
+    admission.plan['nodes'].append(dict(node_id='failed-resource', capability_id='resource.select',
+        dependencies=[], state='failed'))
+    admission.plan.update(schema_version='edara.agent-plan-graph/v1', plan_id='admission-plan',
+        revision=1, previous_plan=None, authority='agent', created_at='2026-10-10T00:00:00Z')
+    for node in admission.plan['nodes']:
+        node.update(compatibility_stage_hint=None, legacy_step_id=None)
+    admission.completion['verdict']['status'] = 'accepted'
+    admission.store.source_manifest = {'package_sources': package_sources() | (
+        {'agent/research_kernel.py': 'f4aefe50ca0e7e1383893d0b491e736ede19beaee2b872c73f7229c6616b4e20'}
+        if legacy else {})}
+    monkeypatch.setattr(kernel, 'prepare_context_management_turn', lambda _: None)
+    monkeypatch.setattr(kernel, 'prepare_revision_turn', lambda _: None)
+    monkeypatch.setattr(direction_feedback, 'prepare_direction_turn', lambda *_: None)
+    monkeypatch.setattr(output_feedback, 'repair_choices', lambda _: [])
+    monkeypatch.setattr(research_design, 'choices', lambda _: [])
+    monkeypatch.setattr(evidence_planning, 'active_supplementation', lambda _: False)
+    monkeypatch.setattr(research_revision, 'supplementing', lambda _: False)
+    monkeypatch.setattr(policy_evidence_need, 'feedback', lambda _: [])
+    monkeypatch.setattr(discovery_planning, 'active_discovery', lambda _: False)
+    monkeypatch.setattr(atomization_planning, 'active_atomization', lambda *_, **__: False)
+    monkeypatch.setattr(task_control, 'direction_control_options', lambda *_, **__: [])
+    assert kernel._evidence_admission(admission.plan) is not None
+    turn = kernel.prepare_turn(plan=admission.plan)
+    offered = [a['action_id'] for a in turn.legal_actions]
+    assert ('agent.proposal.admit' in offered) is not legacy
+    assert admission.plan['nodes'][-1]['state'] == 'failed'

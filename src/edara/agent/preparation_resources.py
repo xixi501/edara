@@ -18,7 +18,8 @@ def active_designs(view):
         'proposal.experiment.design':('experiment_plan_sha256',),
         'proposal.experiment.minimum.design':('experiment_plan_sha256',),
         'proposal.design.revise':('revised_method_sha256','revised_experiment_sha256')}
-    result=[];seen=set()
+    from .resource_selection import requirement_sources
+    result=requirement_sources(view);seen={ref.sha256 for ref,_,_ in result}
     for node in context.plan['nodes']:
         if node['state']!='verified':continue
         for key in bindings.get(node['capability_id'],()):
@@ -50,7 +51,7 @@ def source_dependencies(node):
 
 def requirements(view):
     return [(ref,node['node_id'],requirement) for ref,node,design in active_designs(view)
-        if design['schema_version'] in {'edara.method-design/v3','edara.experiment-plan/v2','edara.minimum-experiment-plan/v3'}
+        if design['schema_version'] in {'edara.method-design/v3','edara.experiment-plan/v2','edara.minimum-experiment-plan/v3','edara.resource-preparation-requirement/v1'}
         for requirement in design['preparation_requirements']]
 
 

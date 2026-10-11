@@ -2,6 +2,103 @@
 
 本文描述运行机制及已批准的契约；功能状态与验收绑定见 Feature Registry，研究顺序见 [长期计划](plan.md)，具体命令见 [操作说明](OPERATIONS.md)。P24-X18/P24-X19 已完成离线工程验收，证据见 [恢复验收](../evaluation/manifests/p24-x18-x19-recovery-acceptance-v1.json)。真实推进的阶段与预算见长期计划；离线验收不代表真实研究阶段完成。历史运行由其冻结源码和契约解释。
 
+## P222-X6：准备数据、概率聚合与首轮结果边界
+
+新任务显式启用 `prepared_subject_data` v1，依赖 Rubrics、资源发现和多文件准备。Method 声明一个 `authors_only`、在 `experiment_design` 前完成的准备数据 JSON。`edara.prepared-subject-data/v1` 将可见 `materials/items` 与 `truths` 分开；每个标签绑定已获取输入的路径、字节哈希、行号、字段和显式映射。准备验收独立回读 CSV/TSV/JSON/JSONL 原始行，失效来源阻断消费。
+
+实验分段生成前固定准备回执及输出哈希。Harness 直接复制可见条目和分析总体，作者只设计科学参数，不转抄样本。Subject 计划 v4 保存同一 data binding，整体 Review、发送预检及保存证据重放均核对。Subject 请求不包含 truths；可见文本是否泄露答案仍须独立科学审查，不能仅靠字段隔离证明。
+
+`probability-item-paired-v2` 以明确的 condition、agent、round、replicate 成员集合定义各分析 arm。主实现使用索引聚合，独立参考使用嵌套选择及 Decimal 运算。`observed_binary_outcome` 只支持基于实际二元标签的分数和冻结阈值损失；概率误差要求 `known_generative_probability` 与来源中对应数值列。阈值推导的决定不代表模型实际报告的行动。旧 registry v1 和请求继续按原契约解释。 分析生成与格式修复绑定任务冻结的工作策略 v1 或 v2；启用 Rubrics 的 full-input 策略不会在分析入口被降级为 v1。
+
+`research-cycle-config/v2` 的 `first_result_decision` 在首次 Subject 发送前保存唯一采集 card、计划及模型配置身份。原请求恢复复用响应；分析修订可复用兼容采集，换 card 不能重新采集。恢复检查点必须保留全部原 Subject 调用与响应。结果 Review 后，原 Policy 保存下一步目标、理由及完成条件，turn、research cycle、边界记录与暂停原子提交；普通 resume 不执行 M5。新配置的 Subject 与研究角色共用 campaign 账本，无需启用在线 Judge。
+
+方向控制退休已验证节点时，同一批次须包含原 Evidence 验证器派生的失效版本，保留原关系、来源和触发计划。完成证据阶段后，新 Kernel 也检查原有 Proposal 准入，避免仅因 discovery、atomization 和 supplementation 均已完成而漏掉入口；历史源码身份仍重建原菜单，科学准入条件不变。探索终止仍不能当作 M4 实验完成。
+
+prepared Subject 任务的资源作者使用 Skill v2 输入：冻结科研约束、Subject 规划目录和准备数据契约一起进入原作者请求，不包含凭据或账本路径。重规划／选择输入用哈希替代未检查搜索描述，已检查的文档、文件清单、许可条件和失败记录完整保留，原记录由 `source_records` 绑定。执行和审计均按保存的 Skill 版本生成请求；v1 请求字节保持原语义。
+
+## P222-X5：自主资源发现与依赖固定
+
+`resource_discovery` v1 默认关闭，冻结来源、用途、域名、网络额度及固定 CPU 镜像。`resource-preparation` 直接进入工程任务；普通科研任务显式启用后，在 Method 作者请求前完成同一义务。入口复用 `create_run`、Policy、Kernel、StateStore、模型和网络账本。原有配置与人工固定资源获取路径保持原义。
+
+七个能力为 `resource.plan/search/inspect/select/resolve/acquire/prepare`。作者提出查询、比较检查过的候选并选择文件和包；工具保存原始搜索结果、说明、文件树、完整 commit/revision、依赖锁和获取回执。GitHub 使用仓库检索语义，HF 使用数据集名称片段；说明、数据卡和使用条件作为不可信材料读取。只获取独立文件，不执行仓库代码或数据集脚本。空结果、信息缺失和访问失败分别保留。
+
+prepared Subject 的 `resource.inspect` v2 引入分批检查：`max_inspections` 限定每批数量，失败批次后继续同一冻结搜索中尚未检查的候选，全部检查完后才进入下一搜索轮或耗尽停止。成功检查和访问失败都计入该搜索的已尝试集合；新搜索重新建立集合。每批由原 Policy 选择，仍受累计网络、下载和费用限制；数据是否适合研究仍由作者与独立审查决定。v1 保存调用及其历史 Policy 菜单保持原来仅检查前缀的行为，重放按保存的 Skill 版本核验精确候选。
+
+检查 v3 在上述分批规则上增加一次明确记录的瞬时连接重试，并在 Policy 选项中说明。只有零字节、无 HTTP 响应的连接或超时错误可从 attempt 0 进入 attempt 1；HTTP 拒绝、预算错误及部分正文保持停止。两次尝试分别保存网络记录，重放按实际 attempt 顺序再次核验重试资格；普通恢复复用已有响应，不重复发送。v1/v2 检查不获得该重试语义。
+
+检查 v4 在 Policy 选项中列出同一保存搜索的剩余候选数量、完整身份和下一批身份，避免把不可见候选误判为已耗尽。选择作者 v3 同样看到未检查身份，并可显式返回 `inspect_more` 请求下一批；此决定必须无文件或包选择，且仍比较当前全部已检查候选。身份不是适用性或许可证据。`stop` 仍结束发现，原 v1/v2 作者请求及旧检查菜单按保存版本重建。
+
+prepared Subject 的环境安装 Skill v3 将 pip 临时解包目录放在输出挂载内，避免 `--target` 从另一个挂载搬运时复制整套环境；仍使用固定离线 wheels、原镜像和原资源限制。安装程序身份参与新 operation 身份，旧 v1/v2 程序与操作重放不变。对已保存的 v2 安装超时且非 OOM，只提供一次经 Policy 选择的 v3 恢复，复用原采集输入；新版本失败不能靠节点改名再试，旧失败回执持续保留。
+
+prepared Subject 的 Hypothesis v3 明确 Rubrics 响应只含 `payload`／`alignment`，路径以 payload 对象为根，例如 `/scope`。保存的 v2 `/payload/...` 绑定错误，只有对应 payload 内字段确实存在、当前已安装 v3、相同输入尚未尝试 v3 时，才可由 Policy 选择新输入契约恢复。新版本仍受原失败上限约束；路径无效仍拒绝，不自动改科学字段。请求重建按保存提示中的明确契约恢复旧／新文本，Rubrics 标准与验证规则不变。
+
+Method v4 向 prepared Subject 作者明确提供既有 `max_bytes=1048576`、`max_items=256`。历史 Method v3 的完整提示仍按保存版本重建。只有旧 v3 因该字节上限失败，且 JSON／authors_only／experiment_design 条件均已满足时，才允许 Policy 选择一次 v4 契约恢复；相同输入已执行 v4 后不可刷新。该入口不修改方法正文、数据或验证器，也不授予科学通过。
+
+网络每跳计量，HF 签名跳转仅允许冻结的官方域名。稳定身份为 revision、路径、实际 SHA-256 和大小；本地保存原始签名，公开记录移除签名参数并保留原文哈希。完整下载和响应保存为不可变制品；恢复复用完成记录，已知签名过期仅重新解析原固定地址，失败和重复流量保留。
+
+`packaging==26.3` 与 `resolvelib==1.2.1` 解析 named PyPI requirements、版本约束、markers、extras 和传递依赖。固定容器探测 Python/ABI/platform tags 与 marker 环境，解析、wheel 选择和离线 pip 使用同一目标环境。没有独立 METADATA 时先核验 wheel，再读取元数据；回溯有界，不支持源码分发和直接依赖 URL。锁绑定完整 wheel 版本、大小、哈希及来源。
+
+验证器依据已提交的真实 acquisition 回执和任务授权，在同批派生声明、grant、verification；不生成操作者收据，不覆盖撤权。`resource.prepare` 的作者回执与获取材料形成准备要求，再复用 acquire/environment/generate/review/run/verify。独立标准库观察核对输入哈希、行列数和字面空字段；固定执行探针记录实际导入版本及读取输入后的包调用，Reviewer 检查程序数据流。生成程序自报成功不能直接放行。
+
+准备作者接收完整 inputs、environment、独立检查参考值、选择理由和选定来源说明；协议层的网络回执、重复候选及平台 tags 不重复加入该请求，而以 `source_records` 内容哈希绑定原始完整记录。字段类型明确列出，格式错误仍回接原作者修复，不由验证器代写要求。
+
+只有读到文件、说明和使用条件的候选才能进入选择；仅成功读取仓库而没有合格候选时，检查结果交回规划作者。包调用探针分别按 Python 执行帧和 C 扩展 callable 的定义模块归属，避免把从生成程序调用的扩展函数漏记。准备输出修复达到原交付次数上限后，调度提前停止，不再安排会被发送门拒绝的新调用。
+
+代码修订的格式修复可引用同一规格下、真实执行已完成但验收失败的前置记录；不能把失败状态改成成功，也不能转接其他失败或增加交付次数。新准备提示明确最外层 `files`，历史提示按保存请求选择两个确定性文本版本重建。显式启用发现的 v1 工程目标使用已冻结的响应模型别名核验，和 v2 一样检查角色、endpoint 与计价身份，不接受任意大小写替换。
+
+方法作者实际请求包含 `resource-view/v3` 获取清单，要求引用实得文件及固定依赖；未解决的义务在调度和模型准入处阻塞方法生成。需要改变方法时由原作者修订。上下文挂起必须优先处理，不能另起 invocation 绕过容量限制。完成状态要求准备验收通过且资源绑定仍有效。
+
+## P222-X3 / X4：对照实验与准备工作区 v2
+
+上下文对照由 `evaluation/policy_context_comparison.py` 复用原 Policy 提示、capsule、阅读动作验证、合法决策验证及 `PilotCalls`。四组使用同一冻结案例、必读输入和科学材料，仅可选工具反馈的展示与回读不同。合成来源不是 StateStore 科研提交；Judge 的结果不改变在线 Policy 或正式义务状态。真实调用仍使用原 campaign 账本、请求绑定及响应复用。
+
+新任务显式冻结 `preparation_workspace` v2 时，准备规格、程序和执行请求使用 v2，原六阶段准备链和 `prepare.py --input ... --output ...` 入口保持。程序以完整 UTF-8 文件映射交付；独立 Reviewer 读取全部文件，执行绑定准确快照。系统检查路径、冲突、文件数量及总容量，并在隔离 Python 启动时提供 `/code` 模块路径。旧任务沿用 v1 单文件契约。
+
+v2 作者与 Reviewer 的 `execution_contract` 明确固定 argv、`/outputs` 工作目录、`/inputs/manifest.json` 的 `inputs`/`randomness` 元数据以及 `/inputs/data/<path>` 映射。manifest 不是数据正文；本地模块和配置位于 `/code`，输出须采用规格声明的路径。首批真实运行暴露了旧 v2 提示省略 manifest 语义的问题；修复前源码和响应保留，不能用补全后的提示重建旧请求。该修复不改变 v1 消息字节。
+
+环境身份绑定固定镜像及完整 wheel lock。获取通过已有资源声明、grant 和获取器；安装在离线容器中完成。只有核验过的不可变文件制品可以复用，依赖变化形成新环境身份。执行日志原始字节进入制品存储，记录与容器 operation 的 stdout/stderr 哈希一致。
+
+v2 准备失败沿原生选择器返回程序生成：修订输入包含原规格、旧程序、独立审查或执行失败及完整日志。首次生成后最多两次代码修订，另行记录格式修复和传输恢复；相同规格不能通过改节点名重置付费段。重复旧程序被拒绝。修订必须再次独立审查、执行和验收，不能改变科学规则、输入、环境或验收条件；需要这些改变时回到原作者流程。整段预算包括后续审查保护，不新增科研调度器。
+
+## P222-X2：Policy 来源整理与准确回读 v1
+
+新任务可在原 config capsule 冻结 `policy_source_context` v1；缺省不启用。原 Policy 系统提示、完整决策视图和 Rubrics full-input 契约保持。版本化附加阅读指令与策略一同冻结，不向历史请求注入新输入。
+
+`policy_source_context` 是现有 Policy 输入管理协议的可选版本。它从原生上下文捕获构造 `edara.policy-source-catalogue/v1`，与完整 `policy_view` 在同一事务登记，保存来源 StateRef、逐页原始 capsule、来源描述和折叠映射。只折叠可选 `action_attempts` 中同 schema、同字段、逐字相同的文本；每次出现仍保留独立引用、位置和次数。相似反馈、科学材料及必读输入不合并。目录占用空间不足时只可减少可选工具反馈；科学材料或必读内容放不下时明确阻塞。
+
+Policy 可返回 `{"context_action":"read_sources","fragment_ids":["f0"]}`，选择当前页面可见冻结目录中的一个或多个片段。回读按原 StateRef、ObjectRef、字段、字符位置、角色和内容哈希校验，实际正文进入后续请求的 `source_readback`。目录只覆盖本次候选片段，不是任意文件或全库访问接口。每个固定决策最多一次回读，跨目录页和截断再生成保持该额度；所有实际请求都经过原预算和容量预检。
+
+请求和回读记录保存在现有 capsule/journal 中，`sources-v1` 调用身份绑定页面、是否已回读和截断轮次。发送前校验前驱实际响应，最终 turn 原子消费整条调用链；已收到的导航和最终响应在恢复时复用。回读不产生科研放行或修改问题、失败、费用状态。M2 的合成案例真实 Judge 对照已有 X3 记录；语义压缩与广泛真实任务质量仍未验证。
+
+## P222-X1：Rubrics v1 与接入版本
+
+用户于 2026-10-09 审核并冻结首版十四条标准及四类合成案例。规范数据为 `proposal_rubrics_data.py`，审核记录和材料在 `evaluation/manifests/p222-rubrics-calibration-draft-v1.json`。标准内容哈希采用科研制品的 canonical JSON bytes，而不是控制状态的序列化；两者不能混用。冻结规范 SHA-256 为 `8bafb39ebcdf0773b677d2e26a44797d9decbe2b8c66cdd1b79f32d5029f0254`。
+
+下表是对现有消费者核对后的 M1 版本选择表。新任务配置、Evidence、作者、科学评审、讨论、分段修订及整体 Review 的新分派已接入；原生 fake 全链、响应复用和完整离线重放已通过，初次失败及补验见 P222 工程记录。真实模型烟测未运行。不得用新的全局 current 常量替换历史 round 的重建逻辑。
+
+| 消费者 | 现有 full-input 路径 | 已接入的 Rubrics 路径 |
+|---|---|---|
+| 配置和规则 | 无 `proposal_rubrics`，保留原义 | config v1 保存完整规范 v1、批准来源及内容哈希 |
+| Evidence 绑定与模型投影 | evidence-view v4 / model-input v1 | evidence-view v5 / model-input v2；补入原始 atom、statement、引用和限定语 |
+| 原生 Evidence 绑定 Skill | v2 | v3，按创建时的冻结配置选择 v5；旧配置继续 v4 |
+| 假设及竞争假设 Skill | v1 | v2；同次响应返回 payload 与 alignment |
+| 方法 Skill | v2 | v3；保留 preparation requirements |
+| 分段生成 implementation | proposal-parts/v10，part-contract v8 | proposal-parts/v11，part-contract v9 |
+| 实验设计 / 关联修订 Skill | v16 / v12 | v17 / v13；局部覆盖映射到最终制品 |
+| 组合制品 | proposal-composition v7 | v8，保留逐次实际回执及来源映射 |
+| science.define/review Skill | v1 | v2；input/review v2，definition 正文继续 v1 |
+| 科学讨论 Skill / input / record / context | v1 / v1 / v1 / v1 | 均新增 v2，保存 criterion_id、规则和材料绑定；保留原问题身份及讨论次数 |
+| 问题账本 | 当前原生路径为 v1；v2 属于另一历史路径 | v3 扩展原生字段，新增 criterion_id、locations、required_change 和绑定评价；rule_id 原路由不变 |
+| 整体 Review Skill / implementation | v5 / proposal-review/v14 | v6 / proposal-review/v15 |
+| 整体 Review round / output / dossier | v5 / v3 / v12 | v6 / v4 / v13 |
+| 恢复与预检 | 按冻结 Skill 和原始消息重建 | 与发送共用新版本选择及构造；旧任务不注入规则 |
+
+新任务须在已有 `budget_and_progress_full_input` 路径冻结完整规范；恢复只读取该任务原始 config capsule。阶段视图按同一规范导出。作者覆盖只说明条款与正文、Evidence 和待解决事项的关系，不能评分批准。独立评审的七维等级也不能累计成放行分数。判断与关闭问题继续由现有评审和处置链完成。
+
+原生作者提交独立核对实际 journal 响应、回执、规范及最终正文；Evidence v5 从原始 atom set、statement 和 relation 重新投影核验。分段生成使用 local-draft v8 保留同次响应的 payload/alignment，composition v8 保存局部路径到最终正文的映射；批次条目按 item_id/step_id 定位，不能借排序变化复用错误覆盖。下游读取来源引用及覆盖映射，完整记录仍在原制品内。
+
+`science.define` 消费冻结规则和上游覆盖，定义正文继续使用 v1；不重复填覆盖表。review v2、讨论 reviewer record v2 和最终 ledger v3 的七维评价均来自同次实际响应，并绑定材料与覆盖。最终问题身份按原路由和排序后的正文位置确定，早期问题沿用 code/owner/source/path；改措辞或条款不能获得新讨论额度。已有 unresolved duties 连同责任阶段传给后续作者和 Reviewer，由现有问题链处理到期缺口。
+
 ## 控制、状态与权限
 
 统一入口是原始 topic。Policy 在固定状态下选择科研动作、材料和目的；Kernel 校验权限、预算和前置契约，执行 Skill；Coordinator 绑定输入并根据结果形成后续候选。候选在一次选择周期内只生成一次，选择后才建立执行节点。

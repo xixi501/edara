@@ -40,6 +40,8 @@ VALIDATORS = dict(task=validate_task_transition, plan=validate_plan_transition,
     model_recovery=validate_model_recovery_transition, subject_calls=validate_subject_call_transition,
     revision=validate_revision_transition)
 VALIDATORS['context_plan'] = validate_management_plan
+from .first_result_boundary import validate_transition as validate_first_result_boundary
+VALIDATORS['first_result_boundary'] = validate_first_result_boundary
 from .proposal_drafts import CODEC as PROPOSAL_DRAFT_CODEC, CODEC_V2 as PROPOSAL_DRAFT_V2_CODEC, CODEC_V3 as PROPOSAL_DRAFT_V3_CODEC, CODEC_V4 as PROPOSAL_DRAFT_V4_CODEC, CODEC_V5 as PROPOSAL_DRAFT_V5_CODEC, CODEC_V6 as PROPOSAL_DRAFT_V6_CODEC
 CODECS = (*CODECS, PROPOSAL_DRAFT_CODEC, PROPOSAL_DRAFT_V2_CODEC, PROPOSAL_DRAFT_V3_CODEC, PROPOSAL_DRAFT_V4_CODEC, PROPOSAL_DRAFT_V5_CODEC, PROPOSAL_DRAFT_V6_CODEC)
 # Draft transitions are checked by the existing research_execution validator.
@@ -117,6 +119,10 @@ VALIDATORS.update(resources=validate_resource_transition, operator_commands=vali
 
 from .preparation_selection import validate_transition as validate_preparation_selection
 VALIDATORS['preparation_selection']=validate_preparation_selection
+from .resource_state import validate_transition as validate_resource_discovery
+from .resource_discovery import COMPLETION as RESOURCE_COMPLETION,validate_completion as validate_resource_completion
+CODECS += (ObjectCodec('completion',RESOURCE_COMPLETION,validate_resource_completion,'artifact_json'),)
+VALIDATORS['resource_discovery']=validate_resource_discovery
 from .preparation_state import validate_transition as validate_preparation_execution
 VALIDATORS['preparation_execution']=validate_preparation_execution
 
@@ -139,3 +145,9 @@ VALIDATORS['preparation_hold']=validate_preparation_hold
 from .scientific_dialogue import CODEC as DIALOGUE_AUTH_CODEC, validate_authority_transition
 CODECS=(*CODECS,DIALOGUE_AUTH_CODEC)
 VALIDATORS["scientific_dialogue_authority"]=validate_authority_transition
+
+from .proposal_drafts import CODEC_V8 as PROPOSAL_DRAFT_V8_CODEC
+CODECS = (*CODECS, PROPOSAL_DRAFT_V8_CODEC)
+from .policy_source_context import CODEC as POLICY_SOURCE_CODEC, validate_transition as validate_policy_sources
+CODECS = (*CODECS, POLICY_SOURCE_CODEC)
+VALIDATORS['policy_sources'] = validate_policy_sources

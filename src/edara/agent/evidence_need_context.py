@@ -74,12 +74,12 @@ def source_facts(value, read):
 
 
 def open_issues(value, *, view=None):
-    from .scientific_dialogue import issue_id, RECORD
+    from .scientific_dialogue import issue_id, RECORD, RECORD_V2
     schema=value.get('schema_version','')
-    if schema==RECORD:
+    if schema in {RECORD, RECORD_V2}:
         from .scientific_dialogue_evidence import source_issues
         issues=source_issues(view,value)
-    elif schema in {'edara.scientific-feasibility-review/v1','edara.scientific-definition/v1'}:
+    elif schema in {'edara.scientific-feasibility-review/v1','edara.scientific-feasibility-review/v2','edara.scientific-definition/v1'}:
         issues=value.get('issues',value.get('source_diagnostics',[]))
     else:
         return [i for i in value.get('issues',[]) if i.get('status')=='open']
@@ -93,7 +93,7 @@ def binding(view, ref, focused_ids):
     target = view.read_object(ref)
     obligations = [{k: issue[k] for k in ('rule_id','failure_class','owner_path','target_paths','evidence_ids')
                     if k in issue} for issue in open_issues(target,view=view) if issue['issue_id'] in focused_ids]
-    if target.get('schema_version') in {'edara.scientific-dialogue-record/v1','edara.scientific-feasibility-review/v1','edara.scientific-definition/v1'}:
+    if target.get('schema_version') in {'edara.scientific-dialogue-record/v1','edara.scientific-dialogue-record/v2','edara.scientific-feasibility-review/v1','edara.scientific-feasibility-review/v2','edara.scientific-definition/v1'}:
         obligations=[{k:i[k] for k in ('code','owner','source','path')} for i in open_issues(target,view=view) if i['issue_id'] in focused_ids]
     return dict(work_policy=effective(view), focused_issue_ids=sorted(focused_ids),
         source_bindings=[row['ref'] for row in materials(view, ref)],

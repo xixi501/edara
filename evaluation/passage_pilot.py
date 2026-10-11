@@ -96,13 +96,16 @@ def chat_body_text(body, *, canonical=False):
 
 class PilotCalls:
     def __init__(self, root, config, ledger, replay_from=None, completion_limits=None, *,
-                 native_encoding=LEGACY_ENCODING, native_input_bound=24000, native_output_bound=4000, canonical_chat=False, replay_only=False):
+                 native_encoding=LEGACY_ENCODING, native_input_bound=24000, native_output_bound=4000, canonical_chat=False, replay_only=False,
+                 unknown_authorization=None):
         self.root, self.config, self.ledger = root, config, ledger
         self.observations = []
         self.policy = RawPolicy(**load_network_policy(config).__dict__)
         self.replay_from = replay_from
         self.completion_limits = dict(completion_limits or {})
         self.limit_uses = set()
+        self.unknown_authorization = unknown_authorization
+        self.unknown_authorization_used = False
         request_bytes({}, encoding=native_encoding)
         if (type(native_input_bound) is not int or not 0 < native_input_bound <= 24000
                 or type(native_output_bound) is not int or not 0 < native_output_bound <= 4000):
@@ -115,6 +118,63 @@ class PilotCalls:
         self.canonical_chat = canonical_chat
         self.native_encoding = native_encoding
         self.native_input_bound, self.native_output_bound = native_input_bound, native_output_bound
+
+    def authorized_unknown(self, name, request=None):
+        """Validate one operator-authorized replacement without releasing old charges."""
+        grant = self.unknown_authorization
+        if grant is None or grant.get('parent_name') != name:
+            return None
+        from edara.llm.request_wire import encode_request_payload, ASCII_JSON
+        from edara.llm.budget import _policy_price_index, _priced_microusd
+        if (grant.get('schema_version') != 'edara.pilot-unknown-authorization/v1'
+                or grant.get('max_replacements') != 1 or grant.get('preserve_unknown_cost') is not True
+                or grant.get('preserve_code_revision') is not True
+                or grant.get('approved') is not True
+                or not isinstance(grant.get('user_quote'), str) or not grant['user_quote'].strip()
+                or hashlib.sha256(grant['user_quote'].encode()).hexdigest() != grant.get('user_quote_sha256')
+                or not isinstance(grant.get('approval_source'), str) or not grant['approval_source'].strip()
+                or str(self.root.resolve()) != grant.get('root')
+                or digest(self.config) != grant.get('config_sha256')
+                or self.ledger.scope_id != grant.get('scope_id')):
+            raise StateStoreError('Unknown replacement lacks exact user, root, configuration or scope authorization.')
+        parent = self.root/'calls'/name
+        for relative, expected in grant['files'].items():
+            path = self.root/relative
+            if (path.resolve().is_relative_to(self.root.resolve()) is False
+                    or hashlib.sha256(path.read_bytes()).hexdigest() != expected):
+                raise StateStoreError('Authorized unknown request evidence changed.')
+        required = {'manifest.json', 'inputs.json', *(f'calls/{name}/{file}' for file in
+                    ('request.json', 'dispatched.json', 'transfer.json'))}
+        if set(grant['files']) != required or retained_delivery(parent) is not None:
+            raise StateStoreError('Unknown replacement requires exact evidence and an absent delivery.')
+        saved = json.loads((parent/'request.json').read_bytes())
+        diagnostic = json.loads((parent/'transfer.json').read_bytes())
+        if (saved.get('name') != name or 'unknown_replacement_of' in saved
+                or saved.get('protocol') != 'chat' or saved.get('campaign') != self.config['campaign']
+                or (request is not None and request != saved)
+                or json.loads((parent/'dispatched.json').read_bytes()) != dict(request_sha256=digest(saved))
+                or diagnostic.get('model_request_write_started') is not True
+                or (request is not None and diagnostic.get('request_sha256') !=
+                    hashlib.sha256(encode_request_payload(request['payload'], ASCII_JSON)).hexdigest())):
+            raise StateStoreError('Unknown replacement differs from its exact dispatched chat request.')
+        receipt = self.ledger.receipt()
+        attempt = next((r for r in receipt['attempts'] if r['reservation_id'] == grant['reservation_id']), None)
+        if attempt is None or digest(attempt) != grant['attempt_sha256'] or attempt['status'] != 'billing_uncertain':
+            raise StateStoreError('Original unknown reservation or retained charge changed.')
+        self.ledger.check_request(attempt, request_id=name, request_sha256=digest(saved))
+        binding = self.ledger._binding_root/(grant['reservation_id']+'.json')
+        if hashlib.sha256(binding.read_bytes()).hexdigest() != grant['binding_sha256']:
+            raise StateStoreError('Original unknown campaign binding changed.')
+        price = _policy_price_index(receipt['policy'])[(saved['base_url'], saved['identity']['model_id'])]
+        cost = _priced_microusd(saved['input_bound'], price['input_microusd_per_million_tokens'])
+        cost += _priced_microusd(saved['output_bound'], price['output_microusd_per_million_tokens'])
+        if cost != grant['replacement_cost_upper_microusd']:
+            raise StateStoreError('Authorized unknown replacement cost differs.')
+        return grant
+
+    def resolved_name(self, name):
+        """Admission and dispatch must charge the same unique replacement identity."""
+        return name+'-authorized-resend-1' if self.authorized_unknown(name) is not None else name
 
     def _chat_response_matches(self, setting, response_model):
         if response_model == setting['identity']['model_id']:
@@ -186,7 +246,7 @@ class PilotCalls:
                 response = decode_chat_response(base64.b64decode(envelope['provider_response_base64'], validate=True),
                     streaming=bool(parameters['request_options'].get('stream')))
                 from edara.agent.model_transport import _provider_usage
-                if (response.get('model') != setting['identity']['model_id']
+                if (not self._chat_response_matches(setting, response.get('model'))
                         or _provider_usage(json.dumps(response).encode()) is None
                         or response['choices'][0].get('finish_reason') != 'length'):
                     raise StateStoreError('Only a known truncated response permits a replacement request.')
@@ -203,6 +263,17 @@ class PilotCalls:
             request = dict(expanded_request, name=name)
             if replacement is not None:
                 request['replacement_of'] = replacement
+        authorization = self.authorized_unknown(name, request)
+        if authorization is not None:
+            parent_name = name
+            name += '-authorized-resend-1'
+            root = self.root/'calls'/name
+            link = dict(parent_name=parent_name, parent_request_sha256=digest(request),
+                        authorization_sha256=digest(authorization), reason='explicit_user_authorized_unknown_once')
+            request = dict(request, name=name, unknown_replacement_of=link)
+            freeze(self.root/'authorized-replacements'/(digest(parent_name)+'.json'),
+                   dict(authorization=authorization, replacement_name=name, replacement_request_sha256=digest(request)))
+            self.unknown_authorization_used = True
         root.mkdir(parents=True, exist_ok=True)
         request_sha = digest(request)
         freeze(root/'request.json', request)
@@ -295,6 +366,8 @@ class PilotCalls:
                 response_reused=replay, provider_usage=response.get('usage'), replacement_of=replacement,
                 caches=dict(response='reused' if replay else 'disabled', judgment='disabled',
                     index_vector='not_used', provider=provider_cache))
+            if authorization is not None:
+                observation['unknown_replacement_of'] = request['unknown_replacement_of']
             freeze(root/'validated.json', dict(content=content, request_sha256=request_sha))
             self.observations.append(observation)
             return content

@@ -23,6 +23,8 @@ from .paper_phase import (
 from .paper_skills import PAPER_EXPORT_CAPABILITY
 
 PROPOSAL_VALIDATORS = {
+    'edara.proposal-issue-ledger/v3': contracts.validate_proposal_issue_ledger,
+    'edara.proposal-evidence-view/v5': contracts.validate_proposal_evidence_view,
     contracts.COMPLETE_PREPARATION_SCHEMA: contracts.validate_complete_preparation_experiment,
     "edara.method-design/v3": contracts.validate_method_design,
     contracts.EXPERIMENT_PREPARATION_SCHEMA: contracts.validate_preparation_experiment,
@@ -136,13 +138,18 @@ def derive_native_evidence_view(view, completion_ref, *, source_state_ref=None):
             f"Invalidated Evidence for {atom_id} ({sha}) cannot support an established claim."
             for atom_id, sha in inactive
         )
-    return contracts.build_native_proposal_evidence_view(
+    result = contracts.build_native_proposal_evidence_view(
         source_state_ref=view.state_ref.as_dict() if source_state_ref is None else source_state_ref,
         completion_ref=ref.as_dict(), evidence_prefix_verdict=completion['verdict'],
         evidence_sources=evidence_sources(view),
         open_questions=open_questions,
         limitations=limitations,
     )
+    from .proposal_rubrics import effective
+    if effective(view) is not None:
+        from .proposal_evidence_v5 import build
+        return build(result, view.read_object)
+    return result
 
 
 def evidence_gate_nodes(view, completion_ref, *, completion=None):
@@ -198,9 +205,9 @@ def binding_inputs(view):
 
 
 class NativeEvidenceBindSkill(_ProposalSkill):
-    def __init__(self, workspace):
+    def __init__(self, workspace, *, rubrics=None):
         super().__init__(workspace)
-        self._spec = build_skill_spec(skill_id='skill.proposal.native-evidence-bind', skill_version='v2',
+        self._spec = build_skill_spec(skill_id='skill.proposal.native-evidence-bind', skill_version='v3' if rubrics is not None else 'v2',
             capability_id=EVIDENCE_BIND_CAPABILITY, input_schema={'completion_sha256':'sha256'},
             output_schema={'evidence_view_sha256':'sha256'}, required_permissions=['filesystem_read','filesystem_write'],
             evidence_requirement='independent_evaluator', failure_classes=['harness_failure','plan_error'],
@@ -242,6 +249,9 @@ def validate_native_proposal_transition(view, batch):
         request = view.read_object(update.value)
         invocation_id = request['operation_id'].split(':model:',1)[0]
         prepared = view.get('skill_invocations',invocation_id)
+        if prepared is not None:
+            from .proposal_rubrics_native import validate_author_request
+            validate_author_request(view, prepared, request)
         if (prepared is not None and prepared['skill_spec']['skill_version'] in {'v2','v3'}
                 and prepared['invocation']['capability_id'] in {'analysis.primary.generate','analysis.independent.generate'}):
             from .analysis_work_progress import validate_request
@@ -259,7 +269,7 @@ def validate_native_proposal_transition(view, batch):
             from .review_handoff import validate_request
             validate_request(view, prepared, request, prompt)
             continue
-        if prepared['skill_spec']['skill_version'] in {'v4','v5'}:
+        if prepared['skill_spec']['skill_version'] in {'v4','v5','v6'}:
             from .proposal_review_v3 import validate_request_sources
             validate_request_sources(view, prepared, prompt)
             continue
@@ -273,13 +283,16 @@ def validate_native_proposal_transition(view, batch):
             raise StateStoreError('Proposal review history differs from its issue-bound revision sources.')
     executions = [u for u in batch.updates if u.collection == 'executions']
     native_views = [u for u in batch.updates if u.collection == 'research_artifacts'
-                    and u.value.object_schema == contracts.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA]
+                    and u.value.object_schema in {contracts.PROPOSAL_EVIDENCE_VIEW_V4_SCHEMA,
+                                                  'edara.proposal-evidence-view/v5'}]
     if native_views and not executions:
         raise StateStoreError('Native Proposal Evidence cannot bypass its binding execution.')
     for update in executions:
         execution = view.read_object(update.value)
         prepared = view.read_object(ObjectRef.parse(execution['prepared_ref']))
         call = prepared['invocation']
+        from .proposal_rubrics_native import validate_author_execution
+        validate_author_execution(view, batch, call, execution['skill_result'])
         from .proposal_review_state import validate_proposal_review_response
         validate_proposal_review_response(view, execution, batch)
         from .exploration_design import validate_linked_execution
@@ -357,6 +370,9 @@ def derive_proposal_completion(view):
 
 def target_completion(view):
     from .run_control import control_config, derive_completion
+    if control_config(view)['target']=='resource-preparation':
+        from .resource_selection import completion
+        return completion(view)
     from .proposal_capability_routing import PROPOSAL_CAPABILITIES
     if any(n['state'] not in {'invalidated','superseded'} and n['capability_id'] in PROPOSAL_CAPABILITIES
            for n in read_plan(view)['nodes']):
@@ -366,6 +382,10 @@ def target_completion(view):
 
 
 def completion_status(completion, target):
+    if target=='resource-preparation':
+        from .resource_discovery import validate_completion
+        validate_completion(completion)
+        return 'completed'
     if completion['schema_version'] == COMPLETION_SCHEMA:
         if completion['verdict'] == 'proposal_design_completed':
             return 'completed' if target == 'proposal-prefix' else 'running'

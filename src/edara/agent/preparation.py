@@ -135,8 +135,12 @@ def acceptance_diagnostics(declared):
 
 
 def validate_spec(value):
-    exact(value, {'schema_version','spec_id','source_ref','requirement','resource_refs','created_at'}, 'PreparationSpec')
-    if value['schema_version']!=SPEC: raise StateStoreError('Unsupported preparation spec.')
+    from . import preparation_workspace as workspace
+    fields={'schema_version','spec_id','source_ref','requirement','resource_refs','created_at'}
+    if value.get('schema_version')==workspace.SPEC:
+        fields.add('workspace');workspace.validate_config(value.get('workspace'))
+    exact(value, fields, 'PreparationSpec')
+    if value['schema_version'] not in {SPEC,workspace.SPEC}: raise StateStoreError('Unsupported preparation spec.')
     ObjectRef.parse(value['source_ref']);requirement(value['requirement'])
     if not isinstance(value['resource_refs'],dict): raise StateStoreError('Preparation resource bindings missing.')
     for ref in value['resource_refs'].values(): ObjectRef.parse(ref)
@@ -145,15 +149,28 @@ def validate_spec(value):
     return value
 
 
-def build_spec(source_ref, declared, resource_refs, *, created_at):
+def build_spec(source_ref, declared, resource_refs, *, created_at, workspace=None):
     body=dict(schema_version=SPEC,source_ref=source_ref.as_dict(),requirement=requirement(declared),resource_refs=resource_refs)
+    if workspace is not None:
+        from .preparation_workspace import SPEC as version,validate_config
+        body.update(schema_version=version,workspace=validate_config(workspace))
     return validate_spec(dict(body,spec_id='preparation-'+digest(body),created_at=created_at))
 
 
 def validate_program(value):
-    exact(value, {'schema_version','spec_sha256','previous_sha256','files','model_receipt_sha256'}, 'PreparationProgram')
-    if value['schema_version']!=PROGRAM: raise StateStoreError('Unsupported preparation program.')
+    from . import preparation_workspace as workspace
+    fields={'schema_version','spec_sha256','previous_sha256','files','model_receipt_sha256'}
+    if value.get('schema_version')==workspace.PROGRAM:
+        fields|={'environment_sha256','revision'}
+    exact(value, fields, 'PreparationProgram')
+    if value['schema_version'] not in {PROGRAM,workspace.PROGRAM}: raise StateStoreError('Unsupported preparation program.')
     sha(value['previous_sha256'],'program.previous');sha(value['spec_sha256'],'program.spec');sha(value['model_receipt_sha256'],'program.model_receipt')
+    if value['schema_version']==workspace.PROGRAM:
+        sha(value['environment_sha256'],'program.environment')
+        if type(value['revision']) is not int or not 0<=value['revision']<=workspace.configuration()['max_code_revisions']:
+            raise StateStoreError('Preparation program revision is outside its frozen limit.')
+        workspace.files(value['files'])
+        return value
     if not isinstance(value['files'],dict) or set(value['files'])!={'prepare.py'}:
         raise StateStoreError('Preparation program requires the fixed prepare.py interface.')
     string(value['files']['prepare.py'],'program.prepare.py')
@@ -173,11 +190,12 @@ def validate_review(value):
 def validate_execution_request(value):
     exact(value, {'schema_version','spec_sha256','program_sha256','review_sha256','input_files',
         'environment','resource_refs','invocation','limits'}, 'PreparationExecutionRequest')
-    if value['schema_version']!=REQUEST: raise StateStoreError('Unsupported preparation execution.')
+    from .preparation_workspace import REQUEST as request_v2
+    if value['schema_version'] not in {REQUEST,request_v2}: raise StateStoreError('Unsupported preparation execution.')
     for k in ('spec_sha256','program_sha256','review_sha256'): sha(value[k],'execution.'+k)
     from .skill_contracts import validate_skill_invocation
     from .preparation_authority import specs
-    spec=next(s for s in specs() if s['capability_id']=='preparation.run')
+    spec=next(s for s in specs(version='v2' if value['schema_version']==request_v2 else 'v1') if s['capability_id']=='preparation.run')
     validate_skill_invocation(value['invocation'],skill_spec=spec)
     if value['invocation']['capability_id']!='preparation.run':
         raise StateStoreError('Preparation execution requires its native invocation.')
@@ -212,6 +230,9 @@ def validate_receipt(value):
 
 VALIDATORS={SPEC:validate_spec,PROGRAM:validate_program,REVIEW:validate_review,
             REQUEST:validate_execution_request,RECEIPT:validate_receipt}
+from . import preparation_workspace as _workspace
+VALIDATORS.update({_workspace.SPEC:validate_spec,_workspace.PROGRAM:validate_program,
+                   _workspace.REQUEST:validate_execution_request})
 
 
 def validate_resource_effect(view, batch, update, record):

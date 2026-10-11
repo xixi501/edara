@@ -146,13 +146,14 @@ class ProposalDesignCoordinator:
         self._validate_context(context)
         actions = []
         for node in active_nodes(context.plan):
+            if (node['state'] != 'ready'
+                    or not (node['capability_id'] in self.capability_ids
+                            or node['node_id'].startswith((REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX)))):
+                continue
             from .preparation_planning import node_blockers
             if node_blockers(context, node):
                 continue
-            if (node['state'] != 'ready'
-                    or not (node['capability_id'] in self.capability_ids
-                            or node['node_id'].startswith((REQUEST_EVIDENCE_PREFIX, REOPEN_SEARCH_PREFIX)))
-                    or self.scientific_rejection_exhausted(context, node)):
+            if self.scientific_rejection_exhausted(context, node):
                 continue
             if node['capability_id'] == EXPERIMENT_DESIGN_CAPABILITY:
                 # Scope is a Policy decision, not a runtime target setting.  A
@@ -1214,6 +1215,9 @@ class ProposalDesignCoordinator:
             next_capability = PRIMARY_GENERATE if capability != INDEPENDENT_RUN else INDEPENDENT_GENERATE
         if capability == RESULT_REVIEW:
             next_capability = None if outputs['scientifically_valid'] else DESIGN_REVIEW_CAPABILITY
+            from .first_result_boundary import enabled
+            if enabled(context.store.view):
+                next_capability = None
         if capability == PAPER_REVIEW_CAPABILITY:
             review = self.workspace.read_json(outputs['paper_review_sha256'])
             next_capability = (PAPER_EXPORT_CAPABILITY if outputs['accepted'] else

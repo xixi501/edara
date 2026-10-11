@@ -1,0 +1,193 @@
+{
+  "schema_version": "edara.p222-m2-comparison-engineering/v2",
+  "feature_id": "P222-X3",
+  "status": "engineering_checked_real_evaluation_managed_separately",
+  "branch": "main",
+  "implementation_committed": false,
+  "files": [
+    {
+      "path": "evaluation/policy_context_comparison.py",
+      "sha256": "e4474986709911f845c1176406eaa9228256fbdaab60ca5c05b86de0cd946eca",
+      "size_bytes": 34952
+    },
+    {
+      "path": "evaluation/policy_context_shadow.py",
+      "sha256": "3d382235b99774c4efc9421e447f8e4a512586db5616b9bda004de8b321fca98",
+      "size_bytes": 8254
+    },
+    {
+      "path": "tools/compare_policy_context.py",
+      "sha256": "fe7cc4d39d04f5ddc78e823574e0a1a326ea39a11fee1edd5f9825fbb2bee959",
+      "size_bytes": 2446
+    },
+    {
+      "path": "tests/test_policy_context_comparison.py",
+      "sha256": "680b829cf1f6e82ffbe02941aed2ed7706a47607ce564bdf96d43bbfd4f73d36",
+      "size_bytes": 12138
+    },
+    {
+      "path": "tests/test_policy_context_shadow.py",
+      "sha256": "0ba36c1e7a51ff5a1eec62506370fa808bc9e30aeeb2bc61450db3e3a7eb592d",
+      "size_bytes": 2172
+    },
+    {
+      "path": "evaluation/manifests/p222-m2-context-suite-v1.json",
+      "sha256": "4da1b7580396f7716481bf62ad85c6ba874cff31881db4927ee606395ee81433",
+      "size_bytes": 99154
+    },
+    {
+      "path": "evaluation/manifests/p222-m2-context-suite-v2.json",
+      "sha256": "a0780a61a568c5ebd6e925a55a2b91b72e2d0ad0557b38da18f387829b5abe62",
+      "size_bytes": 99694
+    }
+  ],
+  "protocol": {
+    "v1_core_sha256": "ac1868cfc1abebf52d72de40011c94793fec03ff769b03f7a0bd9eff2b2fcbd3",
+    "v2_core_sha256": "e4474986709911f845c1176406eaa9228256fbdaab60ca5c05b86de0cd946eca",
+    "v2_interface_correction": "Ordinary Judge frozen instruction explicitly says JSON; only its call names receive json-v2. Legacy suite and request content remain reconstructable.",
+    "replay": "Exact received deliveries can be reused from replay_from. Prior dispatched calls without delivery are explicitly rejected and remain charged. Prior invalid or truncated saved deliveries are not silently replaced."
+  },
+  "test_runs": [
+    {
+      "command": "python tools/test_runner.py run -- tests/test_policy_context_comparison.py -q --tb=short",
+      "result": "9 passed",
+      "seconds": 12.42,
+      "revision": "initial comparison including real PilotCalls fake HTTP"
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_policy_context_comparison.py -q --tb=short",
+      "result": "8 passed, 3 failed",
+      "seconds": 24.58,
+      "retained_session": "r-415d7db1cbe4/6a6dd878f0c5",
+      "failure": "HTTP transfer hash reconstructed from canonical request.json lost original JSON key ordering.",
+      "repair": "Freeze exact HTTP bytes before PilotCalls; verify decoded payload equality, byte hash and transfer request hash."
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_policy_context_comparison.py -q --tb=short",
+      "result": "11 passed",
+      "seconds": 20.67,
+      "revision": "wire-preservation repair; integer score strengthening was separately tested next"
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_policy_context_comparison.py::test_ordinary_scores_require_integers_and_jev_retains_fractional_scores -q --tb=short",
+      "result": "1 passed",
+      "seconds": 5.46
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_policy_context_shadow.py -q --tb=short",
+      "result": "launcher exited 1 without output; no pytest execution or result established",
+      "repair": "Reran explicit repository interpreter invocation."
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_policy_context_shadow.py -q --tb=short",
+      "result": "2 passed",
+      "seconds": 3.18
+    },
+    {
+      "command": "python tools/test_runner.py run -- tests/test_policy_context_comparison.py tests/test_policy_context_shadow.py -q --tb=short",
+      "result": "16 passed",
+      "seconds": 11.67,
+      "revision": "explicit v2 JSON interface, complete-response reuse, unknown no-resend guard and shadow"
+    }
+  ],
+  "cli_checks": [
+    {
+      "command": "python tools/compare_policy_context.py freeze-suite --output evaluation/manifests/p222-m2-context-suite-v1.json",
+      "initial_result": "ModuleNotFoundError: evaluation",
+      "repair": "CLI adds repository root to sys.path.",
+      "rerun": "18 cases frozen"
+    },
+    {
+      "command": "python tools/compare_policy_context.py freeze-suite --protocol json-explicit-v2 --output evaluation/manifests/p222-m2-context-suite-v2.json",
+      "result": "18 cases frozen"
+    }
+  ],
+  "test_environment": {
+    "provider": "fake HTTP via existing PilotCalls and CampaignLedger",
+    "temporary_data": "external test runner root",
+    "bytecode_writes": false,
+    "observed_interpreter_warning": "Failed to find real location of configured base Python; test interpreter continued."
+  },
+  "static_checks": {
+    "ast": "all owned Python files parsed",
+    "json": "suite files decoded and exactly match their versioned generator",
+    "source_hashes": "actual bytes at engineering record creation"
+  },
+  "covered": [
+    "6 development and 12 source-isolated synthetic check cases; oracle excluded from requests",
+    "production Policy messages, context capsules, renderer, navigation and decision validator",
+    "exact duplicate provenance; similar text retained; mandatory science and required text retained",
+    "exact readback and source/field/span/hash tamper rejection; second read rejection; full-input overflow",
+    "four arms through actual PilotCalls fake HTTP and saved response reuse after interruption",
+    "unknown outcomes charged and never resent across evaluation directories",
+    "v2 JSON correction leaves legacy suite intact; unaffected saved requests are reused",
+    "real component feedback shadow interface preserves complete specification and raw feedback bytes; fake proof only",
+    "full HTTP request bytes and response bytes, original transfer time, casewise cost comparison including unknown charge"
+  ],
+  "limitations": [
+    "No real provider or Docker completion is claimed by this record; parent task owns live records.",
+    "Synthetic source isolation is not independent real-paper or real-task validation.",
+    "Source correctness measures next-action material binding, not natural-language citation accuracy.",
+    "Policy contract replay is not a committed StateStore research run.",
+    "Shadow judges optional engineering feedback only and has no quality oracle or downstream Policy action.",
+    "HTTP body measurements exclude headers and TLS framing.",
+    "Cross-version total expenditure must use cumulative campaign receipt, retaining all prior failures."
+  ],
+  "git": {
+    "commit": false,
+    "push": false,
+    "merge": false,
+    "branch_switch": false
+  },
+  "original_jev_actions": "none",
+  "followup_versions": [
+    {
+      "version": "equal-capacity-v3",
+      "status": "engineering_and_fake_checked_live_evaluation_managed_separately",
+      "reason": "Development review found v1/v2 baseline used a forced 520-byte-style optional context target while Judge arms could retain input up to the complete cap. Preserve those versions as controlled-omission stress; they are not fair original-Policy effect estimates.",
+      "implementation": "v3 sets optional_target to null for all arms with the same complete 24000 input bound. Baseline includes all fitting sources, deterministic folds exact duplicates from the same full source set, Judges select and may read under the same bound. All v3 call names are unique; no prior failures are replaced.",
+      "files": [
+        {
+          "path": "evaluation/policy_context_comparison.py",
+          "sha256": "b78cdea8fc6e3c1603b3cb2cd938fb97b5837b442a88d01d1256291da88c0797",
+          "size_bytes": 36045
+        },
+        {
+          "path": "evaluation/policy_context_shadow.py",
+          "sha256": "3d382235b99774c4efc9421e447f8e4a512586db5616b9bda004de8b321fca98",
+          "size_bytes": 8254
+        },
+        {
+          "path": "tools/compare_policy_context.py",
+          "sha256": "209e0a9a6afbe03371c73ac32ccf2e6ef7b4b5cc9b6a299502ab53cdf3ed3d4c",
+          "size_bytes": 2509
+        },
+        {
+          "path": "tests/test_policy_context_comparison.py",
+          "sha256": "fed2135f57284fb624721538cea8ff531235a7cf3c65690a15d96085fcfa7203",
+          "size_bytes": 14077
+        },
+        {
+          "path": "tests/test_policy_context_shadow.py",
+          "sha256": "0ba36c1e7a51ff5a1eec62506370fa808bc9e30aeeb2bc61450db3e3a7eb592d",
+          "size_bytes": 2172
+        },
+        {
+          "path": "evaluation/manifests/p222-m2-context-suite-v3.json",
+          "sha256": "1c2023d767c9e5c45ebbc05e19702ccbc4da49a7cb59ef9829aa6ebfff7e63cd",
+          "size_bytes": 99786
+        }
+      ],
+      "validation": {
+        "command": "python tools/test_runner.py run -- tests/test_policy_context_comparison.py tests/test_policy_context_shadow.py -q --tb=short",
+        "result": "18 passed",
+        "seconds": 17.96,
+        "fair_capacity": "All 18 baseline cases have zero omitted fragments at the complete bound; deterministic and all-retained Judge transformations preserve the same set of exact source texts. The extra metadata must also fit the same cap.",
+        "compatibility": "v1/v2 generators still exactly match their saved manifests; default legacy request routing remains unchanged.",
+        "cli": "python tools/compare_policy_context.py freeze-suite --protocol equal-capacity-v3 --output evaluation/manifests/p222-m2-context-suite-v3.json; 18 cases frozen",
+        "static": "Owned Python AST and all three JSON generator comparisons passed."
+      },
+      "interpretation": "Small sources may all fit. No cost or quality benefit is assumed, and these fake results are not real-model quality evidence."
+    }
+  ]
+}

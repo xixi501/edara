@@ -625,8 +625,9 @@ def validate_agent_policy_view_v3(value: object) -> dict[str, object]:
             | {'schema_version': POLICY_VIEW_V5_SCHEMA})
         if (not isinstance(resource_view, Mapping)
                 or set(resource_view) != ({'schema_version','source_state_ref','resources','requests'} |
-                    ({'configured_constraints'} if resource_view.get('schema_version')=='edara.resource-view/v2' else set()))
-                or resource_view['schema_version'] not in {'edara.resource-view/v1','edara.resource-view/v2'}
+                    ({'configured_constraints'} if resource_view.get('schema_version') in {'edara.resource-view/v2','edara.resource-view/v3'} else set()) |
+                    ({'discovery_manifests'} if resource_view.get('schema_version')=='edara.resource-view/v3' else set()))
+                or resource_view['schema_version'] not in {'edara.resource-view/v1','edara.resource-view/v2','edara.resource-view/v3'}
                 or resource_view['source_state_ref'] != base['source_state_ref']
                 or not isinstance(resource_view['resources'],list) or not isinstance(resource_view['requests'],list)):
             raise ArtifactValidationError('Policy resource facts belong to another state or contract.')

@@ -1,0 +1,78 @@
+{
+  "schema_version": "edara.p222-m0-baseline/v1",
+  "captured_at": "2026-10-09T04:34:55.694364+00:00",
+  "branch": "main",
+  "head": "93fc6b037187b7528dc4a9368e0d59085ebfc4a6",
+  "tracked_status": [
+    " M docs/docset.json",
+    " M docs/plan.md"
+  ],
+  "dirty_patch_sha256": "0ad39b4340e834f735fc8e8bbff184be87cac656f5a88ed1acabfbcd60b2ce9b",
+  "untracked_entry_count": 173,
+  "status_sha256": "568f9793a2ac3afc390caa7093def1de97a52cc17f80908a9f85beb0481b4fd2",
+  "inputs": [
+    {
+      "path": "src/edara/agent/scientific_revision.py",
+      "sha256": "63931cd66191bd1abcdb6442ca9d56ddf0f0d3c9b7c26606836c037ee3d0c8b5",
+      "working_sha256": "63931cd66191bd1abcdb6442ca9d56ddf0f0d3c9b7c26606836c037ee3d0c8b5"
+    },
+    {
+      "path": "src/edara/agent/preparation_revision.py",
+      "sha256": "9d4283af3ac9eda352a5cc3f37ed653d3a7518b04507c2cfe989545fa60557a9",
+      "working_sha256": "9d4283af3ac9eda352a5cc3f37ed653d3a7518b04507c2cfe989545fa60557a9"
+    },
+    {
+      "path": "src/edara/agent/runtime.py",
+      "sha256": "39d919d7afbde2a58efa1ea7aa49a60847746e343de81401a96054ca5e481570",
+      "working_sha256": "39d919d7afbde2a58efa1ea7aa49a60847746e343de81401a96054ca5e481570"
+    },
+    {
+      "path": "src/edara/agent/runtime_config.py",
+      "sha256": "c4275cc7d7d0e0554bc85072e9323bd042d3b7fdd9ac9e317b19fb30053a1d2b",
+      "working_sha256": "c4275cc7d7d0e0554bc85072e9323bd042d3b7fdd9ac9e317b19fb30053a1d2b"
+    },
+    {
+      "path": "src/edara/agent/proposal_model_ports.py",
+      "sha256": "e8cdb00f7909392aca924dd38e45661e4839273f8dfc8ef5e068a7088dc96015",
+      "working_sha256": "e8cdb00f7909392aca924dd38e45661e4839273f8dfc8ef5e068a7088dc96015"
+    },
+    {
+      "path": "src/edara/agent/proposal_skills.py",
+      "sha256": "41b65f79c72b284610df5b65206a8276aeb3114ef5249f97cdd96261f037a394",
+      "working_sha256": "41b65f79c72b284610df5b65206a8276aeb3114ef5249f97cdd96261f037a394"
+    },
+    {
+      "path": "src/edara/agent/proposal_contracts.py",
+      "sha256": "571f66e67d5b5c28560bc1ab7608f53a9766e03438392d30a1b713af9af615af",
+      "working_sha256": "571f66e67d5b5c28560bc1ab7608f53a9766e03438392d30a1b713af9af615af"
+    },
+    {
+      "path": "src/edara/agent/scientific_skills.py",
+      "sha256": "bd6c41d750c8c84028e0e568dc61c61504a71cc57dcf299f0864d15f16a8cef6",
+      "working_sha256": "bd6c41d750c8c84028e0e568dc61c61504a71cc57dcf299f0864d15f16a8cef6"
+    },
+    {
+      "path": "src/edara/agent/scientific_feasibility.py",
+      "sha256": "f550323aa2bb56c47f1dd5d5dfbf13acc27e6660f44681ff4c8b6ba25bbc0cc4",
+      "working_sha256": "f550323aa2bb56c47f1dd5d5dfbf13acc27e6660f44681ff4c8b6ba25bbc0cc4"
+    },
+    {
+      "path": "src/edara/agent/review_cycle.py",
+      "sha256": "df0ff28afefe367436239a55d35e074ce9ed17ebaf0f442b23ff4cd9c442f161",
+      "working_sha256": "df0ff28afefe367436239a55d35e074ce9ed17ebaf0f442b23ff4cd9c442f161"
+    },
+    {
+      "path": "src/edara/agent/resume_state.py",
+      "sha256": "63d393e5b4322b0bc313d3cc1c1bfe37005b00e27546455bf768b837e038852d",
+      "working_sha256": "63d393e5b4322b0bc313d3cc1c1bfe37005b00e27546455bf768b837e038852d"
+    }
+  ],
+  "historical_run_policy": "keep_stopped_no_writes",
+  "historical_root_cause": "candidate_ordering_defect_not_yet_reproduced",
+  "m1_status": "draft_pending_user_case_review",
+  "model_calls": 0,
+  "historical_timing": {
+    "status": "not_extracted",
+    "reason": "No comparable native stage timing established; historical test durations are not current runtime measurements."
+  }
+}

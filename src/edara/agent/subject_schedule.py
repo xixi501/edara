@@ -5,6 +5,7 @@ from .contracts import canonical_json_bytes
 from .subject_grid import DIMENSIONS
 
 SCHEMA = 'edara.subject-api-experiment/v3'
+SCHEMAS = {SCHEMA, 'edara.subject-api-experiment/v4'}
 REFERENCE_FIELDS = {'condition_id','replicate','agent_id','round'}
 TURN_FIELDS = {'agent_id','round','instruction','visible','dependencies','parameters','seeds','share_with'}
 

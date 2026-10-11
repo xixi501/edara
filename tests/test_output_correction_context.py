@@ -139,7 +139,7 @@ def test_versioned_scientific_revision_presents_only_bound_sources(monkeypatch, 
             sources=dict(hypothesis=hypothesis.as_dict(), method=method.as_dict())))
     request = dict(body, request_id='revision-'+digest(body))
     before = deepcopy((request, source_values))
-    view = SimpleNamespace(read_object=lambda ref: source_values[ref],
+    view = SimpleNamespace(get=lambda *_:None, read_object=lambda ref: source_values[ref],
         references=lambda collection: [(ref.sha256,ref) for ref in source_values if ref.kind=='research_artifact'] if collection=='research_artifacts' else [],
         reference=lambda *_: request_ref)
     view.at = lambda state: view if state.as_dict()==request['source_state_ref'] else pytest.fail('Changed source state')

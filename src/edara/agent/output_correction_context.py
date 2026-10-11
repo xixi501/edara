@@ -10,6 +10,37 @@ from .store_v2 import StateStoreError
 LEGACY = 'edara.output-correction-context/v1'
 CURRENT = 'edara.output-correction-context/v2'
 _RENDER_VERSION = ContextVar('edara_output_correction_version', default=CURRENT)
+_PREPARATION_ENVELOPE = ContextVar('edara_preparation_envelope', default=True)
+_RUBRIC_PATH_ROOT = ContextVar('edara_rubric_path_root', default=None)
+_PREPARED_DATA_LIMITS = ContextVar('edara_prepared_data_limits', default=None)
+_METHOD_PARAMETERS = ContextVar('edara_method_parameter_bindings', default=None)
+RUBRIC_PATH_ROOT = (' Return exactly the two top-level keys payload and alignment; no preparation_materials or other top-level fields. '
+    'Every alignment.paths entry and claims.path is a JSON pointer relative to the payload OBJECT ITSELF, not the response envelope. '
+    'For {"payload":{"scope":"..."},"alignment":[...]}, use /scope, never /payload/scope. '
+    'A /payload/... binding error means the envelope prefix is wrong; do not delete scientific fields to repair that prefix. '
+    'Preserve all scientific values and required fields, and map to actual authored payload fields.')
+PREPARATION_ENVELOPE = (' Return exactly one JSON object with the single top-level key "files", whose value maps paths to complete source strings: '
+    '{"files":{"prepare.py":"...complete Python source..."}}. '
+    'Do not return the file map directly or an API response_format descriptor such as {"type":"json_object"}.')
+
+
+def preparation_envelope_instruction():
+    return PREPARATION_ENVELOPE if _PREPARATION_ENVELOPE.get() else ''
+
+
+def rubric_path_instruction(enabled):
+    saved=_RUBRIC_PATH_ROOT.get()
+    return RUBRIC_PATH_ROOT if (enabled if saved is None else saved) else ''
+
+
+def prepared_limits_enabled(enabled):
+    saved=_PREPARED_DATA_LIMITS.get()
+    return enabled if saved is None else saved
+
+
+def method_parameters_enabled(enabled):
+    saved = _METHOD_PARAMETERS.get()
+    return enabled if saved is None else saved
 
 
 def rendering_version():
@@ -57,7 +88,21 @@ def saved_version(prompt):
 def replay_version(prompt):
     """Scope only deterministic reconstruction; never changes persisted requests."""
     token = _RENDER_VERSION.set(saved_version(prompt))
+    # Two exact deterministic renderings; old saved preparation requests retain
+    # their original text, while new dispatches include the explicit envelope.
+    try:
+        body=json.loads(prompt.split('\n<output_correction>',1)[0])
+    except (TypeError,ValueError):
+        body={}
+    envelope=_PREPARATION_ENVELOPE.set(PREPARATION_ENVELOPE in body.get('instruction','') if isinstance(body,dict) else False)
+    rubric_root=_RUBRIC_PATH_ROOT.set(RUBRIC_PATH_ROOT in body.get('instruction','') if isinstance(body,dict) else False)
+    limits=_PREPARED_DATA_LIMITS.set('limits' in body.get('prepared_subject_data_contract',{}) if isinstance(body,dict) else False)
+    parameters=_METHOD_PARAMETERS.set('method_parameter_binding_contract' in body if isinstance(body,dict) else False)
     try:
         yield
     finally:
+        _PREPARATION_ENVELOPE.reset(envelope)
+        _RUBRIC_PATH_ROOT.reset(rubric_root)
+        _PREPARED_DATA_LIMITS.reset(limits)
+        _METHOD_PARAMETERS.reset(parameters)
         _RENDER_VERSION.reset(token)

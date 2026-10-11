@@ -1,0 +1,87 @@
+{
+  "checks": [
+    {
+      "name": "condition contracts and legacy contracts",
+      "passed": 36
+    },
+    {
+      "name": "delivery contracts and native export",
+      "passed": 8
+    },
+    {
+      "name": "fixed reference catalogue",
+      "passed": 3
+    },
+    {
+      "name": "A runtime/model ports/Rubrics targeted",
+      "passed": 57
+    },
+    {
+      "name": "A final runtime/profile",
+      "passed": 9
+    },
+    {
+      "name": "A legacy routing",
+      "passed": 4
+    },
+    {
+      "name": "A final FULL_POLICY/JOINT native delivery, legal finish, retirement, replay",
+      "passed": 1
+    },
+    {
+      "name": "integrated root contract/delivery/catalogue/adapter subset",
+      "passed": 27
+    },
+    {
+      "name": "integrated judging after D-drive environment correction",
+      "passed": 7
+    },
+    {
+      "name": "integrated diagnostic adapter and judging",
+      "passed": 16
+    }
+  ],
+  "counts_note": "Overlapping invocations; do not sum these as unique tests. Native finish legality/admission was checked; synthetic run_control was kept running for the subsequent real source-retirement test.",
+  "independent_review": {
+    "finding": "No substantive bypass identified; actual run UUID/scope must be asserted before first dispatch.",
+    "reviewer": "Agent B after root integration",
+    "scope": "Read-only runtime/contract/delivery/source and budget binding review"
+  },
+  "old_runs_resumed": false,
+  "real_model_calls": 0,
+  "retained_failures": [
+    "Initial delivery skill versions retained old skill_spec_id; rebuilt through build_skill_spec.",
+    "Initial research delivery intercepted the Stage3 evidence gate; dispatch now waits for actual Proposal nodes.",
+    "Production profile inherited execution feasibility and obsolete design abilities; explicit research-proposal profile now excludes them.",
+    "Candidate comparison now receives canonical candidate_refs; the model is never asked to calculate hashes.",
+    "Native finish used the legacy execution-card completion and blocked optional evidence requests; new profile now uses its reviewed delivery boundary.",
+    "Initial benchmark fixtures lacked saved requests, then one fixture had a syntax error; fixed and rerun.",
+    "Root combined test run had 7 failures because its default temp directory was on C; D-drive budget fixtures passed after setting EDARA_TEST_ROOT. No budget path constraint was weakened."
+  ],
+  "runtime_matches_tested_branch": "codex/proposal-runtime",
+  "schema_version": "edara.proposal-pilot-engineering/v1",
+  "scientific_experiments": 0,
+  "scientific_gain_verified": false,
+  "source_commit": "b4bb55aaa45b16425238f623a7bed00c19e1d684",
+  "source_hashes": {
+    "evaluation/ai_idea_bench.py": "192f24c9f31ac5848a1f5d728299eb278dedfee2515f1f6ef361d4711c0e8948",
+    "evaluation/ai_idea_bench_judging.py": "4e82d16334a1d9bd74e905937d7052df6c10ad92452284c0e67659bbab393e39",
+    "src/edara/agent/condition_aware_proposal.py": "e0c3a633a143000f09136be4f9d7bb756cfd3826937453b817fcbccfc435fb3f",
+    "src/edara/agent/fixed_literature.py": "6962d04bd45707beb97f12e3d9dec3fcea28babe7d7a8ba70056cdc6e87ba303",
+    "src/edara/agent/native_proposal_state.py": "be18a8d7c99034b75f20649833a75316dbdb0a6df8135e6fd1fb638b8bb58440",
+    "src/edara/agent/proposal_capability_routing.py": "2bc3dafa69c4dd7b4abbf021d3faf954c2dfab2d05fb1a84bd12fb1f69a437bb",
+    "src/edara/agent/proposal_condition_runtime.py": "76797706631d987950d8614844d59a6b2c2710190f2a2e5ebbd3c8a7a292732b",
+    "src/edara/agent/proposal_conditions.py": "3b26d074a1a7168298d49860a0b5c20f070aea87c54a189e627b33ac00a8d87d",
+    "src/edara/agent/proposal_contracts.py": "248f8f8709b31277902d3ece3267f01d07734c14e290242f4bd71e61147bbffe",
+    "src/edara/agent/proposal_delivery.py": "d9ad71f760520e96c42db4f332158cf3e905eeb1cd380a9adb6bdb3bf27f6383",
+    "src/edara/agent/proposal_delivery_skills.py": "6b51289fbea4418d2c078a27dbbadd6cafaf56f3e186c81a8b12622002a6bb13",
+    "src/edara/agent/proposal_kernel.py": "2406d56faaae12d3dff9cb4c9d119893343315c6e2464e52fce362b47d435db2",
+    "src/edara/agent/proposal_model_ports.py": "4f0bc717115ad1240ffd0d2d0049f661317376c104b5233ce709663b0fe11414",
+    "src/edara/agent/proposal_review_state.py": "707ee195ceeb41667e84ca6804677230d3cee86d98d554e039691a7adf3d153b",
+    "src/edara/agent/proposal_rubrics_native.py": "0334357e95c64f777d2ee27899bcbfd79022ed422996db1704d0d02799fe349e",
+    "src/edara/agent/proposal_skills.py": "ded744432e43cdf57adf9231d4dd2ae8b32996f1e415d4266028bf4400ace758",
+    "src/edara/agent/runtime.py": "0ca0f31cdee692833616dbf6c4be37a5d6a468e36c6341eb07f6464bea7e6f16",
+    "src/edara/agent/runtime_config.py": "4c7fec2a3b0492a673bbcf339c349d74284a9063ec41d2c4bb89aa34f1bf4e45",
+    "tools/ai_idea_bench.py": "bb878462d1a769e3110c5e84aa1c47655f74cb2ee8723f20d5304e2fe75775eb"
+  }
+}

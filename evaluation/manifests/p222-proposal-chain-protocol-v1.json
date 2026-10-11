@@ -35,7 +35,9 @@
     "plan_interaction_test_fields": ["from_use_id", "to_use_id", "test", "supports", "falsifies", "inconclusive"],
     "plan_coverage": "Selected comparison's non-no_interaction pairs, including reviewer-discovered pairs; a shared procedure may test several pairs.",
     "calls": "Existing compose and select calls only; two candidates, one targeted revision, expand only the selected candidate.",
-    "compatibility": "Explicit version dispatch; old requests/artifacts unchanged. Anchor and evidence schemas unchanged. No higher-order completeness claim."
+    "compatibility": "Explicit version dispatch; old requests/artifacts unchanged. Anchor and evidence schemas unchanged. No higher-order completeness claim.",
+    "skill_versions": {"author": "condition-aware-v3", "plan": "research-proposal-v3", "review": "research-proposal-review-v2"},
+    "plan_selection_binding": "Plan v2 records comparison_sha256; execution, saved-response reconstruction, Review and completion bind the actual selected comparison before checking interaction_tests."
   },
   "evaluation": {
     "pilot": "Existing fixed-reference AI Idea Bench fulltext development case only",
@@ -50,7 +52,12 @@
     "diagnostic_arms": ["ordinary_condition_review", "individual_checks", "individual_and_interaction_checks"],
     "diagnostic_boundary": "Offline fixtures, adapters and priced preview only; no new paid episodes. Six inputs and three arms are 18 episodes, not 18 independent research problems.",
     "failure_rule": "Keep planned, completed, invalid, gate-rejected, not-sent and judge-failed counts; no invented zero quality scores.",
-    "experiment_status": "not_run"
+    "experiment_status": "not_run",
+    "diagnostic_public_input": "All three variants keep candidates, condition_status=unknown, verification, source conditions and output granularity fixed; change only one public target-observation paragraph and its deterministic source hashes. No answer labels in IDs or generation input.",
+    "diagnostic_truth": "Separate hidden expected_checks, expected_interactions, original-source locations and acceptable_decision_rules; no unique winner required and premise support never proves total method efficacy.",
+    "diagnostic_max_calls": 54,
+    "diagnostic_revision": "Per episode: one initial review, at most one targeted candidate revision, one recheck; preserve the other candidate. Record unused stages as not_sent/not_needed.",
+    "diagnostic_budget_preview": "Exact initial payload; later output-dependent calls use frozen input/output limits and explicit prices. Check actual full payload before dispatch. No invented future payload hashes or implicit retries; later paid runs require separate authorization."
   },
   "ownership": {
     "root": ["shared contracts", "campaign budget", "integration", "evidence progress", "authoritative docs", "live run"],

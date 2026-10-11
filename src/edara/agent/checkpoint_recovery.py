@@ -29,13 +29,26 @@ def _config(view):
 
 
 def _tail(store, checkpoint):
-    """Read only the suffix hashes; do not repeat the source's business audit."""
+    """Read bounded suffix diagnostics without repeating the source business audit."""
     start = StateRef.parse(checkpoint['state_ref'])
-    events = [store._event(i)[1] for i in range(start.sequence + 1, store.head().sequence + 1)]
+    records = [store._event(i) for i in range(start.sequence + 1, store.head().sequence + 1)]
     from .failed_work import project
     from .model_budget_state import model_budget_usage
     from .run_control import run_usage
     prefix, head = store.view(start), store.view()
+    failed_work = project(head)
+    seen = {row['feedback_ref']['sha256'] for row in failed_work['failures']}
+    for state, event in records:
+        introduced = {u['value']['sha256'] for u in event['updates'] if u['collection'] == 'output_feedback'}
+        if not introduced - seen:
+            continue
+        # Selecting a repair can retire the failed node. Keep its original
+        # diagnostic fact, without activating the historical plan or pending.
+        for row in project(store.view(state))['failures']:
+            sha = row['feedback_ref']['sha256']
+            if sha in introduced and sha not in seen:
+                failed_work['failures'].append(row)
+                seen.add(sha)
     before, after = model_budget_usage(prefix), model_budget_usage(head)
     model_delta = {role: {key: after[role][key] - before[role][key] for key in after[role]}
                    for role in after}
@@ -43,7 +56,7 @@ def _tail(store, checkpoint):
     control_delta = {key: after[key] - before[key] for key in
                      ('steps', 'executor_calls', 'network_requests', 'download_bytes')}
     return dict(schema_version=TAIL, checkpoint_state=start.as_dict(),
-        source_head=store.head().as_dict(), events=events, failed_work=project(head),
+        source_head=store.head().as_dict(), events=[event for _, event in records], failed_work=failed_work,
         usage_delta=dict(models=model_delta, control=control_delta))
 
 

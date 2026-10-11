@@ -24,13 +24,13 @@ def recover_at_anchor(store, loop, policy, transports, tmp_path, monkeypatch):
     monkeypatch.setattr(transports[0], 'response', lambda prompt: {})
     loop.step(created_at=NOW, policy_model=policy)
     monkeypatch.setattr(transports[0], 'response', original)
-    assert project(store.view())['failures']
+    failed = project(store.view())['failures']
+    assert failed
     advance_to(loop, policy, recovery.ANCHOR)
     pending = pending_turn(store.view())
     assert pending is not None
     loop.pause(created_at=NOW, reason_code='context_management_blocked')
     head = store.head()
-    failed = project(store.view())['failures']
     root = read_task_root(store.view())
     config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
     campaign = config['campaign']
@@ -174,3 +174,69 @@ def test_anchor_structural_repair_bound_cannot_be_reset_by_old_failure_or_new_sp
     rows.append(failure(12))
     assert output_feedback.exhausted_operation(View(), invocation) == '12'
     assert recovery.exhausted_anchor(View(), dict(capability_id='proposal.method.design')) is None
+
+
+@pytest.mark.parametrize('head_node_state', ['ready', 'retired', 'failed'])
+def test_source_tail_retains_failure_after_repair_selection(monkeypatch, head_node_state):
+    from edara.agent import (continuation_candidates, failed_work, model_budget_state,
+        output_feedback, plan_state, research_revision, run_control, work_successor)
+
+    feedback_ref = ObjectRef('source', 'output_feedback', output_feedback.SCHEMA, 'a' * 64, 10)
+    prepared_ref = ObjectRef('source', 'prepared', 'fixture/v1', 'b' * 64, 10)
+    feedback = dict(feedback_id='failure', prepared_ref=prepared_ref.as_dict(),
+                    errors=['model_output_invalid'], call_ids=[])
+    states = {i: StateRef('source', i, str(i) * 64) for i in range(1, 5)}
+    reads = []
+
+    class View:
+        def __init__(self, state):
+            self.state_ref = state
+            self.node_state = 'failed' if state.sequence == 2 else head_node_state
+
+        def read_object(self, ref):
+            assert ref == prepared_ref
+            return dict(invocation=dict(plan_node_id='anchor', invocation_id='anchor-call',
+                                        capability_id=recovery.ANCHOR))
+
+        def reference(self, collection, key):
+            assert (collection, key) == ('output_feedback', 'failure')
+            return feedback_ref
+
+        def references(self, collection):
+            assert collection == 'proposal_drafts'
+            return []
+
+    class Store:
+        def head(self):
+            return states[4]
+
+        def view(self, state=None):
+            return View(states[4] if state is None else state)
+
+        def _event(self, sequence):
+            reads.append(sequence)
+            updates = ([dict(collection='output_feedback', key='failure', value=feedback_ref.as_dict())]
+                       if sequence == 2 else [])
+            return states[sequence], dict(sequence=sequence, updates=updates)
+
+    monkeypatch.setattr(plan_state, 'read_plan', lambda view: dict(nodes=[dict(node_id='anchor', state=view.node_state)]))
+    monkeypatch.setattr(output_feedback, 'feedbacks', lambda view: [feedback])
+    monkeypatch.setattr(output_feedback, 'feedback_applicable', lambda *args: True)
+    monkeypatch.setattr(research_revision, 'node_request', lambda *args: None)
+    monkeypatch.setattr(work_successor, 'eligibility', lambda *args: (None, 'fixture'))
+    monkeypatch.setattr(continuation_candidates, 'obligations', lambda view: [])
+    monkeypatch.setattr(recovery, 'inherited_failures', lambda view: [])
+    monkeypatch.setattr(model_budget_state, 'model_budget_usage', lambda view: {'proposer': {'calls': view.state_ref.sequence}})
+    monkeypatch.setattr(run_control, 'run_usage', lambda view: dict(
+        steps=view.state_ref.sequence, executor_calls=0, network_requests=0, download_bytes=0))
+
+    store = Store()
+    at_failure = failed_work.project(store.view(states[2]))
+    assert len(at_failure['failures']) == 1
+    assert bool(failed_work.project(store.view())['failures']) == (head_node_state == 'failed')
+    tail = recovery._tail(store, dict(state_ref=states[1].as_dict()))
+    assert tail['failed_work']['failures'] == at_failure['failures']
+    assert tail['failed_work']['source_state_ref'] == states[4].as_dict()
+    assert tail['failed_work']['diagnostic_only'] is True
+    assert tail['usage_delta']['models']['proposer']['calls'] == 3
+    assert reads == [2, 3, 4]

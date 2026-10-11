@@ -61,6 +61,10 @@ def execution_scope(view):
 
 def ancestor_scopes(view):
     refs = continuation_refs(view)
+    if refs:
+        latest = view.continuation_metadata(refs[0][1])
+        if latest.get('schema_version') == 'edara.checkpoint-continuation/v8':
+            return list(dict.fromkeys([*latest['source_ancestor_scopes'], latest['parent_scope']]))
     return [view.state_ref.run_id, *[view.continuation_metadata(ref)['branch_id']
         for _, ref in reversed(refs[1:])]] if refs else []
 
@@ -263,7 +267,7 @@ def check_changes(value, old_sources, new_sources, stage):
     return reasons
 
 
-def preview(store, changes, new_sources, *, checkpoint_id=None):
+def preview(store, changes, new_sources, *, checkpoint_id=None, wire_encoding=None):
     from .execution_state import read_skill_execution
     from .model_recovery import active_calls
     candidates = list_checkpoints(store)
@@ -326,7 +330,11 @@ def preview(store, changes, new_sources, *, checkpoint_id=None):
                 work_after_checkpoint=suffix, unfinished_source_calls=unfinished,
                 rerun='Only the retained prefix is inherited; all later work remains in the source run.',
                 audit_required=True, automatic_dispatch=False)
-    return dict(body, preview_sha256=digest(body))
+    report = dict(body, preview_sha256=digest(body))
+    if wire_encoding is not None:
+        from .checkpoint_recovery import augment_preview
+        return augment_preview(store, report, wire_encoding)
+    return report
 
 
 def validate_continuation_transition(view, batch):
@@ -337,9 +345,18 @@ def validate_continuation_transition(view, batch):
         raise StateStoreError('Continuation requires one immutable capsule.')
     item = updates[0]
     row = json.loads(view.read_blob(item.value))
+    if row.get('schema_version') == 'edara.checkpoint-continuation/v8':
+        from .checkpoint_recovery import validate_transition
+        return validate_transition(view, batch, row)
     if row.get('schema_version') in {'edara.checkpoint-continuation/v4', 'edara.checkpoint-continuation/v5', 'edara.checkpoint-continuation/v6', 'edara.checkpoint-continuation/v7'}:
         from .engineering_repair import validate_transition
         return validate_transition(view, batch)
+    return validate_checkpoint_record(view, batch, row)
+
+
+def validate_checkpoint_record(view, batch, row):
+    """Shared prefix and inherited-control checks; historical schemas stay exact."""
+    item = next(u for u in batch.updates if u.collection == 'checkpoint_continuations')
     fields = {'schema_version', 'branch_id', 'checkpoint', 'source_head', 'changes',
               'new_sources', 'parent_scope', 'created_at'}
     if row.get('schema_version') in {CONTINUATION_V2, CONTINUATION_V3}:
@@ -395,6 +412,9 @@ def restore(store, report, destination, *, created_at):
     if not owns_lock:
         store._lock_writer()
     try:
+        if report.get('schema_version') == 'edara.checkpoint-preview/v4':
+            from .checkpoint_recovery import restore_locked
+            return restore_locked(store, report, destination, created_at=created_at)
         from .task_state import read_task_root
         config = json.loads(store.read_blob(ObjectRef.parse(read_task_root(store.view())['config_capsule'])))
         binding = config.get('campaign')

@@ -117,6 +117,8 @@ def parser():
         if name == 'preview':
             command.add_argument('--changes', required=True, type=Path)
             command.add_argument('--checkpoint')
+            command.add_argument('--context-wire-encoding', choices=['utf8-structured/v1', 'utf8-readable-first/v1'],
+                help='显式 Evidence 恢复：保留源尾部失败和原 campaign 额度，绑定新的无损编码')
         if name == 'restore':
             command.add_argument('--preview', required=True, type=Path)
             command.add_argument('--output', required=True, type=Path)
@@ -366,7 +368,7 @@ def execute(args):
                 report = cp.change_template(rows[-1]['sources'], runtime.package_sources())
             elif name == 'preview':
                 report = cp.preview(store, json.loads(args.changes.read_bytes()), runtime.package_sources(),
-                                    checkpoint_id=args.checkpoint)
+                                    checkpoint_id=args.checkpoint, wire_encoding=args.context_wire_encoding)
             else:
                 return cp.restore(store, json.loads(args.preview.read_bytes()), args.output,
                                   created_at=runtime.now()), 0

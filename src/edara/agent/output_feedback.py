@@ -298,6 +298,10 @@ def exhausted_feedback(view, invocation):
 
 def exhausted_operation(view, invocation, *, history=None):
     """Count actual failed executions with fixed implementation and input versions."""
+    from .checkpoint_recovery import exhausted_anchor
+    inherited_limit = exhausted_anchor(view, invocation)
+    if inherited_limit is not None:
+        return inherited_limit
     from .execution_state import read_skill_executions
     from .analysis_work_progress import format_recovery_enabled
     if format_recovery_enabled(view, invocation):
@@ -521,6 +525,9 @@ def repair_choices(context):
         if value.get('prepared_ref') is None:
             continue
         invocation = view.read_object(ObjectRef.parse(value['prepared_ref']))['invocation']
+        from .checkpoint_recovery import exhausted_anchor
+        if exhausted_anchor(view, invocation) is not None:
+            continue
         original = nodes.get(invocation['plan_node_id'])
         if not feedback_applicable(view, value, nodes):
             continue

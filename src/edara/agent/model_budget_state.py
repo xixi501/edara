@@ -157,6 +157,10 @@ def model_budget_usage(view: StateReadView, authorization=None):
         else:
             total["input_tokens"] += usage["input_tokens"]
             total["output_tokens"] += usage["output_tokens"]
+    from .checkpoint_recovery import inherited_usage
+    for role, delta in inherited_usage(view, 'models').items():
+        for key, value in delta.items():
+            totals[role][key] += value
     return totals
 
 

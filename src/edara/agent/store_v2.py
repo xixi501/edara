@@ -345,8 +345,11 @@ class StateReadView:
             raise StateStoreError("Blob is outside this view's fixed read scope.")
         if reference not in self.__continuation_metadata:
             row = json.loads(self.read_blob(reference))
-            allowed = ('schema_version', 'branch_id', 'new_sources', 'skill_specs', 'wire_encoding', 'campaign_claim')
+            allowed = ('schema_version', 'branch_id', 'new_sources', 'skill_specs', 'wire_encoding', 'campaign_claim',
+                       'ownership_claim', 'parent_scope', 'source_ancestor_scopes', 'budget_owner_scope')
             result = {k: row[k] for k in allowed if k in row}
+            if row.get('schema_version') == 'edara.checkpoint-continuation/v8':
+                result['usage_delta'] = row['source_tail']['usage_delta']
             if 'repair' in row:
                 result['repair'] = {k: v for k, v in row['repair'].items() if k not in {'seed'}}
             self.__continuation_metadata[reference] = result

@@ -54,6 +54,9 @@ def project(view):
             reuse_condition='Saved drafts require current input, dependency and contract validation; they are not accepted research artifacts.',
             next_condition='Select a registered compatible delivery strategy or changed source materials; exhausted unchanged work cannot be resent.'))
     from .continuation_candidates import obligations
+    from .checkpoint_recovery import inherited_failures
+    existing = {row['feedback_ref']['sha256'] for row in failures}
+    failures.extend(row for row in inherited_failures(view) if row['feedback_ref']['sha256'] not in existing)
     return validate(dict(schema_version=SCHEMA, source_state_ref=view.state_ref.as_dict(),
         diagnostic_only=True, failures=failures, obligations=obligations(view)))
 

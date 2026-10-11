@@ -180,11 +180,15 @@ def run_usage(view, *, _budget=None):
     network = network_usage(view)
     network['network_requests'] += subjects['calls']
     from .evidence_pair_evaluation import executor_usage
-    return {'steps': len(view.references('turn_decisions')),
+    usage = {'steps': len(view.references('turn_decisions')),
             'executor_calls': len(view.references('skill_invocations')) + executor_usage(view),
             **network,
             **{key: subjects[key] + sum(row[key] for row in models.values())
                for key in ('calls', 'input_tokens', 'output_tokens')}}
+    from .checkpoint_recovery import inherited_usage
+    for key, value in inherited_usage(view, 'control').items():
+        usage[key] += value
+    return usage
 
 
 def subject_request_reservation(view, request):

@@ -11,7 +11,7 @@ from edara.agent.task_state import CAPSULE_SCHEMA
 from test_condition_aware_runtime import CONFIG, authored
 
 
-def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch):
+def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch, *, recover=False, native_context=False):
     from edara.agent.native_proposal_state import NativeEvidenceBindSkill
     from edara.agent.proposal_skills import ProposalDesignCapabilityPack, PROPOSAL_CAPABILITIES
     from edara.agent.resume_state import ensure_implementation_binding
@@ -22,6 +22,11 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
     from test_proposal_delivery import plan_for
     from proposal_fixture import FakeProposer
 
+    if recover:
+        from edara.agent import stage_checkpoints as cp
+        monkeypatch.setattr(f, 'VALIDATORS', f.VALIDATORS | {'checkpoints': cp.validate_continuation_transition})
+        from edara.agent.research_memory import CAPSULE_V4_CODEC, CAPSULE_V5_CODEC
+        monkeypatch.setattr(f, 'CODECS', tuple(dict.fromkeys((*f.CODECS, CAPSULE_V4_CODEC, CAPSULE_V5_CODEC))))
     initialize = f.initialize_task
     def configure(store, root):
         from edara.agent.research_work_policy import FULL_POLICY
@@ -29,6 +34,11 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
         config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
         config.update(condition_aware_proposal=CONFIG, proposal_rubrics=r.configuration(),
             work_policy=FULL_POLICY, proposal_consumer=JOINT)
+        if recover:
+            from edara.agent.campaign_budget import create_usd_campaign
+            from budget_fixture import _policy
+            config['campaign'] = create_usd_campaign(tmp_path/'campaign',
+                policy=_policy(max_cost=30_000_000), scope_limits_microusd={store.run_id: 24_000_000})
         supported = {'proposal.problem.anchor', 'proposal.hypothesis.compose',
             'proposal.hypothesis.select', 'proposal.method.design', 'proposal.experiment.design',
             'proposal.design.review'}
@@ -38,24 +48,42 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
             canonical_json_bytes(config)).as_dict()
         initialize(store, root)
     monkeypatch.setattr(f, 'initialize_task', configure)
-    with f.open_store(tmp_path, create=True) as store:
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        store = stack.enter_context(f.open_store(tmp_path/'source' if recover else tmp_path, create=True))
         loop, policy, transports = f.setup(store, initialize=True)
-        old = loop.registry.resolve('proposal.method.design')
-        proposer = old.proposer
-        reviewer = loop.registry.resolve('proposal.design.review').reviewer
-        for port in (proposer, reviewer):
-            port.rubrics = r.configuration()
-            port.condition_aware_proposal = CONFIG
-        skills = [NativeEvidenceBindSkill(old.workspace, rubrics=r.configuration()),
-            *ProposalDesignCapabilityPack(old.workspace, proposer, reviewer).skills()]
-        keep = {s.skill_spec['capability_id'] for s in skills}
-        for cap in set(PROPOSAL_CAPABILITIES) - keep:
-            loop.registry._skills.pop(cap, None)
-        for skill in skills:
-            loop.registry._skills[skill.skill_spec['capability_id']] = skill
+        def install(loop):
+            old = loop.registry.resolve('proposal.method.design')
+            proposer = old.proposer
+            reviewer = loop.registry.resolve('proposal.design.review').reviewer
+            for port in (proposer, reviewer):
+                port.rubrics = r.configuration()
+                port.condition_aware_proposal = CONFIG
+            skills = [NativeEvidenceBindSkill(old.workspace, rubrics=r.configuration()),
+                *ProposalDesignCapabilityPack(old.workspace, proposer, reviewer).skills()]
+            keep = {s.skill_spec['capability_id'] for s in skills}
+            for cap in set(PROPOSAL_CAPABILITIES) - keep:
+                loop.registry._skills.pop(cap, None)
+            for skill in skills:
+                loop.registry._skills[skill.skill_spec['capability_id']] = skill
+        install(loop)
         ensure_implementation_binding(store, sources={'fixture': 'a' * 64},
             skill_specs=[loop.registry._skills[k].skill_spec for k in sorted(loop.registry._skills)],
             created_at=f.NOW)
+        if recover:
+            from test_checkpoint_evidence_recovery import recover_at_anchor
+            destination, report = recover_at_anchor(store, loop, policy, transports, tmp_path, monkeypatch)
+            store.close()
+            store = stack.enter_context(f.open_store(destination))
+            if native_context:
+                from edara.agent.research_context import NativeResearchContext
+                context = NativeResearchContext(encoder=None, chunk_spans=lambda text: [(0, len(text))],
+                    mode='lexical_baseline')
+                stack.callback(context.close)
+                monkeypatch.setattr(f, 'context_factory', context)
+            loop, policy, transports = f.setup(store)
+            install(loop)
+            loop.resume(created_at=f.NOW, verify=False)
         original_author, original_review = [t.response for t in transports]
         seen = []
 
@@ -108,9 +136,21 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
 
         monkeypatch.setattr(transports[0], 'response', author)
         monkeypatch.setattr(transports[1], 'response', review)
+        if native_context:
+            from test_checkpoint_evidence_recovery import assert_native_context_capacity_boundary
+            advance_to(loop, policy, 'proposal.method.design')
+            for _ in range(8):
+                loop.step(created_at=f.NOW, policy_model=policy)
+                if loop.status()['status'] == 'paused':
+                    break
+            assert_native_context_capacity_boundary(store)
+            return
         advance_to(loop, policy, 'proposal.design.review')
         loop.step(created_at=f.NOW, policy_model=policy)
         packet = d.load_packet(store.view())
+        if recover:
+            from evaluation.ai_idea_bench import build_submission
+            assert build_submission(store.view())
         assert packet['completion']['experiment_status'] == 'not_run'
         assert packet['completion']['review_status'] == 'open_issues'
         assert packet['materials']['issue_ledger']['issues'][0]['status'] == 'open'
@@ -166,6 +206,9 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
             if node['node_id'] in retired)
         with pytest.raises((StateStoreError, CompletionMaterialsUnavailable)):
             d.load_packet(store.view())
+        if recover:
+            with pytest.raises((StateStoreError, CompletionMaterialsUnavailable)):
+                build_submission(store.view())
         sends = [t.sends for t in transports]
         def no_send(*args):
             raise AssertionError('Saved response replay must be offline')

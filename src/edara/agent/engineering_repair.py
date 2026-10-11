@@ -203,6 +203,8 @@ def assert_active_scope(store, ledger):
     from .stage_checkpoints import execution_scope
     view = store.view()
     scope = execution_scope(view)
+    from .checkpoint_recovery import assert_owner
+    assert_owner(view, ledger)
     if ledger is not None and hasattr(ledger, 'assert_repair_owner'):
         ledger.assert_repair_owner(scope, directory=store.run_dir)
         records = _records(view, metadata=True)
@@ -415,6 +417,9 @@ def _frontier(view, target_specs, work_policy=None, *, allow_held_design=False):
 
 def checkpoint_repair_blocker(view):
     """Read-only preview hint; restore repeats it under the campaign writer lock."""
+    from .checkpoint_recovery import current
+    if current(view) is not None:
+        return 'Stage restore cannot discard the bounded Evidence recovery or refresh its anchor repair allowance.'
     if _records(view, metadata=True):
         return 'Ordinary stage restore cannot discard or transfer an engineering repair lineage; use engineering repair continuation.'
     config = _config(view)

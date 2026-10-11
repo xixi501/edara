@@ -3,6 +3,102 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_proposal_conditions.py::test_selection_rejects_unresolved_conflict"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain stopped; historical contracts are retained and tested without rewriting their evidence."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.condition_decision",
+            "metric_id": "condition_decision",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "0632072f2f9c03896ee9360f8a43e444f32ba1c1",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "e6b8a091d0a84a3fb16b609a18a84a51aa1ab61b5e0ae44a6d80c371b2f5aad3",
+        "inputs": [
+          {
+            "path": "src/edara/agent/proposal_contracts.py",
+            "sha256": "9c45a610ab921ec3d89e755fe47b7b93b5c2f852f71a56450f204406fd854487"
+          },
+          {
+            "path": "src/edara/agent/proposal_skills.py",
+            "sha256": "04a3274cc6d9163535092c200e0c386a5111bb4d34b4eb1dd1774049c546b504"
+          },
+          {
+            "path": "src/edara/agent/proposal_model_ports.py",
+            "sha256": "2ada4d226b2e116797a89968fda3b8aefa0c84793985446cf80e1c5879f343bb"
+          },
+          {
+            "path": "src/edara/agent/native_proposal_state.py",
+            "sha256": "32f5a1a93aeb9099816f91d33953d7cea8132928349498d8dad5bf94224ac7e3"
+          }
+        ],
+        "observation": "Tracked baseline is clean; existing untracked local assets are preserved."
+      },
+      "consumers": [
+        "Proposal authors, selection, reviewers and Policy",
+        "AI Idea Bench adapter and external judges"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent",
+          "evaluation"
+        ],
+        "feature_ids": [
+          "P222-X1",
+          "P222-X6"
+        ]
+      },
+      "expected_behavior": "Bind a literature-grounded problem, two candidates, independent condition comparison and selected downstream design; evaluate one fixed-reference fulltext development case with isolated answers and a 30 USD campaign.",
+      "feature_id": "P222-X7",
+      "implementation": {
+        "boundary": "Approved plan. Shared interfaces are being implemented; no runtime or quality validation claimed yet.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/proposal_contracts.py",
+          "src/edara/agent/proposal_skills.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/proposal_conditions.py"
+        ]
+      },
+      "non_goals": [
+        "Training, baseline reruns, scientific experiments or recovery of M4/JEV.",
+        "Scientific benefit or superiority claims without controlled evidence."
+      ],
+      "problem": "Evidence conditions reach authors but do not govern a real two-candidate selection; the current anchor copies scope and evaluation is tied to execution-oriented completion.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Condition-aware literature-to-Proposal decisions and isolated idea benchmark"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_scientific_revision_boundary.py::test_new_scientific_findings_keep_the_real_model_boundary",
           "tests/test_scientific_feasibility.py::test_native_feasibility_revision_cycle",
           "tests/test_proposal_rubrics_native.py::test_native_rubrics_author_science_parts_review_and_offline_replay",

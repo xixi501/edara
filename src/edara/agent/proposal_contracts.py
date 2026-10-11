@@ -750,6 +750,9 @@ def validate_proposal_evidence_binding(
 
 
 def validate_problem_anchor(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.problem-anchor/v2':
+        from .proposal_conditions import validate_anchor
+        return validate_anchor(value)
     raw = _exact(
         value,
         {
@@ -787,6 +790,9 @@ def build_problem_anchor(**fields: object) -> dict[str, object]:
 
 
 def validate_hypothesis_candidate(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.hypothesis-candidate/v2':
+        from .proposal_conditions import validate_candidate
+        return validate_candidate(value)
     raw = _exact(
         value,
         {
@@ -980,6 +986,9 @@ def _validate_hypothesis_semantic_distinctness(
 
 
 def validate_hypothesis_set(value: object) -> dict[str, object]:
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.hypothesis-set/v2':
+        from .proposal_conditions import validate_set
+        return validate_set(value)
     raw = _exact(
         value,
         {"candidates", "evidence_view_sha256", "hypothesis_set_id", "schema_version", "selected_candidate_id"},

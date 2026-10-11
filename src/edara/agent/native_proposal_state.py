@@ -21,8 +21,13 @@ from .paper_phase import (
     validate_paper_review,
 )
 from .paper_skills import PAPER_EXPORT_CAPABILITY
+from . import proposal_conditions
 
 PROPOSAL_VALIDATORS = {
+    proposal_conditions.ANCHOR: proposal_conditions.validate_anchor,
+    proposal_conditions.CANDIDATE: proposal_conditions.validate_candidate,
+    proposal_conditions.SET: proposal_conditions.validate_set,
+    proposal_conditions.COMPARISON: proposal_conditions.validate_comparison,
     'edara.proposal-issue-ledger/v3': contracts.validate_proposal_issue_ledger,
     'edara.proposal-evidence-view/v5': contracts.validate_proposal_evidence_view,
     contracts.COMPLETE_PREPARATION_SCHEMA: contracts.validate_complete_preparation_experiment,

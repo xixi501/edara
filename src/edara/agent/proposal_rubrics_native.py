@@ -34,6 +34,11 @@ def explicit_path_recovery(view,feedback):
 
 def validate_author_request(view, prepared, request):
     """Verify the standard and canonical evidence actually sent to the author."""
+    from .condition_aware_proposal import SKILL_VERSION
+    if prepared.get('skill_spec', {}).get('skill_version') == SKILL_VERSION:
+        from .proposal_condition_runtime import validate_request
+        if validate_request(view, prepared, request):
+            return
     config = rubrics.effective(view)
     call = prepared['invocation']
     if config is None or call['capability_id'] not in EARLY_AUTHORS:
@@ -62,6 +67,8 @@ def validate_author_request(view, prepared, request):
         raise StateStoreError('Author request changed its frozen standard or canonical Evidence.')
     if stage == 'method':
         expected = {'candidate': read(call['inputs']['candidate_sha256'])}
+        if 'comparison_sha256' in call['inputs']:
+            expected['comparison'] = read(call['inputs']['comparison_sha256'])
         operation = 'design_method'
     else:
         parent = None
@@ -99,6 +106,9 @@ def consumed_payloads(view, batch, call, receipt):
 
 
 def validate_author_execution(view, batch, call, done):
+    from .proposal_condition_runtime import validate_execution
+    if validate_execution(view, batch, call, done):
+        return
     config = rubrics.effective(view)
     if config is None or done['status'] != 'completed' or call['capability_id'] not in EARLY_AUTHORS:
         return
@@ -213,10 +223,17 @@ def material_coverage(view, artifact_sha, *, history=None, active=()):
         raise StateStoreError('Author coverage provenance is cyclic.')
     for execution in reversed(history):
         call, done = execution['skill_invocation'], execution['skill_result']
-        if done['status'] != 'completed' or artifact_sha not in done['outputs'].values():
+        if done['status'] != 'completed' or (artifact_sha not in done['outputs'].values()
+                and not (execution['skill_spec']['skill_version'] == 'condition-aware-v1'
+                         and artifact_sha in done['output_artifact_sha256'])):
             continue
         if call['capability_id'] == 'proposal.hypothesis.select':
-            original = call['inputs']['candidate_sha256']
+            if 'comparison_sha256' in done['outputs']:
+                comparison = view.get('research_artifacts', done['outputs']['comparison_sha256'])
+                original = next(a['candidate_sha256'] for a in comparison['assessments']
+                                if a['candidate_id'] == comparison['selected_candidate_id'])
+            else:
+                original = call['inputs']['candidate_sha256']
             return dict(artifact_sha256=artifact_sha, selected_from=material_coverage(view, original,
                 history=history, active=(*active, artifact_sha)))
         records = []

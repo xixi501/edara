@@ -71,7 +71,13 @@ def author_target(view,sources,owner):
             and r['capability_id']=='proposal.hypothesis.select'
             and r['output_bindings'].get('selected_candidate_sha256')==sha]
         if len(selections)==1:
-            sha=selections[0]['input_versions']['candidate_sha256'][0]
+            selected = selections[0]
+            if 'comparison_sha256' in selected['output_bindings']:
+                comparison = view.get('research_artifacts', selected['output_bindings']['comparison_sha256'])
+                sha = next(a['candidate_sha256'] for a in comparison['assessments']
+                           if a['candidate_id'] == comparison['selected_candidate_id'])
+            else:
+                sha=selected['input_versions']['candidate_sha256'][0]
     return sha
 
 

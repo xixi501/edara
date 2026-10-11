@@ -863,6 +863,25 @@ class ProposalDesignCoordinator:
             return e['skill_result']['outputs'][key]
         def inp(e, key):
             return e['skill_invocation']['inputs'][key]
+        from .condition_aware_proposal import effective as condition_mode
+        conditioned = condition_mode(context.store.view) is not None
+        if conditioned and capability == HYPOTHESIS_COMPOSE_CAPABILITY:
+            parent = dependency(PROBLEM_ANCHOR_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY)
+            if parent['skill_invocation']['capability_id'] == PROBLEM_ANCHOR_CAPABILITY:
+                return dict(anchor_sha256=out(parent, 'anchor_sha256'),
+                    evidence_view_sha256=inp(parent, 'evidence_view_sha256'),
+                    hypothesis_set_sha256=ZERO_SHA256, comparison_sha256=ZERO_SHA256)
+            if out(parent, 'outcome') != 'revise':
+                raise StateStoreError('Candidate revision requires an independent targeted comparison.')
+            return dict(anchor_sha256=inp(parent, 'anchor_sha256'),
+                evidence_view_sha256=inp(parent, 'evidence_view_sha256'),
+                hypothesis_set_sha256=inp(parent, 'hypothesis_set_sha256'),
+                comparison_sha256=out(parent, 'comparison_sha256'))
+        if conditioned and capability == HYPOTHESIS_SELECT_CAPABILITY:
+            source = dependency(HYPOTHESIS_COMPOSE_CAPABILITY)
+            return dict(anchor_sha256=inp(source, 'anchor_sha256'),
+                evidence_view_sha256=inp(source, 'evidence_view_sha256'),
+                hypothesis_set_sha256=out(source, 'hypothesis_set_sha256'))
         if capability == EVIDENCE_BIND_CAPABILITY:
             from .native_proposal_state import binding_inputs
             return binding_inputs(context.store.view)
@@ -887,9 +906,12 @@ class ProposalDesignCoordinator:
                 hypothesis_set_sha256=out(source,'hypothesis_set_sha256'))
         if capability == METHOD_DESIGN_CAPABILITY:
             selection = dependency(HYPOTHESIS_SELECT_CAPABILITY)
+            if conditioned and out(selection, 'outcome') != 'selected':
+                raise StateStoreError('An unselected candidate comparison cannot proceed to method design.')
             return dict(candidate_sha256=out(selection,'selected_candidate_sha256'),
                 evidence_view_sha256=inp(selection,'evidence_view_sha256'),
-                hypothesis_set_sha256=out(selection,'selected_hypothesis_set_sha256'))
+                hypothesis_set_sha256=out(selection,'selected_hypothesis_set_sha256'),
+                **({'comparison_sha256': out(selection, 'comparison_sha256')} if conditioned else {}))
         if capability == EXPERIMENT_DESIGN_CAPABILITY:
             from .turn_state import pending_turn
             pending = pending_turn(context.store.view)
@@ -944,7 +966,8 @@ class ProposalDesignCoordinator:
                 evidence_view_sha256=inp(method,'evidence_view_sha256'), method_sha256=out(method,'method_sha256'),
                 experiment_scope=scope, scope_reason=scope_reason,
                 policy_view_sha256=policy_view_sha256,
-                scope_state_ref_sha256=scope_state_ref_sha256)
+                scope_state_ref_sha256=scope_state_ref_sha256,
+                **({'comparison_sha256': inp(method, 'comparison_sha256')} if conditioned else {}))
         if capability == DESIGN_REVIEW_CAPABILITY:
             research_review_sha = ZERO_SHA256
             if node['node_id'].startswith(REVISION_CONTINUATION_PREFIX):
@@ -968,6 +991,7 @@ class ProposalDesignCoordinator:
                 experiment_sha = out(source,'experiment_plan_sha256')
             return dict(candidate_sha256=candidate_sha, evidence_view_sha256=view_sha,
                 experiment_plan_sha256=experiment_sha, method_sha256=method_sha,
+                **({'comparison_sha256': out(ancestor(HYPOTHESIS_SELECT_CAPABILITY), 'comparison_sha256')} if conditioned else {}),
                 research_review_sha256=research_review_sha)
         if capability == DESIGN_REVISE_CAPABILITY:
             review = dependency(DESIGN_REVIEW_CAPABILITY)
@@ -1192,7 +1216,14 @@ class ProposalDesignCoordinator:
             PAPER_COMPOSE_CAPABILITY:PAPER_REVIEW_CAPABILITY,
         }
         next_capability = edges.get(capability)
+        from .condition_aware_proposal import effective as condition_mode
+        conditioned = condition_mode(context.store.view) is not None
+        if conditioned and capability == HYPOTHESIS_SELECT_CAPABILITY:
+            next_capability = {'selected': METHOD_DESIGN_CAPABILITY,
+                               'revise': HYPOTHESIS_COMPOSE_CAPABILITY, 'stop': None}[outputs['outcome']]
         if capability == DESIGN_REVIEW_CAPABILITY:
+            if conditioned:
+                return []
             ledger = validate_proposal_issue_ledger(self.workspace.read_json(outputs['ledger_sha256']))
             next_capability = EXECUTION_CARD_CAPABILITY if not any(i['status'] == 'open' for i in ledger['issues']) else None
             from .research_revision import review_consumer_request,invocation_request,_supplement_selection

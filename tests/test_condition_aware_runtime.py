@@ -1,0 +1,138 @@
+"""Synthetic model requests: test actual consumers, never scientific quality."""
+from copy import deepcopy
+import json
+
+import pytest
+
+from edara.agent import proposal_conditions as c, proposal_rubrics as r
+from edara.agent.proposal_condition_runtime import (ConditionedComposeSkill, ConditionedSelectSkill,
+    CANDIDATE_FIELDS, COMPARISON_FIELDS, ZERO)
+from edara.agent.proposal_model_ports import ProposalModelProposer, ProposalModelReviewer
+from edara.agent.proposal_skills import MethodDesignSkill
+from edara.agent.runtime_config import template, validate_config
+from edara.agent.runtime import skill_specs
+from edara.agent.store_v2 import StateStoreError
+from edara.errors import ArtifactValidationError
+from proposal_fixture import (MemoryWorkspace, PROPOSER_IDENTITY, REVIEWER_IDENTITY,
+    FakeProposer, _model_receipt, _execute, USAGE)
+from test_proposal_conditions import bundle, comparison_fields
+from test_proposal_rubrics import rows
+
+CONFIG = dict(schema_version='edara.condition-aware-proposal-config/v1',
+              delivery='research_proposal', requirements=['Write a falsifiable research proposal'])
+
+
+def authored(payload):
+    alignment = rows()
+    for row in alignment:
+        row['paths'] = ['/mechanism']
+    return dict(payload=deepcopy(payload), alignment=alignment)
+
+
+class Model:
+    def __init__(self, identity, answer):
+        self.identity, self.answer, self.calls = identity, answer, []
+
+    def call(self, *, system, prompt):
+        request = json.loads(prompt)
+        self.calls.append(request)
+        payload = self.answer(request) if callable(self.answer) else deepcopy(self.answer)
+        return payload, _model_receipt(self.identity,
+            role='research_proposer' if self.identity == PROPOSER_IDENTITY else 'research_reviewer',
+            label=request['operation']), dict(USAGE)
+
+
+def setup():
+    anchor, view, original = bundle()
+    workspace = MemoryWorkspace()
+    anchor_sha, view_sha = [workspace.write_json(v)['sha256'] for v in (anchor, view)]
+    answer = dict(candidates=[authored({k:v for k,v in candidate.items() if k in CANDIDATE_FIELDS})
+                              for candidate in original['candidates']])
+    model = Model(PROPOSER_IDENTITY, answer)
+    proposer = ProposalModelProposer(model, PROPOSER_IDENTITY, rubrics=r.configuration(), condition_aware_proposal=CONFIG)
+    inputs = dict(anchor_sha256=anchor_sha, evidence_view_sha256=view_sha,
+                  hypothesis_set_sha256=ZERO, comparison_sha256=ZERO)
+    composed = _execute(ConditionedComposeSkill(workspace, proposer), inputs)['outputs']
+    candidates = workspace.read_json(composed['hypothesis_set_sha256'])
+    return workspace, anchor, view, candidates, proposer, composed
+
+
+def compare(workspace, anchor, view, candidates, *, outcome='selected', status='unknown'):
+    fields = comparison_fields(anchor, view, candidates, status)
+    if outcome != 'selected':
+        fields.update(outcome=outcome, selected_candidate_id=None,
+            revision_target_candidate_id=candidates['candidates'][0]['candidate_id'] if outcome=='revise' else None,
+            revision_instructions=['Restrict the target population'] if outcome=='revise' else [])
+    answer = {k:v for k,v in fields.items() if k in COMPARISON_FIELDS}
+    model = Model(REVIEWER_IDENTITY, answer)
+    reviewer = ProposalModelReviewer(model, REVIEWER_IDENTITY, rubrics=r.configuration(), condition_aware_proposal=CONFIG)
+    inputs = dict(anchor_sha256=workspace.write_json(anchor)['sha256'],
+                  evidence_view_sha256=workspace.write_json(view)['sha256'],
+                  hypothesis_set_sha256=workspace.write_json(candidates)['sha256'])
+    return _execute(ConditionedSelectSkill(workspace, reviewer), inputs)['outputs'], reviewer
+
+
+def test_second_candidate_and_independent_conditions_reach_method():
+    workspace, anchor, view, candidates, proposer, _ = setup()
+    outputs, reviewer = compare(workspace, anchor, view, candidates)
+    selected = workspace.read_json(outputs['selected_candidate_sha256'])
+    assert selected['parent_candidate_id'] == candidates['candidates'][1]['candidate_id']
+    assert len(proposer.model.calls) == 1
+    assert len(reviewer.model.calls) == 1
+    assert reviewer.model.calls[0]['inputs']['candidates'] == candidates
+    payload = FakeProposer().design_method()[0]
+    method_model = Model(PROPOSER_IDENTITY, authored(payload))
+    method_proposer = ProposalModelProposer(method_model, PROPOSER_IDENTITY,
+        rubrics=r.configuration(), condition_aware_proposal=CONFIG)
+    _execute(MethodDesignSkill(workspace, method_proposer), dict(
+        candidate_sha256=outputs['selected_candidate_sha256'], evidence_view_sha256=c.pc._digest(view),
+        hypothesis_set_sha256=outputs['selected_hypothesis_set_sha256'], comparison_sha256=outputs['comparison_sha256']))
+    sent = method_model.calls[0]['inputs']
+    assert sent['candidate']['material_uses'] == candidates['candidates'][1]['material_uses']
+    assert sent['comparison'] == workspace.read_json(outputs['comparison_sha256'])
+    assert 'Unknown is allowed' in reviewer.model.calls[0]['instruction']
+
+
+def test_conflict_cannot_be_selected_and_stop_has_no_fake_candidate():
+    workspace, anchor, view, candidates, _, _ = setup()
+    with pytest.raises(ArtifactValidationError, match='unresolved contradicted'):
+        compare(workspace, anchor, view, candidates, status='contradicted')
+    outputs, _ = compare(workspace, anchor, view, candidates, outcome='stop', status='contradicted')
+    assert outputs['selected_candidate_sha256'] == ZERO
+    assert ZERO not in workspace.values
+
+
+def test_single_targeted_revision_preserves_other_candidate_and_rechecks():
+    workspace, anchor, view, candidates, proposer, composed = setup()
+    outputs, _ = compare(workspace, anchor, view, candidates, outcome='revise', status='contradicted')
+    payload = {k:deepcopy(v) for k,v in candidates['candidates'][0].items() if k in CANDIDATE_FIELDS}
+    payload['scope'] = 'Mild distribution shift only.'
+    payload['material_uses'][0]['target_context'] = 'Mild shift only'
+    proposer.model.answer = authored(payload)
+    revised = _execute(ConditionedComposeSkill(workspace, proposer), dict(
+        anchor_sha256=c.pc._digest(anchor), evidence_view_sha256=c.pc._digest(view),
+        hypothesis_set_sha256=composed['hypothesis_set_sha256'], comparison_sha256=outputs['comparison_sha256']))['outputs']
+    updated = workspace.read_json(revised['hypothesis_set_sha256'])
+    assert updated['candidates'][1] == candidates['candidates'][1]
+    assert updated['revision_round'] == 1
+    assert proposer.model.calls[-1]['inputs']['comparison']['revision_target_candidate_id'] == candidates['candidates'][0]['candidate_id']
+    with pytest.raises(ArtifactValidationError, match='exhausted'):
+        compare(workspace, anchor, view, updated, outcome='revise')
+
+
+def test_explicit_profile_replaces_only_new_native_skills():
+    old = template('proposal-prefix', proposal_rubrics=True)
+    old['network']['mode'] = 'offline'
+    old_specs = {s['capability_id']:s for s in skill_specs(old)}
+    config = dict(old, condition_aware_proposal=CONFIG)
+    assert validate_config(config)['condition_aware_proposal'] == CONFIG
+    specs = {s['capability_id']:s for s in skill_specs(config)}
+    assert old_specs['proposal.problem.anchor']['skill_version'] == 'v1'
+    assert specs['proposal.problem.anchor']['skill_version'] == 'condition-aware-v1'
+    assert specs['proposal.hypothesis.select']['input_schema'] == dict(anchor_sha256='sha256', evidence_view_sha256='sha256', hypothesis_set_sha256='sha256')
+    assert 'proposal.hypothesis.rival.expand' not in specs
+    assert specs['proposal.experiment.design']['skill_version'] == 'research-proposal-v1'
+    assert 'comparison_sha256' in specs['proposal.method.design']['input_schema']
+    invalid = deepcopy(config); invalid['control']['target'] = 'exploratory-experiment'
+    with pytest.raises(StateStoreError, match='proposal-prefix'):
+        validate_config(invalid)

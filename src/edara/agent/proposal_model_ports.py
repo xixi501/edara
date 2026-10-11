@@ -156,7 +156,7 @@ def _list_result(result, field):
 
 
 class _ProposalModelPort:
-    def __init__(self, model: ProposalJSONModel, identity: Mapping[str, object], *, resource_summary=None, parts_version='v1', rubrics=None, explicit_rubric_paths=False) -> None:
+    def __init__(self, model: ProposalJSONModel, identity: Mapping[str, object], *, resource_summary=None, parts_version='v1', rubrics=None, explicit_rubric_paths=False, condition_aware_proposal=None) -> None:
         self.model = model
         self.identity = dict(identity)
         self.resource_summary = resource_summary
@@ -165,6 +165,11 @@ class _ProposalModelPort:
         from copy import deepcopy
         from .proposal_rubrics import validate_config
         self.rubrics = None if rubrics is None else deepcopy(validate_config(rubrics))
+        from .condition_aware_proposal import validate_config as validate_conditions
+        self.condition_aware_proposal = (None if condition_aware_proposal is None
+                                        else validate_conditions(condition_aware_proposal))
+        if self.condition_aware_proposal is not None and self.rubrics is None:
+            raise ValueError('Condition-aware Proposal requires frozen Rubrics.')
         if parts_version not in {'v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11'}:
             raise ValueError('Unsupported Proposal parts version.')
         self.parts_version = parts_version
@@ -173,19 +178,29 @@ class _ProposalModelPort:
         """Build exactly the request used for capacity admission and dispatch."""
         model_inputs = dict(inputs)
         rubric_stage = None
+        independent = operation in {'compare_hypotheses', 'review_research_proposal'}
+        bundled = operation == 'compose_conditioned_hypotheses'
         if self.rubrics is not None:
             from .proposal_rubrics import author_contract, stage_view
             from .proposal_evidence_v5 import validate as validate_evidence
             from .store_v2 import StateStoreError
             stages = {'compose_hypothesis': 'hypothesis', 'design_method': 'method'}
+            if self.condition_aware_proposal is not None:
+                stages.update(synthesize_problem='hypothesis', compose_conditioned_hypotheses='hypothesis',
+                    revise_conditioned_hypothesis='hypothesis', compare_hypotheses='hypothesis',
+                    design_research_plan='experiment', review_research_proposal='review')
             part = model_inputs.get('composition', {}).get('implementation') == 'proposal-parts/v11'
             if operation not in stages and not part:
                 raise StateStoreError('This Rubrics consumer has not been connected to its versioned contract.')
             validate_evidence(model_inputs['original_inputs']['evidence_view'] if part else model_inputs.get('evidence_view'))
             rubric_stage = stage_view(self.rubrics, 'experiment' if part else stages[operation])
-            contract = author_contract(contract)
+            if bundled:
+                contract = dict(candidates=[author_contract(contract)], count=2)
+            elif not independent:
+                contract = author_contract(contract)
             from .output_correction_context import rubric_path_instruction
-            instruction += rubric_path_instruction(self.explicit_rubric_paths)
+            if not independent:
+                instruction += rubric_path_instruction(self.explicit_rubric_paths)
             if part:
                 instruction += (' Alignment paths must name persistent authored fields, not the root, scientific_manifest, '
                     'procedure_manifest, item_manifest or changed_fields. Name individual rows for items and procedures; '
@@ -256,14 +271,20 @@ class _ProposalModelPort:
                 originals = inputs.get('original_inputs', inputs)
                 materials = {key: originals[key] for key in ('candidate','parent','method','experiment') if key in originals}
                 request['upstream_coverage'] = coverage(materials)
-            request['instruction'] += (' Apply the frozen stage-relative criteria before authoring. Return payload and '
+            request['instruction'] += ((' Independently compare both hypotheses at the same stage. Do not compare '
+                'an expanded method or completed experiment against an unexpanded hypothesis. Existing unknowns '
+                'are not refutations; preserve verification obligations. Return the specified direct response, '
+                'not an author alignment.') if independent else (' Apply the frozen stage-relative criteria before authoring. Return payload and '
                 'alignment in this same response. Alignment explains literal payload paths, source Evidence and '
                 'deferred duties; it cannot approve this design. Preserve conditions and distinguish source findings, '
                 'assumptions and extrapolation. Descriptive, replication, small and negative studies are legitimate '
                 'when their question, verification and claims match. For a descriptive study, explicitly state that '
                 'there is no intervention and why; provide a checkable expectation without inventing a causal mechanism. '
                 'Retain unresolved upstream duties with their responsible stage and resolution. Address duties due at '
-                'this stage in actual content; a reviewer routes remaining gaps through the existing issue process.')
+                'this stage in actual content; a reviewer routes remaining gaps through the existing issue process.'))
+            if bundled:
+                request['instruction'] += (' Return exactly {"candidates":[{"payload":...,"alignment":...},'
+                    '{"payload":...,"alignment":...}]}. Each alignment uses paths inside its own candidate payload.')
         feedback = getattr(self.model, 'direction_feedback', None)
         if include_context and feedback is not None and (records := feedback()):
             request['direction_feedback'] = records
@@ -284,7 +305,7 @@ class _ProposalModelPort:
             request['research_goal'] = goal()
             request['instruction'] += (' Preserve every original research goal. Context management only splits '
                 'reading work; it never removes a required question or converts it to a non-goal.')
-            if operation == 'review_design':
+            if operation in {'review_design', 'review_research_proposal'}:
                 from .design_context_coverage import manifest
                 request['coverage_manifest'] = manifest(request)
                 request['output_contract'] = dict(contract, coverage=dict(
@@ -332,7 +353,7 @@ class _ProposalModelPort:
             if not callable(call_part):
                 raise ModelOutputError("Proposal parts require a bound composite model adapter.")
             result = call_part(system=system, prompt=prompt, max_tokens=max_tokens)
-        if operation == 'review_design' and 'research_goal' in request:
+        if operation in {'review_design', 'review_research_proposal'} and 'research_goal' in request:
             from .design_context_coverage import validate
             payload, receipt, usage = result
             validate(payload, request)
@@ -343,6 +364,39 @@ class _ProposalModelPort:
 
 
 class ProposalModelProposer(_ProposalModelPort):
+    def synthesize_problem(self, *, scope, evidence_view):
+        from .proposal_condition_runtime import anchor_contract
+        return self._call(system=_PROPOSER_SYSTEM, operation='synthesize_problem',
+            contract=anchor_contract(), inputs=dict(scope=scope, evidence_view=evidence_view,
+                delivery=self.condition_aware_proposal),
+            instruction='Synthesize the concrete research problem and limitation from these reviewed sources. '
+                'Distinguish retrieval coverage gaps from unsolved research limitations. Cite the supplied Evidence '
+                'for the limitation, state the target improvement and unknown boundaries. Do not claim proven '
+                'novelty from source coverage. Preserve the original scope and delivery requirements; do not '
+                'require experiment execution for a research proposal.')
+
+    def compose_conditioned_hypotheses(self, *, anchor, evidence_view):
+        from .proposal_condition_runtime import candidate_contract
+        return self._call(system=_PROPOSER_SYSTEM, operation='compose_conditioned_hypotheses',
+            contract=candidate_contract(), inputs=dict(anchor=anchor, evidence_view=evidence_view),
+            instruction='Produce exactly two substantively different hypotheses under this same problem and Evidence snapshot. '
+                'For each, identify the adopted mechanisms, their reviewed Evidence IDs, purpose, target context and '
+                'combination or transfer rationale. Copy source_condition exactly from the canonical atom. '
+                'Distinguish supported conditions, untested transfer assumptions and actual counterevidence. '
+                'Unknown conditions are allowed with a concrete verification. Neither candidate is selected yet. '
+                'Compare neither candidate with a fully expanded method; both must remain equally specified hypotheses.')
+
+    def revise_conditioned_hypothesis(self, *, anchor, evidence_view, candidates, comparison):
+        from .proposal_condition_runtime import candidate_contract
+        return self._call(system=_PROPOSER_SYSTEM, operation='revise_conditioned_hypothesis',
+            contract=candidate_contract(), inputs=dict(anchor=anchor, evidence_view=evidence_view,
+                candidates=candidates, comparison=comparison),
+            instruction='Revise only revision_target_candidate_id according to the independent comparison. '
+                'Return its complete scientific payload and alignment. Do not rewrite the other candidate or '
+                'change the frozen problem and evidence. Address contradictions by an actual scoped claim, '
+                'method change or boundary-study question; changing a status label is not a scientific revision. '
+                'This is the only targeted revision permitted.')
+
     def compose_hypothesis(self, *, anchor, evidence_view, parent, trigger_reason):
         return self._call(
             system=_PROPOSER_SYSTEM, operation="compose_hypothesis",
@@ -357,7 +411,7 @@ class ProposalModelProposer(_ProposalModelPort):
                          "and a discriminating prediction, rather than paraphrasing the parent.")),
         )
 
-    def design_method(self, *, candidate, evidence_view):
+    def design_method(self, *, candidate, evidence_view, comparison=None):
         resources=getattr(self.model,'preparation_resources',None)
         enabled=callable(resources) and resources() is not None
         contract=_field_contract(_METHOD_MODEL_FIELDS, string_lists=("inputs", "outputs", "excluded_complexity"))
@@ -367,11 +421,15 @@ class ProposalModelProposer(_ProposalModelPort):
         return self._call(
             system=_PROPOSER_SYSTEM, operation="design_method",
             contract=contract,
-            inputs={"candidate": candidate, "evidence_view": evidence_view},
+            inputs={"candidate": candidate, "evidence_view": evidence_view,
+                    **({'comparison': comparison} if comparison is not None else {})},
             instruction=("Specify the method, comparison, source conditions, formalism and exact baseline difference. "
                          "For descriptive or replication work, explain any absence of intervention and its verification design."
                          if self.rubrics is not None else
-                         "Specify the smallest intervention, its location, formalism and exact difference from baseline."),
+                         "Specify the smallest intervention, its location, formalism and exact difference from baseline.")
+                        + (' Preserve the independent comparison checks separately from author assertions. Carry '
+                           'the selected material uses, source conditions, scope restrictions and verification duties '
+                           'into the method; do not silently broaden the selected claim.' if comparison is not None else ''),
         )
 
     def design_experiment(self, *, candidate, method, subject_api_catalog=(),
@@ -445,12 +503,27 @@ class ProposalModelProposer(_ProposalModelPort):
 
 
 class ProposalModelReviewer(_ProposalModelPort):
-    def __init__(self, model, identity, *, review_history=None, resource_summary=None, review_version='v2', rubrics=None):
-        super().__init__(model, identity, resource_summary=resource_summary, rubrics=rubrics)
+    def __init__(self, model, identity, *, review_history=None, resource_summary=None, review_version='v2', rubrics=None, condition_aware_proposal=None):
+        super().__init__(model, identity, resource_summary=resource_summary, rubrics=rubrics,
+                         condition_aware_proposal=condition_aware_proposal)
         self.review_history = review_history
         if review_version not in {'v2', 'v3', 'v4', 'v5', 'v6'}:
             raise ValueError('Unsupported scientific review version.')
         self.review_version = review_version
+
+    def compare_hypotheses(self, *, anchor, evidence_view, candidates):
+        from .proposal_condition_runtime import comparison_contract
+        return self._call(system=_REVIEWER_SYSTEM, operation='compare_hypotheses',
+            contract=comparison_contract(), inputs=dict(anchor=anchor, evidence_view=evidence_view,
+                candidates=candidates, revision_round=candidates['revision_round']),
+            instruction='Independently check every adopted material use for both candidates against the original '
+                'conditions, supporting relations and counterevidence. Assess both under the exact same supplied '
+                'Rubrics criteria and choose by explained scientific merits, not list order. Unknown is allowed '
+                'with verification; do not call an untested prediction contradicted. An unresolved contradicted '
+                'adopted mechanism cannot be selected. A resolution must quote an actual existing target_context, '
+                'adaptation or claim field in full; an enum cannot invent a repair. Select one eligible candidate, '
+                'request one targeted revision of exactly one candidate only at revision_round=0, or stop. '
+                'The comparison concerns hypotheses before method expansion, not final Proposal quality.')
 
     @staticmethod
     def _contract(rules):

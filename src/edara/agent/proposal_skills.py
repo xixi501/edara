@@ -851,6 +851,12 @@ class MethodDesignSkill(_ProposalSkill):
             idempotency="content_hash",
             compensation_action=None,
         )
+        if getattr(proposer, 'condition_aware_proposal', None) is not None:
+            from .condition_aware_proposal import SKILL_VERSION
+            self._spec = dict(self._spec, skill_version=SKILL_VERSION,
+                input_schema=dict(self._spec['input_schema'], comparison_sha256='sha256'))
+            self._spec = build_skill_spec(**{k: v for k, v in self._spec.items()
+                                            if k not in {'schema_version', 'skill_spec_id'}})
 
     def execute(self, invocation: Mapping[str, object]) -> Mapping[str, object]:
         call = self._call(invocation)
@@ -872,7 +878,16 @@ class MethodDesignSkill(_ProposalSkill):
         return self._design(call, candidate, view)
 
     def _design(self, call, candidate, view):
-        payload, receipt, usage = self.proposer.design_method(candidate=candidate, evidence_view=view)
+        extra = {}
+        if getattr(self.proposer, 'condition_aware_proposal', None) is not None:
+            from .proposal_conditions import validate_comparison
+            comparison = validate_comparison(self.workspace.read_json(call['inputs']['comparison_sha256']))
+            if (comparison['outcome'] != 'selected' or comparison['selected_candidate_id'] != candidate['parent_candidate_id']
+                    or comparison['evidence_view_sha256'] != _digest(view)
+                    or comparison['anchor_sha256'] != candidate['anchor_sha256']):
+                raise ArtifactValidationError('Method must consume the independent comparison of its selected candidate.')
+            extra['comparison'] = comparison
+        payload, receipt, usage = self.proposer.design_method(candidate=candidate, evidence_view=view, **extra)
         from .method_document_recovery import artifact_schema
         from .proposal_contracts import METHOD_DOCUMENT_SCHEMA
         schema = artifact_schema(self.proposer, call)
@@ -1416,7 +1431,7 @@ class ProposalDesignCapabilityPack:
 
     def skills(self) -> tuple[SkillPort, ...]:
         _independent_identities(self.proposer.identity, self.reviewer.identity)
-        return (
+        skills = (
             ProblemAnchorSkill(self.workspace),
             HypothesisComposeSkill(self.workspace, self.proposer),
             HypothesisComposeSkill(self.workspace, self.proposer, rival=True),
@@ -1440,6 +1455,20 @@ class ProposalDesignCapabilityPack:
             ExecutionCardCompileSkill(self.workspace),
             ProposalPackageProjectSkill(self.workspace),
         )
+        if getattr(self.proposer, 'condition_aware_proposal', None) is not None:
+            from .proposal_condition_runtime import ConditionedAnchorSkill, ConditionedComposeSkill, ConditionedSelectSkill
+            from .proposal_delivery_skills import ResearchProposalPlanSkill, ResearchProposalReviewSkill
+            replacements = {
+                PROBLEM_ANCHOR_CAPABILITY: ConditionedAnchorSkill(self.workspace, self.proposer),
+                HYPOTHESIS_COMPOSE_CAPABILITY: ConditionedComposeSkill(self.workspace, self.proposer),
+                HYPOTHESIS_SELECT_CAPABILITY: ConditionedSelectSkill(self.workspace, self.reviewer),
+                EXPERIMENT_DESIGN_CAPABILITY: ResearchProposalPlanSkill(self.workspace, self.proposer),
+                DESIGN_REVIEW_CAPABILITY: ResearchProposalReviewSkill(self.workspace, self.reviewer, self.proposer.identity),
+            }
+            # Candidate diversity belongs to the single two-candidate composition.
+            skills = tuple(replacements.get(s.skill_spec['capability_id'], s) for s in skills
+                           if s.skill_spec['capability_id'] != HYPOTHESIS_RIVAL_CAPABILITY)
+        return skills
 
 
 def extend_registry_with_proposal(

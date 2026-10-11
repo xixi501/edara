@@ -174,8 +174,10 @@ def skill_specs(config):
     unused = object()
     proposer = SimpleNamespace(identity=config['roles']['proposer']['identity'], model=unused,
         rubrics=config.get('proposal_rubrics'),explicit_rubric_paths=bool(config.get('prepared_subject_data')),
-        typed_method_parameters=bool(config.get('prepared_subject_data')))
+        typed_method_parameters=bool(config.get('prepared_subject_data')),
+        condition_aware_proposal=config.get('condition_aware_proposal'))
     reviewer = SimpleNamespace(identity=config['roles']['scientific_reviewer']['identity'], model=unused,
+        rubrics=config.get('proposal_rubrics'), condition_aware_proposal=config.get('condition_aware_proposal'),
         review_version='v6' if config.get('proposal_rubrics') else 'v5' if full_input(config.get('work_policy')) else 'v4' if config.get('work_policy') else 'v3')
     registry = _skill_registry(unused, config, proposer=proposer, reviewer=reviewer,
         literature_provider=unused, acquisition=unused, parser=unused,
@@ -315,9 +317,11 @@ def build_live_ports(store, workspace, config, context):
     if target in {'proposal-prefix', 'exploratory-experiment'}:
         resource_summary = None
         proposal_proposer = ProposalModelProposer(models['proposer'],config['roles']['proposer']['identity'],
+            condition_aware_proposal=config.get('condition_aware_proposal'),
             rubrics=config.get('proposal_rubrics'),explicit_rubric_paths=bool(config.get('prepared_subject_data')),
             resource_summary=resource_summary, parts_version='v11' if config.get('proposal_rubrics') else 'v10' if full_input(config.get('work_policy')) else 'v8' if config.get('work_policy') else 'v6')
         proposal_reviewer = ProposalModelReviewer(models['scientific_reviewer'],reviewer.identity,
+            condition_aware_proposal=config.get('condition_aware_proposal'),
             review_history=lambda:proposal_review_history(store.view(),models['scientific_reviewer']._operation_prefix),
             rubrics=config.get('proposal_rubrics'), resource_summary=resource_summary, review_version='v6' if config.get('proposal_rubrics') else 'v5' if full_input(config.get('work_policy')) else 'v4' if config.get('work_policy') else 'v3')
     executor = None
@@ -488,7 +492,7 @@ def _assemble(store, config, input_refs, context, ports_builder):
 
 
 def create_run(path, *, topic_path, config, target,
-               reference_urls=(), ports_builder=None, until=None):
+               reference_urls=(), ports_builder=None, until=None, run_id=None):
     if until not in (None, 'design_ready'):
         raise StateStoreError('Unknown research stage boundary.')
     from .research_evidence_skills import build_research_topic_input
@@ -511,7 +515,7 @@ def create_run(path, *, topic_path, config, target,
     store = None
     runtime = None
     try:
-        store = AgentStateStoreV2.create(path,codecs=CODECS,validators=VALIDATORS,
+        store = AgentStateStoreV2.create(path,codecs=CODECS,validators=VALIDATORS,run_id=run_id,
             source_manifest={'runtime_schema':'edara.agent-runtime/v1','package_sources':package_sources()})
         (path/'inputs').mkdir()
         with (path/'inputs'/'topic.md').open('xb') as handle:

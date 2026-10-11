@@ -118,6 +118,13 @@ def validate_config(value, *, target=None):
     from edara.network_policy import load_network_policy
     from edara.llm.budget import validate_budget_policy
     fields = set(template('evidence-prefix')) - {'model_call_recovery'}
+    if isinstance(value, dict) and 'condition_aware_proposal' in value:
+        from .condition_aware_proposal import validate_config as validate_condition_aware
+        validate_condition_aware(value['condition_aware_proposal'])
+        if (value.get('control', {}).get('target') != 'proposal-prefix'
+                or not value.get('proposal_rubrics')):
+            raise StateStoreError('Condition-aware Proposal requires proposal-prefix and frozen Rubrics.')
+        fields.add('condition_aware_proposal')
     if isinstance(value, dict) and 'prepared_subject_data' in value:
         from .prepared_subject_data import validate_config as validate_data
         validate_data(value['prepared_subject_data'])

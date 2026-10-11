@@ -209,7 +209,8 @@ def test_review_causality_requires_one_native_sibling_and_active_lineage():
 
 
 @pytest.mark.parametrize('authorized',[True,False])
-def test_proposal_consumers_use_frozen_reviewer_alias_without_weakening_lineage(tmp_path, monkeypatch, authorized):
+@pytest.mark.parametrize('profile', ['v2', 'conditioned'])
+def test_proposal_consumers_use_frozen_reviewer_alias_without_weakening_lineage(tmp_path, monkeypatch, authorized, profile):
     from edara.agent.research_contracts import build_research_model_call
     from edara.agent.research_workspace_v2 import ResearchWorkspaceV2, ResearchArtifactReadView
     from edara.agent.proposal_skills import _validate_bound_reviewer_receipt
@@ -220,6 +221,9 @@ def test_proposal_consumers_use_frozen_reviewer_alias_without_weakening_lineage(
     policy['pricing'][0].update(model=identity['model_id'],response_model_aliases=[identity['model_id']]+(['glm-5.3-flash'] if authorized else []))
     config = dict(schema_version='edara.api-research-config/v2',billing_policy=policy,
                   roles={'scientific_reviewer':dict(identity=identity,base_url=BASE_URL)})
+    if profile == 'conditioned':
+        from test_condition_aware_runtime import CONFIG
+        config.update(schema_version='edara.api-research-config/v1', condition_aware_proposal=CONFIG)
     receipt = build_research_model_call(role='research_reviewer',endpoint_id=identity['provider_endpoint_id'],
         configured_model=identity['model_id'],response_model='glm-5.3-flash',request_sha256='a'*64,
         response_sha256='b'*64,input_tokens=2,output_tokens=3,cost_microusd=1,pricing_source='fixture',status='completed')

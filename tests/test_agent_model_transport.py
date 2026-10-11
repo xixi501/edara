@@ -612,14 +612,20 @@ def test_provider_model_names_preserve_case_without_relaxing_endpoint_ids():
 
 
 @pytest.mark.parametrize('binding', ['allowed', 'old_schema', 'missing_alias', 'wrong_endpoint', 'wrong_requested_model'])
-def test_response_alias_requires_frozen_endpoint_and_model_binding(tmp_path, monkeypatch, binding):
+@pytest.mark.parametrize('profile', ['v2', 'conditioned'])
+def test_response_alias_requires_frozen_endpoint_and_model_binding(tmp_path, monkeypatch, binding, profile):
     import copy
     from edara.agent.model_transport import read_provider_delivery, NativeResearchJSONModel
     policy = _policy()
     policy['pricing'][0]['response_model_aliases'].append('Model-A')
     config = dict(schema_version='edara.api-research-config/v2', billing_policy=copy.deepcopy(policy),
                   roles={'proposer':dict(identity=IDENTITY, base_url=BASE_URL)})
-    if binding == 'old_schema': config['schema_version'] = 'edara.api-research-config/v1'
+    if profile == 'conditioned':
+        from test_condition_aware_runtime import CONFIG
+        config.update(schema_version='edara.api-research-config/v1', condition_aware_proposal=CONFIG)
+    if binding == 'old_schema':
+        config['schema_version'] = 'edara.api-research-config/v1'
+        config.pop('condition_aware_proposal', None)
     if binding == 'missing_alias': config['billing_policy']['pricing'][0]['response_model_aliases'] = [MODEL]
     if binding == 'wrong_endpoint': config['roles']['proposer']['base_url'] = 'https://different.test'
     if binding == 'wrong_requested_model': config['roles']['proposer']['identity'] = dict(IDENTITY,model_id='other')
@@ -641,13 +647,17 @@ def test_response_alias_requires_frozen_endpoint_and_model_binding(tmp_path, mon
                 read_provider_delivery(saved,model_id=MODEL,usage=usage,view=store.view())
 
 
-def test_explicit_alias_response_reopens_without_call_or_fee_duplication(tmp_path,monkeypatch):
+@pytest.mark.parametrize('profile', ['v2', 'conditioned'])
+def test_explicit_alias_response_reopens_without_call_or_fee_duplication(tmp_path,monkeypatch,profile):
     import sys
     policy = _policy()
     policy['pricing'][0]['response_model_aliases'].append('Model-A')
     monkeypatch.setattr(sys.modules[__name__], '_policy', lambda: policy)
     config = dict(schema_version='edara.api-research-config/v2',billing_policy=policy,
                   roles={'proposer':dict(identity=IDENTITY,base_url=BASE_URL)})
+    if profile == 'conditioned':
+        from test_condition_aware_runtime import CONFIG
+        config.update(schema_version='edara.api-research-config/v1', condition_aware_proposal=CONFIG)
     ledger = LLMBudgetLedger(policy,tmp_path/'billing.json')
     requests=[]
     fake_http(monkeypatch,response_bytes(model='Model-A'),requests)

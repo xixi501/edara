@@ -67,7 +67,8 @@ def _frozen_response_alias(view, *, base_url, model_id, response_model):
     if not isinstance(config, dict) or not (
             config.get('schema_version') == 'edara.api-research-config/v2'
             or config.get('schema_version') == 'edara.api-research-config/v1'
-            and config.get('resource_discovery') is not None):
+            and (config.get('resource_discovery') is not None
+                 or config.get('condition_aware_proposal') is not None)):
         return False
     # A campaign may grow, but only this run's captured role and aliases authorize consumption.
     if not any(role['base_url'] == base_url and role['identity']['model_id'] == model_id

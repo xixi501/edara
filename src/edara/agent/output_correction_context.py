@@ -19,6 +19,9 @@ RUBRIC_PATH_ROOT = (' Return exactly the two top-level keys payload and alignmen
     'For {"payload":{"scope":"..."},"alignment":[...]}, use /scope, never /payload/scope. '
     'A /payload/... binding error means the envelope prefix is wrong; do not delete scientific fields to repair that prefix. '
     'Preserve all scientific values and required fields, and map to actual authored payload fields.')
+BUNDLED_RUBRIC_PATH_ROOT = RUBRIC_PATH_ROOT.replace(
+    'Return exactly the two top-level keys payload and alignment; no preparation_materials or other top-level fields.',
+    'Within each candidates entry, return exactly payload and alignment; paths refer to that candidate payload, never /candidates/<index>/payload.')
 PREPARATION_ENVELOPE = (' Return exactly one JSON object with the single top-level key "files", whose value maps paths to complete source strings: '
     '{"files":{"prepare.py":"...complete Python source..."}}. '
     'Do not return the file map directly or an API response_format descriptor such as {"type":"json_object"}.')
@@ -28,9 +31,11 @@ def preparation_envelope_instruction():
     return PREPARATION_ENVELOPE if _PREPARATION_ENVELOPE.get() else ''
 
 
-def rubric_path_instruction(enabled):
+def rubric_path_instruction(enabled, *, bundled=False):
     saved=_RUBRIC_PATH_ROOT.get()
-    return RUBRIC_PATH_ROOT if (enabled if saved is None else saved) else ''
+    if saved is not None:
+        return saved
+    return (BUNDLED_RUBRIC_PATH_ROOT if bundled else RUBRIC_PATH_ROOT) if enabled else ''
 
 
 def prepared_limits_enabled(enabled):
@@ -95,7 +100,8 @@ def replay_version(prompt):
     except (TypeError,ValueError):
         body={}
     envelope=_PREPARATION_ENVELOPE.set(PREPARATION_ENVELOPE in body.get('instruction','') if isinstance(body,dict) else False)
-    rubric_root=_RUBRIC_PATH_ROOT.set(RUBRIC_PATH_ROOT in body.get('instruction','') if isinstance(body,dict) else False)
+    rubric_root=_RUBRIC_PATH_ROOT.set(next((text for text in
+        (RUBRIC_PATH_ROOT, BUNDLED_RUBRIC_PATH_ROOT) if text in body.get('instruction','')), '') if isinstance(body,dict) else '')
     limits=_PREPARED_DATA_LIMITS.set('limits' in body.get('prepared_subject_data_contract',{}) if isinstance(body,dict) else False)
     parameters=_METHOD_PARAMETERS.set('method_parameter_binding_contract' in body if isinstance(body,dict) else False)
     try:

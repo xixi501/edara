@@ -6,7 +6,9 @@ from .store_v2 import ObjectRef, StateStoreError
 from .resources import exact
 
 CONFIG = 'edara.condition-aware-proposal-config/v1'
-SKILL_VERSION = 'condition-aware-v1'
+LEGACY_SKILL_VERSION = 'condition-aware-v1'
+SKILL_VERSION = 'condition-aware-v2'
+SKILL_VERSIONS = {LEGACY_SKILL_VERSION, SKILL_VERSION}
 
 
 def validate_config(value):

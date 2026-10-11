@@ -10,6 +10,7 @@ from .proposal_model_ports import _PROPOSER_SYSTEM, _REVIEWER_SYSTEM
 from .skill_contracts import build_skill_spec
 
 VERSION = 'research-proposal-v1'
+PLAN_VERSION = 'research-proposal-v2'
 
 
 def plan_contract():
@@ -39,7 +40,7 @@ def review_request(reviewer, *, candidate, method, experiment, evidence_view, co
 class ResearchProposalPlanSkill(MinimumExperimentDesignSkill):
     def __init__(self, workspace, proposer):
         super().__init__(workspace, proposer, composite=False)
-        self._spec = dict(self._spec, skill_version=VERSION,
+        self._spec = dict(self._spec, skill_version=PLAN_VERSION,
             input_schema=dict(self._spec['input_schema'], comparison_sha256='sha256'))
         self._spec = build_skill_spec(**{k: v for k, v in self._spec.items()
             if k not in {'schema_version', 'skill_spec_id'}})

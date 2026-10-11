@@ -200,7 +200,8 @@ class _ProposalModelPort:
                 contract = author_contract(contract)
             from .output_correction_context import rubric_path_instruction
             if not independent:
-                instruction += rubric_path_instruction(self.explicit_rubric_paths)
+                instruction += rubric_path_instruction(
+                    self.explicit_rubric_paths or self.condition_aware_proposal is not None, bundled=bundled)
             if part:
                 instruction += (' Alignment paths must name persistent authored fields, not the root, scientific_manifest, '
                     'procedure_manifest, item_manifest or changed_fields. Name individual rows for items and procedures; '

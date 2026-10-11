@@ -34,11 +34,19 @@ def explicit_path_recovery(view,feedback):
 
 def validate_author_request(view, prepared, request):
     """Verify the standard and canonical evidence actually sent to the author."""
+    from .condition_aware_proposal import SKILL_VERSION, SKILL_VERSIONS
+    if prepared.get('skill_spec', {}).get('skill_version') in {SKILL_VERSION, 'research-proposal-v2'}:
+        import json
+        from .output_context import scientific_prompt
+        from .output_correction_context import RUBRIC_PATH_ROOT, BUNDLED_RUBRIC_PATH_ROOT
+        body = json.loads(scientific_prompt(view, request).split('\n<output_correction>', 1)[0])
+        guidance = BUNDLED_RUBRIC_PATH_ROOT if body.get('operation') == 'compose_conditioned_hypotheses' else RUBRIC_PATH_ROOT
+        if guidance not in body.get('instruction', ''):
+            raise StateStoreError('Condition-aware author v2 requires its explicit payload-relative Rubrics paths.')
     from .proposal_delivery import validate_author_request as validate_plan_request
     if validate_plan_request(view, prepared, request):
         return
-    from .condition_aware_proposal import SKILL_VERSION
-    if prepared.get('skill_spec', {}).get('skill_version') == SKILL_VERSION:
+    if prepared.get('skill_spec', {}).get('skill_version') in SKILL_VERSIONS:
         from .proposal_condition_runtime import validate_request
         if validate_request(view, prepared, request):
             return
@@ -224,13 +232,14 @@ def assessment(data, definition_sha, receipt_sha, ratings):
 def material_coverage(view, artifact_sha, *, history=None, active=()):
     """Keep earlier coverage attached to its original material across native revisions."""
     from .execution_state import read_skill_executions
+    from .condition_aware_proposal import SKILL_VERSIONS
     history = read_skill_executions(view) if history is None else history
     if artifact_sha in active:
         raise StateStoreError('Author coverage provenance is cyclic.')
     for execution in reversed(history):
         call, done = execution['skill_invocation'], execution['skill_result']
         if done['status'] != 'completed' or (artifact_sha not in done['outputs'].values()
-                and not (execution['skill_spec']['skill_version'] == 'condition-aware-v1'
+                and not (execution['skill_spec']['skill_version'] in SKILL_VERSIONS
                          and artifact_sha in done['output_artifact_sha256'])):
             continue
         if call['capability_id'] == 'proposal.hypothesis.select':

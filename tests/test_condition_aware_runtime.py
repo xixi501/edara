@@ -57,8 +57,9 @@ def setup():
     return workspace, anchor, view, candidates, proposer, composed
 
 
-def compare(workspace, anchor, view, candidates, *, outcome='selected', status='unknown'):
+def compare(workspace, anchor, view, candidates, *, outcome='selected', status='unknown', selected_index=1):
     fields = comparison_fields(anchor, view, candidates, status)
+    fields['selected_candidate_id'] = candidates['candidates'][selected_index]['candidate_id']
     if outcome != 'selected':
         fields.update(outcome=outcome, selected_candidate_id=None,
             revision_target_candidate_id=candidates['candidates'][0]['candidate_id'] if outcome=='revise' else None,
@@ -93,6 +94,8 @@ def test_second_candidate_and_independent_conditions_reach_method():
     assert sent['candidate']['material_uses'] == candidates['candidates'][1]['material_uses']
     assert sent['comparison'] == workspace.read_json(outputs['comparison_sha256'])
     assert 'Unknown is allowed' in reviewer.model.calls[0]['instruction']
+    assert not method_proposer.typed_method_parameters
+    assert 'method_parameter_binding_contract' not in method_model.calls[0]
 
 
 def test_conflict_cannot_be_selected_and_stop_has_no_fake_candidate():
@@ -120,6 +123,16 @@ def test_single_targeted_revision_preserves_other_candidate_and_rechecks():
     assert proposer.model.calls[-1]['inputs']['comparison']['revision_target_candidate_id'] == candidates['candidates'][0]['candidate_id']
     with pytest.raises(ArtifactValidationError, match='exhausted'):
         compare(workspace, anchor, view, updated, outcome='revise')
+    selected, _ = compare(workspace, anchor, view, updated, selected_index=0)
+    method_model = Model(PROPOSER_IDENTITY, authored(FakeProposer().design_method()[0]))
+    method_proposer = ProposalModelProposer(method_model, PROPOSER_IDENTITY,
+        rubrics=r.configuration(), condition_aware_proposal=CONFIG)
+    _execute(MethodDesignSkill(workspace, method_proposer), dict(
+        candidate_sha256=selected['selected_candidate_sha256'], evidence_view_sha256=c.pc._digest(view),
+        hypothesis_set_sha256=selected['selected_hypothesis_set_sha256'], comparison_sha256=selected['comparison_sha256']))
+    assert method_model.calls[0]['inputs']['candidate']['material_uses'][0]['target_context'] == 'Mild shift only'
+    assert not method_proposer.typed_method_parameters
+    assert 'method_parameter_binding_contract' not in method_model.calls[0]
 
 
 def test_explicit_profile_replaces_only_new_native_skills():
@@ -130,10 +143,13 @@ def test_explicit_profile_replaces_only_new_native_skills():
     assert validate_config(config)['condition_aware_proposal'] == CONFIG
     specs = {s['capability_id']:s for s in skill_specs(config)}
     assert old_specs['proposal.problem.anchor']['skill_version'] == 'v1'
-    assert specs['proposal.problem.anchor']['skill_version'] == 'condition-aware-v1'
+    assert specs['proposal.problem.anchor']['skill_version'] == 'condition-aware-v2'
+    assert specs['proposal.method.design']['skill_version'] == 'condition-aware-v2'
+    assert specs['proposal.hypothesis.select']['skill_version'] == 'condition-aware-v1'
+    assert specs['proposal.design.review']['skill_version'] == 'research-proposal-v1'
     assert specs['proposal.hypothesis.select']['input_schema'] == dict(anchor_sha256='sha256', evidence_view_sha256='sha256', hypothesis_set_sha256='sha256')
     assert 'proposal.hypothesis.rival.expand' not in specs
-    assert specs['proposal.experiment.design']['skill_version'] == 'research-proposal-v1'
+    assert specs['proposal.experiment.design']['skill_version'] == 'research-proposal-v2'
     assert 'comparison_sha256' in specs['proposal.method.design']['input_schema']
     from edara.agent.scientific_authority import CAPABILITIES as science
     from edara.agent.scientific_dialogue import CAPABILITIES as dialogue

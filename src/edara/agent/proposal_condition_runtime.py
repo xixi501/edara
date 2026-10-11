@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from edara.errors import ArtifactValidationError
 from . import proposal_conditions as conditions, proposal_rubrics as rubrics
-from .condition_aware_proposal import SKILL_VERSION
+from .condition_aware_proposal import LEGACY_SKILL_VERSION, SKILL_VERSION
 from .proposal_skills import (_ProposalSkill, _HYPOTHESIS_MODEL_FIELDS, _exact_model_payload,
     _digest, PROBLEM_ANCHOR_CAPABILITY, HYPOTHESIS_COMPOSE_CAPABILITY, HYPOTHESIS_SELECT_CAPABILITY)
 from .proposal_contracts import validate_proposal_evidence_view
@@ -114,7 +114,8 @@ def selected_artifacts(candidates, comparison):
 
 
 def _spec(capability, inputs, outputs):
-    return build_skill_spec(skill_id='skill.' + capability, skill_version=SKILL_VERSION,
+    version = LEGACY_SKILL_VERSION if capability == HYPOTHESIS_SELECT_CAPABILITY else SKILL_VERSION
+    return build_skill_spec(skill_id='skill.' + capability, skill_version=version,
         capability_id=capability, input_schema=inputs, output_schema=outputs,
         required_permissions=['filesystem_read', 'filesystem_write', 'model_calls'],
         evidence_requirement='independent_evaluator',

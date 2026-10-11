@@ -420,6 +420,81 @@ def extend_campaign_limits(binding, *, max_calls, max_total_tokens, expected_rec
         handle.close()
 
 
+def validate_repair_claims(rows):
+    """Validate the same immutable owner chain live and from saved evidence."""
+    from .store_v2 import StateRef, digest
+    if not isinstance(rows, list):
+        raise StateStoreError('Campaign repair ownership records must be a list.')
+    fields = {'schema_version', 'lineage_id', 'sequence', 'previous_claim_sha256',
+        'source_head', 'source_scope', 'successor_scope', 'destination', 'preview_sha256', 'created_at'}
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != fields
+                or row['schema_version'] != 'edara.campaign-engineering-repair/v1'
+                or type(row['sequence']) is not int or row['sequence'] < 1):
+            raise StateStoreError('Campaign repair ownership record is invalid.')
+        StateRef.parse(row['source_head'])
+        if (not row['lineage_id'].startswith('repair-lineage-')
+                or not row['successor_scope'].startswith('continuation-')
+                or not Path(row['destination']).is_absolute()):
+            raise StateStoreError('Campaign repair owner identity is invalid.')
+    ordered = sorted(rows, key=lambda r: (r['lineage_id'], r['sequence']))
+    by_hash = {digest(row): row for row in ordered}
+    by_successor = {row['successor_scope']: row for row in ordered}
+    if (len({row['source_scope'] for row in ordered}) != len(ordered)
+            or len(by_successor) != len(ordered)
+            or len({(row['lineage_id'], row['sequence']) for row in ordered}) != len(ordered)):
+        raise StateStoreError('Campaign repair ownership forks or repeats a lineage counter.')
+    for row in ordered:
+        previous = by_hash.get(row['previous_claim_sha256'])
+        if row['source_scope'] == row['successor_scope']:
+            raise StateStoreError('Campaign repair ownership forks or loses its predecessor.')
+        if row['previous_claim_sha256'] is None:
+            if row['sequence'] != 1 or row['source_scope'] in by_successor:
+                raise StateStoreError('Campaign repair ownership forks or loses its predecessor.')
+        elif (previous is None or row['source_scope'] != previous['successor_scope']
+                or row['source_head']['run_id'] != previous['source_head']['run_id']
+                or row['source_head']['sequence'] <= previous['source_head']['sequence']
+                or row['sequence'] != (previous['sequence'] + 1
+                    if previous['lineage_id'] == row['lineage_id'] else 1)):
+            raise StateStoreError('Campaign repair ownership forks or loses its predecessor.')
+    return ordered
+
+
+def scope_allocation_rows(*, scope_id, ancestor_scopes, claims, limits, receipt, bindings):
+    """Pure allocation accounting shared by live admission and saved Policy replay."""
+    claims = validate_repair_claims(claims)
+    lineage = [*ancestor_scopes, scope_id]
+    if len(lineage) != len(set(lineage)):
+        raise StateStoreError('Campaign allocation ancestry repeats an execution scope.')
+    edges = set(zip(lineage, lineage[1:]))
+    edges.update((r['source_scope'], r['successor_scope']) for r in claims)
+    ancestors = {scope_id}
+    while True:
+        expanded = ancestors | {parent for parent, child in edges if child in ancestors}
+        if expanded == ancestors:
+            break
+        ancestors = expanded
+    attempts = {a['reservation_id']: a for a in receipt['attempts']}
+    if not set(bindings) <= set(attempts):
+        raise StateStoreError('Campaign request binding lacks its charged reservation.')
+    unbound = sum(a['charged_cost_microusd'] for key, a in attempts.items() if key not in bindings)
+    allocations = []
+    for owner, ceiling in sorted(limits.items()):
+        if owner not in ancestors:
+            continue
+        members = {owner}
+        while True:
+            expanded = members | {child for parent, child in edges if parent in members}
+            if expanded == members:
+                break
+            members = expanded
+        charged = unbound + sum(attempts[key]['charged_cost_microusd']
+                               for key, scope in bindings.items() if scope in members)
+        allocations.append(dict(owner_scope=owner, limit_microusd=ceiling,
+                                charged_cost_microusd=charged, member_scopes=sorted(members)))
+    return allocations
+
+
 class CampaignLedger(LLMBudgetLedger):
     """A bucket writer lock lasts for the caller's run or isolated probe."""
 
@@ -511,54 +586,23 @@ class CampaignLedger(LLMBudgetLedger):
         receipt = self.receipt()
         _effective_campaign(self.root, json.loads(raw), self.binding, receipt, authority_reader=optional_reader)
         return dict(schema_version=EVIDENCE_V2, campaign=dict(self.binding), scope_id=self.scope_id,
-                    ancestor_scopes=list(self.ancestor_scopes),
+                    ancestor_scopes=list(self.ancestor_scopes), ownership_claims=self.repair_claims(),
                     manifest_utf8=raw.decode('utf-8'), policy_files=files,
                     receipt=receipt, allocation_bindings=bindings, scope_bindings=scopes)
 
     def repair_claims(self):
         """Read the append-only owner chain while holding the existing campaign lock."""
-        from .store_v2 import digest, StateRef
+        from .store_v2 import digest
         if self._campaign_handle is None:
             raise StateStoreError('Repair ownership requires the campaign writer lock.')
         directory = _checked_path(self.root / 'engineering-repairs')
         rows = []
         for path in sorted(directory.glob('*.json')) if directory.exists() else ():
             row = json.loads(_checked_path(path).read_bytes())
-            fields = {'schema_version', 'lineage_id', 'sequence', 'previous_claim_sha256',
-                'source_head', 'source_scope', 'successor_scope', 'destination',
-                'preview_sha256', 'created_at'}
-            if (not isinstance(row, dict) or set(row) != fields
-                    or row['schema_version'] != 'edara.campaign-engineering-repair/v1'
-                    or path.stem != digest(row) or type(row['sequence']) is not int
-                    or row['sequence'] < 1):
+            if path.stem != digest(row):
                 raise StateStoreError('Campaign repair ownership record is invalid.')
-            StateRef.parse(row['source_head'])
-            if (not row['lineage_id'].startswith('repair-lineage-')
-                    or not row['successor_scope'].startswith('continuation-')
-                    or not Path(row['destination']).is_absolute()):
-                raise StateStoreError('Campaign repair owner identity is invalid.')
             rows.append(row)
-        ordered = sorted(rows, key=lambda r: (r['lineage_id'], r['sequence']))
-        by_hash = {digest(row):row for row in ordered}
-        by_successor = {row['successor_scope']:row for row in ordered}
-        if (len({row['source_scope'] for row in ordered}) != len(ordered)
-                or len(by_successor) != len(ordered)
-                or len({(row['lineage_id'],row['sequence']) for row in ordered}) != len(ordered)):
-            raise StateStoreError('Campaign repair ownership forks or repeats a lineage counter.')
-        for row in ordered:
-            previous = by_hash.get(row['previous_claim_sha256'])
-            if row['source_scope'] == row['successor_scope']:
-                raise StateStoreError('Campaign repair ownership forks or loses its predecessor.')
-            if row['previous_claim_sha256'] is None:
-                if row['sequence'] != 1 or row['source_scope'] in by_successor:
-                    raise StateStoreError('Campaign repair ownership forks or loses its predecessor.')
-            elif (previous is None or row['source_scope'] != previous['successor_scope']
-                    or row['source_head']['run_id'] != previous['source_head']['run_id']
-                    or row['source_head']['sequence'] <= previous['source_head']['sequence']
-                    or row['sequence'] != (previous['sequence'] + 1
-                        if previous['lineage_id'] == row['lineage_id'] else 1)):
-                raise StateStoreError('Campaign repair ownership forks or loses its predecessor.')
-        return ordered
+        return validate_repair_claims(rows)
 
     def assert_repair_owner(self, scope_id, *, directory=None):
         rows = self.repair_claims()
@@ -602,6 +646,7 @@ class CampaignLedger(LLMBudgetLedger):
             source_head=source_head, source_scope=source_scope,
             successor_scope='continuation-' + uuid.uuid4().hex, destination=str(target),
             preview_sha256=preview_sha256, created_at=created_at)
+        validate_repair_claims([*rows, row])
         directory = _checked_path(self.root / 'engineering-repairs')
         directory.mkdir(exist_ok=True)
         atomic_write_json(_checked_path(directory / (digest(row) + '.json')), row)
@@ -668,43 +713,11 @@ class CampaignLedger(LLMBudgetLedger):
         from .evidence_pair_evaluation import scope_limits
         if self._campaign_handle is None:
             raise StateStoreError('Scope budget inspection requires the campaign writer lock.')
-        parents = {r['successor_scope']: r['source_scope'] for r in self.repair_claims()}
-        # Historical stage continuations precede campaign ownership claims. Their
-        # validated store ancestry remains part of the allocation, including the
-        # source tail that may be later than the retained scientific checkpoint.
-        lineage = [*self.ancestor_scopes, self.scope_id]
-        if len(lineage) != len(set(lineage)):
-            raise StateStoreError('Campaign allocation ancestry repeats an execution scope.')
-        edges = {(parent, child) for parent, child in zip(lineage, lineage[1:])}
-        edges.update((parent, child) for child, parent in parents.items())
-        ancestors = {self.scope_id}
-        while True:
-            expanded = ancestors | {parent for parent, child in edges if child in ancestors}
-            if expanded == ancestors:
-                break
-            ancestors = expanded
-        receipt = self.receipt()
-        attempts = {a['reservation_id']: a for a in receipt['attempts']}
-        bindings = {}
-        for path in self._binding_root.glob('*.json'):
-            if path.stem not in attempts:
-                raise StateStoreError('Campaign request binding lacks its charged reservation.')
-            bindings[path.stem] = json.loads(_checked_path(path).read_bytes())['scope_id']
-        unbound = sum(a['charged_cost_microusd'] for key, a in attempts.items() if key not in bindings)
-        allocations = []
-        for owner, ceiling in sorted(scope_limits(self.root, self.manifest, self.binding).items()):
-            if owner not in ancestors:
-                continue
-            members = {owner}
-            while True:
-                expanded = members | {child for parent, child in edges if parent in members}
-                if expanded == members:
-                    break
-                members = expanded
-            charged = unbound + sum(attempts[key]['charged_cost_microusd']
-                                   for key, scope in bindings.items() if scope in members)
-            allocations.append(dict(owner_scope=owner, limit_microusd=ceiling,
-                                    charged_cost_microusd=charged, member_scopes=sorted(members)))
+        bindings = {path.stem: json.loads(_checked_path(path).read_bytes())['scope_id']
+                    for path in self._binding_root.glob('*.json')}
+        allocations = scope_allocation_rows(scope_id=self.scope_id, ancestor_scopes=self.ancestor_scopes,
+            claims=self.repair_claims(), limits=scope_limits(self.root, self.manifest, self.binding),
+            receipt=self.receipt(), bindings=bindings)
         return dict(scope_id=self.scope_id, allocations=allocations)
 
     def reserve(self, **kwargs):

@@ -17,6 +17,7 @@ def reserve(ledger, name, *, tokens=40):
 
 
 def test_repair_successor_inherits_paid_uncertain_and_reserved_generation_cost(tmp_path):
+    from edara.agent.effective_budget import scope_remaining
     binding = create_usd_campaign(tmp_path / 'campaign', policy=_policy(max_cost=300),
                                   scope_limits_microusd={'original': 180, 'judging': 120})
     with CampaignLedger(binding, scope_id='original') as ledger:
@@ -33,6 +34,7 @@ def test_repair_successor_inherits_paid_uncertain_and_reserved_generation_cost(t
         assert allocation['charged_cost_microusd'] == 120
         reserve(ledger, 'c')
         assert ledger.scope_budget_summary()['allocations'][0]['charged_cost_microusd'] == 180
+        assert scope_remaining(ledger.budget_evidence()) == 0
         with pytest.raises(LLMBudgetError, match='inherited sub-allocation'):
             reserve(ledger, 'd', tokens=1)
         assert ledger.receipt()['totals']['attempted_calls'] == 3
@@ -67,6 +69,7 @@ def test_source_tail_cost_and_all_ancestor_limits_survive_another_continuation(t
         # Old captures retain their historical scope-only interpretation.
         legacy = dict(evidence, schema_version=EVIDENCE)
         legacy.pop('ancestor_scopes')
+        legacy.pop('ownership_claims')
         assert scope_remaining(legacy) is None
         with pytest.raises(LLMBudgetError):
             reserve(ledger, 'd', tokens=1)
@@ -94,6 +97,14 @@ def test_invalid_successor_claim_is_rejected_before_writing_campaign(tmp_path, h
         assert ledger.repair_claims() == before
         ledger.assert_repair_owner(original['successor_scope'])
         assert not (tmp_path / 'invalid').exists()
+
+
+def test_malformed_initial_claim_does_not_poison_campaign(tmp_path):
+    binding = create_usd_campaign(tmp_path / 'campaign', policy=_policy(), scope_limits_microusd={})
+    with CampaignLedger(binding, scope_id='original') as ledger:
+        with pytest.raises(StateStoreError, match='identity'):
+            claim(ledger, tmp_path / 'invalid', lineage_id='bad')
+        assert ledger.repair_claims() == []
 
 
 def test_unbound_crash_reservation_remains_conservative_and_report_is_read_only(tmp_path):

@@ -4,7 +4,7 @@
 
 ## P222-X8：续接的预算归属
 
-`CampaignLedger.scope_budget_summary()` 从已有 campaign 权属及已验证的 execution ancestry 计算每个适用子额度。检查点之后的源尾部费用、失败、未知计费和未绑定预留仍计入原额度；后继 scope 不获得新额度。发送前再次核对 writer 权属，提前绑定的旧请求也不能绕过转移。`effective-budget-evidence/v2` 保存显式 `ancestor_scopes`，Policy 的有效余额取任务、campaign 及所有适用祖先额度的最小值；重放只读保存的账本快照，不读取实时账本。旧 v1 快照保持原解释。
+`CampaignLedger.scope_budget_summary()` 从已有 campaign 权属及已验证的 execution ancestry 计算每个适用子额度。检查点之后的源尾部费用、失败、未知计费和未绑定预留仍计入原额度；后继 scope 不获得新额度。发送前再次核对 writer 权属，提前绑定的旧请求也不能绕过转移。`effective-budget-evidence/v2` 保存显式 `ancestor_scopes` 和 `ownership_claims`，与发送 Gate 共用纯额度计算函数。Policy 的有效余额取任务、campaign 及所有适用祖先额度的最小值；重放只读保存的账本快照，不读取实时账本。旧 v1 快照保持原解释。新的权属声明完整验证通过后才写入，不留下已经拒绝的记录。
 
 ## P222-X7：条件参与的文献到研究方案链
 

@@ -61,17 +61,12 @@ def scope_remaining(evidence):
     """The same scope/unknown charges as the existing per-request ledger gate."""
     manifest = json.loads(evidence['manifest_utf8'])
     if evidence.get('schema_version') == EVIDENCE_V2:
-        lineage = [*evidence['ancestor_scopes'], evidence['scope_id']]
-        scopes = evidence['scope_bindings']
-        remaining = []
-        for index, owner in enumerate(lineage):
-            ceiling = manifest.get('scope_limits_microusd', {}).get(owner)
-            if ceiling is None:
-                continue
-            members = set(lineage[index:])
-            charged = sum(a['charged_cost_microusd'] for a in evidence['receipt']['attempts']
-                if a['reservation_id'] not in scopes or scopes[a['reservation_id']] in members)
-            remaining.append(max(0, ceiling - charged))
+        from .campaign_budget import scope_allocation_rows
+        allocations = scope_allocation_rows(scope_id=evidence['scope_id'],
+            ancestor_scopes=evidence['ancestor_scopes'], claims=evidence['ownership_claims'],
+            limits=manifest.get('scope_limits_microusd', {}), receipt=evidence['receipt'],
+            bindings=evidence['scope_bindings'])
+        remaining = [max(0, row['limit_microusd'] - row['charged_cost_microusd']) for row in allocations]
         return min(remaining) if remaining else None
     ceiling = manifest.get('scope_limits_microusd', {}).get(evidence['scope_id'])
     if ceiling is None:
@@ -329,10 +324,16 @@ def validate_transition(view, batch):
         evidence_fields = {'schema_version', 'campaign', 'scope_id', 'manifest_utf8', 'policy_files',
                            'receipt', 'allocation_bindings', 'scope_bindings'}
         if evidence.get('schema_version') == EVIDENCE_V2:
-            evidence_fields.add('ancestor_scopes')
-            from .stage_checkpoints import ancestor_scopes
+            evidence_fields.update({'ancestor_scopes', 'ownership_claims'})
+            from .stage_checkpoints import ancestor_scopes, latest_continuation
             if evidence.get('ancestor_scopes') != ancestor_scopes(view):
                 raise StateStoreError('Captured budget ancestry differs from the execution lineage.')
+            from .campaign_budget import validate_repair_claims
+            claims = validate_repair_claims(evidence.get('ownership_claims'))
+            continuation = latest_continuation(view)
+            if (continuation and continuation['schema_version'] == 'edara.checkpoint-continuation/v8'
+                    and continuation['ownership_claim'] not in claims):
+                raise StateStoreError('Captured budget lost the continuation ownership claim.')
         else:
             from .stage_checkpoints import latest_continuation
             continuation = latest_continuation(view)

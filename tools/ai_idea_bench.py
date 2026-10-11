@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import sys
@@ -29,6 +30,11 @@ def main(argv=None):
     export = commands.add_parser('export')
     export.add_argument('--source-run', type=Path, required=True)
     export.add_argument('--output', type=Path, required=True)
+    costs = commands.add_parser('costs', help='Saved cumulative costs; never settle pending reservations.')
+    costs.add_argument('--source-run', type=Path, required=True)
+    costs.add_argument('--history-run', type=Path, action='append', default=[])
+    costs.add_argument('--config', type=Path, required=True)
+    costs.add_argument('--output', type=Path, required=True)
     for command in ('preview', 'evaluate'):
         task = commands.add_parser(command)
         task.add_argument('--case', type=Path, required=True)
@@ -52,6 +58,18 @@ def main(argv=None):
         submission = bench.capture_submission(args.source_run)
         freeze(args.output, submission)
         result = dict(review_status=submission['review_status'], best_of_two=False)
+    elif args.command == 'costs':
+        from evaluation.ai_idea_bench_costs import capture_costs
+        from edara.agent.runtime_registration import CODECS, VALIDATORS
+        from edara.agent.store_v2 import AgentStateStoreV2
+        with ExitStack() as stack:
+            stores = [stack.enter_context(AgentStateStoreV2.open(path, codecs=CODECS, validators=VALIDATORS,
+                writable=False, audit_on_open=False, allow_codec_superset=True))
+                for path in [args.source_run, *args.history_run]]
+            result = capture_costs(read(args.config)['campaign'], views=[store.view() for store in stores])
+        freeze(args.output, result)
+        result = dict(totals=result['totals'], unattributed_calls=result['unattributed_calls'],
+                      scope_budget=result['scope_budget'])
     else:
         public, private, config = read(args.case), read(args.answer), read(args.config)
         if args.command == 'preview':

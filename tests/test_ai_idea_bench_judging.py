@@ -139,3 +139,20 @@ def test_missing_native_completion_is_an_incomplete_case_not_filtered(case, tmp_
     assert report['generation_status'] == 'no_verified_submission'
     assert report['planned_calls'] == 6 and report['scored_calls'] == 0
     assert len(report['outcomes']) == 6 and sent == []
+    assert report['metric_types'] == list(judging.METRICS) and report['judge_count'] == 2
+    assert all('score' not in r for r in report['outcomes'])
+    assert report['budget']['attempted_calls'] == 0
+
+
+def test_chain_admission_uses_every_applicable_ancestor_allocation(case, tmp_path, monkeypatch):
+    config, sent, _ = setup(tmp_path, monkeypatch)
+    summary = dict(scope_id=judging.SCOPE, allocations=[
+        dict(owner_scope=judging.SCOPE, limit_microusd=6000000, charged_cost_microusd=0,
+            member_scopes=[judging.SCOPE]),
+        dict(owner_scope='ancestor', limit_microusd=6000000, charged_cost_microusd=6000000,
+            member_scopes=['ancestor', judging.SCOPE])])
+    monkeypatch.setattr(CampaignLedger, 'scope_budget_summary', lambda ledger: deepcopy(summary))
+    report = run(case, config, tmp_path)
+    assert sent == [] and report['scored_calls'] == 0
+    assert all(r['status']=='not_sent' and r['code']=='benchmark_chain_budget' for r in report['outcomes'])
+    assert report['scope_budget'] == summary

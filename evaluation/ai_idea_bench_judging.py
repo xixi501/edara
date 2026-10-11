@@ -213,18 +213,13 @@ def _admit(plans, ledger, root):
         raise StateStoreError('External judging requires the frozen $6 scope within the $30 campaign.')
     pending = [p for p in plans if retained_delivery(root/'calls'/p['name']) is None]
     receipt = ledger.receipt()
-    attempts = {a['reservation_id']:a for a in receipt['attempts']}
-    bound, owned = set(), set()
-    for path in ledger._binding_root.glob('*.json'):
-        binding = json.loads(path.read_bytes())
-        bound.add(path.stem)
-        if binding['scope_id'] == SCOPE:
-            owned.add(path.stem)
-    owned |= set(attempts) - bound
-    spent = sum(attempts[k]['charged_cost_microusd'] for k in owned)
+    scope = ledger.scope_budget_summary()
+    allocations = scope['allocations']
+    if scope['scope_id'] != SCOPE or not allocations:
+        raise StateStoreError('External judging lacks its applicable campaign allocation.')
     cost = sum(p['cost_microusd'] for p in pending)
     totals, policy = receipt['totals'], receipt['policy']
-    if (spent + cost > ledger.manifest['scope_limits_microusd'][SCOPE]
+    if (any(a['charged_cost_microusd'] + cost > a['limit_microusd'] for a in allocations)
             or totals['charged_cost_microusd'] + cost > policy['max_cost_microusd']
             or totals['attempted_calls'] + len(pending) > policy['max_calls']
             or totals['charged_tokens'] + sum(p['input_token_upper_bound'] + p['output_token_limit'] for p in pending) > policy['max_total_tokens']):
@@ -245,10 +240,12 @@ def evaluate(public, private, *, view, config, ledger, root, replay_only=False, 
         # A missing/rejected delivery remains an attempted case, never a dropped row.
         report = dict(schema_version=PROTOCOL, case_id=public['case_id'], split='development',
             status='incomplete', planned_calls=6, scored_calls=0,
+            metric_types=list(METRICS), judge_count=2,
             generation_status='no_verified_submission', error_type=type(error).__name__,
             outcomes=[dict(name=j['judge_id']+'-'+metric, judge=j, metric=metric,
                 status='not_sent', reason='no_verified_submission') for j in judges(config) for metric in METRICS],
-            budget=ledger.report(), experiment_status='not_run', best_of_two=False, interpretation=BOUNDARY)
+            budget=ledger.report(), scope_budget=ledger.scope_budget_summary(),
+            experiment_status='not_run', best_of_two=False, interpretation=BOUNDARY)
         freeze(root/'reports'/(digest(report)+'.json'), report)
         atomic_write_json(root/'report.json', report)
         return report
@@ -299,7 +296,9 @@ def evaluate(public, private, *, view, config, ledger, root, replay_only=False, 
         report = dict(schema_version=PROTOCOL, case_id=public['case_id'], split='development',
             status='completed' if all(r['status']=='scored' for r in outcomes) else 'incomplete',
             planned_calls=6, scored_calls=sum(r['status']=='scored' for r in outcomes), outcomes=outcomes,
-            call_metrics=metrics, budget=ledger.report(), review_status=submission['review_status'],
+            metric_types=list(METRICS), judge_count=2,
+            call_metrics=metrics, budget=ledger.report(), scope_budget=ledger.scope_budget_summary(),
+            review_status=submission['review_status'],
             experiment_status='not_run', best_of_two=False, interpretation=BOUNDARY)
         # Every replay/failure report is immutable; report.json is only the latest pointer-like view.
         freeze(root/'reports'/(digest(report)+'.json'), report)

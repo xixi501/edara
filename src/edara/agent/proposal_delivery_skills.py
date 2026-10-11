@@ -7,6 +7,7 @@ from .proposal_skills import (
     _reviewer_finding, _validate_issue_evidence, _design_review_binding,
 )
 from .proposal_model_ports import _PROPOSER_SYSTEM, _REVIEWER_SYSTEM
+from .skill_contracts import build_skill_spec
 
 VERSION = 'research-proposal-v1'
 
@@ -40,6 +41,8 @@ class ResearchProposalPlanSkill(MinimumExperimentDesignSkill):
         super().__init__(workspace, proposer, composite=False)
         self._spec = dict(self._spec, skill_version=VERSION,
             input_schema=dict(self._spec['input_schema'], comparison_sha256='sha256'))
+        self._spec = build_skill_spec(**{k: v for k, v in self._spec.items()
+            if k not in {'schema_version', 'skill_spec_id'}})
 
     def execute(self, invocation):
         call = self._call(invocation)
@@ -81,6 +84,8 @@ class ResearchProposalReviewSkill(ProposalDesignReviewSkill):
         super().__init__(workspace, reviewer, proposer_identity, execution_checks=False, batched=False)
         self._spec = dict(self._spec, skill_version=VERSION,
             input_schema=dict(self._spec['input_schema'], comparison_sha256='sha256'))
+        self._spec = build_skill_spec(**{k: v for k, v in self._spec.items()
+            if k not in {'schema_version', 'skill_spec_id'}})
 
     def execute(self, invocation):
         call = self._call(invocation)

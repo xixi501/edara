@@ -860,7 +860,7 @@
       "expected_behavior": "Bind a literature-grounded problem, two candidates, independent condition comparison and selected downstream design; evaluate one fixed-reference fulltext development case with isolated answers and a 30 USD campaign.",
       "feature_id": "P222-X7",
       "implementation": {
-        "boundary": "Implemented and targeted synthetic validation passed, including FULL_POLICY/JOINT native delivery with open issues, legal finish admission, source retirement and saved-evidence replay. One paid development case is prepared but has not run yet. Engineering checks do not establish scientific benefit.",
+        "boundary": "Implemented and targeted synthetic validation passed, including FULL_POLICY/JOINT native delivery with open issues, legal finish admission, source retirement and saved-evidence replay. One paid development case is running on frozen source; original alias and normalized-identity failures are retained. Engineering checks do not establish scientific benefit.",
         "commits": [
           "4741b1c397338c8414312d4279006dd3836b9d24",
           "f0f70b02862d5045f7a14d5f3fbc023fd44d74d9",
@@ -876,7 +876,9 @@
           "a785c3a6d8b31759cf0186d6ea2a15d5a6a08d46",
           "2c1bdd39bfdfab6aebc3b2f55ffbf4228e3dac29",
           "a406ca49aece25b785bceb8da9b53509bc858255",
-          "b4bb55aaa45b16425238f623a7bed00c19e1d684"
+          "b4bb55aaa45b16425238f623a7bed00c19e1d684",
+          "9561236e75abaa5381b6f87e0281f20746c5632e",
+          "60b97267464fbd8d2d6aaa29bc081c7174d0db2b"
         ],
         "paths": [
           "evaluation/ai_idea_bench.py",

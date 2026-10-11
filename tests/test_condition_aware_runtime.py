@@ -135,6 +135,14 @@ def test_explicit_profile_replaces_only_new_native_skills():
     assert 'proposal.hypothesis.rival.expand' not in specs
     assert specs['proposal.experiment.design']['skill_version'] == 'research-proposal-v1'
     assert 'comparison_sha256' in specs['proposal.method.design']['input_schema']
+    from edara.agent.scientific_authority import CAPABILITIES as science
+    from edara.agent.scientific_dialogue import CAPABILITIES as dialogue
+    assert set(science + dialogue) <= set(old_specs)
+    assert not set(science + dialogue) & set(specs)
+    assert {key for key in specs if key.startswith('proposal.')} == {
+        'proposal.evidence.bind', 'proposal.problem.anchor', 'proposal.hypothesis.compose',
+        'proposal.hypothesis.select', 'proposal.method.design', 'proposal.experiment.design',
+        'proposal.design.review'}
     invalid = deepcopy(config); invalid['control']['target'] = 'exploratory-experiment'
     with pytest.raises(StateStoreError, match='proposal-prefix'):
         validate_config(invalid)
@@ -149,3 +157,22 @@ def test_fixed_literature_requires_explicit_proposal_profile(tmp_path):
         validate_config(config)
     config['condition_aware_proposal'] = CONFIG
     assert validate_config(config)['fixed_literature']['entries'] == config['fixed_literature']['entries']
+
+
+@pytest.mark.parametrize('defect', [None, 'identity', 'endpoint', 'credential'])
+def test_research_proposal_autodl_identity_stays_explicit(defect):
+    config = template('proposal-prefix', proposal_rubrics=True)
+    config['network']['mode'] = 'offline'
+    config['condition_aware_proposal'] = CONFIG
+    role = config['roles']['scientific_reviewer']
+    role.update(base_url='https://www.autodl.art/api/v1', api_key_env='AUTODL_API_KEY',
+        identity=dict(adapter_id='openai-compatible-research-reviewer-v1',
+            model_id='GLM-5.3-flash', provider_endpoint_id='autodl-openai'))
+    if defect == 'identity': role['identity']['provider_endpoint_id'] = 'other-provider'
+    if defect == 'endpoint': role['base_url'] = 'https://example.invalid/api/v1'
+    if defect == 'credential': role['api_key_env'] = 'GLM_API_KEY'
+    if defect is None:
+        assert validate_config(config)['roles']['scientific_reviewer'] == role
+    else:
+        with pytest.raises(StateStoreError, match='credential names'):
+            validate_config(config)

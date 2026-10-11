@@ -1428,6 +1428,15 @@ class ProposalDesignCapabilityPack:
 
     def skills(self) -> tuple[SkillPort, ...]:
         _independent_identities(self.proposer.identity, self.reviewer.identity)
+        if getattr(self.proposer, 'condition_aware_proposal', None) is not None:
+            from .proposal_condition_runtime import ConditionedAnchorSkill, ConditionedComposeSkill, ConditionedSelectSkill
+            from .proposal_delivery_skills import ResearchProposalPlanSkill, ResearchProposalReviewSkill
+            return (ConditionedAnchorSkill(self.workspace, self.proposer),
+                ConditionedComposeSkill(self.workspace, self.proposer),
+                ConditionedSelectSkill(self.workspace, self.reviewer),
+                MethodDesignSkill(self.workspace, self.proposer),
+                ResearchProposalPlanSkill(self.workspace, self.proposer),
+                ResearchProposalReviewSkill(self.workspace, self.reviewer, self.proposer.identity))
         skills = (
             ProblemAnchorSkill(self.workspace),
             HypothesisComposeSkill(self.workspace, self.proposer),
@@ -1452,19 +1461,6 @@ class ProposalDesignCapabilityPack:
             ExecutionCardCompileSkill(self.workspace),
             ProposalPackageProjectSkill(self.workspace),
         )
-        if getattr(self.proposer, 'condition_aware_proposal', None) is not None:
-            from .proposal_condition_runtime import ConditionedAnchorSkill, ConditionedComposeSkill, ConditionedSelectSkill
-            from .proposal_delivery_skills import ResearchProposalPlanSkill, ResearchProposalReviewSkill
-            replacements = {
-                PROBLEM_ANCHOR_CAPABILITY: ConditionedAnchorSkill(self.workspace, self.proposer),
-                HYPOTHESIS_COMPOSE_CAPABILITY: ConditionedComposeSkill(self.workspace, self.proposer),
-                HYPOTHESIS_SELECT_CAPABILITY: ConditionedSelectSkill(self.workspace, self.reviewer),
-                EXPERIMENT_DESIGN_CAPABILITY: ResearchProposalPlanSkill(self.workspace, self.proposer),
-                DESIGN_REVIEW_CAPABILITY: ResearchProposalReviewSkill(self.workspace, self.reviewer, self.proposer.identity),
-            }
-            # Candidate diversity belongs to the single two-candidate composition.
-            skills = tuple(replacements.get(s.skill_spec['capability_id'], s) for s in skills
-                           if s.skill_spec['capability_id'] != HYPOTHESIS_RIVAL_CAPABILITY)
         return skills
 
 

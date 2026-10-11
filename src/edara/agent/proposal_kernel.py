@@ -220,16 +220,18 @@ class ProposalAgentKernel(ResearchEvidenceAgentKernel):
         )
         if adjudication is not None and not drafts and not repairs:
             actions.append({"action_id": self._proposal_legal_id(adjudication), **adjudication})
-        can_finish = (not drafts and not review_choices and not request_choices
+        from .condition_aware_proposal import effective as condition_mode
+        reviewed_delivery = condition_mode(self.context.store.view) is not None
+        can_finish = (not drafts and not review_choices and (not request_choices or reviewed_delivery)
                       and active and all(item["state"] == "verified" for item in active))
         from .research_revision import pending_requests
         can_finish = can_finish and not pending_requests(self.context.store.view)
         if can_finish:
             from .run_control import control_config
             if control_config(self.context.store.view)['target'] == 'proposal-prefix':
-                from .native_proposal_state import derive_proposal_completion
+                from .native_proposal_state import derive_proposal_completion, target_completion
                 try:
-                    derive_proposal_completion(self.context.store.view)
+                    (target_completion if reviewed_delivery else derive_proposal_completion)(self.context.store.view)
                 except (ArtifactValidationError, StateStoreError):
                     can_finish = False
             else:

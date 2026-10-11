@@ -247,7 +247,9 @@ def validate_config(value, *, target=None):
         if set(item) != set(defaults['roles'][role]) or set(item['parameters']) != PARAMETERS:
             raise StateStoreError('Model role configuration is incomplete.')
         autodl_reviewer = (role == 'scientific_reviewer'
-            and (config['schema_version'] == 'edara.api-research-config/v2' or config.get('resource_discovery') is not None)
+            and (config['schema_version'] == 'edara.api-research-config/v2'
+                 or config.get('resource_discovery') is not None
+                 or config.get('condition_aware_proposal') is not None)
             and item['base_url'] == 'https://www.autodl.art/api/v1'
             and item['identity'] == dict(adapter_id='openai-compatible-research-reviewer-v1',
                 model_id='GLM-5.3-flash', provider_endpoint_id='autodl-openai')

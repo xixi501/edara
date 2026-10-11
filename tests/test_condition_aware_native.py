@@ -1,6 +1,7 @@
 """Native journal consumer test using synthetic saved responses, no live calls."""
 from copy import deepcopy
 import json
+import pytest
 
 import native_proposal_fixture as f
 from edara.agent import proposal_conditions as c, proposal_rubrics as r
@@ -12,7 +13,7 @@ from test_condition_aware_runtime import CONFIG, authored
 
 def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch):
     from edara.agent.native_proposal_state import NativeEvidenceBindSkill
-    from edara.agent.proposal_skills import ProposalDesignCapabilityPack
+    from edara.agent.proposal_skills import ProposalDesignCapabilityPack, PROPOSAL_CAPABILITIES
     from edara.agent.resume_state import ensure_implementation_binding
     from edara.agent.proposal_condition_runtime import CANDIDATE_FIELDS, COMPARISON_FIELDS
     from edara.agent import proposal_delivery as d
@@ -23,8 +24,16 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
 
     initialize = f.initialize_task
     def configure(store, root):
+        from edara.agent.research_work_policy import FULL_POLICY
+        from edara.agent.proposal_consumer import JOINT
         config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
-        config.update(condition_aware_proposal=CONFIG, proposal_rubrics=r.configuration())
+        config.update(condition_aware_proposal=CONFIG, proposal_rubrics=r.configuration(),
+            work_policy=FULL_POLICY, proposal_consumer=JOINT)
+        supported = {'proposal.problem.anchor', 'proposal.hypothesis.compose',
+            'proposal.hypothesis.select', 'proposal.method.design', 'proposal.experiment.design',
+            'proposal.design.review'}
+        root['allowed_capabilities'] = sorted(set(root['allowed_capabilities']) -
+            (set(PROPOSAL_CAPABILITIES) - supported))
         root['config_capsule'] = store.put_blob('run_capsule', CAPSULE_SCHEMA,
             canonical_json_bytes(config)).as_dict()
         initialize(store, root)
@@ -39,6 +48,9 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
             port.condition_aware_proposal = CONFIG
         skills = [NativeEvidenceBindSkill(old.workspace, rubrics=r.configuration()),
             *ProposalDesignCapabilityPack(old.workspace, proposer, reviewer).skills()]
+        keep = {s.skill_spec['capability_id'] for s in skills}
+        for cap in set(PROPOSAL_CAPABILITIES) - keep:
+            loop.registry._skills.pop(cap, None)
         for skill in skills:
             loop.registry._skills[skill.skill_spec['capability_id']] = skill
         ensure_implementation_binding(store, sources={'fixture': 'a' * 64},
@@ -89,7 +101,8 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
             if op == 'review_research_proposal':
                 assert inputs['experiment']['experiment_status'] == 'not_run'
                 assert inputs['comparison']['selected_candidate_id'] == inputs['candidate']['parent_candidate_id']
-                return dict(issues=[], coverage=dict(
+                return dict(issues=[dict(rule_id='hypothesis_evidence_gap', evidence_ids=[],
+                    message='Transfer beyond the proposed target remains an explicit future evidence need.')], coverage=dict(
                     checked_ids=[row['item_id'] for row in body['coverage_manifest']], unresolved_ids=[]))
             return original_review(prompt)
 
@@ -99,14 +112,60 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
         loop.step(created_at=f.NOW, policy_model=policy)
         packet = d.load_packet(store.view())
         assert packet['completion']['experiment_status'] == 'not_run'
-        assert packet['completion']['review_status'] == 'accepted'
+        assert packet['completion']['review_status'] == 'open_issues'
+        assert packet['materials']['issue_ledger']['issues'][0]['status'] == 'open'
         materials = packet['materials']
         assert materials['candidate']['parent_candidate_id'] == materials['candidates']['candidates'][1]['candidate_id']
         assert [op for op, _ in seen] == ['synthesize_problem', 'compose_conditioned_hypotheses',
             'compare_hypotheses', 'design_method', 'design_research_plan', 'review_research_proposal']
         assert not any('execution-card' in ref.object_schema for _, ref in store.view().references('research_artifacts'))
-        from edara.agent.native_proposal_state import completion_status
-        assert completion_status(packet['completion'], 'proposal-prefix') == 'completed'
+        from edara.agent.native_proposal_state import completion_status, target_completion
+        completion = target_completion(store.view())
+        assert completion == packet['completion']
+        assert completion_status(completion, 'proposal-prefix') == 'completed'
+        # Admission is read-only: retirement below must not mutate a completed run.
+        from edara.agent.plan_state import read_plan
+        turn = loop.kernel.prepare_turn(plan=read_plan(store.view()))
+        assert any(a['action_type'] == 'propose_finish' for a in turn.legal_actions)
+        # Exercise the same actual artifact dependency closure used when a
+        # supplement replaces the common Evidence view. Retire the old source
+        # and consumers through a real plan transition, without model calls.
+        from edara.agent.execution_state import read_skill_executions
+        from edara.agent.plan_state import read_plan, prepare_plan_updates
+        from edara.agent.research_impact import revision_impact
+        from edara.agent.evidence_state import prepare_evidence_updates
+        from edara.agent.store_v2 import CommitBatch, StateStoreError
+        from edara.agent.run_control import CompletionMaterialsUnavailable
+        graph = read_plan(store.view())
+        nodes = {node['node_id']: node for node in graph['nodes']}
+        review_execution = read_skill_executions(store.view())[-1]
+        assert review_execution['skill_invocation']['capability_id'] == 'proposal.design.review'
+        assert review_execution['skill_result']['outputs']['accepted'] is False
+        assert nodes[review_execution['skill_invocation']['plan_node_id']]['state'] == 'verified'
+        plan_execution = next(e for e in read_skill_executions(store.view())
+            if e['skill_invocation']['capability_id'] == 'proposal.experiment.design')
+        assert plan_execution['skill_invocation']['inputs']['experiment_scope'] == 'complete'
+        bind = next(e for e in read_skill_executions(store.view())
+            if e['skill_invocation']['capability_id'] == 'proposal.evidence.bind')
+        producer = bind['skill_invocation']['plan_node_id']
+        impact = revision_impact(read_skill_executions(store.view()), nodes,
+            [c.pc._digest(materials['evidence_view'])], replaced_nodes=[producer],
+            producer_nodes=[producer], view=store.view())
+        retired = set(impact['invalidated_nodes'])
+        assert {nodes[key]['capability_id'] for key in retired} == {
+            'proposal.evidence.bind', 'proposal.problem.anchor', 'proposal.hypothesis.compose',
+            'proposal.hypothesis.select', 'proposal.method.design', 'proposal.experiment.design',
+            'proposal.design.review'}
+        updates = prepare_plan_updates(store, expected_head=store.head(), plan_id=graph['plan_id'],
+            nodes=[dict(node, state='invalidated') if node['node_id'] in retired else node
+                   for node in graph['nodes']], created_at=f.NOW)
+        batch = CommitBatch(updates, reason='test_common_evidence_replacement')
+        updates = (*updates, *prepare_evidence_updates(store, batch))
+        store.commit(store.head(), CommitBatch(updates, reason='test_common_evidence_replacement'))
+        assert all(node['state'] == 'invalidated' for node in read_plan(store.view())['nodes']
+            if node['node_id'] in retired)
+        with pytest.raises((StateStoreError, CompletionMaterialsUnavailable)):
+            d.load_packet(store.view())
         sends = [t.sends for t in transports]
         def no_send(*args):
             raise AssertionError('Saved response replay must be offline')

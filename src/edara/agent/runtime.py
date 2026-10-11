@@ -142,6 +142,10 @@ def _skill_registry(workspace, config, *, proposer, reviewer, literature_provide
             version='v2' if config.get('preparation_workspace') else 'v1',
             environment_version='v3' if config.get('prepared_subject_data') else None))
     if target=='resource-preparation':return SkillRegistry(skills)
+    if config.get('condition_aware_proposal'):
+        # This explicit delivery ends at independent design Review. Execution
+        # feasibility and its dialogue are not prerequisites for a research idea.
+        return SkillRegistry(skills)
     from .scientific_skills import ScientificSkill
     from .scientific_authority import CAPABILITIES as SCIENCE_CAPABILITIES
     for cap in SCIENCE_CAPABILITIES:

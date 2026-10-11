@@ -164,6 +164,10 @@ class ProposalDesignCoordinator:
                     ('complete', 'Current evidence and execution prerequisites justify the complete experiment now.'),
                 )
                 view = context.store.view
+                from .condition_aware_proposal import effective as condition_mode
+                if condition_mode(view) is not None:
+                    scopes = (('complete', 'Design a complete research proposal without execution; '
+                               'test scientific conditions prospectively.'),)
                 request = view.get('repair_requests', node['node_id'])
                 frozen_repair = False
                 if request is not None:
@@ -197,7 +201,9 @@ class ProposalDesignCoordinator:
                         capability_id=node['capability_id'],
                         plan_node_id=node['node_id'],
                         description=(f'Repair the frozen {scope} experiment output without changing its scope.'
-                                     if frozen_repair else f'Execute the {scope} experiment design selected by Policy.'),
+                                     if frozen_repair else ('Write the complete prospective research design.'
+                                         if condition_mode(view) is not None else
+                                         f'Execute the {scope} experiment design selected by Policy.')),
                         execution_mode='policy',
                         fields={'experiment_scope': scope, 'scope_reason': reason, **commitment_fields},
                     ))

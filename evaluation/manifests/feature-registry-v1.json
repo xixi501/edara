@@ -996,7 +996,8 @@
           "1f5d7275fbf4b4a1971de5df8b0da7b9a3685e24",
           "147f9d856af888fcb4a0ba6fadefe65cbec2d590",
           "3a66c33fbc33bcd3dc9746bfc0f043366c00fd62",
-          "02d693b23704d24987e0f8a4a9517e257b269e85"
+          "02d693b23704d24987e0f8a4a9517e257b269e85",
+        "2d2a0e4444b29b0a6536edf02a7dd6001768ba54"
         ],
         "paths": [
           "src/edara/agent/checkpoint_recovery.py",

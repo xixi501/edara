@@ -176,3 +176,73 @@ def load_packet(view):
     if any(pc._digest(materials[key]) != ref['sha256'] for key, ref in completion['material_refs'].items()):
         raise StateStoreError('Delivered research material differs from its source reference.')
     return dict(completion=completion, materials=materials, state_ref=view.state_ref.as_dict())
+
+
+def validate_author_request(view, prepared, request):
+    """Check the actual prospective-plan request at the native journal boundary."""
+    from .proposal_skills import EXPERIMENT_DESIGN_CAPABILITY
+    call = prepared['invocation']
+    if call['capability_id'] != EXPERIMENT_DESIGN_CAPABILITY or not enabled(view):
+        return False
+    from .output_context import scientific_prompt
+    from .research_workspace_v2 import ResearchArtifactReadView
+    from .proposal_evidence_v5 import model_input, verify_sources
+    from . import proposal_rubrics as rubrics
+    from .proposal_rubrics_native import author_coverage
+    source = view.at(StateRef.parse(call['source_state_ref']))
+    read = ResearchArtifactReadView(source).read_json
+    inputs = call['inputs']
+    evidence = verify_sources(read(inputs['evidence_view_sha256']), source.read_object)
+    candidate, method = (read(inputs[k + '_sha256']) for k in ('candidate', 'method'))
+    comparison = read_selection(read, inputs['comparison_sha256'], candidate=candidate,
+        evidence_view=evidence, rubrics=rubrics.effective(source)['specification'])
+    expected = dict(candidate=candidate, method=method, evidence_view=model_input(evidence), comparison=comparison)
+    body = json.loads(scientific_prompt(view, request).split('\n<output_correction>', 1)[0])
+    if (body.get('operation') != 'design_research_plan' or body.get('inputs') != expected
+            or body.get('proposal_rubrics') != rubrics.stage_view(rubrics.effective(source), 'experiment')
+            or body.get('upstream_coverage') != author_coverage(view, call, dict(candidate=candidate, method=method))):
+        raise StateStoreError('Research plan request changed its selected materials or frozen standard.')
+    return True
+
+
+def validate_author_execution(view, batch, call, done):
+    """Rebuild the plan from its consumed response, preserving author coverage."""
+    from .proposal_skills import EXPERIMENT_DESIGN_CAPABILITY
+    if call['capability_id'] != EXPERIMENT_DESIGN_CAPABILITY or done['status'] != 'completed' or not enabled(view):
+        return False
+    from . import proposal_rubrics as rubrics
+    from .proposal_rubrics_native import consumed_payloads
+    from .proposal_evidence_v5 import verify_sources
+    refs = {r.sha256: r for _, r in view.references('research_artifacts')}
+    refs.update({r.sha256: r for r in batch.audit_refs if r.kind == 'research_artifact'})
+    refs.update({u.key: u.value for u in batch.updates if u.collection == 'research_artifacts'})
+    def read(key):
+        if key not in refs:
+            raise StateStoreError('Research plan lost a bound input or output.')
+        return view.read_object(refs[key])
+    outputs = [read(key) for key in done['output_artifact_sha256']]
+    alignments = [value for value in outputs if value['schema_version'] == rubrics.ALIGNMENT]
+    if len(alignments) != 1:
+        raise StateStoreError('Research plan requires one actual author alignment.')
+    alignment = alignments[0]
+    if alignment['model_receipt_sha256'] not in done['output_artifact_sha256']:
+        raise StateStoreError('Research plan omitted its actual model receipt.')
+    receipt = read(alignment['model_receipt_sha256'])
+    answers = consumed_payloads(view, batch, call, receipt)
+    if len(answers) != 1:
+        raise StateStoreError('Research plan requires one actual consumed response.')
+    inputs = call['inputs']
+    evidence = verify_sources(read(inputs['evidence_view_sha256']), view.read_object)
+    payload, rows = rubrics.unpack_author(answers[0], evidence_ids=[r['evidence_id'] for r in evidence['evidence']])
+    pc._exact(payload, PAYLOAD_FIELDS, 'Research plan response')
+    expected = build_plan(**payload, candidate_sha256=inputs['candidate_sha256'],
+        method_sha256=inputs['method_sha256'], evidence_view_sha256=inputs['evidence_view_sha256'])
+    candidate, method = (read(inputs[k + '_sha256']) for k in ('candidate', 'method'))
+    read_selection(read, inputs['comparison_sha256'], candidate=candidate,
+        evidence_view=evidence, rubrics=rubrics.effective(view)['specification'])
+    bind_plan(expected, candidate=candidate, method=method, evidence_view=evidence)
+    if read(done['outputs']['experiment_plan_sha256']) != expected or alignment['rows'] != rows:
+        raise StateStoreError('Research plan changed the actual authored design or coverage.')
+    rubrics.verify_alignment(alignment, stage=rubrics.stage_view(rubrics.effective(view), 'experiment'),
+        artifact=expected, payload=payload, evidence_view=evidence, receipt=receipt)
+    return True

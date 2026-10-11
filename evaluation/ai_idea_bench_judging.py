@@ -138,7 +138,19 @@ def evaluate(public, private, *, view, config, ledger, root, replay_only=False, 
     """
     root = Path(root)
     validate_case_pair(public, private)
-    submission = build_submission(view)
+    try:
+        submission = build_submission(view)
+    except Exception as error:
+        # A missing/rejected delivery remains an attempted case, never a dropped row.
+        report = dict(schema_version=PROTOCOL, case_id=public['case_id'], split='development',
+            status='incomplete', planned_calls=6, scored_calls=0,
+            generation_status='no_verified_submission', error_type=type(error).__name__,
+            outcomes=[dict(name=j['judge_id']+'-'+metric, judge=j, metric=metric,
+                status='not_sent', reason='no_verified_submission') for j in judges(config) for metric in METRICS],
+            budget=ledger.report(), experiment_status='not_run', best_of_two=False, interpretation=BOUNDARY)
+        freeze(root/'reports'/(digest(report)+'.json'), report)
+        atomic_write_json(root/'report.json', report)
+        return report
     plan = preview(public, private, submission, config, policy=ledger.receipt()['policy'])
     manifest = dict(schema_version=PROTOCOL, case_id=public['case_id'], split='development',
         public_sha256=digest(public), private_sha256=digest(private), submission_sha256=digest(submission),

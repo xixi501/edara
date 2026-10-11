@@ -122,3 +122,14 @@ def test_family_and_public_answer_binding_fail_before_call(case, tmp_path, monke
     with pytest.raises(StateStoreError, match='binding'):
         judging.judge_messages(public, private, submission, 'topic_alignment')
     assert sent == []
+
+
+def test_missing_native_completion_is_an_incomplete_case_not_filtered(case, tmp_path, monkeypatch):
+    config, sent, _ = setup(tmp_path, monkeypatch)
+    def missing(view):
+        raise StateStoreError('Synthetic review is unfinished')
+    monkeypatch.setattr(judging, 'build_submission', missing)
+    report = run(case, config, tmp_path)
+    assert report['generation_status'] == 'no_verified_submission'
+    assert report['planned_calls'] == 6 and report['scored_calls'] == 0
+    assert len(report['outcomes']) == 6 and sent == []

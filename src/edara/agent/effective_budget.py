@@ -11,6 +11,7 @@ SCHEMA = 'edara.effective-budget/v1'
 SCHEMA_V2 = 'edara.effective-budget/v2'
 TRACKED = {'input_tokens', 'output_tokens', 'model_calls'}
 EVIDENCE = 'edara.effective-budget-evidence/v1'
+EVIDENCE_V2 = 'edara.effective-budget-evidence/v2'
 ADMISSION = 'edara.collection-budget-admission/v1'
 FIELDS = {'cost_microusd', 'input_tokens', 'output_tokens', 'model_calls', 'steps'}
 STOP = 'experiment_plan_unaffordable'
@@ -59,6 +60,19 @@ def calculate(task, receipt, *, scope_remaining=None):
 def scope_remaining(evidence):
     """The same scope/unknown charges as the existing per-request ledger gate."""
     manifest = json.loads(evidence['manifest_utf8'])
+    if evidence.get('schema_version') == EVIDENCE_V2:
+        lineage = [*evidence['ancestor_scopes'], evidence['scope_id']]
+        scopes = evidence['scope_bindings']
+        remaining = []
+        for index, owner in enumerate(lineage):
+            ceiling = manifest.get('scope_limits_microusd', {}).get(owner)
+            if ceiling is None:
+                continue
+            members = set(lineage[index:])
+            charged = sum(a['charged_cost_microusd'] for a in evidence['receipt']['attempts']
+                if a['reservation_id'] not in scopes or scopes[a['reservation_id']] in members)
+            remaining.append(max(0, ceiling - charged))
+        return min(remaining) if remaining else None
     ceiling = manifest.get('scope_limits_microusd', {}).get(evidence['scope_id'])
     if ceiling is None:
         return None
@@ -312,8 +326,20 @@ def validate_transition(view, batch):
                 or item.key != row['snapshot_id'] or proof.key != proof.value.sha256
                 or view.reference('effective_budgets', item.key) is not None):
             raise StateStoreError('Effective budget capture changed its state or task authority.')
-        if (set(evidence) != {'schema_version', 'campaign', 'scope_id', 'manifest_utf8', 'policy_files', 'receipt', 'allocation_bindings', 'scope_bindings'}
-                or evidence['schema_version'] != EVIDENCE or evidence['campaign'] != config.get('campaign')
+        evidence_fields = {'schema_version', 'campaign', 'scope_id', 'manifest_utf8', 'policy_files',
+                           'receipt', 'allocation_bindings', 'scope_bindings'}
+        if evidence.get('schema_version') == EVIDENCE_V2:
+            evidence_fields.add('ancestor_scopes')
+            from .stage_checkpoints import ancestor_scopes
+            if evidence.get('ancestor_scopes') != ancestor_scopes(view):
+                raise StateStoreError('Captured budget ancestry differs from the execution lineage.')
+        else:
+            from .stage_checkpoints import latest_continuation
+            continuation = latest_continuation(view)
+            if continuation and continuation['schema_version'] == 'edara.checkpoint-continuation/v8':
+                raise StateStoreError('Proposal continuation requires inherited budget evidence.')
+        if (set(evidence) != evidence_fields
+                or evidence['schema_version'] not in {EVIDENCE, EVIDENCE_V2} or evidence['campaign'] != config.get('campaign')
                 or evidence['scope_id'] != execution_scope(view)):
             raise StateStoreError('Captured ledger does not bind the original campaign and branch.')
         validate_authority(evidence, config)

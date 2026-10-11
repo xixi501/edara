@@ -43,6 +43,7 @@ def test_repair_successor_inherits_paid_uncertain_and_reserved_generation_cost(t
 
 
 def test_source_tail_cost_and_all_ancestor_limits_survive_another_continuation(tmp_path):
+    from edara.agent.effective_budget import scope_remaining, EVIDENCE, EVIDENCE_V2
     binding = create_usd_campaign(tmp_path / 'campaign', policy=_policy(max_cost=500),
                                   scope_limits_microusd={'root': 240, 'prefix-child': 120})
     with CampaignLedger(binding, scope_id='root') as ledger:
@@ -60,6 +61,13 @@ def test_source_tail_cost_and_all_ancestor_limits_survive_another_continuation(t
         allocations = {a['owner_scope']: a for a in ledger.scope_budget_summary()['allocations']}
         assert allocations['root']['charged_cost_microusd'] == 180
         assert allocations['prefix-child']['charged_cost_microusd'] == 120
+        evidence = ledger.budget_evidence()
+        assert evidence['schema_version'] == EVIDENCE_V2
+        assert scope_remaining(evidence) == 0
+        # Old captures retain their historical scope-only interpretation.
+        legacy = dict(evidence, schema_version=EVIDENCE)
+        legacy.pop('ancestor_scopes')
+        assert scope_remaining(legacy) is None
         with pytest.raises(LLMBudgetError):
             reserve(ledger, 'd', tokens=1)
 
@@ -72,6 +80,20 @@ def test_transferred_owner_cannot_reserve_an_already_bound_request(tmp_path):
         with pytest.raises(StateStoreError, match='transferred ownership'):
             ledger.reserve(base_url=BASE_URL, model=MODEL, input_token_upper_bound=40, output_token_limit=10)
         assert ledger.receipt()['totals']['attempted_calls'] == 0
+
+
+@pytest.mark.parametrize('head', [dict(HEAD, sequence=1), dict(HEAD, run_id='other-run')])
+def test_invalid_successor_claim_is_rejected_before_writing_campaign(tmp_path, head):
+    binding = create_usd_campaign(tmp_path / 'campaign', policy=_policy(), scope_limits_microusd={})
+    with CampaignLedger(binding, scope_id='original') as ledger:
+        original = claim(ledger, tmp_path / 'successor')
+    with CampaignLedger(binding, scope_id=original['successor_scope']) as ledger:
+        before = ledger.repair_claims()
+        with pytest.raises(StateStoreError, match='predecessor'):
+            claim(ledger, tmp_path / 'invalid', source_head=head)
+        assert ledger.repair_claims() == before
+        ledger.assert_repair_owner(original['successor_scope'])
+        assert not (tmp_path / 'invalid').exists()
 
 
 def test_unbound_crash_reservation_remains_conservative_and_report_is_read_only(tmp_path):

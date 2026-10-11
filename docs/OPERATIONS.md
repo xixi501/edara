@@ -10,6 +10,8 @@
 
 首例生成与审查共用独立美元 campaign，预先确定 run ID 并将其 scope 固定为最多 24,000,000 microusd；`ai-idea-bench-evaluation` scope 最多 6,000,000，总上限 30,000,000。主 policy 与 hard budget 采用同一总上限，各阶段实际发送仍受 scope 约束。冻结显式模型标识、单价来源日期、请求参数与调用上限，不能静默替换模型。生成 writer 关闭后才能开启评价 writer；旧 M4/JEV 不恢复，费用独立。
 
+P222-X8 的 continuation 继承原生成子额度；查看 `scope_budget_summary()` 的全部 `allocations`，不能只用当前 scope 的费用推算余额。新预算快照使用 `effective-budget-evidence/v2` 保存祖先归属，Policy 和发送均受累计余额约束。费用读取不得把未结算的 `reserved` 自动转成失败；需保留原状态或明确报告未评估的部分。
+
 先通过定向测试，再冻结 package 源码、评测脚本、topic、config、材料清单与实际运行标识。Windows 原生解析使用仓库外 ASCII 路径；Campaign 测试需设置 `EDARA_TEST_ROOT` 为仓库外 D 盘路径，并经 `python tools/test_runner.py run -- ...` 执行。保留首次失败及修复后的补验，不能把补验写成一次全绿。
 
 评测入口 `python tools/ai_idea_bench.py` 提供 `prepare`、`bind-fulltexts`、`export`、`preview`、`evaluate`，参数见 `--help`。`export/preview/evaluate` 从 `--source-run` 的实际 native 交付重新推导，不能导入任意成品 JSON 冒充完成。评价配置添加两个 `benchmark_judges`（judge_id、model_family、role），对应完整显式 role 配置；生成端配置不得包含隐藏答案。`preview` 不调用模型；`evaluate --replay-only` 只消费保存响应，缺失或未知发送不重发。外部评委只接收方案和公开来源，不接收内部 Reviewer 及比较评级。

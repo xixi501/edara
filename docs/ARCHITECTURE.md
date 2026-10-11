@@ -2,6 +2,10 @@
 
 本文描述运行机制及已批准的契约；功能状态与验收绑定见 Feature Registry，研究顺序见 [长期计划](plan.md)，具体命令见 [操作说明](OPERATIONS.md)。P24-X18/P24-X19 已完成离线工程验收，证据见 [恢复验收](../evaluation/manifests/p24-x18-x19-recovery-acceptance-v1.json)。真实推进的阶段与预算见长期计划；离线验收不代表真实研究阶段完成。历史运行由其冻结源码和契约解释。
 
+## P222-X8：续接的预算归属
+
+`CampaignLedger.scope_budget_summary()` 从已有 campaign 权属及已验证的 execution ancestry 计算每个适用子额度。检查点之后的源尾部费用、失败、未知计费和未绑定预留仍计入原额度；后继 scope 不获得新额度。发送前再次核对 writer 权属，提前绑定的旧请求也不能绕过转移。`effective-budget-evidence/v2` 保存显式 `ancestor_scopes`，Policy 的有效余额取任务、campaign 及所有适用祖先额度的最小值；重放只读保存的账本快照，不读取实时账本。旧 v1 快照保持原解释。
+
 ## P222-X7：条件参与的文献到研究方案链
 
 新任务显式启用 `condition_aware_proposal` v1，限定 `proposal-prefix` 与已冻结 Rubrics。检索、全文解析、选段、原子审查、陈述与关系审查沿用原生能力；`focus` 仍整理材料。`proposal.problem.anchor` 通过作者调用综合具体不足、证据、改进目标和未知边界，产生 problem-anchor/v2。`hypothesis.compose` 同一调用生成两个不同的 hypothesis-candidate/v2，绑定同一 anchor 和 Evidence 快照。

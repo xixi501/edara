@@ -12,6 +12,7 @@
     "source_tail": "Immutable failed execution/output feedback and pending context references; retain originals without replaying pending work.",
     "new_anchor_structural_repairs": 1,
     "ledger_interface": "CampaignLedger.scope_budget_summary()",
+    "budget_evidence_schema": "edara.effective-budget-evidence/v2",
     "ledger_result": {"scope_id": "string", "allocations": [{"owner_scope": "string", "limit_microusd": "integer", "charged_cost_microusd": "integer", "member_scopes": ["string"]}]},
     "budget_rule": "Every applicable ancestor allocation includes descendant, failed, uncertain, reserved and unbound costs; global campaign cap also applies.",
     "ownership": "Reuse campaign engineering-repair ownership claims; one successor, idempotent recovery, old writer cannot send.",

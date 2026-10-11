@@ -173,7 +173,7 @@ def test_native_collection_rechecks_later_campaign_spend_before_any_subject(tmp_
         assert store.verify()['verdict'] == 'passed'
 
 
-@pytest.mark.parametrize('field', ['policy', 'pricing', 'campaign', 'manifest', 'config_policy', 'source'])
+@pytest.mark.parametrize('field', ['policy', 'pricing', 'campaign', 'manifest', 'config_policy', 'source', 'ancestry'])
 def test_tampered_authority_or_source_is_rejected_before_commit(tmp_path, monkeypatch, field):
     from edara.llm.budget import policy_sha256
     from edara.agent.effective_budget import EVIDENCE, SCHEMA
@@ -189,6 +189,7 @@ def test_tampered_authority_or_source_is_rejected_before_commit(tmp_path, monkey
             else: evidence['receipt']['policy']['pricing'][0]['input_microusd_per_million_tokens'] = 1
             evidence['receipt']['policy_sha256'] = policy_sha256(evidence['receipt']['policy'])
         elif field == 'campaign': evidence['campaign']['directory'] += '-other'
+        elif field == 'ancestry': evidence['ancestor_scopes'] = ['unrelated-generation']
         elif field == 'manifest':
             manifest = json.loads(evidence['manifest_utf8']); manifest['policy']['max_cost_microusd'] = 50000000
             evidence['manifest_utf8'] = json.dumps(manifest)

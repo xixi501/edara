@@ -492,7 +492,7 @@ class CampaignLedger(LLMBudgetLedger):
 
     def budget_evidence(self):
         """Capture only through the already-owned writer, never during domain replay."""
-        from .effective_budget import EVIDENCE
+        from .effective_budget import EVIDENCE_V2
         if self._campaign_handle is None:
             raise StateStoreError('Budget evidence requires the campaign writer lock.')
         bindings, scopes = {}, {}
@@ -510,7 +510,8 @@ class CampaignLedger(LLMBudgetLedger):
             return value
         receipt = self.receipt()
         _effective_campaign(self.root, json.loads(raw), self.binding, receipt, authority_reader=optional_reader)
-        return dict(schema_version=EVIDENCE, campaign=dict(self.binding), scope_id=self.scope_id,
+        return dict(schema_version=EVIDENCE_V2, campaign=dict(self.binding), scope_id=self.scope_id,
+                    ancestor_scopes=list(self.ancestor_scopes),
                     manifest_utf8=raw.decode('utf-8'), policy_files=files,
                     receipt=receipt, allocation_bindings=bindings, scope_bindings=scopes)
 
@@ -592,6 +593,9 @@ class CampaignLedger(LLMBudgetLedger):
             raise StateStoreError('A successor must retain its original engineering repair lineage.')
         if not same_lineage and any(r['lineage_id'] == lineage_id for r in rows):
             raise StateStoreError('Only the latest repair successor can continue its lineage.')
+        if previous is not None and (source_head['run_id'] != previous['source_head']['run_id']
+                or source_head['sequence'] <= previous['source_head']['sequence']):
+            raise StateStoreError('Campaign repair ownership forks or loses its predecessor.')
         row = dict(schema_version='edara.campaign-engineering-repair/v1', lineage_id=lineage_id,
             sequence=previous['sequence'] + 1 if same_lineage else 1,
             previous_claim_sha256=None if previous is None else digest(previous),

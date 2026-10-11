@@ -1,7 +1,20 @@
 {
   "actual_development_case": {
     "attempts": 173,
-    "audit_status": "single_combined_full_audit_and_saved_evidence_replay_in_progress",
+    "audit": {
+      "artifact_manifest_sha256": "aa9c02501b9c9343570a29fcaa83eaed784050d81c3ed621eaee6b236488b9fb",
+      "artifacts_unchanged": true,
+      "downloads": 0,
+      "elapsed_seconds": 1520.672543,
+      "event_count": 1941,
+      "execution_starts": 0,
+      "ledger_sha256": "30be0bf80d5e65cbf911cbb793de8067e1e923e9fe5ae7bdc66d0d7e80fcf0bc",
+      "model_sends": 0,
+      "record_sha256": "9c36387ea748372f6c5919f9270cdb86107e909c40eb5f41fc7b1ce6632afd87",
+      "source_commit": "60b97267464fbd8d2d6aaa29bc081c7174d0db2b",
+      "verified_objects": 3842
+    },
+    "audit_status": "passed; one combined full audit and saved-evidence replay",
     "billing_uncertain": 4,
     "candidates": 0,
     "capacity_preview": {

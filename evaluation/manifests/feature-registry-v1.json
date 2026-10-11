@@ -860,7 +860,7 @@
       "expected_behavior": "Bind a literature-grounded problem, two candidates, independent condition comparison and selected downstream design; evaluate one fixed-reference fulltext development case with isolated answers and a 30 USD campaign.",
       "feature_id": "P222-X7",
       "implementation": {
-        "boundary": "Implemented and targeted synthetic validation passed, including FULL_POLICY/JOINT native delivery with open issues, legal finish admission, source retirement and saved-evidence replay. One paid development case is running on frozen source; original alias and normalized-identity failures are retained. Engineering checks do not establish scientific benefit.",
+        "boundary": "Implemented with targeted and native synthetic validation. The fixed real development case paused at #1940 before candidates after invalid author paths and repair input overflow; cost 0.881962 USD, six external evaluations not sent. Versioned guidance is engineering-tested but not executed on this case. Recovery, real Proposal delivery and scientific benefit remain unverified.",
         "commits": [
           "4741b1c397338c8414312d4279006dd3836b9d24",
           "f0f70b02862d5045f7a14d5f3fbc023fd44d74d9",
@@ -878,7 +878,8 @@
           "a406ca49aece25b785bceb8da9b53509bc858255",
           "b4bb55aaa45b16425238f623a7bed00c19e1d684",
           "9561236e75abaa5381b6f87e0281f20746c5632e",
-          "60b97267464fbd8d2d6aaa29bc081c7174d0db2b"
+          "60b97267464fbd8d2d6aaa29bc081c7174d0db2b",
+          "180e104933e2650b6ee24b21b4fd31bdf1c1efda"
         ],
         "paths": [
           "evaluation/ai_idea_bench.py",
@@ -886,6 +887,7 @@
           "src/edara/agent/condition_aware_proposal.py",
           "src/edara/agent/fixed_literature.py",
           "src/edara/agent/native_proposal_state.py",
+          "src/edara/agent/output_correction_context.py",
           "src/edara/agent/proposal_capability_routing.py",
           "src/edara/agent/proposal_condition_runtime.py",
           "src/edara/agent/proposal_conditions.py",

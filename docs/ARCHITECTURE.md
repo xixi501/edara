@@ -10,6 +10,8 @@
 
 hypothesis-comparison/v1 绑定实际候选内容、问题、Evidence 和 Rubrics 哈希。针对性修订最多一次，只改变指定候选，另一候选保留。允许选第二候选；错误 ID、过期版本及无可选结果不能默认接受第一项。只有胜出者展开 Method。Method、研究计划及整体 Reviewer 实际读取胜出者和独立比较；原响应、alignment 与意见分开保存，并核对实际消费记录。
 
+作者 Skill `condition-aware-v2` 和计划 Skill `research-proposal-v2` 显式定义 payload 相对路径；双候选请求分别绑定各自 payload，不允许用容器前缀替代科学字段。提示升级与结构验证分开：旧请求仍按保存文本重建，新请求缺少版本对应的路径说明会被拒绝。该变化不启用原执行型 Method 的 typed 参数，也不放宽 claims 的 Rubrics 归属。
+
 research-proposal-plan/v1 保存数据划分、基线、变量、消融、指标、步骤、资源估算、分析与结果解释，以及每个 adopted use 的 condition test。research-proposal-completion/v1 由活跃且来源一致的执行和独立 Review 推导，引用问题、两个候选、比较、胜出者、方法、计划、issue ledger 和 Evidence。`review_status` 为 accepted/open_issues，`experiment_status` 为 not_run。它不能完成 exploratory-experiment 目标，也不放宽执行卡。
 
 补证仍只在既有 Policy 检查点发生；来源改变按真实依赖退休并重新审查下游。新交付边界不要求科学实验、资源准备或 Subject，旧任务按原契约读取。固定参考评测可附 `fixed_literature` v1：目录仅枚举允许论文，全文端口核对本地 PDF 大小与哈希，禁止外部回退；相关性和科学接受仍由原生选择及审查决定。

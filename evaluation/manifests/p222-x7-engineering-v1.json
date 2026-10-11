@@ -1,4 +1,82 @@
 {
+  "actual_development_case": {
+    "attempts": 173,
+    "audit_status": "single_combined_full_audit_and_saved_evidence_replay_in_progress",
+    "billing_uncertain": 4,
+    "candidates": 0,
+    "capacity_preview": {
+      "historical_wire_authorized": false,
+      "input_limit": 96000,
+      "lossless_canonical_equality": true,
+      "model_sends": 0,
+      "restored": false,
+      "saved_request_upper_bound": 114036,
+      "structured_opaque_preview_upper_bound": 81218
+    },
+    "completed": 169,
+    "cost_microusd": 881962,
+    "external_planned_calls": 6,
+    "external_report_sha256": "fec293fc7c445e15f59e0ebaf1afdff205dca01518ba0d1115c8073c07c60f43",
+    "external_sent_calls": 0,
+    "external_status": "no_verified_submission",
+    "generation_source_commit": "60b97267464fbd8d2d6aaa29bc081c7174d0db2b",
+    "latest_engineering_source_commit": "180e104933e2650b6ee24b21b4fd31bdf1c1efda",
+    "ledger_sha256": "30be0bf80d5e65cbf911cbb793de8067e1e923e9fe5ae7bdc66d0d7e80fcf0bc",
+    "observations": [
+      "Repeated evidence extraction overlapped previously selected chunks; accepted-relation progress is not the same as resolving the selected scientific gap.",
+      "Proposal admission was available before the Policy selected additional supplementation; the latest coverage had one complete and two open atom gaps.",
+      "Missing conflict evidence does not refute a candidate. The real run did not reach candidate comparison, so condition-selection benefit remains unmeasured."
+    ],
+    "path_guidance_repair_executed_on_real_case": false,
+    "reason": "context_management_blocked",
+    "reserved": 0,
+    "stage_cost_report_sha256": "88c4568679e191ac74c5057f7afb03ad623e2db7550b72e2deb06b875f214145",
+    "state_ref": {
+      "run_id": "4dc83612863c4c7686be9378966cbb4f",
+      "schema_version": "edara.agent-state-ref/v2",
+      "sequence": 1940,
+      "sha256": "96044df82d2af7a06bd3a2ae071d45046a94c825ab19d44a8dc417f67012224b"
+    },
+    "status": "paused",
+    "subject_calls": 0,
+    "verified_proposals": 0
+  },
+  "additional_checks": [
+    {
+      "name": "frozen response aliases and saved response reuse",
+      "passed": 20,
+      "source_commit": "9561236e75abaa5381b6f87e0281f20746c5632e"
+    },
+    {
+      "name": "native fixed-reference identity normalization",
+      "passed": 4,
+      "source_commit": "60b97267464fbd8d2d6aaa29bc081c7174d0db2b"
+    },
+    {
+      "name": "captured PDFs through native normalized identities",
+      "network_calls": 0,
+      "papers": 5
+    },
+    {
+      "executor": "Agent A",
+      "name": "versioned author payload paths; conditioned native delivery and replay",
+      "passed": 64,
+      "source_commit": "180e104933e2650b6ee24b21b4fd31bdf1c1efda"
+    },
+    {
+      "executor": "root",
+      "name": "integrated payload paths, conditioned selection and delivery",
+      "passed": 31,
+      "source_commit": "180e104933e2650b6ee24b21b4fd31bdf1c1efda"
+    },
+    {
+      "executor": "Agent A",
+      "name": "ordinary Rubrics native legacy retry on D-drive campaign fixture",
+      "passed": 1,
+      "seconds": 749.73,
+      "source_commit": "3461b9b38ea469e0f0bb51dedc2aee7360c09c3f"
+    }
+  ],
   "checks": [
     {
       "name": "condition contracts and legacy contracts",
@@ -48,13 +126,8 @@
     "scope": "Read-only runtime/contract/delivery/source and budget binding review"
   },
   "old_runs_resumed": false,
+  "pilot_status": "incomplete; paused before candidates; no verified Proposal and no external scores",
   "real_model_calls_at_initial_freeze": 0,
-  "additional_checks": [
-    {"name": "frozen response aliases and saved response reuse", "source_commit": "9561236e75abaa5381b6f87e0281f20746c5632e", "passed": 20},
-    {"name": "native fixed-reference identity normalization", "source_commit": "60b97267464fbd8d2d6aaa29bc081c7174d0db2b", "passed": 4},
-    {"name": "captured PDFs through native normalized identities", "papers": 5, "network_calls": 0}
-  ],
-  "pilot_status": "in_progress; original alias and DOI normalization failures retained; no quality gain claim",
   "retained_failures": [
     "Initial delivery skill versions retained old skill_spec_id; rebuilt through build_skill_spec.",
     "Initial research delivery intercepted the Stage3 evidence gate; dispatch now waits for actual Proposal nodes.",
@@ -62,7 +135,9 @@
     "Candidate comparison now receives canonical candidate_refs; the model is never asked to calculate hashes.",
     "Native finish used the legacy execution-card completion and blocked optional evidence requests; new profile now uses its reviewed delivery boundary.",
     "Initial benchmark fixtures lacked saved requests, then one fixture had a syntax error; fixed and rerun.",
-    "Root combined test run had 7 failures because its default temp directory was on C; D-drive budget fixtures passed after setting EDARA_TEST_ROOT. No budget path constraint was weakened."
+    "Root combined test run had 7 failures because its default temp directory was on C; D-drive budget fixtures passed after setting EDARA_TEST_ROOT. No budget path constraint was weakened.",
+    "First real problem anchor used /payload/research_question instead of payload-relative /research_question. The repair was prepared but not sent because its frozen input upper bound exceeded 96000.",
+    "Versioned author repair legacy native test initially used an unsupported C-drive campaign fixture; its D-drive retry is recorded separately."
   ],
   "runtime_matches_tested_branch": "codex/proposal-runtime",
   "schema_version": "edara.proposal-pilot-engineering/v1",

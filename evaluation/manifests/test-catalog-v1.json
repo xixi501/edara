@@ -31,8 +31,8 @@
   },
   "schema_version": "edara.test-catalog/v1",
   "summary": {
-    "test_file_count": 270,
-    "test_record_count": 1767
+    "test_file_count": 271,
+    "test_record_count": 1772
   },
   "tests": [
     {
@@ -11900,7 +11900,7 @@
       "current_pytest_node_id": "tests/test_condition_aware_runtime.py::test_conflict_cannot_be_selected_and_stop_has_no_fake_candidate",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "0a2ecb0543c8f2cbe173a90a39451a8733507d33ad496c7c9db2c172e5f8742d",
+      "file_sha256": "1d1e55745cad751d90f73f87ac75768bbb6256686b01908930e66c3dd5e9727f",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -11914,12 +11914,14 @@
       "current_pytest_node_id": "tests/test_condition_aware_runtime.py::test_explicit_profile_replaces_only_new_native_skills",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "0a2ecb0543c8f2cbe173a90a39451a8733507d33ad496c7c9db2c172e5f8742d",
+      "file_sha256": "1d1e55745cad751d90f73f87ac75768bbb6256686b01908930e66c3dd5e9727f",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "208aed3bb2a1ed97cb929c5f9d7f0578db9cde04e9c54360828e2a1d0017327d"
+      ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "208aed3bb2a1ed97cb929c5f9d7f0578db9cde04e9c54360828e2a1d0017327d",
+      "source_sha256": "0ecbe90931848e1c198adb0161915266517da95bf1271cea36d21ac5f37fa8cf",
       "stable_test_id": "test-321537f0e0c08ec14686",
       "suite": "unit"
     },
@@ -11928,7 +11930,7 @@
       "current_pytest_node_id": "tests/test_condition_aware_runtime.py::test_fixed_literature_requires_explicit_proposal_profile",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "0a2ecb0543c8f2cbe173a90a39451a8733507d33ad496c7c9db2c172e5f8742d",
+      "file_sha256": "1d1e55745cad751d90f73f87ac75768bbb6256686b01908930e66c3dd5e9727f",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -11942,7 +11944,7 @@
       "current_pytest_node_id": "tests/test_condition_aware_runtime.py::test_research_proposal_autodl_identity_stays_explicit",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "0a2ecb0543c8f2cbe173a90a39451a8733507d33ad496c7c9db2c172e5f8742d",
+      "file_sha256": "1d1e55745cad751d90f73f87ac75768bbb6256686b01908930e66c3dd5e9727f",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
@@ -11956,12 +11958,14 @@
       "current_pytest_node_id": "tests/test_condition_aware_runtime.py::test_second_candidate_and_independent_conditions_reach_method",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "0a2ecb0543c8f2cbe173a90a39451a8733507d33ad496c7c9db2c172e5f8742d",
+      "file_sha256": "1d1e55745cad751d90f73f87ac75768bbb6256686b01908930e66c3dd5e9727f",
       "historical_node_ids": [],
-      "historical_source_sha256": [],
+      "historical_source_sha256": [
+        "7109711e9e814572117f441d0345eac6e3848603389f342a0d54e151421ae285"
+      ],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "7109711e9e814572117f441d0345eac6e3848603389f342a0d54e151421ae285",
+      "source_sha256": "b6c45011c1dcb58681bcb1c955ae446ee99693426d99d25457a555296644a341",
       "stable_test_id": "test-2345f481ef8e257b2d7e",
       "suite": "unit"
     },
@@ -11970,13 +11974,85 @@
       "current_pytest_node_id": "tests/test_condition_aware_runtime.py::test_single_targeted_revision_preserves_other_candidate_and_rechecks",
       "feature_registry_feature_ids": [],
       "feature_registry_referenced": false,
-      "file_sha256": "0a2ecb0543c8f2cbe173a90a39451a8733507d33ad496c7c9db2c172e5f8742d",
+      "file_sha256": "1d1e55745cad751d90f73f87ac75768bbb6256686b01908930e66c3dd5e9727f",
+      "historical_node_ids": [],
+      "historical_source_sha256": [
+        "140c7157b03f6732e68af94c9a5f003bef0d1097de7677bb2ee3e66250ffaead"
+      ],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "9c1ca29e4662705c3a9242a2108ce2998d6a09ff1c8c47d6ae7a16306b04aeb6",
+      "stable_test_id": "test-db76f00c0fbf829fe242",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_conditioned_rubric_paths.py",
+      "current_pytest_node_id": "tests/test_conditioned_rubric_paths.py::test_each_candidate_alignment_remains_strict_after_guidance",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "b22f8855a2cb632a4bfec56c1a9149b10d4084d3a5441f0512683f176771ca43",
       "historical_node_ids": [],
       "historical_source_sha256": [],
       "markers": [],
       "owner": "component_owner",
-      "source_sha256": "140c7157b03f6732e68af94c9a5f003bef0d1097de7677bb2ee3e66250ffaead",
-      "stable_test_id": "test-db76f00c0fbf829fe242",
+      "source_sha256": "ea40e4df52b9de5ce5a69fff321192f6ba9299d989b3bc8ee090b4bf5e5134a9",
+      "stable_test_id": "test-bf96a7a11dd67426cee1",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_conditioned_rubric_paths.py",
+      "current_pytest_node_id": "tests/test_conditioned_rubric_paths.py::test_new_author_guidance_replays_saved_requests_exactly",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "b22f8855a2cb632a4bfec56c1a9149b10d4084d3a5441f0512683f176771ca43",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "4613b642d5f83035403574351c933c462594d71f6a28e4129bd7d5778b44b173",
+      "stable_test_id": "test-475a195ab0c406ac96c1",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_conditioned_rubric_paths.py",
+      "current_pytest_node_id": "tests/test_conditioned_rubric_paths.py::test_new_native_request_rejects_missing_guidance_but_old_request_keeps_its_contract",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "b22f8855a2cb632a4bfec56c1a9149b10d4084d3a5441f0512683f176771ca43",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "815c126f49bc487ab80b6d5e2e9488f7a8795f18de87cad25ae3c78670e8e8f3",
+      "stable_test_id": "test-0f75cdf5b933c06314db",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_conditioned_rubric_paths.py",
+      "current_pytest_node_id": "tests/test_conditioned_rubric_paths.py::test_ordinary_legacy_author_request_is_unchanged",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "b22f8855a2cb632a4bfec56c1a9149b10d4084d3a5441f0512683f176771ca43",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "52e47e16f7290900b9cab2aa29aa529e7798fcb63f02dab0c478fa7338c6482e",
+      "stable_test_id": "test-2be81f1028c59dcb0a93",
+      "suite": "unit"
+    },
+    {
+      "current_file_path": "tests/test_conditioned_rubric_paths.py",
+      "current_pytest_node_id": "tests/test_conditioned_rubric_paths.py::test_second_candidate_keeps_native_author_coverage_in_both_versions",
+      "feature_registry_feature_ids": [],
+      "feature_registry_referenced": false,
+      "file_sha256": "b22f8855a2cb632a4bfec56c1a9149b10d4084d3a5441f0512683f176771ca43",
+      "historical_node_ids": [],
+      "historical_source_sha256": [],
+      "markers": [],
+      "owner": "component_owner",
+      "source_sha256": "17bf7014e2b0324a740152ce062cedc8a90e8dac6264649fda6bfb9a5e45ca59",
+      "stable_test_id": "test-1be183f7d4d13957366e",
       "suite": "unit"
     },
     {

@@ -16,6 +16,8 @@ P222-X8 的 continuation 继承原生成子额度；查看 `scope_budget_summary
 
 已审计的旧终态不例行重扫；恢复保留目标前缀打开时必要的 Gate 校验。新冻结源码的最终 `store.verify()` 与保存证据重放合并一次。旧 source 的审计与后继审计分别绑定各自源码和 head，不能相互代替。
 
+新版恢复为 staging 创建运行目录外的新空临时审计缓存：投影重建先完整执行 Gate 并校验字节，紧接着的 opening audit 复用本次领域校验，只重复完整性检查。缓存绑定源码、validator、运行路径和 head；不导入旧审计 JSON，child 关闭后清理缓存。这不会改变已经冻结并启动的旧恢复过程。
+
 先通过定向测试，再冻结 package 源码、评测脚本、topic、config、材料清单与实际运行标识。Windows 原生解析使用仓库外 ASCII 路径；Campaign 测试需设置 `EDARA_TEST_ROOT` 为仓库外 D 盘路径，并经 `python tools/test_runner.py run -- ...` 执行。保留首次失败及修复后的补验，不能把补验写成一次全绿。
 
 评测入口 `python tools/ai_idea_bench.py` 提供 `prepare`、`bind-fulltexts`、`export`、`preview`、`evaluate`，参数见 `--help`。`export/preview/evaluate` 从 `--source-run` 的实际 native 交付重新推导，不能导入任意成品 JSON 冒充完成。评价配置添加两个 `benchmark_judges`（judge_id、model_family、role），对应完整显式 role 配置；生成端配置不得包含隐藏答案。`preview` 不调用模型；`evaluate --replay-only` 只消费保存响应，缺失或未知发送不重发。外部评委只接收方案和公开来源，不接收内部 Reviewer 及比较评级。

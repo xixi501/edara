@@ -929,7 +929,8 @@
           "tests/test_campaign_inherited_allocations.py::test_source_tail_cost_and_all_ancestor_limits_survive_another_continuation",
           "tests/test_campaign_inherited_allocations.py::test_transferred_owner_cannot_reserve_an_already_bound_request",
           "tests/test_ai_idea_bench_costs.py::test_capture_reserved_receipt_never_constructs_settling_ledger",
-          "tests/test_checkpoint_evidence_recovery.py::test_recovered_real_context_preserves_capacity_gate"
+          "tests/test_checkpoint_evidence_recovery.py::test_recovered_real_context_preserves_capacity_gate",
+          "tests/test_checkpoint_evidence_recovery.py::test_recovery_prefix_uses_only_its_new_external_rebuild_cache"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -997,7 +998,8 @@
           "147f9d856af888fcb4a0ba6fadefe65cbec2d590",
           "3a66c33fbc33bcd3dc9746bfc0f043366c00fd62",
           "02d693b23704d24987e0f8a4a9517e257b269e85",
-          "2d2a0e4444b29b0a6536edf02a7dd6001768ba54"
+          "2d2a0e4444b29b0a6536edf02a7dd6001768ba54",
+          "4b581328bc3f14e738f35a9dba6c511f4f0214ae"
         ],
         "paths": [
           "src/edara/agent/checkpoint_recovery.py",

@@ -48,7 +48,13 @@
     "scope": "Read-only runtime/contract/delivery/source and budget binding review"
   },
   "old_runs_resumed": false,
-  "real_model_calls": 0,
+  "real_model_calls_at_initial_freeze": 0,
+  "additional_checks": [
+    {"name": "frozen response aliases and saved response reuse", "source_commit": "9561236e75abaa5381b6f87e0281f20746c5632e", "passed": 20},
+    {"name": "native fixed-reference identity normalization", "source_commit": "60b97267464fbd8d2d6aaa29bc081c7174d0db2b", "passed": 4},
+    {"name": "captured PDFs through native normalized identities", "papers": 5, "network_calls": 0}
+  ],
+  "pilot_status": "in_progress; original alias and DOI normalization failures retained; no quality gain claim",
   "retained_failures": [
     "Initial delivery skill versions retained old skill_spec_id; rebuilt through build_skill_spec.",
     "Initial research delivery intercepted the Stage3 evidence gate; dispatch now waits for actual Proposal nodes.",

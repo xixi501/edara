@@ -108,3 +108,25 @@ def test_failed_method_uses_only_its_existing_bounded_repair(monkeypatch,current
         assert {a['capability_id'] for a in turn.legal_actions}=={'proposal.method.design','agent.control.pause'}
     else:
         assert turn.diagnostics['scientific_stop_findings']==findings[0][2]
+
+
+@pytest.mark.parametrize('saved,owned,blocked', [
+    ('current',True,False),('current',False,False),('current',True,True),
+    ('74b08cd1d3215358ec7655eaae5f4652467c51cc734a1aa4b39c8779a060e068',True,False)])
+def test_policy_selected_repair_executes_only_with_current_owned_unblocked_binding(monkeypatch,saved,owned,blocked):
+    from edara.agent import preparation_planning
+    kernel, plan, findings, request, _, _ = setup(monkeypatch)
+    kernel.prepare_revision_turn=lambda _:None
+    kernel.context.store.source_manifest['package_sources']['agent/scientific_feasibility.py']=saved
+    kernel.context.store.view=SimpleNamespace(get=lambda collection,key:dict(feedback_id='failed'))
+    plan['nodes'].append(dict(node_id='node-repair-selected',state='ready',capability_id='proposal.method.design'))
+    monkeypatch.setattr(revision,'feedback_request',lambda *_:request if owned else None)
+    monkeypatch.setattr(revision,'node_request',lambda *_:request if owned else None)
+    monkeypatch.setattr(preparation_planning,'node_blockers',lambda *_:['blocked'] if blocked else [])
+    turn=science.prepare_turn(kernel,plan)
+    if saved=='current' and owned and not blocked:
+        assert turn.auto_action['plan_node_id']=='node-repair-selected'
+        assert turn.auto_rule_id=='policy-selected-revision-repair-v1'
+        assert not turn.legal_actions
+    else:
+        assert turn.diagnostics['scientific_stop_findings']==findings[0][2]

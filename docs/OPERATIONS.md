@@ -26,7 +26,7 @@ prepared Subject 的新 Method v5 提示作者在现有准备验收 `json_equals
 
 science v4 明确前置阶段仅评估已声明的设计、准备规则及独立验收计划；未来准备产物、实际可用数量和完整 ExperimentPlan 尚未生成，本身不构成工程缺口。`independent_samples` 是来源作者明确声明的计划独立单位数，不能从范围、上限或重复数推算；来源缺少该定义仍回交作者。完整计划出现后核对显式 experiment 参数绑定，当前未实现顶层计划样本数与实际数量的专用自动比较。真实来源冲突仍阻断，旧诊断不删除，science v1–v3 请求保持原样。
 
-前置 engineering stop 不能遮蔽修复其当前 Method 的显式原生请求。新源码仅将准确匹配该 Method 的唯一 operator v1 请求及其自有格式修复交给现有 Policy 菜单；自动动作核对请求归属，菜单只保留该请求的 Method 材料和暂停。无关 continuation、下游动作和 budget stop 不获得入口；准备、科学 Review 和发送 Gate 不变。历史菜单按 source manifest 保持原停止语义，恢复不创建重复修订请求。
+前置 engineering stop 不能遮蔽修复其当前 Method 的显式原生请求。新源码仅将准确匹配该 Method 的唯一 operator v1 请求及其自有格式修复交给现有 Policy 菜单；自动动作核对请求归属，菜单只保留该请求的 Method 材料和暂停。无关 continuation、下游动作和 budget stop 不获得入口；准备、科学 Review 和发送 Gate 不变。历史菜单按 source manifest 保持原停止语义，恢复不创建重复修订请求。Policy 已选中的 ready 格式修复同样按准确请求归属和原 node blockers 执行，不能只接通菜单而漏掉执行；v18/v19 旧源码语义继续保留。
 
 `preparation_budget_insufficient` 可能发生在 science.define 的发送前：完整段计算还包括作者、可行性 Review、准备、采集和历史最高分析预留，不能仅用 campaign 尚有余额判断可以续跑。保留已冻结 Policy 分配、prepared 请求及账本保守占用；现有通用研究修订要求空闲模型边界，普通 resume 不会重新分配资金。用户明确追加总预算时，可通过 `amend_usd_campaign_funding` 绑定原账本哈希追加额度；原 manifest、价格、失败和原费用快照保留。完整段重新满足预算门后，才恢复原未发送请求。追加总额本身不改 task 的原硬上限、科学分配或首轮停止边界；不能编辑旧请求或清除费用来通过发送门。
 

@@ -238,13 +238,16 @@ def _source_revision_turn(kernel, plan, findings, shared):
     """A source-bound operator repair may revise its Method, not approve it."""
     manifest = getattr(kernel.context.store, 'source_manifest', None)
     repair_routing = True
+    selected_repair_routing = True
     if manifest is not None and 'package_sources' in manifest:
         from .runtime import package_sources
         current = package_sources()['agent/scientific_feasibility.py']
         saved = manifest['package_sources'].get('agent/scientific_feasibility.py')
-        if saved not in {current, '6f503eb464dc0c95318ddb0b6c32ed08bd646ff016e0ff8d7ee3dfcddde34676'}:
+        if saved not in {current, '6f503eb464dc0c95318ddb0b6c32ed08bd646ff016e0ff8d7ee3dfcddde34676',
+                         '74b08cd1d3215358ec7655eaae5f4652467c51cc734a1aa4b39c8779a060e068'}:
             return None  # Saved stop menus retain their original priority.
-        repair_routing = saved == current
+        repair_routing = saved != '6f503eb464dc0c95318ddb0b6c32ed08bd646ff016e0ff8d7ee3dfcddde34676'
+        selected_repair_routing = saved == current
     from .research_revision import active_requests, node_request, feedback_request, SCHEMA
     requests = active_requests(kernel.context.store.view)
     if len(requests) != 1 or requests[0]['schema_version'] != SCHEMA:
@@ -256,6 +259,19 @@ def _source_revision_turn(kernel, plan, findings, shared):
     def owns(owner):
         return owner is not None and owner['request_id']==request['request_id']
     turn = kernel.prepare_revision_turn(plan)
+    if turn is None and selected_repair_routing:
+        from .preparation_planning import node_blockers
+        from .kernel_types import PreparedAgentTurn
+        for node in plan['nodes']:
+            if node['state']!='ready' or node['capability_id']!='proposal.method.design':continue
+            repair = kernel.context.store.view.get('repair_requests',node['node_id'])
+            if repair is None or not owns(feedback_request(kernel.context.store.view,repair['feedback_id'])):continue
+            if node_blockers(kernel.context,node):continue
+            turn = PreparedAgentTurn(plan_node=node,legal_actions=(),
+                auto_action=dict(action_type='execute_skill',capability_id=node['capability_id'],
+                    plan_node_id=node['node_id'],description='Execute the repair already selected for this revision.'),
+                auto_rule_id='policy-selected-revision-repair-v1',**shared)
+            break
     if turn is None and repair_routing:
         from .output_feedback import repair_choices
         from .atomization_planning import selected_materials

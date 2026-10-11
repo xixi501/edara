@@ -1,0 +1,59 @@
+{
+  "schema_version": "edara.proposal-chain-protocol/v1",
+  "baseline_commit": "0a42ad9e640193f015efc4c85afd436ed8b6aea3",
+  "features": ["P222-X8", "P222-X9"],
+  "priority": "Reliable research workflow, measured usefulness, then contribution claims; reuse effective prior work.",
+  "recovery": {
+    "retained_boundary": "evidence_ready",
+    "scientific_prefix": "checkpoint",
+    "operational_history": "latest_source_head",
+    "continuation_schema": "edara.checkpoint-continuation/v4",
+    "required_bindings": ["source_head", "checkpoint", "new_sources", "skill_specs", "wire_encoding", "source_tail", "budget_owner_scope", "ownership_claim"],
+    "source_tail": "Immutable failed execution/output feedback and pending context references; retain originals without replaying pending work.",
+    "new_anchor_structural_repairs": 1,
+    "ledger_interface": "CampaignLedger.scope_budget_summary()",
+    "ledger_result": {"scope_id": "string", "allocations": [{"owner_scope": "string", "limit_microusd": "integer", "charged_cost_microusd": "integer", "member_scopes": ["string"]}]},
+    "budget_rule": "Every applicable ancestor allocation includes descendant, failed, uncertain, reserved and unbound costs; global campaign cap also applies.",
+    "ownership": "Reuse campaign engineering-repair ownership claims; one successor, idempotent recovery, old writer cannot send.",
+    "automatic_dispatch": false
+  },
+  "composition": {
+    "profile": "condition_aware_proposal/v2",
+    "candidate_schema": "edara.hypothesis-candidate/v3",
+    "candidate_set_schema": "edara.hypothesis-set/v3",
+    "comparison_schema": "edara.hypothesis-comparison/v2",
+    "plan_schema": "edara.research-proposal-plan/v2",
+    "completion_schema": "edara.research-proposal-completion/v2",
+    "candidate_interaction_fields": ["from_use_id", "to_use_id", "affected_condition", "effect", "justification", "evidence_ids"],
+    "comparison_interaction_fields": ["from_use_id", "to_use_id", "status", "affected_condition", "evidence_ids", "justification", "verification", "resolution", "resolution_basis"],
+    "statuses": ["supported", "unknown", "contradicted", "no_interaction"],
+    "coverage": "Exactly every ordered pair of distinct adopted use IDs; one-use candidates have no pairs.",
+    "source_rule": "Conditions equal the canonical target-use source condition; checks retain both endpoint sources. No-interaction uses a null condition and a concrete reason.",
+    "resolution_basis": {"use_id": "one endpoint", "field": "target_context|adaptation|claim", "quote": "exact complete candidate field"},
+    "selection": "Any unresolved individual or interaction conflict forbids selection. Unknown remains eligible with verification. Supported does not establish combined efficacy.",
+    "plan_interaction_test_fields": ["from_use_id", "to_use_id", "test", "supports", "falsifies", "inconclusive"],
+    "plan_coverage": "Selected comparison's non-no_interaction pairs, including reviewer-discovered pairs; a shared procedure may test several pairs.",
+    "calls": "Existing compose and select calls only; two candidates, one targeted revision, expand only the selected candidate.",
+    "compatibility": "Explicit version dispatch; old requests/artifacts unchanged. Anchor and evidence schemas unchanged. No higher-order completeness claim."
+  },
+  "evaluation": {
+    "pilot": "Existing fixed-reference AI Idea Bench fulltext development case only",
+    "campaign_limit_microusd": 30000000,
+    "generation_limit_microusd": 24000000,
+    "judging_limit_microusd": 6000000,
+    "metrics": ["topic_alignment", "motivation_similarity", "experiment_plan_similarity"],
+    "judge_families": 2,
+    "planned_judge_calls": 6,
+    "diagnostic_families": ["single_mechanism_transfer", "two_mechanism_composition"],
+    "diagnostic_variants": ["supported", "unknown", "contradicted"],
+    "diagnostic_arms": ["ordinary_condition_review", "individual_checks", "individual_and_interaction_checks"],
+    "diagnostic_boundary": "Offline fixtures, adapters and priced preview only; no new paid episodes. Six inputs and three arms are 18 episodes, not 18 independent research problems.",
+    "failure_rule": "Keep planned, completed, invalid, gate-rejected, not-sent and judge-failed counts; no invented zero quality scores.",
+    "experiment_status": "not_run"
+  },
+  "ownership": {
+    "root": ["shared contracts", "campaign budget", "integration", "evidence progress", "authoritative docs", "live run"],
+    "agent_a": ["checkpoint recovery", "runtime", "composition checks", "runtime tests"],
+    "agent_b": ["evaluation export", "cost reports", "diagnostic adapters", "evaluation tests"]
+  }
+}

@@ -125,6 +125,12 @@ def validate_config(value, *, target=None):
                 or not value.get('proposal_rubrics')):
             raise StateStoreError('Condition-aware Proposal requires proposal-prefix and frozen Rubrics.')
         fields.add('condition_aware_proposal')
+    if isinstance(value, dict) and 'fixed_literature' in value:
+        from .fixed_literature import validate as validate_fixed_literature
+        validate_fixed_literature(value['fixed_literature'])
+        if not value.get('condition_aware_proposal'):
+            raise StateStoreError('Fixed literature requires the explicit research-proposal profile.')
+        fields.add('fixed_literature')
     if isinstance(value, dict) and 'prepared_subject_data' in value:
         from .prepared_subject_data import validate_config as validate_data
         validate_data(value['prepared_subject_data'])

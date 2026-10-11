@@ -880,12 +880,9 @@ class MethodDesignSkill(_ProposalSkill):
     def _design(self, call, candidate, view):
         extra = {}
         if getattr(self.proposer, 'condition_aware_proposal', None) is not None:
-            from .proposal_conditions import validate_comparison
-            comparison = validate_comparison(self.workspace.read_json(call['inputs']['comparison_sha256']))
-            if (comparison['outcome'] != 'selected' or comparison['selected_candidate_id'] != candidate['parent_candidate_id']
-                    or comparison['evidence_view_sha256'] != _digest(view)
-                    or comparison['anchor_sha256'] != candidate['anchor_sha256']):
-                raise ArtifactValidationError('Method must consume the independent comparison of its selected candidate.')
+            from .proposal_delivery import read_selection
+            comparison = read_selection(self.workspace.read_json, call['inputs']['comparison_sha256'],
+                candidate=candidate, evidence_view=view, rubrics=self.proposer.rubrics['specification'])
             extra['comparison'] = comparison
         payload, receipt, usage = self.proposer.design_method(candidate=candidate, evidence_view=view, **extra)
         from .method_document_recovery import artifact_schema

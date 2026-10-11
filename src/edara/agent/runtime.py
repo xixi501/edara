@@ -291,16 +291,21 @@ def build_live_ports(store, workspace, config, context):
         network_cache=network_cache, literature_index=literature_index,
         request_transport=network_transport,
         sources=tuple(sources)))
-    proposer = DeepSeekEvidenceProposer(
-        models['proposer'],
-        providers=sources,
-        provider_availability=lambda: adapter.available_providers(sources, operation="search"),
-    )
+    if config.get('fixed_literature'):
+        from .fixed_literature import FixedLiterature, FixedFullText
+        literature_provider = FixedLiterature(config['fixed_literature'])
+        acquisition = FixedFullText(config['fixed_literature'])
+        sources = list(literature_provider.available_providers())
+        provider_availability = literature_provider.available_providers
+    else:
+        literature_provider = LiveLiteratureProvider(adapter, providers=sources)
+        acquisition = LiveFullTextAcquisition(adapter, store.run_dir)
+        provider_availability = lambda: adapter.available_providers(sources, operation="search")
+    proposer = DeepSeekEvidenceProposer(models['proposer'], providers=sources,
+        provider_availability=provider_availability)
     reviewer = GLMEvidenceReviewer(models['scientific_reviewer'],
         identity=config['roles']['scientific_reviewer']['identity'])
     target = config['control']['target']
-    literature_provider = LiveLiteratureProvider(adapter,providers=sources)
-    acquisition = LiveFullTextAcquisition(adapter,store.run_dir)
     parser = _DeferredResource(load_parser)
     selector = None
     if config.get('decision_services'):

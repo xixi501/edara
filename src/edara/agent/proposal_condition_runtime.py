@@ -137,11 +137,15 @@ class ConditionedAnchorSkill(_ProposalSkill):
         response, receipt, usage = self.proposer.synthesize_problem(scope=scope, evidence_view=view)
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
         payload, rows = self._author_alignment(response, view)
-        payload = _exact_model_payload(payload, fields=ANCHOR_FIELDS, context='Literature-grounded problem')
         config = self.proposer.condition_aware_proposal
-        anchor = conditions.build_anchor(**payload, research_scope_sha256=_digest(scope),
-            evidence_view_sha256=_digest(view), delivery=dict(kind=config['delivery'], requirements=config['requirements']))
-        conditions.validate_sources(anchor=anchor, evidence_view=view)
+        from .output_feedback import validate_generated
+        def validate():
+            _exact_model_payload(payload, fields=ANCHOR_FIELDS, context='Literature-grounded problem')
+            anchor = conditions.build_anchor(**payload, research_scope_sha256=_digest(scope),
+                evidence_view_sha256=_digest(view), delivery=dict(kind=config['delivery'], requirements=config['requirements']))
+            conditions.validate_sources(anchor=anchor, evidence_view=view)
+            return anchor
+        anchor = validate_generated(getattr(self.proposer, 'model', None), validate)
         anchor_sha = self.workspace.write_json(anchor)['sha256']
         alignments = self._write_author_alignment(stage='hypothesis', artifact=anchor, payload=payload,
             rows=rows, evidence_view=view, receipt=receipt)
@@ -180,7 +184,9 @@ class ConditionedComposeSkill(_ProposalSkill):
             result = self.proposer.compose_conditioned_hypotheses(anchor=anchor, evidence_view=view)
         response, receipt, usage = result
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
-        candidates, authored = build_candidates(response, anchor=anchor, view=view, previous=previous, comparison=comparison)
+        from .output_feedback import validate_generated
+        candidates, authored = validate_generated(getattr(self.proposer, 'model', None),
+            lambda: build_candidates(response, anchor=anchor, view=view, previous=previous, comparison=comparison))
         artifacts = [receipt_sha]
         candidate_shas = [self.workspace.write_json(c)['sha256'] for c in candidates['candidates']]
         artifacts += candidate_shas
@@ -212,8 +218,10 @@ class ConditionedSelectSkill(_ProposalSkill):
         conditions.validate_sources(anchor=anchor, candidates=candidates, evidence_view=view)
         response, receipt, usage = self.reviewer.compare_hypotheses(anchor=anchor, evidence_view=view, candidates=candidates)
         receipt_sha, usage = self._write_model_receipt(receipt, usage)
-        comparison = build_comparison(response, anchor=anchor, view=view, candidates=candidates,
-                                      rubric_config=self.reviewer.rubrics)
+        from .output_feedback import validate_generated
+        comparison = validate_generated(getattr(self.reviewer, 'model', None),
+            lambda: build_comparison(response, anchor=anchor, view=view, candidates=candidates,
+                                      rubric_config=self.reviewer.rubrics))
         comparison_sha = self.workspace.write_json(comparison)['sha256']
         artifacts = [comparison_sha, receipt_sha]
         selected, selected_set = selected_artifacts(candidates, comparison)
@@ -254,7 +262,8 @@ def validate_request(view, prepared, request):
         if capability == HYPOTHESIS_SELECT_CAPABILITY:
             operation = 'compare_hypotheses'
             candidates = read(call['inputs']['hypothesis_set_sha256'])
-            expected.update(candidates=candidates, revision_round=candidates['revision_round'])
+            expected.update(candidates=candidates, revision_round=candidates['revision_round'],
+                candidate_refs={c['candidate_id']: _digest(c) for c in candidates['candidates']})
         elif call['inputs']['comparison_sha256'] == ZERO:
             operation = 'compose_conditioned_hypotheses'
         else:

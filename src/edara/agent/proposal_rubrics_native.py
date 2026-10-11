@@ -34,6 +34,9 @@ def explicit_path_recovery(view,feedback):
 
 def validate_author_request(view, prepared, request):
     """Verify the standard and canonical evidence actually sent to the author."""
+    from .proposal_delivery import validate_author_request as validate_plan_request
+    if validate_plan_request(view, prepared, request):
+        return
     from .condition_aware_proposal import SKILL_VERSION
     if prepared.get('skill_spec', {}).get('skill_version') == SKILL_VERSION:
         from .proposal_condition_runtime import validate_request
@@ -106,6 +109,9 @@ def consumed_payloads(view, batch, call, receipt):
 
 
 def validate_author_execution(view, batch, call, done):
+    from .proposal_delivery import validate_author_execution as validate_plan_execution
+    if validate_plan_execution(view, batch, call, done):
+        return
     from .proposal_condition_runtime import validate_execution
     if validate_execution(view, batch, call, done):
         return

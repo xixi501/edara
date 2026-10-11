@@ -80,6 +80,8 @@ def test_second_candidate_and_independent_conditions_reach_method():
     assert len(proposer.model.calls) == 1
     assert len(reviewer.model.calls) == 1
     assert reviewer.model.calls[0]['inputs']['candidates'] == candidates
+    assert reviewer.model.calls[0]['inputs']['candidate_refs'] == {
+        item['candidate_id']: c.pc._digest(item) for item in candidates['candidates']}
     payload = FakeProposer().design_method()[0]
     method_model = Model(PROPOSER_IDENTITY, authored(payload))
     method_proposer = ProposalModelProposer(method_model, PROPOSER_IDENTITY,
@@ -136,3 +138,14 @@ def test_explicit_profile_replaces_only_new_native_skills():
     invalid = deepcopy(config); invalid['control']['target'] = 'exploratory-experiment'
     with pytest.raises(StateStoreError, match='proposal-prefix'):
         validate_config(invalid)
+
+
+def test_fixed_literature_requires_explicit_proposal_profile(tmp_path):
+    from test_fixed_literature import config as fixed_config
+    config = template('proposal-prefix', proposal_rubrics=True)
+    config['network']['mode'] = 'offline'
+    config['fixed_literature'] = fixed_config(tmp_path)
+    with pytest.raises(StateStoreError, match='explicit research-proposal'):
+        validate_config(config)
+    config['condition_aware_proposal'] = CONFIG
+    assert validate_config(config)['fixed_literature']['entries'] == config['fixed_literature']['entries']

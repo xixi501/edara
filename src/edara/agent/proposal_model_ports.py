@@ -271,7 +271,9 @@ class _ProposalModelPort:
                 originals = inputs.get('original_inputs', inputs)
                 materials = {key: originals[key] for key in ('candidate','parent','method','experiment') if key in originals}
                 request['upstream_coverage'] = coverage(materials)
-            request['instruction'] += ((' Independently compare both hypotheses at the same stage. Do not compare '
+            request['instruction'] += ((' Independently review the delivered research design and preserve unresolved '
+                'verification obligations. Return the specified direct review response, not an author alignment.')
+                if operation == 'review_research_proposal' else (' Independently compare both hypotheses at the same stage. Do not compare '
                 'an expanded method or completed experiment against an unexpanded hypothesis. Existing unknowns '
                 'are not refutations; preserve verification obligations. Return the specified direct response, '
                 'not an author alignment.') if independent else (' Apply the frozen stage-relative criteria before authoring. Return payload and '
@@ -513,9 +515,11 @@ class ProposalModelReviewer(_ProposalModelPort):
 
     def compare_hypotheses(self, *, anchor, evidence_view, candidates):
         from .proposal_condition_runtime import comparison_contract
+        from .proposal_contracts import _digest
         return self._call(system=_REVIEWER_SYSTEM, operation='compare_hypotheses',
             contract=comparison_contract(), inputs=dict(anchor=anchor, evidence_view=evidence_view,
-                candidates=candidates, revision_round=candidates['revision_round']),
+                candidates=candidates, revision_round=candidates['revision_round'],
+                candidate_refs={c['candidate_id']: _digest(c) for c in candidates['candidates']}),
             instruction='Independently check every adopted material use for both candidates against the original '
                 'conditions, supporting relations and counterevidence. Assess both under the exact same supplied '
                 'Rubrics criteria and choose by explained scientific merits, not list order. Unknown is allowed '
@@ -523,6 +527,7 @@ class ProposalModelReviewer(_ProposalModelPort):
                 'adopted mechanism cannot be selected. A resolution must quote an actual existing target_context, '
                 'adaptation or claim field in full; an enum cannot invent a repair. Select one eligible candidate, '
                 'request one targeted revision of exactly one candidate only at revision_round=0, or stop. '
+                'Copy each candidate_sha256 from candidate_refs; never calculate or guess a hash. '
                 'The comparison concerns hypotheses before method expansion, not final Proposal quality.')
 
     @staticmethod

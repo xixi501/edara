@@ -120,7 +120,8 @@ def derive_completion(view):
         and e['skill_result']['status'] == 'completed']
     reviews = [e for e in executions if e['skill_invocation']['capability_id'] == DESIGN_REVIEW_CAPABILITY]
     if not reviews:
-        raise StateStoreError('Research proposal delivery requires a committed independent Review.')
+        from .run_control import CompletionMaterialsUnavailable
+        raise CompletionMaterialsUnavailable('Research proposal delivery requires a committed independent Review.')
     review = reviews[-1]
     inputs = review['skill_invocation']['inputs']
     hashes = {key: inputs[key + '_sha256'] for key in ('candidate', 'method', 'experiment_plan', 'evidence_view')}

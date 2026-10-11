@@ -11,7 +11,7 @@ from edara.llm.client import LLMClient
 from evaluation import ai_idea_bench as bench
 from evaluation import ai_idea_bench_judging as judging
 from budget_fixture import _policy, BASE_URL
-from test_ai_idea_bench import case, packet
+from test_ai_idea_bench import case, packet, evidence_diagnostics, specificity_diagnostics
 
 
 def setup(tmp_path, monkeypatch, *, unknown=False, invalid=False, scope=6_000_000):
@@ -29,7 +29,7 @@ def setup(tmp_path, monkeypatch, *, unknown=False, invalid=False, scope=6_000_00
     p = packet()
     projected = bench.project_packet_unchecked(p)
     submission = dict(schema_version=bench.SUBMISSION, output={k:projected[k] for k in ('Motivation', 'Experiment')},
-        review_status='open_issues', selected_candidate_id='selected')
+        source_evidence=projected['source_evidence'], review_status='open_issues', selected_candidate_id='selected')
     monkeypatch.setattr(judging, 'build_submission', lambda view:deepcopy(submission))
     sent = []
     class Response(io.BytesIO):
@@ -44,9 +44,13 @@ def setup(tmp_path, monkeypatch, *, unknown=False, invalid=False, scope=6_000_00
             raise TimeoutError('Synthetic missing response')
         instruction = payload['messages'][0]['content']
         if '"motivation_similarity"' in instruction:
-            answer = dict(motivation_similarity=dict(rating=0 if invalid else 2, explanation='motivation'))
+            diagnostics = evidence_diagnostics('no_issues_found')
+            if payload['model'] == 'model-a':
+                diagnostics['evidence_use'].update(status='issues_found', findings=[dict(claim='Mechanism transfers',
+                    use_id='use-main', evidence_ids=['evidence-a'], reason='Source condition is missing from target claim')])
+            answer = dict(motivation_similarity=dict(rating=0 if invalid else 2, explanation='motivation'), diagnostics=diagnostics)
         elif '"experiment_plan_similarity"' in instruction:
-            answer = dict(experiment_plan_similarity=dict(rating=4, explanation='method'))
+            answer = dict(experiment_plan_similarity=dict(rating=4, explanation='method'), diagnostics=specificity_diagnostics())
         else:
             answer = dict(motivation=dict(alignment=3, comments='topic'), experiment_plan=dict(alignment=4, comments='topic'))
         return Response(json.dumps(dict(model='MODEL-B' if payload['model']=='model-b' else payload['model'],
@@ -72,6 +76,8 @@ def test_two_families_six_scores_alias_and_replay_without_new_billing(case, tmp_
     assert report['review_status'] == 'open_issues' and report['experiment_status'] == 'not_run'
     assert report['outcomes'][1]['score']['motivation_similarity']['rating'] == 2
     assert report['outcomes'][2]['score']['experiment_plan_similarity']['rating'] == 4
+    assert report['outcomes'][1]['score']['diagnostics']['evidence_use']['status'] == 'issues_found'
+    assert report['outcomes'][4]['score']['diagnostics']['evidence_use']['status'] == 'no_issues_found'
     replay = run(case, config, tmp_path, replay_only=True)
     assert replay['status'] == 'completed' and len(sent) == 6
     assert all(o['observations'][0]['response_reused'] for o in replay['outcomes'])

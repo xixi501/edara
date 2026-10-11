@@ -65,12 +65,37 @@ def packet():
         completion=dict(schema_version='edara.research-proposal-completion/v1', verdict='research_proposal_reviewed',
             review_status='open_issues', experiment_status='not_run', material_refs={}),
         materials=dict(anchor=dict(research_question='Question', gap={'limitation':'Known limitation'}),
-            candidate=dict(candidate_id='selected', mechanism='Mechanism', assumptions=['Condition']),
+            candidate=dict(candidate_id='selected', mechanism='Mechanism', assumptions=['Condition'],
+                material_uses=[dict(use_id='use-main', evidence_ids=['evidence-a'], claim='Mechanism transfers', source_condition='Measured condition')]),
             candidates=dict(candidates=[dict(candidate_id='selected'), dict(candidate_id='rival', mechanism='RIVAL_ONLY')]),
             method=dict(formalism='Algorithm', baseline_difference='Change'),
             experiment_plan=dict(claim='Claim', metrics=['Metric'], source_state_ref='HIDDEN_STATE'),
             comparison=dict(selected_candidate_id='selected', rationale='INTERNAL_SELECTION'),
-            issue_ledger={'message':'INTERNAL_REVIEW'}, evidence_view={}))
+            issue_ledger={'message':'INTERNAL_REVIEW'}, evidence_view=dict(evidence=[dict(
+                evidence_id='evidence-a', target_atom_id='atom-a', relation='supports',
+                source_statement='Mechanism works under a condition.', source_quote='Observed under the measured condition.',
+                status='INTERNAL_ACCEPTED', source_context=dict(
+                    atom=dict(atom_id='atom-a', technical_atom=dict(mechanism='Mechanism', condition='Measured condition',
+                        expected_effect='Observed effect', source_quote='Observed under the measured condition.',
+                        source_clause='under the measured condition', limitation_notes='Transfer unmeasured',
+                        reviewer='INTERNAL_ATOM_REVIEW')),
+                    statement=dict(statement_id='statement-a', candidate_id='paper-a', chunk_id='chunk-a',
+                        char_start=0, char_end=38, qualifiers=['development-only'], reviewer='INTERNAL_STATEMENT_REVIEW')))],
+                evidence_status='INTERNAL_ESTABLISHED', limitations=['INTERNAL_VIEW_CONCLUSION'])))
+
+
+def projected_submission():
+    projected = bench.project_packet_unchecked(packet())
+    return dict(output={k:projected[k] for k in ('Motivation', 'Experiment')}, source_evidence=projected['source_evidence'])
+
+
+def evidence_diagnostics(status='unknown'):
+    return {name:dict(status=status, reason='Limited to provided source excerpts', findings=[])
+            for name in ('evidence_use', 'unknown_premises')}
+
+
+def specificity_diagnostics():
+    return dict(specificity=dict(status='unknown', reason='Needs assessment', findings=[]))
 
 
 def test_submission_requires_native_loader_and_no_review_or_rival_in_prompts(case, monkeypatch):
@@ -87,19 +112,74 @@ def test_submission_requires_native_loader_and_no_review_or_rival_in_prompts(cas
     public, private = bench.prepare_case(case)
     for metric in judging.METRICS:
         prompt = json.dumps(judging.judge_messages(public, private, submission, metric))
-        assert all(s not in prompt for s in ('INTERNAL_REVIEW', 'INTERNAL_SELECTION', 'RIVAL_ONLY', 'HIDDEN_STATE', 'open_issues'))
+        assert all(s not in prompt for s in ('INTERNAL_', 'RIVAL_ONLY', 'HIDDEN_STATE', 'open_issues'))
     p['completion']['experiment_status'] = 'completed'
     with pytest.raises(StateStoreError):
         bench.build_submission('verified_view')
 
 
 def test_score_dimensions_do_not_repeat_official_swapped_igi_labels():
-    motivation = dict(motivation_similarity=dict(rating=2, explanation='motivation'))
-    experiment = dict(experiment_plan_similarity=dict(rating=4, explanation='method'))
-    assert judging.validate_score(motivation, 'motivation_similarity') == motivation
-    assert judging.validate_score(experiment, 'experiment_plan_similarity') == experiment
+    submission = projected_submission()
+    motivation = dict(motivation_similarity=dict(rating=2, explanation='motivation'), diagnostics=evidence_diagnostics())
+    experiment = dict(experiment_plan_similarity=dict(rating=4, explanation='method'), diagnostics=specificity_diagnostics())
+    assert judging.validate_score(motivation, 'motivation_similarity', submission=submission) == motivation
+    assert judging.validate_score(experiment, 'experiment_plan_similarity', submission=submission) == experiment
     with pytest.raises(StateStoreError):
-        judging.validate_score(experiment, 'motivation_similarity')
+        judging.validate_score(experiment, 'motivation_similarity', submission=submission)
     for invalid in (True, 0, 6, 1.5):
         with pytest.raises(StateStoreError):
-            judging.validate_score(dict(motivation_similarity=dict(rating=invalid, explanation='x')), 'motivation_similarity')
+            judging.validate_score(dict(motivation_similarity=dict(rating=invalid, explanation='x'),
+                diagnostics=evidence_diagnostics()), 'motivation_similarity', submission=submission)
+
+
+def test_actual_v5_source_projection_keeps_conditions_quotes_and_qualifiers():
+    from edara.agent.proposal_evidence_v5 import build
+    from test_proposal_rubrics import conditional_sources
+    base, read = conditional_sources(relation_kind='bounds')
+    view = build(base, read)
+    row = view['evidence'][0]
+    projected = bench.project_source_evidence(view)['entries'][0]
+    assert projected['relation'] == 'bounds'
+    assert projected['source_quote'] == row['source_quote']
+    assert projected['atom']['condition'] == row['source_context']['atom']['technical_atom']['condition']
+    assert projected['statement_context']['qualifiers'] == ['development-only']
+    assert not {'status', 'evidence_ref', 'artifact_ref'} & projected.keys()
+
+
+def test_diagnostics_cannot_invent_references_or_claim_no_errors_without_sources():
+    submission = projected_submission()
+    diagnostics = evidence_diagnostics()
+    finding = dict(claim='Mechanism transfers', use_id='use-main', evidence_ids=['evidence-a'], reason='Condition absent')
+    diagnostics['evidence_use'].update(status='issues_found', findings=[finding])
+    judging.validate_diagnostics(diagnostics, 'motivation_similarity', submission)
+    for field, invalid in (('use_id', 'invented-use'), ('evidence_ids', ['invented-evidence'])):
+        changed = deepcopy(diagnostics); changed['evidence_use']['findings'][0][field] = invalid
+        with pytest.raises(StateStoreError, match='reference'):
+            judging.validate_diagnostics(changed, 'motivation_similarity', submission)
+    submission['source_evidence']['entries'] = []
+    with pytest.raises(StateStoreError, match='No source material'):
+        judging.validate_diagnostics(evidence_diagnostics('no_issues_found'), 'motivation_similarity', submission)
+    judging.validate_diagnostics(evidence_diagnostics('not_assessable'), 'motivation_similarity', submission)
+
+
+def test_specificity_diagnostics_locate_existing_plan_containers():
+    submission = projected_submission()
+    diagnostics = dict(specificity=dict(status='underspecified', reason='Repetition unspecified', findings=[
+        dict(path='/experiment_plan', claim='Measure metric', missing_detail='Number of repetitions')]))
+    judging.validate_diagnostics(diagnostics, 'experiment_plan_similarity', submission)
+    diagnostics['specificity']['findings'][0]['path'] = '/experiment_plan/invented/child'
+    with pytest.raises(StateStoreError, match='reference'):
+        judging.validate_diagnostics(diagnostics, 'experiment_plan_similarity', submission)
+
+
+def test_wire_whitelist_strips_extra_source_metadata(case):
+    public, private = bench.prepare_case(case)
+    submission = projected_submission()
+    submission['source_evidence']['reviewer'] = 'INTERNAL_REVIEW'
+    submission['source_evidence']['entries'][0]['status'] = 'INTERNAL_ACCEPTED'
+    submission['source_evidence']['entries'][0]['atom']['review'] = 'INTERNAL_ATOM_REVIEW'
+    wire = judging.judge_messages(public, private, submission, 'motivation_similarity')
+    body = json.loads(wire[1]['content'])
+    assert 'INTERNAL_' not in json.dumps(body)
+    assert body['source_evidence']['entries'][0]['statement_context']['qualifiers'] == ['development-only']
+    assert 'diagnostics' in wire[0]['content']

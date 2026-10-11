@@ -18,7 +18,7 @@ DATASET_REVISION = 'cb12b01afaf1cc96bb5151c7ab4ffdd2eb8aa705'
 CODE_REVISION = '4ea6390491a7452118092e170e1e4af6606481ae'
 SOURCE_SHA256 = '92a7bb707b9e65ca561c6639e2fcbbab14a2d961656a36e71f560f58fac9c238'
 SCHEMA = 'edara.ai-idea-bench-case/v1'
-SUBMISSION = 'edara.ai-idea-bench-submission/v1'
+SUBMISSION = 'edara.ai-idea-bench-submission/v2'
 SETTING = 'fixed-inspiration-fulltext-selected-proposal'
 
 
@@ -125,6 +125,31 @@ METHOD_FIELDS = ('mechanism', 'inputs', 'outputs', 'intervention_location', 'bas
 # Scientific experiment fields are preserved, control-plane bindings are removed.
 PLAN_METADATA = {'schema_version', 'plan_id', 'candidate_sha256', 'method_sha256',
                  'source_state_ref', 'scope_state_ref_sha256', 'policy_view_sha256', 'evidence_view_sha256'}
+SOURCE_FIELDS = ('evidence_id', 'target_atom_id', 'relation', 'source_statement', 'source_quote')
+ATOM_FIELDS = ('mechanism', 'condition', 'expected_effect', 'source_quote', 'source_clause', 'limitation_notes')
+STATEMENT_FIELDS = ('statement_id', 'candidate_id', 'chunk_id', 'char_start', 'char_end', 'qualifiers')
+
+
+def project_source_evidence(evidence_view):
+    """Copy source-bearing fields only; no Review, selection, or acceptance labels.
+
+    Atom assertions, source statements and relations remain claims to inspect;
+    only quoted passages are presented as quotations. Missing v5 context stays
+    explicitly unavailable rather than becoming an empty list of limitations.
+    """
+    rows = []
+    for item in evidence_view.get('evidence', []):
+        row = {k: deepcopy(item[k]) for k in SOURCE_FIELDS}
+        context = item.get('source_context')
+        row['atom'] = (None if context is None else dict(atom_id=context['atom']['atom_id'],
+            **{k: deepcopy(context['atom']['technical_atom'][k]) for k in ATOM_FIELDS
+               if k in context['atom']['technical_atom']}))
+        row['statement_context'] = (None if context is None else
+            {k: deepcopy(context['statement'][k]) for k in STATEMENT_FIELDS})
+        rows.append(row)
+    return dict(schema_version='edara.ai-idea-bench-source-evidence/v1', entries=rows,
+        boundary='Only supplied excerpts and extracted assertions are available. '
+                 'Relations and atom assertions are proposed interpretations, not independent truth labels.')
 
 
 def project_packet_unchecked(packet):
@@ -139,7 +164,8 @@ def project_packet_unchecked(packet):
         hypothesis={k: deepcopy(candidate[k]) for k in CANDIDATE_FIELDS if k in candidate})
     experiment = dict(method={k: deepcopy(materials['method'][k]) for k in METHOD_FIELDS if k in materials['method']},
         experiment_plan={k: deepcopy(v) for k,v in materials['experiment_plan'].items() if k not in PLAN_METADATA})
-    return dict(validation='unchecked_projection', Motivation=motivation, Experiment=experiment)
+    return dict(validation='unchecked_projection', Motivation=motivation, Experiment=experiment,
+        source_evidence=project_source_evidence(materials['evidence_view']))
 
 
 def build_submission(view):
@@ -160,6 +186,7 @@ def build_submission(view):
         selection_diagnostic=deepcopy(packet['materials']['comparison']),
         candidate_count=len(packet['materials']['candidates']['candidates']),
         output=dict(Motivation=projected['Motivation'], Experiment=projected['Experiment']),
+        source_evidence=projected['source_evidence'],
         evaluation_unit='selected_complete_proposal', best_of_two=False,
         boundary='Internal comparison is a selection record, not an external best-of-two score.')
 

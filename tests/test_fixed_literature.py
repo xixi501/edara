@@ -49,3 +49,24 @@ def test_failed_source_is_retained_without_external_fallback(tmp_path):
     invalid['entries'][0]['metadata']['access_locations'] = [dict(provider='arxiv',
         location_type='arxiv_pdf', locator='https://arxiv.org/pdf/2308.04079', version='v1', license=None)]
     with pytest.raises(StateStoreError, match='fallback'): validate(invalid)
+
+
+def test_native_search_merge_acquires_normalized_frozen_identity(tmp_path):
+    from edara.agent.research_evidence_skills import _paper_from_provider_row, merge_paper_candidates
+    value = config(tmp_path)
+    row = value['entries'][0]['metadata']
+    row['doi'] = '10.48550/arXiv.2308.04079'
+    search = FixedLiterature(value)
+    found = [_paper_from_provider_row(metadata, provider='arxiv', query_id=query)
+        for query in ('query-a', 'query-b') for metadata in search.search('arxiv', {'text': query})]
+    candidate, = merge_paper_candidates(found)
+    assert candidate['doi'] == '10.48550/arxiv.2308.04079'
+    route, = candidate['access_locations']
+    port = FixedFullText(value)
+    assert port.fetch(candidate=candidate, route=route, max_bytes=1000)['data'].startswith(b'%PDF-')
+    for changed in (dict(candidate, doi='10.48550/arxiv.2301.00001'),
+                    dict(candidate, arxiv_id='2301.00001')):
+        with pytest.raises(StateStoreError, match='outside'):
+            port.fetch(candidate=changed, route=route, max_bytes=1000)
+    with pytest.raises(StateStoreError, match='outside'):
+        port.fetch(candidate=candidate, route=dict(route, version='v2'), max_bytes=1000)

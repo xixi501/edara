@@ -4,6 +4,8 @@
 
 使用 `template('proposal-prefix', proposal_rubrics=True, policy_source_context=True)`，另设 `condition_aware_proposal={schema_version:'edara.condition-aware-proposal-config/v1', delivery:'research_proposal', requirements:[...]}`。`requirements` 写任务的方案交付要求。固定参考实验再设置经校验的 `fixed_literature` 配置，绑定允许论文元数据、本地 PDF 哈希、文件大小与获取失败。不要把目标答案目录交给生成端；不配置 Subject、准备环境或实际实验任务。
 
+固定目录的论文身份采用与原生搜索、合并相同的规范化规则（例如 DOI 大小写）；获取仍要求全部稳定标识和版本路由匹配，且校验原 PDF 的路径、大小和 SHA256。新的条件感知 Proposal 配置只接纳其冻结角色、端点和定价表中明确登记的响应模型别名。工程恢复保留原请求、已收响应和费用，另建冻结源码目录，经原生 resume 绑定新实现；不得覆盖运行中的源码或借恢复重新计费已收响应。
+
 首例生成与审查共用独立美元 campaign，预先确定 run ID 并将其 scope 固定为最多 24,000,000 microusd；`ai-idea-bench-evaluation` scope 最多 6,000,000，总上限 30,000,000。主 policy 与 hard budget 采用同一总上限，各阶段实际发送仍受 scope 约束。冻结显式模型标识、单价来源日期、请求参数与调用上限，不能静默替换模型。生成 writer 关闭后才能开启评价 writer；旧 M4/JEV 不恢复，费用独立。
 
 先通过定向测试，再冻结 package 源码、评测脚本、topic、config、材料清单与实际运行标识。Windows 原生解析使用仓库外 ASCII 路径；Campaign 测试需设置 `EDARA_TEST_ROOT` 为仓库外 D 盘路径，并经 `python tools/test_runner.py run -- ...` 执行。保留首次失败及修复后的补验，不能把补验写成一次全绿。

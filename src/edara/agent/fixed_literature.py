@@ -80,11 +80,15 @@ class FixedLiterature:
 class FixedFullText:
     def __init__(self, config):
         self.config = validate(config)
+        from .research_evidence_skills import _paper_from_provider_row
+        self.entries = [(entry, _paper_from_provider_row(entry['metadata'],
+            provider=entry['provider'], query_id='fixed-catalogue'))
+            for entry in self.config['entries']]
 
     def fetch(self, *, candidate, route, max_bytes):
-        entries = [e for e in self.config['entries'] if e['fulltext'] is not None
-            and route in e['metadata']['access_locations']
-            and all(candidate.get(key) == e['metadata'].get(key) for key in ('doi', 'arxiv_id', 'openalex_id'))]
+        entries = [e for e, paper in self.entries if e['fulltext'] is not None
+            and route in paper['access_locations']
+            and all(candidate.get(key) == paper.get(key) for key in ('doi', 'arxiv_id', 'openalex_id'))]
         if len(entries) != 1:
             raise StateStoreError('Acquisition is outside the frozen reference set.')
         fulltext = entries[0]['fulltext']

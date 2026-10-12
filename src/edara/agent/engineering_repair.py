@@ -14,6 +14,9 @@ from .store_v2 import (AgentStateStoreV2, CommitBatch, ObjectRef, StateRef,
     StateStoreError, StateUpdate, canonical_bytes, digest, _checked_path)
 
 CONTINUATION_WIRE = 'edara.checkpoint-continuation/v7'
+CONTINUATION_RESPONSE = 'edara.checkpoint-continuation/v9'
+PREVIEW_RESPONSE = 'edara.engineering-repair-preview/v5'
+RESPONSE_REPAIR = 'edara.engineering-repair/v5'
 PREVIEW_WIRE = 'edara.engineering-repair-preview/v4'
 CONTINUATION = 'edara.checkpoint-continuation/v4'
 CONTINUATION_PROGRESS = 'edara.checkpoint-continuation/v5'
@@ -32,7 +35,7 @@ def _records(view, *, metadata=False):
     rows = [(seq, view.continuation_metadata(ref) if metadata else json.loads(view.read_blob(ref)))
         for seq, ref in continuation_refs(view)]
     return [(seq, row) for seq, row in rows
-        if row.get('schema_version') in {CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_HELD, CONTINUATION_WIRE}]
+        if row.get('schema_version') in {CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_HELD, CONTINUATION_WIRE, CONTINUATION_RESPONSE}]
 
 
 def _repairs(view):
@@ -97,7 +100,7 @@ def seed_for_invocation(view, call):
         return None
     branch_sequence, selected = applicable[0]
     row = json.loads(view.read_blob(selected))
-    if row['schema_version'] not in {CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_WIRE} or row['repair']['schema_version'] == HELD_REPAIR or not _matches(row, call):
+    if row['schema_version'] not in {CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_WIRE, CONTINUATION_RESPONSE} or row['repair']['schema_version'] == HELD_REPAIR or not _matches(row, call):
         return None
     candidates = [view.read_object(ref)['invocation'] for key, ref in view.references('skill_invocations')
                   if key != row['repair']['source_invocation_id']
@@ -266,6 +269,8 @@ def _held_design_frontier(view, work_policy, calls):
 
 
 def _continuation_schema(repair, wire_encoding=None):
+    if repair['schema_version'] == RESPONSE_REPAIR:
+        return CONTINUATION_RESPONSE
     if wire_encoding is not None:
         return CONTINUATION_WIRE
     return (CONTINUATION_HELD if repair['schema_version'] == HELD_REPAIR else
@@ -273,13 +278,15 @@ def _continuation_schema(repair, wire_encoding=None):
 
 
 def _preview_schema(repair, wire_encoding=None):
+    if repair['schema_version'] == RESPONSE_REPAIR:
+        return PREVIEW_RESPONSE
     if wire_encoding is not None:
         return PREVIEW_WIRE
     return (PREVIEW_HELD if repair['schema_version'] == HELD_REPAIR else
         PREVIEW_PROGRESS if repair.get('work_policy') else PREVIEW)
 
 
-def _frontier(view, target_specs, work_policy=None, *, allow_held_design=False):
+def _frontier(view, target_specs, work_policy=None, *, allow_held_design=False, response_recovery=None):
     control = view.get('run_control', 'current')
     unstarted = pending_repair(view) if control and control['reason_code'] == 'engineering_repair_restored' else None
     restored = unstarted is not None and unstarted['prepared_ref'] is None
@@ -316,10 +323,18 @@ def _frontier(view, target_specs, work_policy=None, *, allow_held_design=False):
     invocation_id, invocation_ref = unfinished[0]
     prepared = view.read_object(invocation_ref)
     call = prepared['invocation']
-    if call['capability_id'] == 'proposal.design.review':
+    if call['capability_id'] == 'proposal.design.review' and response_recovery is None:
         from .retained_review import frontier
         return frontier(view, invocation_ref, target_specs, work_policy, calls)
-    if call['capability_id'] not in CAPABILITIES:
+    response_capabilities = {'proposal.hypothesis.select', 'proposal.method.design',
+        'proposal.experiment.design', 'proposal.design.review'}
+    if response_recovery is not None:
+        from .proposal_delivery import enabled
+        if not enabled(view) or call['capability_id'] not in response_capabilities:
+            raise StateStoreError('Response recovery requires the original research-Proposal boundary.')
+        if any('response_window' in row['repair'] for _, row in _records(view)):
+            raise StateStoreError('This case already used its explicit response recovery window.')
+    elif call['capability_id'] not in CAPABILITIES:
         raise StateStoreError('Engineering repair only supports Proposal design and linked revision.')
     if view.get('plan_nodes', call['plan_node_id'])['node']['state'] != 'ready':
         raise StateStoreError('The original scientific node is no longer a ready compatible operation.')
@@ -339,9 +354,10 @@ def _frontier(view, target_specs, work_policy=None, *, allow_held_design=False):
     target = [spec for spec in target_specs if spec['capability_id'] == call['capability_id']]
     if len(target) != 1:
         raise StateStoreError('Engineering repair target Skill is missing or ambiguous.')
-    from .proposal_repair_seed import build_repair_seed
-    seed = build_repair_seed(view, invocation_id, target_spec=target[0])
-    if work_policy is not None:
+    from .proposal_repair_seed import build_repair_seed, build_response_seed
+    seed = (build_response_seed(view, invocation_id, response_recovery) if response_recovery is not None
+        else build_repair_seed(view, invocation_id, target_spec=target[0]))
+    if work_policy is not None and response_recovery is None:
         from .research_work_policy import validate
         validate(work_policy)
         if seed.get('work_policy') != work_policy:
@@ -403,7 +419,16 @@ def _frontier(view, target_specs, work_policy=None, *, allow_held_design=False):
         superseded_calls.append(key)
     lineage = (previous['lineage_id'] if previous is not None else 'repair-lineage-' + digest(dict(
         run_id=view.state_ref.run_id, source_invocation_id=invocation_id)))
-    return dict(schema_version='edara.engineering-repair/v2' if work_policy else REPAIR,
+    response_window = None
+    if response_recovery is not None:
+        from .proposal_response_protocol import DELIVERY
+        response_window = dict(schema_version=DELIVERY,
+            window_id='response-window-' + digest(dict(lineage_id=lineage, source_state_ref=view.state_ref.as_dict())),
+            source_state_ref=view.state_ref.as_dict(), source_call_id=seed['source_call_id'],
+            diagnostic_questions=deepcopy(seed['diagnostic_questions']), assisted_development=True,
+            max_stage_remedies=1)
+    return dict(schema_version=RESPONSE_REPAIR if response_window else 'edara.engineering-repair/v2' if work_policy else REPAIR,
+        **({'response_window': response_window} if response_window else {}),
         **({'work_policy': deepcopy(work_policy)} if work_policy else {}), lineage_id=lineage, source_invocation_id=invocation_id,
         source_invocation_ref=invocation_ref.as_dict(), source_turn_id=turn_id,
         source_turn_ref=turn_ref.as_dict(), plan_node_id=call['plan_node_id'],
@@ -435,7 +460,7 @@ def checkpoint_repair_blocker(view):
     return None
 
 
-def preview(store, changes, new_sources, *, reason, work_policy=None, wire_encoding=None):
+def preview(store, changes, new_sources, *, reason, work_policy=None, wire_encoding=None, response_recovery=None):
     from . import stage_checkpoints as cp, model_recovery, stage_boundary
     from .runtime import skill_specs
     view = store.view()
@@ -452,13 +477,13 @@ def preview(store, changes, new_sources, *, reason, work_policy=None, wire_encod
     selected_policy = effective(view) if work_policy is None else validate(work_policy)
     configured = dict(config, work_policy=selected_policy) if selected_policy else config
     specs = cp.validate_skill_specs(skill_specs(configured))
-    repair = _frontier(view, specs, selected_policy, allow_held_design=True)
+    repair = _frontier(view, specs, selected_policy, allow_held_design=True, response_recovery=response_recovery)
     if (repair['schema_version'] == HELD_REPAIR
             and cp.check_changes(changes, cp.effective_sources(view), new_sources, 'design_ready')):
         raise StateStoreError('Source upgrade invalidates the retained reviewed design.')
     controls = dict(model_recovery=model_recovery.continuation_snapshot(view, compact=True),
                     stage_boundary=stage_boundary.continuation_snapshot(view, retained_view=view, compact=True))
-    if controls['stage_boundary'] is None or controls['stage_boundary']['until'] != 'design_ready':
+    if response_recovery is None and (controls['stage_boundary'] is None or controls['stage_boundary']['until'] != 'design_ready'):
         raise StateStoreError('Engineering repair requires the design discussion stop boundary.')
     receipt = _checked_path(Path(campaign['directory']) / 'research.json').read_bytes()
     manifest = _checked_path(Path(campaign['directory']) / 'campaign.json').read_bytes()
@@ -486,11 +511,15 @@ def validate_transition(view, batch):
     fields = {'schema_version', 'branch_id', 'source_head', 'changes', 'new_sources', 'parent_scope',
         'created_at', 'inherited_controls', 'skill_specs', 'repair', 'campaign_claim', 'preview_sha256', 'reason',
         'campaign_receipt_sha256'}
-    if row.get('schema_version') == CONTINUATION_WIRE:
+    if row.get('schema_version') == CONTINUATION_WIRE or row.get('schema_version') == CONTINUATION_RESPONSE and 'wire_encoding' in row:
         from .context_wire_policy import validate as validate_wire
         validate_wire(row.get('wire_encoding'))
         fields.add('wire_encoding')
-    if (set(row) != fields or row['schema_version'] not in {CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_HELD, CONTINUATION_WIRE}
+    if row.get('schema_version') == CONTINUATION_RESPONSE:
+        fields.add('source_ancestor_scopes')
+        if row.get('source_ancestor_scopes') != cp.ancestor_scopes(view):
+            raise StateStoreError('Response continuation changed its budget ancestry.')
+    if (set(row) != fields or row['schema_version'] not in {CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_HELD, CONTINUATION_WIRE, CONTINUATION_RESPONSE}
             or row['branch_id'] != item.key or not item.key.startswith('continuation-')
             or view.reference('checkpoint_continuations', item.key) is not None
             or row['source_head'] != view.state_ref.as_dict()
@@ -505,13 +534,15 @@ def validate_transition(view, batch):
     held = row['repair']['schema_version'] == HELD_REPAIR
     if held and cp.check_changes(row['changes'], cp.effective_sources(view), row['new_sources'], 'design_ready'):
         raise StateStoreError('Source upgrade invalidated the retained reviewed design.')
-    if row['repair'] != _frontier(view, specs, selected_policy, allow_held_design=held):
+    recovery = None if row['schema_version'] != CONTINUATION_RESPONSE else {
+        key: row['repair']['response_window'][key] for key in ('source_call_id', 'diagnostic_questions')}
+    if row['repair'] != _frontier(view, specs, selected_policy, allow_held_design=held, response_recovery=recovery):
         raise StateStoreError('Engineering repair altered its original drafts, counts or scientific selection.')
     saved_recovery = row['inherited_controls'].get('model_recovery')
     compact = isinstance(saved_recovery, dict) and saved_recovery.get('schema_version') == model_recovery.HANDOFF_SCHEMA
     expected_controls = dict(model_recovery=model_recovery.continuation_snapshot(view, compact=compact),
         stage_boundary=stage_boundary.continuation_snapshot(view, retained_view=view, compact=(row['inherited_controls']['stage_boundary'] or {}).get('schema_version') == 'edara.stage-boundary-handoff/v2'))
-    if row['inherited_controls'] != expected_controls or expected_controls['stage_boundary'] is None:
+    if row['inherited_controls'] != expected_controls or (recovery is None and expected_controls['stage_boundary'] is None):
         raise StateStoreError('Engineering repair changed its inherited operational boundaries.')
     receipt_hash = row['campaign_receipt_sha256']
     if (not isinstance(receipt_hash, str) or len(receipt_hash) != 64
@@ -562,7 +593,7 @@ def apply(store, report, destination, *, created_at, audit_cache_dir=None, audit
     if not owns_lock:
         store._lock_writer()
     try:
-        if (report.get('schema_version') not in {PREVIEW, PREVIEW_PROGRESS, PREVIEW_HELD, PREVIEW_WIRE}
+        if (report.get('schema_version') not in {PREVIEW, PREVIEW_PROGRESS, PREVIEW_HELD, PREVIEW_WIRE, PREVIEW_RESPONSE}
                 or report.get('preview_sha256') != digest({k:v for k,v in report.items() if k != 'preview_sha256'})
                 or report.get('source_head') != store.head().as_dict()):
             raise StateStoreError('Engineering repair source or preview changed; preview again.')
@@ -583,7 +614,9 @@ def apply(store, report, destination, *, created_at, audit_cache_dir=None, audit
                 if (target_candidate == source_directory or source_directory in target_candidate.parents
                         or target_candidate.exists()):
                     raise StateStoreError('Engineering repair requires a new destination outside its source run.')
-                if report != preview(store, report['changes'], package_sources(), reason=report['reason'], work_policy=report['repair'].get('work_policy'), wire_encoding=report.get('wire_encoding')):
+                recovery = None if report['repair']['schema_version'] != RESPONSE_REPAIR else {
+                    key: report['repair']['response_window'][key] for key in ('source_call_id', 'diagnostic_questions')}
+                if report != preview(store, report['changes'], package_sources(), reason=report['reason'], work_policy=report['repair'].get('work_policy'), wire_encoding=report.get('wire_encoding'), response_recovery=recovery):
                     raise StateStoreError('Engineering repair source, code, ledger or preview changed; preview again.')
             elif (existing['source_head'] != report['source_head']
                   or existing['preview_sha256'] != report['preview_sha256']):
@@ -628,14 +661,18 @@ def apply(store, report, destination, *, created_at, audit_cache_dir=None, audit
                     break
                 number += 1
             reference = StateRef.parse(report['source_head'])
+            response_continuation = report['repair']['schema_version'] == RESPONSE_REPAIR
             source_audit = None
-            if audit_cache_dir is not None:
+            if response_continuation:
+                source_audit = store.copy_prefix_for_replay(staging, reference, retain_head_projections=True)
+            elif audit_cache_dir is not None:
                 source_audit = store.verify(expected_head=reference, audit_cache_dir=audit_cache_dir, audit_progress=audit_progress)
                 store.copy_prefix_for_replay(staging, reference, audit_cache_dir=audit_cache_dir)
             else:
                 store.copy_prefix_for_replay(staging, reference)
             with AgentStateStoreV2.open(staging, codecs=tuple(store._codecs.values()),
-                    validators=store._validators, writable=True, rebuild_projections=True,
+                    validators=store._validators, writable=True, rebuild_projections=not response_continuation,
+                    audit_on_open=not response_continuation,
                     expected_head=reference, allow_codec_superset=True,
                     audit_cache_dir=audit_cache_dir, audit_progress=audit_progress) as child:
                 prefix_audit = child.opening_audit
@@ -648,6 +685,7 @@ def apply(store, report, destination, *, created_at, audit_cache_dir=None, audit
                     snapshot=controls['stage_boundary'], branch_id=branch_id,
                     source_head=report['source_head'], created_at=claim['created_at'])]
                 row = dict(schema_version=_continuation_schema(report['repair'],report.get('wire_encoding')),
+                    **({'source_ancestor_scopes': ancestor_scopes(store.view())} if response_continuation else {}),
                     **({'wire_encoding':report['wire_encoding']} if 'wire_encoding' in report else {}), branch_id=branch_id,
                     source_head=report['source_head'], changes=report['changes'], new_sources=report['new_sources'],
                     parent_scope=report['source_scope'], created_at=claim['created_at'],
@@ -660,11 +698,13 @@ def apply(store, report, destination, *, created_at, audit_cache_dir=None, audit
                 child.commit(reference, CommitBatch((*paused.updates,
                     StateUpdate('checkpoint_continuations', branch_id, ref),
                     *(u for u in inherited if u is not None)), reason='engineering_repair_restored'))
-                audit = child.verify(audit_cache_dir=audit_cache_dir, audit_progress=audit_progress)
+                audit = child.verify(incremental=True) if response_continuation else child.verify(audit_cache_dir=audit_cache_dir, audit_progress=audit_progress)
                 result = dict(schema_version='edara.engineering-repair-result/v1', branch_id=branch_id,
                     source_head=report['source_head'], state_ref=child.head().as_dict(), status='paused',
                     destination=str(target), campaign_claim=claim, prefix_audit=prefix_audit, audit=audit,
                     new_model_calls=0, capacity_reauthorization_required=True)
+                if response_continuation:
+                    result.update(audit_scope='checkpoint_integrity_and_new_transition', final_full_audit_required=True)
                 if audit_changes is not None:
                     result.update(publication_audit_changes=audit_changes, execution_source_repair_required=True)
                 if source_audit is not None:
@@ -673,7 +713,7 @@ def apply(store, report, destination, *, created_at, audit_cache_dir=None, audit
             atomic_write_json(staging / 'control' / 'checkpoint-restored.json', result)
             (staging / 'control' / 'checkpoint-building.json').unlink()
             staging.rename(target)
-            if audit_cache_dir is not None:
+            if audit_cache_dir is not None and not response_continuation:
                 child.publish_audit_cache(audit_cache_dir, run_dir=target)
             return result
     finally:

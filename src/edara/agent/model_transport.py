@@ -743,6 +743,18 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         prepared = view.get("skill_invocations", self._operation_prefix)
         return None if prepared is None else seed_for_invocation(view, prepared["invocation"])
 
+    def proposal_response_contract_enabled(self):
+        """A prepared invocation owns its source version, including on replay."""
+        from .store_v2 import StateRef
+        view = self.transport.journal.store.view()
+        prepared = view.get('skill_invocations', self._operation_prefix)
+        if prepared is None:
+            return False
+        source = view.at(StateRef.parse(prepared['invocation']['source_state_ref']))
+        from .proposal_delivery import enabled
+        return (enabled(source) and
+            'agent/proposal_response_protocol.py' in source.source_manifest.get('package_sources', {}))
+
     def delivery_profile(self):
         view = self.transport.journal.store.view()
         prepared = view.get('skill_invocations', self._operation_prefix)
@@ -872,12 +884,26 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         from .output_feedback import repair_feedback
         view = journal.store.view()
         prepared = view.get('skill_invocations', self._operation_prefix)
+        from .proposal_delivery_admission import response_body, response_progress
+        response = response_body(prompt)
+        response_seed = None
+        if response is not None:
+            response['response_delivery'] = response_progress(view, operation, response)
+            from .engineering_repair import seed_for_invocation
+            from .proposal_repair_seed import RESPONSE_SEED, response_seed_input
+            seed = seed_for_invocation(view, prepared['invocation'])
+            if seed is not None and seed.get('schema_version') == RESPONSE_SEED:
+                response_seed = seed
+                response['development_feedback'] = response_seed_input(view, seed)
+            prompt = json.dumps(response, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
         from .research_revision import revision_system
         if _operation is None:
             system = revision_system(view, self._operation_prefix, system, role=self.role)
             from .evidence_need_context import model_system
             system = model_system(journal.store, prepared, system)
         feedback = None if prepared is None or _operation is not None or _proposal_max_tokens is not None else repair_feedback(view, prepared['invocation'])
+        if response_seed is not None:
+            feedback = None  # The explicit recovery carries one normalized draft and scientific questions.
         capacity_feedback = None
         if _proposal_max_tokens is not None and _proposal_max_tokens > self.parameters['max_tokens'] and self.output_capacity() is None:
             if not self.call_ids:
@@ -1057,6 +1083,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 raise StateStoreError('Complete readable Review exceeds its exact output/budget envelope.')
             parameters = dict(trial['parameters'])
         if existing is None:
+            from .proposal_delivery_admission import check_response_capacity
+            check_response_capacity(view, operation, prompt, context)
             capacity_adjustment = actual_capacity_audit(view, parameters, role=self.role,
                 feedback=capacity_feedback)
             call_id = journal.prepare(operation, context, parameters=parameters,
@@ -1144,5 +1172,16 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             composition = dict(schema_version=SCHEMA,call_id=call_id,
                 feedback_ref=view.reference('output_feedback',feedback['feedback_id']).as_dict(),payload_sha256=digest(payload))
             self.compositions.append(journal.store.put_object('output_composition',composition))
+        else:
+            from .proposal_response_protocol import VERSION
+            try:
+                body = json.loads(prompt.split('\n<output_correction>', 1)[0])
+            except (ValueError, TypeError):
+                body = {}
+            if isinstance(body, dict) and body.get('response_contract', {}).get('schema_version') == VERSION:
+                from .output_composition import normalized_output
+                payload, normalization = normalized_output(journal.store.view(), call_id, body['operation'])
+                if normalization is not None:
+                    self.compositions.append(journal.store.put_object('output_composition', normalization))
         self.last_payload = payload
         return payload, dict(receipt), dict(self.last_usage)

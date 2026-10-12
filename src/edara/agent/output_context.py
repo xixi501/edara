@@ -17,6 +17,10 @@ def plans_for(view, operation):
 def route(view, plan):
     call=view.get('model_calls',plan['call_id']) if plan.get('call_id') else None
     if call is not None:
+        from .proposal_delivery_admission import response_repair_available
+        available = response_repair_available(view, view.read_object(ObjectRef.parse(call['request_ref'])))
+        if available is not None:
+            return 'context.output_compact' if available else None
         from .preparation_delivery import repair_available
         if not repair_available(view,view.read_object(ObjectRef.parse(call['request_ref']))):return None
     # Compact regeneration has its own finite allowance; it never consumes the
@@ -51,6 +55,12 @@ def context_for(view, operation, *, limit=None):
     prior = plans_for(view, original)
     first = min(prior, key=lambda item: item[1]['state_ref']['sequence'])[1]
     snapshot = capsule_body(first['snapshot'])
+    from .proposal_delivery_admission import response_body
+    parsed = response_body(first['prompt'])
+    if parsed is not None:
+        # Keep the complete original capsule once, with its JSON query decoded
+        # as data instead of nesting and re-escaping the whole request string.
+        snapshot = dict(snapshot, query=parsed)
     prompt = canonical_json_bytes(dict(original_request=snapshot,
         output_instruction=INSTRUCTION)).decode().strip()
     from .research_memory import ContextBudgetExceeded

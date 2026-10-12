@@ -30,6 +30,8 @@ class View:
         return self.calls if collection=='model_calls' else ()
     def read_object(self, ref):
         return self.objects[ref]
+    def get(self, collection, key):
+        return self.objects.get(key)
 
 
 def op(index, invocation='original'):

@@ -1291,13 +1291,19 @@ class AgentStateStoreV2:
             self._audit_stats = None
             self._audit_progress = None
 
-    def copy_prefix_for_replay(self, destination: Path, reference: StateRef, *, audit_cache_dir=None):
+    def copy_prefix_for_replay(self, destination: Path, reference: StateRef, *, audit_cache_dir=None,
+                              retain_head_projections=False):
         """Copy an immutable prefix into an empty continuation directory.
 
         References retain their research identity. A separate, audited execution
         branch must be appended before this directory can be resumed.
         """
         from shutil import copyfile
+        projection_audit = None
+        if retain_head_projections:
+            if reference != self.head() or audit_cache_dir is not None:
+                raise StateStoreError('Projection-preserving copy requires the exact current head and no full-audit cache claim.')
+            projection_audit = self.verify(expected_head=reference, incremental=True)
         target = _checked_path(destination)
         if target == self.run_dir or self.run_dir in target.parents:
             raise StateStoreError('A continuation must be outside its source run.')
@@ -1316,9 +1322,10 @@ class AgentStateStoreV2:
         try:
             self._connection.backup(copied)
             copied.execute('BEGIN IMMEDIATE')
-            copied.execute('DELETE FROM current_state')
-            copied.execute('DELETE FROM state_versions')
-            copied.execute('DELETE FROM checkpoints')
+            if not retain_head_projections:
+                copied.execute('DELETE FROM current_state')
+                copied.execute('DELETE FROM state_versions')
+                copied.execute('DELETE FROM checkpoints')
             copied.execute('DELETE FROM events WHERE sequence>?', (reference.sequence,))
             # Only content reachable from retained events may enter the branch.
             objects = {r[0]: r for r in copied.execute('SELECT * FROM objects')}
@@ -1359,5 +1366,7 @@ class AgentStateStoreV2:
             # This is only the source business proof. The destination must still
             # scan all bytes/events and rebuild and check every projection.
             cache.write(reference, [ObjectRef.parse(row) for row in proof['dependencies']])
-        # Projections deliberately remain empty. The caller must open with
-        # rebuild_projections and a full audit before publishing the branch.
+        # Ordinary prefix restore rebuilds all projections. An explicit current-
+        # head continuation retains verified projections and audits its new
+        # transition; its final full business replay remains mandatory.
+        return projection_audit

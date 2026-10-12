@@ -160,7 +160,7 @@ def test_repair_successor_requires_exact_live_campaign_claim(monkeypatch, tmp_pa
     saved = dict(successor_scope='continuation-test',source_scope='old',preview_sha256='a'*64)
     monkeypatch.setattr(cp,'execution_scope',lambda view:'continuation-test')
     monkeypatch.setattr(repair,'_records',lambda view, **kwargs:[(100,dict(branch_id='continuation-test',campaign_claim=saved))])
-    store = SimpleNamespace(view=lambda:object(),run_dir=tmp_path)
+    store = SimpleNamespace(view=lambda:SimpleNamespace(references=lambda collection:()),run_dir=tmp_path)
     claims = []
     ledger = SimpleNamespace(assert_repair_owner=lambda *a,**kw:None,repair_claims=lambda:claims)
     with pytest.raises(StateStoreError,match='complete original campaign'):
@@ -181,7 +181,7 @@ def test_apply_refuses_a_copied_successor_before_claiming_another_branch(tmp_pat
         first = claim(ledger,tmp_path/'owner')
     later_head = StateRef('repair-test',25,'e'*64)
     store = SimpleNamespace(_writer_handle=object(),head=lambda:later_head,
-        view=lambda:object(),run_dir=tmp_path/'copied-old-successor')
+        view=lambda:SimpleNamespace(references=lambda collection:()),run_dir=tmp_path/'copied-old-successor')
     monkeypatch.setattr(repair,'_config',lambda view:dict(campaign=binding))
     monkeypatch.setattr(cp,'execution_scope',lambda view:first['successor_scope'])
     monkeypatch.setattr(cp,'ancestor_scopes',lambda view:['original'])

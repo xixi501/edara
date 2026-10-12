@@ -12,6 +12,71 @@ SCHEMA_V2 = 'edara.proposal-repair-seed/v2'
 SCHEMA_V3 = 'edara.proposal-repair-seed/v3'
 SCHEMA_V4 = 'edara.proposal-repair-seed/v4'
 SCHEMA_V5 = 'edara.proposal-repair-seed/v5'
+RESPONSE_SEED = 'edara.proposal-repair-seed/v6'
+
+
+def build_response_seed(view, invocation_id, recovery):
+    """Bind a complete prior draft to the unfinished four-stage responsibility."""
+    from .output_composition import normalized_output
+    from .output_context import scientific_prompt
+    operations = {'proposal.hypothesis.select': 'compare_hypotheses',
+        'proposal.method.design': 'design_method', 'proposal.experiment.design': 'design_research_plan',
+        'proposal.design.review': 'review_research_proposal'}
+    if not isinstance(recovery, dict) or set(recovery) != {'source_call_id', 'diagnostic_questions'}:
+        raise StateStoreError('Response recovery requires an explicit saved call and diagnostic questions.')
+    prepared = view.get('skill_invocations', invocation_id)
+    current = prepared['invocation']
+    operation = operations.get(current['capability_id'])
+    if operation is None:
+        raise StateStoreError('Response recovery is outside the four registered stages.')
+    call = view.get('model_calls', recovery['source_call_id'])
+    if call is None or call['phase'] not in {'received', 'committed'}:
+        raise StateStoreError('Response recovery requires a complete received source call.')
+    request = view.read_object(ObjectRef.parse(call['request_ref']))
+    original_id = request['operation_id'].split(':model:', 1)[0]
+    original = view.get('skill_invocations', original_id)
+    if (original is None or original['invocation']['inputs'] != current['inputs']
+            or original['invocation']['capability_id'] != current['capability_id']):
+        raise StateStoreError('Saved response is from different scientific inputs or responsibility.')
+    body = json.loads(scientific_prompt(view, request).split('\n<output_correction>', 1)[0])
+    if body.get('operation') != operation:
+        raise StateStoreError('Saved response operation differs from its recovery.')
+    payload, normalization = normalized_output(view, recovery['source_call_id'], operation)
+    if not isinstance(payload, dict):
+        raise StateStoreError('Response recovery has no complete object draft.')
+    questions = recovery['diagnostic_questions']
+    if not isinstance(questions, list) or not questions or len(questions) > 12:
+        raise StateStoreError('Response recovery needs one bounded set of diagnostic questions.')
+    for question in questions:
+        if (not isinstance(question, dict) or set(question) != {'question', 'source_refs'}
+                or not isinstance(question['question'], str) or not question['question'].strip()
+                or not isinstance(question['source_refs'], list) or not question['source_refs']):
+            raise StateStoreError('Diagnostic questions need concrete text and allowed source references.')
+        for source in question['source_refs']:
+            ref = ObjectRef.parse(source)
+            if ref.sha256 not in current['inputs'].values():
+                raise StateStoreError('Diagnostic question refers outside the original scientific inputs.')
+            view.read_object(ref)
+    return dict(schema_version=RESPONSE_SEED, source_invocation_id=invocation_id,
+        source_invocation_ref=view.reference('skill_invocations', invocation_id).as_dict(),
+        operation=operation, original_inputs_sha256=digest(current['inputs']),
+        source_call_id=recovery['source_call_id'], request_ref=call['request_ref'],
+        response_ref=call['response_ref'], payload_sha256=digest(payload),
+        normalization=normalization, diagnostic_questions=deepcopy(questions))
+
+
+def response_seed_input(view, seed):
+    from .output_composition import raw_payload, verify_normalization
+    if seed.get('schema_version') != RESPONSE_SEED:
+        raise StateStoreError('This is not an explicit response draft seed.')
+    payload = (raw_payload(view, seed['source_call_id']) if seed['normalization'] is None
+        else verify_normalization(view, seed['normalization']))
+    if digest(payload) != seed['payload_sha256']:
+        raise StateStoreError('Saved unvalidated draft changed.')
+    return dict(draft=payload, diagnostic_questions=deepcopy(seed['diagnostic_questions']),
+        instruction='This is an UNVALIDATED historical draft and development feedback, not Evidence or an accepted verdict. '
+        'Reassess the complete original materials independently. Check each question against its sources; '
+        'do not assume the question is correct or preserve a predetermined winner.')
 
 
 def validate_seed(seed):

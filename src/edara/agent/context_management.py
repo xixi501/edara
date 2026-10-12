@@ -69,6 +69,19 @@ def compressible_fields(plan):
     if body is None:
         return []
     query = body.get('query')
+    from .proposal_response_protocol import VERSION
+    if isinstance(query, dict) and query.get('response_contract', {}).get('schema_version') == VERSION:
+        return []  # This bounded response window permits lossless encoding, no paid helper loop.
+    if isinstance(query, dict) and isinstance(query.get('original_request'), dict):
+        original_query = query['original_request'].get('query')
+        if isinstance(original_query, str):
+            try:
+                original_query = json.loads(original_query)
+            except ValueError:
+                original_query = None
+        if (isinstance(original_query, dict)
+                and original_query.get('response_contract', {}).get('schema_version') == VERSION):
+            return []
     if isinstance(query, dict) and (
             query.get('inputs', {}).get('review_composition', {}).get('implementation') in {'proposal-review/v13','proposal-review/v14','proposal-review/v15'}
             or query.get('inputs', {}).get('composition', {}).get('implementation') in {'proposal-parts/v10', 'proposal-parts/v11'}):

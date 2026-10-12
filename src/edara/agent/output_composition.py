@@ -8,9 +8,27 @@ from .store_v2 import ObjectCodec, ObjectRef, StateStoreError, digest
 from .output_context import scientific_suffix, scientific_prompt
 
 SCHEMA = 'edara.model-output-composition/v1'
+NORMALIZED_SCHEMA = 'edara.model-output-composition/v2'
 
 
 def validate(value):
+    if isinstance(value, dict) and value.get('schema_version') == NORMALIZED_SCHEMA:
+        from .proposal_response_protocol import VERSION, NORMALIZATION, STAGES
+        fields = {'schema_version', 'normalization_schema', 'contract_version', 'operation',
+            'call_id', 'request_ref', 'response_ref', 'source_state_ref', 'raw_payload_sha256',
+            'payload_sha256', 'changes'}
+        if (set(value) != fields or value['normalization_schema'] != NORMALIZATION
+                or value['contract_version'] != VERSION or value['operation'] not in STAGES
+                or not isinstance(value['changes'], list) or not value['changes']):
+            raise StateStoreError('Response normalization fields differ.')
+        from .store_v2 import StateRef
+        StateRef.parse(value['source_state_ref'])
+        for name in ('request_ref', 'response_ref'):
+            ObjectRef.parse(value[name])
+        for name in ('raw_payload_sha256', 'payload_sha256'):
+            if not isinstance(value[name], str) or len(value[name]) != 64:
+                raise StateStoreError('Response normalization lacks payload identities.')
+        return value
     if (not isinstance(value,dict) or set(value) != {'schema_version','call_id','feedback_ref','payload_sha256'}
             or value['schema_version'] != SCHEMA or not isinstance(value['call_id'],str)
             or ObjectRef.parse(value['feedback_ref']).kind != 'output_feedback'
@@ -20,6 +38,41 @@ def validate(value):
 
 
 CODEC = ObjectCodec('output_composition',SCHEMA,validate,'artifact_json')
+NORMALIZED_CODEC = ObjectCodec('output_composition',NORMALIZED_SCHEMA,validate,'artifact_json')
+
+
+def normalized_output(view, call_id, operation):
+    """Derive an auditable value, without changing or accepting the saved call."""
+    from .proposal_response_protocol import VERSION, NORMALIZATION, normalize_response
+    call = view.get('model_calls', call_id)
+    raw = raw_payload(view, call_id)
+    value, changes = normalize_response(operation, raw)
+    if not changes:
+        return value, None
+    record = dict(schema_version=NORMALIZED_SCHEMA, normalization_schema=NORMALIZATION,
+        contract_version=VERSION, operation=operation, call_id=call_id,
+        request_ref=call['request_ref'], response_ref=call['response_ref'],
+        source_state_ref=view.state_ref.as_dict(), raw_payload_sha256=digest(raw),
+        payload_sha256=digest(value), changes=changes)
+    return value, validate(record)
+
+
+def verify_normalization(view, record):
+    from .proposal_response_protocol import normalize_response
+    validate(record)
+    from .store_v2 import StateRef
+    source = StateRef.parse(record['source_state_ref'])
+    if source.sequence > view.state_ref.sequence or view.state_ref_at(source.sequence) != source:
+        raise StateStoreError('Response normalization changed its historical source state.')
+    call = view.get('model_calls', record['call_id'])
+    if call is None or any(call[name] != record[name] for name in ('request_ref', 'response_ref')):
+        raise StateStoreError('Response normalization changed the original call.')
+    raw = raw_payload(view, record['call_id'])
+    value, changes = normalize_response(record['operation'], raw)
+    if (changes != record['changes'] or digest(raw) != record['raw_payload_sha256']
+            or digest(value) != record['payload_sha256']):
+        raise StateStoreError('Response normalization is not the declared equivalent transformation.')
+    return value
 REUSE_SCHEMA = 'edara.model-output-reuse/v1'
 
 
@@ -150,6 +203,8 @@ def effective_payload(view, call_id, staged=(), trail=()):
         raise StateStoreError('Response has multiple output compositions.')
     raw = raw_payload(view,call_id)
     composition = validate(matches[0])
+    if composition['schema_version'] == NORMALIZED_SCHEMA:
+        return verify_normalization(view, composition)
     feedback = view.read_object(ObjectRef.parse(composition['feedback_ref']))
     base = effective_payload(view,feedback['candidate_source_call_id'],staged,(*trail,call_id))
     payload = combine(base,feedback,raw)
@@ -203,6 +258,17 @@ def validate_transition(view,batch):
         value = validate(view.read_object(update.value))
         if update.key!=value['call_id'] or update.key not in consumed or view.reference(update.collection,update.key) is not None:
             raise StateStoreError('Composition must commit once with its actual new call.')
+        if value['schema_version'] == NORMALIZED_SCHEMA:
+            from .proposal_response_protocol import VERSION
+            call = view.get('model_calls', update.key)
+            request = view.read_object(ObjectRef.parse(call['request_ref']))
+            body = json.loads(scientific_prompt(view, request).split('\n<output_correction>', 1)[0])
+            if (body.get('response_contract', {}).get('schema_version') != VERSION
+                    or body.get('operation') != value['operation']
+                    or value['source_state_ref']['sequence'] > view.state_ref.sequence):
+                raise StateStoreError('Normalization lacks its explicit original response contract.')
+            verify_normalization(view, value)
+            continue
         feedback = view.read_object(ObjectRef.parse(value['feedback_ref']))
         call = view.get('model_calls',update.key)
         request = view.read_object(ObjectRef.parse(call['request_ref']))

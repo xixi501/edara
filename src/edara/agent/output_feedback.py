@@ -138,6 +138,21 @@ def corrected_output_prompt(prompt, feedback, repair, role, *, previous=None):
         **({'research_intent':repair['research_intent']} if role=='proposer' else {}),
         'instruction':'Correct these output errors for the original fixed inputs. Preserve source truth and review independence.'
     }
+    from .proposal_delivery_admission import response_body
+    response = response_body(prompt)
+    if response is not None:
+        from .proposal_response_protocol import VERSION
+        correction['context_version'] = VERSION
+        if previous is not None:
+            correction['previous_output' if isinstance(previous, dict) else 'previous_invalid_text'] = previous
+        correction['instruction'] += (
+            ' Resolve every listed error using response_contract. The saved draft is unvalidated. '
+            'Return the complete required response, preserve unaffected scientific values and source bindings. '
+            'Identify necessary linked scientific changes in their existing explanation fields. '
+            'Do not invent missing evidence, identifiers, status or experimental results. '
+            'This is the stage\'s single remedy shared with truncation regeneration.')
+        response['output_correction'] = correction
+        return json.dumps(response, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
     from .output_correction_context import CURRENT, rendering_version, syntax_diagnostic
     if rendering_version() == CURRENT:
         correction['context_version'] = CURRENT
@@ -276,6 +291,9 @@ def research_failure_key(view, capability, role, inputs, *, skill_spec_sha256, i
 
 def exhausted_feedback(view, invocation):
     """Shared by ordinary execution and repair, before either spends money."""
+    from .proposal_delivery_admission import response_invocation_enabled, response_exhausted_feedback
+    if response_invocation_enabled(view, invocation):
+        return response_exhausted_feedback(view, invocation)
     from .analysis_work_progress import format_recovery_enabled
     if format_recovery_enabled(view, invocation):
         return None
@@ -298,6 +316,9 @@ def exhausted_feedback(view, invocation):
 
 def exhausted_operation(view, invocation, *, history=None):
     """Count actual failed executions with fixed implementation and input versions."""
+    from .proposal_delivery_admission import response_invocation_enabled
+    if response_invocation_enabled(view, invocation):
+        return None  # The source-bound stage allowance is enforced by both feedback and transport.
     from .checkpoint_recovery import exhausted_anchor
     inherited_limit = exhausted_anchor(view, invocation)
     if inherited_limit is not None:

@@ -63,7 +63,7 @@ def ancestor_scopes(view):
     refs = continuation_refs(view)
     if refs:
         latest = view.continuation_metadata(refs[0][1])
-        if latest.get('schema_version') == 'edara.checkpoint-continuation/v8':
+        if latest.get('schema_version') in {'edara.checkpoint-continuation/v8', 'edara.checkpoint-continuation/v9'}:
             return list(dict.fromkeys([*latest['source_ancestor_scopes'], latest['parent_scope']]))
     return [view.state_ref.run_id, *[view.continuation_metadata(ref)['branch_id']
         for _, ref in reversed(refs[1:])]] if refs else []
@@ -348,7 +348,7 @@ def validate_continuation_transition(view, batch):
     if row.get('schema_version') == 'edara.checkpoint-continuation/v8':
         from .checkpoint_recovery import validate_transition
         return validate_transition(view, batch, row)
-    if row.get('schema_version') in {'edara.checkpoint-continuation/v4', 'edara.checkpoint-continuation/v5', 'edara.checkpoint-continuation/v6', 'edara.checkpoint-continuation/v7'}:
+    if row.get('schema_version') in {'edara.checkpoint-continuation/v4', 'edara.checkpoint-continuation/v5', 'edara.checkpoint-continuation/v6', 'edara.checkpoint-continuation/v7', 'edara.checkpoint-continuation/v9'}:
         from .engineering_repair import validate_transition
         return validate_transition(view, batch)
     return validate_checkpoint_record(view, batch, row)

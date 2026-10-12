@@ -26,10 +26,14 @@ from . import proposal_delivery
 
 PROPOSAL_VALIDATORS = {
     proposal_delivery.PLAN: proposal_delivery.validate_plan,
+    proposal_delivery.PLAN_V2: proposal_delivery.validate_plan,
     proposal_conditions.ANCHOR: proposal_conditions.validate_anchor,
     proposal_conditions.CANDIDATE: proposal_conditions.validate_candidate,
+    proposal_conditions.CANDIDATE_V3: proposal_conditions.validate_candidate,
     proposal_conditions.SET: proposal_conditions.validate_set,
+    proposal_conditions.SET_V3: proposal_conditions.validate_set,
     proposal_conditions.COMPARISON: proposal_conditions.validate_comparison,
+    proposal_conditions.COMPARISON_V2: proposal_conditions.validate_comparison,
     'edara.proposal-issue-ledger/v3': contracts.validate_proposal_issue_ledger,
     'edara.proposal-evidence-view/v5': contracts.validate_proposal_evidence_view,
     contracts.COMPLETE_PREPARATION_SCHEMA: contracts.validate_complete_preparation_experiment,
@@ -82,6 +86,7 @@ def validate_proposal_completion(value):
 
 PROPOSAL_CODECS += (ObjectCodec('completion', COMPLETION_SCHEMA, validate_proposal_completion, 'artifact_json'),)
 PROPOSAL_CODECS += (ObjectCodec('completion', proposal_delivery.COMPLETION, proposal_delivery.validate_completion, 'artifact_json'),)
+PROPOSAL_CODECS += (ObjectCodec('completion', proposal_delivery.COMPLETION_V2, proposal_delivery.validate_completion, 'artifact_json'),)
 
 def evidence_sources(view):
     return [dict(evidence=item, relation=view.read_object(ObjectRef.parse(item['artifact'])),
@@ -392,7 +397,7 @@ def target_completion(view):
 
 
 def completion_status(completion, target):
-    if completion['schema_version'] == proposal_delivery.COMPLETION:
+    if completion['schema_version'] in {proposal_delivery.COMPLETION, proposal_delivery.COMPLETION_V2}:
         proposal_delivery.validate_completion(completion)
         if target != 'proposal-prefix':
             raise StateStoreError('Research proposal delivery cannot complete an execution task.')

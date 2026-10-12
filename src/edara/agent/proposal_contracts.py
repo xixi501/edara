@@ -790,7 +790,7 @@ def build_problem_anchor(**fields: object) -> dict[str, object]:
 
 
 def validate_hypothesis_candidate(value: object) -> dict[str, object]:
-    if isinstance(value, dict) and value.get('schema_version') == 'edara.hypothesis-candidate/v2':
+    if isinstance(value, dict) and value.get('schema_version') in {'edara.hypothesis-candidate/v2', 'edara.hypothesis-candidate/v3'}:
         from .proposal_conditions import validate_candidate
         return validate_candidate(value)
     raw = _exact(
@@ -986,7 +986,7 @@ def _validate_hypothesis_semantic_distinctness(
 
 
 def validate_hypothesis_set(value: object) -> dict[str, object]:
-    if isinstance(value, dict) and value.get('schema_version') == 'edara.hypothesis-set/v2':
+    if isinstance(value, dict) and value.get('schema_version') in {'edara.hypothesis-set/v2', 'edara.hypothesis-set/v3'}:
         from .proposal_conditions import validate_set
         return validate_set(value)
     raw = _exact(
@@ -1562,7 +1562,7 @@ def validate_complete_preparation_experiment(value):
 
 
 def validate_experiment_plan(value: object) -> dict[str, object]:
-    if isinstance(value, dict) and value.get('schema_version') == 'edara.research-proposal-plan/v1':
+    if isinstance(value, dict) and value.get('schema_version') in {'edara.research-proposal-plan/v1', 'edara.research-proposal-plan/v2'}:
         from .proposal_delivery import validate_plan
         return validate_plan(value)
     if isinstance(value, Mapping) and value.get('schema_version') == COMPLETE_PREPARATION_SCHEMA:

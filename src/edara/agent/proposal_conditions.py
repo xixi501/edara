@@ -8,6 +8,9 @@ ANCHOR = 'edara.problem-anchor/v2'
 CANDIDATE = 'edara.hypothesis-candidate/v2'
 SET = 'edara.hypothesis-set/v2'
 COMPARISON = 'edara.hypothesis-comparison/v1'
+CANDIDATE_V3 = 'edara.hypothesis-candidate/v3'
+SET_V3 = 'edara.hypothesis-set/v3'
+COMPARISON_V2 = 'edara.hypothesis-comparison/v2'
 STATUSES = {'supported', 'unknown', 'contradicted'}
 RESOLUTIONS = {'none', 'scope_restricted', 'mechanism_revised', 'boundary_study'}
 CRITERIA = ('prb-01', 'prb-02', 'att-01', 'att-02', 'dat-01', 'res-01')
@@ -16,6 +19,43 @@ USE_FIELDS = {'use_id', 'atom_id', 'evidence_ids', 'purpose', 'source_condition'
               'justification', 'verification'}
 CHECK_FIELDS = {'use_id', 'status', 'evidence_ids', 'justification',
                 'verification', 'resolution', 'resolution_basis'}
+INTERACTION_FIELDS = {'from_use_id', 'to_use_id', 'affected_condition', 'effect',
+                      'justification', 'evidence_ids'}
+INTERACTION_CHECK_FIELDS = (CHECK_FIELDS - {'use_id'}) | {
+    'from_use_id', 'to_use_id', 'affected_condition'}
+MECHANISM_FIELDS = {'target_context', 'adaptation', 'claim'}
+
+
+def ordered_pairs(uses):
+    """Directed influence on the target use's premise; not an undirected graph."""
+    return {(a['use_id'], b['use_id']) for a in uses for b in uses if a['use_id'] != b['use_id']}
+
+
+def _pair(row):
+    return row['from_use_id'], row['to_use_id']
+
+
+def validate_interactions(value, uses):
+    if not isinstance(value, list):
+        raise ArtifactValidationError('Candidate interactions must be a list.')
+    by_id = {u['use_id']: u for u in uses}
+    pairs = []
+    for row in value:
+        pc._exact(row, INTERACTION_FIELDS, 'Candidate interaction')
+        pair = _pair(row)
+        if pair not in ordered_pairs(uses):
+            raise ArtifactValidationError('Interaction endpoints must be distinct adopted uses.')
+        pairs.append(pair)
+        if row['affected_condition'] != by_id[pair[1]]['source_condition']:
+            raise ArtifactValidationError('Interaction changed the target canonical source condition.')
+        for key in ('effect', 'justification'):
+            pc._text(row[key], 'Interaction ' + key)
+        pc._ids(row['evidence_ids'], 'Interaction Evidence', allow_empty=False)
+        if not set(by_id[pair[0]]['evidence_ids'] + by_id[pair[1]]['evidence_ids']) <= set(row['evidence_ids']):
+            raise ArtifactValidationError('Interaction dropped endpoint Evidence.')
+    if len(pairs) != len(set(pairs)):
+        raise ArtifactValidationError('Candidate repeats an interaction.')
+    return deepcopy(value)
 
 
 def _bound(value, *, schema, id_field, prefix, extras, legacy_schema, validator):
@@ -81,28 +121,39 @@ def validate_material_uses(value):
 
 
 def validate_candidate(value):
-    raw = _bound(value, schema=CANDIDATE, id_field='candidate_id', prefix='hypothesis',
-        extras={'anchor_sha256', 'material_uses'}, legacy_schema=pc.HYPOTHESIS_CANDIDATE_SCHEMA,
+    schema = value.get('schema_version') if isinstance(value, dict) else None
+    if schema not in {CANDIDATE, CANDIDATE_V3}:
+        raise ArtifactValidationError('Unsupported condition-aware candidate schema.')
+    raw = _bound(value, schema=schema, id_field='candidate_id', prefix='hypothesis',
+        extras={'anchor_sha256', 'material_uses'} | ({'interactions'} if schema == CANDIDATE_V3 else set()), legacy_schema=pc.HYPOTHESIS_CANDIDATE_SCHEMA,
         validator=pc.validate_hypothesis_candidate)
     pc._sha(raw['anchor_sha256'], 'Candidate anchor')
     validate_material_uses(raw['material_uses'])
     if any(not set(row['evidence_ids']) <= set(raw['evidence_ids'])
            for row in raw['material_uses']):
         raise ArtifactValidationError('Adopted evidence is outside the candidate source directory.')
+    if schema == CANDIDATE_V3:
+        validate_interactions(raw['interactions'], raw['material_uses'])
+        if any(not set(row['evidence_ids']) <= set(raw['evidence_ids']) for row in raw['interactions']):
+            raise ArtifactValidationError('Interaction Evidence is outside the candidate source directory.')
     return raw
 
 
-def build_candidate(**fields):
+def build_candidate(*, schema_version=CANDIDATE, **fields):
     fields.setdefault('derivation', None)
-    return _build(CANDIDATE, 'hypothesis', 'candidate_id', validate_candidate, fields)
+    return _build(schema_version, 'hypothesis', 'candidate_id', validate_candidate, fields)
 
 
 def validate_set(value):
-    raw = _bound(value, schema=SET, id_field='hypothesis_set_id', prefix='hypothesis-set',
+    schema = value.get('schema_version') if isinstance(value, dict) else None
+    if schema not in {SET, SET_V3}:
+        raise ArtifactValidationError('Unsupported condition-aware candidate set schema.')
+    raw = _bound(value, schema=schema, id_field='hypothesis_set_id', prefix='hypothesis-set',
         extras={'anchor_sha256', 'revision_round', 'parent_set_sha256'},
         legacy_schema=pc.HYPOTHESIS_SET_SCHEMA, validator=pc.validate_hypothesis_set)
     pc._sha(raw['anchor_sha256'], 'HypothesisSet anchor')
-    if len(raw['candidates']) != 2 or any(c['schema_version'] != CANDIDATE or
+    candidate_schema = CANDIDATE_V3 if schema == SET_V3 else CANDIDATE
+    if len(raw['candidates']) != 2 or any(c['schema_version'] != candidate_schema or
             c['anchor_sha256'] != raw['anchor_sha256'] for c in raw['candidates']):
         raise ArtifactValidationError('Two candidates must share the same problem and Evidence snapshot.')
     if type(raw['revision_round']) is not int or raw['revision_round'] not in (0, 1):
@@ -115,10 +166,10 @@ def validate_set(value):
     return raw
 
 
-def build_set(**fields):
+def build_set(*, schema_version=SET, **fields):
     fields.setdefault('revision_round', 0)
     fields.setdefault('parent_set_sha256', None)
-    return _build(SET, 'hypothesis-set', 'hypothesis_set_id', validate_set, fields)
+    return _build(schema_version, 'hypothesis-set', 'hypothesis_set_id', validate_set, fields)
 
 
 def validate_sources(*, anchor, candidates=None, evidence_view):
@@ -154,7 +205,7 @@ def validate_comparison(value):
               'outcome', 'selected_candidate_id', 'rationale', 'revision_instructions'}
     fields.add('revision_target_candidate_id')
     raw = pc._exact(value, fields, 'Hypothesis comparison')
-    if raw['schema_version'] != COMPARISON or raw['outcome'] not in {'selected', 'revise', 'stop'}:
+    if raw['schema_version'] not in {COMPARISON, COMPARISON_V2} or raw['outcome'] not in {'selected', 'revise', 'stop'}:
         raise ArtifactValidationError('Unsupported hypothesis comparison outcome.')
     for field in ('anchor_sha256', 'evidence_view_sha256', 'hypothesis_set_sha256', 'rubrics_sha256'):
         pc._sha(raw[field], 'Comparison ' + field)
@@ -175,8 +226,10 @@ def validate_comparison(value):
     if not isinstance(raw['assessments'], list) or len(raw['assessments']) != 2:
         raise ArtifactValidationError('Comparison must assess both candidates.')
     ids = []
+    composition = raw['schema_version'] == COMPARISON_V2
     for assessment in raw['assessments']:
-        pc._exact(assessment, {'candidate_id', 'candidate_sha256', 'checks', 'criteria'}, 'Candidate assessment')
+        pc._exact(assessment, {'candidate_id', 'candidate_sha256', 'checks', 'criteria'} |
+                  ({'interaction_checks'} if composition else set()), 'Candidate assessment')
         ids.append(pc._identifier(assessment['candidate_id'], 'Assessed candidate'))
         pc._sha(assessment['candidate_sha256'], 'Assessed candidate hash')
         checks = assessment['checks']
@@ -193,7 +246,9 @@ def validate_comparison(value):
                 if basis is not None:
                     raise ArtifactValidationError('Unresolved checks cannot claim a completed change.')
             else:
-                pc._exact(basis, {'field', 'quote'}, 'Resolution location')
+                pc._exact(basis, {'field', 'quote'} | ({'use_id'} if composition else set()), 'Resolution location')
+                if composition:
+                    pc._identifier(basis['use_id'], 'Resolution use ID')
                 if basis['field'] not in {'target_context', 'adaptation', 'claim'}:
                     raise ArtifactValidationError('Resolution must point to the adopted mechanism.')
                 pc._text(basis['quote'], 'Resolution quote')
@@ -207,6 +262,8 @@ def validate_comparison(value):
                 raise ArtifactValidationError('An unresolved contradicted mechanism cannot be selected.')
         if len(use_ids) != len(set(use_ids)):
             raise ArtifactValidationError('Independent checks repeat a use.')
+        if composition:
+            validate_interaction_checks(assessment['interaction_checks'], selected=selected == assessment['candidate_id'])
         criteria = assessment['criteria']
         if not isinstance(criteria, list):
             raise ArtifactValidationError('Comparison criteria must be a list.')
@@ -222,11 +279,54 @@ def validate_comparison(value):
     return pc._content_bound(deepcopy(raw), id_field='comparison_id', prefix='hypothesis-comparison')
 
 
-def build_comparison(**fields):
-    return _build(COMPARISON, 'hypothesis-comparison', 'comparison_id', validate_comparison, fields)
+def build_comparison(*, schema_version=COMPARISON, **fields):
+    return _build(schema_version, 'hypothesis-comparison', 'comparison_id', validate_comparison, fields)
 
 
-def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics):
+def validate_interaction_checks(value, *, selected=False):
+    """Pure row validation. Coverage, sources and actual changes are bound separately."""
+    if not isinstance(value, list):
+        raise ArtifactValidationError('Independent interaction checks must be a list.')
+    pairs = []
+    for row in value:
+        pc._exact(row, INTERACTION_CHECK_FIELDS, 'Independent interaction check')
+        pair = _pair(row)
+        for endpoint in pair:
+            pc._identifier(endpoint, 'Checked interaction endpoint')
+        if pair[0] == pair[1]:
+            raise ArtifactValidationError('An interaction must check distinct uses.')
+        pairs.append(pair)
+        if row['status'] not in STATUSES | {'no_interaction'} or row['resolution'] not in RESOLUTIONS:
+            raise ArtifactValidationError('Invalid independent interaction decision.')
+        if row['status'] == 'no_interaction':
+            if row['affected_condition'] is not None or row['resolution'] != 'none':
+                raise ArtifactValidationError('No-interaction checks cannot claim an affected premise or resolution.')
+        else:
+            pc._text(row['affected_condition'], 'Affected condition')
+        pc._ids(row['evidence_ids'], 'Interaction check Evidence', allow_empty=False)
+        pc._text(row['justification'], 'Interaction check justification')
+        if not isinstance(row['verification'], str):
+            raise ArtifactValidationError('Interaction verification must be text.')
+        if row['status'] in {'unknown', 'contradicted'}:
+            pc._text(row['verification'], 'Unresolved interaction verification')
+        basis = row['resolution_basis']
+        if row['resolution'] == 'none':
+            if basis is not None:
+                raise ArtifactValidationError('Unresolved checks cannot claim a completed change.')
+        else:
+            pc._exact(basis, {'use_id', 'field', 'quote'}, 'Interaction resolution location')
+            if basis['use_id'] not in pair or basis['field'] not in MECHANISM_FIELDS:
+                raise ArtifactValidationError('Interaction resolution must point to an actual endpoint.')
+            pc._text(basis['quote'], 'Interaction resolution quote')
+        if selected and row['status'] == 'contradicted' and row['resolution'] == 'none':
+            raise ArtifactValidationError('An unresolved contradicted interaction cannot be selected.')
+    if len(pairs) != len(set(pairs)):
+        raise ArtifactValidationError('Independent checks repeat an ordered interaction.')
+    return deepcopy(value)
+
+
+def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics,
+                    previous_candidates=None, previous_comparison=None):
     comparison = validate_comparison(comparison)
     validate_sources(anchor=anchor, candidates=candidates, evidence_view=evidence_view)
     expected = dict(anchor_sha256=pc._digest(anchor), evidence_view_sha256=pc._digest(evidence_view),
@@ -235,6 +335,17 @@ def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics):
     if any(comparison[k] != value for k, value in expected.items()) or candidates['selected_candidate_id'] is not None:
         raise ArtifactValidationError('Comparison does not bind the current unselected candidates and rules.')
     by_id = {c['candidate_id']: c for c in candidates['candidates']}
+    composition = comparison['schema_version'] == COMPARISON_V2
+    if composition != (candidates['schema_version'] == SET_V3):
+        raise ArtifactValidationError('Comparison and candidate set versions disagree.')
+    if composition and candidates['revision_round'] == 1:
+        previous_candidates = validate_set(previous_candidates)
+        if (previous_candidates['schema_version'] != SET_V3 or previous_candidates['revision_round'] != 0
+                or pc._digest(previous_candidates) != candidates['parent_set_sha256']):
+            raise ArtifactValidationError('Recomparison requires its actual parent candidate set.')
+        previous_comparison = bind_comparison(previous_comparison, candidates=previous_candidates,
+            anchor=anchor, evidence_view=evidence_view, rubrics=rubrics)
+        bind_revision(candidates, previous=previous_candidates, comparison=previous_comparison)
     if set(a['candidate_id'] for a in comparison['assessments']) != set(by_id):
         raise ArtifactValidationError('Comparison omitted or replaced a candidate.')
     for assessment in comparison['assessments']:
@@ -253,9 +364,98 @@ def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics):
             if not set(use['evidence_ids']) <= set(check['evidence_ids']):
                 raise ArtifactValidationError('Independent check dropped adopted Evidence.')
             basis = check['resolution_basis']
+            if composition and basis is not None and basis['use_id'] != use['use_id']:
+                raise ArtifactValidationError('Single-use resolution must point to that adopted use.')
             if basis is not None and basis['quote'] != use[basis['field']]:
                 raise ArtifactValidationError('Resolution is not present in the assessed candidate.')
+        if composition:
+            bind_interaction_checks(assessment['interaction_checks'], candidate=candidate, evidence_view=evidence_view)
+            if candidates['revision_round'] == 1 and candidate not in previous_candidates['candidates']:
+                parents = [c for c in previous_candidates['candidates'] if c['candidate_id'] == candidate['parent_candidate_id']]
+                if len(parents) != 1:
+                    raise ArtifactValidationError('Recomparison lost the revised candidate parent.')
+                _substantive_revision(candidate, parents[0])
+                prior_assessment = next(a for a in previous_comparison['assessments']
+                    if a['candidate_id'] == parents[0]['candidate_id'])
+                _bind_revised_resolutions(assessment, candidate, parents[0], prior_assessment)
     return comparison
+
+
+def bind_interaction_checks(checks, *, candidate, evidence_view):
+    """Require both directions, including interactions the author failed to list."""
+    validate_interaction_checks(checks)
+    uses = {u['use_id']: u for u in candidate['material_uses']}
+    if {_pair(row) for row in checks} != ordered_pairs(candidate['material_uses']):
+        raise ArtifactValidationError('Independent checks must cover every ordered use pair exactly once.')
+    for row in checks:
+        source, target = (uses[key] for key in _pair(row))
+        if row['status'] != 'no_interaction' and row['affected_condition'] != target['source_condition']:
+            raise ArtifactValidationError('Independent interaction changed the canonical target condition.')
+        pc.validate_proposal_evidence_membership(row['evidence_ids'], evidence_view,
+            context='Independent interaction check', allow_empty=False)
+        if not set(source['evidence_ids'] + target['evidence_ids']) <= set(row['evidence_ids']):
+            raise ArtifactValidationError('Independent interaction dropped endpoint Evidence.')
+        basis = row['resolution_basis']
+        if basis is not None and basis['quote'] != uses[basis['use_id']][basis['field']]:
+            raise ArtifactValidationError('Interaction resolution is not present in the assessed candidate.')
+    return checks
+
+
+def corresponding_uses(candidate, previous):
+    """Stable IDs first; a renamed use can inherit only an unambiguous same-atom source."""
+    old = {u['use_id']: u for u in previous['material_uses']}
+    mapping = {}
+    for use in candidate['material_uses']:
+        exact = old.get(use['use_id'])
+        if exact is not None and exact['atom_id'] == use['atom_id']:
+            mapping[use['use_id']] = exact
+            continue
+        same_atom = [u for u in old.values() if u['atom_id'] == use['atom_id']]
+        if len(same_atom) > 1:
+            raise ArtifactValidationError('Ambiguous renamed material use requires its stable use ID.')
+        mapping[use['use_id']] = same_atom[0] if same_atom else None
+    matched = [u['use_id'] for u in mapping.values() if u is not None]
+    if len(matched) != len(set(matched)):
+        raise ArtifactValidationError('Revision cannot duplicate a parent use under new IDs.')
+    return mapping
+
+
+def _changed(left, right):
+    return ' '.join(left.split()) != ' '.join(right.split())
+
+
+def _substantive_revision(candidate, previous):
+    mapping = corresponding_uses(candidate, previous)
+    changed = _changed(candidate['mechanism'], previous['mechanism']) or any(
+        mapping[u['use_id']] is not None and any(_changed(u[field], mapping[u['use_id']][field])
+        for field in MECHANISM_FIELDS) for u in candidate['material_uses'])
+    if not changed:
+        raise ArtifactValidationError('Targeted revision must change mechanism, scope, adaptation or claim; labels and receipts do not suffice.')
+    return mapping
+
+
+def _bind_revised_resolutions(assessment, candidate, previous, prior_assessment):
+    mapping = corresponding_uses(candidate, previous)
+    uses = {u['use_id']: u for u in candidate['material_uses']}
+    prior_conflicts = {('single', row['use_id']) for row in prior_assessment['checks']
+                      if row['status'] == 'contradicted' and row['resolution'] == 'none'}
+    prior_conflicts.update({('pair', *_pair(row)) for row in prior_assessment['interaction_checks']
+                           if row['status'] == 'contradicted' and row['resolution'] == 'none'})
+    for row in assessment['checks'] + assessment['interaction_checks']:
+        basis = row['resolution_basis']
+        if basis is None:
+            continue
+        endpoints = [row['use_id']] if 'use_id' in row else list(_pair(row))
+        # Existing valid resolutions need no new change. Only a claimed repair of
+        # a previously unresolved conflict must point to this revision's change.
+        if all(mapping[key] is not None for key in endpoints):
+            key = ('single', mapping[endpoints[0]]['use_id']) if 'use_id' in row else (
+                'pair', *(mapping[key]['use_id'] for key in endpoints))
+            if key not in prior_conflicts:
+                continue
+            old = mapping[basis['use_id']]
+            if not _changed(uses[basis['use_id']][basis['field']], old[basis['field']]):
+                raise ArtifactValidationError('Revision resolution must quote a changed corresponding endpoint field.')
 
 
 def bind_revision(candidates, *, previous, comparison):
@@ -276,4 +476,9 @@ def bind_revision(candidates, *, previous, comparison):
     revised = next(c for c in candidates['candidates'] if c != untouched)
     if revised['parent_candidate_id'] != target or revised['status'] != 'revised':
         raise ArtifactValidationError('Revised candidate omitted its actual source lineage.')
+    if candidates['schema_version'] == SET_V3:
+        if previous['schema_version'] != SET_V3 or comparison['schema_version'] != COMPARISON_V2:
+            raise ArtifactValidationError('Targeted revision cannot change its contract version.')
+        old = next(c for c in previous['candidates'] if c['candidate_id'] == target)
+        _substantive_revision(revised, old)
     return candidates

@@ -9,11 +9,14 @@ from .store_v2 import ObjectRef, StateRef, StateStoreError
 
 PLAN = 'edara.research-proposal-plan/v1'
 COMPLETION = 'edara.research-proposal-completion/v1'
+PLAN_V2 = 'edara.research-proposal-plan/v2'
+COMPLETION_V2 = 'edara.research-proposal-completion/v2'
 TEXT_FIELDS = {'research_question', 'claim', 'development_split', 'analysis_plan',
                'resource_budget', 'success_rule', 'failure_interpretation', 'inconclusive_interpretation'}
 LIST_FIELDS = {'baselines', 'ablations', 'independent_variables', 'dependent_variables',
                'control_variables', 'metrics', 'procedures', 'stop_conditions', 'unknowns'}
 PAYLOAD_FIELDS = TEXT_FIELDS | LIST_FIELDS | {'condition_tests'}
+PAYLOAD_FIELDS_V2 = PAYLOAD_FIELDS | {'interaction_tests'}
 MATERIALS = {'anchor', 'candidates', 'comparison', 'candidate', 'method',
              'experiment_plan', 'issue_ledger', 'evidence_view'}
 
@@ -28,9 +31,11 @@ def enabled(view):
 
 
 def validate_plan(value):
-    raw = pc._exact(value, PAYLOAD_FIELDS | {'schema_version', 'plan_id', 'candidate_sha256',
+    schema = value.get('schema_version') if isinstance(value, dict) else None
+    extra = {'interaction_tests', 'comparison_sha256'} if schema == PLAN_V2 else set()
+    raw = pc._exact(value, PAYLOAD_FIELDS | extra | {'schema_version', 'plan_id', 'candidate_sha256',
         'method_sha256', 'evidence_view_sha256', 'experiment_status'}, 'Research proposal plan')
-    if raw['schema_version'] != PLAN or raw['experiment_status'] != 'not_run':
+    if raw['schema_version'] not in {PLAN, PLAN_V2} or raw['experiment_status'] != 'not_run':
         raise ArtifactValidationError('A research proposal plan cannot claim experiment execution.')
     for key in ('candidate_sha256', 'method_sha256', 'evidence_view_sha256'):
         pc._sha(raw[key], 'Research plan ' + key)
@@ -48,15 +53,32 @@ def validate_plan(value):
             pc._text(test[key], 'Condition test ' + key)
     if len(ids) != len(set(ids)):
         raise ArtifactValidationError('Research plan repeats a condition test.')
+    if schema == PLAN_V2:
+        pc._sha(raw['comparison_sha256'], 'Research plan comparison')
+        if not isinstance(raw['interaction_tests'], list):
+            raise ArtifactValidationError('Research plan interaction tests must be a list.')
+        pairs = []
+        for test in raw['interaction_tests']:
+            pc._exact(test, {'from_use_id', 'to_use_id', 'test', 'supports', 'falsifies', 'inconclusive'}, 'Interaction test')
+            pair = (test['from_use_id'], test['to_use_id'])
+            for endpoint in pair:
+                pc._identifier(endpoint, 'Tested interaction endpoint')
+            if pair[0] == pair[1]:
+                raise ArtifactValidationError('Interaction test requires distinct uses.')
+            pairs.append(pair)
+            for key in ('test', 'supports', 'falsifies', 'inconclusive'):
+                pc._text(test[key], 'Interaction test ' + key)
+        if len(pairs) != len(set(pairs)):
+            raise ArtifactValidationError('Research plan repeats an interaction test.')
     return pc._content_bound(deepcopy(raw), id_field='plan_id', prefix='research-proposal-plan')
 
 
-def build_plan(**fields):
-    body = dict(fields, schema_version=PLAN, experiment_status='not_run')
+def build_plan(*, schema_version=PLAN, **fields):
+    body = dict(fields, schema_version=schema_version, experiment_status='not_run')
     return validate_plan(dict(body, plan_id=pc._derived('research-proposal-plan', body)))
 
 
-def bind_plan(plan, *, candidate, method, evidence_view):
+def bind_plan(plan, *, candidate, method, evidence_view, comparison=None):
     plan = validate_plan(plan)
     candidate = conditions.validate_candidate(candidate)
     method = pc.validate_method_design(method)
@@ -67,13 +89,32 @@ def bind_plan(plan, *, candidate, method, evidence_view):
         raise ArtifactValidationError('Research plan requires the selected candidate and current Evidence.')
     if {row['use_id'] for row in plan['condition_tests']} != {row['use_id'] for row in candidate['material_uses']}:
         raise ArtifactValidationError('Research plan omitted a selected mechanism condition.')
+    if plan['schema_version'] == PLAN_V2:
+        comparison = conditions.validate_comparison(comparison)
+        if (candidate['schema_version'] != conditions.CANDIDATE_V3
+                or comparison['schema_version'] != conditions.COMPARISON_V2
+                or comparison['outcome'] != 'selected'
+                or pc._digest(comparison) != plan['comparison_sha256']
+                or comparison['evidence_view_sha256'] != pc._digest(evidence_view)
+                or comparison['selected_candidate_id'] != candidate['parent_candidate_id']):
+            raise ArtifactValidationError('Research plan must bind the actual selected composition comparison.')
+        assessment = next(row for row in comparison['assessments']
+                          if row['candidate_id'] == comparison['selected_candidate_id'])
+        conditions.bind_interaction_checks(assessment['interaction_checks'], candidate=candidate, evidence_view=evidence_view)
+        expected = {(row['from_use_id'], row['to_use_id']) for row in assessment['interaction_checks']
+                    if row['status'] != 'no_interaction'}
+        actual = {(row['from_use_id'], row['to_use_id']) for row in plan['interaction_tests']}
+        if actual != expected:
+            raise ArtifactValidationError('Research plan must test the independently checked interactions, including author omissions.')
+    elif candidate['schema_version'] == conditions.CANDIDATE_V3:
+        raise ArtifactValidationError('Composition candidates require a versioned composition plan.')
     return plan
 
 
 def validate_completion(value):
     pc._exact(value, {'schema_version', 'source_state_ref', 'material_refs', 'verdict',
         'review_status', 'experiment_status'}, 'Research proposal completion')
-    if (value['schema_version'] != COMPLETION or value['verdict'] != 'research_proposal_reviewed'
+    if (value['schema_version'] not in {COMPLETION, COMPLETION_V2} or value['verdict'] != 'research_proposal_reviewed'
             or value['review_status'] not in {'accepted', 'open_issues'} or value['experiment_status'] != 'not_run'):
         raise StateStoreError('Research proposal completion cannot assert executed or accepted science.')
     state = StateRef.parse(value['source_state_ref'])

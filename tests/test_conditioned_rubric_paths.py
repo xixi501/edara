@@ -12,6 +12,7 @@ from edara.agent.output_correction_context import (
 from edara.agent import proposal_rubrics as rubrics
 from edara.agent.proposal_model_ports import ProposalModelProposer
 from edara.agent.store_v2 import StateStoreError
+from edara.errors import ArtifactValidationError
 from proposal_fixture import PROPOSER_IDENTITY
 from test_condition_aware_runtime import CONFIG, setup, authored
 from test_proposal_conditions import bundle
@@ -102,7 +103,7 @@ def test_each_candidate_alignment_remains_strict_after_guidance(defect):
     else:
         row['evidence_ids'] = ['invented-evidence']
     before = deepcopy(response)
-    with pytest.raises(StateStoreError):
+    with pytest.raises(ArtifactValidationError):
         build_candidates(response, anchor=anchor, view=view)
     assert response == before
 

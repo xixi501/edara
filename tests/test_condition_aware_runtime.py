@@ -57,6 +57,53 @@ def setup():
     return workspace, anchor, view, candidates, proposer, composed
 
 
+def test_saved_old_profile_alignment_response_reaches_feedback_without_resend(tmp_path, monkeypatch):
+    """Journal reuse plus the real compose validator; no scientific prefix is rerun."""
+    import test_agent_model_transport as journal_fixture
+    from edara.agent.call_journal import ModelCallJournal
+    from edara.agent.output_feedback import ModelOutputError
+    from edara.llm.budget import LLMBudgetLedger
+    from edara.llm.client import LLMClient
+    from budget_fixture import _policy
+
+    anchor, view, choices = bundle()
+    answer = dict(candidates=[authored({k: v for k, v in candidate.items() if k in CANDIDATE_FIELDS})
+                              for candidate in choices['candidates']])
+    row = next(row for row in answer['candidates'][0]['alignment']
+               if row['criterion_id'] not in {'att-01', 'dat-01'})
+    row['claims'] = [dict(claim_path='/mechanism', evidence_ids=[], explanation='Invalid detailed mapping')]
+    raw = json.loads(journal_fixture.response_bytes())
+    raw['choices'][0]['message']['content'] = json.dumps(answer)
+    requests = []
+    journal_fixture.fake_http(monkeypatch, json.dumps(raw).encode(), requests)
+    ledger = LLMBudgetLedger(_policy(), tmp_path / 'billing.json')
+    try:
+        with journal_fixture.create(tmp_path, config={'condition_aware_proposal': CONFIG}) as store:
+            call_id, _ = journal_fixture.prepare(store)
+            text, usage = journal_fixture.transport(store, ledger).obtain(call_id)
+            record = ModelCallJournal(store).record(call_id)
+            assert record['phase'] == 'received'
+            saved = ModelCallJournal(store).saved_response(call_id)
+            head, paid = store.head(), deepcopy(ledger.receipt())
+        with journal_fixture.reopen(tmp_path) as store:
+            assert journal_fixture.transport(store, ledger).obtain(call_id) == (text, usage)
+            workspace = MemoryWorkspace()
+            anchor_sha, view_sha = [workspace.write_json(v)['sha256'] for v in (anchor, view)]
+            model = Model(PROPOSER_IDENTITY, json.loads(text))
+            model.call_ids = [call_id]
+            proposer = ProposalModelProposer(model, PROPOSER_IDENTITY,
+                rubrics=r.configuration(), condition_aware_proposal=CONFIG)
+            with pytest.raises(ModelOutputError, match='Detailed claim mappings'):
+                _execute(ConditionedComposeSkill(workspace, proposer), dict(anchor_sha256=anchor_sha,
+                    evidence_view_sha256=view_sha, hypothesis_set_sha256=ZERO, comparison_sha256=ZERO))
+            assert model.answer == answer  # Invalid scientific mappings are retained, not sanitized.
+            assert len(requests) == 1 and ledger.receipt() == paid
+            assert store.head() == head and ModelCallJournal(store).record(call_id) == record
+            assert ModelCallJournal(store).saved_response(call_id) == saved
+    finally:
+        LLMClient.clear_budget()
+
+
 def compare(workspace, anchor, view, candidates, *, outcome='selected', status='unknown', selected_index=1):
     fields = comparison_fields(anchor, view, candidates, status)
     fields['selected_candidate_id'] = candidates['candidates'][selected_index]['candidate_id']

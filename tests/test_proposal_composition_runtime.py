@@ -83,24 +83,24 @@ def test_second_candidate_comparison_reaches_method_and_plan_without_new_calls()
     assert not proposer.typed_method_parameters
 
 
-def test_bundled_generated_alignment_failure_is_repairable_only_in_new_contract():
+@pytest.mark.parametrize('composition', [False, True])
+def test_bundled_generated_alignment_failure_is_repairable_in_both_contracts(composition):
     anchor, view, choices = composition_bundle()
     values = [authored({k: v for k, v in candidate.items() if k in CANDIDATE_FIELDS | {'interactions'}})
               for candidate in choices['candidates']]
     bad = next(row for row in values[0]['alignment'] if row['criterion_id'] not in {'att-01', 'dat-01'})
     bad['claims'] = [dict(claim_path='/mechanism', evidence_ids=[], explanation='Invalid detailed mapping')]
+    if not composition:
+        for value in values: value['payload'].pop('interactions')
     with pytest.raises(ArtifactValidationError, match='Detailed claim mappings'):
-        build_candidates(dict(candidates=values), anchor=anchor, view=view, composition=True)
+        build_candidates(dict(candidates=values), anchor=anchor, view=view, composition=composition)
     from types import SimpleNamespace
     from edara.agent.output_feedback import validate_generated, ModelOutputError
     before = deepcopy(values)
     with pytest.raises(ModelOutputError, match='Detailed claim mappings'):
         validate_generated(SimpleNamespace(call_ids=['saved-call']),
-            lambda: build_candidates(dict(candidates=values), anchor=anchor, view=view, composition=True))
+            lambda: build_candidates(dict(candidates=values), anchor=anchor, view=view, composition=composition))
     assert values == before
-    for value in values: value['payload'].pop('interactions')
-    with pytest.raises(StateStoreError, match='Detailed claim mappings'):
-        build_candidates(dict(candidates=values), anchor=anchor, view=view)
 
 
 def test_independent_select_does_not_require_author_paths(monkeypatch):

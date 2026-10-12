@@ -79,8 +79,7 @@ def unpack_generated_author(response, view):
 
 
 def candidate_payload(response, view, *, composition=False):
-    payload, alignment = (unpack_generated_author(response, view) if composition else
-        rubrics.unpack_author(response, evidence_ids=[r['evidence_id'] for r in view['evidence']]))
+    payload, alignment = unpack_generated_author(response, view)
     return _exact_model_payload(payload, fields=CANDIDATE_FIELDS | ({'interactions'} if composition else set()), context='Conditioned hypothesis'), alignment
 
 

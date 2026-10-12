@@ -872,7 +872,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         validate_request_capacity(self.transport.journal.store.view(), self.role, body['inputs']['review_composition'])
         return self.call(system=system, prompt=prompt, _proposal_max_tokens=max_tokens)
 
-    def call(self, *, system: str, prompt: str, _operation=None, _captured=None, _proposal_max_tokens=None):
+    def _prepare_call(self, *, system: str, prompt: str, _operation=None, _captured=None, _proposal_max_tokens=None):
+        """Render and admit one request without journaling, reserving or sending."""
         if self._operation_prefix is None:
             raise StateStoreError("Research model lacks its bound Skill invocation.")
         operation = _operation or f"{self._operation_prefix}:model:{self.role}:{self._ordinal}"
@@ -950,14 +951,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             reused = reuse_output(view,feedback,role=self.role,ordinal=self._ordinal,
                 invocation_id=self._operation_prefix,system=system,prompt=prompt,identity=self.transport.identity)
             if reused is not None:
-                payload,receipt,record = reused
-                self.reuses.append(journal.store.put_object('output_reuse',record))
-                self.receipts.append(receipt)
-                self.last_receipt,self.last_payload = receipt,payload
-                self.last_usage = dict(cost_microusd=0,model_calls=0,executor_calls=1,network_requests=0)
-                self.usages.append(dict(self.last_usage))
-                self._ordinal += 1
-                return payload,dict(receipt),dict(self.last_usage)
+                return dict(mode='reuse', operation=operation, reused=reused,
+                    source_state_ref=prepared['invocation']['source_state_ref'])
             failed = view.get('model_calls',feedback['call_ids'][-1])
             request = view.read_object(ObjectRef.parse(failed['request_ref']))
             from .output_context import scientific_suffix
@@ -1063,7 +1058,6 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                                 raise PartCapacityUnavailable('No larger output fits the complete input and remaining budget.')
 
         if _proposal_max_tokens is not None:
-            self.last_request_max_tokens = parameters['max_tokens']
             if existing is None and capacity_feedback is not None:
                 prior = view.get('model_calls', capacity_feedback['call_ids'][-1])
                 prior_request = view.read_object(ObjectRef.parse(prior['request_ref']))
@@ -1082,15 +1076,68 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             if parameters['max_tokens'] != trial['parameters']['max_tokens']:
                 raise StateStoreError('Complete readable Review exceeds its exact output/budget envelope.')
             parameters = dict(trial['parameters'])
+        from .proposal_delivery_admission import admit, check_response_capacity
+        admit(view, operation, prompt)
         if existing is None:
-            from .proposal_delivery_admission import check_response_capacity
             check_response_capacity(view, operation, prompt, context)
             capacity_adjustment = actual_capacity_audit(view, parameters, role=self.role,
                 feedback=capacity_feedback)
-            call_id = journal.prepare(operation, context, parameters=parameters,
-                parameter_adjustment=capacity_adjustment)
         else:
-            call_id = existing['call_id']
+            capacity_adjustment = request.get('parameter_adjustment')
+        return dict(mode='new' if existing is None else 'saved', operation=operation,
+            original_operation=original_operation, system=system, prompt=prompt, context=context,
+            parameters=parameters, parameter_adjustment=capacity_adjustment,
+            existing=existing, feedback=feedback,
+            source_state_ref=None if prepared is None else prepared['invocation']['source_state_ref'])
+
+    def preview_call(self, *, system: str, prompt: str, _operation=None, _captured=None, _proposal_max_tokens=None):
+        """Preview the actual request; no call, ledger reservation or ordinal is created.
+
+        A successful preview does not reserve future budget or guarantee that a
+        later correction fits. Sending repeats preparation against current state.
+        """
+        from .store_v2 import digest
+        plan = self._prepare_call(system=system, prompt=prompt, _operation=_operation,
+            _captured=_captured, _proposal_max_tokens=_proposal_max_tokens)
+        result = dict(mode=plan['mode'], operation_id=plan['operation'],
+            source_state_ref=plan['source_state_ref'], model_identity=dict(self.transport.identity))
+        if plan['mode'] == 'reuse':
+            result['reuse'] = plan['reused'][2]
+            return result
+        context, parameters = plan['context'], plan['parameters']
+        from .model_budget_state import context_budget_for_role
+        budget = context_budget_for_role(self.transport.journal.store.view(), self.role)
+        result.update(system=plan['system'], prompt=plan['prompt'], context=context,
+            parameters=parameters, parameter_adjustment=plan['parameter_adjustment'],
+            request_sha256=research_request_sha256(self.transport.identity, context['messages']),
+            context_sha256=digest(context), prompt_sha256=hashlib.sha256(plan['prompt'].encode()).hexdigest(),
+            capacity=dict(input_count=context['token_count'], input_limit=budget['input_limit'],
+                model_context_window=budget['model_context_window'], output_tokens=parameters['max_tokens'],
+                safety_margin=budget['safety_margin'],
+                remaining_input=budget['input_limit']-context['token_count'], future_remedy='conditional'))
+        return result
+
+    def call(self, *, system: str, prompt: str, _operation=None, _captured=None, _proposal_max_tokens=None):
+        plan = self._prepare_call(system=system, prompt=prompt, _operation=_operation,
+            _captured=_captured, _proposal_max_tokens=_proposal_max_tokens)
+        journal = self.transport.journal
+        if plan['mode'] == 'reuse':
+            payload, receipt, record = plan['reused']
+            self.reuses.append(journal.store.put_object('output_reuse', record))
+            self.receipts.append(receipt)
+            self.last_receipt, self.last_payload = receipt, payload
+            self.last_usage = dict(cost_microusd=0, model_calls=0, executor_calls=1, network_requests=0)
+            self.usages.append(dict(self.last_usage))
+            self._ordinal += 1
+            return payload, dict(receipt), dict(self.last_usage)
+        context, parameters = plan['context'], plan['parameters']
+        system, prompt = plan['system'], plan['prompt']
+        feedback, original_operation = plan['feedback'], plan['original_operation']
+        if _proposal_max_tokens is not None:
+            self.last_request_max_tokens = parameters['max_tokens']
+        call_id = (journal.prepare(plan['operation'], context, parameters=parameters,
+            parameter_adjustment=plan['parameter_adjustment']) if plan['mode'] == 'new'
+            else plan['existing']['call_id'])
         self.last_receipt = None
         self.last_usage = None
         output_error = None

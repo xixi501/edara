@@ -59,14 +59,15 @@ def test_exhausted_old_feedback_does_not_block_new_scientific_round(monkeypatch)
     assert a.response_exhausted_feedback(view, dict(capability_id=feedback['capability_id'], round=1)) is None
 
 
-def test_capacity_reserves_initial_headroom_but_checks_actual_retry(monkeypatch):
+@pytest.mark.parametrize('sent', [[], [0]])
+def test_capacity_checks_actual_first_and_remedy_without_speculative_reserve(monkeypatch, sent):
     monkeypatch.setattr('edara.agent.model_budget_state.context_budget_for_role', lambda view, role: dict(input_limit=96000))
-    context = dict(role='scientific_reviewer', token_count=80000)
+    view = setup(monkeypatch, sent)
+    context = dict(role='scientific_reviewer', token_count=86798)
+    a.check_response_capacity(view, op(1), json.dumps(body()), context)
+    a.check_response_capacity(view, op(1), json.dumps(body()), dict(context, token_count=96000))
     with pytest.raises(PartCapacityUnavailable, match='zero send'):
-        a.check_response_capacity(setup(monkeypatch, []), op(0), json.dumps(body()), context)
-    a.check_response_capacity(setup(monkeypatch, [0]), op(1), json.dumps(body()), context)
-    with pytest.raises(PartCapacityUnavailable, match='zero send'):
-        a.check_response_capacity(setup(monkeypatch, [0]), op(1), json.dumps(body()), dict(context, token_count=96001))
+        a.check_response_capacity(view, op(1), json.dumps(body()), dict(context, token_count=96001))
 
 
 def test_full_response_correction_stays_json_and_regeneration_cannot_authorize_helper(monkeypatch):

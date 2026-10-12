@@ -166,17 +166,15 @@ def _admit_response(view, operation, body):
 
 
 def check_response_capacity(view, operation, prompt, context):
-    """Reserve bounded initial repair headroom; every actual retry is checked again."""
+    """Check this complete request; a future remedy has its own capacity check."""
     body = response_body(prompt)
     if body is None:
         return
     from .model_budget_state import context_budget_for_role
-    progress = response_progress(view, operation, body)
+    response_progress(view, operation, body)
     limit = context_budget_for_role(view, context['role'])['input_limit']
-    sent = [row for row in _response_calls(view, progress) if row[1]['phase'] != 'prepared']
-    reserve = 0 if any(row[3]['work_id'] == progress['work_id'] for row in sent) else min(16384, limit // 4)
-    if context['token_count'] + reserve > limit:
-        raise PartCapacityUnavailable('proposal_response_capacity: complete input lacks its bounded remedy headroom; zero send.')
+    if context['token_count'] > limit:
+        raise PartCapacityUnavailable('proposal_response_capacity: complete input exceeds its current request limit; zero send.')
 
 
 def _progress(prompt):

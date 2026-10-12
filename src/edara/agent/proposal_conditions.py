@@ -347,7 +347,10 @@ def condition_source_diagnostics(check, *, use, evidence_view):
         errors.append(dict(path='/evidence_ids', code='source_omission',
                            message='Independent check dropped adopted Evidence.'))
     basis = check.get('resolution_basis')
-    if isinstance(basis, dict) and basis.get('field') in {'target_context', 'adaptation', 'claim'}:
+    if isinstance(basis, dict) and 'use_id' in basis and basis['use_id'] != use['use_id']:
+        errors.append(dict(path='/resolution_basis/use_id', code='resolution_use',
+                           message='Single-use resolution must point to that adopted use.'))
+    if isinstance(basis, dict) and isinstance(basis.get('field'), str) and basis['field'] in {'target_context', 'adaptation', 'claim'}:
         if basis.get('quote') != use[basis['field']]:
             errors.append(dict(path='/resolution_basis/quote', code='resolution_source',
                                message='Resolution is not present in the assessed candidate.'))
@@ -391,8 +394,6 @@ def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics,
             source_errors = condition_source_diagnostics(check, use=use, evidence_view=evidence_view)
             if source_errors:
                 raise ArtifactValidationError(source_errors[0]['message'])
-            if composition and check['resolution_basis'] is not None and check['resolution_basis']['use_id'] != use['use_id']:
-                raise ArtifactValidationError('Single-use resolution must point to that adopted use.')
         if composition:
             bind_interaction_checks(assessment['interaction_checks'], candidate=candidate, evidence_view=evidence_view)
             if candidates['revision_round'] == 1:

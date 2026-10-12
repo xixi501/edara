@@ -6,8 +6,6 @@ Historical Proposal generators keep their original contract and validation path.
 from __future__ import annotations
 
 from copy import deepcopy
-import math
-import re
 
 from edara.errors import ArtifactValidationError
 from .response_structure import _text, _array, _object, _integer, _nullable, _issue, _check
@@ -35,16 +33,6 @@ class PartContractError(ArtifactValidationError):
     def __init__(self, issues):
         self.issues = deepcopy(issues)
         super().__init__('; '.join(f"{item['path']}: {item['message']}" for item in issues))
-
-
-
-
-
-
-
-
-
-
 
 
 def _identifier():
@@ -227,10 +215,6 @@ def describe_part(part, *, dependencies=None, work=None, contract_version=VERSIO
         description['conditional_requirements'] = [dict(
             when={'experiment_kind': ['validation', 'full']}, nonempty=['baselines', 'comparators'])]
     return description
-
-
-
-
 
 
 def _consumer(issues, function, value, path, owner):
@@ -662,7 +646,6 @@ def apply_revision_patch(part, payload, dependencies):
         raise ValueError('Only hypothesis and method patches produce upstream artifacts.')
     validate_part(part, payload, dependencies, contract_version=VERSION_V2)
     return _merged_revision_patch(part, payload, dependencies)
-
 
 
 def rebind_revision_method(method, candidate):

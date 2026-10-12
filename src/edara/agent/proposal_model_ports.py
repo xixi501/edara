@@ -351,7 +351,8 @@ class _ProposalModelPort:
             response_contract = describe_response(operation, inputs=inputs, rubrics=self.rubrics,
                 coverage_manifest=request.get('coverage_manifest'), method_schema=method_schema)
             request['response_contract'] = response_contract
-            request['output_contract'] = response_contract['output_schema']
+            request['output_contract'] = dict(response_contract=response_contract['schema_version'],
+                                              path='/response_contract/output_schema')
             request['instruction'] += (' Follow the complete response_contract, including its field limits and envelope. '
                 'It defines representation; scientific judgment and all original source obligations remain unchanged.')
         prompt = canonical_json_bytes(request).decode("utf-8").strip()

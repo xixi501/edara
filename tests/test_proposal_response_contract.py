@@ -136,7 +136,7 @@ def test_new_prompt_is_explicit_and_old_adapter_without_hook_keeps_old_contract(
     new_port.compare_hypotheses(**inputs)
     request = new_model.calls[-1]
     assert request['response_contract']['schema_version'] == VERSION
-    assert request['output_contract'] == request['response_contract']['output_schema']
+    assert request['output_contract'] == dict(response_contract=VERSION, path='/response_contract/output_schema')
     assert request['inputs'] == old_request['inputs']
     old_port.compare_hypotheses(**inputs)
     assert old_model.calls[-1] == old_request
@@ -144,3 +144,78 @@ def test_new_prompt_is_explicit_and_old_adapter_without_hook_keeps_old_contract(
     with pytest.raises(ModelOutputError) as exc:
         new_port.compare_hypotheses(**inputs)
     assert any('/verification' in key for key in exc.value.errors)
+
+
+def test_four_stage_native_journal_delivery_and_replay_with_explicit_contract(tmp_path, monkeypatch):
+    from edara.agent.model_transport import NativeResearchJSONModel
+    from test_condition_aware_native import test_native_conditioned_proposal_review_delivery_and_replay
+    from edara.agent import resume_state
+    original = resume_state.ensure_implementation_binding
+    def enabled_binding(store, *, sources, **kwargs):
+        return original(store, sources=dict(sources, **{'agent/proposal_response_protocol.py': 'b' * 64}), **kwargs)
+    monkeypatch.setattr(resume_state, 'ensure_implementation_binding', enabled_binding)
+    monkeypatch.setattr(NativeResearchJSONModel, 'proposal_response_contract_enabled', lambda _: True, raising=False)
+    test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch)
+
+
+@pytest.mark.parametrize('field', ['status', 'resolution', 'use_id', 'verification'])
+@pytest.mark.parametrize('bad', [None, [], {}])
+def test_malformed_nested_values_produce_diagnostics_not_checker_crashes(field, bad):
+    value, inputs = comparison()
+    value['assessments'][0]['checks'][0][field] = deepcopy(bad)
+    report = diagnose_response('compare_hypotheses', value, inputs=inputs, rubrics=rubrics.configuration())
+    assert report['issues']
+
+
+def test_malformed_resolution_and_alignment_criterion_do_not_hide_other_errors():
+    value, inputs = comparison()
+    value['assessments'][0]['checks'][0].update(resolution='scope_restricted',
+        resolution_basis=dict(field=[], quote='Unknown source'))
+    assert diagnose_response('compare_hypotheses', value, inputs=inputs, rubrics=rubrics.configuration())['issues']
+    inputs = design_inputs()
+    fields = describe_response('design_method', inputs=inputs)['output_schema']['properties']
+    value = author({key: inputs['method'][key] for key in fields}, '/mechanism')
+    value['alignment'][0]['criterion_id'] = {}
+    value['alignment'][0]['claims'] = [dict(path='/mechanism', conditions='Finite', extrapolation='Unknown')]
+    assert diagnose_response('design_method', value, inputs=inputs, rubrics=rubrics.configuration())['issues']
+
+
+def test_request_contract_is_source_bound_and_cannot_be_relaxed(monkeypatch):
+    from types import SimpleNamespace
+    from edara.agent.proposal_response_contract import validate_request_contract
+    from edara.agent.store_v2 import StateRef, StateStoreError
+    value, inputs = comparison()
+    source = SimpleNamespace(source_manifest={'package_sources': {'agent/proposal_response_protocol.py': 'a' * 64}})
+    view = SimpleNamespace(at=lambda _: source)
+    monkeypatch.setattr(delivery, 'enabled', lambda _: True)
+    monkeypatch.setattr(rubrics, 'effective', lambda _: rubrics.configuration())
+    monkeypatch.setattr('edara.agent.output_context.scientific_prompt', lambda _, request: json.dumps(request))
+    prepared = dict(invocation=dict(capability_id='proposal.hypothesis.select',
+        source_state_ref=StateRef('test', 0, '0' * 64).as_dict()))
+    contract = describe_response('compare_hypotheses', inputs=inputs, rubrics=rubrics.configuration())
+    request = dict(operation='compare_hypotheses', inputs=inputs, response_contract=contract,
+                   output_contract=dict(response_contract=VERSION, path='/response_contract/output_schema'))
+    validate_request_contract(view, prepared, request)
+    tampered = deepcopy(request)
+    tampered['response_contract']['output_schema']['properties']['rationale']['maxLength'] *= 2
+    with pytest.raises(StateStoreError, match='explicit response rules'):
+        validate_request_contract(view, prepared, tampered)
+    source.source_manifest = {'package_sources': {}}
+    with pytest.raises(StateStoreError, match='Historical source'):
+        validate_request_contract(view, prepared, request)
+    request.pop('response_contract'); request.pop('output_contract')
+    validate_request_contract(view, prepared, request)
+
+
+def test_long_invalid_values_are_retained_once_not_copied_into_feedback():
+    inputs = design_inputs()
+    fields = describe_response('design_method', inputs=inputs)['output_schema']['properties']
+    payload = {key: deepcopy(inputs['method'][key]) for key in fields}
+    payload['formalism'] = 'scientific detail ' * 5000
+    original = deepcopy(payload)
+    diagnostic = diagnose_response('design_method', author(payload, '/formalism'), inputs=inputs,
+                                   rubrics=rubrics.configuration())
+    failure = next(row for row in diagnostic['issues'] if row['path'] == '/payload/formalism')
+    assert len(failure['message']) < 1000
+    assert '65536' in failure['message']
+    assert payload == original

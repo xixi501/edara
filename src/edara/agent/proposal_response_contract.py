@@ -48,7 +48,6 @@ def _alignment():
 
 
 def _comparison(inputs):
-    candidates = inputs.get('candidates', {}).get('candidates', [])
     composition = inputs.get('candidates', {}).get('schema_version') == conditions.SET_V3
     basis = _object(dict(field=dict(type='string', enum=['target_context', 'adaptation', 'claim']),
                          quote=_text(pc.TEXT_LIMIT), **({'use_id': _identifier()} if composition else {})))
@@ -167,7 +166,13 @@ def _try(rows, path, code, function, *, kind='binding'):
 def _shape(value, schema, path, rows):
     found = []
     _check(value, schema, path, None, found)
-    rows.extend({key: row[key] for key in ('path', 'code', 'message', 'kind')} for row in found)
+    for row in found:
+        message = row['message']
+        if row['code'] == 'string':
+            message = 'String violates the declared rule: ' + message.rsplit('; expected ', 1)[-1]
+        elif row['code'] == 'enum':
+            message = 'Value must be one of ' + message.rsplit('; expected one of ', 1)[-1]
+        rows.append(dict(path=row['path'], code=row['code'], message=message, kind=row['kind']))
     return not found
 
 
@@ -191,7 +196,7 @@ def _alignment_bindings(value, inputs, issues):
                     _add(issues, f'{path}/evidence_ids/{number}', 'source_membership', 'Evidence is outside the current source view.')
         claims = row.get('claims')
         if isinstance(claims, list):
-            if claims and row.get('criterion_id') not in {'att-01', 'dat-01'}:
+            if claims and (not isinstance(row.get('criterion_id'), str) or row['criterion_id'] not in {'att-01', 'dat-01'}):
                 _add(issues, path + '/claims', 'claim_criterion', 'Detailed claims are allowed only for att-01 and dat-01.', 'structural')
             for number, claim in enumerate(claims):
                 if isinstance(claim, dict) and isinstance(claim.get('path'), str):
@@ -235,12 +240,12 @@ def _comparison_bindings(value, inputs, issues, not_checked):
                 continue
             check_path = f'{path}/checks/{number}'
             status, resolution = check.get('status'), check.get('resolution')
-            if status in {'unknown', 'contradicted'}:
+            if isinstance(status, str) and status in {'unknown', 'contradicted'}:
                 _try(issues, check_path + '/verification', 'required_verification',
                      lambda: pc._text(check.get('verification'), 'Unresolved condition verification'), kind='structural')
             if resolution == 'none' and check.get('resolution_basis') is not None:
                 _add(issues, check_path + '/resolution_basis', 'resolution_shape', 'resolution=none requires null.', 'structural')
-            if resolution in conditions.RESOLUTIONS - {'none'} and check.get('resolution_basis') is None:
+            if isinstance(resolution, str) and resolution in conditions.RESOLUTIONS - {'none'} and check.get('resolution_basis') is None:
                 _add(issues, check_path + '/resolution_basis', 'resolution_shape', 'An actual resolution requires a source-bound field and quote.', 'structural')
             if value.get('selected_candidate_id') == candidate_id and status == 'contradicted' and resolution == 'none':
                 _add(issues, check_path, 'unresolved_conflict', 'An unresolved contradicted mechanism cannot be selected.')
@@ -368,3 +373,45 @@ def _full_gate(operation, payload, inputs, rubrics, method_schema, issues, not_c
                 for row in payload['issues']:
                     _reviewer_finding(row, candidate_sha256=pc._digest(candidate))
     _try(issues, '/', 'artifact_binding', gate)
+
+
+CAPABILITY_OPERATIONS = {
+    'proposal.hypothesis.select': 'compare_hypotheses',
+    'proposal.method.design': 'design_method',
+    'proposal.experiment.design': 'design_research_plan',
+    'proposal.design.review': 'review_research_proposal',
+}
+
+
+def validate_request_contract(view, prepared, request):
+    """Bind prompt rules to the prepared source version, never today's files."""
+    import json
+    from .store_v2 import StateRef
+    from .output_context import scientific_prompt
+    from . import proposal_delivery, proposal_rubrics
+    call = prepared['invocation']
+    operation = CAPABILITY_OPERATIONS.get(call['capability_id'])
+    if operation is None:
+        return
+    source = view.at(StateRef.parse(call['source_state_ref']))
+    enabled = (proposal_delivery.enabled(source) and
+        'agent/proposal_response_protocol.py' in source.source_manifest.get('package_sources', {}))
+    body = json.loads(scientific_prompt(view, request).split('\n<output_correction>', 1)[0])
+    if not enabled:
+        if 'response_contract' in body:
+            raise StateStoreError('Historical source cannot claim a new Proposal response contract.')
+        return
+    if body.get('operation') != operation:
+        raise StateStoreError('Proposal response contract operation differs from its prepared capability.')
+    method_schema = None
+    if operation == 'design_method':
+        from .preparation_authority import current as preparation
+        from .method_document_recovery import current as recovered_method
+        method_schema = pc.METHOD_DOCUMENT_SCHEMA if recovered_method(view, call['invocation_id']) else pc.METHOD_DESIGN_SCHEMA
+        if preparation(source) is not None:
+            method_schema = pc.METHOD_PREPARATION_SCHEMA
+    expected = describe_response(operation, inputs=body.get('inputs', {}), rubrics=proposal_rubrics.effective(source),
+        coverage_manifest=body.get('coverage_manifest'), method_schema=method_schema)
+    output_reference = dict(response_contract=VERSION, path='/response_contract/output_schema')
+    if body.get('response_contract') != expected or body.get('output_contract') != output_reference:
+        raise StateStoreError('Proposal request changed its explicit response rules or target schema.')

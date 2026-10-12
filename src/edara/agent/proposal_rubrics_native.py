@@ -34,6 +34,8 @@ def explicit_path_recovery(view,feedback):
 
 def validate_author_request(view, prepared, request):
     """Verify the standard and canonical evidence actually sent to the author."""
+    from .proposal_response_contract import validate_request_contract
+    validate_request_contract(view, prepared, request)
     from .condition_aware_proposal import SKILL_VERSION, SKILL_VERSIONS, COMPOSITION_SKILL_VERSION
     if prepared.get('skill_spec', {}).get('skill_version') in {SKILL_VERSION, COMPOSITION_SKILL_VERSION, 'research-proposal-v2', 'research-proposal-v3'}:
         import json

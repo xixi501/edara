@@ -396,7 +396,9 @@ class ProposalDesignCoordinator:
     def research_request_choices(self, context):
         """Expose concrete optional needs in v8; historical menus retain reviewed-gap semantics."""
         from .experiment_commitment import enabled
-        if enabled(context.store.view):
+        from .condition_aware_proposal import composition_enabled
+        composition = composition_enabled(context.store.view)
+        if not composition and enabled(context.store.view):
             from .policy_evidence_need import choices
             return choices(context)
         from .task_control import research_request_action, research_request_for_node
@@ -410,6 +412,13 @@ class ProposalDesignCoordinator:
         if not reviews:
             return []
         latest = reviews[-1]
+        if composition:
+            from .policy_evidence_need import pending
+            from .task_control import active_direction
+            if (nodes.get(latest['skill_invocation']['plan_node_id'], {}).get('state') != 'verified'
+                    or pending(context.store.view) or active_direction(context.store.view) is None
+                    or any(n['state'] in {'ready', 'pending'} for n in nodes.values())):
+                return []
         ledger_sha = latest['skill_result']['outputs'].get('ledger_sha256')
         if not isinstance(ledger_sha, str):
             return []
@@ -418,6 +427,14 @@ class ProposalDesignCoordinator:
                 if issue['status'] == 'open' and issue['required_action'] == 'request_evidence']
         if not gaps:
             return []
+        if composition:
+            from .policy_evidence_need import bind_option, SCHEMA
+            option = bind_option(context.store.view, research_request_action(
+                plan_node_id=latest['skill_invocation']['plan_node_id'], request_kind='evidence_need',
+                question='State the concrete missing information for the open Review evidence issue in evidence_need.',
+                purpose='Reassess the bound Review issue using source observations and unresolved limits; a returned result does not close it.',
+                description='Optionally supplement evidence for this committed Review issue through the existing bounded evidence pipeline.'), ledger_sha, schema=SCHEMA)
+            return [option] if option['need_fields'] else []
         discovery = [node for node in nodes.values()
                      if node['state'] == 'verified'
                      and node['capability_id'] in set(DISCOVERY_CAPABILITIES) | {TOPIC_FRAME_CAPABILITY}

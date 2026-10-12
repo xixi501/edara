@@ -4,6 +4,7 @@ from edara.errors import ArtifactValidationError
 
 SCHEMA = 'edara.policy-evidence-need/v1'
 SCHEMA_V2 = 'edara.policy-evidence-need/v2'
+REVIEW_PROGRESS_SCHEMA = 'edara.review-evidence-progress/v1'
 INSTRUCTION = ('For an action declaring evidence_need_schema return evidence_need with schema_version '
     'edara.policy-evidence-need/v1, question, purpose, target_field, cost_limit_microusd, completion_conditions. '
     'Select target_field from need_fields. State a concrete answerable question and how its answer changes '
@@ -69,15 +70,14 @@ def fields_for(value):
                   and not k.endswith(('_sha256','_id','_ref')))
 
 
-def bind_option(view, action, sha):
+def bind_option(view, action, sha, *, schema=None):
     ref=view.reference('research_artifacts',sha)
     if ref is None:
         raise StateStoreError('Evidence need target is not committed.')
-    fields = available_fields(view,ref)
+    schema = schema or (SCHEMA_V2 if development_enabled(view) else SCHEMA)
+    fields = available_fields(view,ref,schema=schema)
     extra = {}
-    schema = SCHEMA
-    if development_enabled(view):
-        schema = SCHEMA_V2
+    if schema == SCHEMA_V2:
         from .evidence_need_context import open_issues
         extra['need_issue_ids'] = [i['issue_id'] for i in open_issues(view.read_object(ref),view=view)]
     return dict(action,evidence_need_schema=schema,need_target_sha256=sha,need_fields=fields,**extra)
@@ -126,7 +126,7 @@ def request_parameters(view, turn):
     value=validate(turn['policy_decision']['evidence_need'], fields=selected['need_fields'],
                    schema=selected['evidence_need_schema'], issue_ids=selected.get('need_issue_ids'))
     ref=view.reference('research_artifacts',selected['need_target_sha256'])
-    if ref is None or available_fields(view,ref) != selected['need_fields'] or pending(view):
+    if ref is None or available_fields(view,ref,schema=value['schema_version']) != selected['need_fields'] or pending(view):
         raise StateStoreError('Evidence request target or pending-return boundary differs.')
     direction=active_direction(view)['direction_id']
     # Bind the field family and direction, not wording, hashes or request names.
@@ -144,6 +144,8 @@ def request_parameters(view, turn):
         extra = binding(view, ref, value['focused_issue_ids'])
         if repeated(view, extra):
             raise StateStoreError('This evidence action already consumed the same materials and scientific obligations.')
+    elif _bounded_review_target(view, ref):
+        extra = review_progress_scope(view, ref)
     return dict(question=value['question'],purpose=value['purpose'],completion_conditions=value['completion_conditions'],
         target_artifact_kind=ref.object_schema,target_artifact_sha256=ref.sha256,
         budget_scope=dict(schema_version=value['schema_version'],scope='request',direction_id=direction,
@@ -155,7 +157,8 @@ def request_parameters(view, turn):
 
 def feedback(view):
     from .experiment_commitment import enabled
-    if view.get('task','root') is None or not enabled(view):
+    from .condition_aware_proposal import composition_enabled
+    if view.get('task','root') is None or not (enabled(view) or composition_enabled(view)):
         return []
     rows=[]
     for key,ref in view.references('research_requests'):
@@ -238,6 +241,15 @@ def terminal_result(view, *, node_id, capability, result, output_refs=()):
     coverage=ResearchArtifactReadView(view,staged_refs=output_refs).read_json(outputs['coverage_sha256'])
     if not (_coverage_accepted_pairs(coverage)-{tuple(row) for row in request['budget_scope']['baseline_relation_pairs']}):
         reason='coverage_without_new_accepted_relations'
+    scope = request['budget_scope']
+    if scope.get('review_progress_schema') == REVIEW_PROGRESS_SCHEMA:
+        atoms = scope['review_target_atom_ids']
+        if not atoms:
+            reason = 'review_target_progress_unknown'
+        elif set(review_source_facts(view, atoms)) - set(scope['baseline_review_source_facts']):
+            reason = 'review_target_source_progress'
+        else:
+            reason = 'review_target_no_new_source_facts'
     if developing(request):
         from .evidence_need_context import returned_materials
         materials, candidates = returned_materials(view, request, output_refs)
@@ -330,9 +342,10 @@ def validate_result_transition(view, batch):
         raise StateStoreError('Policy evidence return differs from its atomic terminal execution.')
 
 
-def available_fields(view, ref):
+def available_fields(view, ref, *, schema=None):
     from .task_control import active_direction
-    if development_enabled(view):
+    schema = schema or (SCHEMA_V2 if development_enabled(view) else SCHEMA)
+    if schema == SCHEMA_V2:
         from .evidence_need_context import binding, repeated
         from .evidence_need_context import open_issues
         issue_ids = [i['issue_id'] for i in open_issues(view.read_object(ref),view=view)]
@@ -340,12 +353,57 @@ def available_fields(view, ref):
     direction = active_direction(view)['direction_id']
     prior = [view.read_object(r) for _,r in view.references('research_requests')]
     result = []
-    for field in fields_for(view.read_object(ref)):
+    fields = ['issues'] if _bounded_review_target(view, ref) else fields_for(view.read_object(ref))
+    for field in fields:
         key = digest(dict(direction=direction,kind=ref.object_schema,field=field))
         if (sum(r.get('budget_scope',{}).get('semantic_key')==key for r in prior)<3
                 and query_count(view,key)<3 and no_progress_count(view,key)<2):
             result.append(field)
     return result
+
+
+def _bounded_review_target(view, ref):
+    from .condition_aware_proposal import composition_enabled
+    from .proposal_contracts import PROPOSAL_ISSUE_LEDGER_SCHEMA
+    from .proposal_rubrics_review import LEDGER
+    return (ref.object_schema in {PROPOSAL_ISSUE_LEDGER_SCHEMA, LEDGER}
+            and composition_enabled(view))
+
+
+def review_progress_scope(view, ref):
+    """Derive scope from the immutable Review sources, never Policy's wording."""
+    from .proposal_contracts import validate_proposal_issue_ledger, validate_proposal_evidence_view
+    ledger = validate_proposal_issue_ledger(view.read_object(ref))
+    candidate = view.get('research_artifacts', ledger['candidate_sha256'])
+    if candidate is None:
+        raise StateStoreError('Review evidence request lost its source candidate.')
+    evidence = view.get('research_artifacts', candidate['evidence_view_sha256'])
+    if evidence is None:
+        raise StateStoreError('Review evidence request lost its source EvidenceView.')
+    evidence = validate_proposal_evidence_view(evidence)
+    ids = {eid for issue in ledger['issues']
+           if issue['status']=='open' and issue['required_action']=='request_evidence'
+           for eid in issue['evidence_ids']}
+    atoms = sorted({row['target_atom_id'] for row in evidence['evidence'] if row['evidence_id'] in ids})
+    return dict(review_progress_schema=REVIEW_PROGRESS_SCHEMA, review_target_atom_ids=atoms,
+                baseline_review_source_facts=review_source_facts(view, atoms))
+
+
+def review_source_facts(view, atom_ids):
+    """Accepted source observations for the bound atoms, excluding receipts/prose."""
+    if not atom_ids:
+        return []
+    from .evidence_state import read_evidence
+    from .store_v2 import ObjectRef
+    facts = set()
+    for evidence in read_evidence(view):
+        if evidence['target_atom_id'] not in atom_ids:
+            continue
+        statement = view.read_object(ObjectRef.parse(evidence['bindings']['statement']))
+        relation = view.read_object(ObjectRef.parse(evidence['artifact']))
+        facts.add(digest(dict(target_atom_id=evidence['target_atom_id'], relation=relation['relation'],
+            source={k:statement[k] for k in ('document_text_sha256','char_start','char_end','quote_sha256')})))
+    return sorted(facts)
 
 
 def exhausted_materials(view,request,node_id,capability,result,*,output_refs=()):
@@ -443,9 +501,11 @@ def no_progress_count(view,semantic_key):
         if returned is None:
             continue
         result=view.get('research_request_results',returned['result_ref'])
-        if result['reason_code']=='coverage_without_new_accepted_relations':
+        if result['reason_code'] in {'coverage_without_new_accepted_relations',
+                'review_target_progress_unknown','review_target_no_new_source_facts'}:
             count+=1
-        elif result['reason_code'] in {'reviewed_evidence_with_remaining_gaps','reviewed_evidence_returned'}:
+        elif result['reason_code'] in {'reviewed_evidence_with_remaining_gaps','reviewed_evidence_returned',
+                'review_target_source_progress'}:
             count=0
     return count
 

@@ -35,12 +35,14 @@ def test_request_allowance_counts_unknown_across_restart(tmp_path):
             ledger.bind_request('changed','d'*64,research_allowance=dict(grant,cost_limit_microusd=1000))
 
 
-@pytest.mark.parametrize('retrieval,development',[('duplicates',False),('zero',False),('novel',False),('novel',True)])
-def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_path,monkeypatch,retrieval,development):
+@pytest.mark.parametrize('retrieval,development,review_checkpoint',[
+    ('duplicates',False,False),('zero',False,False),('novel',False,False),('novel',True,False),
+    pytest.param('novel',True,True,id='review-checkpoint-novel')])
+def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_path,monkeypatch,retrieval,development,review_checkpoint):
     import native_proposal_fixture as f
     from test_agent_proposal_composition_native import configure_root
     from test_agent_native_proposal import advance_to
-    from edara.agent.proposal_skills import HYPOTHESIS_COMPOSE_CAPABILITY
+    from edara.agent.proposal_skills import HYPOTHESIS_COMPOSE_CAPABILITY, DESIGN_REVIEW_CAPABILITY
     from edara.agent.plan_state import read_plan
     from edara.agent.turn_state import pending_turn
     from edara.agent.task_control import research_request_for_lineage
@@ -65,18 +67,40 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
     with f.open_store(tmp_path,create=True) as store:
         loop,policy,transports=f.setup(store,initialize=True)
         loop.initialize_direction(created_at=f.NOW)
-        advance_to(loop,policy,HYPOTHESIS_COMPOSE_CAPABILITY)
+        if review_checkpoint:
+            # Reuse the native scientific fixture; this test isolates the new
+            # checkpoint dispatcher from the separately tested v3 author schema.
+            from test_experiment_commitment import commitment
+            policy.transport.decision_transform = lambda view,action,decision: (
+                dict(decision,experiment_commitment=commitment(collection_call_limit=50))
+                if action.get('experiment_commitment_schema') else decision)
+            advance_to(loop,policy,DESIGN_REVIEW_CAPABILITY)
+            transports[1].delegate.design_findings = [dict(rule_id='hypothesis_evidence_gap',
+                evidence_ids=[], message='The target calibration remains unknown; obtain a source observation.')]
+        else:
+            advance_to(loop,policy,HYPOTHESIS_COMPOSE_CAPABILITY)
         loop.step(created_at=f.NOW,policy_model=policy)
+        before_evidence = {n['node_id']: n for n in read_plan(store.view())['nodes']
+            if n['capability_id'].startswith('proposal.') and n['state']=='verified'}
+        if review_checkpoint:
+            from edara.agent import condition_aware_proposal, experiment_commitment
+            cutoff = store.view().state_ref.sequence
+            previous_enabled = experiment_commitment.enabled
+            monkeypatch.setattr(condition_aware_proposal,'composition_enabled',lambda view:view.state_ref.sequence>=cutoff)
+            monkeypatch.setattr(experiment_commitment,'enabled',lambda view:False
+                if view.state_ref.sequence>=cutoff else previous_enabled(view))
         options=loop.kernel.prepare_turn(plan=read_plan(store.view())).legal_actions
         offered=next(a for a in options if a.get('evidence_need_schema'))
         chosen=need(offered['need_fields'][0])
-        if development:
+        if development and not review_checkpoint:
             chosen.update(schema_version='edara.policy-evidence-need/v2',focused_issue_ids=offered['need_issue_ids'])
         policy.transport.choose_action=lambda view,default:next(a for a in view['legal_actions'] if a.get('evidence_need_schema'))
         policy.transport.decision_transform=lambda view,action,decision:dict(decision,evidence_need=chosen)
         turn=loop.select_next(created_at=f.NOW,policy_model=policy)
         assert turn['policy_decision']['evidence_need']==chosen
         caller=turn['selected_action']['plan_node_id']
+        if review_checkpoint:
+            assert before_evidence[caller]['capability_id'] == DESIGN_REVIEW_CAPABILITY
         from edara.agent.task_control import prepare_research_request_batch
         from edara.agent.run_control import validate_control_transition
         from edara.agent.store_v2 import CommitBatch, StateUpdate
@@ -88,6 +112,12 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
             validate_result_transition(store.view(staged_refs=tuple(u.value for u in bare)),CommitBatch(bare))
         old=next(u for u in batch.updates if u.collection=='research_requests')
         value=store.read_object(old.value)
+        if review_checkpoint:
+            from edara.agent.policy_evidence_need import REVIEW_PROGRESS_SCHEMA
+            assert value['budget_scope']['schema_version']==SCHEMA
+            assert value['budget_scope']['review_progress_schema']==REVIEW_PROGRESS_SCHEMA
+            assert value['budget_scope']['review_target_atom_ids']==[]
+            assert value['budget_scope']['baseline_review_source_facts']==[]
         changed=dict(value,budget_scope=dict(value['budget_scope'],cost_limit_microusd=999999))
         changed['request_id']='request-'+digest({k:v for k,v in changed.items() if k!='request_id'})
         ref=store.put_object('research_artifact',changed)
@@ -96,6 +126,15 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
         forged=CommitBatch(updates,batch.audit_refs,batch.reason,batch.terminal)
         with pytest.raises(StateStoreError,match='immutable decision'):
             validate_control_transition(store.view(staged_refs=tuple(u.value for u in updates)),forged)
+        if review_checkpoint:
+            changed=dict(value,budget_scope=dict(value['budget_scope'],review_target_atom_ids=['forged-policy-atom']))
+            changed['request_id']='request-'+digest({k:v for k,v in changed.items() if k!='request_id'})
+            ref=store.put_object('research_artifact',changed)
+            updates=tuple(StateUpdate(u.collection,changed['request_id'] if u.collection=='research_requests' else u.key,ref)
+                if u.collection in {'research_requests','research_request_bindings'} else u for u in batch.updates)
+            with pytest.raises(StateStoreError,match='immutable decision'):
+                validate_control_transition(store.view(staged_refs=tuple(u.value for u in updates)),
+                    CommitBatch(updates,batch.audit_refs,batch.reason,batch.terminal))
         # Independently check a return cannot be omitted, inserted early or replayed.
         original_commit=store.commit
         audited=[]
@@ -138,6 +177,7 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
             policy.transport.choose_action=lambda view,default:next(
                 (a for a in view['legal_actions'] if a['capability_id']=='literature.search'),default)
         query=next(n for n in read_plan(store.view())['nodes'] if n['state']=='ready')
+        assert query['node_id'].startswith('node-policy-supplement-')
         request=research_request_for_lineage(store.view(),query['node_id'])
         assert request['budget_scope']['return_node_id']==caller
         seen=[]
@@ -170,7 +210,7 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
                 invocation = original_view.get('skill_invocations', query_id)['invocation']
                 assert invocation['plan_node_id'] == query['node_id']
                 query_calls.append((record, query_id))
-                if development:
+                if development and not review_checkpoint:
                     saved = store.read_object(ObjectRef.parse(record['request_ref']))
                     assert 'original_materials' in saved['messages'][0]['content']
                     assert chosen['question'] in saved['messages'][0]['content']
@@ -183,6 +223,18 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
             assert loop.status()['status']=='running', loop.status()
         returned=feedback(store.view())
         assert len(returned)==1 and returned[0]['return_consumer']==caller
+        if review_checkpoint:
+            from edara.agent.proposal_contracts import validate_proposal_issue_ledger
+            ledger = validate_proposal_issue_ledger(returned[0]['requested_material'])
+            assert any(i['status']=='open' and i['required_action']=='request_evidence' for i in ledger['issues'])
+            assert returned[0]['request']['target_artifact_sha256'] == offered['need_target_sha256']
+            assert returned[0]['result']['reason_code']=='review_target_progress_unknown'
+            # Reviewed additional sources retire the old EvidenceView and its
+            # scientific dependants; a request return never edits the old issue.
+            current_nodes = {n['node_id']:n for n in read_plan(store.view())['nodes']}
+            assert current_nodes[caller]['state']=='invalidated'
+            assert all(current_nodes[key]['state']=='invalidated' for key,n in before_evidence.items()
+                if n['capability_id'] in {'proposal.evidence.bind','proposal.hypothesis.select','proposal.method.design'})
         # Later completion must not erase the allowance/query identity at preparation.
         for record, query_id in query_calls:
             assert query_at_call(store, record) == query_id
@@ -194,7 +246,8 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
         if retrieval=='novel':
             assert returned[0]['result']['evidence_refs']
             assert returned[0]['result']['reason_code'] in {'coverage_without_new_accepted_relations',
-                'reviewed_evidence_returned','reviewed_evidence_with_remaining_gaps','source_results_require_independent_review'}
+                'reviewed_evidence_returned','reviewed_evidence_with_remaining_gaps','source_results_require_independent_review',
+                'review_target_progress_unknown'}
         else:
             assert returned[0]['result']['reason_code']==('retrieval_added_no_new_readable_source' if retrieval=='duplicates'
                 else 'semantic_query_limit_without_candidates')
@@ -205,7 +258,7 @@ def test_native_policy_need_reaches_query_and_returns_to_scientific_caller(tmp_p
         actions=loop.kernel.prepare_turn(plan=read_plan(store.view())).legal_actions
         assert any(a['capability_id'].startswith('proposal.') or a.get('action_id')=='agent.proposal.admit' for a in actions)
         assert returned[0]['request']['completion_conditions']==chosen['completion_conditions']
-        if development:
+        if development and not review_checkpoint:
             from edara.agent.evidence_need_context import bound_context, audit_context
             from edara.agent.execution_state import read_skill_executions
             covered=set()

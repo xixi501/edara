@@ -176,5 +176,24 @@
     "scientific_prefix": "checkpoint",
     "source_tail": "Immutable failed execution/output feedback and pending context references; retain originals without replaying pending work."
   },
+  "saved_candidate_delivery": {
+    "binding": [
+      "source StateRef",
+      "failed execution and prepared invocation",
+      "feedback",
+      "original model request response and receipt",
+      "scientific inputs and recursive dependencies",
+      "transformation version and exact mapping",
+      "strategy_key"
+    ],
+    "eligibility": "Old config/v1; exhausted initial compose; no scientific revision or interactions; latest committed failed response; current verified dependencies. Full original build_candidates and source validation must pass after the exact transformation.",
+    "execution": "Use existing Policy plan_delta and work_successor. The successor consumes the saved response with zero new model calls, tokens or cost. Execution and replay recompute the same mapping; scientific selection and Review remain mandatory.",
+    "isolation": "Do not alter global effective_payload, old requests, old model responses or ordinary compose schema. Retain original 24/6/30 USD cumulative limits. Policy and subsequent work use their ordinary metered calls.",
+    "once": "Strategy key binds profile, capability and atomic scientific operation; selection consumes it across all source feedbacks. No fallback model call or repair; original three failures remain exhausted.",
+    "profile": "conditioned-id-delivery/v1",
+    "reuse_schema": "edara.model-output-reuse/v3",
+    "selection_schema": "edara.work-successor-selection/v2",
+    "transformation": "Only assign candidate-local material-use-1..N by position and remove an exact atom: prefix if every cited reviewed Evidence points uniquely to the same canonical atom and the complete original condition equals that atom condition. No other field changes."
+  },
   "schema_version": "edara.proposal-chain-protocol/v1"
 }

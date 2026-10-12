@@ -156,6 +156,97 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_work_successor_native.py::test_exhausted_delivery_has_source_bound_successor",
+          "tests/test_condition_aware_runtime.py::test_saved_candidate_delivery_preserves_failures_and_enters_selection"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain stopped; historical contracts are retained and tested without rewriting their evidence."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.p222_x10",
+            "metric_id": "p222_x10",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "4318a8126baa5f852b8f499cc40b64fa47b32fc3",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "aeae11ab4e42f45c967bfb553d60952e869947c04f3aceb971ea71c3a2adf1e8",
+        "inputs": [
+          {
+            "path": "src/edara/agent/work_successor.py",
+            "sha256": "d664f3eb5ed092393412e9826ccc4a07aa13fe9d426d468c42a3aead6a905fee"
+          },
+          {
+            "path": "src/edara/agent/proposal_condition_runtime.py",
+            "sha256": "aab9794dffc409ae42c83b69be63a589f959765d74eb3793766e98c6a3e79596"
+          },
+          {
+            "path": "src/edara/agent/output_composition.py",
+            "sha256": "57802b665c5fe20542aa1bf42a68878c43bb7c4cbc636b944aff0cc654088a92"
+          }
+        ],
+        "observation": "Clean tracked source after generated Rubrics error classification; saved case remains paused with all failures."
+      },
+      "consumers": [
+        "Proposal authors, selection, reviewers and Policy",
+        "AI Idea Bench adapter and external judges"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent",
+          "evaluation"
+        ],
+        "feature_ids": [
+          "P222-X8"
+        ]
+      },
+      "expected_behavior": "Policy may select one registered deterministic successor that derives candidates from the unchanged saved response, changes only validated local identifiers, preserves all failed attempts and fees, and enters ordinary scientific comparison only after the original validators pass.",
+      "feature_id": "P222-X10",
+      "implementation": {
+        "boundary": "Registration before implementation. Old config/v1 initial compose only; no science edits, new compose call, failure-counter reset, composition upgrade or independent scheduler.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/work_successor.py",
+          "src/edara/agent/proposal_condition_runtime.py",
+          "src/edara/agent/output_composition.py"
+        ]
+      },
+      "non_goals": [
+        "No M4/JEV recovery, Subject calls, training, new paid diagnostic episodes or benchmark expansion.",
+        "No benefit claims from structural validation alone.",
+        "No fourth model repair, historical response rewrite, source condition correction, chosen-winner fabrication or scientific validity claim."
+      ],
+      "problem": "An initial two-candidate response can exhaust bounded author repairs solely through local identifier and exact atom namespace errors.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "One-time source-bound delivery of saved candidate identifiers"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_source_context.py::test_native_readback_commits_and_replays",
           "tests/test_policy_source_context.py::test_native_reopen_never_resends_saved_calls",
           "tests/test_policy_source_context.py::test_native_pagination_retains_readback_and_single_read_allowance",

@@ -19,7 +19,7 @@
     "bounded_zero_send_stop": true,
     "complete_preapply_capacity_preview": false,
     "engineering_tests_passed": true,
-    "final_audit_and_saved_replay": null,
+    "final_audit_and_saved_replay": true,
     "p222_x13": false
   },
   "evidence_levels": {
@@ -42,6 +42,19 @@
     "subject_calls": 0,
     "unique_successor_and_budget_ancestry": true
   },
+  "final_audit": {
+    "audit_mode": "full",
+    "domain_replayed_events": 2191,
+    "elapsed_seconds": 3695.180183,
+    "event_count": 2192,
+    "head_and_ledger_unchanged": true,
+    "model_sends": 0,
+    "projection_valid": true,
+    "repetitions": 1,
+    "verdict": "passed",
+    "verified_objects": 4360
+  },
+  "independent_report_review": "Passed: engineering, real stop, cost, no-score and unresolved capacity-preview boundaries match native local evidence.",
   "local_evidence": {
     "capacity_diagnostic": {
       "file": "p222-response-capacity-diagnostic.json",
@@ -58,6 +71,10 @@
     "fake_packet_inspection": {
       "file": "p222-response-native-inspection.json",
       "sha256": "7db0e4b02034d6f3aee2f039a45fb0fb25c460aebb2bc903f71e33cc27f82995"
+    },
+    "final_audit": {
+      "file": "audit-replay.json",
+      "sha256": "37bd73eeb8dd42685fdb846a26edcee10a26d84d8e578d223768d27e39059dab"
     },
     "stage_costs": {
       "file": "stage-costs.json",

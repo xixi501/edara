@@ -579,7 +579,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p222-response-contract-engineering-v1.json",
         "schema_version": "edara.p222-response-contract-engineering/v1",
-        "sha256": "c0d41536f5039249733f4a0d62092939e703c4594ea8b01c68bbc96f97db056c",
+        "sha256": "1cb8ea552b2023eb681298ec1218921823fbdc9e3d167141de0917194fd8cd24",
         "verdict": false,
         "verdict_field": "checks.p222_x13"
       },

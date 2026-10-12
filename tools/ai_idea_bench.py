@@ -42,6 +42,13 @@ def main(argv=None):
     diagnostic_replay = commands.add_parser('diagnostic-replay', help='Score saved synthetic-diagnostic responses only.')
     diagnostic_replay.add_argument('--saved', type=Path, required=True)
     diagnostic_replay.add_argument('--output', type=Path, required=True)
+    response_diagnose = commands.add_parser('response-diagnose',
+        help='Read one saved native response and apply shared rules; no answers, models or ledger writes.')
+    response_diagnose.add_argument('--source-run', type=Path, required=True)
+    response_diagnose.add_argument('--call-id', required=True)
+    response_diagnose.add_argument('--questions', type=Path,
+        help='Optional list of scientific questions with references to permitted native inputs.')
+    response_diagnose.add_argument('--output', type=Path, required=True)
     for command in ('preview', 'evaluate'):
         task = commands.add_parser(command)
         task.add_argument('--case', type=Path, required=True)
@@ -53,7 +60,19 @@ def main(argv=None):
             task.add_argument('--replay-only', action='store_true')
     args = parser.parse_args(argv)
     read = lambda path: json.loads(path.read_bytes())
-    if args.command in {'diagnostic-preview', 'diagnostic-replay'}:
+    if args.command == 'response-diagnose':
+        from evaluation.proposal_response_diagnostics import capture_diagnostic
+        source, output = args.source_run.resolve(), args.output.resolve()
+        if output == source or source in output.parents:
+            raise ValueError('Diagnostics must be saved outside the immutable source run.')
+        report = capture_diagnostic(source, args.call_id,
+            questions=[] if args.questions is None else read(args.questions))
+        freeze(output, report)
+        result = dict(operation=report['operation'], changes=len(report['normalization']['changes']),
+            issues=len(report['diagnostic']['issues']), not_checked=len(report['not_checked']),
+            scientific_questions=len(report['scientific_questions']['items']), model_calls=0,
+            delivery_status=report['delivery_status'])
+    elif args.command in {'diagnostic-preview', 'diagnostic-replay'}:
         from evaluation import proposal_diagnostics as diagnostic
         cases = diagnostic.load_cases()
         if args.command == 'diagnostic-preview':

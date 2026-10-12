@@ -14,6 +14,14 @@ from budget_fixture import _policy, BASE_URL
 from test_ai_idea_bench import case, packet, evidence_diagnostics, specificity_diagnostics
 
 
+@pytest.fixture(autouse=True)
+def legacy_recovery_context(monkeypatch):
+    """This suite uses saved synthetic submissions; native attribution is separate."""
+    from evaluation import proposal_response_diagnostics as response_diagnostics
+    monkeypatch.setattr(response_diagnostics, 'development_context',
+        lambda view: dict(response_recoveries=[]))
+
+
 def setup(tmp_path, monkeypatch, *, unknown=False, invalid=False, scope=6_000_000):
     policy = _policy(max_calls=30, max_cost=30_000_000, max_tokens=2_000_000)
     policy['pricing'].append(dict(policy['pricing'][0], model='model-b', response_model_aliases=['model-b', 'MODEL-B']))

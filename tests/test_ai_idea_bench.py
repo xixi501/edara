@@ -12,6 +12,14 @@ from evaluation import ai_idea_bench as bench
 from evaluation import ai_idea_bench_judging as judging
 
 
+@pytest.fixture(autouse=True)
+def legacy_recovery_context(monkeypatch):
+    """These projection tests stub the native loader, not a StateReadView."""
+    from evaluation import proposal_response_diagnostics as response_diagnostics
+    monkeypatch.setattr(response_diagnostics, 'development_context',
+        lambda view: dict(response_recoveries=[]))
+
+
 @pytest.fixture
 def case(tmp_path, monkeypatch):
     row = dict(index=13, find_cite=dict(top_references=[dict(title='Synthetic inspiration', paper_local_path='PRIVATE_PATH')]),

@@ -234,6 +234,9 @@ def evaluate(public, private, *, view, config, ledger, root, replay_only=False, 
     """
     root = Path(root)
     validate_case_pair(public, private)
+    from evaluation.proposal_response_diagnostics import development_context
+    context = development_context(view)
+    attribution = ({'development_context': context} if context['response_recoveries'] else {})
     try:
         submission = build_submission(view)
     except Exception as error:
@@ -245,7 +248,7 @@ def evaluate(public, private, *, view, config, ledger, root, replay_only=False, 
             outcomes=[dict(name=j['judge_id']+'-'+metric, judge=j, metric=metric,
                 status='not_sent', reason='no_verified_submission') for j in judges(config) for metric in METRICS],
             budget=ledger.report(), scope_budget=ledger.scope_budget_summary(),
-            experiment_status='not_run', best_of_two=False, interpretation=BOUNDARY)
+            experiment_status='not_run', best_of_two=False, interpretation=BOUNDARY, **attribution)
         freeze(root/'reports'/(digest(report)+'.json'), report)
         atomic_write_json(root/'report.json', report)
         return report
@@ -256,7 +259,7 @@ def evaluate(public, private, *, view, config, ledger, root, replay_only=False, 
         adapter_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         judges=judges(config), scope=SCOPE, planned_calls=6, automatic_retries=0,
         prompt_adaptation='Official dimensions and 1..5 range, paraphrased prompts; correct swapped official IGI labels.',
-        interpretation=BOUNDARY)
+        interpretation=BOUNDARY, **attribution)
     freeze(root/'manifest.json', manifest)
     freeze(root/'submission.json', submission)
     freeze(root/'plan.json', plan)
@@ -299,7 +302,7 @@ def evaluate(public, private, *, view, config, ledger, root, replay_only=False, 
             metric_types=list(METRICS), judge_count=2,
             call_metrics=metrics, budget=ledger.report(), scope_budget=ledger.scope_budget_summary(),
             review_status=submission['review_status'],
-            experiment_status='not_run', best_of_two=False, interpretation=BOUNDARY)
+            experiment_status='not_run', best_of_two=False, interpretation=BOUNDARY, **attribution)
         # Every replay/failure report is immutable; report.json is only the latest pointer-like view.
         freeze(root/'reports'/(digest(report)+'.json'), report)
         atomic_write_json(root/'report.json', report)

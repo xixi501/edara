@@ -20,6 +20,7 @@ SOURCE_SHA256 = '92a7bb707b9e65ca561c6639e2fcbbab14a2d961656a36e71f560f58fac9c23
 SCHEMA = 'edara.ai-idea-bench-case/v1'
 SUBMISSION = 'edara.ai-idea-bench-submission/v2'
 SUBMISSION_V3 = 'edara.ai-idea-bench-submission/v3'
+SUBMISSION_V4 = 'edara.ai-idea-bench-submission/v4'
 SETTING = 'fixed-inspiration-fulltext-selected-proposal'
 
 
@@ -202,6 +203,12 @@ def build_submission(view):
         boundary='Internal comparison is a selection record, not an external best-of-two score.')
     if composition:
         submission['comparison_sha256'] = materials['experiment_plan']['comparison_sha256']
+    from evaluation.proposal_response_diagnostics import development_context
+    context = development_context(view)
+    if context['response_recoveries']:
+        submission.update(schema_version=SUBMISSION_V4, development_context=context,
+            artifact_versions={name: value.get('schema_version') for name, value in packet['materials'].items()
+                               if isinstance(value, dict)})
     return submission
 
 

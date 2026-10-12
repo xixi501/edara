@@ -1,0 +1,13 @@
+{
+  "schema_version": "edara.synthetic-response-defects/v1",
+  "operation": "compare_hypotheses",
+  "boundary": "Synthetic development fixture; these defects are not scientific truth labels.",
+  "mutations": [
+    {"path": "/rationale", "value": ""},
+    {"path": "/selected_candidate_id", "value": "hypothesis-outside-input"},
+    {"path": "/assessments/0/checks/0/status", "value": "supported"},
+    {"path": "/assessments/0/checks/0/verification", "value": null},
+    {"path": "/assessments/1/checks/0/status", "value": "unknown"},
+    {"path": "/assessments/1/checks/0/verification", "value": null}
+  ]
+}

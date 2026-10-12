@@ -145,10 +145,12 @@ def corrected_output_prompt(prompt, feedback, repair, role, *, previous=None):
         correction['context_version'] = VERSION
         if previous is not None:
             correction['previous_output' if isinstance(previous, dict) else 'previous_invalid_text'] = previous
+        correction['allowed_paths'] = sorted({path.split(' [', 1)[0] for path in feedback['errors']
+            if path.startswith('/') and path.split(' [', 1)[0] != '/'})
         correction['instruction'] += (
             ' Resolve every listed error using response_contract. The saved draft is unvalidated. '
             'Return the complete required response, preserve unaffected scientific values and source bindings. '
-            'Identify necessary linked scientific changes in their existing explanation fields. '
+            'Change only allowed_paths or their descendants; root diagnostics do not authorize rewriting the full draft. '
             'Do not invent missing evidence, identifiers, status or experimental results. '
             'This is the stage\'s single remedy shared with truncation regeneration.')
         response['output_correction'] = correction

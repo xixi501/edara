@@ -9,17 +9,22 @@ from .output_context import scientific_suffix, scientific_prompt
 
 SCHEMA = 'edara.model-output-composition/v1'
 NORMALIZED_SCHEMA = 'edara.model-output-composition/v2'
+SCOPED_SCHEMA = 'edara.model-output-composition/v3'
 
 
 def validate(value):
-    if isinstance(value, dict) and value.get('schema_version') == NORMALIZED_SCHEMA:
+    if isinstance(value, dict) and value.get('schema_version') in {NORMALIZED_SCHEMA, SCOPED_SCHEMA}:
         from .proposal_response_protocol import VERSION, NORMALIZATION, STAGES
         fields = {'schema_version', 'normalization_schema', 'contract_version', 'operation',
             'call_id', 'request_ref', 'response_ref', 'source_state_ref', 'raw_payload_sha256',
             'payload_sha256', 'changes'}
+        scoped = value['schema_version'] == SCOPED_SCHEMA
+        if scoped:
+            fields.update({'feedback_ref', 'repair_scope'})
+            ObjectRef.parse(value['feedback_ref'])
         if (set(value) != fields or value['normalization_schema'] != NORMALIZATION
                 or value['contract_version'] != VERSION or value['operation'] not in STAGES
-                or not isinstance(value['changes'], list) or not value['changes']):
+                or not isinstance(value['changes'], list) or not value['changes'] and not scoped):
             raise StateStoreError('Response normalization fields differ.')
         from .store_v2 import StateRef
         StateRef.parse(value['source_state_ref'])
@@ -39,22 +44,50 @@ def validate(value):
 
 CODEC = ObjectCodec('output_composition',SCHEMA,validate,'artifact_json')
 NORMALIZED_CODEC = ObjectCodec('output_composition',NORMALIZED_SCHEMA,validate,'artifact_json')
+SCOPED_CODEC = ObjectCodec('output_composition',SCOPED_SCHEMA,validate,'artifact_json')
 
 
-def normalized_output(view, call_id, operation):
+def normalized_output(view, call_id, operation, *, feedback=None):
     """Derive an auditable value, without changing or accepting the saved call."""
     from .proposal_response_protocol import VERSION, NORMALIZATION, normalize_response
     call = view.get('model_calls', call_id)
     raw = raw_payload(view, call_id)
     value, changes = normalize_response(operation, raw)
-    if not changes:
+    scope = response_repair_scope(view, call_id) if feedback is not None else None
+    if not changes and scope is None:
         return value, None
-    record = dict(schema_version=NORMALIZED_SCHEMA, normalization_schema=NORMALIZATION,
+    record = dict(schema_version=SCOPED_SCHEMA if scope is not None else NORMALIZED_SCHEMA, normalization_schema=NORMALIZATION,
         contract_version=VERSION, operation=operation, call_id=call_id,
         request_ref=call['request_ref'], response_ref=call['response_ref'],
         source_state_ref=view.state_ref.as_dict(), raw_payload_sha256=digest(raw),
         payload_sha256=digest(value), changes=changes)
+    if scope is not None:
+        record.update(feedback_ref=view.reference('output_feedback', feedback['feedback_id']).as_dict(),
+            repair_scope=scope)
     return value, validate(record)
+
+
+def response_repair_scope(view, call_id):
+    from .proposal_delivery_admission import response_body
+    from .proposal_response_protocol import repair_scope
+    call = view.get('model_calls', call_id)
+    request = view.read_object(ObjectRef.parse(call['request_ref']))
+    body = response_body(scientific_prompt(view, request))
+    correction = {} if body is None else body.get('output_correction', {})
+    if not isinstance(correction.get('previous_output'), dict):
+        return None
+    feedback = view.get('output_feedback', correction['feedback_id'])
+    if feedback is None:
+        raise StateStoreError('Repair scope lacks its original diagnostic.')
+    expected = sorted({path.split(' [', 1)[0] for path in feedback['errors']
+        if path.startswith('/') and path.split(' [', 1)[0] != '/'})
+    if correction.get('allowed_paths') != expected:
+        raise StateStoreError('Repair scope differs from the bound diagnostic paths.')
+    from .output_feedback import previous_output
+    if correction['previous_output'] != previous_output(view, feedback):
+        raise StateStoreError('Repair scope changed the original unvalidated draft.')
+    return repair_scope(correction['previous_output'], raw_payload(view, call_id),
+        diagnostic_paths=expected, operation=body['operation'])
 
 
 def verify_normalization(view, record):
@@ -72,6 +105,13 @@ def verify_normalization(view, record):
     if (changes != record['changes'] or digest(raw) != record['raw_payload_sha256']
             or digest(value) != record['payload_sha256']):
         raise StateStoreError('Response normalization is not the declared equivalent transformation.')
+    if record['schema_version'] == SCOPED_SCHEMA:
+        feedback = view.read_object(ObjectRef.parse(record['feedback_ref']))
+        request = view.read_object(ObjectRef.parse(call['request_ref']))
+        body = json.loads(scientific_prompt(view, request))
+        if (body.get('output_correction', {}).get('feedback_id') != feedback['feedback_id']
+                or record['repair_scope'] != response_repair_scope(view, record['call_id'])):
+            raise StateStoreError('Repair difference record changed its source responses or allowed paths.')
     return value
 REUSE_SCHEMA = 'edara.model-output-reuse/v1'
 
@@ -203,7 +243,7 @@ def effective_payload(view, call_id, staged=(), trail=()):
         raise StateStoreError('Response has multiple output compositions.')
     raw = raw_payload(view,call_id)
     composition = validate(matches[0])
-    if composition['schema_version'] == NORMALIZED_SCHEMA:
+    if composition['schema_version'] in {NORMALIZED_SCHEMA, SCOPED_SCHEMA}:
         return verify_normalization(view, composition)
     feedback = view.read_object(ObjectRef.parse(composition['feedback_ref']))
     base = effective_payload(view,feedback['candidate_source_call_id'],staged,(*trail,call_id))
@@ -258,7 +298,7 @@ def validate_transition(view,batch):
         value = validate(view.read_object(update.value))
         if update.key!=value['call_id'] or update.key not in consumed or view.reference(update.collection,update.key) is not None:
             raise StateStoreError('Composition must commit once with its actual new call.')
-        if value['schema_version'] == NORMALIZED_SCHEMA:
+        if value['schema_version'] in {NORMALIZED_SCHEMA, SCOPED_SCHEMA}:
             from .proposal_response_protocol import VERSION
             call = view.get('model_calls', update.key)
             request = view.read_object(ObjectRef.parse(call['request_ref']))
@@ -268,6 +308,10 @@ def validate_transition(view,batch):
                     or value['source_state_ref']['sequence'] > view.state_ref.sequence):
                 raise StateStoreError('Normalization lacks its explicit original response contract.')
             verify_normalization(view, value)
+            if value['schema_version'] == SCOPED_SCHEMA and value['repair_scope']['out_of_scope']:
+                executions = [view.read_object(u.value) for u in batch.updates if u.collection == 'executions']
+                if not executions or any(row['skill_result']['status'] != 'failed' for row in executions):
+                    raise StateStoreError('An out-of-scope repair cannot produce accepted scientific artifacts.')
             continue
         feedback = view.read_object(ObjectRef.parse(value['feedback_ref']))
         call = view.get('model_calls',update.key)

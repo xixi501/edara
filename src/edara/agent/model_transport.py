@@ -1180,8 +1180,12 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 body = {}
             if isinstance(body, dict) and body.get('response_contract', {}).get('schema_version') == VERSION:
                 from .output_composition import normalized_output
-                payload, normalization = normalized_output(journal.store.view(), call_id, body['operation'])
+                payload, normalization = normalized_output(journal.store.view(), call_id, body['operation'], feedback=feedback)
                 if normalization is not None:
                     self.compositions.append(journal.store.put_object('output_composition', normalization))
+                    if normalization.get('repair_scope', {}).get('out_of_scope'):
+                        from .output_feedback import ModelOutputError
+                        raise ModelOutputError('Response repair changed fields outside its bound diagnosis.',
+                            errors={row['path']:'Preserve this unrelated original value.' for row in normalization['repair_scope']['out_of_scope']})
         self.last_payload = payload
         return payload, dict(receipt), dict(self.last_usage)

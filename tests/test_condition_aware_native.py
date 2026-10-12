@@ -175,83 +175,100 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
             return
         advance_to(loop, policy, 'proposal.design.review')
         loop.step(created_at=f.NOW, policy_model=policy)
-        packet = d.load_packet(store.view())
-        if recover or composition:
-            from evaluation.ai_idea_bench import build_submission
-            submission = build_submission(store.view())
-            if composition:
-                assert submission['schema_version'] == 'edara.ai-idea-bench-submission/v3'
-                assert submission['comparison_sha256'] == c.pc._digest(packet['materials']['comparison'])
-        assert packet['completion']['experiment_status'] == 'not_run'
-        assert packet['completion']['review_status'] == 'open_issues'
-        assert packet['materials']['issue_ledger']['issues'][0]['status'] == 'open'
-        materials = packet['materials']
-        assert materials['candidate']['parent_candidate_id'] == materials['candidates']['candidates'][1]['candidate_id']
-        assert [op for op, _ in seen] == ['synthesize_problem', 'compose_conditioned_hypotheses',
-            'compare_hypotheses', *(['revise_conditioned_hypothesis', 'compare_hypotheses'] if composition else []),
-            'design_method', 'design_research_plan', 'review_research_proposal']
-        if composition:
-            assert materials['experiment_plan']['comparison_sha256'] == c.pc._digest(materials['comparison'])
-            assert len(materials['experiment_plan']['interaction_tests']) == 2
-            assert packet['completion']['schema_version'] == d.COMPLETION_V2
-        assert not any('execution-card' in ref.object_schema for _, ref in store.view().references('research_artifacts'))
-        from edara.agent.native_proposal_state import completion_status, target_completion
-        completion = target_completion(store.view())
-        assert completion == packet['completion']
-        assert completion_status(completion, 'proposal-prefix') == 'completed'
-        # Admission is read-only: retirement below must not mutate a completed run.
-        from edara.agent.plan_state import read_plan
-        turn = loop.kernel.prepare_turn(plan=read_plan(store.view()))
-        assert any(a['action_type'] == 'propose_finish' for a in turn.legal_actions)
-        # Exercise the same actual artifact dependency closure used when a
-        # supplement replaces the common Evidence view. Retire the old source
-        # and consumers through a real plan transition, without model calls.
-        from edara.agent.execution_state import read_skill_executions
-        from edara.agent.plan_state import read_plan, prepare_plan_updates
-        from edara.agent.research_impact import revision_impact
-        from edara.agent.evidence_state import prepare_evidence_updates
-        from edara.agent.store_v2 import CommitBatch, StateStoreError
-        from edara.agent.run_control import CompletionMaterialsUnavailable
-        graph = read_plan(store.view())
-        nodes = {node['node_id']: node for node in graph['nodes']}
-        review_execution = read_skill_executions(store.view())[-1]
-        assert review_execution['skill_invocation']['capability_id'] == 'proposal.design.review'
-        assert review_execution['skill_result']['outputs']['accepted'] is False
-        assert nodes[review_execution['skill_invocation']['plan_node_id']]['state'] == 'verified'
-        plan_execution = next(e for e in read_skill_executions(store.view())
-            if e['skill_invocation']['capability_id'] == 'proposal.experiment.design')
-        assert plan_execution['skill_invocation']['inputs']['experiment_scope'] == 'complete'
-        bind = next(e for e in read_skill_executions(store.view())
-            if e['skill_invocation']['capability_id'] == 'proposal.evidence.bind')
-        producer = bind['skill_invocation']['plan_node_id']
-        impact = revision_impact(read_skill_executions(store.view()), nodes,
-            [c.pc._digest(materials['evidence_view'])], replaced_nodes=[producer],
-            producer_nodes=[producer], view=store.view())
-        retired = set(impact['invalidated_nodes'])
-        assert {nodes[key]['capability_id'] for key in retired} == {
-            'proposal.evidence.bind', 'proposal.problem.anchor', 'proposal.hypothesis.compose',
-            'proposal.hypothesis.select', 'proposal.method.design', 'proposal.experiment.design',
-            'proposal.design.review'}
-        updates = prepare_plan_updates(store, expected_head=store.head(), plan_id=graph['plan_id'],
-            nodes=[dict(node, state='invalidated') if node['node_id'] in retired else node
-                   for node in graph['nodes']], created_at=f.NOW)
-        batch = CommitBatch(updates, reason='test_common_evidence_replacement')
-        updates = (*updates, *prepare_evidence_updates(store, batch))
-        store.commit(store.head(), CommitBatch(updates, reason='test_common_evidence_replacement'))
-        assert all(node['state'] == 'invalidated' for node in read_plan(store.view())['nodes']
-            if node['node_id'] in retired)
-        with pytest.raises((StateStoreError, CompletionMaterialsUnavailable)):
-            d.load_packet(store.view())
-        if recover or composition:
-            with pytest.raises((StateStoreError, CompletionMaterialsUnavailable)):
-                build_submission(store.view())
-        sends = [t.sends for t in transports]
-        def no_send(*args):
-            raise AssertionError('Saved response replay must be offline')
-        for transport in transports: monkeypatch.setattr(transport, 'obtain', no_send)
-        assert store.verify()['verdict'] == 'passed'
-        assert [t.sends for t in transports] == sends
+        assert_native_delivery_tail(store, loop, transports, monkeypatch, recover=recover, composition=composition, seen=seen)
 
 
 def test_native_composition_revision_delivery_export_and_saved_replay(tmp_path, monkeypatch):
     test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch, composition=True)
+
+
+def assert_native_delivery_tail(store, loop, transports, monkeypatch, *, recover=False, composition=False, seen=None):
+    from edara.agent import proposal_delivery as d
+    packet = d.load_packet(store.view())
+    if recover or composition:
+        from evaluation.ai_idea_bench import build_submission
+        submission = build_submission(store.view())
+        if composition:
+            assert submission['schema_version'] == 'edara.ai-idea-bench-submission/v3'
+            assert submission['comparison_sha256'] == c.pc._digest(packet['materials']['comparison'])
+    assert packet['completion']['experiment_status'] == 'not_run'
+    assert packet['completion']['review_status'] == 'open_issues'
+    assert packet['materials']['issue_ledger']['issues'][0]['status'] == 'open'
+    materials = packet['materials']
+    assert materials['candidate']['parent_candidate_id'] == materials['candidates']['candidates'][1]['candidate_id']
+    expected_operations = ['synthesize_problem', 'compose_conditioned_hypotheses',
+        'compare_hypotheses', *(['revise_conditioned_hypothesis', 'compare_hypotheses'] if composition else []),
+        'design_method', 'design_research_plan', 'review_research_proposal']
+    if seen is not None:
+        assert [op for op, _ in seen] == expected_operations
+    else:
+        from edara.agent.execution_state import read_skill_executions
+        operations = {'proposal.problem.anchor': 'synthesize_problem', 'proposal.hypothesis.compose': 'compose_conditioned_hypotheses',
+            'proposal.hypothesis.select': 'compare_hypotheses', 'proposal.method.design': 'design_method',
+            'proposal.experiment.design': 'design_research_plan', 'proposal.design.review': 'review_research_proposal'}
+        calls = [e['skill_invocation'] for e in read_skill_executions(store.view())
+                 if e['skill_invocation']['capability_id'] in operations]
+        assert [('revise_conditioned_hypothesis' if call['capability_id'] == 'proposal.hypothesis.compose'
+                 and call['inputs']['comparison_sha256'] != '0' * 64 else operations[call['capability_id']])
+                for call in calls] == expected_operations
+    if composition:
+        assert materials['experiment_plan']['comparison_sha256'] == c.pc._digest(materials['comparison'])
+        assert len(materials['experiment_plan']['interaction_tests']) == 2
+        assert packet['completion']['schema_version'] == d.COMPLETION_V2
+    assert not any('execution-card' in ref.object_schema for _, ref in store.view().references('research_artifacts'))
+    from edara.agent.native_proposal_state import completion_status, target_completion
+    completion = target_completion(store.view())
+    assert completion == packet['completion']
+    assert completion_status(completion, 'proposal-prefix') == 'completed'
+    # Admission is read-only: retirement below must not mutate a completed run.
+    from edara.agent.plan_state import read_plan
+    turn = loop.kernel.prepare_turn(plan=read_plan(store.view()))
+    assert any(a['action_type'] == 'propose_finish' for a in turn.legal_actions)
+    # Exercise the same actual artifact dependency closure used when a
+    # supplement replaces the common Evidence view. Retire the old source
+    # and consumers through a real plan transition, without model calls.
+    from edara.agent.execution_state import read_skill_executions
+    from edara.agent.plan_state import read_plan, prepare_plan_updates
+    from edara.agent.research_impact import revision_impact
+    from edara.agent.evidence_state import prepare_evidence_updates
+    from edara.agent.store_v2 import CommitBatch, StateStoreError
+    from edara.agent.run_control import CompletionMaterialsUnavailable
+    graph = read_plan(store.view())
+    nodes = {node['node_id']: node for node in graph['nodes']}
+    review_execution = read_skill_executions(store.view())[-1]
+    assert review_execution['skill_invocation']['capability_id'] == 'proposal.design.review'
+    assert review_execution['skill_result']['outputs']['accepted'] is False
+    assert nodes[review_execution['skill_invocation']['plan_node_id']]['state'] == 'verified'
+    plan_execution = next(e for e in read_skill_executions(store.view())
+        if e['skill_invocation']['capability_id'] == 'proposal.experiment.design')
+    assert plan_execution['skill_invocation']['inputs']['experiment_scope'] == 'complete'
+    bind = next(e for e in read_skill_executions(store.view())
+        if e['skill_invocation']['capability_id'] == 'proposal.evidence.bind')
+    producer = bind['skill_invocation']['plan_node_id']
+    impact = revision_impact(read_skill_executions(store.view()), nodes,
+        [c.pc._digest(materials['evidence_view'])], replaced_nodes=[producer],
+        producer_nodes=[producer], view=store.view())
+    retired = set(impact['invalidated_nodes'])
+    assert {nodes[key]['capability_id'] for key in retired} == {
+        'proposal.evidence.bind', 'proposal.problem.anchor', 'proposal.hypothesis.compose',
+        'proposal.hypothesis.select', 'proposal.method.design', 'proposal.experiment.design',
+        'proposal.design.review'}
+    updates = prepare_plan_updates(store, expected_head=store.head(), plan_id=graph['plan_id'],
+        nodes=[dict(node, state='invalidated') if node['node_id'] in retired else node
+               for node in graph['nodes']], created_at=f.NOW)
+    batch = CommitBatch(updates, reason='test_common_evidence_replacement')
+    updates = (*updates, *prepare_evidence_updates(store, batch))
+    store.commit(store.head(), CommitBatch(updates, reason='test_common_evidence_replacement'))
+    assert all(node['state'] == 'invalidated' for node in read_plan(store.view())['nodes']
+        if node['node_id'] in retired)
+    with pytest.raises((StateStoreError, CompletionMaterialsUnavailable)):
+        d.load_packet(store.view())
+    if recover or composition:
+        with pytest.raises((StateStoreError, CompletionMaterialsUnavailable)):
+            build_submission(store.view())
+    sends = [t.sends for t in transports]
+    def no_send(*args):
+        raise AssertionError('Saved response replay must be offline')
+    for transport in transports: monkeypatch.setattr(transport, 'obtain', no_send)
+    assert store.verify()['verdict'] == 'passed'
+    assert [t.sends for t in transports] == sends

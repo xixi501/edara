@@ -146,3 +146,23 @@ def test_native_unselected_attempt_uses_comparison_not_zero(monkeypatch, outcome
     attempt = state._derive_attempt(source, execution_ref, [ref])
     assert attempt['verifier']['artifact'] == ref.as_dict()
     assert attempt['result']['outcome'] == 'inconclusive'
+
+
+def test_recomparison_parent_is_the_actual_author_invocation(monkeypatch):
+    from types import SimpleNamespace
+    from edara.agent.store_v2 import StateRef
+    from edara.agent.proposal_condition_runtime import validate_comparison_parent_source
+    call = dict(plan_node_id='node-select', source_state_ref=StateRef('run', 1, 'a' * 64).as_dict(),
+        inputs=dict(hypothesis_set_sha256='b' * 64, previous_comparison_sha256='c' * 64))
+    source = SimpleNamespace(at=lambda _: source)
+    monkeypatch.setattr('edara.agent.plan_state.read_plan', lambda _: dict(nodes=[dict(node_id='node-select', dependencies=['node-author'])]))
+    actual = dict(skill_invocation=dict(capability_id='proposal.hypothesis.compose', plan_node_id='node-author',
+        inputs=dict(comparison_sha256='c' * 64)), skill_result=dict(status='completed', outputs=dict(hypothesis_set_sha256='b' * 64)))
+    unrelated = deepcopy(actual)
+    unrelated['skill_invocation']['plan_node_id'] = 'retired-other-author'
+    unrelated['skill_invocation']['inputs']['comparison_sha256'] = 'd' * 64
+    monkeypatch.setattr('edara.agent.execution_state.read_skill_executions', lambda _: [unrelated, actual])
+    validate_comparison_parent_source(source, call)
+    call['inputs']['previous_comparison_sha256'] = 'd' * 64
+    with pytest.raises(StateStoreError, match='actual candidate-author'):
+        validate_comparison_parent_source(source, call)

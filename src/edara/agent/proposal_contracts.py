@@ -198,7 +198,13 @@ def _exact(value: object, fields: set[str], context: str) -> Mapping[str, object
     return value
 
 
-def _text(value: object, context: str, *, limit: int = 4096) -> str:
+TEXT_LIMIT = 4096
+TEXT_ITEM_LIMIT = 2048
+TEXT_LIST_LIMIT = 32
+METHOD_DOCUMENT_LIMIT = 65536
+
+
+def _text(value: object, context: str, *, limit: int = TEXT_LIMIT) -> str:
     if (
         not isinstance(value, str)
         or value != value.strip()
@@ -254,11 +260,11 @@ def _texts(
     context: str,
     *,
     allow_empty: bool = False,
-    maximum: int = 32,
+    maximum: int = TEXT_LIST_LIMIT,
 ) -> list[str]:
     if not isinstance(value, list) or len(value) > maximum or (not allow_empty and not value):
         raise ArtifactValidationError(f"{context} is invalid.")
-    result = [_text(item, context, limit=2048) for item in value]
+    result = [_text(item, context, limit=TEXT_ITEM_LIMIT) for item in value]
     if len(result) != len(set(result)):
         raise ArtifactValidationError(f"{context} contains duplicates.")
     return result
@@ -1163,15 +1169,15 @@ def validate_method_design(value: object) -> dict[str, object]:
         "evidence_view_sha256": _sha(raw["evidence_view_sha256"], "MethodDesign evidence view"),
         "evidence_ids": sorted(_ids(raw["evidence_ids"], "MethodDesign Evidence", allow_empty=True)),
         "mechanism": _text(raw["mechanism"], "MethodDesign mechanism",
-            limit=65536 if raw["schema_version"] != METHOD_DESIGN_SCHEMA else 4096),
+            limit=METHOD_DOCUMENT_LIMIT if raw["schema_version"] != METHOD_DESIGN_SCHEMA else TEXT_LIMIT),
         "inputs": _texts(raw["inputs"], "MethodDesign inputs"),
         "outputs": _texts(raw["outputs"], "MethodDesign outputs"),
         "intervention_location": _text(raw["intervention_location"], "MethodDesign intervention",
-            limit=65536 if raw["schema_version"] != METHOD_DESIGN_SCHEMA else 4096),
+            limit=METHOD_DOCUMENT_LIMIT if raw["schema_version"] != METHOD_DESIGN_SCHEMA else TEXT_LIMIT),
         "baseline_difference": _text(raw["baseline_difference"], "MethodDesign baseline difference",
-            limit=65536 if raw["schema_version"] != METHOD_DESIGN_SCHEMA else 4096),
+            limit=METHOD_DOCUMENT_LIMIT if raw["schema_version"] != METHOD_DESIGN_SCHEMA else TEXT_LIMIT),
         # A complete algorithm/formula is a document, not a short description.
-        "formalism": _text(raw["formalism"], "MethodDesign formalism", limit=65536),
+        "formalism": _text(raw["formalism"], "MethodDesign formalism", limit=METHOD_DOCUMENT_LIMIT),
         "excluded_complexity": _texts(raw["excluded_complexity"], "MethodDesign excluded complexity", allow_empty=True),
     }
     if preparation:

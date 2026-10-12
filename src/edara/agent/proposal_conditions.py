@@ -335,6 +335,25 @@ def validate_interaction_checks(value, *, selected=False):
     return deepcopy(value)
 
 
+def condition_source_diagnostics(check, *, use, evidence_view):
+    """Shared source checks, with independent errors retained for diagnostics."""
+    errors = []
+    try:
+        pc.validate_proposal_evidence_membership(check['evidence_ids'], evidence_view,
+            context='Independent condition check', allow_empty=False)
+    except ArtifactValidationError as error:
+        errors.append(dict(path='/evidence_ids', code='source_membership', message=str(error)))
+    if not set(use['evidence_ids']) <= set(check['evidence_ids']):
+        errors.append(dict(path='/evidence_ids', code='source_omission',
+                           message='Independent check dropped adopted Evidence.'))
+    basis = check.get('resolution_basis')
+    if isinstance(basis, dict) and basis.get('field') in {'target_context', 'adaptation', 'claim'}:
+        if basis.get('quote') != use[basis['field']]:
+            errors.append(dict(path='/resolution_basis/quote', code='resolution_source',
+                               message='Resolution is not present in the assessed candidate.'))
+    return errors
+
+
 def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics,
                     previous_candidates=None, previous_comparison=None):
     comparison = validate_comparison(comparison)
@@ -369,17 +388,11 @@ def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics,
             raise ArtifactValidationError('Comparison omitted a material-use condition.')
         for check in assessment['checks']:
             use = uses[check['use_id']]
-            pc.validate_proposal_evidence_membership(check['evidence_ids'], evidence_view,
-                context='Independent condition check', allow_empty=False)
-            # A check may cite additional boundary/contradiction rows, but cannot
-            # drop the adopted mechanism's original reviewed sources.
-            if not set(use['evidence_ids']) <= set(check['evidence_ids']):
-                raise ArtifactValidationError('Independent check dropped adopted Evidence.')
-            basis = check['resolution_basis']
-            if composition and basis is not None and basis['use_id'] != use['use_id']:
+            source_errors = condition_source_diagnostics(check, use=use, evidence_view=evidence_view)
+            if source_errors:
+                raise ArtifactValidationError(source_errors[0]['message'])
+            if composition and check['resolution_basis'] is not None and check['resolution_basis']['use_id'] != use['use_id']:
                 raise ArtifactValidationError('Single-use resolution must point to that adopted use.')
-            if basis is not None and basis['quote'] != use[basis['field']]:
-                raise ArtifactValidationError('Resolution is not present in the assessed candidate.')
         if composition:
             bind_interaction_checks(assessment['interaction_checks'], candidate=candidate, evidence_view=evidence_view)
             if candidates['revision_round'] == 1:

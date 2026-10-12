@@ -174,7 +174,7 @@ class _ProposalModelPort:
             raise ValueError('Unsupported Proposal parts version.')
         self.parts_version = parts_version
 
-    def prepare_call(self, *, system, operation, contract, inputs, instruction, include_context=True):
+    def prepare_call(self, *, system, operation, contract, inputs, instruction, include_context=True, method_schema=None):
         """Build exactly the request used for capacity admission and dispatch."""
         model_inputs = dict(inputs)
         rubric_stage = None
@@ -343,12 +343,23 @@ class _ProposalModelPort:
         history = getattr(self, 'review_history', None)
         if include_context and history is not None:
             request['review_history'] = history()
+        from .proposal_response_protocol import STAGES
+        enabled = getattr(self.model, 'proposal_response_contract_enabled', None)
+        if (operation in STAGES and self.condition_aware_proposal is not None
+                and callable(enabled) and enabled()):
+            from .proposal_response_contract import describe_response
+            response_contract = describe_response(operation, inputs=inputs, rubrics=self.rubrics,
+                coverage_manifest=request.get('coverage_manifest'), method_schema=method_schema)
+            request['response_contract'] = response_contract
+            request['output_contract'] = response_contract['output_schema']
+            request['instruction'] += (' Follow the complete response_contract, including its field limits and envelope. '
+                'It defines representation; scientific judgment and all original source obligations remain unchanged.')
         prompt = canonical_json_bytes(request).decode("utf-8").strip()
         return dict(system=system, prompt=prompt)
 
-    def _call(self, *, system, operation, contract, inputs, instruction, max_tokens=None, include_context=True):
+    def _call(self, *, system, operation, contract, inputs, instruction, max_tokens=None, include_context=True, method_schema=None):
         messages = self.prepare_call(system=system, operation=operation, contract=contract,
-            inputs=inputs, instruction=instruction, include_context=include_context)
+            inputs=inputs, instruction=instruction, include_context=include_context, method_schema=method_schema)
         system = messages['system']
         prompt = messages['prompt']
         request = json.loads(prompt)
@@ -360,6 +371,13 @@ class _ProposalModelPort:
             if not callable(call_part):
                 raise ModelOutputError("Proposal parts require a bound composite model adapter.")
             result = call_part(system=system, prompt=prompt, max_tokens=max_tokens)
+        if 'response_contract' in request:
+            from .proposal_response_contract import diagnose_response
+            diagnostic = diagnose_response(operation, result[0], inputs=inputs, rubrics=self.rubrics,
+                coverage_manifest=request.get('coverage_manifest'), method_schema=method_schema)
+            if diagnostic['issues']:
+                errors = {f"{row['path']} [{row['code']}]": row['message'] for row in diagnostic['issues']}
+                raise ModelOutputError('Proposal response failed its explicit contract.', errors=errors)
         if operation in {'review_design', 'review_research_proposal'} and 'research_goal' in request:
             from .design_context_coverage import validate
             payload, receipt, usage = result
@@ -428,7 +446,7 @@ class ProposalModelProposer(_ProposalModelPort):
                          "and a discriminating prediction, rather than paraphrasing the parent.")),
         )
 
-    def design_method(self, *, candidate, evidence_view, comparison=None):
+    def design_method(self, *, candidate, evidence_view, comparison=None, method_schema=None):
         resources=getattr(self.model,'preparation_resources',None)
         enabled=callable(resources) and resources() is not None
         contract=_field_contract(_METHOD_MODEL_FIELDS, string_lists=("inputs", "outputs", "excluded_complexity"))
@@ -437,7 +455,7 @@ class ProposalModelProposer(_ProposalModelPort):
             contract['preparation_requirements']=requirement_contract()
         return self._call(
             system=_PROPOSER_SYSTEM, operation="design_method",
-            contract=contract,
+            contract=contract, method_schema=method_schema,
             inputs={"candidate": candidate, "evidence_view": evidence_view,
                     **({'comparison': comparison} if comparison is not None else {})},
             instruction=("Specify the method, comparison, source conditions, formalism and exact baseline difference. "

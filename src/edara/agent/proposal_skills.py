@@ -884,7 +884,6 @@ class MethodDesignSkill(_ProposalSkill):
             comparison = read_selection(self.workspace.read_json, call['inputs']['comparison_sha256'],
                 candidate=candidate, evidence_view=view, rubrics=self.proposer.rubrics['specification'])
             extra['comparison'] = comparison
-        payload, receipt, usage = self.proposer.design_method(candidate=candidate, evidence_view=view, **extra)
         from .method_document_recovery import artifact_schema
         from .proposal_contracts import METHOD_DOCUMENT_SCHEMA
         schema = artifact_schema(self.proposer, call)
@@ -893,6 +892,10 @@ class MethodDesignSkill(_ProposalSkill):
         if preparation:
             from .proposal_contracts import METHOD_PREPARATION_SCHEMA
             schema=METHOD_PREPARATION_SCHEMA
+        from .proposal_model_ports import ProposalModelProposer
+        if isinstance(self.proposer, ProposalModelProposer):
+            extra['method_schema'] = schema
+        payload, receipt, usage = self.proposer.design_method(candidate=candidate, evidence_view=view, **extra)
         if schema == METHOD_DOCUMENT_SCHEMA:
             if usage != dict(cost_microusd=0, model_calls=0, executor_calls=1, network_requests=0):
                 raise ArtifactValidationError('Recovered Method document must reuse its saved final without a new call.')

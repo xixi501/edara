@@ -1,5 +1,9 @@
 # 架构与制品契约
 
+## P222-X12：已授权编码的机械完成
+
+当新 resume 源绑定包含 `context_reencoding_action.py`，且唯一合法动作是已完整校验的 `context.reencode`，原生 Kernel 记录 `unique-context-reencode-action/v1` 自动决议。它只完成此前 Policy 已批准的输出再生所需无损编码，不再要求一次科学选路。未决 Policy 请求、未处理目录及安全阻碍仍禁止自动执行；旧源码视图保持原 Policy 行为。三次旧 Policy 失败不清除，科学比较、再生 operation 和额度不变。
+
 ## P222-X11：输出再生的无损编码衔接
 
 已获 Policy 授权的紧凑再生可能因旧管理器未继承原编码而超过输入上限。新源码显式绑定后，既有管理器可提供一次 `context.reencode`：完整 query 字符串、来源和科学值不变，复用原来授权的 structured 编码。`context-management/v6` 绑定原截断响应、再生决议、依赖及解码内容哈希；旧计划和旧菜单不改写。

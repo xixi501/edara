@@ -436,7 +436,9 @@
       "feature_id": "P222-X12",
       "implementation": {
         "boundary": "Only a unique source-verified mechanical action. Old source views retain Policy behavior; safety blockers, pending Policy calls, failure records and regeneration allowance remain intact.",
-        "commits": [],
+        "commits": [
+          "0c116ae68ddd3df01dc09f142eb111a8a4c1dfed"
+        ],
         "paths": [
           "src/edara/agent/context_management.py",
           "src/edara/agent/research_kernel.py",
@@ -449,16 +451,26 @@
         "No old plan, response or fee rewrite; no recovery of M4/JEV or paid diagnostics."
       ],
       "problem": "The unique lossless reencoding was offered as a new scientific Policy choice; contradictory inherited obligations caused three preserved invalid decisions before any reencoding.",
-      "result": null,
+      "result": {
+        "bound_commit": "0c116ae68ddd3df01dc09f142eb111a8a4c1dfed",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p222-reencoding-action-engineering-v1.json",
+        "schema_version": "edara.p222-reencoding-action-engineering/v1",
+        "sha256": "e095893d17f7f2a07dee429b22d7dc1602dec833013df1b256a835e99ee113b5",
+        "verdict": true,
+        "verdict_field": "checks.p222_x12"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "0c116ae68ddd3df01dc09f142eb111a8a4c1dfed"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Mechanical completion of an already authorized lossless reencoding"
     },
     {

@@ -1,0 +1,36 @@
+{
+  "bound_commit": "0c116ae68ddd3df01dc09f142eb111a8a4c1dfed",
+  "boundaries": [
+    "No scientific input, selection, model, capacity, campaign or regeneration allowance change.",
+    "Only explicit source binding activates the unique mechanically verified reencode action; pending Policy calls/catalogues and safety blockers remain enforced.",
+    "No M4/JEV, Subject or new paid diagnostics."
+  ],
+  "checks": {
+    "p222_x12": true
+  },
+  "evidence_levels": {
+    "code_implemented": true,
+    "engineering_tests_passed": true,
+    "real_regeneration_completed": false,
+    "scientific_benefit_validated": false
+  },
+  "native": {
+    "no_fourth_policy_request": true,
+    "old_menu_preserved": true,
+    "received_response_not_resent": true,
+    "same_invocation_and_regeneration": true,
+    "saved_replay": "passed",
+    "three_policy_failures_preserved": true
+  },
+  "review": "Independent read-only review found no integration blocker. Shared pending-call and safety guards retained; no separate fault-injection coverage claimed for these unchanged guards.",
+  "schema_version": "edara.p222-reencoding-action-engineering/v1",
+  "test_batch": {
+    "errors": 0,
+    "failures": 0,
+    "junit": "context-reencoding-action-r1.xml",
+    "seconds": 86.455,
+    "sha256": "10939aa32e9cf61547ebce1f3202e70200049c9e8fa721267ec8bef3bc3a2e5e",
+    "tests": 4
+  },
+  "validation_history": "Initial test launcher rejected an explicitly supplied basetemp before pytest. Corrected to EDARA_TEST_ROOT and repository runner; all four tests passed. Initial registry formatting check failed, canonical formatting corrected and 117-feature validation passed."
+}

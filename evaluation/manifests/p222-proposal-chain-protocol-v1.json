@@ -23,6 +23,7 @@
     "candidate_schema": "edara.hypothesis-candidate/v3",
     "candidate_set_schema": "edara.hypothesis-set/v3",
     "comparison_schema": "edara.hypothesis-comparison/v2",
+    "previous_comparison_sha256": "Harness-bound comparison/v2 field: null in round 0, actual triggering comparison hash in round 1. Select invocation uses ZERO in round 0; authors cannot supply this ancestry.",
     "plan_schema": "edara.research-proposal-plan/v2",
     "completion_schema": "edara.research-proposal-completion/v2",
     "candidate_interaction_fields": ["from_use_id", "to_use_id", "affected_condition", "effect", "justification", "evidence_ids"],
@@ -39,7 +40,7 @@
     "skill_versions": {"author": "condition-aware-v3", "plan": "research-proposal-v3", "review": "research-proposal-review-v2"},
     "plan_selection_binding": "Plan v2 records comparison_sha256; execution, saved-response reconstruction, Review and completion bind the actual selected comparison before checking interaction_tests.",
     "revision_input": "For new-version revision_round=1 only, load previous_candidates through parent_set_sha256 and previous_comparison through the committed revision's triggering comparison. Bind both in select requests, execution and saved-response reconstruction. The unchanged rival is exempt from revision-change checks.",
-    "revision_change": "Changing labels, identities, ordering or receipts alone is insufficient. Require a changed candidate mechanism or target_context/adaptation/claim of an identifiable prior adopted mechanism; replacing or removing mechanisms must also change the candidate mechanism or its scientific scope. Resolving a previously unresolved contradicted check must point to changed endpoint content; pre-existing valid resolutions need not change again. Renaming a use cannot manufacture a change; the independent Reviewer decides scientific sufficiency."
+    "revision_change": "Changing labels, identities, ordering or receipts alone is insufficient. Require a changed candidate mechanism or target_context/adaptation/claim of an identifiable prior adopted mechanism; replacing or removing mechanisms must also change the candidate mechanism or its scientific scope. Resolving or relabelling a previously unresolved contradicted check with retained endpoints must point to changed endpoint content; no_interaction cannot erase that history. Removed mechanism pairs no longer need checks. Pre-existing valid resolutions need not change again. Renaming a use cannot manufacture a change; the independent Reviewer decides scientific sufficiency."
   },
   "evaluation": {
     "pilot": "Existing fixed-reference AI Idea Bench fulltext development case only",

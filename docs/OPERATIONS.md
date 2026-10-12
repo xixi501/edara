@@ -1,5 +1,11 @@
 # 配置、运行、恢复与审计
 
+## P222-X9：离线组合机制版本
+
+新任务使用显式 `edara.condition-aware-proposal-config/v2`；对应作者 `condition-aware-v3`、计划 `research-proposal-v3` 和 Review `research-proposal-review-v2`。只在新任务或正式兼容恢复中启用，不能改写活跃任务的配置或旧制品版本。本轮当前开发案例保持原冻结源码和配置；组合检查、目标相关进展及诊断工具在隔离工作区实施，收益需后续付费评测另行验证。
+
+新版本没有增加候选数量、模型调用或修订次数。三臂六输入诊断只准备离线流程、固定公开输入、隔离参考判断及费用上界；不得据此自动启动 18 个付费 episode。原生成 24 USD、外评 6 USD 的额度不供新增诊断使用。
+
 ## P222-X7：研究方案开发案例
 
 使用 `template('proposal-prefix', proposal_rubrics=True, policy_source_context=True)`，另设 `condition_aware_proposal={schema_version:'edara.condition-aware-proposal-config/v1', delivery:'research_proposal', requirements:[...]}`。`requirements` 写任务的方案交付要求。固定参考实验再设置经校验的 `fixed_literature` 配置，绑定允许论文元数据、本地 PDF 哈希、文件大小与获取失败。不要把目标答案目录交给生成端；不配置 Subject、准备环境或实际实验任务。

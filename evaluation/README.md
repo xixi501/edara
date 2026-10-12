@@ -1,5 +1,13 @@
 # 评价与验收
 
+## P222-X8：当前开发案例续接结果
+
+固定的同一开发案例从 evidence_ready #1901 复用原子和证据，按 #1940 最新尾部继承失败、费用及唯一 writer 权属。冻结源码 `2d2a0e4444b29b0a6536edf02a7dd6001768ba54` 完成问题综合后，候选生成响应违反 Rubrics claim mappings 的适用范围，停在 #1954 / paused / engineering_failure。原始响应与失败保留；没有提交两个候选、完整方案或独立 Review。
+
+累计保守费用 **0.933061 USD**，较原累计新增 **0.051099 USD**。177 次计费尝试中 173 completed、4 billing_uncertain、0 reserved；未归属调用为零，未人工估摊或归零未知费用。全部继承原 campaign 和 24 USD 生成子上限；外评 6 USD 仍保留。六项外评均为 `not_sent/no_verified_submission`，不是质量零分，科学实验始终 `not_run`。
+
+同一冻结源码的终态完整审计与保存证据重放合并一次：1955 条事件、3938 个对象通过；零模型发送、零下载、零执行启动，433 个制品文件和账本不变。没有新增付费恢复或诊断样本。X9 的后续工程修复和组合检查不归入这个真实案例的结果。
+
 ## P222-X7：AI Idea Bench 2025 单例全文扩展
 
 采用 [官方论文](https://arxiv.org/html/2504.14191v3) 的 I2I 动机与实验计划匹配维度，I2T 主题匹配为辅助诊断。数据 `yanshengqiu/AI_Idea_Bench_2025` 固定 revision `cb12b01afaf1cc96bb5151c7ab4ffdd2eb8aa705`，官方代码 revision `4ea6390491a7452118092e170e1e4af6606481ae`；原 JSON SHA256 `92a7bb707b9e65ca561c6639e2fcbbab14a2d961656a36e71f560f58fac9c238`。代码与数据卡标注 Apache-2.0；启发论文 PDF 各自许可独立记录，不作为仓库资产提交。

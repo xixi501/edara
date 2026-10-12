@@ -196,6 +196,13 @@
     "schema_version": "edara.agent-context-management/v6",
     "transform": "edara.context-regeneration-encoding/v1"
   },
+  "regeneration_mechanical_action": {
+    "activation": "Explicit resume source manifest contains agent/context_reencoding_action.py; historical source views remain unchanged.",
+    "auto_rule_id": "unique-context-reencode-action/v1",
+    "eligibility": "Exactly one legal action, context.reencode, already verified against the unresolved input plan and prior Policy output_compact authorization. No pending Policy catalogue/call and no safety blockers.",
+    "history": "Policy output failures at the earlier source binding remain immutable and replayable; automatic resolution is a new recorded native turn, not a rewritten Policy response.",
+    "preservation": "No new Policy or scientific call to choose the encoding. No failure reset, new regeneration allowance, source or budget change. The original scientific comparison remains independent."
+  },
   "saved_candidate_delivery": {
     "activation": "Only after an explicit resume implementation source manifest contains the registered candidate ID delivery module. Historical menus and failure projection exclusion reasons remain unchanged.",
     "binding": [

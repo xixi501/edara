@@ -25,6 +25,7 @@ from . import proposal_conditions
 from . import proposal_delivery
 
 PROPOSAL_VALIDATORS = {
+    'edara.proposal-candidate-assessment/v1': proposal_conditions.validate_assessment_artifact,
     proposal_delivery.PLAN: proposal_delivery.validate_plan,
     proposal_delivery.PLAN_V2: proposal_delivery.validate_plan,
     proposal_conditions.ANCHOR: proposal_conditions.validate_anchor,

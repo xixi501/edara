@@ -174,7 +174,8 @@ class _ProposalModelPort:
             raise ValueError('Unsupported Proposal parts version.')
         self.parts_version = parts_version
 
-    def prepare_call(self, *, system, operation, contract, inputs, instruction, include_context=True, method_schema=None):
+    def prepare_call(self, *, system, operation, contract, inputs, instruction, include_context=True, method_schema=None,
+                     response_task=None, assessment_records=None, response_attempt=None, response_repair=None):
         """Build exactly the request used for capacity admission and dispatch."""
         model_inputs = dict(inputs)
         rubric_stage = None
@@ -343,37 +344,57 @@ class _ProposalModelPort:
         history = getattr(self, 'review_history', None)
         if include_context and history is not None:
             request['review_history'] = history()
+        recovery = getattr(self.model, 'proposal_response_recovery_enabled', None)
+        if response_task is None and operation == 'compare_hypotheses' and callable(recovery) and recovery():
+            from .proposal_response_protocol import make_response_task
+            from .proposal_contracts import _digest
+            from .proposal_conditions import comparison_package_id
+            response_task = make_response_task(package_id=comparison_package_id(
+                anchor=inputs['anchor'], evidence_view=inputs['evidence_view'], candidates=inputs['candidates'],
+                rubrics=self.rubrics['specification']), task_id='full', attempt=0,
+                hypothesis_set_sha256=_digest(inputs['candidates']))
+        if response_task is not None:
+            request['response_task'] = response_task
+        if assessment_records is not None:
+            request['comparison_assessments'] = assessment_records
+        if response_attempt is not None:
+            request['response_attempt'] = response_attempt
+        if response_repair is not None:
+            request['response_repair'] = response_repair
+            request['instruction'] += ((' The previous response was not a complete JSON object. Regenerate the complete task output from the original inputs; no accepted scientific draft exists.')
+                if response_repair.get('mode') == 'regenerate_invalid_json' else
+                (' Correct only the listed response_repair diagnostic paths in the saved complete draft. '
+                 'Return the complete task output; preserve all other judgments and source bindings.'))
         from .proposal_response_protocol import STAGES
         enabled = getattr(self.model, 'proposal_response_contract_enabled', None)
         if (operation in STAGES and self.condition_aware_proposal is not None
                 and callable(enabled) and enabled()):
             from .proposal_response_contract import describe_response
             response_contract = describe_response(operation, inputs=inputs, rubrics=self.rubrics,
-                coverage_manifest=request.get('coverage_manifest'), method_schema=method_schema)
+                coverage_manifest=request.get('coverage_manifest'), method_schema=method_schema,
+                response_task=response_task, assessment_records=assessment_records)
             request['response_contract'] = response_contract
             request['output_contract'] = dict(response_contract=response_contract['schema_version'],
                                               path='/response_contract/output_schema')
             request['instruction'] += (' Follow the complete response_contract, including its field limits and envelope. '
                 'It defines representation; scientific judgment and all original source obligations remain unchanged.')
-        recovery = getattr(self.model, 'proposal_response_recovery_enabled', None)
-        if operation == 'compare_hypotheses' and callable(recovery) and recovery():
-            from .proposal_response_protocol import make_response_task
-            from .store_v2 import digest
-            from .proposal_conditions import comparison_package_id
-            request['response_task'] = make_response_task(package_id=comparison_package_id(
-                anchor=inputs['anchor'], evidence_view=inputs['evidence_view'], candidates=inputs['candidates'],
-                rubrics=self.rubrics['specification']), task_id='full', attempt=0,
-                hypothesis_set_sha256=digest(inputs['candidates']))
         prompt = canonical_json_bytes(request).decode("utf-8").strip()
         return dict(system=system, prompt=prompt)
 
-    def _call(self, *, system, operation, contract, inputs, instruction, max_tokens=None, include_context=True, method_schema=None):
+    def _call(self, *, system, operation, contract, inputs, instruction, max_tokens=None, include_context=True, method_schema=None,
+              response_task=None, assessment_records=None, response_attempt=None, response_repair=None, preview=False):
         messages = self.prepare_call(system=system, operation=operation, contract=contract,
-            inputs=inputs, instruction=instruction, include_context=include_context, method_schema=method_schema)
+            inputs=inputs, instruction=instruction, include_context=include_context, method_schema=method_schema,
+            response_task=response_task, assessment_records=assessment_records, response_attempt=response_attempt,
+            response_repair=response_repair)
         system = messages['system']
         prompt = messages['prompt']
         request = json.loads(prompt)
-        if max_tokens is None:
+        if response_task is not None and response_task['task_id'] != 'full':
+            result = self.model.call_response_task(system=system, prompt=prompt, preview=preview)
+        elif preview:
+            return self.model.preview_call(system=system, prompt=prompt)
+        elif max_tokens is None:
             result = self.model.call(system=system, prompt=prompt)
         else:
             hook = 'call_proposal_review' if 'review_composition' in inputs else 'call_proposal_part'
@@ -381,10 +402,13 @@ class _ProposalModelPort:
             if not callable(call_part):
                 raise ModelOutputError("Proposal parts require a bound composite model adapter.")
             result = call_part(system=system, prompt=prompt, max_tokens=max_tokens)
+        if preview:
+            return result
         if 'response_contract' in request:
             from .proposal_response_contract import diagnose_response
             diagnostic = diagnose_response(operation, result[0], inputs=inputs, rubrics=self.rubrics,
-                coverage_manifest=request.get('coverage_manifest'), method_schema=method_schema)
+                coverage_manifest=request.get('coverage_manifest'), method_schema=method_schema,
+                response_task=request.get('response_task'), assessment_records=assessment_records)
             if diagnostic['issues']:
                 errors = {f"{row['path']} [{row['code']}]": row['message'] for row in diagnostic['issues']}
                 raise ModelOutputError('Proposal response failed its explicit contract.', errors=errors)
@@ -556,7 +580,8 @@ class ProposalModelReviewer(_ProposalModelPort):
             raise ValueError('Unsupported scientific review version.')
         self.review_version = review_version
 
-    def compare_hypotheses(self, *, anchor, evidence_view, candidates, previous_candidates=None, previous_comparison=None):
+    def compare_hypotheses(self, *, anchor, evidence_view, candidates, previous_candidates=None, previous_comparison=None,
+                           response_task=None, assessment_records=None, response_attempt=None, response_repair=None, preview=False):
         from .proposal_condition_runtime import comparison_contract
         from .proposal_contracts import _digest
         from .condition_aware_proposal import composition_port
@@ -564,10 +589,14 @@ class ProposalModelReviewer(_ProposalModelPort):
         parents = (dict(previous_candidates=previous_candidates, previous_comparison=previous_comparison)
                    if composition and candidates['revision_round'] == 1 else {})
         return self._call(system=_REVIEWER_SYSTEM, operation='compare_hypotheses',
-            contract=comparison_contract(composition=composition), inputs=dict(anchor=anchor, evidence_view=evidence_view,
+            response_task=response_task, assessment_records=assessment_records, response_attempt=response_attempt,
+            response_repair=response_repair, preview=preview, contract=comparison_contract(composition=composition), inputs=dict(anchor=anchor, evidence_view=evidence_view,
                 candidates=candidates, revision_round=candidates['revision_round'],
                 candidate_refs={c['candidate_id']: _digest(c) for c in candidates['candidates']}, **parents),
-            instruction='Independently check every adopted material use for both candidates against the original '
+            instruction=('The fixed response_task limits this call to its assigned candidate or joint decision; '
+                'the complete common materials remain available. Follow its response_contract exactly. '
+                if response_task is not None and response_task['task_id'] != 'full' else '') +
+                'Independently check every adopted material use for both candidates against the original '
                 'conditions, supporting relations and counterevidence. Assess both under the exact same supplied '
                 'Rubrics criteria and choose by explained scientific merits, not list order. Unknown is allowed '
                 'with verification; do not call an untested prediction contradicted. An unresolved contradicted '

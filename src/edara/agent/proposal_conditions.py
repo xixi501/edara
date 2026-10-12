@@ -236,55 +236,61 @@ def validate_comparison(value):
     ids = []
     composition = raw['schema_version'] == COMPARISON_V2
     for assessment in raw['assessments']:
-        pc._exact(assessment, {'candidate_id', 'candidate_sha256', 'checks', 'criteria'} |
-                  ({'interaction_checks'} if composition else set()), 'Candidate assessment')
-        ids.append(pc._identifier(assessment['candidate_id'], 'Assessed candidate'))
-        pc._sha(assessment['candidate_sha256'], 'Assessed candidate hash')
-        checks = assessment['checks']
-        if not isinstance(checks, list) or not checks:
-            raise ArtifactValidationError('Comparison omitted adopted mechanism checks.')
-        use_ids = []
-        for check in checks:
-            pc._exact(check, CHECK_FIELDS, 'Independent condition check')
-            use_ids.append(pc._identifier(check['use_id'], 'Checked use ID'))
-            if check['status'] not in STATUSES or check['resolution'] not in RESOLUTIONS:
-                raise ArtifactValidationError('Invalid independent condition decision.')
-            basis = check['resolution_basis']
-            if check['resolution'] == 'none':
-                if basis is not None:
-                    raise ArtifactValidationError('Unresolved checks cannot claim a completed change.')
-            else:
-                pc._exact(basis, {'field', 'quote'} | ({'use_id'} if composition else set()), 'Resolution location')
-                if composition:
-                    pc._identifier(basis['use_id'], 'Resolution use ID')
-                if basis['field'] not in {'target_context', 'adaptation', 'claim'}:
-                    raise ArtifactValidationError('Resolution must point to the adopted mechanism.')
-                pc._text(basis['quote'], 'Resolution quote')
-            pc._ids(check['evidence_ids'], 'Condition check Evidence', allow_empty=False)
-            pc._text(check['justification'], 'Condition check justification')
-            if not isinstance(check['verification'], str):
-                raise ArtifactValidationError('Condition check verification must be text.')
-            if check['status'] != 'supported':
-                pc._text(check['verification'], 'Unresolved condition verification')
-            if selected == assessment['candidate_id'] and check['status'] == 'contradicted' and check['resolution'] == 'none':
-                raise ArtifactValidationError('An unresolved contradicted mechanism cannot be selected.')
-        if len(use_ids) != len(set(use_ids)):
-            raise ArtifactValidationError('Independent checks repeat a use.')
-        if composition:
-            validate_interaction_checks(assessment['interaction_checks'], selected=selected == assessment['candidate_id'])
-        criteria = assessment['criteria']
-        if not isinstance(criteria, list):
-            raise ArtifactValidationError('Comparison criteria must be a list.')
-        for criterion in criteria:
-            pc._exact(criterion, {'criterion_id', 'rationale'}, 'Common criterion')
-            pc._text(criterion['rationale'], 'Criterion rationale')
-        if sorted(c['criterion_id'] for c in criteria) != sorted(CRITERIA):
-            raise ArtifactValidationError('Both candidates require the same frozen Rubrics criteria.')
+        validate_assessment(assessment, composition=composition, selected=isinstance(assessment, dict) and selected == assessment.get('candidate_id'))
+        ids.append(assessment['candidate_id'])
     if len(set(ids)) != 2 or (selected is not None and selected not in ids):
         raise ArtifactValidationError('Comparison selected an unknown or repeated candidate.')
     if target is not None and target not in ids:
         raise ArtifactValidationError('Comparison revision target is unknown.')
     return pc._content_bound(deepcopy(raw), id_field='comparison_id', prefix='hypothesis-comparison')
+
+
+def validate_assessment(assessment, *, composition=False, selected=False):
+    pc._exact(assessment, {'candidate_id', 'candidate_sha256', 'checks', 'criteria'} |
+              ({'interaction_checks'} if composition else set()), 'Candidate assessment')
+    pc._identifier(assessment['candidate_id'], 'Assessed candidate')
+    pc._sha(assessment['candidate_sha256'], 'Assessed candidate hash')
+    checks = assessment['checks']
+    if not isinstance(checks, list) or not checks:
+        raise ArtifactValidationError('Comparison omitted adopted mechanism checks.')
+    use_ids = []
+    for check in checks:
+        pc._exact(check, CHECK_FIELDS, 'Independent condition check')
+        use_ids.append(pc._identifier(check['use_id'], 'Checked use ID'))
+        if check['status'] not in STATUSES or check['resolution'] not in RESOLUTIONS:
+            raise ArtifactValidationError('Invalid independent condition decision.')
+        basis = check['resolution_basis']
+        if check['resolution'] == 'none':
+            if basis is not None:
+                raise ArtifactValidationError('Unresolved checks cannot claim a completed change.')
+        else:
+            pc._exact(basis, {'field', 'quote'} | ({'use_id'} if composition else set()), 'Resolution location')
+            if composition:
+                pc._identifier(basis['use_id'], 'Resolution use ID')
+            if basis['field'] not in {'target_context', 'adaptation', 'claim'}:
+                raise ArtifactValidationError('Resolution must point to the adopted mechanism.')
+            pc._text(basis['quote'], 'Resolution quote')
+        pc._ids(check['evidence_ids'], 'Condition check Evidence', allow_empty=False)
+        pc._text(check['justification'], 'Condition check justification')
+        if not isinstance(check['verification'], str):
+            raise ArtifactValidationError('Condition check verification must be text.')
+        if check['status'] != 'supported':
+            pc._text(check['verification'], 'Unresolved condition verification')
+        if selected and check['status'] == 'contradicted' and check['resolution'] == 'none':
+            raise ArtifactValidationError('An unresolved contradicted mechanism cannot be selected.')
+    if len(use_ids) != len(set(use_ids)):
+        raise ArtifactValidationError('Independent checks repeat a use.')
+    if composition:
+        validate_interaction_checks(assessment['interaction_checks'], selected=selected)
+    criteria = assessment['criteria']
+    if not isinstance(criteria, list):
+        raise ArtifactValidationError('Comparison criteria must be a list.')
+    for criterion in criteria:
+        pc._exact(criterion, {'criterion_id', 'rationale'}, 'Common criterion')
+        pc._text(criterion['rationale'], 'Criterion rationale')
+    if sorted(c['criterion_id'] for c in criteria) != sorted(CRITERIA):
+        raise ArtifactValidationError('Both candidates require the same frozen Rubrics criteria.')
+    return deepcopy(assessment)
 
 
 def build_comparison(*, schema_version=COMPARISON, **fields):
@@ -384,18 +390,8 @@ def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics,
         raise ArtifactValidationError('Comparison omitted or replaced a candidate.')
     for assessment in comparison['assessments']:
         candidate = by_id[assessment['candidate_id']]
-        if assessment['candidate_sha256'] != pc._digest(candidate):
-            raise ArtifactValidationError('Comparison assessed a changed candidate.')
-        uses = {u['use_id']: u for u in candidate['material_uses']}
-        if set(c['use_id'] for c in assessment['checks']) != set(uses):
-            raise ArtifactValidationError('Comparison omitted a material-use condition.')
-        for check in assessment['checks']:
-            use = uses[check['use_id']]
-            source_errors = condition_source_diagnostics(check, use=use, evidence_view=evidence_view)
-            if source_errors:
-                raise ArtifactValidationError(source_errors[0]['message'])
+        bind_assessment(assessment, candidate=candidate, evidence_view=evidence_view)
         if composition:
-            bind_interaction_checks(assessment['interaction_checks'], candidate=candidate, evidence_view=evidence_view)
             if candidates['revision_round'] == 1:
                 unchanged = candidate in previous_candidates['candidates']
                 parents = ([candidate] if unchanged else
@@ -408,6 +404,24 @@ def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics,
                     if a['candidate_id'] == parents[0]['candidate_id'])
                 _bind_revised_resolutions(assessment, candidate, parents[0], prior_assessment)
     return comparison
+
+
+def bind_assessment(assessment, *, candidate, evidence_view):
+    composition = candidate['schema_version'] == CANDIDATE_V3
+    validate_assessment(assessment, composition=composition)
+    if assessment['candidate_sha256'] != pc._digest(candidate):
+        raise ArtifactValidationError('Comparison assessed a changed candidate.')
+    uses = {u['use_id']: u for u in candidate['material_uses']}
+    if set(c['use_id'] for c in assessment['checks']) != set(uses):
+        raise ArtifactValidationError('Comparison omitted a material-use condition.')
+    for check in assessment['checks']:
+        use = uses[check['use_id']]
+        source_errors = condition_source_diagnostics(check, use=use, evidence_view=evidence_view)
+        if source_errors:
+            raise ArtifactValidationError(source_errors[0]['message'])
+    if composition:
+        bind_interaction_checks(assessment['interaction_checks'], candidate=candidate, evidence_view=evidence_view)
+    return assessment
 
 
 def bind_interaction_checks(checks, *, candidate, evidence_view):
@@ -521,3 +535,62 @@ def comparison_package_id(*, anchor, evidence_view, candidates, rubrics):
     return pc._digest(dict(anchor_sha256=pc._digest(anchor), evidence_view_sha256=pc._digest(evidence_view),
         hypothesis_set_sha256=pc._digest(candidates), rubrics_sha256=pc._digest(rubrics),
         revision_round=candidates['revision_round']))
+
+
+def validate_assessment_artifact(value):
+    from .proposal_response_protocol import ASSESSMENT, validate_response_task
+    from .store_v2 import ObjectRef
+    raw = pc._exact(value, {'schema_version', 'response_task', 'bindings', 'assessment',
+        'call_id', 'request_ref', 'response_ref'}, 'Saved candidate assessment')
+    if raw['schema_version'] != ASSESSMENT:
+        raise ArtifactValidationError('Unsupported saved assessment.')
+    task = validate_response_task(raw['response_task'])
+    if task['task_id'] not in {'h1', 'h2'}:
+        raise ArtifactValidationError('Saved candidate assessment requires its fixed candidate task.')
+    bindings = pc._exact(raw['bindings'], {'anchor_sha256', 'evidence_view_sha256', 'hypothesis_set_sha256',
+        'rubrics_sha256', 'comparison_schema'}, 'Assessment bindings')
+    for key in ('anchor_sha256', 'evidence_view_sha256', 'hypothesis_set_sha256', 'rubrics_sha256'):
+        pc._sha(bindings[key], key)
+    if bindings['comparison_schema'] not in {COMPARISON, COMPARISON_V2}:
+        raise ArtifactValidationError('Saved assessment has an unknown comparison version.')
+    validate_assessment(raw['assessment'], composition=bindings['comparison_schema'] == COMPARISON_V2)
+    if (raw['assessment']['candidate_sha256'] != task['candidate_sha256'] or
+            bindings['hypothesis_set_sha256'] != task['hypothesis_set_sha256']):
+        raise ArtifactValidationError('Saved assessment changed its assigned candidate or common set.')
+    pc._text(raw['call_id'], 'Assessment actual call ID')
+    for key in ('request_ref', 'response_ref'):
+        ObjectRef.parse(raw[key])
+    return deepcopy(raw)
+
+
+def joint_response(value, records):
+    """Apply only explicitly authored whole-row changes; retain both originals."""
+    fields = {'outcome', 'selected_candidate_id', 'rationale', 'revision_instructions',
+              'revision_target_candidate_id', 'assessment_replacements'}
+    pc._exact(value, fields, 'Joint comparison response')
+    if not isinstance(records, list) or len(records) != 2:
+        raise ArtifactValidationError('Joint comparison requires two complete assessments.')
+    for record in records:
+        validate_assessment_artifact(record)
+    assessments = [deepcopy(record['assessment']) for record in records]
+    by_id = {row['candidate_id']: index for index, row in enumerate(assessments)}
+    if len(by_id) != 2:
+        raise ArtifactValidationError('Joint comparison repeats a candidate assessment.')
+    replacements = value['assessment_replacements']
+    if not isinstance(replacements, list):
+        raise ArtifactValidationError('Joint replacements must be an explicit list, including empty.')
+    seen = set()
+    for replacement in replacements:
+        pc._exact(replacement, {'candidate_id', 'assessment', 'rationale'}, 'Joint assessment replacement')
+        key = replacement['candidate_id']
+        if not isinstance(key, str) or key not in by_id or key in seen:
+            raise ArtifactValidationError('Joint replacement has an external or duplicate candidate.')
+        pc._text(replacement['rationale'], 'Source-grounded replacement rationale')
+        assessment = replacement['assessment']
+        validate_assessment(assessment, composition=records[by_id[key]]['bindings']['comparison_schema'] == COMPARISON_V2)
+        if assessment['candidate_id'] != key:
+            raise ArtifactValidationError('Replacement ID differs from the complete assessment row.')
+        seen.add(key)
+        assessments[by_id[key]] = deepcopy(assessment)
+    return dict({key: deepcopy(content) for key, content in value.items() if key != 'assessment_replacements'},
+                assessments=assessments)

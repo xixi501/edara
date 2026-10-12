@@ -370,6 +370,8 @@ def _audit_model_consumption(view, batch, execution_ref):
             raise StateStoreError('Scientific action exclusion lacks its actual prior execution.')
     from .proposal_composition_audit import audit_composition
     proposal_recoveries = audit_composition(view, batch, prepared, result)
+    from .proposal_condition_runtime import audit_fixed_comparison
+    proposal_recoveries |= audit_fixed_comparison(view, batch, prepared, result)
     if (prepared['invocation']['capability_id'], prepared['skill_spec']['skill_version']) in {('proposal.design.review', 'v3'), ('proposal.design.review', 'v4'), ('proposal.design.review', 'v5'), ('proposal.design.review', 'v6')}:
         from .proposal_review_v3 import audit_recovery_calls
         proposal_recoveries |= audit_recovery_calls(view, batch, prepared, result)

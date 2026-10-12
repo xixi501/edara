@@ -901,7 +901,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 response['development_feedback'] = response_seed_input(view, seed)
             prompt = json.dumps(response, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
         from .research_revision import revision_system
-        if _operation is None:
+        if _operation is None or response is not None and response.get('response_task', {}).get('task_id') in {'h1', 'h2', 'joint'}:
             system = revision_system(view, self._operation_prefix, system, role=self.role)
             from .evidence_need_context import model_system
             system = model_system(journal.store, prepared, system)
@@ -909,6 +909,10 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         if response_seed is not None:
             feedback = None  # The explicit recovery carries one normalized draft and scientific questions.
         capacity_feedback = None
+        if response is not None and response.get('response_task', {}).get('task_id') in {'h1', 'h2', 'joint'}:
+            reason = response.get('response_attempt', {})
+            if reason.get('kind') == 'expand_output':
+                capacity_feedback = {'call_ids': [reason['source_call_id']]}
         if _proposal_max_tokens is not None and _proposal_max_tokens > self.parameters['max_tokens'] and self.output_capacity() is None:
             if not self.call_ids:
                 seed = self.proposal_repair_seed()
@@ -1113,6 +1117,16 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             parameters=parameters, parameter_adjustment=capacity_adjustment,
             existing=existing, feedback=feedback,
             source_state_ref=None if prepared is None else prepared['invocation']['source_state_ref'])
+
+    def call_response_task(self, *, system, prompt, preview=False):
+        from .proposal_response_protocol import validate_response_task, TASK_IDS
+        task = validate_response_task(json.loads(prompt)['response_task'])
+        if task['task_id'] == 'full' or not self.proposal_response_recovery_enabled():
+            raise StateStoreError('Fixed comparison task lacks its prospective protocol.')
+        ordinal = 100 + TASK_IDS.index(task['task_id']) * 2 + task['attempt']
+        operation = f'{self._operation_prefix}:model:{self.role}:{ordinal}'
+        method = self.preview_call if preview else self.call
+        return method(system=system, prompt=prompt, _operation=operation)
 
     def proposal_response_recovery_enabled(self):
         from .proposal_response_protocol import recovery_enabled

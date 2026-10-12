@@ -110,7 +110,8 @@ def _review(coverage_manifest):
     return _object(properties)
 
 
-def describe_response(operation, *, inputs, rubrics=None, coverage_manifest=None, method_schema=None):
+def describe_response(operation, *, inputs, rubrics=None, coverage_manifest=None, method_schema=None,
+                      response_task=None, assessment_records=None):
     """Return exactly the rule description used for prompts and local checking."""
     if operation not in STAGES:
         raise ValueError('Unsupported Proposal response operation: ' + str(operation))
@@ -122,6 +123,19 @@ def describe_response(operation, *, inputs, rubrics=None, coverage_manifest=None
     schema = (_comparison(inputs) if operation == 'compare_hypotheses' else
               _method(method_schema) if operation == 'design_method' else
               _plan(inputs) if operation == 'design_research_plan' else _review(coverage_manifest))
+    if response_task is not None:
+        from .proposal_response_protocol import validate_response_task
+        validate_response_task(response_task)
+        if operation != 'compare_hypotheses':
+            raise ValueError('Only comparison has fixed response tasks.')
+        task_id = response_task['task_id']
+        if task_id in {'h1', 'h2'}:
+            item = schema['properties']['assessments']['items']
+            schema = _object(dict(assessments=_array(item, 1, 1, identity='candidate_id')))
+        elif task_id == 'joint':
+            item = schema['properties']['assessments']['items']
+            schema = _object(dict({k: v for k, v in schema['properties'].items() if k != 'assessments'},
+                assessment_replacements=_array(_object(dict(candidate_id=_identifier(), assessment=item, rationale=_text(pc.TEXT_ITEM_LIMIT))), 0, 2, identity='candidate_id')))
     if rubrics is not None and operation in {'design_method', 'design_research_plan'}:
         schema = _object(dict(payload=schema, alignment=_alignment()))
     rules = dict(
@@ -145,6 +159,15 @@ def describe_response(operation, *, inputs, rubrics=None, coverage_manifest=None
     if rubrics is not None and operation in {'design_method', 'design_research_plan'}:
         result['rules'] += ['alignment paths refer to the payload object itself, never /payload; all fourteen criterion IDs exactly once.',
             'Only att-01 and dat-01 may have detailed claims. Empty paths, evidence_ids, pending and claims are allowed when justified.']
+    if response_task is not None and response_task['task_id'] != 'full':
+        result['task_id'] = response_task['task_id']
+        result['rules'] = ([
+            'Assess only the assigned candidate; return its complete checks and common criteria, without making the final selection.',
+            'Keep all source conditions, conflicting evidence and unresolved verification duties.'] + rules[operation][1:3]
+            if response_task['task_id'] in {'h1', 'h2'} else [
+            'Make a real common-standard decision using both frozen complete assessments and original materials.',
+            'Preserve both original assessments. To change a judgment, provide its complete row in assessment_replacements with a source-grounded rationale; otherwise return [].',
+            'Unresolved conflicts cannot be selected; stop or request the one scientific revision.'])
     if operation == 'design_method':
         result['method_schema'] = method_schema
     return result
@@ -298,9 +321,11 @@ def _plan_bindings(payload, inputs, issues):
                 _add(issues, '/payload/interaction_tests', 'interaction_coverage', 'Test each selected non-no_interaction pair exactly once.')
 
 
-def diagnose_response(operation, value, *, inputs, rubrics=None, coverage_manifest=None, method_schema=None):
+def diagnose_response(operation, value, *, inputs, rubrics=None, coverage_manifest=None, method_schema=None,
+                      response_task=None, assessment_records=None):
     description = describe_response(operation, inputs=inputs, rubrics=rubrics,
-                                    coverage_manifest=coverage_manifest, method_schema=method_schema)
+                                    coverage_manifest=coverage_manifest, method_schema=method_schema,
+                                    response_task=response_task, assessment_records=assessment_records)
     issues, not_checked = [], []
     shape_ok = _shape(value, description['output_schema'], '', issues)
     if not isinstance(value, dict):
@@ -310,8 +335,32 @@ def diagnose_response(operation, value, *, inputs, rubrics=None, coverage_manife
     payload = value.get('payload') if authored else value
     if authored:
         _alignment_bindings(value, inputs, issues)
+    fixed_task = None if response_task is None else response_task['task_id']
+    if operation == 'compare_hypotheses' and fixed_task in {'h1', 'h2'}:
+        assigned = [row for row in inputs['candidates']['candidates'] if pc._digest(row) == response_task['candidate_sha256']]
+        if len(assigned) != 1:
+            _add(issues, '/assessments', 'task_candidate', 'Fixed task must bind exactly its current candidate.')
+        else:
+            projected = dict(inputs, candidates=dict(inputs['candidates'], candidates=assigned))
+            _comparison_bindings(value, projected, issues, not_checked)
+            if shape_ok and not issues:
+                _try(issues, '/assessments/0', 'assessment_binding', lambda: conditions.bind_assessment(
+                    value['assessments'][0], candidate=assigned[0], evidence_view=inputs['evidence_view']))
+        return dict(schema_version=DIAGNOSTIC, operation=operation, issues=issues, not_checked=not_checked)
+    if operation == 'compare_hypotheses' and fixed_task == 'joint':
+        if not isinstance(assessment_records, list) or len(assessment_records) != 2:
+            _add(issues, '/', 'assessment_dependencies', 'Joint decision requires both complete saved assessments.')
+        else:
+            for index, record in enumerate(assessment_records):
+                _try(issues, f'/comparison_assessments/{index}', 'assessment_artifact',
+                     lambda record=record: conditions.validate_assessment_artifact(record))
+            if not issues:
+                try:
+                    payload = conditions.joint_response(value, assessment_records)
+                except ArtifactValidationError as error:
+                    _add(issues, '/assessment_replacements', 'replacement_binding', error)
     if operation == 'compare_hypotheses':
-        _comparison_bindings(value, inputs, issues, not_checked)
+        _comparison_bindings(payload, inputs, issues, not_checked)
     elif operation == 'design_research_plan' and isinstance(payload, dict):
         _plan_bindings(payload, inputs, issues)
     elif operation == 'review_research_proposal':
@@ -413,7 +462,8 @@ def validate_request_contract(view, prepared, request):
         if preparation(source) is not None:
             method_schema = pc.METHOD_PREPARATION_SCHEMA
     expected = describe_response(operation, inputs=body.get('inputs', {}), rubrics=proposal_rubrics.effective(source),
-        coverage_manifest=body.get('coverage_manifest'), method_schema=method_schema)
+        coverage_manifest=body.get('coverage_manifest'), method_schema=method_schema,
+        response_task=body.get('response_task'), assessment_records=body.get('comparison_assessments'))
     output_reference = dict(response_contract=VERSION, path='/response_contract/output_schema')
     if body.get('response_contract') != expected or body.get('output_contract') != output_reference:
         raise StateStoreError('Proposal request changed its explicit response rules or target schema.')

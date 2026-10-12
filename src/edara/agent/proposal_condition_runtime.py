@@ -258,14 +258,19 @@ class ConditionedSelectSkill(_ProposalSkill):
         candidates = conditions.validate_set(self.workspace.read_json(inputs['hypothesis_set_sha256']))
         conditions.validate_sources(anchor=anchor, candidates=candidates, evidence_view=view)
         previous = comparison_parent(self.workspace.read_json, candidates, inputs.get('previous_comparison_sha256', ZERO))
-        response, receipt, usage = self.reviewer.compare_hypotheses(anchor=anchor, evidence_view=view, candidates=candidates, **previous)
-        receipt_sha, usage = self._write_model_receipt(receipt, usage)
+        fixed = fixed_comparison(self, anchor=anchor, evidence_view=view, candidates=candidates, parents=previous)
+        if fixed is None:
+            response, receipt, usage = self.reviewer.compare_hypotheses(anchor=anchor, evidence_view=view, candidates=candidates, **previous)
+            receipt_sha, usage = self._write_model_receipt(receipt, usage)
+            provenance = [receipt_sha]
+        else:
+            response, provenance, usage = fixed
         from .output_feedback import validate_generated
         comparison = validate_generated(getattr(self.reviewer, 'model', None),
             lambda: build_comparison(response, anchor=anchor, view=view, candidates=candidates,
                                       rubric_config=self.reviewer.rubrics, **previous))
         comparison_sha = self.workspace.write_json(comparison)['sha256']
-        artifacts = [comparison_sha, receipt_sha]
+        artifacts = [comparison_sha, *provenance]
         selected, selected_set = selected_artifacts(candidates, comparison)
         outputs = dict(comparison_sha256=comparison_sha, outcome=comparison['outcome'],
                        selected_candidate_sha256=ZERO, selected_hypothesis_set_sha256=ZERO)
@@ -333,6 +338,8 @@ def validate_request(view, prepared, request):
     if (body.get('operation') != operation or body.get('inputs') != expected
             or body.get('proposal_rubrics') != rubrics.stage_view(rubrics.effective(source), 'hypothesis')):
         raise StateStoreError('Condition-aware request changed its frozen scientific material or standard.')
+    if operation == 'compare_hypotheses' and 'response_task' in body:
+        validate_fixed_request(view, body, inputs=dict(expected, evidence_view=evidence), rubric_config=rubrics.effective(source))
     return True
 
 
@@ -359,16 +366,23 @@ def validate_execution(view, batch, call, done):
             receipts.append(validate_research_model_call(output))
         except ArtifactValidationError:
             pass
-    if len(receipts) != 1:
-        raise StateStoreError('Condition-aware operation requires one actual model receipt.')
-    receipt = receipts[0]
-    answers = consumed_payloads(view, batch, call, receipt)
-    if len(answers) != 1:
-        raise StateStoreError('Condition-aware operation requires its actual consumed model response.')
-    response = answers[0]
-    from .candidate_id_delivery import replay_payload
-    response = replay_payload(view, batch, call, response)
     evidence = read(call['inputs']['evidence_view_sha256'])
+    response = None
+    if call['capability_id'] == HYPOTHESIS_SELECT_CAPABILITY:
+        candidates = read(call['inputs']['hypothesis_set_sha256'])
+        parents = comparison_parent(read, candidates, call['inputs'].get('previous_comparison_sha256', ZERO))
+        response = fixed_execution_response(view, batch, call, done, outputs, inputs=comparison_inputs(
+            read(call['inputs']['anchor_sha256']), evidence, candidates, parents))
+    if response is None:
+        if len(receipts) != 1:
+            raise StateStoreError('Condition-aware operation requires one actual model receipt.')
+        receipt = receipts[0]
+        answers = consumed_payloads(view, batch, call, receipt)
+        if len(answers) != 1:
+            raise StateStoreError('Condition-aware operation requires its actual consumed model response.')
+        response = answers[0]
+        from .candidate_id_delivery import replay_payload
+        response = replay_payload(view, batch, call, response)
     from .proposal_evidence_v5 import verify_sources
     verify_sources(evidence, view.read_object)
     authored = []
@@ -433,3 +447,393 @@ def validate_comparison_parent_source(view, call):
         and e['skill_result']['outputs'].get('hypothesis_set_sha256') == call['inputs']['hypothesis_set_sha256']]
     if len(matches) != 1 or call['inputs']['previous_comparison_sha256'] != matches[0]['skill_invocation']['inputs']['comparison_sha256']:
         raise StateStoreError('Recomparison changed the actual candidate-author revision authorization.')
+
+
+def comparison_inputs(anchor, evidence_view, candidates, parents=None):
+    return dict(anchor=anchor, evidence_view=evidence_view, candidates=candidates,
+        revision_round=candidates['revision_round'],
+        candidate_refs={c['candidate_id']: _digest(c) for c in candidates['candidates']}, **(parents or {}))
+
+
+def comparison_history(model, candidates):
+    """Read actual journal deliveries in the existing stage window."""
+    from .proposal_delivery_admission import _response_binding, _response_calls, response_body
+    from .output_context import scientific_prompt
+    from .store_v2 import ObjectRef
+    from .model_transport import read_provider_delivery
+    from .proposal_response_protocol import classify_delivery
+    from .output_composition import effective_payload
+    view = model.transport.journal.store.view()
+    invocation = view.get('skill_invocations', model._operation_prefix)['invocation']
+    rows = []
+    for key, call, request, _ in _response_calls(view, _response_binding(view, invocation)):
+        body = response_body(scientific_prompt(view, request))
+        if _digest(body['inputs'].get('candidates')) != _digest(candidates):
+            continue
+        if call['phase'] == 'prepared':
+            continue
+        if call['phase'] == 'dispatched':
+            from .proposal_composition import PartCapacityUnavailable
+            raise PartCapacityUnavailable('Fixed comparison must reconcile its unknown send first.')
+        raw, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
+            model_id=request['model_identity']['model_id'], usage=call['usage'], view=view)
+        classification = classify_delivery(raw)
+        payload = None
+        if classification['kind'] == 'complete':
+            try:
+                payload = effective_payload(view, key, getattr(model, 'compositions', ()))
+                from .proposal_response_protocol import normalize_response
+                payload, _ = normalize_response('compare_hypotheses', payload)
+            except (ValueError, ArtifactValidationError):
+                pass
+        context = view.read_object(ObjectRef.parse(request['context_ref']))
+        rows.append(dict(call_id=key, call=call, request=request, body=body,
+            payload=payload, classification=classification,
+            sequence=context['state_ref']['sequence'],
+            call_ref=view.reference('model_calls', key).as_dict()))
+    return sorted(rows, key=lambda r: (r['sequence'], r['call_id']))
+
+
+def assessment_record(row, *, inputs, rubric_config):
+    from .proposal_response_protocol import ASSESSMENT
+    from .proposal_response_contract import diagnose_response
+    task = row['body'].get('response_task')
+    if task is None or task['task_id'] not in {'h1', 'h2'} or row['payload'] is None:
+        raise ArtifactValidationError('No complete fixed candidate assessment was delivered.')
+    validate_comparison_task(task, inputs=inputs, rubric_config=rubric_config)
+    validate_task_repair_scope(row)
+    diagnostic = diagnose_response('compare_hypotheses', row['payload'], inputs=inputs,
+        rubrics=rubric_config, response_task=task)
+    if diagnostic['issues']:
+        raise ArtifactValidationError('Saved assessment remains invalid: ' + str(diagnostic['issues']))
+    return conditions.validate_assessment_artifact(dict(schema_version=ASSESSMENT,
+        response_task=task, bindings=dict(anchor_sha256=_digest(inputs['anchor']),
+            evidence_view_sha256=_digest(inputs['evidence_view']),
+            hypothesis_set_sha256=_digest(inputs['candidates']), rubrics_sha256=_digest(rubric_config['specification']),
+            comparison_schema=conditions.COMPARISON_V2 if inputs['candidates']['schema_version'] == conditions.SET_V3 else conditions.COMPARISON),
+        assessment=row['payload']['assessments'][0], call_id=row['call_id'],
+        request_ref=row['call']['request_ref'], response_ref=row['call']['response_ref']))
+
+
+def validate_comparison_task(task, *, inputs, rubric_config):
+    from .proposal_response_protocol import validate_response_task
+    validate_response_task(task)
+    expected = conditions.comparison_package_id(anchor=inputs['anchor'], evidence_view=inputs['evidence_view'],
+        candidates=inputs['candidates'], rubrics=rubric_config['specification'])
+    if task['package_id'] != expected or task['hypothesis_set_sha256'] != _digest(inputs['candidates']):
+        raise ArtifactValidationError('Fixed comparison task changed its scientific input snapshot.')
+    assigned = None if task['task_id'] in {'full', 'joint'} else inputs['candidates']['candidates'][int(task['task_id'][1])-1]
+    if task['candidate_sha256'] != (None if assigned is None else _digest(assigned)):
+        raise ArtifactValidationError('Fixed assessment replaced its assigned candidate.')
+    if task['task_id'] != 'joint' and task['dependency_refs']:
+        raise ArtifactValidationError('Independent assessment cannot inherit another candidate judgment.')
+    return task
+
+
+def fixed_comparison(skill, *, anchor, evidence_view, candidates, parents):
+    """Three fixed scientific duties, each at most two sends; no helper loop."""
+    from .proposal_response_protocol import make_response_task
+    from .proposal_response_contract import diagnose_response
+    from .proposal_composition import PartCapacityUnavailable
+    from .research_memory import ContextBudgetExceeded
+    from .output_feedback import ModelOutputError
+    reviewer, model = skill.reviewer, skill.reviewer.model
+    enabled = getattr(model, 'proposal_response_recovery_enabled', None)
+    if not callable(enabled) or not enabled():
+        return None
+    inputs = comparison_inputs(anchor, evidence_view, candidates, parents)
+    rows = comparison_history(model, candidates)
+    full = [row for row in rows if row['body'].get('response_task', {}).get('task_id', 'full') == 'full']
+    if not full:
+        return None  # Preserve the first ordinary complete request.
+    fixed = [row for row in rows if row['body'].get('response_task', {}).get('task_id', 'full') != 'full']
+    latest = full[-1]
+    if not fixed and latest['payload'] is not None:
+        try:
+            build_comparison(latest['payload'], anchor=anchor, view=evidence_view, candidates=candidates, rubric_config=reviewer.rubrics, **parents)
+            return None  # Replay a valid whole response through its original consumer.
+        except ArtifactValidationError:
+            pass
+    if not fixed and len(full) == 1:
+        if latest['classification']['kind'] in {'complete', 'final_missing'}:
+            return None  # One existing, diagnosed whole-response correction.
+        try:
+            require_growth_authorization(model, latest['request']['parameters']['max_tokens'])
+            preview = reviewer.compare_hypotheses(anchor=anchor, evidence_view=evidence_view,
+                candidates=candidates, **parents, preview=True)
+            target = min(65536, 2 * latest['request']['parameters']['max_tokens'])
+            if preview['parameters']['max_tokens'] >= target and target > latest['request']['parameters']['max_tokens']:
+                return None
+        except (PartCapacityUnavailable, ContextBudgetExceeded):
+            pass  # The complete larger envelope did not fit; do not send it.
+    replay_fixed_pending(model, rows)
+    package = conditions.comparison_package_id(anchor=anchor, evidence_view=evidence_view,
+        candidates=candidates, rubrics=reviewer.rubrics['specification'])
+    records, refs, failures = [], [], []
+    def tasks(name):
+        return [row for row in comparison_history(model, candidates)
+                if row['body'].get('response_task', {}).get('task_id') == name]
+    for task_id in ('h1', 'h2', 'joint'):
+        if task_id == 'joint' and len(records) != 2:
+            break  # Never invent an absent assessment or a joint decision.
+        successful = None
+        for attempt in range(2):
+            saved = tasks(task_id)
+            if saved:
+                row = saved[-1]
+                try:
+                    if task_id != 'joint':
+                        successful = assessment_record(row, inputs=inputs, rubric_config=reviewer.rubrics)
+                    elif row['payload'] is not None:
+                        validate_task_repair_scope(row)
+                        answer = conditions.joint_response(row['payload'], records)
+                        build_comparison(answer, anchor=anchor, view=evidence_view, candidates=candidates,
+                            rubric_config=reviewer.rubrics, **parents)
+                        successful = answer
+                except ArtifactValidationError:
+                    pass
+                if successful is not None:
+                    break
+            if len(saved) > attempt:
+                continue
+            candidate = None if task_id == 'joint' else candidates['candidates'][int(task_id[1])-1]
+            task = make_response_task(package_id=package, task_id=task_id, attempt=attempt,
+                hypothesis_set_sha256=_digest(candidates), candidate_sha256=None if candidate is None else _digest(candidate),
+                dependency_refs=refs if task_id == 'joint' else ())
+            source = saved[-1] if saved else latest
+            diagnostic = None
+            repair = None
+            if saved and source['classification']['kind'] in {'complete', 'final_missing'}:
+                diagnostic = diagnose_response('compare_hypotheses', source['payload'], inputs=inputs,
+                    rubrics=reviewer.rubrics, response_task=task, assessment_records=records if task_id == 'joint' else None)
+                paths = [issue['path'] for issue in diagnostic['issues']]
+                if not paths:
+                    failures.append(task_id + ': no specific repair obligation')
+                    break
+                kind = 'repair_fields'
+                repair = (dict(previous_output=source['payload'], diagnostic=diagnostic) if source['payload'] is not None else
+                          dict(mode='regenerate_invalid_json', source_response_ref=source['call']['response_ref']))
+            elif saved:
+                kind, paths = 'expand_output', []
+            else:
+                kind, paths = 'fixed_subtask', []
+            reason = dict(kind=kind, source_call_id=source['call_id'], diagnostic_paths=paths,
+                previous_output_limit=source['request']['parameters']['max_tokens'])
+            arguments = dict(anchor=anchor, evidence_view=evidence_view, candidates=candidates, **parents,
+                response_task=task, assessment_records=records if task_id == 'joint' else None,
+                response_attempt=reason, response_repair=repair)
+            try:
+                if kind == 'expand_output':
+                    require_growth_authorization(model, reason['previous_output_limit'])
+                    preview = reviewer.compare_hypotheses(**arguments, preview=True)
+                    target = min(65536, 2 * reason['previous_output_limit'])
+                    if preview['parameters']['max_tokens'] < target or target <= reason['previous_output_limit']:
+                        raise PartCapacityUnavailable('No complete enlarged fixed-task envelope fits.')
+                reviewer.compare_hypotheses(**arguments)
+            except (ModelOutputError, ContextBudgetExceeded, PartCapacityUnavailable) as error:
+                failures.append(task_id + ': ' + str(error))
+                if len(tasks(task_id)) == len(saved):
+                    break  # No provider send occurred; repeating the same preflight has no effect.
+                continue
+        saved = tasks(task_id)
+        if successful is None and saved:
+            try:
+                if task_id != 'joint':
+                    successful = assessment_record(saved[-1], inputs=inputs, rubric_config=reviewer.rubrics)
+                elif saved[-1]['payload'] is not None:
+                    validate_task_repair_scope(saved[-1])
+                    answer = conditions.joint_response(saved[-1]['payload'], records)
+                    build_comparison(answer, anchor=anchor, view=evidence_view, candidates=candidates,
+                        rubric_config=reviewer.rubrics, **parents)
+                    successful = answer
+            except ArtifactValidationError:
+                pass
+        if successful is None:
+            failures.append(task_id + ': no complete verified result')
+        elif task_id != 'joint':
+            records.append(successful)
+            refs.append(skill.workspace.write_json(successful))
+        else:
+            receipts = [skill.workspace.write_json(receipt)['sha256'] for receipt in model.receipts]
+            usage = dict(cost_microusd=0, model_calls=0, network_requests=0, executor_calls=1)
+            for used in model.usages:
+                for key in ('cost_microusd', 'model_calls', 'network_requests'):
+                    usage[key] += used[key]
+            return successful, [ref['sha256'] for ref in refs] + receipts, usage
+    raise PartCapacityUnavailable('fixed_comparison_incomplete: ' + '; '.join(failures))
+
+
+def require_growth_authorization(model, previous_limit):
+    """Skip an impossible whole envelope before rendering the old output path."""
+    from .model_budget_state import read_model_authorization
+    from .proposal_composition import PartCapacityUnavailable
+    limit = read_model_authorization(model.transport.journal.store.view())['roles'][model.role]['request_output_token_bound']
+    target = min(65536, previous_limit * 2)
+    if target <= previous_limit or limit < target:
+        raise PartCapacityUnavailable('The complete enlarged output envelope is not authorized.')
+
+
+def validate_task_repair_scope(row):
+    from .proposal_response_protocol import repair_scope
+    repair = row['body'].get('response_repair')
+    if repair is None or repair.get('mode') == 'regenerate_invalid_json':
+        return
+    checked = repair_scope(repair['previous_output'], row['payload'],
+        diagnostic_paths=[issue['path'] for issue in repair['diagnostic']['issues']], operation='compare_hypotheses')
+    if checked['out_of_scope']:
+        raise ArtifactValidationError('Fixed task repair changed unrelated scientific judgments: ' +
+            ', '.join(change['path'] for change in checked['out_of_scope']))
+
+
+def saved_task_delivery(view, call_id, staged=()):
+    """Recover one real request/response pair without rewriting its journal phase."""
+    from .store_v2 import ObjectRef, StateStoreError
+    from .proposal_delivery_admission import response_body
+    from .output_context import scientific_prompt
+    from .output_composition import effective_payload
+    from .model_transport import read_provider_delivery
+    from .proposal_response_protocol import classify_delivery
+    call = view.get('model_calls', call_id)
+    if call is None or call['phase'] not in {'received', 'committed'}:
+        raise StateStoreError('Saved comparison piece lacks a confirmed provider response.')
+    request = view.read_object(ObjectRef.parse(call['request_ref']))
+    body = response_body(scientific_prompt(view, request))
+    if body is None or body['operation'] != 'compare_hypotheses':
+        raise StateStoreError('Saved comparison piece belongs to another responsibility.')
+    raw, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
+        model_id=request['model_identity']['model_id'], usage=call['usage'], view=view)
+    classification = classify_delivery(raw)
+    payload = None
+    if classification['kind'] == 'complete':
+        try:
+            payload = effective_payload(view, call_id, staged)
+            from .proposal_response_protocol import normalize_response
+            payload, _ = normalize_response('compare_hypotheses', payload)
+        except ValueError:
+            pass
+    return dict(call_id=call_id, call=call, request=request, body=body,
+        payload=payload, classification=classification)
+
+
+def verify_assessment_source(view, record, *, inputs, rubric_config, window_id, staged=()):
+    from .store_v2 import StateStoreError
+    from .proposal_evidence_v5 import model_input
+    conditions.validate_assessment_artifact(record)
+    row = saved_task_delivery(view, record['call_id'], staged)
+    expected_inputs = dict(inputs, evidence_view=model_input(inputs['evidence_view']))
+    if (row['body']['inputs'] != expected_inputs or
+            row['body']['response_delivery']['window_id'] != window_id or
+            record['request_ref'] != row['call']['request_ref'] or
+            record['response_ref'] != row['call']['response_ref'] or
+            record != assessment_record(row, inputs=inputs, rubric_config=rubric_config)):
+        raise StateStoreError('Saved assessment differs from its actual source-bound provider delivery.')
+    return record
+
+
+def validate_fixed_request(view, body, *, inputs, rubric_config, staged=()):
+    from .store_v2 import ObjectRef, StateStoreError
+    from .proposal_response_contract import diagnose_response
+    task = validate_comparison_task(body['response_task'], inputs=inputs, rubric_config=rubric_config)
+    records = body.get('comparison_assessments')
+    if task['task_id'] == 'joint':
+        if not isinstance(records, list) or len(records) != 2 or len(task['dependency_refs']) != 2:
+            raise StateStoreError('Joint request needs both complete source-bound assessment objects.')
+        if [record['response_task']['task_id'] for record in records] != ['h1', 'h2']:
+            raise StateStoreError('Joint request must cover H1 and H2 in their frozen order.')
+        for ref, record in zip(task['dependency_refs'], records):
+            parsed = ObjectRef.parse(ref)
+            if parsed.kind != 'research_artifact' or view.read_object(parsed) != record:
+                raise StateStoreError('Joint dependency differs from its saved full assessment.')
+            verify_assessment_source(view, record, inputs=inputs, rubric_config=rubric_config,
+                window_id=body['response_delivery']['window_id'], staged=staged)
+    elif records is not None:
+        raise StateStoreError('An independent assessment must not inherit another task judgment.')
+    repair = body.get('response_repair')
+    reason = body.get('response_attempt', {})
+    if task['task_id'] == 'full':
+        return
+    if reason.get('kind') != 'repair_fields':
+        if repair is not None:
+            raise StateStoreError('Only an explicit targeted remedy may include a response repair.')
+        return
+    source = saved_task_delivery(view, reason['source_call_id'], staged)
+    previous_task = source['body'].get('response_task', {})
+    if (previous_task.get('task_id') != task['task_id'] or previous_task.get('package_id') != task['package_id']
+            or source['body']['inputs'] != body['inputs']):
+        raise StateStoreError('Fixed repair changed its actual prior task or inputs.')
+    diagnostic = diagnose_response('compare_hypotheses', source['payload'], inputs=inputs,
+        rubrics=rubric_config, response_task=task, assessment_records=records)
+    paths = [issue['path'] for issue in diagnostic['issues']]
+    if paths != reason['diagnostic_paths'] or not paths:
+        raise StateStoreError('Fixed repair changed its complete actual diagnostic.')
+    expected = (dict(previous_output=source['payload'], diagnostic=diagnostic) if source['payload'] is not None else
+                dict(mode='regenerate_invalid_json', source_response_ref=source['call']['response_ref']))
+    if repair != expected:
+        raise StateStoreError('Fixed repair changed its saved original response or diagnostic.')
+
+
+def fixed_execution_response(view, batch, call, done, outputs, *, inputs):
+    """Rebuild the final choice from original H1/H2 deliveries and the actual joint response."""
+    from .store_v2 import StateStoreError
+    from .proposal_response_protocol import ASSESSMENT
+    records = [value for value in outputs if value.get('schema_version') == ASSESSMENT]
+    if not records:
+        return None
+    rubric_config = rubrics.effective(view)
+    rows = []
+    for update in batch.updates:
+        if update.collection != 'model_calls':
+            continue
+        row = saved_task_delivery(view, update.key, batch.audit_refs)
+        task = row['body'].get('response_task', {})
+        if task.get('task_id') == 'joint' and row['payload'] is not None:
+            try:
+                validate_fixed_request(view, row['body'], inputs=inputs, rubric_config=rubric_config, staged=batch.audit_refs)
+                validate_task_repair_scope(row)
+                answer = conditions.joint_response(row['payload'], row['body']['comparison_assessments'])
+                build_comparison(answer, anchor=inputs['anchor'], view=inputs['evidence_view'], candidates=inputs['candidates'],
+                    rubric_config=rubric_config, **{key: inputs[key] for key in ('previous_candidates', 'previous_comparison') if key in inputs})
+                rows.append((row, answer))
+            except ArtifactValidationError:
+                continue
+    if len(rows) != 1:
+        raise StateStoreError('Fixed comparison needs exactly one valid consumed joint decision.')
+    row, answer = rows[0]
+    if sorted(records, key=lambda r: r['response_task']['task_id']) != row['body']['comparison_assessments']:
+        raise StateStoreError('Final comparison omitted or changed an original assessment artifact.')
+    return answer
+
+
+def audit_fixed_comparison(view, batch, prepared, result):
+    """Incomplete intermediate sends remain charged; only verified final science completes."""
+    if prepared['invocation']['capability_id'] != HYPOTHESIS_SELECT_CAPABILITY or result['status'] != 'completed':
+        return set()
+    from .proposal_response_protocol import ASSESSMENT
+    artifacts = [view.read_object(ref) for ref in batch.audit_refs
+        if ref.kind == 'research_artifact' and ref.sha256 in result['output_artifact_sha256']]
+    if not any(value.get('schema_version') == ASSESSMENT for value in artifacts):
+        return set()
+    # The ordinary native consumer independently reconstructs the final source-bound comparison.
+    validate_execution(view, batch, prepared['invocation'], result)
+    return {update.key for update in batch.updates if update.collection == 'model_calls'}
+
+
+def replay_fixed_pending(model, rows):
+    """Reconsume already received own calls, retaining receipts and normalization."""
+    from .store_v2 import ObjectRef
+    from .output_context import scientific_prompt
+    from .output_feedback import ModelOutputError
+    from .research_memory import ContextBudgetExceeded
+    view = model.transport.journal.store.view()
+    for row in rows:
+        request, call = row['request'], row['call']
+        if (call['phase'] != 'received' or row['call_id'] in model.call_ids or
+                not request['operation_id'].startswith(model._operation_prefix + ':model:') or
+                row['body'].get('response_task', {}).get('task_id') not in {'h1', 'h2', 'joint'}):
+            continue
+        context = view.read_object(ObjectRef.parse(request['context_ref']))
+        try:
+            model.call(system=context['messages'][0]['content'], prompt=scientific_prompt(view, request),
+                       _operation=request['operation_id'])
+        except (ModelOutputError, ContextBudgetExceeded):
+            pass  # Original saved failures are charged and retained, not accepted science.

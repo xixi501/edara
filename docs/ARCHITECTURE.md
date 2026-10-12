@@ -4,6 +4,18 @@
 
 ## P222-X9：组合前提与目标相关的补证
 
+下表中的连接指实际消费，而非来源已证明新组合有效：
+
+| 环节 | 代码入口与下游消费 |
+|---|---|
+| 搜索、解析、选段 | `research_evidence_skills` 与 `discovery_planning` 固定来源和片段；陈述保留全文哈希及字符位置，支持回读 |
+| 原子与 focus | 受审原子保存机制、条件、效果和限制；focus 整理用途及证据需求，不另做问题综合 |
+| 陈述、关系与 EvidenceView | `research_evidence_contracts` 保留支持、限制、反驳和扩展的限定；原生 EvidenceView 从实际受审依赖构造共同材料 |
+| anchor 与双候选 | `proposal_condition_runtime` 在同一问题和证据版本下生成两个候选；`material_uses` 是实际采用用途，全部 evidence_ids 只是可用目录 |
+| 独立比较与一次修订 | `proposal_conditions` 检查逐项条件及全部有向机制对；修订绑定真正触发它的旧比较，旧冲突不能只改标签消失 |
+| Method、Plan、Review | `proposal_delivery_skills`、`proposal_rubrics_native` 和 `proposal_review_state` 消费胜出候选、比较及未知前提；未选候选不展开完整方法 |
+| 交付与评价 | `proposal_delivery` 校验原生依赖后生成 reviewed Proposal；`evaluation/ai_idea_bench.py` 只导出真实制品，实验仍为 not_run |
+
 显式 `condition_aware_proposal` v2 沿用同一原子、受审证据、问题与两个候选。candidate/set v3 的作者 `interactions` 描述已识别的机制影响；comparison v2 的独立 `interaction_checks` 必须逐一覆盖实际采用机制的全部有向对，包含作者遗漏的对。单机制候选没有机制对。目标条件必须等于目标用途的原始条件，来源保留两端证据；这是机制之间的前提影响，不是文献图的 supports 等证据关系。
 
 逐项或组合的未处理冲突都禁止原样选中；未知可以保留并提出验证。`no_interaction` 要说明在声明的数据流和范围内为什么没有影响路径，不能以没查到论文替代判断。一次修订绑定原候选集合及真正触发修订的比较；已知冲突的处置必须落到实际改变的机制或范围，原有有效处置不用为了通过检查再次改写。程序检查来源、覆盖和字段变更，Reviewer 判断科学充分性。两两检查不代表高阶交互已被穷尽。

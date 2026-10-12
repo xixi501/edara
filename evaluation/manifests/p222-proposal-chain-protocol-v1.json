@@ -1,70 +1,180 @@
 {
-  "schema_version": "edara.proposal-chain-protocol/v1",
   "baseline_commit": "0a42ad9e640193f015efc4c85afd436ed8b6aea3",
-  "features": ["P222-X8", "P222-X9"],
-  "priority": "Reliable research workflow, measured usefulness, then contribution claims; reuse effective prior work.",
-  "recovery": {
-    "retained_boundary": "evidence_ready",
-    "scientific_prefix": "checkpoint",
-    "operational_history": "latest_source_head",
-    "continuation_schema": "edara.checkpoint-continuation/v8",
-    "required_bindings": ["source_head", "checkpoint", "new_sources", "skill_specs", "wire_encoding", "source_tail", "budget_owner_scope", "ownership_claim"],
-    "source_tail": "Immutable failed execution/output feedback and pending context references; retain originals without replaying pending work.",
-    "new_anchor_structural_repairs": 1,
-    "ledger_interface": "CampaignLedger.scope_budget_summary()",
-    "budget_evidence_schema": "edara.effective-budget-evidence/v2",
-    "ledger_result": {"scope_id": "string", "allocations": [{"owner_scope": "string", "limit_microusd": "integer", "charged_cost_microusd": "integer", "member_scopes": ["string"]}]},
-    "budget_rule": "Every applicable ancestor allocation includes descendant, failed, uncertain, reserved and unbound costs; global campaign cap also applies.",
-    "ownership": "Reuse campaign engineering-repair ownership claims; one successor, idempotent recovery, old writer cannot send.",
-    "automatic_dispatch": false
-  },
   "composition": {
-    "profile": "condition_aware_proposal/v2",
+    "calls": "Existing compose and select calls only; two candidates, one targeted revision, expand only the selected candidate.",
+    "candidate_interaction_fields": [
+      "from_use_id",
+      "to_use_id",
+      "affected_condition",
+      "effect",
+      "justification",
+      "evidence_ids"
+    ],
     "candidate_schema": "edara.hypothesis-candidate/v3",
     "candidate_set_schema": "edara.hypothesis-set/v3",
+    "comparison_interaction_fields": [
+      "from_use_id",
+      "to_use_id",
+      "status",
+      "affected_condition",
+      "evidence_ids",
+      "justification",
+      "verification",
+      "resolution",
+      "resolution_basis"
+    ],
     "comparison_schema": "edara.hypothesis-comparison/v2",
-    "previous_comparison_sha256": "Harness-bound comparison/v2 field: null in round 0, actual triggering comparison hash in round 1. Select invocation uses ZERO in round 0; authors cannot supply this ancestry.",
-    "plan_schema": "edara.research-proposal-plan/v2",
-    "completion_schema": "edara.research-proposal-completion/v2",
-    "candidate_interaction_fields": ["from_use_id", "to_use_id", "affected_condition", "effect", "justification", "evidence_ids"],
-    "comparison_interaction_fields": ["from_use_id", "to_use_id", "status", "affected_condition", "evidence_ids", "justification", "verification", "resolution", "resolution_basis"],
-    "statuses": ["supported", "unknown", "contradicted", "no_interaction"],
-    "coverage": "Author interactions may list only identified influences. Independent assessment interaction_checks cover exactly every ordered pair of distinct adopted use IDs, including author omissions; one-use candidates have no pairs.",
-    "source_rule": "Conditions equal the canonical target-use source condition; checks retain both endpoint sources. No-interaction uses a null condition and a concrete reason.",
-    "resolution_basis": {"use_id": "one endpoint", "field": "target_context|adaptation|claim", "quote": "exact complete candidate field"},
-    "selection": "Any unresolved individual or interaction conflict forbids selection. Unknown remains eligible with verification. Supported does not establish combined efficacy.",
-    "plan_interaction_test_fields": ["from_use_id", "to_use_id", "test", "supports", "falsifies", "inconclusive"],
-    "plan_coverage": "Selected comparison's non-no_interaction pairs, including reviewer-discovered pairs; a shared procedure may test several pairs.",
-    "calls": "Existing compose and select calls only; two candidates, one targeted revision, expand only the selected candidate.",
     "compatibility": "Explicit version dispatch; old requests/artifacts unchanged. Anchor and evidence schemas unchanged. No higher-order completeness claim.",
-    "skill_versions": {"author": "condition-aware-v3", "plan": "research-proposal-v3", "review": "research-proposal-review-v2"},
+    "completion_schema": "edara.research-proposal-completion/v2",
+    "coverage": "Author interactions may list only identified influences. Independent assessment interaction_checks cover exactly every ordered pair of distinct adopted use IDs, including author omissions; one-use candidates have no pairs.",
+    "plan_coverage": "Selected comparison's non-no_interaction pairs, including reviewer-discovered pairs; a shared procedure may test several pairs.",
+    "plan_interaction_test_fields": [
+      "from_use_id",
+      "to_use_id",
+      "test",
+      "supports",
+      "falsifies",
+      "inconclusive"
+    ],
+    "plan_schema": "edara.research-proposal-plan/v2",
     "plan_selection_binding": "Plan v2 records comparison_sha256; execution, saved-response reconstruction, Review and completion bind the actual selected comparison before checking interaction_tests.",
-    "revision_input": "For new-version revision_round=1 only, load previous_candidates through parent_set_sha256 and previous_comparison through the committed revision's triggering comparison. Bind both in select requests, execution and saved-response reconstruction. The unchanged rival is exempt from revision-change checks.",
-    "revision_change": "Changing labels, identities, ordering or receipts alone is insufficient. Require a changed candidate mechanism or target_context/adaptation/claim of an identifiable prior adopted mechanism; replacing or removing mechanisms must also change the candidate mechanism or its scientific scope. Resolving or relabelling a previously unresolved contradicted check with retained endpoints must point to changed endpoint content; no_interaction cannot erase that history. Removed mechanism pairs no longer need checks. Pre-existing valid resolutions need not change again. Renaming a use cannot manufacture a change; the independent Reviewer decides scientific sufficiency."
+    "previous_comparison_sha256": "Harness-bound comparison/v2 field: null in round 0, actual triggering comparison hash in round 1. Select invocation uses ZERO in round 0; authors cannot supply this ancestry.",
+    "profile": "condition_aware_proposal/v2",
+    "resolution_basis": {
+      "field": "target_context|adaptation|claim",
+      "quote": "exact complete candidate field",
+      "use_id": "one endpoint"
+    },
+    "review_evidence_checkpoint": "Only a current verified Review with an open request_evidence issue may offer the existing bounded modern/v1 request. Bind the actual Review node and ledger; pending work and returns block another request. No additional checkpoints are opened. Source facts for mapped issue atoms determine progress; an unmapped need returns materials with unknown progress, never scientific rejection. Existing per-semantic-key request/query limits, no-progress stop, hard allowance and campaign ceilings apply.",
+    "review_progress_contract": {
+      "bindings": [
+        "review_target_atom_ids",
+        "baseline_review_source_facts"
+      ],
+      "container": "bounded modern/v1 request budget_scope",
+      "provenance": "Derived from the current committed Review issue ledger, candidate and EvidenceView. Policy cannot provide these bindings.",
+      "results": [
+        "review_target_source_progress",
+        "review_target_no_new_source_facts",
+        "review_target_progress_unknown"
+      ],
+      "schema": "edara.review-evidence-progress/v1",
+      "schema_field": "review_progress_schema",
+      "target_field": "issues only; intersect with the existing bounded available_fields"
+    },
+    "revision_change": "Changing labels, identities, ordering or receipts alone is insufficient. Require a changed candidate mechanism or target_context/adaptation/claim of an identifiable prior adopted mechanism; replacing or removing mechanisms must also change the candidate mechanism or its scientific scope. Resolving or relabelling a previously unresolved contradicted check with retained endpoints must point to changed endpoint content; no_interaction cannot erase that history. Removed mechanism pairs no longer need checks. Pre-existing valid resolutions need not change again. Renaming a use cannot manufacture a change; the independent Reviewer decides scientific sufficiency.",
+    "revision_input": "For new-version revision_round=1 only, load previous_candidates through parent_set_sha256 and previous_comparison through the committed revision's triggering comparison. Bind both in select requests, execution and saved-response reconstruction. The unchanged rival need not undergo an edit, but its previously unresolved conflicts cannot be erased by relabelling.",
+    "selection": "Any unresolved individual or interaction conflict forbids selection. Unknown remains eligible with verification. Supported does not establish combined efficacy.",
+    "skill_versions": {
+      "author": "condition-aware-v3",
+      "plan": "research-proposal-v3",
+      "review": "research-proposal-review-v2"
+    },
+    "source_rule": "Conditions equal the canonical target-use source condition; checks retain both endpoint sources. No-interaction uses a null condition and a concrete reason.",
+    "statuses": [
+      "supported",
+      "unknown",
+      "contradicted",
+      "no_interaction"
+    ]
   },
   "evaluation": {
-    "pilot": "Existing fixed-reference AI Idea Bench fulltext development case only",
     "campaign_limit_microusd": 30000000,
-    "generation_limit_microusd": 24000000,
-    "judging_limit_microusd": 6000000,
-    "metrics": ["topic_alignment", "motivation_similarity", "experiment_plan_similarity"],
-    "judge_families": 2,
-    "planned_judge_calls": 6,
-    "diagnostic_families": ["single_mechanism_transfer", "two_mechanism_composition"],
-    "diagnostic_variants": ["supported", "unknown", "contradicted"],
-    "diagnostic_arms": ["ordinary_condition_review", "individual_checks", "individual_and_interaction_checks"],
+    "diagnostic_arms": [
+      "ordinary_condition_review",
+      "individual_checks",
+      "individual_and_interaction_checks"
+    ],
     "diagnostic_boundary": "Offline fixtures, adapters and priced preview only; no new paid episodes. Six inputs and three arms are 18 episodes, not 18 independent research problems.",
-    "failure_rule": "Keep planned, completed, invalid, gate-rejected, not-sent and judge-failed counts; no invented zero quality scores.",
-    "experiment_status": "not_run",
-    "diagnostic_public_input": "All three variants keep candidates, condition_status=unknown, verification, source conditions and output granularity fixed; change only one public target-observation paragraph and its deterministic source hashes. No answer labels in IDs or generation input.",
-    "diagnostic_truth": "Separate hidden expected_checks, expected_interactions, original-source locations and acceptable_decision_rules; no unique winner required and premise support never proves total method efficacy.",
+    "diagnostic_budget_preview": "Exact initial payload; later output-dependent calls use frozen input/output limits and explicit prices. Check actual full payload before dispatch. No invented future payload hashes or implicit retries; later paid runs require separate authorization.",
+    "diagnostic_families": [
+      "single_mechanism_transfer",
+      "two_mechanism_composition"
+    ],
     "diagnostic_max_calls": 54,
+    "diagnostic_public_input": "All three variants keep candidates, condition_status=unknown, verification, source conditions and output granularity fixed; change only one public target-observation paragraph and its deterministic source hashes. No answer labels in IDs or generation input.",
     "diagnostic_revision": "Per episode: one initial review, at most one targeted candidate revision, one recheck; preserve the other candidate. Record unused stages as not_sent/not_needed.",
-    "diagnostic_budget_preview": "Exact initial payload; later output-dependent calls use frozen input/output limits and explicit prices. Check actual full payload before dispatch. No invented future payload hashes or implicit retries; later paid runs require separate authorization."
+    "diagnostic_truth": "Separate hidden expected_checks, expected_interactions, original-source locations and acceptable_decision_rules; no unique winner required and premise support never proves total method efficacy.",
+    "diagnostic_variants": [
+      "supported",
+      "unknown",
+      "contradicted"
+    ],
+    "experiment_status": "not_run",
+    "failure_rule": "Keep planned, completed, invalid, gate-rejected, not-sent and judge-failed counts; no invented zero quality scores.",
+    "generation_limit_microusd": 24000000,
+    "judge_families": 2,
+    "judging_limit_microusd": 6000000,
+    "metrics": [
+      "topic_alignment",
+      "motivation_similarity",
+      "experiment_plan_similarity"
+    ],
+    "pilot": "Existing fixed-reference AI Idea Bench fulltext development case only",
+    "planned_judge_calls": 6
   },
+  "features": [
+    "P222-X8",
+    "P222-X9"
+  ],
   "ownership": {
-    "root": ["shared contracts", "campaign budget", "integration", "evidence progress", "authoritative docs", "live run"],
-    "agent_a": ["checkpoint recovery", "runtime", "composition checks", "runtime tests"],
-    "agent_b": ["evaluation export", "cost reports", "diagnostic adapters", "evaluation tests"]
-  }
+    "agent_a": [
+      "checkpoint recovery",
+      "runtime",
+      "composition checks",
+      "runtime tests"
+    ],
+    "agent_b": [
+      "evaluation export",
+      "cost reports",
+      "diagnostic adapters",
+      "evaluation tests"
+    ],
+    "root": [
+      "shared contracts",
+      "campaign budget",
+      "integration",
+      "evidence progress",
+      "authoritative docs",
+      "live run"
+    ]
+  },
+  "priority": "Reliable research workflow, measured usefulness, then contribution claims; reuse effective prior work.",
+  "recovery": {
+    "automatic_dispatch": false,
+    "budget_evidence_schema": "edara.effective-budget-evidence/v2",
+    "budget_rule": "Every applicable ancestor allocation includes descendant, failed, uncertain, reserved and unbound costs; global campaign cap also applies.",
+    "continuation_schema": "edara.checkpoint-continuation/v8",
+    "ledger_interface": "CampaignLedger.scope_budget_summary()",
+    "ledger_result": {
+      "allocations": [
+        {
+          "charged_cost_microusd": "integer",
+          "limit_microusd": "integer",
+          "member_scopes": [
+            "string"
+          ],
+          "owner_scope": "string"
+        }
+      ],
+      "scope_id": "string"
+    },
+    "new_anchor_structural_repairs": 1,
+    "operational_history": "latest_source_head",
+    "ownership": "Reuse campaign engineering-repair ownership claims; one successor, idempotent recovery, old writer cannot send.",
+    "required_bindings": [
+      "source_head",
+      "checkpoint",
+      "new_sources",
+      "skill_specs",
+      "wire_encoding",
+      "source_tail",
+      "budget_owner_scope",
+      "ownership_claim"
+    ],
+    "retained_boundary": "evidence_ready",
+    "scientific_prefix": "checkpoint",
+    "source_tail": "Immutable failed execution/output feedback and pending context references; retain originals without replaying pending work."
+  },
+  "schema_version": "edara.proposal-chain-protocol/v1"
 }

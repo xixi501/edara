@@ -176,6 +176,25 @@
     "scientific_prefix": "checkpoint",
     "source_tail": "Immutable failed execution/output feedback and pending context references; retain originals without replaying pending work."
   },
+  "regeneration_encoding_resolution": {
+    "activation": "Explicit resume source manifest contains context_regeneration_encoding.py; legacy views remain unchanged.",
+    "binding": [
+      "input plan and prepared invocation",
+      "original truncated call, request, response and context",
+      "output_compact resolution",
+      "current recursive dependencies",
+      "resume implementation and historical encoding authority",
+      "decoded content canonical bytes hash and actual reencoded capsule hash"
+    ],
+    "capability": "context.reencode",
+    "eligibility": "One unresolved input_capacity plan belonging to an already authorized output_compact regeneration; no request dispatched for that operation; original snapshot uses the same currently authorized structured encoding.",
+    "execution": "Existing Policy chooses a zero-model context resolution; original operation and output regeneration allowances retained. Original limits and budget apply. Same pure reconstruction is consumed by execution and saved-request replay.",
+    "mode": "reencode",
+    "once": "One immutable resolution per fixed input plan; no new allowance and no replacement of an existing prepared or sent regeneration request.",
+    "preservation": "Regenerate identical complete query string and values; preserve list order, scalar types, original sources and output instructions. Exact canonical decoded byte equality; no inference or summary.",
+    "schema_version": "edara.agent-context-management/v6",
+    "transform": "edara.context-regeneration-encoding/v1"
+  },
   "saved_candidate_delivery": {
     "activation": "Only after an explicit resume implementation source manifest contains the registered candidate ID delivery module. Historical menus and failure projection exclusion reasons remain unchanged.",
     "binding": [

@@ -15056,6 +15056,95 @@
       ],
       "status": "in_progress",
       "title": "Unified API research and independently verified paper loop"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/test_context_regeneration_encoding.py"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain stopped; historical contracts are retained and tested without rewriting their evidence."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.p222_x11",
+            "metric_id": "p222_x11",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "034c2df2d624777e75545792cffe03cde8b8fcaa",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "39f3942b412a0d517b1f9aa3bded3c44e65bb95a0b72fbbd817e7ba6df6768e1",
+        "inputs": [
+          {
+            "path": "src/edara/agent/context_management.py",
+            "sha256": "47824091470f297151b857b5b81ca4f88928fb15e95d04a5db19870148b01bd8"
+          },
+          {
+            "path": "src/edara/agent/output_context.py",
+            "sha256": "9f23edf7690e7a63268b6f9cf29ece3ac3cc499ee5c53978be5c9d5433d6575d"
+          },
+          {
+            "path": "src/edara/agent/model_transport.py",
+            "sha256": "f86fa699e9496872961b106a2c37cfe129845abcecfd2abc1acad9b0442e7c04"
+          }
+        ],
+        "observation": "Same case paused at context input pressure after saved zero-content truncated selection response; all costs and candidate artifacts preserved."
+      },
+      "consumers": [
+        "Proposal authors, selection, reviewers and Policy",
+        "AI Idea Bench adapter and external judges"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent",
+          "evaluation"
+        ],
+        "feature_ids": [
+          "P222-X10"
+        ]
+      },
+      "expected_behavior": "Policy may choose one zero-call resolution that reuses the original authorized encoding and identical full semantic content; the same bounded regeneration then proceeds under its original operation and budget.",
+      "feature_id": "P222-X11",
+      "implementation": {
+        "boundary": "Registration before implementation. Input-capacity plans for already authorized output regeneration only; preserve original source encoding, complete content, limits, and historical menus. No model or scientific algorithm change.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/context_management.py",
+          "src/edara/agent/output_context.py",
+          "src/edara/agent/model_transport.py"
+        ]
+      },
+      "non_goals": [
+        "No capacity increase, model substitution, scientific input reduction, failure reset or new regeneration allowance.",
+        "No old plan, response or fee rewrite; no recovery of M4/JEV or paid diagnostics."
+      ],
+      "problem": "An authorized compact regeneration can lose its original structured wire encoding and become blocked above the unchanged input limit.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Lossless encoding resolution for authorized output regeneration"
     }
   ],
   "registry_id": "edara-public-features",

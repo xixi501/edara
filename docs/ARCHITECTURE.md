@@ -21,6 +21,8 @@ Method/Plan 的 `{payload, alignment}` 包括十四项 Rubrics、正文路径、
 
 `NativeResearchJSONModel.preview_call` 与 `call` 复用完整请求准备路径，包括角色指导、恢复草稿或最新纠错输出、诊断、来源上下文、编码和最终参数。预览不写调用日志、不预留费用、不推进调用序号；实际发送仍执行原生来源与费用 Gate。已保存请求保持原消息和参数，不用新渲染覆盖历史。输入容量通过、模型完成输出、科学结论成立是不同的验收层次。无损编码只证明程序可还原材料，不证明模型阅读质量。
 
+截断再生成仍经 `output_context.context_for` 和既有 context manager。冻结 `017ac9f` 的真实比较落到旧v3分支，该分支未继承原structured编码，且外层wrapper以字符串传递，导致补救容量停止。共用预览可以暴露该构造结果，尚未修复这个旧分支。离线对象化并复用原编码可保留同一内容、降低计数，但没有实施或发送；输出token全用于reasoning而无正文的问题也仍未解决。
+
 已有工程续接扩展为 `checkpoint-continuation/v9`、`engineering-repair/v5` 和 `proposal-repair-seed/v6`。它保留当前完整前沿、未验收草稿、失败和费用，通过 campaign 转移唯一发送权；v8 检查点恢复的权属链和多级祖先费用继续继承。诊断问题只引用原允许输入，并标记为辅助开发反馈。当前案例的科学制品仍为条件检查 v1，不启用组合检查。
 
 ## P222-X12：已授权编码的机械完成

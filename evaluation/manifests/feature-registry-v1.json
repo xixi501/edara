@@ -544,7 +544,7 @@
       "expected_behavior": "Use one explicit response rule set for comparison, Method, Plan and Review; collect diagnostics; normalize only equivalent representation; bound all stage remedies and preserve source, failure and cost ancestry. Preview and dispatch must share the complete request construction path. Check each actual input against the unchanged capacity and budget, without a fixed speculative remedy reserve; a remedy is conditional on its own complete request fitting.",
       "feature_id": "P222-X13",
       "implementation": {
-        "boundary": "Four existing stages. Complete request preview and actual-input admission are authorized follow-up work after the zero-send stop. Resume the same run, execution owner, response window and cumulative campaign; no new recovery module or allowance. Historical frozen results remain unchanged; no scientific completion or benefit claimed.",
+        "boundary": "The shared preview/send path and actual-input gate are implemented and tested. Same-run frozen execution stopped after one comparison and one Policy call: all reasoning with no final output, then legacy v3 regeneration encoding overflow. The new preview gap is closed; full scientific delivery and the actual truncation-regeneration branch remain incomplete. No new recovery window, model, capacity or campaign.",
         "commits": [
           "37785a391ed04cbbd887b8ab90abd32615018cc4",
           "0b12c50f254167d2130008ff102b9fe455ed6fa0",
@@ -580,11 +580,11 @@
       ],
       "problem": "Prompt, validation and independent repair paths disagree and reveal errors serially, causing avoidable repeated delivery attempts.",
       "result": {
-        "bound_commit": "fc6fdf5be884371419ed31dfc95ddaa08c6b6125",
+        "bound_commit": "017ac9facb725fc3b41b590f5b2e4aed37e45fab",
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p222-response-contract-engineering-v1.json",
         "schema_version": "edara.p222-response-contract-engineering/v1",
-        "sha256": "1cb8ea552b2023eb681298ec1218921823fbdc9e3d167141de0917194fd8cd24",
+        "sha256": "2cea410f945b551a6d6e4d692236bd44754dd327f86d5df99e863a0ef36f133d",
         "verdict": false,
         "verdict_field": "checks.p222_x13"
       },

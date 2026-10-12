@@ -17,6 +17,73 @@ STAGES = {
 }
 MAX_STAGE_REMEDIES = 1
 
+# Prospective execution protocol. The scientific response schema above remains
+# v1; saved delivery/v1 requests retain their original one-remedy semantics.
+DELIVERY_V2 = 'edara.proposal-response-delivery/v2'
+REQUEST_REPRESENTATION = 'proposal-response-request/v2'
+TASK_VERSION = 'edara.proposal-response-task/v1'
+TASK_IDS = ('full', 'h1', 'h2', 'joint')
+ASSESSMENT = 'edara.proposal-candidate-assessment/v1'
+STAGE_REMEDIES = dict(comparison=7, method=1, plan=1, reviewer=1)
+MAX_TOTAL_REMEDIES = 10
+
+
+def recovery_enabled(view):
+    """Require an explicit prospective binding, never infer from missing fields."""
+    from .resume_state import current
+    binding = current(view)
+    return (binding is not None and binding.get('schema_version') == 'edara.resume-implementation/v3'
+            and binding.get('proposal_response_delivery') == DELIVERY_V2)
+
+
+def make_response_task(*, package_id, task_id, attempt, hypothesis_set_sha256,
+                       candidate_sha256=None, dependency_refs=()):
+    task = dict(schema_version=TASK_VERSION, package_id=package_id, task_id=task_id,
+        attempt=attempt, hypothesis_set_sha256=hypothesis_set_sha256,
+        candidate_sha256=candidate_sha256, dependency_refs=list(dependency_refs))
+    validate_response_task(task)
+    return task
+
+
+def validate_response_task(task):
+    """Check representation only; the native consumer binds scientific sources."""
+    from .store_v2 import StateStoreError
+    fields = {'schema_version', 'package_id', 'task_id', 'attempt',
+              'hypothesis_set_sha256', 'candidate_sha256', 'dependency_refs'}
+    def sha(value):
+        return isinstance(value, str) and len(value) == 64 and all(c in '0123456789abcdef' for c in value)
+    if (not isinstance(task, dict) or set(task) != fields or task['schema_version'] != TASK_VERSION
+            or task['task_id'] not in TASK_IDS or type(task['attempt']) is not int
+            or task['attempt'] not in (0, 1) or not sha(task['package_id'])
+            or not sha(task['hypothesis_set_sha256'])
+            or (task['task_id'] in ('h1', 'h2') and not sha(task['candidate_sha256']))
+            or (task['task_id'] in ('full', 'joint') and task['candidate_sha256'] is not None)
+            or not isinstance(task['dependency_refs'], list)):
+        raise StateStoreError('Invalid fixed comparison task binding.')
+    return task
+
+
+def classify_delivery(raw, *, uncertain=False):
+    """Classify provider delivery, without treating reasoning as science output."""
+    if uncertain:
+        return dict(kind='send_uncertain', reasoning_tokens=None)
+    choices = raw.get('choices') if isinstance(raw, dict) else None
+    choice = choices[0] if isinstance(choices, list) and choices else {}
+    message = choice.get('message') or {}
+    content = message.get('content')
+    has_text = isinstance(content, str) and bool(content.strip())
+    usage = raw.get('usage', {}) if isinstance(raw, dict) else {}
+    details = usage.get('completion_tokens_details') or {}
+    reasoning = details.get('reasoning_tokens')
+    if type(reasoning) is not int or reasoning < 0:
+        reasoning = None
+    if choice.get('finish_reason') == 'length':
+        kind = 'text_truncated' if has_text else 'reasoning_only_truncated' if (
+            reasoning is not None and reasoning > 0 or message.get('reasoning_content')) else 'empty_truncated'
+    else:
+        kind = 'complete' if has_text else 'final_missing'
+    return dict(kind=kind, reasoning_tokens=reasoning)
+
 
 def normalize_response(operation, value):
     """Return a copy and an exact change list; never infer scientific content."""

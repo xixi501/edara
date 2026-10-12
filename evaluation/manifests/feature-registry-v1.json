@@ -482,7 +482,8 @@
           "tests/test_response_processing.py::test_v9_multilevel_budget_ancestry_is_not_reset",
           "tests/test_response_request_preview.py::test_initial_preview_is_readonly_and_matches_actual_request",
           "tests/test_response_request_preview.py::test_remedy_keeps_one_complete_draft_and_checks_actual_larger_input",
-          "tests/test_response_request_preview.py::test_saved_request_preview_preserves_old_context_and_parameters"
+          "tests/test_response_request_preview.py::test_saved_request_preview_preserves_old_context_and_parameters",
+          "tests/test_response_recovery_protocol.py"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -541,10 +542,10 @@
           "P222-X8"
         ]
       },
-      "expected_behavior": "Use one explicit response rule set for comparison, Method, Plan and Review; collect diagnostics; normalize only equivalent representation; bound all stage remedies and preserve source, failure and cost ancestry. Preview and dispatch must share the complete request construction path. Check each actual input against the unchanged capacity and budget, without a fixed speculative remedy reserve; a remedy is conditional on its own complete request fitting.",
+      "expected_behavior": "Use one explicit response rule set for comparison, Method, Plan and Review; collect diagnostics; normalize only equivalent representation; bound all stage remedies and preserve source, failure and cost ancestry. Preview and dispatch must share the complete request construction path. Check each actual input against the unchanged capacity and budget, without a fixed speculative remedy reserve; a remedy is conditional on its own complete request fitting. Prospective delivery/v2 preserves structured encoding through actual truncation, classifies final-output failures, and bounds meaningful comparison recovery to one capacity retry plus H1/H2/joint tasks with one repair each (seven comparison extras, ten across four stages).",
       "feature_id": "P222-X13",
       "implementation": {
-        "boundary": "The shared preview/send path and actual-input gate are implemented and tested. Same-run frozen execution stopped after one comparison and one Policy call: all reasoning with no final output, then legacy v3 regeneration encoding overflow. The new preview gap is closed; full scientific delivery and the actual truncation-regeneration branch remain incomplete. No new recovery window, model, capacity or campaign.",
+        "boundary": "Offline convergence work in progress: explicit prospective request and delivery versions, fixed comparison tasks, actual-message capacity diagnostics, and preserved old replay. No paid sends or historical run mutation. The existing same-run case remains incomplete.",
         "commits": [
           "37785a391ed04cbbd887b8ab90abd32615018cc4",
           "0b12c50f254167d2130008ff102b9fe455ed6fa0",
@@ -570,7 +571,8 @@
           "src/edara/agent/proposal_delivery_admission.py",
           "src/edara/agent/proposal_model_ports.py",
           "src/edara/agent/proposal_response_contract.py",
-          "src/edara/agent/proposal_response_protocol.py"
+          "src/edara/agent/proposal_response_protocol.py",
+          "tests/test_response_recovery_protocol.py"
         ]
       },
       "non_goals": [

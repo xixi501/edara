@@ -1,21 +1,22 @@
 {
-  "bound_commit": "017ac9facb725fc3b41b590f5b2e4aed37e45fab",
+  "bound_commit": "ee5ff22965cbe7c071658ccef960d54c4702e496",
   "boundaries": [
-    "Four existing response stages; no model, scientific profile, input limit or cumulative campaign change.",
-    "Historical raw responses, failures, pending work and costs are preserved.",
-    "No M4, JEV, Subject, scientific experiment, additional sample or paid diagnostic run.",
-    "Real materials, responses, native stores and ledgers remain local; this record contains acceptance metadata only."
+    "Offline implementation and validation only. No real case continuation, external judge, capability probe, M4, JEV, Subject or paid diagnostic.",
+    "Original source run, failures, responses, candidate materials and 24/6/30 USD campaign are unchanged.",
+    "Prospective delivery/v2 has seven comparison and ten chain extra sends; stage and fixed task limits survive restarts and scientific revision.",
+    "Runtime source is frozen independently from the final documentation commit; scientific quality has not been measured."
   ],
   "checks": {
-    "actual_input_capacity_without_fixed_reserve": true,
-    "bounded_stop": true,
+    "actual_overflow_snapshot": true,
     "engineering_tests_passed": true,
     "final_full_audit_repeated": false,
+    "fixed_assessment_success_and_bounded_failure": true,
+    "native_truncation_branch_engineering": true,
+    "offline_recovery_convergence": true,
+    "original_failure_and_fee_preserved": true,
     "p222_x13": false,
-    "preview_matches_saved_real_request": true,
-    "real_truncation_regeneration_fixed": false,
-    "shared_request_preview_and_send": true,
-    "targeted_integrity_checks": true
+    "real_copy_prepared_gate": true,
+    "shared_actual_request_path": true
   },
   "evidence_levels": {
     "code_implemented": true,
@@ -24,6 +25,55 @@
     "real_external_scores": false,
     "real_proposal_completed": false,
     "scientific_benefit_validated": false
+  },
+  "failure_causes": {
+    "automatic_reasoning_reduction": false,
+    "current_input_limit": 96000,
+    "encoding": "Legacy context-manager/v3 output branch lost encoding and serialized the outer task as a string; previous preview integration omitted this branch.",
+    "endpoint_output_65536_confirmed": false,
+    "old_input_count": 192516,
+    "old_wide_diagnostic_count": 138638,
+    "output": "Confirmed length with 32768 reasoning tokens and no final text. Existing growth stopped at the current authorized output ceiling; old low-reasoning recovery applies elsewhere."
+  },
+  "fake_native": {
+    "coverage": "Native science consumers and fixture validators; no full-runtime historical audit. Truncation request validation separately uses the actual native_context and proposal_delivery_budget CommitBatch gates.",
+    "failure": {
+      "completed_tasks": [
+        "h1"
+      ],
+      "error_type": "fixed_comparison_incomplete",
+      "failed_calls": [
+        "committed",
+        "committed",
+        "committed"
+      ],
+      "reason_code": "model_output_invalid",
+      "state_ref": {
+        "run_id": "e64feff9-cb2d-40a0-84da-47ae6ede0ee2",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 178,
+        "sha256": "1a8c75d03e74ef6169a782b95bfaa229372624868860b6ac39d3e4604286bc32"
+      },
+      "status": "paused"
+    },
+    "independent_read_only_inspection": true,
+    "paid_model_calls": 0,
+    "science_quality_validated": false,
+    "source_test": "tests/test_response_fixed_native.py",
+    "success": {
+      "best_of_two": false,
+      "candidate_count": 2,
+      "experiment_status": "not_run",
+      "reason_code": "evidence_gate_passed",
+      "review_status": "open_issues",
+      "state_ref": {
+        "run_id": "e64feff9-cb2d-40a0-84da-47ae6ede0ee2",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 216,
+        "sha256": "51cbe78ef594e1d7aabe6c547ce9ca87a2e6a5a57e9ea904e6b6b365c0eaeedb"
+      },
+      "status": "running"
+    }
   },
   "historical_frozen_results": [
     {
@@ -174,74 +224,428 @@
           "The real bounded continuation stopped before sending. No implementation changes or new continuation followed this stop."
         ]
       }
+    },
+    {
+      "manifest_sha256": "2cea410f945b551a6d6e4d692236bd44754dd327f86d5df99e863a0ef36f133d",
+      "result": {
+        "bound_commit": "017ac9facb725fc3b41b590f5b2e4aed37e45fab",
+        "boundaries": [
+          "Four existing response stages; no model, scientific profile, input limit or cumulative campaign change.",
+          "Historical raw responses, failures, pending work and costs are preserved.",
+          "No M4, JEV, Subject, scientific experiment, additional sample or paid diagnostic run.",
+          "Real materials, responses, native stores and ledgers remain local; this record contains acceptance metadata only."
+        ],
+        "checks": {
+          "actual_input_capacity_without_fixed_reserve": true,
+          "bounded_stop": true,
+          "engineering_tests_passed": true,
+          "final_full_audit_repeated": false,
+          "p222_x13": false,
+          "preview_matches_saved_real_request": true,
+          "real_truncation_regeneration_fixed": false,
+          "shared_request_preview_and_send": true,
+          "targeted_integrity_checks": true
+        },
+        "evidence_levels": {
+          "code_implemented": true,
+          "engineering_tests_passed": true,
+          "real_accepted_comparison": false,
+          "real_external_scores": false,
+          "real_proposal_completed": false,
+          "scientific_benefit_validated": false
+        },
+        "local_evidence": {
+          "evaluation_report": {
+            "file": "report.json",
+            "sha256": "fe741cca9367841c83794eff4066ab09f99cc680f0ed7362ec7bca66647a08e6"
+          },
+          "first_request_check": {
+            "file": "first-request-check.json",
+            "sha256": "1fd9815a0838e32e339474f12cd29ab745252f6018ef392d6139fc61d4884f1a"
+          },
+          "generation_result": {
+            "file": "generation-result.json",
+            "sha256": "af7d36b60c86c2c9973ccd2fa1eb3561938f704f551c3ed0bfd6b4bd8ae33478"
+          },
+          "offline_regeneration": {
+            "file": "p222-response-regeneration-offline.json",
+            "sha256": "cc0fc1edae3a20c64aa245ee16c4e15a202f0c4ca95a4c20bc9f18dd031fe34d"
+          },
+          "preflight": {
+            "file": "preflight.json",
+            "sha256": "767266498659ac0cb977df82d208a0e5835c28c790e4ff23b4ee5c5d0b843b23"
+          },
+          "request_preview": {
+            "file": "request-preview.json",
+            "sha256": "a6d941e189771df714fc8edfbaa0248f5cede1e5d463b612aa40c72bb02f8526"
+          },
+          "stage_costs": {
+            "file": "stage-costs.json",
+            "sha256": "ca39808444154a38df223f6b54a24948063f19ef7a0ef7a839ecf72fbc85d807"
+          },
+          "stop_diagnostic": {
+            "file": "stop-diagnostic.json",
+            "sha256": "b25ee67dde77a8f0e78ef41a8d1e77e6796277348f0b842b3d0ace388e192855"
+          },
+          "targeted_inspection": {
+            "file": "targeted-inspection.json",
+            "sha256": "926cd230c76567900f8490842bf186c82e17bed181500397f153fc450c6120dc"
+          },
+          "test_execution": {
+            "file": "p222-response-request-preview-tests.json",
+            "sha256": "6db40f2ce547e8f58e37786bb895cae22e09f9b70a7111fe698c3ea555edd3a1"
+          }
+        },
+        "next_step_boundary": "Stop this bounded run. Discuss response output allocation and a minimal explicit-new-response regeneration representation fix separately; preserve old requests, failures, fees and the existing remedy window. No new recovery module or automatic paid continuation.",
+        "output_failure": {
+          "content_chars": 0,
+          "finish_reason": "length",
+          "input_tokens": 23529,
+          "output_tokens": 32768,
+          "reasoning_tokens": 32768
+        },
+        "preview": {
+          "future_remedy": "conditional",
+          "input_count": 86798,
+          "input_limit": 96000,
+          "model_context_window": 131072,
+          "new_campaign": false,
+          "new_response_window": false,
+          "output_tokens": 32768,
+          "safety_margin": 2048,
+          "source_bindings_unchanged": true,
+          "wire_sha256": "859546ba7e32cc858d12232c35465ca14ce7f3abc73bca1f5863943a826a6ae8"
+        },
+        "real_development_case": {
+          "assisted_development": true,
+          "attempts_cumulative": 196,
+          "comparison_cost_microusd": 16423,
+          "conservative_cost_microusd": 1101343,
+          "experiment_status": "not_run",
+          "external_evaluation": {
+            "all_not_sent": true,
+            "planned_calls": 6,
+            "reason": "no_verified_submission",
+            "scored_calls": 0,
+            "status": "incomplete"
+          },
+          "new_model_calls": 2,
+          "new_model_cost_microusd": 19196,
+          "new_policy_calls": 1,
+          "new_remedy_comparison_calls": 0,
+          "new_scientific_comparison_calls": 1,
+          "policy_cost_microusd": 2773,
+          "reason_code": "context_management_blocked",
+          "reserved_calls": 0,
+          "settled_calls": 192,
+          "settled_cost_microusd": 904429,
+          "source_state_sequence": 2191,
+          "state_sequence": 2218,
+          "state_sha256": "72d9464049ffea3912d77bee19872e68c12a630084a83961742126f1dd4aa079",
+          "unattributed_calls": 0,
+          "uncertain_calls": 4,
+          "uncertain_cost_microusd": 196914,
+          "writer_exited": true
+        },
+        "regeneration_diagnosis": {
+          "implementation": "context-manager/v3",
+          "inner_equals_original": true,
+          "input_limit": 96000,
+          "remaining_output_allocation_problem": true,
+          "representation_counts": [
+            {
+              "case": "original_sent_request",
+              "count": 86798,
+              "query_encoding": "references",
+              "status": "saved actual request bound",
+              "wire_encoding": "utf8-structured/v1"
+            },
+            {
+              "capture_limit": 511160,
+              "case": "saved_overflow_snapshot",
+              "count": 138638,
+              "query_encoding": "text",
+              "status": "diagnostic under enlarged capture limit; not minimum attempted representation",
+              "wire_encoding": null
+            },
+            {
+              "case": "v3_intermediate_parsed_wrapper",
+              "count": 123888,
+              "status": "offline reconstruction of first compact representation before final v3 reference fallback"
+            },
+            {
+              "case": "v3_final_reference_attempt",
+              "count": 192516,
+              "status": "offline exact renderer reconstruction from frozen branch and saved inputs; no request prepared or sent"
+            },
+            {
+              "case": "keep_query_string_apply_existing_structured_encoder",
+              "count": 102474,
+              "status": "what-if representation only; still oversized"
+            },
+            {
+              "case": "parse_wrapper_as_data_apply_existing_structured_encoder",
+              "count": 87292,
+              "status": "what-if representation only; fits input, not yet implemented or authorized request"
+            }
+          ],
+          "structured_roundtrip_exact": true,
+          "what_if_sent": false
+        },
+        "remaining_gap": "The first complete preview and actual request now agree and fit. The scientific model consumed its entire output in reasoning without a final object. Legacy v3 truncation regeneration loses the original encoding and overflows; an offline object-plus-existing-encoder representation fits but has not been implemented or sent. No accepted comparison, Method, Plan, Review or Proposal exists.",
+        "schema_version": "edara.p222-response-contract-engineering/v1",
+        "targeted_inspection": {
+          "ancestor_scopes_unchanged": true,
+          "checked_events": 27,
+          "checked_updated_or_audit_objects": 42,
+          "event_chain_and_object_hashes_valid": true,
+          "event_range": [
+            2192,
+            2218
+          ],
+          "execution_scope_unchanged": true,
+          "frozen_files_verified": 291,
+          "full_historical_audit_or_domain_replay": false,
+          "ledger_sha256": "9c019f530b5c0db787e434c4f205d79561c541fcf95e64ee5f885b6118d5f052",
+          "model_sends": 0,
+          "preview_matches_saved_request": true,
+          "prior_audit_identity_verified": true,
+          "schema_version": "edara.local-response-targeted-inspection/v1",
+          "scientific_artifacts_changed": false,
+          "source_bindings_unchanged": true,
+          "source_revision": "017ac9facb725fc3b41b590f5b2e4aed37e45fab",
+          "state_ref": {
+            "run_id": "4dc83612863c4c7686be9378966cbb4f",
+            "schema_version": "edara.agent-state-ref/v2",
+            "sequence": 2218,
+            "sha256": "72d9464049ffea3912d77bee19872e68c12a630084a83961742126f1dd4aa079"
+          }
+        },
+        "test_batches": [
+          {
+            "deselected": 1,
+            "exit_code": 0,
+            "passed": 15,
+            "pytest_args": [
+              "-q",
+              "tests/test_response_request_preview.py",
+              "tests/test_response_delivery_window.py",
+              "-k",
+              "not current_head_copy"
+            ],
+            "seconds": 2.03,
+            "stdout_summary": "15 passed, 1 deselected in 2.03s"
+          },
+          {
+            "deselected": 0,
+            "exit_code": 0,
+            "passed": 1,
+            "pytest_args": [
+              "-q",
+              "tests/test_response_request_preview.py::test_explicit_operation_context_and_output_limit_use_same_preview_path"
+            ],
+            "seconds": 2.37,
+            "stdout_summary": "1 passed in 2.37s"
+          },
+          {
+            "deselected": 1,
+            "exit_code": 0,
+            "passed": 62,
+            "pytest_args": [
+              "-q",
+              "tests/test_agent_model_transport.py",
+              "tests/test_agent_model_capacity.py",
+              "tests/test_proposal_delivery_admission.py",
+              "-k",
+              "not native_part"
+            ],
+            "seconds": 1137.04,
+            "stdout_final_chunk": "...........           [100%]\n62 passed, 1 deselected in 1137.04s (0:18:57)\n"
+          }
+        ],
+        "test_scope_note": "Three separately recorded runner batches, fake provider and external temporary directories. No full-repository regression or wheel verification. The actual :output: truncation-regeneration branch was missing from preview tests; the real run exposed it."
+      }
     }
   ],
   "local_evidence": {
-    "evaluation_report": {
-      "file": "report.json",
-      "sha256": "fe741cca9367841c83794eff4066ab09f99cc680f0ed7362ec7bca66647a08e6"
+    "encoding_preflight": {
+      "file": "encoding-preflight.json",
+      "sha256": "7be5db97b840099214e6d133a53b5c1147df762500f27f318c47525f5cae3f26"
     },
-    "first_request_check": {
-      "file": "first-request-check.json",
-      "sha256": "1fd9815a0838e32e339474f12cd29ab745252f6018ef392d6139fc61d4884f1a"
+    "fixed_final_checks": {
+      "file": "fixed-final-checks.log",
+      "sha256": "3e60a9c034b2da10903b7b4a0d575602088a1aa9f4ebaf5dbfa8c65f804b1b86"
     },
-    "generation_result": {
-      "file": "generation-result.json",
-      "sha256": "af7d36b60c86c2c9973ccd2fa1eb3561938f704f551c3ed0bfd6b4bd8ae33478"
+    "fixed_outcome_inspection": {
+      "file": "p222-fixed-outcomes-inspection.json",
+      "sha256": "88a6f700fd03abe94b8df5bf580c3452b0134b8ad545fd5467712e06af783783"
     },
-    "offline_regeneration": {
-      "file": "p222-response-regeneration-offline.json",
-      "sha256": "cc0fc1edae3a20c64aa245ee16c4e15a202f0c4ca95a4c20bc9f18dd031fe34d"
+    "h1_initial_summary": {
+      "file": "h1-preview-summary.json",
+      "sha256": "dd35e3cf5ac273ffcf337a250c6d2b63de4645b8a7fb0157049d53d4ebed772e"
     },
-    "preflight": {
-      "file": "preflight.json",
-      "sha256": "767266498659ac0cb977df82d208a0e5835c28c790e4ff23b4ee5c5d0b843b23"
+    "h1_request_preview": {
+      "file": "h1-request-preview.json",
+      "sha256": "e2a1ce223d56e595ad976460f8fb40b1e1a05dd7468987ded3d8d3567731e811"
     },
-    "request_preview": {
-      "file": "request-preview.json",
-      "sha256": "a6d941e189771df714fc8edfbaa0248f5cede1e5d463b612aa40c72bb02f8526"
+    "h1_verified_summary": {
+      "file": "h1-preview-verified-summary.json",
+      "sha256": "5a88f3266488e7058606d5ad9c80d35e93de5ff3224f9b7a3fb4cc4e461c88c5"
     },
-    "stage_costs": {
-      "file": "stage-costs.json",
-      "sha256": "ca39808444154a38df223f6b54a24948063f19ef7a0ef7a839ecf72fbc85d807"
-    },
-    "stop_diagnostic": {
-      "file": "stop-diagnostic.json",
-      "sha256": "b25ee67dde77a8f0e78ef41a8d1e77e6796277348f0b842b3d0ace388e192855"
-    },
-    "targeted_inspection": {
-      "file": "targeted-inspection.json",
-      "sha256": "926cd230c76567900f8490842bf186c82e17bed181500397f153fc450c6120dc"
-    },
-    "test_execution": {
-      "file": "p222-response-request-preview-tests.json",
-      "sha256": "6db40f2ce547e8f58e37786bb895cae22e09f9b70a7111fe698c3ea555edd3a1"
+    "native_truncation": {
+      "file": "p222-native-truncation-verification.json",
+      "sha256": "e16c40159f7bf1339a2d87f6ce978cee6aabe2b8f9977f4589fcf94754bd0de2"
     }
   },
-  "next_step_boundary": "Stop this bounded run. Discuss response output allocation and a minimal explicit-new-response regeneration representation fix separately; preserve old requests, failures, fees and the existing remedy window. No new recovery module or automatic paid continuation.",
-  "output_failure": {
-    "content_chars": 0,
-    "finish_reason": "length",
-    "input_tokens": 23529,
-    "output_tokens": 32768,
-    "reasoning_tokens": 32768
-  },
+  "next_step_boundary": "Offline work complete. Real continuation requires confirmation of the actual configuration and fee preview. Resume original #2218 only; the validation copy has no execution authorization. M4, JEV and new paid diagnostics remain stopped.",
   "preview": {
-    "future_remedy": "conditional",
-    "input_count": 86798,
-    "input_limit": 96000,
-    "model_context_window": 131072,
-    "new_campaign": false,
+    "capacity": {
+      "future_remedy": "conditional",
+      "input_count": 86751,
+      "input_limit": 96000,
+      "model_context_window": 131072,
+      "output_tokens": 32768,
+      "remaining_input": 9249,
+      "safety_margin": 2048
+    },
+    "copy_execution_authorized": false,
+    "integrated_code_sha": "ee5ff22965cbe7c071658ccef960d54c4702e496",
+    "model_sends": 0,
+    "monetary_preview": {
+      "boundary": "Read-only estimate at frozen role ceiling; actual send must recheck ownership, ancestry, reservations and the same cumulative campaign ledger.",
+      "cumulative_receipt_totals": {
+        "attempted_calls": 196,
+        "charged_cost_microusd": 1101343,
+        "charged_tokens": 2665147,
+        "reported_tokens": 2172347
+      },
+      "frozen_price": {
+        "base_url": "https://www.autodl.art/api/v1",
+        "input_microusd_per_million_tokens": 118818,
+        "model": "GLM-5.3-flash",
+        "output_microusd_per_million_tokens": 415863,
+        "response_model_aliases": [
+          "GLM-5.3-flash",
+          "glm-5.3-flash"
+        ],
+        "source_checked_on": "2026-10-10",
+        "source_url": "https://www.autodl.art/large-model/market/82/GLM-5.3-flash"
+      },
+      "input_token_ceiling": 96000,
+      "monetary_admission": "not_reserved",
+      "one_request_upper_cost_microusd": 25034,
+      "output_token_ceiling": 32768,
+      "reserved_attempts": 0,
+      "scope_limits_microusd": {
+        "4dc83612863c4c7686be9378966cbb4f": 24000000,
+        "ai-idea-bench-evaluation": 6000000
+      },
+      "total_limit_microusd": 30000000,
+      "uncertain_attempts": 4,
+      "uncertain_charged_microusd": 196914,
+      "uncertain_included_in_cumulative_total": true
+    },
     "new_response_window": false,
-    "output_tokens": 32768,
-    "safety_margin": 2048,
-    "source_bindings_unchanged": true,
-    "wire_sha256": "859546ba7e32cc858d12232c35465ca14ce7f3abc73bca1f5863943a826a6ae8"
+    "original_run_writes": 0,
+    "package_sources_sha256": "34bdf8015930ebb72a6e4eebe4dd6bc3808fd840dd648a2bea2e6bdd344fa8c2",
+    "parameters": {
+      "json_mode": true,
+      "max_tokens": 32768,
+      "request_options": {},
+      "response_format_json": true,
+      "temperature": 0
+    },
+    "prepared_only": {
+      "call_id": "call-21b3b379e024ca540bab1a6a18588679ec4466ae84e2e021301fa4113e79f290",
+      "copied_prepared_state_ref": {
+        "run_id": "4dc83612863c4c7686be9378966cbb4f",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 2224,
+        "sha256": "606bde687adf4fad9e07244541aa7ebedc54426d8ca9a80cfa9961f345cf1c0a"
+      },
+      "dispatches": 0,
+      "ledger_reservations": 0,
+      "phase": "prepared",
+      "request_ref": {
+        "kind": "model_request",
+        "object_schema": "edara.agent-model-request/v1",
+        "run_id": "4dc83612863c4c7686be9378966cbb4f",
+        "schema_version": "edara.agent-object-ref/v2",
+        "sha256": "033c38ca2ca6f55c7444b3b6bdfd60e1c03ec955083e05a40ff771d2e641a3d8",
+        "size_bytes": 102522
+      },
+      "status": "passed",
+      "validator_scope": "runtime.open_store full validators on original ModelCallJournal.prepare"
+    },
+    "preview_state_ref": {
+      "run_id": "4dc83612863c4c7686be9378966cbb4f",
+      "schema_version": "edara.agent-state-ref/v2",
+      "sequence": 2223,
+      "sha256": "d721706d1dcf4ec0b93dffeaad237f2ced4344731d9b5c74902352b3e72ffd7f"
+    },
+    "prospective_state_ref": {
+      "run_id": "4dc83612863c4c7686be9378966cbb4f",
+      "schema_version": "edara.agent-state-ref/v2",
+      "sequence": 2223,
+      "sha256": "d721706d1dcf4ec0b93dffeaad237f2ced4344731d9b5c74902352b3e72ffd7f"
+    },
+    "response_allowance": {
+      "stage_remaining": 7,
+      "stage_used": 0,
+      "total_remaining": 10,
+      "total_used": 0
+    },
+    "response_delivery": {
+      "max_stage_remedies": 7,
+      "max_total_remedies": 10,
+      "schema_version": "edara.proposal-response-delivery/v2",
+      "stage": "comparison",
+      "window_id": "response-window-47eeef3eca9b84526762cd176efa2f100359c4b396ec9d47ae98ca24497a4f0f",
+      "work_id": "comparison:0"
+    },
+    "response_task": {
+      "attempt": 0,
+      "candidate_sha256": "59fafc6922b85594296cfb979858af38773efcacd8550a6306f9ae067e89d0e0",
+      "dependency_refs": [],
+      "hypothesis_set_sha256": "a58b565220d53940b1e9f8dfcf3cd241df6b1bb9f424dfc91b3ada6c0dc8cd57",
+      "package_id": "71159567dc8679366e203de25328e48ed096c870259a707a50e12a18d65c47b5",
+      "schema_version": "edara.proposal-response-task/v1",
+      "task_id": "h1"
+    },
+    "route_maximum_remaining_sends": 6,
+    "skipped_full_retry_transferable": false,
+    "source_database_after_sha256": "aafed016e3ed1241b48dbf2e823e3f676409c7d546cf689f29118c3e55d9980e",
+    "source_database_sha256": "aafed016e3ed1241b48dbf2e823e3f676409c7d546cf689f29118c3e55d9980e",
+    "source_ledger_after_sha256": {
+      "campaign.json": "abb1038636a7a39198578be1dc1df2de029a5f603531f406833a1705df5bd764",
+      "research.json": "9c019f530b5c0db787e434c4f205d79561c541fcf95e64ee5f885b6118d5f052"
+    },
+    "source_ledger_sha256": {
+      "campaign.json": "abb1038636a7a39198578be1dc1df2de029a5f603531f406833a1705df5bd764",
+      "research.json": "9c019f530b5c0db787e434c4f205d79561c541fcf95e64ee5f885b6118d5f052"
+    },
+    "source_state_ref": {
+      "run_id": "4dc83612863c4c7686be9378966cbb4f",
+      "schema_version": "edara.agent-state-ref/v2",
+      "sequence": 2218,
+      "sha256": "72d9464049ffea3912d77bee19872e68c12a630084a83961742126f1dd4aa079"
+    },
+    "timing_observations": {
+      "boundary": "Approximate wall-clock intervals from process creation and filesystem write observations; no profiler or extra audit was run.",
+      "full_runtime_prepare_only_seconds": 24.243,
+      "h1_capture_and_readonly_budget_projection_seconds": 562.609,
+      "mechanical_binding_resume_and_resolution_seconds": 254.177,
+      "mechanical_resolution_observed_mtime": 1791829650.7268724,
+      "observed_cpu_seconds": 787.375,
+      "prepared_commit_observed_mtime": 1791830237.5797765,
+      "preview_file_mtime": 1791830213.3363287,
+      "process_started_at": 1791829396.5494263,
+      "total_to_prepared_seconds": 841.03
+    }
   },
   "real_development_case": {
     "assisted_development": true,
     "attempts_cumulative": 196,
-    "comparison_cost_microusd": 16423,
     "conservative_cost_microusd": 1101343,
     "experiment_status": "not_run",
     "external_evaluation": {
@@ -251,17 +655,16 @@
       "scored_calls": 0,
       "status": "incomplete"
     },
-    "new_model_calls": 2,
-    "new_model_cost_microusd": 19196,
-    "new_policy_calls": 1,
+    "new_model_calls": 0,
+    "new_model_cost_microusd": 0,
+    "new_policy_calls": 0,
     "new_remedy_comparison_calls": 0,
-    "new_scientific_comparison_calls": 1,
-    "policy_cost_microusd": 2773,
+    "new_scientific_comparison_calls": 0,
     "reason_code": "context_management_blocked",
     "reserved_calls": 0,
     "settled_calls": 192,
     "settled_cost_microusd": 904429,
-    "source_state_sequence": 2191,
+    "source_state_sequence": 2218,
     "state_sequence": 2218,
     "state_sha256": "72d9464049ffea3912d77bee19872e68c12a630084a83961742126f1dd4aa079",
     "unattributed_calls": 0,
@@ -269,121 +672,71 @@
     "uncertain_cost_microusd": 196914,
     "writer_exited": true
   },
-  "regeneration_diagnosis": {
-    "implementation": "context-manager/v3",
-    "inner_equals_original": true,
-    "input_limit": 96000,
-    "remaining_output_allocation_problem": true,
-    "representation_counts": [
-      {
-        "case": "original_sent_request",
-        "count": 86798,
-        "query_encoding": "references",
-        "status": "saved actual request bound",
-        "wire_encoding": "utf8-structured/v1"
-      },
-      {
-        "capture_limit": 511160,
-        "case": "saved_overflow_snapshot",
-        "count": 138638,
-        "query_encoding": "text",
-        "status": "diagnostic under enlarged capture limit; not minimum attempted representation",
-        "wire_encoding": null
-      },
-      {
-        "case": "v3_intermediate_parsed_wrapper",
-        "count": 123888,
-        "status": "offline reconstruction of first compact representation before final v3 reference fallback"
-      },
-      {
-        "case": "v3_final_reference_attempt",
-        "count": 192516,
-        "status": "offline exact renderer reconstruction from frozen branch and saved inputs; no request prepared or sent"
-      },
-      {
-        "case": "keep_query_string_apply_existing_structured_encoder",
-        "count": 102474,
-        "status": "what-if representation only; still oversized"
-      },
-      {
-        "case": "parse_wrapper_as_data_apply_existing_structured_encoder",
-        "count": 87292,
-        "status": "what-if representation only; fits input, not yet implemented or authorized request"
-      }
-    ],
-    "structured_roundtrip_exact": true,
-    "what_if_sent": false
-  },
-  "remaining_gap": "The first complete preview and actual request now agree and fit. The scientific model consumed its entire output in reasoning without a final object. Legacy v3 truncation regeneration loses the original encoding and overflows; an offline object-plus-existing-encoder representation fits but has not been implemented or sent. No accepted comparison, Method, Plan, Review or Proposal exists.",
+  "remaining_gap": "Original case remains #2218 without a comparison or Proposal. H1 is prepared-only on an offline copy; monetary admission is not reserved. Fixed-task scientific adequacy and future joint/downstream capacity remain unverified. One zero-send native preview consumed approximately 841 seconds, mostly CPU in preparation; no performance speedup is claimed.",
   "schema_version": "edara.p222-response-contract-engineering/v1",
-  "targeted_inspection": {
-    "ancestor_scopes_unchanged": true,
-    "checked_events": 27,
-    "checked_updated_or_audit_objects": 42,
-    "event_chain_and_object_hashes_valid": true,
-    "event_range": [
-      2192,
-      2218
-    ],
-    "execution_scope_unchanged": true,
-    "frozen_files_verified": 291,
-    "full_historical_audit_or_domain_replay": false,
-    "ledger_sha256": "9c019f530b5c0db787e434c4f205d79561c541fcf95e64ee5f885b6118d5f052",
-    "model_sends": 0,
-    "preview_matches_saved_request": true,
-    "prior_audit_identity_verified": true,
-    "schema_version": "edara.local-response-targeted-inspection/v1",
-    "scientific_artifacts_changed": false,
-    "source_bindings_unchanged": true,
-    "source_revision": "017ac9facb725fc3b41b590f5b2e4aed37e45fab",
-    "state_ref": {
-      "run_id": "4dc83612863c4c7686be9378966cbb4f",
-      "schema_version": "edara.agent-state-ref/v2",
-      "sequence": 2218,
-      "sha256": "72d9464049ffea3912d77bee19872e68c12a630084a83961742126f1dd4aa079"
-    }
-  },
   "test_batches": [
     {
+      "passed": 6,
+      "scope": "Initial prospective protocol classification"
+    },
+    {
+      "passed": 21,
+      "scope": "Final shared allowances and legacy rules"
+    },
+    {
+      "passed": 7,
+      "scope": "Capacity target and endpoint/input boundaries",
+      "seconds": 4.3
+    },
+    {
+      "passed": 6,
+      "scope": "Existing encoding and explicit prospective old-frontier conversion",
+      "seconds": 81.18
+    },
+    {
+      "passed": 10,
+      "scope": "Lightweight resume compatibility",
+      "seconds": 574.28
+    },
+    {
+      "passed": 13,
+      "scope": "Shared diagnosis including fixed comparison tasks"
+    },
+    {
       "deselected": 1,
-      "exit_code": 0,
+      "passed": 19,
+      "scope": "Non-object repair and old delivery window",
+      "seconds": 5.55
+    },
+    {
+      "passed": 7,
+      "scope": "Ordinary output-failure and program-error persistence",
+      "seconds": 123.02
+    },
+    {
       "passed": 15,
-      "pytest_args": [
-        "-q",
-        "tests/test_response_request_preview.py",
-        "tests/test_response_delivery_window.py",
-        "-k",
-        "not current_head_copy"
-      ],
-      "seconds": 2.03,
-      "stdout_summary": "15 passed, 1 deselected in 2.03s"
+      "scope": "Final fixed-task rules and saved failed-state reopening",
+      "seconds": 8.56
     },
     {
-      "deselected": 0,
-      "exit_code": 0,
       "passed": 1,
-      "pytest_args": [
-        "-q",
-        "tests/test_response_request_preview.py::test_explicit_operation_context_and_output_limit_use_same_preview_path"
-      ],
-      "seconds": 2.37,
-      "stdout_summary": "1 passed in 2.37s"
+      "scope": "Actual common preparation for missing-object remedy",
+      "seconds": 5.12
     },
     {
-      "deselected": 1,
-      "exit_code": 0,
-      "passed": 62,
-      "pytest_args": [
-        "-q",
-        "tests/test_agent_model_transport.py",
-        "tests/test_agent_model_capacity.py",
-        "tests/test_proposal_delivery_admission.py",
-        "-k",
-        "not native_part"
-      ],
-      "seconds": 1137.04,
-      "stdout_final_chunk": "...........           [100%]\n62 passed, 1 deselected in 1137.04s (0:18:57)\n"
+      "kind": "saved_prefix_and_tail_not_single_fresh_acceptance",
+      "passed": 1,
+      "scope": "Native :output: saved-tail verification",
+      "seconds": 62.2
     }
   ],
-  "test_scope_note": "Three separately recorded runner batches, fake provider and external temporary directories. No full-repository regression or wheel verification. The actual :output: truncation-regeneration branch was missing from preview tests; the real run exposed it."
+  "test_scope_note": "Separate targeted runner batches with overlapping coverage; do not sum. Synthetic native prefixes and saved tails are identified below. No full repository regression, wheel, paid provider or repeated full historical audit.",
+  "validation_history": [
+    "The initial fixed-task integration batch reported 53 passed / 1 failed because a native fixture retained the old package hash; revised fixed-task checks were run separately.",
+    "Native truncation fixture setup and validator-use mistakes were corrected; the preceding native truncation/Policy prefix and passing saved tail remain separate evidence.",
+    "The fixed native success/failure tail batch saved successful delivery and bounded failure, then a read-only assertion used the wrong source-field path. Its original full stdout and exact duration are unavailable; no inferred passing count is reported.",
+    "The corrected failure assertion reopened the saved #178 state without redoing the upstream flow. Final 15-check stdout is retained.",
+    "Root independent inspection first loaded the installed package, then used a projection-scoped read for a feedback object; the read-only inspection was corrected to source imports and the saved full object reference. No runtime changes or requests resulted.",
+    "The initial local summary filtered the old uncertain status name; its derived uncertainty breakdown was corrected from the unchanged billing_uncertain ledger entries. The original summary and raw preview are preserved; total charged cost never changed and no preview was rerun."
+  ]
 }

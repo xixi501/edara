@@ -15,7 +15,7 @@ Method/Plan 的 `{payload, alignment}` 包括十四项 Rubrics、正文路径、
 
 `proposal_model_ports.prepare_call` 生成完整响应规则，`proposal_response_contract.diagnose_response` 汇总可检查问题，`validate_request_contract` 核对请求版本与原生来源。上述调用不替代受审来源约束，也不把材料目录中的所有 Evidence 都视为选中方案的支持。
 
-响应处理顺序为：原始接收 → 白名单规范化 → 完整诊断 → 受约束补救 → 原生提交。`output_composition/v2` 只将比较中已有的 `supported.verification=null` 变为 `""`，保存请求、响应、状态、规则、原值与新值；缺字段、未知/冲突验证、ID 或结论不自动补齐。已有完整草稿的补救使用结构化 `output_correction`，`output_composition/v3` 记录逐路径差异并验证允许范围。根级错误不授权改写整份草稿，范围外变化只能作为失败留下。截断或无法解析的输出从完整原输入重新生成。
+响应处理顺序为：原始接收 → 白名单规范化 → 完整诊断 → 受约束补救 → 原生提交。`output_composition/v2` 只将比较中已有的 `supported.verification=null` 变为 `""`，保存请求、响应、状态、规则、原值与新值；缺字段、未知/冲突验证、ID 或结论不自动补齐。已有完整草稿的补救使用结构化 `output_correction`，`output_composition/v3` 记录逐路径差异并验证允许范围。根级错误不授权改写整份草稿，范围外变化只能作为失败留下。新交付 v2 在没有完整对象时显式使用 `regenerate_no_complete_object`，从原输入和契约重新生成；半截 JSON、文本或数组不冒充已接受草稿。旧响应修复语义不变。
 
 `proposal_delivery_admission.py` 按原生任务和候选修订轮次绑定发送窗口。旧 `response-delivery/v1` 保留每阶段一次额外补救。显式 `resume-implementation/v3.proposal_response_delivery` 启用 `response-delivery/v2`：比较最多七次额外请求（一份完整补救，加 H1、H2、joint 各一次执行和一次定向修复），Method、Plan、Reviewer 各一次，全链最多十次。子任务不会产生新的免费正常调用；改名、重启或换版本不重置。一次候选科学修订及必要重新比较独立计数，但不恢复已用补救额度。所有历史失败、未知账单和祖先费用仍计入同一预算。
 
@@ -28,6 +28,8 @@ Method/Plan 的 `{payload, alignment}` 包括十四项 Rubrics、正文路径、
 失败分类将正文截断、仅推理截断、无正文且推理用量未知、完整返回无最终答案、结构错误及发送不确定分别记录。内部推理不作为科学检查成果。不自动降低推理档。完整再生只有在端点能力、当前输入空间、授权与费用均支持时才扩容；否则比较进入固定的 H1/H2 核查与共同选择。各核查绑定共同问题、材料、候选和 Rubrics，保存经验证的完整中间制品；最终模型仍可读取原材料，并负责选择。替换已保存核查必须显式给出完整替换项和依据，最后执行原有完整比较 Gate。Method、Plan、Reviewer 不引入科学拆分。
 
 固定职责通过 `proposal-response-task/v1` 绑定材料快照、候选 SHA、任务及尝试次数；H1/H2 使用原比较中的同一份 assessment 规则。`proposal-candidate-assessment/v1` 保存完整核查和稳定的 `call_id/request_ref/response_ref`，不把随消费阶段改变的日志对象哈希当作科学身份。joint 请求携带两份原始核查及其来源引用，同时保留原材料；`assessment_replacements` 必须显式存在，空数组表示不替换，否则逐项提供候选 ID、完整 assessment 和理由。最终消费者从真实响应重建比较，并重新运行原比较 Gate。
+
+同一次执行中的合法核查可以引用尚待提交的规范化记录；提交验证按这些暂存引用重建来源，重新打开后则按已保存引用重建。固定比较无法完成且已有模型响应时，先提交失败、调用用量、规范化及已完成核查引用，再按 `model_output_invalid` 暂停；不为处理耗尽再次调用 Policy。零发送的容量拒绝保留原容量停止路径。
 
 输出扩容的真实发送准入要求达到 `min(65536, 2 * previous_limit)` 且大于旧额度；上下文或费用只允许部分增长时不能据此重发。旧 input-capacity 停点可在显式新执行绑定下使用现有 `context-regeneration-encoding/v2` 转换，把已验证的外层 JSON 对象化一次；旧原文、请求、计划和失败仍保留，转换只解除表示问题，不产生科学核查结果。
 

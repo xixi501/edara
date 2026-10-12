@@ -183,11 +183,12 @@ def build_submission(view):
     projected = project_packet_unchecked(packet)
     composition = completion['schema_version'] == 'edara.research-proposal-completion/v2'
     if composition:
+        from edara.agent.proposal_contracts import _digest as artifact_digest
         materials = packet['materials']
         if (materials['candidate']['schema_version'] != 'edara.hypothesis-candidate/v3'
                 or materials['experiment_plan']['schema_version'] != 'edara.research-proposal-plan/v2'
                 or materials['comparison']['schema_version'] != 'edara.hypothesis-comparison/v2'
-                or materials['experiment_plan']['comparison_sha256'] != digest(materials['comparison'])):
+                or materials['experiment_plan']['comparison_sha256'] != artifact_digest(materials['comparison'])):
             raise StateStoreError('Composition delivery has an inconsistent native version or comparison binding.')
     submission = dict(schema_version=SUBMISSION_V3 if composition else SUBMISSION, source_state_ref=packet['state_ref'],
         native_packet_sha256=digest(packet), material_refs=completion['material_refs'],

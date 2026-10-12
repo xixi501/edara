@@ -186,6 +186,7 @@ def test_wire_whitelist_strips_extra_source_metadata(case):
 
 
 def test_composition_submission_retains_science_and_hides_selection_binding_from_judges(case, monkeypatch):
+    from edara.agent.proposal_contracts import _digest as artifact_digest
     p = packet()
     p['completion']['schema_version'] = 'edara.research-proposal-completion/v2'
     materials = p['materials']
@@ -193,7 +194,8 @@ def test_composition_submission_retains_science_and_hides_selection_binding_from
         dict(from_use_id='use-sharing', to_use_id='use-main', affected_condition='Measured condition',
             effect='Sharing can alter input error dependence.', justification='Check the joint distribution.', evidence_ids=['evidence-a'])])
     materials['comparison']['schema_version'] = 'edara.hypothesis-comparison/v2'
-    binding = digest(materials['comparison'])
+    binding = artifact_digest(materials['comparison'])
+    assert binding != digest(materials['comparison'])  # Native artifact bytes differ from evaluation JSON.
     materials['experiment_plan'].update(schema_version='edara.research-proposal-plan/v2', comparison_sha256=binding,
         interaction_tests=[dict(from_use_id='use-sharing', to_use_id='use-main', test='Measure post-sharing covariance.',
             supports='Low covariance.', falsifies='High covariance.', inconclusive='Insufficient observations.')])
@@ -207,7 +209,7 @@ def test_composition_submission_retains_science_and_hides_selection_binding_from
     for metric in judging.METRICS:
         wire = json.dumps(judging.judge_messages(public, private, submission, metric))
         assert binding not in wire and 'INTERNAL_' not in wire and 'open_issues' not in wire
-    materials['experiment_plan']['comparison_sha256'] = 'f'*64
+    materials['experiment_plan']['comparison_sha256'] = digest(materials['comparison'])
     with pytest.raises(StateStoreError, match='comparison binding'):
         bench.build_submission('native-loader-fixture')
 

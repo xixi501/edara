@@ -11,7 +11,7 @@ from edara.agent.task_state import CAPSULE_SCHEMA
 from test_condition_aware_runtime import CONFIG, authored
 
 
-def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch, *, recover=False, native_context=False, composition=False, id_delivery=False):
+def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch, *, recover=False, native_context=False, composition=False, id_delivery=False, response_recovery=False):
     from edara.agent.native_proposal_state import NativeEvidenceBindSkill
     from edara.agent.proposal_skills import ProposalDesignCapabilityPack, PROPOSAL_CAPABILITIES
     from edara.agent.resume_state import ensure_implementation_binding
@@ -28,7 +28,7 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
         monkeypatch.setattr(f, 'CODECS', tuple(dict.fromkeys((*f.CODECS, work_successor.CODEC, work_successor.ID_CODEC))))
         monkeypatch.setattr(f, 'VALIDATORS', f.VALIDATORS | {'work_successor': work_successor.validate_transition})
 
-    if recover:
+    if recover or response_recovery:
         from edara.agent import stage_checkpoints as cp
         monkeypatch.setattr(f, 'VALIDATORS', f.VALIDATORS | {'checkpoints': cp.validate_continuation_transition})
         from edara.agent.research_memory import CAPSULE_V4_CODEC, CAPSULE_V5_CODEC
@@ -40,7 +40,7 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
         config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
         config.update(condition_aware_proposal=profile, proposal_rubrics=r.configuration(),
             work_policy=FULL_POLICY, proposal_consumer=JOINT)
-        if recover:
+        if recover or response_recovery:
             from edara.agent.campaign_budget import create_usd_campaign
             from budget_fixture import _policy
             config['campaign'] = create_usd_campaign(tmp_path/'campaign',
@@ -56,7 +56,7 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
     monkeypatch.setattr(f, 'initialize_task', configure)
     from contextlib import ExitStack
     with ExitStack() as stack:
-        store = stack.enter_context(f.open_store(tmp_path/'source' if recover else tmp_path, create=True))
+        store = stack.enter_context(f.open_store(tmp_path/'source' if recover or response_recovery else tmp_path, create=True))
         loop, policy, transports = f.setup(store, initialize=True)
         def install(loop):
             old = loop.registry.resolve('proposal.method.design')
@@ -180,6 +180,10 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
 
         monkeypatch.setattr(transports[0], 'response', author)
         monkeypatch.setattr(transports[1], 'response', review)
+        if response_recovery:
+            from test_response_recovery_native import exercise_response_recovery
+            exercise_response_recovery(store, loop, policy, transports, install, author, review, tmp_path, monkeypatch)
+            return
         if id_delivery:
             from test_candidate_id_delivery_native import exercise_delivery
             exercise_delivery(store, loop, policy, transports, monkeypatch)

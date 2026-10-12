@@ -419,6 +419,12 @@ def _frontier(view, target_specs, work_policy=None, *, allow_held_design=False, 
         superseded_calls.append(key)
     lineage = (previous['lineage_id'] if previous is not None else 'repair-lineage-' + digest(dict(
         run_id=view.state_ref.run_id, source_invocation_id=invocation_id)))
+    if response_recovery is not None:
+        from .stage_checkpoints import latest_continuation
+        parent = latest_continuation(view)
+        ownership = None if parent is None else parent.get('campaign_claim', parent.get('ownership_claim'))
+        if ownership is not None:
+            lineage = ownership['lineage_id']  # Retain the campaign owner chain, including checkpoint/v8 ancestry.
     response_window = None
     if response_recovery is not None:
         from .proposal_response_protocol import DELIVERY
@@ -675,7 +681,7 @@ def apply(store, report, destination, *, created_at, audit_cache_dir=None, audit
                     audit_on_open=not response_continuation,
                     expected_head=reference, allow_codec_superset=True,
                     audit_cache_dir=audit_cache_dir, audit_progress=audit_progress) as child:
-                prefix_audit = child.opening_audit
+                prefix_audit = source_audit if response_continuation else child.opening_audit
                 branch_id = claim['successor_scope']
                 controls = report['inherited_controls']
                 inherited = [model_recovery.prepare_inherited_grant(child,

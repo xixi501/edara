@@ -890,6 +890,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         response_seed = None
         if response is not None:
             response['response_delivery'] = response_progress(view, operation, response)
+            from .proposal_response_protocol import DELIVERY_V2, REQUEST_REPRESENTATION
+            if response['response_delivery']['schema_version'] == DELIVERY_V2:
+                response['request_representation'] = REQUEST_REPRESENTATION
             from .engineering_repair import seed_for_invocation
             from .proposal_repair_seed import RESPONSE_SEED, response_seed_input
             seed = seed_for_invocation(view, prepared['invocation'])
@@ -946,6 +949,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 plan = view.read_object(plan_ref)
                 if plan.get('cause') == 'output_truncated':
                     capacity_feedback = {'call_ids': [plan['call_id']]}
+                    if plan['implementation'] == 'context-manager/v8':
+                        from .output_context import regeneration_prompt
+                        prompt = regeneration_prompt(view, plan)
         if feedback is not None:
             from .output_composition import reuse_output
             reused = reuse_output(view,feedback,role=self.role,ordinal=self._ordinal,
@@ -963,6 +969,18 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             from .output_feedback import corrected_output_prompt, previous_output
             prompt = corrected_output_prompt(prompt, feedback, request, self.role,
                                                previous=previous_output(view, feedback))
+            response = response_body(prompt)
+            from .proposal_response_protocol import DELIVERY_V2
+            if response is not None and response.get('response_delivery', {}).get('schema_version') == DELIVERY_V2:
+                prior = view.get('model_calls', feedback['call_ids'][-1])
+                prior_request = view.read_object(ObjectRef.parse(prior['request_ref']))
+                prior_body = response_body(scientific_prompt(view, prior_request))
+                response['response_attempt'] = dict(kind='repair_fields', source_call_id=prior['call_id'],
+                    diagnostic_paths=sorted({path.split(' [', 1)[0] for path in feedback['errors'] if path.startswith('/')}),
+                    previous_output_limit=prior_request['parameters']['max_tokens'])
+                if prior_body is not None and 'response_task' in prior_body:
+                    response['response_task'] = dict(prior_body['response_task'], attempt=prior_body['response_task']['attempt'] + 1)
+                prompt = json.dumps(response, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
         existing = journal.find_operation(operation)
         if existing is None:
             from .research_memory import ContextBudgetExceeded
@@ -1015,9 +1033,13 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                     or not (managed or prompt_matches(context, prompt))):
                 raise StateStoreError("Research prompt differs from its captured operation context.")
         from .model_budget_state import repair_parameters, affordable_parameters
+        response_request = response_body(prompt)
+        from .proposal_response_protocol import DELIVERY_V2
+        modern_response = response_request is not None and response_request.get('response_delivery', {}).get('schema_version') == DELIVERY_V2
         parameters = (request['parameters'] if existing is not None else
             repair_parameters(journal.store.view(),self.parameters,role=self.role,
-                feedback=capacity_feedback or feedback))
+                feedback=capacity_feedback or feedback,
+                **({'attempted_context': context} if modern_response else {})))
         if existing is None:
             if prepared is not None and prepared['invocation']['capability_id'] in {'science.review','science.clarify','science.adjudicate'}:
                 parameters=dict(parameters,max_tokens=16384,request_options=dict(parameters['request_options'],stream=True))
@@ -1079,6 +1101,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         from .proposal_delivery_admission import admit, check_response_capacity
         admit(view, operation, prompt)
         if existing is None:
+            from .proposal_delivery_admission import check_response_attempt
+            check_response_attempt(view, response_body(prompt), parameters)
             check_response_capacity(view, operation, prompt, context)
             capacity_adjustment = actual_capacity_audit(view, parameters, role=self.role,
                 feedback=capacity_feedback)
@@ -1089,6 +1113,10 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             parameters=parameters, parameter_adjustment=capacity_adjustment,
             existing=existing, feedback=feedback,
             source_state_ref=None if prepared is None else prepared['invocation']['source_state_ref'])
+
+    def proposal_response_recovery_enabled(self):
+        from .proposal_response_protocol import recovery_enabled
+        return recovery_enabled(self.transport.journal.store.view())
 
     def preview_call(self, *, system: str, prompt: str, _operation=None, _captured=None, _proposal_max_tokens=None):
         """Preview the actual request; no call, ledger reservation or ordinal is created.

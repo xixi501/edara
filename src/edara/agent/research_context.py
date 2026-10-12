@@ -448,15 +448,29 @@ class NativeResearchContext:
         if readable_parts:
             from .context_encoding import LITERAL_WIRE
             wire_encoding = LITERAL_WIRE
+        from .proposal_response_protocol import REQUEST_REPRESENTATION
+        try:
+            response_request = json.loads(prompt).get('request_representation') == REQUEST_REPRESENTATION
+        except (ValueError, AttributeError):
+            response_request = False
+        if response_request:
+            from .context_structured_encoding import WIRE_ENCODING as STRUCTURED_WIRE
+            from .context_wire_policy import READABLE_FIRST
+            if wire_encoding is None or wire_encoding == READABLE_FIRST:
+                wire_encoding = STRUCTURED_WIRE
         def capture(bound, result=scoped):
             return build_context_capsule(result, instructions=system, model_identity=identity,
                 count_tokens=request_token_upper_bound, tokenizer_identity={'algorithm':'utf8-bytes-plus-framing/v1'},
                 token_limit=bound, request_token_limit=bound,
                 request_prompt=prompt, compact_request=True, capture_sources=True,
-                optional_token_target=min(optional_target, bound), wire_encoding=wire_encoding)
+                optional_token_target=min(optional_target, bound), wire_encoding=wire_encoding,
+                capture_overflow=response_request)
         try:
             return capture(limit)
         except ContextBudgetExceeded as error:
+            if response_request and error.management.get('snapshot') is not None:
+                error.management.update(role=role, system=system, prompt=prompt)
+                raise
             if input_limit is not None:
                 raise
             # This is a source snapshot for management, never a transport budget.

@@ -38,6 +38,24 @@ def operation_for(view, operation):
     return operation + ':output:' + ref.sha256
 
 
+def regeneration_prompt(view, plan):
+    """Explicit prospective retry metadata; scientific inputs remain complete."""
+    if plan['implementation'] != 'context-manager/v8':
+        return plan['prompt']
+    import json
+    from .proposal_response_protocol import REQUEST_REPRESENTATION
+    from .contracts import canonical_json_bytes
+    body = json.loads(plan['prompt'])
+    call = view.get('model_calls', plan['call_id'])
+    request = view.read_object(ObjectRef.parse(call['request_ref']))
+    body['request_representation'] = REQUEST_REPRESENTATION
+    body['response_attempt'] = dict(kind='expand_output', source_call_id=plan['call_id'],
+        diagnostic_paths=[], previous_output_limit=request['parameters']['max_tokens'])
+    if 'response_task' in body:
+        body['response_task'] = dict(body['response_task'], attempt=body['response_task']['attempt'] + 1)
+    return canonical_json_bytes(body).decode().strip()
+
+
 def context_for(view, operation, *, limit=None):
     if ':output:' not in operation:
         return None
@@ -56,7 +74,7 @@ def context_for(view, operation, *, limit=None):
     first = min(prior, key=lambda item: item[1]['state_ref']['sequence'])[1]
     snapshot = capsule_body(first['snapshot'])
     from .proposal_delivery_admission import response_body
-    parsed = response_body(first['prompt'])
+    parsed = response_body(regeneration_prompt(view, plan) if plan['implementation'] == 'context-manager/v8' else first['prompt'])
     if parsed is not None:
         # Keep the complete original capsule once, with its JSON query decoded
         # as data instead of nesting and re-escaping the whole request string.
@@ -67,6 +85,10 @@ def context_for(view, operation, *, limit=None):
     try:
         return capsule(view, plan, system=plan['system'], prompt=prompt, limit=limit)
     except ContextBudgetExceeded as error:
+        if plan['implementation'] == 'context-manager/v8':
+            # The shared builder already captured the attempted representation.
+            raise
+        # Legacy replay preserves its historical snapshot rendering.
         # Capture the exact oversized regeneration request for input management.
         # This generous snapshot bound is never used for a provider request.
         bound = 4 * (len(prompt.encode()) + len(plan['system'].encode()) + 4096)
@@ -95,7 +117,10 @@ def validate_plan(view, plan):
     snapshot = plan['snapshot']
     from .context_encoding import prompt_matches
     previous = plans_for(view, plan['operation_id'])
-    if previous:
+    if plan['implementation'] == 'context-manager/v8':
+        if plan['prompt'] != scientific_prompt(view, request):
+            raise StateStoreError('Prospective output management changed its actual request.')
+    elif previous:
         original = min(previous, key=lambda item: item[1]['state_ref']['sequence'])[1]
         if plan['prompt'] != original['prompt'] or plan['system'] != original['system']:
             raise StateStoreError('Output regeneration changed the original scientific prompt.')
@@ -191,7 +216,7 @@ def scientific_prompt(view, request):
         plan = view.read_object(ref)
         if plan['operation_id'] != original or plan['cause'] != 'output_truncated':
             raise StateStoreError('Managed scientific request changed its operation.')
-        return plan['prompt']
+        return regeneration_prompt(view, plan)
     for key, ref in view.references('context_plans'):
         plan = view.read_object(ref)
         if (plan['cause'] == 'input_capacity' and plan['operation_id'] == operation

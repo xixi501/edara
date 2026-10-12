@@ -355,6 +355,15 @@ class _ProposalModelPort:
                                               path='/response_contract/output_schema')
             request['instruction'] += (' Follow the complete response_contract, including its field limits and envelope. '
                 'It defines representation; scientific judgment and all original source obligations remain unchanged.')
+        recovery = getattr(self.model, 'proposal_response_recovery_enabled', None)
+        if operation == 'compare_hypotheses' and callable(recovery) and recovery():
+            from .proposal_response_protocol import make_response_task
+            from .store_v2 import digest
+            from .proposal_conditions import comparison_package_id
+            request['response_task'] = make_response_task(package_id=comparison_package_id(
+                anchor=inputs['anchor'], evidence_view=inputs['evidence_view'], candidates=inputs['candidates'],
+                rubrics=self.rubrics['specification']), task_id='full', attempt=0,
+                hypothesis_set_sha256=digest(inputs['candidates']))
         prompt = canonical_json_bytes(request).decode("utf-8").strip()
         return dict(system=system, prompt=prompt)
 

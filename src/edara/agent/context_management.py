@@ -211,8 +211,11 @@ def capsule(view, plan, *, system, prompt, limit=None):
         count_tokens=request_token_upper_bound, tokenizer_identity=budget['tokenizer_identity'],
         token_limit=bound, request_token_limit=bound, request_prompt=prompt,
         compact_request=True, capture_sources=True,
-        wire_encoding=((plan.get('snapshot') or {}).get('wire_encoding') if plan['implementation'] == 'context-manager/v7'
-            else 'utf8-min/v1' if plan['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'} else None))
+        wire_encoding=((plan.get('snapshot') or {}).get('wire_encoding') or 'utf8-structured/v1'
+            if plan['implementation'] == 'context-manager/v8' else
+            (plan.get('snapshot') or {}).get('wire_encoding') if plan['implementation'] == 'context-manager/v7'
+            else 'utf8-min/v1' if plan['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'} else None),
+        capture_overflow=plan['implementation'] == 'context-manager/v8')
 
 
 def pieces(plan):
@@ -438,6 +441,8 @@ def management_routes(view, plan_ref, plan):
         from .output_context import route
         compact = route(view, plan)
         return alternatives + (() if compact is None else (compact,))
+    if plan['implementation'] == 'context-manager/v8':
+        return ()  # Fixed duties retain complete inputs; no implicit summarizer.
     if plan['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}:
         from .context_helper_v4 import routes
         return alternatives + routes(view, plan_ref, plan)
@@ -779,7 +784,13 @@ def suspend(store, turn, prepared_ref, error):
         system=detail.get('system', 'Unavailable request context'),
         prompt=detail.get('prompt', str(error)), snapshot=snapshot, implementation=list_implementation(prepared),
         research_goal=goal_context(view))
-    if (snapshot is not None and snapshot['schema_version'] == 'edara.agent-context-capsule/v5'
+    from .proposal_response_protocol import recovery_enabled, STAGES
+    from .proposal_delivery_admission import response_body
+    response = response_body(body['prompt'])
+    if recovery_enabled(view) and response is not None and response['operation'] in STAGES:
+        body['implementation'] = 'context-manager/v8'
+    if (body['implementation'] != 'context-manager/v8' and snapshot is not None
+            and snapshot['schema_version'] == 'edara.agent-context-capsule/v5'
             and body['cause'] == 'input_capacity'):
         from .context_helper_v4 import frozen_limits
         from .engineering_repair import inherited_context_allowance
@@ -989,6 +1000,11 @@ def validate_transition(view, batch):
         from .design_context_coverage import goal_context
         if plan['research_goal'] != goal_context(view):
             raise StateStoreError('Context plan changed the original research goal.')
+        if plan['implementation'] == 'context-manager/v8':
+            from .proposal_response_protocol import recovery_enabled
+            from .proposal_delivery_admission import response_body
+            if not recovery_enabled(view) or response_body(plan['prompt']) is None:
+                raise StateStoreError('Proposal request representation lacks its explicit prospective binding.')
         if plan['implementation'] == 'context-manager/v7' and list_implementation(prepared) != plan['implementation']:
             raise StateStoreError('Mechanical list plan differs from its frozen Skill version.')
         if plan['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}:

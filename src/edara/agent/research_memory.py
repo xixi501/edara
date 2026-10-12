@@ -132,7 +132,7 @@ def validate_context_plan(value: object) -> dict[str, object]:
         raise StateStoreError("Context plan strategy is invalid.")
     prepared = ObjectRef.parse(value['prepared_ref'])
     if (prepared.run_id != value['state_ref']['run_id']
-            or value['implementation'] not in {'context-manager/v2', 'context-manager/v3', 'context-manager/v4', 'context-manager/v5', 'context-manager/v6', 'context-manager/v7'}):
+            or value['implementation'] not in {'context-manager/v2', 'context-manager/v3', 'context-manager/v4', 'context-manager/v5', 'context-manager/v6', 'context-manager/v7', 'context-manager/v8'}):
         raise StateStoreError('Context plan execution or implementation differs.')
     if any(not isinstance(value[k], str) or not value[k] for k in ('turn_id', 'operation_id', 'system', 'prompt')):
         raise StateStoreError('Context plan lacks its exact pending request.')
@@ -141,7 +141,11 @@ def validate_context_plan(value: object) -> dict[str, object]:
         if (snapshot['role'] != value['role'] or snapshot['state_ref']['run_id'] != value['state_ref']['run_id']
                 or (value['cause'] == 'input_capacity' and snapshot['state_ref'] != value['state_ref'])):
             raise StateStoreError('Context plan snapshot differs from its source state or role.')
-    if 'capacity_diagnostic' in value:
+    if 'capacity_diagnostic' in value and value['implementation'] == 'context-manager/v8':
+        if (value['cause'] != 'input_capacity' or value['snapshot'] is None
+                or value['capacity_diagnostic'] != response_capacity_diagnostic(value['snapshot'], value['budget']['input_limit'])):
+            raise StateStoreError('Proposal capacity diagnosis differs from the actual attempted representation.')
+    elif 'capacity_diagnostic' in value:
         from .research_context import evidence_query_capacity_diagnostic
         if (value['capability_id'] != 'evidence.query.plan' or value['cause'] != 'input_capacity'
                 or value['snapshot'] is None):
@@ -634,7 +638,8 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
                           compact_request: bool = False,
                           optional_token_target: int | None = None,
                           capture_sources: bool = False,
-                          wire_encoding: str | None = None) -> dict[str, object]:
+                          wire_encoding: str | None = None,
+                          capture_overflow: bool = False) -> dict[str, object]:
     if type(token_limit) is not int or token_limit <= 0:
         raise StateStoreError("Context token limit must be a positive integer.")
     if optional_token_target is not None and (
@@ -723,14 +728,17 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
         wire_encoding = STRUCTURED_WIRE
     if capture_sources and compact_request and wire_encoding is None and not fits(required):
         reference_encoding = True
-    if {hit.memory_id for hit in required} != set(result.query.required_ids) or not fits(required):
+    if {hit.memory_id for hit in required} != set(result.query.required_ids):
+        raise ContextBudgetExceeded("Required evidence is missing from the captured input.")
+    overflow = not fits(required)
+    if overflow and not capture_overflow:
         raise ContextBudgetExceeded("Required evidence and instructions exceed the context budget.")
     selected.extend(required)
     omitted = []
     # The explicit new wire policy stops optional enrichment when the complete
     # mandatory request already reaches its optional target. Mandatory sources
     # and the full scientific query remain intact; omissions remain recorded.
-    skip_optional = ((wire_encoding == STRUCTURED_WIRE or readable_first) and optional_token_target is not None
+    skip_optional = overflow or ((wire_encoding == STRUCTURED_WIRE or readable_first) and optional_token_target is not None
                      and tokens(selected) >= optional_token_target)
     for hit in result.hits:
         if hit.required:
@@ -769,7 +777,23 @@ def build_context_capsule(result: MemoryResult, *, instructions: str,
     if (isinstance(query,dict) and isinstance(query.get('inputs'),dict)
             and 'literal_context_repair' in query['inputs'] and wire_encoding != LITERAL_WIRE):
         raise ContextBudgetExceeded('The complete literal-context remedy exceeds its input allowance.')
+    if overflow:
+        # This storage bound admits the exact failed bytes, never a model send.
+        intended_limit = request_token_limit or token_limit
+        payload['token_limit'] = max(payload['token_count'], payload.get('retrieval_token_count', 0), intended_limit)
+        if request_token_limit is not None:
+            payload['retrieval_token_limit'] = max(payload['retrieval_token_count'], retrieval_limit)
+        snapshot = validate_context_capsule({**payload, 'capsule_sha256': digest(payload)})
+        raise ContextBudgetExceeded('Required evidence and instructions exceed the context budget.', management=dict(
+            snapshot=snapshot, capacity_diagnostic=response_capacity_diagnostic(snapshot, intended_limit)))
     return validate_context_capsule({**payload, "capsule_sha256": digest(payload)})
+
+
+def response_capacity_diagnostic(snapshot, input_limit):
+    from .proposal_response_protocol import REQUEST_REPRESENTATION
+    return dict(representation=REQUEST_REPRESENTATION, input_limit=input_limit,
+        actual_input_count=snapshot['token_count'], messages_sha256=digest(snapshot['messages']),
+        query_encoding=snapshot.get('query_encoding'), wire_encoding=snapshot.get('wire_encoding'))
 
 
 def validate_context_capsule(value: object) -> dict[str, object]:

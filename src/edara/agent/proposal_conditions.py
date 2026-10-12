@@ -514,3 +514,10 @@ def bind_revision(candidates, *, previous, comparison):
         old = next(c for c in previous['candidates'] if c['candidate_id'] == target)
         _substantive_revision(revised, old)
     return candidates
+
+
+def comparison_package_id(*, anchor, evidence_view, candidates, rubrics):
+    """One scientific input snapshot; never a new retry allowance."""
+    return pc._digest(dict(anchor_sha256=pc._digest(anchor), evidence_view_sha256=pc._digest(evidence_view),
+        hypothesis_set_sha256=pc._digest(candidates), rubrics_sha256=pc._digest(rubrics),
+        revision_round=candidates['revision_round']))

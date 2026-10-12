@@ -457,11 +457,27 @@ def _derive_attempt(view, execution_ref, output_refs):
     from .scientific_feasibility import CAPABILITIES as SCIENCE_CAPABILITIES
     from .resource_discovery import CAPABILITIES as RESOURCE_CAPABILITIES
     primary_outputs = RESEARCH_PRIMARY_OUTPUT | PROPOSAL_PRIMARY_OUTPUT | {c:'record_sha256' for c in (*PREPARATION_CAPABILITIES,*SCIENCE_CAPABILITIES,*RESOURCE_CAPABILITIES)}
+    from .condition_aware_proposal import COMPOSITION_SKILL_VERSION, composition_enabled
+    if (call['capability_id'] == 'proposal.hypothesis.select' and spec['skill_version'] == COMPOSITION_SKILL_VERSION
+            and composition_enabled(view) and result['status'] == 'completed'
+            and result['outputs']['outcome'] in {'revise', 'stop'}):
+        # A completed independent decision need not produce a selected candidate.
+        # Its real comparison, never the ZERO sentinel, is the verifier artifact.
+        primary_outputs[call['capability_id']] = 'comparison_sha256'
     if call["capability_id"] not in primary_outputs:
         raise StateStoreError("Research attempt capability has no registered result rule.")
     refs = {ref.sha256: ref for ref in output_refs}
     workspace = ResearchArtifactReadView(view, staged_refs=tuple(ref for ref in refs.values()
                                                                if ref.kind == "research_artifact"))
+    if primary_outputs.get(call['capability_id']) == 'comparison_sha256':
+        from .proposal_conditions import COMPARISON_V2, validate_comparison
+        from .proposal_contracts import ZERO_SHA256
+        comparison = validate_comparison(workspace.read_json(result['outputs']['comparison_sha256']))
+        if (comparison['schema_version'] != COMPARISON_V2 or comparison['outcome'] != result['outputs']['outcome']
+                or comparison['hypothesis_set_sha256'] != call['inputs']['hypothesis_set_sha256']
+                or result['outputs']['selected_candidate_sha256'] != ZERO_SHA256
+                or result['outputs']['selected_hypothesis_set_sha256'] != ZERO_SHA256):
+            raise StateStoreError('Unselected comparison result differs from its actual decision or candidates.')
     from .evidence_scope import validate_result_scope
     validate_result_scope(prepared, result, workspace.read_json)
     if result['status'] == 'completed' and call['capability_id'] == QUERY_PLAN_CAPABILITY and result['outputs']['query_count'] == 0:

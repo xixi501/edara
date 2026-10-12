@@ -111,3 +111,38 @@ def test_independent_select_does_not_require_author_paths(monkeypatch):
     monkeypatch.setattr('edara.agent.proposal_condition_runtime.validate_request', lambda *_: True)
     validate_author_request(None, dict(skill_spec=dict(skill_version='condition-aware-v3')),
                             json.dumps(dict(operation='compare_hypotheses', instruction='Independent comparison.')))
+
+
+@pytest.mark.parametrize('outcome', ['revise', 'stop'])
+def test_native_unselected_attempt_uses_comparison_not_zero(monkeypatch, outcome):
+    from types import SimpleNamespace
+    from edara.agent import research_execution_state as state
+    from edara.agent.store_v2 import ObjectRef, StateRef
+    anchor, view, choices = composition_bundle()
+    fields = composition_comparison_fields(anchor, view, choices)
+    fields.update(outcome=outcome, selected_candidate_id=None,
+        revision_target_candidate_id=choices['candidates'][1]['candidate_id'] if outcome == 'revise' else None,
+        revision_instructions=['Change shared information'] if outcome == 'revise' else [])
+    comparison = c.build_comparison(schema_version=c.COMPARISON_V2, **fields)
+    ref = ObjectRef('run', 'research_artifact', c.COMPARISON_V2, c.pc._digest(comparison), 1)
+    prepared_ref = ObjectRef('run', 'prepared_skill', 'edara.agent-prepared-skill/v2', 'a' * 64, 1)
+    execution_ref = ObjectRef('run', 'skill_execution', 'edara.agent-skill-execution/v2', 'b' * 64, 1)
+    call = dict(capability_id='proposal.hypothesis.select', plan_node_id='node-selection',
+        source_state_ref=StateRef('run', 0, 'c' * 64).as_dict(), inputs=dict(hypothesis_set_sha256=c.pc._digest(choices)))
+    result = dict(status='completed', created_at='2026-09-02T00:00:00Z', failure_class=None,
+        outcome='inconclusive', reason_code='conditioned_candidates_compared', output_artifact_sha256=[ref.sha256],
+        outputs=dict(outcome=outcome, comparison_sha256=ref.sha256, selected_candidate_sha256=ZERO,
+                     selected_hypothesis_set_sha256=ZERO))
+    records = {prepared_ref.sha256: dict(invocation=call, skill_spec=dict(skill_version='condition-aware-v3')),
+        execution_ref.sha256: dict(prepared_ref=prepared_ref.as_dict(), skill_result=result)}
+    source = SimpleNamespace(read_object=lambda ref: records[ref.sha256], get=lambda *_: None, references=lambda *_: [])
+    monkeypatch.setattr('edara.agent.condition_aware_proposal.composition_enabled', lambda _: True)
+    monkeypatch.setattr(state, 'validate_execution_record', lambda v: v)
+    monkeypatch.setattr(state, 'validate_prepared_skill', lambda v: v)
+    monkeypatch.setattr(state, 'validate_skill_result', lambda v, **_: v)
+    monkeypatch.setattr(state, 'ResearchArtifactReadView', lambda *_args, **_kwargs: SimpleNamespace(read_json=lambda _: comparison))
+    monkeypatch.setattr('edara.agent.evidence_scope.validate_result_scope', lambda *_: None)
+    monkeypatch.setattr('edara.agent.native_proposal_state.proposal_observations', lambda *_: ())
+    attempt = state._derive_attempt(source, execution_ref, [ref])
+    assert attempt['verifier']['artifact'] == ref.as_dict()
+    assert attempt['result']['outcome'] == 'inconclusive'

@@ -184,9 +184,10 @@
       "output_compact resolution",
       "current recursive dependencies",
       "resume implementation and historical encoding authority",
-      "decoded content canonical bytes hash and actual reencoded capsule hash"
+      "Decoded content canonical bytes hash, reencoded template capsule hash at resolution source StateRef, and the actual request.context_ref hash at dispatch StateRef"
     ],
     "capability": "context.reencode",
+    "capsule_state_binding": "The journal requires capture at the actual request preparation head. Rebuild through the same pure function; only StateRef and the derived capsule hash change. Verify the frozen template at its resolution source view and the actual request at its own source view. Decoded content, system, sources, encoding, model and budget are identical.",
     "eligibility": "One unresolved input_capacity plan belonging to an already authorized output_compact regeneration; no request dispatched for that operation; original snapshot uses the same currently authorized structured encoding.",
     "execution": "Existing Policy chooses a zero-model context resolution; original operation and output regeneration allowances retained. Original limits and budget apply. Same pure reconstruction is consumed by execution and saved-request replay.",
     "mode": "reencode",

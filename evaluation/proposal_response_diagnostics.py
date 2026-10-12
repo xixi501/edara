@@ -9,7 +9,10 @@ from copy import deepcopy
 import hashlib
 import json
 
-from edara.agent.proposal_response_protocol import VERSION, NORMALIZATION, STAGES, normalize_response
+from edara.agent.proposal_response_protocol import (
+    VERSION, NORMALIZATION, STAGES, DELIVERY, DELIVERY_V2,
+    classify_delivery, normalize_response, validate_response_task,
+)
 from edara.agent.store_v2 import ObjectRef, StateRef, StateStoreError, digest
 
 REPORT = 'edara.proposal-response-inspection/v1'
@@ -150,7 +153,7 @@ def development_context(view):
         window = repair.get('response_window')
         if repair.get('schema_version') != 'edara.engineering-repair/v5' or not isinstance(window, dict):
             raise StateStoreError('Response-contract continuation lacks its explicit recovery attribution.')
-        if (window.get('schema_version') != 'edara.proposal-response-delivery/v1'
+        if (window.get('schema_version') not in {DELIVERY, DELIVERY_V2}
                 or window.get('assisted_development') is not True):
             raise StateStoreError('Response recovery must retain its assisted-development boundary.')
         records.append(dict(continuation_ref=ref.as_dict(), window_id=window['window_id'],
@@ -178,11 +181,25 @@ def development_context(view):
                 continue
             contract = body.get('response_contract')
             if (not isinstance(contract, dict) or contract.get('schema_version') != VERSION
-                    or contract.get('operation') not in STAGES):
+                    or contract.get('operation') not in STAGES
+                    or delivery.get('schema_version') not in {DELIVERY, DELIVERY_V2}):
                 raise StateStoreError('Response-window request lacks its explicit contract version.')
-            request_contracts.append(dict(call_id=call_id, request_ref=deepcopy(call['request_ref']),
+            row = dict(call_id=call_id, request_ref=deepcopy(call['request_ref']),
                 phase=call['phase'], response_contract=deepcopy(contract),
-                response_delivery=deepcopy(delivery)))
+                response_delivery=deepcopy(delivery))
+            if 'response_task' in body:
+                row['response_task'] = deepcopy(validate_response_task(body['response_task']))
+            if 'response_attempt' in body:
+                row['response_attempt'] = deepcopy(body['response_attempt'])
+            if call.get('response_ref') is not None:
+                from edara.agent.model_transport import read_provider_delivery
+                raw, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
+                    model_id=request['model_identity']['model_id'], usage=call['usage'], view=view)
+                row['provider_delivery'] = dict(classify_delivery(raw),
+                    response_ref=deepcopy(call['response_ref']))
+            elif call['phase'] == 'dispatched':
+                row['provider_delivery'] = classify_delivery(None, uncertain=True)
+            request_contracts.append(row)
     return dict(schema_version=CONTEXT, attribution='assisted_development' if records else 'no_response_recovery_record',
         autonomous_evaluation_claim=False, response_recoveries=records,
         request_contracts=request_contracts,

@@ -214,7 +214,8 @@ def test_request_contract_export_is_bound_to_the_native_recovery_window(monkeypa
     view.references = lambda collection: [('new-compare', call_ref)] if collection == 'model_calls' else original_refs(collection)
     view.read_object = lambda ref: deepcopy(call) if ref == call_ref else dict(operation_id='new:reviewer:0')
     body = dict(response_contract=dict(schema_version=VERSION, operation='compare_hypotheses'),
-                response_delivery=dict(window_id='window-fixture', stage='comparison'),
+                response_delivery=dict(schema_version='edara.proposal-response-delivery/v1',
+                    window_id='window-fixture', stage='comparison'),
                 inputs=dict(private_marker='Never copied to attribution'))
     monkeypatch.setattr(output_context, 'scientific_prompt', lambda *args: json.dumps(body))
     context = diagnostic.development_context(view)
@@ -224,3 +225,70 @@ def test_request_contract_export_is_bound_to_the_native_recovery_window(monkeypa
     body['response_contract']['schema_version'] = 'unrecognized'
     with pytest.raises(StateStoreError, match='explicit contract'):
         diagnostic.development_context(view)
+
+
+@pytest.mark.parametrize('delivery_version', ['edara.proposal-response-delivery/v1',
+                                             'edara.proposal-response-delivery/v2'])
+def test_truncated_delivery_export_uses_shared_classifier_without_exposing_reasoning(delivery_version, monkeypatch):
+    import base64
+    from edara.agent import output_context
+    from edara.agent.model_transport import DELIVERY_SCHEMA
+    from edara.agent.proposal_response_protocol import make_response_task
+    view = RecoveryView()
+    refs = view.references
+    call_ref = ObjectRef('fixture', 'model_call', 'edara.agent-model-call/v1', 'c'*64, 1)
+    request_ref = ObjectRef('fixture', 'model_request', 'edara.agent-model-request/v1', 'd'*64, 1)
+    response_ref = ObjectRef('fixture', 'model_response', 'edara.agent-model-response-bytes/v1', 'e'*64, 1)
+    task = make_response_task(package_id='1'*64, task_id='h1', attempt=1,
+        hypothesis_set_sha256='2'*64, candidate_sha256='3'*64)
+    body = dict(response_contract=dict(schema_version=VERSION, operation='compare_hypotheses'),
+        response_delivery=dict(schema_version=delivery_version, window_id='window-fixture', stage='comparison'),
+        response_task=task, response_attempt='expand_output')
+    call = dict(phase='received', prepared_state_ref=dict(sequence=4), request_ref=request_ref.as_dict(),
+        response_ref=response_ref.as_dict(), usage=dict(input_tokens=7, output_tokens=11, total_tokens=18))
+    request = dict(operation_id='prepared:reviewer:0', model_identity=dict(model_id='fixture-model'))
+    raw = dict(model='fixture-model', choices=[dict(finish_reason='length',
+        message=dict(content='', reasoning_content='private reasoning never exported'))],
+        usage=dict(prompt_tokens=7, completion_tokens=11, total_tokens=18,
+                   completion_tokens_details=dict(reasoning_tokens=11)))
+    envelope = dict(schema_version=DELIVERY_SCHEMA,
+        provider_response_base64=base64.b64encode(json.dumps(raw).encode()).decode(), budget_attempt=None)
+    view.references = lambda collection: [('truncated', call_ref)] if collection == 'model_calls' else refs(collection)
+    view.read_object = lambda ref: deepcopy(call if ref == call_ref else request)
+    blobs_read = []
+    def read_blob(ref):
+        assert ref == response_ref
+        blobs_read.append(ref)
+        return json.dumps(envelope).encode()
+    view.read_blob = read_blob
+    monkeypatch.setattr(output_context, 'scientific_prompt', lambda *args: json.dumps(body))
+    result = diagnostic.development_context(view)
+    item = result['request_contracts'][0]
+    assert item['response_delivery']['schema_version'] == delivery_version
+    assert item['response_task'] == task and item['response_attempt'] == 'expand_output'
+    assert item['provider_delivery'] == dict(kind='reasoning_only_truncated', reasoning_tokens=11,
+                                           response_ref=response_ref.as_dict())
+    assert blobs_read == [response_ref] and 'private reasoning' not in json.dumps(result)
+    assert result['autonomous_evaluation_claim'] is False
+    body['response_task']['candidate_sha256'] = 'invalid'
+    with pytest.raises(StateStoreError, match='task binding'):
+        diagnostic.development_context(view)
+
+
+def test_unresolved_dispatch_export_is_not_a_completed_scientific_response(monkeypatch):
+    from edara.agent import output_context
+    view = RecoveryView()
+    refs = view.references
+    call_ref = ObjectRef('fixture', 'model_call', 'edara.agent-model-call/v1', 'c'*64, 1)
+    request_ref = ObjectRef('fixture', 'model_request', 'edara.agent-model-request/v1', 'd'*64, 1)
+    call = dict(phase='dispatched', prepared_state_ref=dict(sequence=4), request_ref=request_ref.as_dict(),
+                response_ref=None, usage=None)
+    body = dict(response_contract=dict(schema_version=VERSION, operation='compare_hypotheses'),
+        response_delivery=dict(schema_version='edara.proposal-response-delivery/v2',
+                               window_id='window-fixture', stage='comparison'))
+    view.references = lambda collection: [('uncertain', call_ref)] if collection == 'model_calls' else refs(collection)
+    view.read_object = lambda ref: deepcopy(call if ref == call_ref else dict(operation_id='prepared:reviewer:0'))
+    monkeypatch.setattr(output_context, 'scientific_prompt', lambda *args: json.dumps(body))
+    row = diagnostic.development_context(view)['request_contracts'][0]
+    assert row['provider_delivery'] == dict(kind='send_uncertain', reasoning_tokens=None)
+    assert 'response_ref' not in row['provider_delivery']

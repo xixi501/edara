@@ -6,6 +6,15 @@
 
 Method/Plan 的 `{payload, alignment}` 包括十四项 Rubrics、正文路径、来源和 claims；Reviewer 的 `{issues, coverage}` 包括全部 manifest ID。可独立检查的字段与来源问题汇总，前置错误阻止的完整 builder 标为 `not_checked`；最后仍执行原生 builder、绑定和科学 Gate。结构有效不等于科学正确。
 
+| 阶段 | 绑定输入 | 完整响应与实际消费 |
+| --- | --- | --- |
+| 比较 | 同一 anchor、EvidenceView、两个候选及修订轮次 | 两候选 assessments、条件 checks、选择或修订结果；冻结合法比较及选中候选，供 Method/Plan/Review 消费 |
+| Method | 实际选中候选、EvidenceView、比较及发送前选定的 Method schema | `{payload, alignment}`；正文与条件进入 Plan，alignment 由同一 Rubrics Gate 核对 |
+| 研究 Plan | 选中候选、Method、EvidenceView、比较 | `{payload, alignment}`，全部 `material_uses` 的 `condition_tests`；独立 Reviewer 读取方法、计划和未解决前提 |
+| Reviewer | 同一方案及完整 coverage manifest | `{issues, coverage}`；未检查项不能伪装成科学未知，交付保留实际 `accepted/open_issues` 和 `not_run` |
+
+`proposal_model_ports.prepare_call` 生成完整响应规则，`proposal_response_contract.diagnose_response` 汇总可检查问题，`validate_request_contract` 核对请求版本与原生来源。上述调用不替代受审来源约束，也不把材料目录中的所有 Evidence 都视为选中方案的支持。
+
 响应处理顺序为：原始接收 → 白名单规范化 → 完整诊断 → 受约束补救 → 原生提交。`output_composition/v2` 只将比较中已有的 `supported.verification=null` 变为 `""`，保存请求、响应、状态、规则、原值与新值；缺字段、未知/冲突验证、ID 或结论不自动补齐。已有完整草稿的补救使用结构化 `output_correction`，`output_composition/v3` 记录逐路径差异并验证允许范围。根级错误不授权改写整份草稿，范围外变化只能作为失败留下。截断或无法解析的输出从完整原输入重新生成。
 
 `proposal_delivery_admission.py` 按原生任务和候选修订轮次绑定发送窗口。比较、Method、Plan、Reviewer 各允许一次额外补救，格式、内容补全与截断共用；换节点、重启、提示或版本不重置。一次候选科学修订及必要重新比较是独立正常工作，作者修订不另获格式补救额度。未知发送必须核对，不隐形重发。首次请求预留 `min(16384, input_limit/4)` 的补救空间；这不保证所有可能的草稿都能容纳，实际补救仍完整预检，超过原输入容量则停止。

@@ -1,0 +1,129 @@
+{
+  "bound_commit": "fc6fdf5be884371419ed31dfc95ddaa08c6b6125",
+  "boundaries": [
+    "Four existing response stages; no model, scientific profile, input limit or cumulative campaign change.",
+    "Historical raw responses, failures, pending work and costs are preserved.",
+    "No M4, JEV, Subject, scientific experiment, additional sample or paid diagnostic run.",
+    "Real materials, responses, native stores and ledgers remain local; this record contains acceptance metadata only."
+  ],
+  "capacity_diagnosis": {
+    "complete_request_upper_bound": 86798,
+    "first_request_remedy_reserve": 16384,
+    "input_limit": 96000,
+    "input_plus_reserve": 103182,
+    "overflow": 7182,
+    "preview_rendered_complete_request_before_ownership_transfer": false,
+    "tokenizer_identity": "utf8-bytes-plus-framing/v1"
+  },
+  "checks": {
+    "bounded_zero_send_stop": true,
+    "complete_preapply_capacity_preview": false,
+    "engineering_tests_passed": true,
+    "final_audit_and_saved_replay": null,
+    "p222_x13": false
+  },
+  "evidence_levels": {
+    "code_implemented": true,
+    "engineering_tests_passed": true,
+    "real_accepted_comparison": false,
+    "real_external_scores": false,
+    "real_proposal_completed": false,
+    "scientific_benefit_validated": false
+  },
+  "fake_native": {
+    "independent_packet_inspection": true,
+    "journal_replay_asserted_once": true,
+    "native_review_status": "open_issues",
+    "original_response_preserved": true,
+    "second_candidate_selected": true,
+    "source_writer_fenced": true,
+    "state_sequence": 204,
+    "state_sha256": "eb59ec7ade63d90c50b70a8bbec01e1da7e4087fa044563b6e77e7106b98e100",
+    "subject_calls": 0,
+    "unique_successor_and_budget_ancestry": true
+  },
+  "local_evidence": {
+    "capacity_diagnostic": {
+      "file": "p222-response-capacity-diagnostic.json",
+      "sha256": "2e548cff726580bfee7a8abefb17807d185b39c0785b3512cee2f013b9a17277"
+    },
+    "comparison_diagnostic": {
+      "file": "response-diagnostic.json",
+      "sha256": "60af5231ea2a4d5e2ecac9b133c37ee7603dd8cc214a44429d7566967f8f98e6"
+    },
+    "evaluation_report": {
+      "file": "report.json",
+      "sha256": "b2a5e9c1f678b846ef5b29434a8b5fada2005dbab31649b5d9c3d06229d97b4b"
+    },
+    "fake_packet_inspection": {
+      "file": "p222-response-native-inspection.json",
+      "sha256": "7db0e4b02034d6f3aee2f039a45fb0fb25c460aebb2bc903f71e33cc27f82995"
+    },
+    "stage_costs": {
+      "file": "stage-costs.json",
+      "sha256": "62803798647c6e96c4626bf97d541226e87779883925b0a9fae4ec7109f2df1c"
+    }
+  },
+  "real_development_case": {
+    "assisted_development": true,
+    "attempts_cumulative": 194,
+    "conservative_cost_microusd": 1082147,
+    "experiment_status": "not_run",
+    "external_evaluation": {
+      "planned_calls": 6,
+      "reason": "no_verified_submission",
+      "scored_calls": 0,
+      "status": "incomplete"
+    },
+    "new_model_calls": 0,
+    "new_model_cost_microusd": 0,
+    "reason_code": "context_management_blocked",
+    "reserved_calls": 0,
+    "settled_cost_microusd": 885233,
+    "source_state_sequence": 2186,
+    "state_sequence": 2191,
+    "state_sha256": "c2c232c97c56415d559ba585b44dc2a2abcaed511c1dd13371f9005f734beea8",
+    "unattributed_calls": 0,
+    "uncertain_calls": 4,
+    "uncertain_cost_microusd": 196914,
+    "writer_exited": true
+  },
+  "remaining_gap": "The recovery preview binds capacity rules but does not render the complete next comparison before apply. The real request fits the unchanged input limit alone but fails the additional remedy headroom gate. Stop was preserved; no new recovery window, capacity change or retry was authorized automatically.",
+  "saved_comparison_diagnosis": {
+    "normalizations": 6,
+    "not_checked": 0,
+    "scientific_questions": 5,
+    "selection_accepted": false,
+    "structure_or_source_issues_after_normalization": 0
+  },
+  "schema_version": "edara.p222-response-contract-engineering/v1",
+  "test_batches": [
+    {
+      "deselected": 4,
+      "passed": 36,
+      "scope": "Final targeted contracts, diagnostics, repair scope, ownership and budget gates",
+      "seconds": 38.23
+    },
+    {
+      "deselected": 3,
+      "passed": 1,
+      "scope": "Response recovery status without legacy part assumptions",
+      "seconds": 2.62
+    },
+    {
+      "junit_saved": false,
+      "passed": 1,
+      "scope": "Preserved native fixture tail through delivery and one saved replay; pytest stdout evidence",
+      "seconds": 190.58
+    }
+  ],
+  "test_scope_note": "Batches overlap and are not summed. Tests used the repository runner, fake providers and external temporary directories. No wheel or full-repository regression was run.",
+  "validation_history": [
+    "Two old mocks lacked newly required source interfaces; corrected and targeted checks rerun.",
+    "The initial native fixture used a successor within the source directory and was correctly rejected; its preserved source was reused for tail acceptance.",
+    "Tail checks exposed an opening-audit assumption, missing v9 control consumer, binary capsule read and legacy status assumptions; these were fixed and targeted checks completed.",
+    "A root batch unintentionally included an expensive previously tested native flow and was terminated; it is not reported as passed.",
+    "Independent review found an extra paid Policy repair menu after remedy exhaustion; the native loop now saves failure then pauses directly.",
+    "The real bounded continuation stopped before sending. No implementation changes or new continuation followed this stop."
+  ]
+}

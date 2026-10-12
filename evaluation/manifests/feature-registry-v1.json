@@ -541,7 +541,7 @@
       "expected_behavior": "Use one explicit response rule set for comparison, Method, Plan and Review; collect diagnostics; normalize only equivalent representation; bound all stage remedies and preserve source, failure and cost ancestry.",
       "feature_id": "P222-X13",
       "implementation": {
-        "boundary": "Four existing stages only. Representation validity never implies scientific validity. Explicit source-bound continuation preserves all old responses and costs.",
+        "boundary": "Four existing stages. Engineering tests passed and real continuation stopped before send; complete pre-apply capacity preview remains unresolved. No scientific completion or benefit claimed.",
         "commits": [
           "37785a391ed04cbbd887b8ab90abd32615018cc4",
           "0b12c50f254167d2130008ff102b9fe455ed6fa0",
@@ -552,7 +552,10 @@
           "58eb1a3de95cdc11175674496f347b69b372ea16",
           "0ef5bb8237d054f6dbad73335a08a23d94df250a",
           "e6b2eca18398e18b03dca469df6e6ca5439a3dc4",
-          "f90f2fe1a55c3c0f1cdbe00a46fa39a9577c96e8"
+          "f90f2fe1a55c3c0f1cdbe00a46fa39a9577c96e8",
+          "b451e14ef1c3fd7d1201de4c4f84cc6ef8679dd3",
+          "14d55785d1095437801639d14e1ddcf306f7c4a4",
+          "fc6fdf5be884371419ed31dfc95ddaa08c6b6125"
         ],
         "paths": [
           "evaluation/proposal_response_diagnostics.py",
@@ -571,7 +574,15 @@
         "No activation of composition checking in the current development case."
       ],
       "problem": "Prompt, validation and independent repair paths disagree and reveal errors serially, causing avoidable repeated delivery attempts.",
-      "result": null,
+      "result": {
+        "bound_commit": "fc6fdf5be884371419ed31dfc95ddaa08c6b6125",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p222-response-contract-engineering-v1.json",
+        "schema_version": "edara.p222-response-contract-engineering/v1",
+        "sha256": "c0d41536f5039249733f4a0d62092939e703c4594ea8b01c68bbc96f97db056c",
+        "verdict": false,
+        "verdict_field": "checks.p222_x13"
+      },
       "rollback": {
         "commits": [],
         "preserve_evidence": true,

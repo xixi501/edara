@@ -267,6 +267,12 @@ def check_response_capacity(view, operation, prompt, context):
     from .model_budget_state import context_budget_for_role
     response_progress(view, operation, body)
     limit = context_budget_for_role(view, context['role'])['input_limit']
+    from .proposal_response_protocol import DELIVERY_V2
+    if body.get('response_delivery', {}).get('schema_version') == DELIVERY_V2:
+        from .task_state import read_task_root
+        root = read_task_root(view)
+        original = json.loads(view.read_blob(ObjectRef.parse(root['budget_capsule'])))
+        limit = min(limit, original['roles'][context['role']]['request_input_token_bound'])
     if context['token_count'] > limit:
         raise PartCapacityUnavailable('proposal_response_capacity: complete input exceeds its current request limit; zero send.')
 
@@ -279,6 +285,13 @@ def check_response_attempt(view, body, parameters):
     reason = body.get('response_attempt', {})
     if reason.get('kind') != 'expand_output':
         return
+    from .model_capacity import current_grant, PROFILE_V2
+    grant = current_grant(view)
+    if grant is not None and grant[1]['profile']['schema_version'] == PROFILE_V2:
+        request_role = 'scientific_reviewer' if body['response_delivery']['stage'] in {'comparison', 'reviewer'} else 'proposer'
+        capacity = grant[1]['profile']['roles'][request_role]
+        if capacity['verification'] != 'endpoint_verified':
+            raise PartCapacityUnavailable('proposal_delivery_unverified_capacity: upstream documentation does not verify this endpoint.')
     from .model_transport import read_provider_delivery
     call = view.get('model_calls', reason.get('source_call_id'))
     if call is None or call['phase'] not in {'received', 'committed'}:

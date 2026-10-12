@@ -83,3 +83,25 @@ def test_repair_needs_specific_change_and_latest_failure(monkeypatch):
     retry['response_attempt'].update(source_call_id='call-1', diagnostic_paths=[])
     with pytest.raises(StateStoreError, match='no identified gaps'):
         admission.admit(view, op(2), json.dumps(retry))
+
+
+def test_capacity_grant_cannot_silently_expand_original_input(monkeypatch):
+    view = setup(monkeypatch, [])
+    monkeypatch.setattr('edara.agent.model_budget_state.context_budget_for_role',
+                        lambda v, role: dict(input_limit=200000))
+    monkeypatch.setattr('edara.agent.task_state.read_task_root', lambda v: dict(budget_capsule='budget'))
+    view.read_blob = lambda ref: json.dumps(dict(roles=dict(scientific_reviewer=dict(request_input_token_bound=96000))))
+    with pytest.raises(PartCapacityUnavailable, match='zero send'):
+        admission.check_response_capacity(view, op(1), json.dumps(body()),
+                                          dict(role='scientific_reviewer', token_count=96001))
+
+
+def test_upstream_documentation_is_not_endpoint_capacity(monkeypatch):
+    from edara.agent.model_capacity import PROFILE_V2
+    view = setup(monkeypatch, [body()])
+    retry = body('full', 1)
+    retry['response_attempt'].update(kind='expand_output', previous_output_limit=32768)
+    monkeypatch.setattr('edara.agent.model_capacity.current_grant', lambda v: ('ref', dict(profile=dict(
+        schema_version=PROFILE_V2, roles=dict(scientific_reviewer=dict(verification='documented_pending_endpoint'))))))
+    with pytest.raises(PartCapacityUnavailable, match='unverified_capacity'):
+        admission.check_response_attempt(view, retry, dict(max_tokens=65536))

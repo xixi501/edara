@@ -988,10 +988,10 @@
           "P222-X7"
         ]
       },
-      "expected_behavior": "Keep reviewed evidence, source tail, unique writer and inherited budget; complete the existing development case without changing its scientific mechanism.",
+      "expected_behavior": "Preserve reviewed evidence, source tail, unique writer and inherited allocation; advance the existing development case to a verified delivery or an accurately recorded stop without changing its scientific mechanism.",
       "feature_id": "P222-X8",
       "implementation": {
-        "boundary": "Inherited generation allocation and native evidence-prefix recovery; engineering acceptance and the real case are recorded separately. No scientific benefit claimed.",
+        "boundary": "Recovery and budget engineering checks passed. The real fixed case stopped after anchor at generated compose alignment failure, with no Proposal or external score. Final frozen-state audit passed; no scientific benefit claimed.",
         "commits": [
           "5348fbb3ba4f47194d823376a0e3936ecf30ad7c",
           "1f5d7275fbf4b4a1971de5df8b0da7b9a3685e24",
@@ -999,7 +999,8 @@
           "3a66c33fbc33bcd3dc9746bfc0f043366c00fd62",
           "02d693b23704d24987e0f8a4a9517e257b269e85",
           "2d2a0e4444b29b0a6536edf02a7dd6001768ba54",
-          "4b581328bc3f14e738f35a9dba6c511f4f0214ae"
+          "4b581328bc3f14e738f35a9dba6c511f4f0214ae",
+          "5b2cf86edef7bf5cb9f8f4853d5a768ef795a01b"
         ],
         "paths": [
           "src/edara/agent/checkpoint_recovery.py",
@@ -1014,22 +1015,48 @@
         "No benefit claims from structural validation alone."
       ],
       "problem": "A checkpoint prefix can discard tail failures and its new scope can bypass the generation allocation.",
-      "result": null,
+      "result": {
+        "bound_commit": "5b2cf86edef7bf5cb9f8f4853d5a768ef795a01b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p222-proposal-chain-engineering-v1.json",
+        "schema_version": "edara.p222-proposal-chain-engineering/v1",
+        "sha256": "9ca28d7b767c5c8a180b1afc7cf55a9d2aa23699c942a704defa9c252059327c",
+        "verdict": true,
+        "verdict_field": "checks.p222_x8"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "5348fbb3ba4f47194d823376a0e3936ecf30ad7c",
+          "1f5d7275fbf4b4a1971de5df8b0da7b9a3685e24",
+          "147f9d856af888fcb4a0ba6fadefe65cbec2d590",
+          "3a66c33fbc33bcd3dc9746bfc0f043366c00fd62",
+          "02d693b23704d24987e0f8a4a9517e257b269e85",
+          "2d2a0e4444b29b0a6536edf02a7dd6001768ba54",
+          "4b581328bc3f14e738f35a9dba6c511f4f0214ae",
+          "5b2cf86edef7bf5cb9f8f4853d5a768ef795a01b"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Source-tail-preserving Proposal continuation and inherited campaign allocations"
     },
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/test_proposal_conditions.py::test_selection_rejects_unresolved_conflict"
+          "tests/test_proposal_interactions.py::test_independent_comparison_checks_author_omissions_and_selects_second",
+          "tests/test_proposal_interactions.py::test_unchanged_rival_cannot_erase_its_prior_conflict",
+          "tests/test_proposal_composition_runtime.py::test_recomparison_parent_is_the_actual_author_invocation",
+          "tests/test_proposal_composition_runtime.py::test_native_unselected_attempt_uses_comparison_not_zero",
+          "tests/test_proposal_targeted_evidence.py::test_real_replacement_need_starts_new_supplementation_window",
+          "tests/test_proposal_targeted_evidence.py::test_reuse_requires_live_outputs_and_identical_scientific_inputs",
+          "tests/test_proposal_diagnostics.py::test_cli_preview_and_missing_saved_stages_preserve_offline_boundary",
+          "tests/test_proposal_review_evidence_checkpoint.py::test_v2_review_checkpoint_binds_actual_issue_without_enabling_other_checkpoints",
+          "tests/test_proposal_review_evidence_checkpoint.py::test_bounded_review_option_preserves_limits_under_development_profile",
+          "tests/test_policy_evidence_need.py::test_native_policy_need_reaches_query_and_returns_to_scientific_caller"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -1090,12 +1117,31 @@
       "expected_behavior": "Check every adopted mechanism pair within existing calls; preserve unknowns, reject unresolved conflicts and prepare offline three-arm diagnostics.",
       "feature_id": "P222-X9",
       "implementation": {
-        "boundary": "Authorized protocol registered before implementation; no scientific benefit claimed.",
-        "commits": [],
+        "boundary": "Offline engineering acceptance: pairwise checks, one genuine revision, actual parent binding, selected Method/Plan/Review consumption, source retirement, targeted progress, validated reuse and bounded Review supplementation. Native fake prefix/tail and checkpoint-isolated supplementation checks are recorded separately with prior failures. No real X9 research run or benefit claim.",
+        "commits": [
+          "ba149bf6dfcf81b072a778c50c6dbb0163b168eb",
+          "d93d775f7942cd8d5cb351e1f4eb2f40d6a1ae66",
+          "90493f4fbb0f1fab484ac10ff5bf3260fc8dd4b4",
+          "4fd0e6acc3f5cf7b39057547e34f9941eaa632bf",
+          "9750a8b1313a195308a94f25514611eba628d41a",
+          "3542ff6f34fdc73096ad70a763006be6df8a44b6",
+          "2dc42dc37dc6a0108bc70d27c70b34f853e06e57",
+          "184ff5d67949e8af554be1096c7b89263a37f87b",
+          "1e602990d7122b9b87866a1c8952b8682e32911b",
+          "5636e837e9702eb8fc405cf9f685f9add655436d",
+          "5b2cf86edef7bf5cb9f8f4853d5a768ef795a01b"
+        ],
         "paths": [
           "src/edara/agent/proposal_conditions.py",
+          "src/edara/agent/proposal_condition_runtime.py",
           "src/edara/agent/proposal_delivery.py",
-          "src/edara/agent/evidence_planning.py"
+          "src/edara/agent/proposal_delivery_skills.py",
+          "src/edara/agent/evidence_planning.py",
+          "src/edara/agent/scientific_action_progress.py",
+          "src/edara/agent/policy_evidence_need.py",
+          "src/edara/agent/proposal_capability_routing.py",
+          "evaluation/proposal_diagnostics.py",
+          "evaluation/ai_idea_bench.py"
         ]
       },
       "non_goals": [
@@ -1103,16 +1149,36 @@
         "No benefit claims from structural validation alone."
       ],
       "problem": "Individual mechanism checks do not require inspecting interactions or carrying reviewer-discovered combination premises into plans.",
-      "result": null,
+      "result": {
+        "bound_commit": "5b2cf86edef7bf5cb9f8f4853d5a768ef795a01b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p222-proposal-chain-engineering-v1.json",
+        "schema_version": "edara.p222-proposal-chain-engineering/v1",
+        "sha256": "9ca28d7b767c5c8a180b1afc7cf55a9d2aa23699c942a704defa9c252059327c",
+        "verdict": true,
+        "verdict_field": "checks.p222_x9"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "ba149bf6dfcf81b072a778c50c6dbb0163b168eb",
+          "d93d775f7942cd8d5cb351e1f4eb2f40d6a1ae66",
+          "90493f4fbb0f1fab484ac10ff5bf3260fc8dd4b4",
+          "4fd0e6acc3f5cf7b39057547e34f9941eaa632bf",
+          "9750a8b1313a195308a94f25514611eba628d41a",
+          "3542ff6f34fdc73096ad70a763006be6df8a44b6",
+          "2dc42dc37dc6a0108bc70d27c70b34f853e06e57",
+          "184ff5d67949e8af554be1096c7b89263a37f87b",
+          "1e602990d7122b9b87866a1c8952b8682e32911b",
+          "5636e837e9702eb8fc405cf9f685f9add655436d",
+          "5b2cf86edef7bf5cb9f8f4853d5a768ef795a01b"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Pairwise mechanism conditions and decision-relevant evidence processing"
     },
     {

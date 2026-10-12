@@ -1,0 +1,295 @@
+{
+  "bound_commit": "5b2cf86edef7bf5cb9f8f4853d5a768ef795a01b",
+  "boundaries": [
+    "M4 and JEV remain stopped.",
+    "No Subject, scientific experiment, training, new benchmark sample or paid ablation.",
+    "Gate success is not model scientific understanding.",
+    "Pairwise interactions do not cover all higher-order effects.",
+    "Target matching is not novelty or experimental success.",
+    "The failed real case does not evaluate the later X9 mechanism."
+  ],
+  "branch": "main",
+  "checks": {
+    "p222_x8": true,
+    "p222_x9": true
+  },
+  "date": "2026-10-12",
+  "evidence_levels": {
+    "engineering_tests": "per_batch",
+    "implementation": true,
+    "real_proposal_completed": false,
+    "scientific_or_efficiency_benefit_validated": false
+  },
+  "independent_checks": [
+    "A reviewed root target-specific progress, reuse and frozen version boundary; no unresolved concrete finding.",
+    "B identified stale Review and cross-plan exhaustion; root fixed the active plan window and replaced the abandoned fallback approach with an existing bounded request pathway.",
+    "A reviewed the narrow Review request, source-state reconstruction, hard allowances and supplement_impact consumer. B subsequently added actual Rubrics ledger/v3 coverage; root final 35-test boundary batch passed."
+  ],
+  "native_composition": {
+    "boundary": "The saved fake prefix was copied for the corrected export and retirement checks; the earlier native failures remain recorded.",
+    "candidate_revision_rounds": 1,
+    "experiment_status": "not_run",
+    "export_fix_commit": "e9cc207",
+    "generation_source_commit": "dd2c4b48eb35fc84a91a8b4a85741b480db0635f",
+    "method_plan_review_completed": true,
+    "retired_source_blocks_export": true,
+    "review_status": "open_issues",
+    "saved_prefix_sequence": 219,
+    "saved_response_gate_replay": "passed",
+    "selected_candidate_position": 2,
+    "tail_provider_calls": 0,
+    "verified_native_export": true
+  },
+  "native_review_evidence": {
+    "boundary": "Native saved-state chain uses checkpoint dispatcher isolation; explicit config/v2 and ledger v1/v3 entrances are tested separately. This is not a paid or fresh full-profile author run.",
+    "corrected_fast_batch": {
+      "deselected": 5,
+      "file_evidence_boundary": "Successful runner session was cleaned by the standard runner; saved tool stdout only.",
+      "junit": null,
+      "passed": 18,
+      "seconds": 2.34,
+      "tool_chunk": "de965f",
+      "tool_session": 57946
+    },
+    "implementation_commit": "5b2cf86edef7bf5cb9f8f4853d5a768ef795a01b",
+    "old_evidence_view_selection_method_review_invalidated": true,
+    "original_batch": {
+      "failed": 1,
+      "failure": "Unit fixture changed evidence_ids without recomputing its content-derived id; native test passed.",
+      "file_evidence_boundary": "Session identity and failure exit only; counts and duration come from saved tool stdout.",
+      "junit": null,
+      "passed": 9,
+      "runner_lease_sha256": "38e0e575ff3d080006f8f13e5fa1a24e66a98c6f9b27eef6c0ff031afa25a0c6",
+      "runner_session_sha256": "ecf5ba36786bd1198b67310fac3b43a4752511107dcfffdeaf522c0af3eafccb",
+      "seconds": 422.55,
+      "tool_chunk": "a95513",
+      "tool_session": 19238
+    },
+    "request_query_search_reviewed_return": true,
+    "saved_gate_replay": "passed",
+    "source_agent_commit": "1d1164ba6ebfc89ff609f49eb2ae078c124b5a2b"
+  },
+  "offline": {
+    "authorization": "preview_only; paid diagnostics require separate authorization",
+    "complete_chain_upper_microusd": 1161973,
+    "equal_allocation_total_microusd": 1351836,
+    "equal_per_episode_allocation_microusd": 75102,
+    "fake_replay_sha256": "21170a9379b20030adc9c87ae41c0968d8bb833b9a3d089c497a0b87b2c876bf",
+    "maximum_call_slots": 54,
+    "model": "GLM-5.3-flash",
+    "network_calls": 0,
+    "paid_diagnostic_episodes": 0,
+    "planned_episodes": 18,
+    "preview_config_sha256": "84c053bca5c1b21e755eac6d6232b74e71dd8880b12c896feb43154617b7b209",
+    "preview_sha256": "8aa6c7d88e9df2d3d984fdb3bf6f876e50e31a377c65a2b9721fc6d4435f07b7",
+    "price_checked_on": "2026-10-10",
+    "quality_scores": null,
+    "source_commit": "1e60299",
+    "stage_counts": {
+      "completed": 17,
+      "gate_rejected": 1,
+      "invalid": 1,
+      "not_needed": 28,
+      "not_sent": 7,
+      "unexpected_response": 0
+    }
+  },
+  "real_case": {
+    "anchor_completed": true,
+    "audit": {
+      "artifact_files": 433,
+      "artifacts_unchanged": true,
+      "downloads": 0,
+      "event_count": 1955,
+      "execution_starts": 0,
+      "ledger_sha256": "99492821a852555b2c65a9756b96c094ed294080a07f038d15eee2942ad86ff8",
+      "model_sends": 0,
+      "sha256": "65cf646a036ff6bdfd689ff43fbcbaa6112c7c8bc469541eb0178571b8588296",
+      "verified_objects": 3938
+    },
+    "candidates_committed": false,
+    "costs": {
+      "attempts": 177,
+      "billing_uncertain": 4,
+      "campaign_ceiling_microusd": 30000000,
+      "completed": 173,
+      "external_reserved_microusd": 6000000,
+      "generation_ceiling_microusd": 24000000,
+      "new_microusd": 51099,
+      "reserved": 0,
+      "total_conservative_microusd": 933061,
+      "unattributed_calls": 0
+    },
+    "experiment_status": "not_run",
+    "external_judging": {
+      "planned": 6,
+      "reason": "no_verified_submission",
+      "scored": 0,
+      "sent": 0
+    },
+    "failure": "Generated Rubrics claims outside evidence/composition criteria; raw response retained. No automatic second continuation.",
+    "proposal_delivered": false,
+    "reason": "engineering_failure",
+    "review_completed": false,
+    "source_revision": "2d2a0e4444b29b0a6536edf02a7dd6001768ba54",
+    "state_ref": {
+      "run_id": "4dc83612863c4c7686be9378966cbb4f",
+      "schema_version": "edara.agent-state-ref/v2",
+      "sequence": 1954,
+      "sha256": "b39a9aab81b53258456b95b413ce1315abc37b16ef738093ae436d44669e0a21"
+    },
+    "status": "paused"
+  },
+  "schema_version": "edara.p222-proposal-chain-engineering/v1",
+  "test_batches": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "proposal-recovery-fresh-cache.xml",
+      "seconds": 59.928,
+      "sha256": "b36bc8600edf4d9dae1e3f12ff53c7cc81110931490eeabdd975054bdd9390c5",
+      "tests": 13
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "proposal-recovery-tail-failures.xml",
+      "seconds": 6.347,
+      "sha256": "d68c01783db980985bde9bfb39671d8b7410f9880860b198cc44c4b21d3db7d4",
+      "tests": 4
+    },
+    {
+      "errors": 0,
+      "failures": 1,
+      "junit": "proposal-recovery-v8-final.xml",
+      "seconds": 770.043,
+      "sha256": "5e000cfaedb92c111efd1880a6048924d686191b28fab19de1347cb0b17c2b29",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": 1,
+      "junit": "proposal-composition-contracts.xml",
+      "seconds": 3.395,
+      "sha256": "9e2eda184f08c8445d001fe913864a62aaacdf9e3c5f948ac451909f17feecb2",
+      "tests": 37
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "proposal-composition-contracts-recheck.xml",
+      "seconds": 2.534,
+      "sha256": "6909d36fffd9850023b8e4cb0fce15a47c65c99963ee50982060f299ca20969f",
+      "tests": 37
+    },
+    {
+      "errors": 0,
+      "failures": 1,
+      "junit": "proposal-composition-native.xml",
+      "seconds": 135.027,
+      "sha256": "6371e2b49318d0dba00e7c004146b9220b5199f5498a715a2ea11df59a1c2db4",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": 1,
+      "junit": "proposal-composition-native-recheck.xml",
+      "seconds": 139.408,
+      "sha256": "cc7d47cee106bb5cf1d1004415951ee358cdeb4881013ef025c2b4125028ac20",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": 1,
+      "junit": "proposal-composition-native-attempt-recheck.xml",
+      "seconds": 206.227,
+      "sha256": "c796cac61c3d1de1002eadd6ee252b1f0d363b4f8c201dde9e18d7cd5f5a01d1",
+      "tests": 1
+    },
+    {
+      "errors": 1,
+      "failures": 0,
+      "junit": "proposal-composition-tail-recheck.xml",
+      "seconds": 0.461,
+      "sha256": "6920c01468ac90505f68ca5f165f69b7eead46fdb82e37e781bbc59e281785c7",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "proposal-composition-tail-recheck2.xml",
+      "seconds": 74.091,
+      "sha256": "83574b2bcdfd945fc912b01a6bd629e2245e1700f14b048a68228f8809c95306",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "proposal-composition-attempt-guard.xml",
+      "seconds": 2.131,
+      "sha256": "d8e6830f42d8d6a08df44c7898cee305b8d2adcbaac96f5d0e45728d7ce8c688",
+      "tests": 6
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "proposal-composition-parent-binding.xml",
+      "seconds": 2.145,
+      "sha256": "a93792e6c90d7a95854c5fe683e000bd33185a67287bf2b622533852fe46a23e",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "proposal-targeted-evidence.xml",
+      "seconds": 651.374,
+      "sha256": "080d4a0e1d7ddedab9369605fb4ac3a9863fdf631e424df9f0031a6c5a791051",
+      "tests": 31
+    },
+    {
+      "errors": 0,
+      "failures": 2,
+      "junit": "proposal-supplement-window.xml",
+      "seconds": 442.88,
+      "sha256": "59718885f6d0ea8f73e0215170961d50cfdbb9f36263624964b9c4271751c644",
+      "tests": 23
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "proposal-supplement-window-recheck.xml",
+      "seconds": 1.897,
+      "sha256": "367fdd84732eb1bfa952eddafa09550cc215ddebc9767036fd3d0b3a2f3cd194",
+      "tests": 2
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "proposal-x9-integration.xml",
+      "seconds": 7.245,
+      "sha256": "56aeebb3bff706fbc6450b16b929e0fd1fec678f7d526e2fb0f9e90c9e92d9e7",
+      "tests": 68
+    },
+    {
+      "bound_commit": "5b2cf86edef7bf5cb9f8f4853d5a768ef795a01b",
+      "errors": 0,
+      "failures": 0,
+      "junit": "proposal-x9-final-boundary.xml",
+      "seconds": 5.648,
+      "sha256": "a15aaeb459410942de4c3710b140889f2fc3bf0bb1177f33db0f95e1c62dd2e6",
+      "tests": 35
+    }
+  ],
+  "verification_notes": [
+    "Batches overlap and are not summed as independent tests.",
+    "The third native fake prefix reached reviewed Proposal before an export-hash mismatch; fixed export was tested by copying that saved state and checking the remaining tail without re-running authors.",
+    "Initial select request improperly required author guidance; corrected. The next native attempt indexed a ZERO selected artifact on revise; corrected only for the explicit new profile.",
+    "The first external tail runner scanned an unrelated protected directory; explicit pytest root fixed collection.",
+    "New supplementation-window tests initially constructed an illegal empty graph; replaced with valid unrelated-source evidence, then two targeted checks passed.",
+    "The larger X8 fake context hit its fixture Method 40000-token limit; saved-state capacity rejection was checked, not represented as full workflow success.",
+    "X9 v2 is newly introduced and has no real research run; intermediate v2 developer fixtures bind their original frozen sources. Production v1 contracts remain unchanged.",
+    "An exploratory source-need relabelling test was invalid because the existing relation validator already enforces the one-to-one mapping; the unused patch was removed, with no production behavior changed.",
+    "Final Review native batch retained one illegal content-id fixture failure, corrected before the 18-test fast batch and root 35-test final boundary batch. No new native prefix rerun was needed for that unit-only correction.",
+    "Engineering acceptance includes accurate recording of the real case stop. It does not mark the real Proposal workflow or quality evaluation complete."
+  ]
+}

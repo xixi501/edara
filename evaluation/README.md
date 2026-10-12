@@ -10,6 +10,8 @@
 
 新组合契约 v2 是本轮新版本，尚未用于真实科研案例；中途开发 fixture 绑定其各自冻结源码。旧生产 v1 制品、请求和运行按原契约解释，不把中途 v2 fixture 当跨源码兼容承诺。当前 AI Idea Bench 实例未完成，不能为这套新机制提供收益分数。
 
+工程验收及失败批次见 [绑定源码的记录](manifests/p222-proposal-chain-engineering-v1.json)。原生 fake 前缀完成一次修订、第二候选选择和 Method／Plan／Review 后发现导出哈希错误；修复后复制保存状态，验证剩余导出、来源退休拒绝和重放，没有第四次重跑作者链。独立的 Review 补证原生测试采用检查点隔离夹具；真实配置 v2 与 ledger v1/v3 入口另外做单元检查。这些分段证据不能描述成新 profile 的真实模型全流程完成。
+
 ## P222-X8：当前开发案例续接结果
 
 固定的同一开发案例从 evidence_ready #1901 复用原子和证据，按 #1940 最新尾部继承失败、费用及唯一 writer 权属。冻结源码 `2d2a0e4444b29b0a6536edf02a7dd6001768ba54` 完成问题综合后，候选生成响应违反 Rubrics claim mappings 的适用范围，停在 #1954 / paused / engineering_failure。原始响应与失败保留；没有提交两个候选、完整方案或独立 Review。

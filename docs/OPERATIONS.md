@@ -4,7 +4,9 @@
 
 新任务使用显式 `edara.condition-aware-proposal-config/v2`；对应作者 `condition-aware-v3`、计划 `research-proposal-v3` 和 Review `research-proposal-review-v2`。只在新任务或正式兼容恢复中启用，不能改写活跃任务的配置或旧制品版本。本轮当前开发案例保持原冻结源码和配置；组合检查、目标相关进展及诊断工具在隔离工作区实施，收益需后续付费评测另行验证。
 
-新版本没有增加候选数量、模型调用或修订次数。三臂六输入诊断只准备离线流程、固定公开输入、隔离参考判断及费用上界；不得据此自动启动 18 个付费 episode。原生成 24 USD、外评 6 USD 的额度不供新增诊断使用。
+组合检查复用既有 compose/select 请求，没有增加候选数量、独立模型调用或候选修订次数；实际补证仍会消耗原有检索、阅读和审查预算。三臂六输入诊断只准备离线流程、固定公开输入、隔离参考判断及费用上界；不得据此自动启动 18 个付费 episode。原生成 24 USD、外评 6 USD 的额度不供新增诊断使用。
+
+Review 补证仅在当前 verified 审查存在 open request_evidence issue 时提供，复用有界 modern/v1 的请求／返回流程，目标字段固定 issues。未返回请求、未完成节点、同语义次数、无进展及硬费用额度仍阻止继续；不能通过改写 question、切换 ledger 字段或使用 developing/v2 刷新额度。目标无法由已有出处定位时返回材料及 unknown，后续独立审查判断是否影响方案；不自动关闭 issue 或判定方向失败。
 
 ## P222-X7：研究方案开发案例
 

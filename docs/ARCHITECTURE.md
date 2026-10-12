@@ -27,6 +27,10 @@ Method/Plan 的 `{payload, alignment}` 包括十四项 Rubrics、正文路径、
 
 失败分类将正文截断、仅推理截断、无正文且推理用量未知、完整返回无最终答案、结构错误及发送不确定分别记录。内部推理不作为科学检查成果。不自动降低推理档。完整再生只有在端点能力、当前输入空间、授权与费用均支持时才扩容；否则比较进入固定的 H1/H2 核查与共同选择。各核查绑定共同问题、材料、候选和 Rubrics，保存经验证的完整中间制品；最终模型仍可读取原材料，并负责选择。替换已保存核查必须显式给出完整替换项和依据，最后执行原有完整比较 Gate。Method、Plan、Reviewer 不引入科学拆分。
 
+固定职责通过 `proposal-response-task/v1` 绑定材料快照、候选 SHA、任务及尝试次数；H1/H2 使用原比较中的同一份 assessment 规则。`proposal-candidate-assessment/v1` 保存完整核查和稳定的 `call_id/request_ref/response_ref`，不把随消费阶段改变的日志对象哈希当作科学身份。joint 请求携带两份原始核查及其来源引用，同时保留原材料；`assessment_replacements` 必须显式存在，空数组表示不替换，否则逐项提供候选 ID、完整 assessment 和理由。最终消费者从真实响应重建比较，并重新运行原比较 Gate。
+
+输出扩容的真实发送准入要求达到 `min(65536, 2 * previous_limit)` 且大于旧额度；上下文或费用只允许部分增长时不能据此重发。旧 input-capacity 停点可在显式新执行绑定下使用现有 `context-regeneration-encoding/v2` 转换，把已验证的外层 JSON 对象化一次；旧原文、请求、计划和失败仍保留，转换只解除表示问题，不产生科学核查结果。
+
 已有工程续接扩展为 `checkpoint-continuation/v9`、`engineering-repair/v5` 和 `proposal-repair-seed/v6`。它保留当前完整前沿、未验收草稿、失败和费用，通过 campaign 转移唯一发送权；v8 检查点恢复的权属链和多级祖先费用继续继承。诊断问题只引用原允许输入，并标记为辅助开发反馈。当前案例的科学制品仍为条件检查 v1，不启用组合检查。
 
 ## P222-X12：已授权编码的机械完成

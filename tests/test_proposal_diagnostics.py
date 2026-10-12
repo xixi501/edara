@@ -241,3 +241,23 @@ def test_unknown_assertion_and_unselected_candidates_are_observations_not_false_
     stopped = d.score_saved_response(case, d.ARMS[0], raw, refs[case['case_id']])['diagnostics']
     assert all(r['disposition'] == 'stopped_without_selection' for r in stopped['eligible_candidate_dispositions'])
     assert stopped['verification_sufficiency'] == 'not_assessed'
+
+
+def test_cli_preview_and_missing_saved_stages_preserve_offline_boundary(tmp_path, capsys, monkeypatch):
+    from tools.ai_idea_bench import main
+    from edara.agent import campaign_budget
+    from edara.llm.client import LLMClient
+    monkeypatch.setattr(campaign_budget, 'CampaignLedger', lambda *a, **k: pytest.fail('Ledger opened'))
+    monkeypatch.setattr(LLMClient, '_require_api_key', lambda *a: pytest.fail('Credentials read'))
+    cfg = config(); cfg['roles'] = dict(scientific_reviewer=cfg['roles']['reviewer'])
+    config_path = tmp_path/'public-config.json'; config_path.write_text(json.dumps(cfg), encoding='utf-8')
+    preview_path = tmp_path/'preview.json'
+    assert main(['diagnostic-preview', '--config', str(config_path), '--output', str(preview_path)]) == 0
+    assert json.loads(preview_path.read_bytes())['maximum_calls'] == 54
+    assert json.loads(capsys.readouterr().out)['actual_cost_microusd'] is None
+    saved_path = tmp_path/'saved.json'; saved_path.write_text('{}', encoding='utf-8')
+    output = tmp_path/'replay.json'
+    assert main(['diagnostic-replay', '--saved', str(saved_path), '--output', str(output)]) == 0
+    report = json.loads(output.read_bytes())
+    assert report['stage_counts']['not_sent'] == 54 and report['quality_scores'] is None
+    assert report['reference_content_sha256']

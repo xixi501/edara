@@ -5,6 +5,7 @@ import json
 from .store_v2 import ObjectCodec, ObjectRef, StateRef, StateStoreError, digest
 
 SCHEMA = 'edara.work-successor-selection/v1'
+SCHEMA_V2 = 'edara.work-successor-selection/v2'
 PROFILE = 'readable-contract-delivery/v1'
 COLLECTION = 'work_successor_selections'
 SUPPORTED = {'proposal.experiment.design': 'v16', 'proposal.design.revise': 'v12'}
@@ -17,6 +18,9 @@ def readable_skill(capability, version):
 
 
 def identity(binding):
+    from .candidate_id_delivery import PROFILE as ID_PROFILE
+    if binding['delivery_profile'] == ID_PROFILE:
+        return binding['strategy_key']
     return digest({k: binding[k] for k in ('source_execution_ref', 'capability_id', 'inputs', 'delivery_profile')})
 
 
@@ -48,6 +52,9 @@ def _binding_for_feedback(view, feedback):
     prepared = view.read_object(ObjectRef.parse(feedback['prepared_ref']))
     call = prepared['invocation']
     capability = call['capability_id']
+    from .candidate_id_delivery import CAPABILITY as ID_CAPABILITY, binding as id_binding, enabled as id_enabled
+    if capability == ID_CAPABILITY and id_enabled(view):
+        return id_binding(view, feedback)
     if capability not in SUPPORTED or 'proposal_composition_exhausted' not in feedback['errors']:
         raise _Ineligible('no_registered_delivery_strategy_for_failure')
     from .stage_checkpoints import effective_skill_specs
@@ -102,11 +109,15 @@ def candidates(context, *, parent_ref=None):
             continue
         node = dict(node_id='node-continuation-' + key, capability_id=binding['capability_id'],
             dependencies=binding['dependencies'], state='pending')
-        result.append(dict(action_type='propose_plan_delta', capability_id=node['capability_id'],
-            plan_node_id=node['node_id'], description='Continue this failed source-bound delivery using the registered '
+        from .candidate_id_delivery import PROFILE as ID_PROFILE
+        description = ('Deliver the latest saved initial candidates through the registered exact ID mapping, with zero new author calls. '
+            'Selection consumes this strategy once for this scientific work; preserve all failures and fees. Scientific comparison remains required.'
+            if binding['delivery_profile'] == ID_PROFILE else 'Continue this failed source-bound delivery using the registered '
             'complete-readable-material and explicit-contract profile. Keep the parent obligation open until its '
-            'required artifacts validate. Reuse compatible saved parts; retain every failed attempt and fee.'
-            '\n<node>\n' + json.dumps(node, sort_keys=True) + '\n</node>\n<materials>\n'
+            'required artifacts validate. Reuse compatible saved parts; retain every failed attempt and fee.')
+        result.append(dict(action_type='propose_plan_delta', capability_id=node['capability_id'],
+            plan_node_id=node['node_id'], description=description
+            + '\n<node>\n' + json.dumps(node, sort_keys=True) + '\n</node>\n<materials>\n'
             + json.dumps(['continuation:' + key]) + '\n</materials>'))
     return result
 
@@ -119,22 +130,31 @@ def selection(view, turn):
     matches = [b for f in feedbacks(fixed) if (b := binding_for_feedback(fixed, f)) is not None and identity(b) == key]
     if len(matches) != 1:
         raise StateStoreError('Successor lacks one eligible failure at the selected source state.')
-    value = dict(schema_version=SCHEMA, candidate_id=key, binding=matches[0],
+    from .candidate_id_delivery import PROFILE as ID_PROFILE
+    value = dict(schema_version=SCHEMA_V2 if matches[0]['delivery_profile'] == ID_PROFILE else SCHEMA, candidate_id=key, binding=matches[0],
         source_state_ref=turn['source_state_ref'], turn_ref=view.reference('turn_decisions', turn['turn_id']).as_dict(),
         research_intent=turn['policy_decision']['research_intent'])
     return validate(value)
 
 
 def validate(value):
+    modern = isinstance(value, dict) and value.get('schema_version') == SCHEMA_V2
     if (not isinstance(value, dict) or set(value) != {'schema_version', 'candidate_id', 'binding',
-            'source_state_ref', 'turn_ref', 'research_intent'} or value['schema_version'] != SCHEMA):
+            'source_state_ref', 'turn_ref', 'research_intent'} or value['schema_version'] not in {SCHEMA, SCHEMA_V2}):
         raise StateStoreError('Successor selection fields differ.')
     b = value['binding']
-    if (not isinstance(b, dict) or set(b) != {'source_execution_ref', 'source_prepared_ref', 'feedback_ref', 'parent_ref',
+    from .candidate_id_delivery import PROFILE as ID_PROFILE, CAPABILITY as ID_CAPABILITY, validate_delivery
+    if (not isinstance(b, dict) or set(b) != ({'source_execution_ref', 'source_prepared_ref', 'feedback_ref', 'parent_ref',
             'capability_id', 'inputs', 'dependencies', 'dependency_refs', 'delivery_profile', 'required_outputs'}
-            or b['delivery_profile'] != PROFILE or b['capability_id'] not in SUPPORTED
+            | ({'strategy_key', 'delivery'} if modern else set()))
+            or b['delivery_profile'] != (ID_PROFILE if modern else PROFILE)
+            or b['capability_id'] not in ({ID_CAPABILITY} if modern else SUPPORTED)
             or value['candidate_id'] != identity(b)):
         raise StateStoreError('Successor has an unregistered strategy or changed identity.')
+    if modern:
+        validate_delivery(b['delivery'])
+        if not isinstance(b['strategy_key'], str) or len(b['strategy_key']) != 64:
+            raise StateStoreError('Candidate delivery needs its atomic strategy identity.')
     if (not isinstance(b['inputs'], dict) or not isinstance(b['dependencies'], list)
             or any(not isinstance(x, str) or not x for x in b['dependencies'])
             or len(set(b['dependencies'])) != len(b['dependencies'])
@@ -193,6 +213,9 @@ def seed_for_invocation(view, call):
     if row is None:
         return None
     b = row['binding']
+    from .candidate_id_delivery import PROFILE as ID_PROFILE
+    if b['delivery_profile'] == ID_PROFILE:
+        return None  # This profile uses output-reuse/v3, never experiment composition parts.
     source = view.at(StateRef.parse(row['source_state_ref']))
     prepared = view.get('skill_invocations', call['invocation_id'])
     if (call['inputs'] != b['inputs'] or call['capability_id'] != b['capability_id']
@@ -204,3 +227,4 @@ def seed_for_invocation(view, call):
 
 
 CODEC = ObjectCodec('research_artifact', SCHEMA, validate, 'artifact_json')
+ID_CODEC = ObjectCodec('research_artifact', SCHEMA_V2, validate, 'artifact_json')

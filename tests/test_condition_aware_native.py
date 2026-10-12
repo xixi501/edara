@@ -11,7 +11,7 @@ from edara.agent.task_state import CAPSULE_SCHEMA
 from test_condition_aware_runtime import CONFIG, authored
 
 
-def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch, *, recover=False, native_context=False, composition=False):
+def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch, *, recover=False, native_context=False, composition=False, id_delivery=False):
     from edara.agent.native_proposal_state import NativeEvidenceBindSkill
     from edara.agent.proposal_skills import ProposalDesignCapabilityPack, PROPOSAL_CAPABILITIES
     from edara.agent.resume_state import ensure_implementation_binding
@@ -22,6 +22,11 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
     from test_proposal_delivery import plan_for
     from proposal_fixture import FakeProposer
     profile = dict(CONFIG, schema_version='edara.condition-aware-proposal-config/v2') if composition else CONFIG
+
+    if id_delivery:
+        from edara.agent import work_successor
+        monkeypatch.setattr(f, 'CODECS', tuple(dict.fromkeys((*f.CODECS, work_successor.CODEC, work_successor.ID_CODEC))))
+        monkeypatch.setattr(f, 'VALIDATORS', f.VALIDATORS | {'work_successor': work_successor.validate_transition})
 
     if recover:
         from edara.agent import stage_checkpoints as cp
@@ -107,10 +112,16 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
                     use = payload['material_uses'][0]
                     use.update(atom_id=row['target_atom_id'], evidence_ids=[row['evidence_id']],
                         source_condition=row['source_context']['atom']['technical_atom']['condition'])
+                    if id_delivery:
+                        attempt = sum(op == 'compose_conditioned_hypotheses' for op, _ in seen)
+                        use.update(use_id='INVALID ID' if attempt == 2 else 'duplicate', atom_id='atom:' + use['atom_id'])
+                        payload['material_uses'].append(deepcopy(use))
                     if composition:
                         payload['material_uses'].append(dict(deepcopy(use), use_id='use-sharing', adaptation='Share cached information'))
                         payload['interactions'] = []
                     answers.append(authored(payload))
+                    if id_delivery and attempt == 1:
+                        answers[-1]['alignment'][0]['claims'] = [dict(path='/mechanism')]
                 return dict(candidates=answers)
             if op == 'revise_conditioned_hypothesis' and composition:
                 candidate = next(c for c in inputs['candidates']['candidates']
@@ -140,6 +151,11 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
             seen.append((op, deepcopy(inputs)))
             if op == 'compare_hypotheses':
                 fields = comparison_fields(inputs['anchor'], inputs['evidence_view'], inputs['candidates'])
+                if id_delivery:
+                    for candidate, assessment in zip(inputs['candidates']['candidates'], fields['assessments']):
+                        check = assessment['checks'][0]
+                        assessment['checks'] = [dict(check, use_id=u['use_id'], evidence_ids=u['evidence_ids'])
+                                                for u in candidate['material_uses']]
                 if composition:
                     from test_proposal_interactions import composition_comparison_fields
                     fields = composition_comparison_fields(inputs['anchor'], inputs['evidence_view'], inputs['candidates'])
@@ -164,6 +180,10 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
 
         monkeypatch.setattr(transports[0], 'response', author)
         monkeypatch.setattr(transports[1], 'response', review)
+        if id_delivery:
+            from test_candidate_id_delivery_native import exercise_delivery
+            exercise_delivery(store, loop, policy, transports, monkeypatch)
+            return
         if native_context:
             from test_checkpoint_evidence_recovery import assert_native_context_capacity_boundary
             advance_to(loop, policy, 'proposal.method.design')

@@ -202,6 +202,8 @@ class ConditionedComposeSkill(_ProposalSkill):
         anchor = conditions.validate_anchor(self.workspace.read_json(inputs['anchor_sha256']))
         view = validate_proposal_evidence_view(self.workspace.read_json(inputs['evidence_view_sha256']))
         previous = comparison = None
+        from .candidate_id_delivery import reuse_for_skill
+        reused = reuse_for_skill(self.proposer, call)
         if inputs['hypothesis_set_sha256'] != ZERO:
             previous = conditions.validate_set(self.workspace.read_json(inputs['hypothesis_set_sha256']))
             comparison = conditions.validate_comparison(self.workspace.read_json(inputs['comparison_sha256']))
@@ -215,9 +217,12 @@ class ConditionedComposeSkill(_ProposalSkill):
             if inputs['comparison_sha256'] != ZERO:
                 raise ArtifactValidationError('Initial composition cannot bind a revision comparison.')
             conditions.validate_sources(anchor=anchor, evidence_view=view)
-            result = self.proposer.compose_conditioned_hypotheses(anchor=anchor, evidence_view=view)
+            result = reused if reused is not None else self.proposer.compose_conditioned_hypotheses(anchor=anchor, evidence_view=view)
         response, receipt, usage = result
-        receipt_sha, usage = self._write_model_receipt(receipt, usage)
+        if reused is not None:
+            receipt_sha = self.workspace.write_json(self._validated_model_receipt(receipt))['sha256']
+        else:
+            receipt_sha, usage = self._write_model_receipt(receipt, usage)
         from .output_feedback import validate_generated
         candidates, authored = validate_generated(getattr(self.proposer, 'model', None),
             lambda: build_candidates(response, anchor=anchor, view=view, previous=previous, comparison=comparison,
@@ -361,6 +366,8 @@ def validate_execution(view, batch, call, done):
     if len(answers) != 1:
         raise StateStoreError('Condition-aware operation requires its actual consumed model response.')
     response = answers[0]
+    from .candidate_id_delivery import replay_payload
+    response = replay_payload(view, batch, call, response)
     evidence = read(call['inputs']['evidence_view_sha256'])
     from .proposal_evidence_v5 import verify_sources
     verify_sources(evidence, view.read_object)

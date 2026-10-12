@@ -316,6 +316,10 @@ def exhausted_operation(view, invocation, *, history=None):
         call, result = execution['skill_invocation'], execution['skill_result']
         if call['capability_id'] != invocation['capability_id'] or key(call) != identity:
             continue
+        from .candidate_id_delivery import PROFILE as ID_PROFILE
+        successor = view.get('work_successor_selections', call['plan_node_id']) if 'plan_node_id' in call else None
+        if successor is not None and successor['binding']['delivery_profile'] == ID_PROFILE:
+            continue  # Zero-call delivery does not refresh the exhausted author's allowance.
         if result['status'] == 'completed':
             return None
         if result['reason_code'] != 'model_output_invalid':

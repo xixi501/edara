@@ -377,7 +377,11 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             failed_operation = exhausted_operation(self.store.view(), invocation)
             from .scientific_action_progress import repeated
             repeated_action = repeated(self.store.view(), invocation['capability_id'], invocation['inputs'], invocation=invocation)
-            if repeated_action is not None:
+            from .candidate_id_delivery import selected as id_delivery, require_consumer
+            if id_delivery(self.store.view(), invocation) is not None:
+                require_consumer(skill, self.store)
+                result = skill.execute(invocation)
+            elif repeated_action is not None:
                 from .scientific_action_progress import exclusion
                 diagnostic_refs = (self.store.put_object('research_artifact', exclusion(invocation, repeated_action)),)
                 from .skill_contracts import build_skill_result

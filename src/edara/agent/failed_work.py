@@ -48,7 +48,7 @@ def project(view):
             plan_node_id=call['plan_node_id'], error_codes=errors,
             parent_ref=None if parent is None else view.reference('revision_requests', parent['request_id']).as_dict(),
             layer=layer, calls=calls,
-            continuation=dict(profile=PROFILE, candidate_id=None if binding is None else identity(binding),
+            continuation=dict(profile=PROFILE if binding is None else binding['delivery_profile'], candidate_id=None if binding is None else identity(binding),
                 exclusion_reason=excluded),
             drafts=drafts,
             reuse_condition='Saved drafts require current input, dependency and contract validation; they are not accepted research artifacts.',

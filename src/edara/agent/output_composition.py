@@ -24,6 +24,12 @@ REUSE_SCHEMA = 'edara.model-output-reuse/v1'
 
 
 def validate_reuse(value):
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.model-output-reuse/v3':
+        ref = ObjectRef.parse(value.get('successor_ref'))
+        if ref.object_schema != 'edara.work-successor-selection/v2':
+            raise StateStoreError('Candidate reuse lacks its explicit one-use successor.')
+        validate_reuse(dict({k:v for k,v in value.items() if k != 'successor_ref'}, schema_version=REUSE_SCHEMA))
+        return value
     if isinstance(value, dict) and value.get('schema_version') == 'edara.model-output-reuse/v2':
         ref = ObjectRef.parse(value.get('document_recovery_ref'))
         if ref.kind != 'method_document_recovery':
@@ -40,6 +46,7 @@ def validate_reuse(value):
 
 REUSE_CODEC = ObjectCodec('output_reuse',REUSE_SCHEMA,validate_reuse,'artifact_json')
 DOCUMENT_REUSE_CODEC = ObjectCodec('output_reuse','edara.model-output-reuse/v2',validate_reuse,'artifact_json')
+ID_REUSE_CODEC = ObjectCodec('output_reuse','edara.model-output-reuse/v3',validate_reuse,'artifact_json')
 
 
 def prior_calls(view,feedback):
@@ -156,6 +163,10 @@ def validate_transition(view,batch):
     for update in batch.updates:
         if update.collection=='output_reuses':
             value = validate_reuse(view.read_object(update.value))
+            if value['schema_version'] == 'edara.model-output-reuse/v3':
+                from .candidate_id_delivery import validate_reuse as validate_id_reuse
+                validate_id_reuse(view, batch, update, value)
+                continue
             if value['schema_version'] == 'edara.model-output-reuse/v2':
                 from .method_document_recovery import validate_reuse as validate_document_reuse
                 validate_document_reuse(view, batch, update, value)

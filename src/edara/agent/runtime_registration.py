@@ -51,8 +51,8 @@ CODECS = (*CODECS, PROPOSAL_ESCALATION_CODEC)
 
 from .resume_state import validate_transition as validate_resume_transition
 VALIDATORS['resume_implementation'] = validate_resume_transition
-from .work_successor import CODEC as SUCCESSOR_CODEC, validate_transition as validate_successor_transition
-CODECS = (*CODECS, SUCCESSOR_CODEC)
+from .work_successor import CODEC as SUCCESSOR_CODEC, ID_CODEC as ID_SUCCESSOR_CODEC, validate_transition as validate_successor_transition
+CODECS = (*CODECS, SUCCESSOR_CODEC, ID_SUCCESSOR_CODEC)
 VALIDATORS['work_successor'] = validate_successor_transition
 from .proposal_review_v3 import validate_snapshot_transition
 VALIDATORS['review_input_snapshot'] = validate_snapshot_transition

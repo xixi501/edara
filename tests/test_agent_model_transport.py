@@ -466,8 +466,16 @@ def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, m
         root = read_task_root(store.view())
         inputs = [ObjectRef.parse(item) for item in root["initial_input_capsules"]]
         workspace = ResearchWorkspaceV2(store, input_refs=inputs)
-        model = NativeResearchJSONModel(transport(store, ledger), role="proposer",
-                                       context_factory=context_factory, parameters=PARAMETERS)
+        previews = []
+        class PreviewingModel(NativeResearchJSONModel):
+            def call(self, **kwargs):
+                before = (store.head(), ledger.receipt(), self._ordinal)
+                preview = self.preview_call(**kwargs)
+                assert (store.head(), ledger.receipt(), self._ordinal) == before
+                previews.append(preview)
+                return super().call(**kwargs)
+        model = PreviewingModel(transport(store, ledger), role="proposer",
+                                context_factory=context_factory, parameters=PARAMETERS)
         skill = TopicFrameV2Skill(workspace, DeepSeekEvidenceProposer(model))
         capability = skill.skill_spec["capability_id"]
         store.commit(store.head(), CommitBatch(plan_updates(store, root, capability=capability)))
@@ -494,6 +502,11 @@ def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, m
         assert workspace.read_json(result["outputs"]["scope_sha256"])["objects"] == fields["objects"]
         saved_call = model.call_ids[0]
         assert ModelCallJournal(store).record(saved_call)["phase"] == "received"
+        saved_request = store.read_object(ObjectRef.parse(ModelCallJournal(store).record(saved_call)['request_ref']))
+        assert previews[0]['mode'] == 'new' and previews[0]['parameters'] == saved_request['parameters']
+        assert previews[0]['context'] == store.read_object(ObjectRef.parse(saved_request['context_ref']))
+        assert requests[0]['messages'] == previews[0]['context']['messages']
+        assert previews[0]['request_sha256'] == model.last_receipt['request_sha256']
         output_refs = tuple(store.object_ref(sha) for sha in result["output_artifact_sha256"])
         reduction_head = store.head()
         reduction = ResearchEvidenceAgentKernel().reduce_native_execution(
@@ -511,6 +524,10 @@ def test_topic_skill_uses_native_json_port_and_reuses_saved_response(tmp_path, m
         monkeypatch.setattr(model, 'call', repaired_consumer)
         assert skill.execute(invocation) == result
         assert model.call_ids == [saved_call] and len(requests) == 1
+        assert previews[1]['mode'] == 'saved'
+        assert previews[1]['context_sha256'] == previews[0]['context_sha256']
+        assert previews[1]['request_sha256'] == previews[0]['request_sha256']
+        assert previews[1]['parameters'] == previews[0]['parameters']
         plan = read_plan(store.view())
         plan["nodes"][0]["state"] = "verified"
         updates = prepare_plan_updates(store, expected_head=store.head(), plan_id=plan["plan_id"],

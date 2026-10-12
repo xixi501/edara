@@ -10,6 +10,7 @@ from edara.agent import proposal_condition_runtime as runtime
 from edara.agent.proposal_model_ports import ProposalModelReviewer
 from edara.agent.proposal_response_contract import describe_response, diagnose_response
 from edara.agent.proposal_response_protocol import make_response_task, normalize_response
+from edara.agent.output_feedback import ModelOutputError
 from edara.agent.proposal_composition import PartCapacityUnavailable
 from edara.agent.store_v2 import ObjectRef
 from edara.agent.proposal_contracts import _digest as digest
@@ -170,14 +171,15 @@ def test_targeted_repair_changes_only_diagnosed_field(monkeypatch):
 
 def test_unrelated_rewrite_cannot_be_accepted_and_other_task_still_completes(monkeypatch):
     skill, model, inputs = fixture(monkeypatch, faults={('h1', 0): 'verification', ('h1', 1): 'unrelated'})
-    with pytest.raises(PartCapacityUnavailable, match='fixed_comparison_incomplete'): execute(skill, inputs)
+    with pytest.raises(ModelOutputError, match='fixed_comparison_incomplete'): execute(skill, inputs)
     assert model.calls == [('h1', 0), ('h1', 1), ('h2', 0)]
     assert len(model.rows) == 4
 
 
 def test_capacity_failure_is_not_repeated_and_completed_piece_survives_reopen(monkeypatch, tmp_path):
     skill, model, inputs = fixture(monkeypatch, faults={('h2', 0): 'capacity'})
-    with pytest.raises(PartCapacityUnavailable): execute(skill, inputs)
+    with pytest.raises(ModelOutputError) as failure: execute(skill, inputs)
+    assert 'completed_assessment_refs' in failure.value.errors
     assert model.calls == [('h1', 0), ('h2', 0)]
     original = runtime.assessment_record(model.rows[1], inputs=inputs, rubric_config=rubrics.configuration())
     path = tmp_path/'saved-journal.json'

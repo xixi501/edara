@@ -459,11 +459,11 @@ def comparison_history(model, candidates):
     """Read actual journal deliveries in the existing stage window."""
     from .proposal_delivery_admission import _response_binding, _response_calls, response_body
     from .output_context import scientific_prompt
-    from .store_v2 import ObjectRef
+    from .store_v2 import ObjectRef, StateStoreError
     from .model_transport import read_provider_delivery
     from .proposal_response_protocol import classify_delivery
     from .output_composition import effective_payload
-    view = model.transport.journal.store.view()
+    view = model.transport.journal.store.view(staged_refs=getattr(model, 'compositions', ()))
     invocation = view.get('skill_invocations', model._operation_prefix)['invocation']
     rows = []
     for key, call, request, _ in _response_calls(view, _response_binding(view, invocation)):
@@ -484,12 +484,13 @@ def comparison_history(model, candidates):
                 payload = effective_payload(view, key, getattr(model, 'compositions', ()))
                 from .proposal_response_protocol import normalize_response
                 payload, _ = normalize_response('compare_hypotheses', payload)
+            except StateStoreError:
+                raise
             except (ValueError, ArtifactValidationError):
                 pass
-        context = view.read_object(ObjectRef.parse(request['context_ref']))
         rows.append(dict(call_id=key, call=call, request=request, body=body,
             payload=payload, classification=classification,
-            sequence=context['state_ref']['sequence'],
+            sequence=call['prepared_state_ref']['sequence'],
             call_ref=view.reference('model_calls', key).as_dict()))
     return sorted(rows, key=lambda r: (r['sequence'], r['call_id']))
 
@@ -555,14 +556,14 @@ def fixed_comparison(skill, *, anchor, evidence_view, candidates, parents):
         except ArtifactValidationError:
             pass
     if not fixed and len(full) == 1:
-        if latest['classification']['kind'] in {'complete', 'final_missing'}:
-            return None  # One existing, diagnosed whole-response correction.
         try:
-            require_growth_authorization(model, latest['request']['parameters']['max_tokens'])
+            complete = latest['classification']['kind'] in {'complete', 'final_missing'}
+            if not complete:
+                require_growth_authorization(model, latest['request']['parameters']['max_tokens'])
             preview = reviewer.compare_hypotheses(anchor=anchor, evidence_view=evidence_view,
                 candidates=candidates, **parents, preview=True)
             target = min(65536, 2 * latest['request']['parameters']['max_tokens'])
-            if preview['parameters']['max_tokens'] >= target and target > latest['request']['parameters']['max_tokens']:
+            if complete or preview['parameters']['max_tokens'] >= target and target > latest['request']['parameters']['max_tokens']:
                 return None
         except (PartCapacityUnavailable, ContextBudgetExceeded):
             pass  # The complete larger envelope did not fit; do not send it.
@@ -660,7 +661,15 @@ def fixed_comparison(skill, *, anchor, evidence_view, candidates, parents):
                 for key in ('cost_microusd', 'model_calls', 'network_requests'):
                     usage[key] += used[key]
             return successful, [ref['sha256'] for ref in refs] + receipts, usage
-    raise PartCapacityUnavailable('fixed_comparison_incomplete: ' + '; '.join(failures))
+    message = 'fixed_comparison_incomplete: ' + '; '.join(failures)
+    if model.call_ids:
+        # The normal failed execution batch must retain every actual response,
+        # usage and normalization before the bounded-task stop is recorded.
+        import json
+        saved = [dict(call_id=record['call_id'], artifact_ref=ref) for record, ref in zip(records, refs)]
+        raise ModelOutputError(message, errors=dict(fixed_comparison_incomplete=message,
+            completed_assessment_refs=json.dumps(saved, sort_keys=True)))
+    raise PartCapacityUnavailable(message)
 
 
 def require_growth_authorization(model, previous_limit):
@@ -709,6 +718,8 @@ def saved_task_delivery(view, call_id, staged=()):
             payload = effective_payload(view, call_id, staged)
             from .proposal_response_protocol import normalize_response
             payload, _ = normalize_response('compare_hypotheses', payload)
+        except StateStoreError:
+            raise
         except ValueError:
             pass
     return dict(call_id=call_id, call=call, request=request, body=body,
@@ -742,8 +753,11 @@ def validate_fixed_request(view, body, *, inputs, rubric_config, staged=()):
             raise StateStoreError('Joint request must cover H1 and H2 in their frozen order.')
         for ref, record in zip(task['dependency_refs'], records):
             parsed = ObjectRef.parse(ref)
-            if parsed.kind != 'research_artifact' or view.read_object(parsed) != record:
-                raise StateStoreError('Joint dependency differs from its saved full assessment.')
+            from .contracts import canonical_json_bytes
+            expected_ref = ObjectRef(view.state_ref.run_id, 'research_artifact', record['schema_version'],
+                _digest(record), len(canonical_json_bytes(record)))
+            if parsed != expected_ref:
+                raise StateStoreError('Joint dependency differs from its complete source-reconstructable assessment.')
             verify_assessment_source(view, record, inputs=inputs, rubric_config=rubric_config,
                 window_id=body['response_delivery']['window_id'], staged=staged)
     elif records is not None:

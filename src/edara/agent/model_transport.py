@@ -979,8 +979,11 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 prior = view.get('model_calls', feedback['call_ids'][-1])
                 prior_request = view.read_object(ObjectRef.parse(prior['request_ref']))
                 prior_body = response_body(scientific_prompt(view, prior_request))
+                paths = sorted({path.split(' [', 1)[0] for path in feedback['errors'] if path.startswith('/')})
+                if response.get('output_correction', {}).get('mode') == 'regenerate_no_complete_object':
+                    paths = ['/']
                 response['response_attempt'] = dict(kind='repair_fields', source_call_id=prior['call_id'],
-                    diagnostic_paths=sorted({path.split(' [', 1)[0] for path in feedback['errors'] if path.startswith('/')}),
+                    diagnostic_paths=paths,
                     previous_output_limit=prior_request['parameters']['max_tokens'])
                 if prior_body is not None and 'response_task' in prior_body:
                     response['response_task'] = dict(prior_body['response_task'], attempt=prior_body['response_task']['attempt'] + 1)

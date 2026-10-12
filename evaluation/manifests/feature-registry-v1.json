@@ -479,7 +479,10 @@
           "tests/test_proposal_response_contract.py::test_comparison_reports_multiple_independent_structure_and_source_errors",
           "tests/test_proposal_response_protocol.py::test_only_explicit_supported_null_is_equivalent",
           "tests/test_response_delivery_window.py::test_shared_format_truncation_budget_and_one_scientific_recomparison",
-          "tests/test_response_processing.py::test_v9_multilevel_budget_ancestry_is_not_reset"
+          "tests/test_response_processing.py::test_v9_multilevel_budget_ancestry_is_not_reset",
+          "tests/test_response_request_preview.py::test_initial_preview_is_readonly_and_matches_actual_request",
+          "tests/test_response_request_preview.py::test_remedy_keeps_one_complete_draft_and_checks_actual_larger_input",
+          "tests/test_response_request_preview.py::test_saved_request_preview_preserves_old_context_and_parameters"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -555,11 +558,13 @@
           "f90f2fe1a55c3c0f1cdbe00a46fa39a9577c96e8",
           "b451e14ef1c3fd7d1201de4c4f84cc6ef8679dd3",
           "14d55785d1095437801639d14e1ddcf306f7c4a4",
-          "fc6fdf5be884371419ed31dfc95ddaa08c6b6125"
+          "fc6fdf5be884371419ed31dfc95ddaa08c6b6125",
+          "69eab86eafa75844b852f397513b538967fb6114"
         ],
         "paths": [
           "evaluation/proposal_response_diagnostics.py",
           "src/edara/agent/engineering_repair.py",
+          "src/edara/agent/model_transport.py",
           "src/edara/agent/output_composition.py",
           "src/edara/agent/output_feedback.py",
           "src/edara/agent/proposal_delivery_admission.py",

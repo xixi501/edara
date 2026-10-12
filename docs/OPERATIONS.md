@@ -1,5 +1,17 @@
 # 配置、运行、恢复与审计
 
+## P222-X13：四阶段续接操作边界
+
+只读诊断使用 `tools/ai_idea_bench.py response-diagnose --source-run ... --call-id ... --questions ... --output ...`；输出必须位于原 run 外，命令不读取隐藏答案、不发送模型请求，也不把通过诊断的草稿视为已接受选择。
+
+续接使用现有 `engineering_repair.preview(..., response_recovery={source_call_id, diagnostic_questions})` 和 `apply`。先核对源 HEAD、完整响应、未完成 prepared request、来源兼容性、冻结代码和原 campaign 账本；每个问题必须绑定原输入 ObjectRef。只允许一次显式响应恢复窗口，重复请求定位既有后继；旧 writer 失去发送权。原响应、pending、失败和账单保持原样。
+
+v9 只复制当前完整 head，保留经过一致性检查的投影，并对新转移做原生校验；中间恢复不再次重放整个历史。此检查明确标为 `checkpoint_integrity_and_new_transition`，不冒充最终完整审计。后继 writer 退出后，在同一冻结源码终态执行一次完整审计与保存响应重放。
+
+四阶段共最多四次额外补救；不启动付费上下文助手、不提高 96000 输入上限、不换模型。唯一补救仍失败时，先提交原始失败，再以 `model_output_invalid / response_remedy_exhausted` 暂停，不再付费询问 Policy 是否修复。允许有明确未知的方案，最终 Reviewer 的 `open_issues` 可如实交付，不为获得 accepted 自动循环。无可选候选、容量不足、费用不足或权属/来源不明时保存未完成结果并停止，不能自动再开恢复窗口。
+
+当前 AI Idea Bench 案例沿用累计 30 USD：生成及内部审查 24 USD、外评预留 6 USD。只有生成 writer 退出、原生交付可验证且无待核对发送时才执行六次外评。M4、JEV、Subject 和新增付费诊断不在本轮运行范围。当前执行状态以 `plan222.md` 顶部为准，以下各 X10–X12 记录属于原版本历史。
+
 ## P222-X12：从 Policy 停滞续接机械编码
 
 若唯一已验证动作是已授权再生的无损编码，可冻结含新机械规则的源码后原地 resume。保留 Policy 停滞、全部响应和累计费用；新原生自动 turn 不发送第四次 Policy 请求，不刷新科学额度。当前案例仍保持 config/v1 和累计 24/6/30 USD，生成退出后验证交付，再评分，最后冻结账本审计。

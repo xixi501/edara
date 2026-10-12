@@ -1,5 +1,17 @@
 # 架构与制品契约
 
+## P222-X13：四阶段响应契约与有界失败处理
+
+`proposal_response_contract.py` 使用已有声明式检查器的同一方言，定义 comparison、Method、研究 Plan 和研究目标 Reviewer 的完整响应。首次提示只携带一份 `response_contract/v1`，`output_contract` 指向它；返回后诊断与原生请求 Gate 使用同一份规则。Method schema 在请求准备时确定。旧 prepared source 不含该协议时继续使用原格式，不以缺少字段猜测版本。
+
+Method/Plan 的 `{payload, alignment}` 包括十四项 Rubrics、正文路径、来源和 claims；Reviewer 的 `{issues, coverage}` 包括全部 manifest ID。可独立检查的字段与来源问题汇总，前置错误阻止的完整 builder 标为 `not_checked`；最后仍执行原生 builder、绑定和科学 Gate。结构有效不等于科学正确。
+
+响应处理顺序为：原始接收 → 白名单规范化 → 完整诊断 → 受约束补救 → 原生提交。`output_composition/v2` 只将比较中已有的 `supported.verification=null` 变为 `""`，保存请求、响应、状态、规则、原值与新值；缺字段、未知/冲突验证、ID 或结论不自动补齐。已有完整草稿的补救使用结构化 `output_correction`，`output_composition/v3` 记录逐路径差异并验证允许范围。根级错误不授权改写整份草稿，范围外变化只能作为失败留下。截断或无法解析的输出从完整原输入重新生成。
+
+`proposal_delivery_admission.py` 按原生任务和候选修订轮次绑定发送窗口。比较、Method、Plan、Reviewer 各允许一次额外补救，格式、内容补全与截断共用；换节点、重启、提示或版本不重置。一次候选科学修订及必要重新比较是独立正常工作，作者修订不另获格式补救额度。未知发送必须核对，不隐形重发。首次请求预留 `min(16384, input_limit/4)` 的补救空间；这不保证所有可能的草稿都能容纳，实际补救仍完整预检，超过原输入容量则停止。
+
+已有工程续接扩展为 `checkpoint-continuation/v9`、`engineering-repair/v5` 和 `proposal-repair-seed/v6`。它保留当前完整前沿、未验收草稿、失败和费用，通过 campaign 转移唯一发送权；v8 检查点恢复的权属链和多级祖先费用继续继承。诊断问题只引用原允许输入，并标记为辅助开发反馈。当前案例的科学制品仍为条件检查 v1，不启用组合检查。
+
 ## P222-X12：已授权编码的机械完成
 
 当新 resume 源绑定包含 `context_reencoding_action.py`，且唯一合法动作是已完整校验的 `context.reencode`，原生 Kernel 记录 `unique-context-reencode-action/v1` 自动决议。它只完成此前 Policy 已批准的输出再生所需无损编码，不再要求一次科学选路。未决 Policy 请求、未处理目录及安全阻碍仍禁止自动执行；旧源码视图保持原 Policy 行为。三次旧 Policy 失败不清除，科学比较、再生 operation 和额度不变。

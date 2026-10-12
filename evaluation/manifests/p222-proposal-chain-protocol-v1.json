@@ -204,6 +204,8 @@
     "preservation": "No new Policy or scientific call to choose the encoding. No failure reset, new regeneration allowance, source or budget change. The original scientific comparison remains independent."
   },
   "response_delivery": {
+    "candidate_revision": "One author science revision; no additional author format allowance. Required re-comparison is normal work but shares the comparison remedy counter.",
+    "capacity": "Initial request reserves min(16384,input_limit/4); every actual remedy still checks the complete capsule. No paid helper or silent model/input-limit changes.",
     "contract_api": "proposal_response_contract.describe_response(operation, *, inputs, rubrics=None, coverage_manifest=None, method_schema=None) -> complete response rule description",
     "current_recovery": "One explicit source-bound scientific reconsideration of the saved unvalidated comparison. Independent diagnostic questions are not evidence or predetermined answers. Preserve original campaign and all costs.",
     "diagnostic_api": "proposal_response_contract.diagnose_response(operation, value, *, inputs, rubrics=None, coverage_manifest=None, method_schema=None) -> {schema_version, operation, issues, not_checked}",
@@ -239,6 +241,10 @@
         "authoritative docs"
       ]
     },
+    "processing_records": [
+      "edara.model-output-composition/v2",
+      "edara.model-output-composition/v3"
+    ],
     "record_binding": "Original request and response references, source state, rule version, before/after hashes and exact changes; raw response unchanged.",
     "remedies": "One additional paid delivery per stage across formatting, required content completion, truncation and transport replacements; four in the whole recovery window. One approved candidate science revision and its comparison are separate normal work. Revisions, renamed nodes, new encoding and restarts never reset stage remedies.",
     "schema_version": "edara.proposal-response-contract/v1",

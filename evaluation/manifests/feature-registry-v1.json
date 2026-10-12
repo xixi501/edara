@@ -476,7 +476,10 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/test_proposal_response_protocol.py::test_only_explicit_supported_null_is_equivalent"
+          "tests/test_proposal_response_contract.py::test_comparison_reports_multiple_independent_structure_and_source_errors",
+          "tests/test_proposal_response_protocol.py::test_only_explicit_supported_null_is_equivalent",
+          "tests/test_response_delivery_window.py::test_shared_format_truncation_budget_and_one_scientific_recomparison",
+          "tests/test_response_processing.py::test_v9_multilevel_budget_ancestry_is_not_reset"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -539,11 +542,26 @@
       "feature_id": "P222-X13",
       "implementation": {
         "boundary": "Four existing stages only. Representation validity never implies scientific validity. Explicit source-bound continuation preserves all old responses and costs.",
-        "commits": [],
+        "commits": [
+          "37785a391ed04cbbd887b8ab90abd32615018cc4",
+          "0b12c50f254167d2130008ff102b9fe455ed6fa0",
+          "3327ddf2b4a09c6b9787264452d0045e09cde9e3",
+          "e4d9d6e22ad01f9ed77a67b4b6cbe73a9fbbfc63",
+          "de2d68e8440aaf7caed20684debd14f2b69b575a",
+          "917d0a8e01239f916891a2332f879fd0e6d87e87",
+          "58eb1a3de95cdc11175674496f347b69b372ea16",
+          "0ef5bb8237d054f6dbad73335a08a23d94df250a",
+          "e6b2eca18398e18b03dca469df6e6ca5439a3dc4",
+          "f90f2fe1a55c3c0f1cdbe00a46fa39a9577c96e8"
+        ],
         "paths": [
-          "src/edara/agent/proposal_model_ports.py",
+          "evaluation/proposal_response_diagnostics.py",
+          "src/edara/agent/engineering_repair.py",
+          "src/edara/agent/output_composition.py",
           "src/edara/agent/output_feedback.py",
           "src/edara/agent/proposal_delivery_admission.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_response_contract.py",
           "src/edara/agent/proposal_response_protocol.py"
         ]
       },

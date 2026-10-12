@@ -1,0 +1,95 @@
+{
+  "bound_commit": "3ede75067859ae1fa421998de802a3ac79c76c1b",
+  "boundaries": [
+    "Initial config/v1 compose only; exact local ID changes, no scientific edits.",
+    "Historical attempts and fees retained. No fourth author call or allowance reset.",
+    "This engineering result does not report the subsequent live continuation or benchmark scores.",
+    "M4/JEV remain stopped; no new paid diagnostic episode or Subject call."
+  ],
+  "checks": {
+    "p222_x10": true
+  },
+  "evidence_levels": {
+    "code_implemented": true,
+    "engineering_tests_passed": true,
+    "real_delivery_completed": false,
+    "scientific_or_efficiency_benefit_validated": false
+  },
+  "failure_history": [
+    "Native R1/R3: local fake Policy selected pause sharing a repair-node prefix; fixture now filters action_type.",
+    "Native R2: fake comparator omitted the second material use; fixture now covers all uses. Core successor checks had passed.",
+    "R4 completed the complete native fixture and saved-response replay; no broad batch was repeated. Unit/guard batches overlap."
+  ],
+  "native": {
+    "exhausted_author_failures": 3,
+    "explicit_new_implementation_binding": true,
+    "failures_still_exhausted": true,
+    "independent_selection_completed": true,
+    "new_author_calls": 0,
+    "old_menu_preserved": true,
+    "one_time_successor": true,
+    "original_calls_and_receipts_unchanged": true,
+    "saved_response_replay": "passed"
+  },
+  "real_response_preview": {
+    "alignment_verified": 2,
+    "candidate_count": 2,
+    "model_sends": 0,
+    "report_sha256": "782c1bcd57822659e99d71bd4fd9885c4d1ea8fc61f6a33188b179d3bb9e7372",
+    "run_writes": 0,
+    "source_response_sha256": "1fb606bd70ebd5ed4704f1fe4d2e9a95ef6a759c716a2dbd89a9bfa71eb1e723",
+    "state_sequence": 2008
+  },
+  "schema_version": "edara.p222-candidate-id-delivery-engineering/v1",
+  "source_agent_commit": "ce52e9807513b56321db1ae6062dfc7d3256b573",
+  "test_batches": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "candidate-id-delivery-unit.xml",
+      "seconds": 4.437,
+      "sha256": "a0b55f368fb4301bd66d1176679694fb8dc4c5da5f798b656c037118d12a2fa3",
+      "tests": 28
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "candidate-id-delivery-guards.xml",
+      "seconds": 2.334,
+      "sha256": "fcae5e2924ca711ba1cb17277942c72ab387a3ddea28badc00366d625a5af02e",
+      "tests": 16
+    },
+    {
+      "errors": 0,
+      "failures": 1,
+      "junit": "candidate-id-delivery-native.xml",
+      "seconds": 167.663,
+      "sha256": "d24af3e4b924c87c3c1fa3e037660246bbf16727fd7dcad40764bd796a96f489",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": 1,
+      "junit": "candidate-id-delivery-native-r2.xml",
+      "seconds": 199.739,
+      "sha256": "b9454b5d83426381c714af4d36097474dddf3c518e0ed78ff043fb46f23cc158",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": 1,
+      "junit": "candidate-id-delivery-native-r3.xml",
+      "seconds": 162.699,
+      "sha256": "9e91eb5655f1775ab043ba0fa35ca920fe2e3e5436b8e349001fd1fd89d4ca63",
+      "tests": 1
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "junit": "candidate-id-delivery-native-r4.xml",
+      "seconds": 262.843,
+      "sha256": "d984dee6edb9bbb80148e7736d12428fea86b9d3348028fed494efb296dd4ee7",
+      "tests": 1
+    }
+  ]
+}

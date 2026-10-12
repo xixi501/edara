@@ -156,8 +156,13 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/test_work_successor_native.py::test_exhausted_delivery_has_source_bound_successor",
-          "tests/test_condition_aware_runtime.py::test_saved_candidate_delivery_preserves_failures_and_enters_selection"
+          "tests/test_candidate_id_delivery.py::test_only_ids_change_and_full_original_validation_still_runs",
+          "tests/test_candidate_id_delivery.py::test_never_repairs_other_fields_or_scientific_bindings",
+          "tests/test_candidate_id_delivery.py::test_completed_deterministic_successor_does_not_reset_author_limit",
+          "tests/test_candidate_id_delivery.py::test_strategy_identity_does_not_refresh_with_prompt_or_skill_upgrade",
+          "tests/test_candidate_id_delivery.py::test_selected_delivery_missing_journal_is_rejected_before_author_fallback",
+          "tests/test_candidate_id_delivery.py::test_old_source_binding_preserves_the_exact_old_exclusion",
+          "tests/test_candidate_id_delivery_native.py::test_native_exhausted_candidates_deliver_once_without_model_and_reach_select"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -218,12 +223,20 @@
       "expected_behavior": "Policy may select one registered deterministic successor that derives candidates from the unchanged saved response, changes only validated local identifiers, preserves all failed attempts and fees, and enters ordinary scientific comparison only after the original validators pass.",
       "feature_id": "P222-X10",
       "implementation": {
-        "boundary": "Registration before implementation. Old config/v1 initial compose only; no science edits, new compose call, failure-counter reset, composition upgrade or independent scheduler.",
-        "commits": [],
+        "boundary": "Engineering acceptance of one-time saved ID delivery, preserved historical menus, failure exhaustion and zero-call native replay. Scientific comparison remains mandatory; no scientific benefit claim.",
+        "commits": [
+          "3ede75067859ae1fa421998de802a3ac79c76c1b"
+        ],
         "paths": [
+          "src/edara/agent/candidate_id_delivery.py",
           "src/edara/agent/work_successor.py",
+          "src/edara/agent/native_loop.py",
           "src/edara/agent/proposal_condition_runtime.py",
-          "src/edara/agent/output_composition.py"
+          "src/edara/agent/output_composition.py",
+          "src/edara/agent/output_feedback.py",
+          "src/edara/agent/research_execution_state.py",
+          "src/edara/agent/runtime_registration.py",
+          "src/edara/agent/failed_work.py"
         ]
       },
       "non_goals": [
@@ -232,16 +245,26 @@
         "No fourth model repair, historical response rewrite, source condition correction, chosen-winner fabrication or scientific validity claim."
       ],
       "problem": "An initial two-candidate response can exhaust bounded author repairs solely through local identifier and exact atom namespace errors.",
-      "result": null,
+      "result": {
+        "bound_commit": "3ede75067859ae1fa421998de802a3ac79c76c1b",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p222-candidate-id-delivery-engineering-v1.json",
+        "schema_version": "edara.p222-candidate-id-delivery-engineering/v1",
+        "sha256": "a44722de1738dc43c892c95633ca7d4e60dceab0e42a82ae337b1bdafc838a7e",
+        "verdict": true,
+        "verdict_field": "checks.p222_x10"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "3ede75067859ae1fa421998de802a3ac79c76c1b"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "One-time source-bound delivery of saved candidate identifiers"
     },
     {

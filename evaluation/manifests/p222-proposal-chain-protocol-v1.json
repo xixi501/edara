@@ -177,6 +177,7 @@
     "source_tail": "Immutable failed execution/output feedback and pending context references; retain originals without replaying pending work."
   },
   "saved_candidate_delivery": {
+    "activation": "Only after an explicit resume implementation source manifest contains the registered candidate ID delivery module. Historical menus and failure projection exclusion reasons remain unchanged.",
     "binding": [
       "source StateRef",
       "failed execution and prepared invocation",
@@ -189,7 +190,7 @@
     "eligibility": "Old config/v1; exhausted initial compose; no scientific revision or interactions; latest committed failed response; current verified dependencies. Full original build_candidates and source validation must pass after the exact transformation.",
     "execution": "Use existing Policy plan_delta and work_successor. The successor consumes the saved response with zero new model calls, tokens or cost. Execution and replay recompute the same mapping; scientific selection and Review remain mandatory.",
     "isolation": "Do not alter global effective_payload, old requests, old model responses or ordinary compose schema. Retain original 24/6/30 USD cumulative limits. Policy and subsequent work use their ordinary metered calls.",
-    "once": "Strategy key binds profile, capability and atomic scientific operation; selection consumes it across all source feedbacks. No fallback model call or repair; original three failures remain exhausted.",
+    "once": "Strategy key binds profile, capability and atomic scientific operation independently of prompt or Skill version; selection consumes it across all source feedbacks. No fallback model call or repair; original three failures remain exhausted.",
     "profile": "conditioned-id-delivery/v1",
     "reuse_schema": "edara.model-output-reuse/v3",
     "selection_schema": "edara.work-successor-selection/v2",

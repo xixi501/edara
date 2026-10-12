@@ -35,13 +35,18 @@ def _questions(value, allowed_refs):
 
 
 def inspect_response(operation, value, *, inputs, rubrics=None, coverage_manifest=None,
-                     method_schema=None, binding=None, questions=(), allowed_refs=()):
+                     method_schema=None, response_task=None, assessment_records=None,
+                     binding=None, questions=(), allowed_refs=()):
     """Use the common runtime rules before and after an auditable normalization."""
     from edara.agent.proposal_response_contract import diagnose_response
     if operation not in STAGES:
         raise StateStoreError('Only the four Proposal delivery operations can be diagnosed.')
     options = dict(inputs=inputs, rubrics=rubrics, coverage_manifest=coverage_manifest,
                    method_schema=method_schema)
+    if response_task is not None:
+        options['response_task'] = response_task
+    if assessment_records is not None:
+        options['assessment_records'] = assessment_records
     original = deepcopy(value)
     raw = diagnose_response(operation, original, **options)
     normalized, changes = normalize_response(operation, original)
@@ -125,7 +130,8 @@ def saved_context(view, call_id):
     method_schema = contract.get('method_schema') if isinstance(contract, dict) else None
     return dict(operation=body['operation'], value=value, inputs=inputs,
         rubrics=body.get('proposal_rubrics'), coverage_manifest=body.get('coverage_manifest'),
-        method_schema=method_schema, allowed_refs=list(refs.values()),
+        method_schema=method_schema, response_task=deepcopy(body.get('response_task')),
+        assessment_records=deepcopy(body.get('comparison_assessments')), allowed_refs=list(refs.values()),
         binding=dict(source_state_ref=source.state_ref.as_dict(), observed_state_ref=view.state_ref.as_dict(),
             call_id=call_id, request_ref=deepcopy(call['request_ref']), response_ref=deepcopy(call['response_ref']),
             raw_text_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(), parsing_transforms=parsing,

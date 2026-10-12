@@ -243,7 +243,8 @@ def test_truncated_delivery_export_uses_shared_classifier_without_exposing_reaso
         hypothesis_set_sha256='2'*64, candidate_sha256='3'*64)
     body = dict(response_contract=dict(schema_version=VERSION, operation='compare_hypotheses'),
         response_delivery=dict(schema_version=delivery_version, window_id='window-fixture', stage='comparison'),
-        response_task=task, response_attempt='expand_output')
+        response_task=task, response_attempt=dict(kind='expand_output', source_call_id='prior-call',
+            diagnostic_paths=[], previous_output_limit=11))
     call = dict(phase='received', prepared_state_ref=dict(sequence=4), request_ref=request_ref.as_dict(),
         response_ref=response_ref.as_dict(), usage=dict(input_tokens=7, output_tokens=11, total_tokens=18))
     request = dict(operation_id='prepared:reviewer:0', model_identity=dict(model_id='fixture-model'))
@@ -265,7 +266,7 @@ def test_truncated_delivery_export_uses_shared_classifier_without_exposing_reaso
     result = diagnostic.development_context(view)
     item = result['request_contracts'][0]
     assert item['response_delivery']['schema_version'] == delivery_version
-    assert item['response_task'] == task and item['response_attempt'] == 'expand_output'
+    assert item['response_task'] == task and item['response_attempt'] == body['response_attempt']
     assert item['provider_delivery'] == dict(kind='reasoning_only_truncated', reasoning_tokens=11,
                                            response_ref=response_ref.as_dict())
     assert blobs_read == [response_ref] and 'private reasoning' not in json.dumps(result)
@@ -292,3 +293,22 @@ def test_unresolved_dispatch_export_is_not_a_completed_scientific_response(monke
     row = diagnostic.development_context(view)['request_contracts'][0]
     assert row['provider_delivery'] == dict(kind='send_uncertain', reasoning_tokens=None)
     assert 'response_ref' not in row['provider_delivery']
+
+
+def test_fixed_candidate_diagnostic_consumes_the_runtime_task_contract():
+    from edara.agent.proposal_conditions import comparison_package_id
+    from edara.agent.proposal_contracts import _digest
+    from edara.agent.proposal_response_protocol import make_response_task
+    value, inputs, rubrics = saved_comparison()
+    task = make_response_task(package_id=comparison_package_id(**inputs, rubrics=rubrics['specification']),
+        task_id='h1', attempt=0, hypothesis_set_sha256=_digest(inputs['candidates']),
+        candidate_sha256=_digest(inputs['candidates']['candidates'][0]))
+    partial = dict(assessments=[value['assessments'][0]])
+    report = diagnostic.inspect_response('compare_hypotheses', partial, inputs=inputs, rubrics=rubrics,
+        response_task=task)
+    assert report['diagnostic']['issues'] == [] and report['not_checked'] == []
+    assert report['delivery_status'] == 'unvalidated_saved_response' and report['quality_scores'] is None
+    wrong = dict(assessments=[value['assessments'][1]])
+    report = diagnostic.inspect_response('compare_hypotheses', wrong, inputs=inputs, rubrics=rubrics,
+        response_task=task)
+    assert report['diagnostic']['issues']

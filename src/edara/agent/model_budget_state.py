@@ -223,7 +223,7 @@ def context_budget_for_role(view: StateReadView, role: str) -> dict[str, object]
     )
 
 
-def repair_parameters(view, parameters, *, role, feedback=None):
+def repair_parameters(view, parameters, *, role, feedback=None, attempted_context=None):
     """Increase only a new, selected repair of a confirmed truncated response.
 
     The saved feedback and original request explain the adjustment; each new
@@ -256,6 +256,12 @@ def repair_parameters(view, parameters, *, role, feedback=None):
     # The request bound is the operator-authorized provider ceiling.  The
     # remaining context window is an independent, smaller ceiling for this
     # particular captured input.
+    # Prospective response delivery passes the actual complete rendered input.
+    # Legacy callers retain the saved input used by their original contract.
+    if attempted_context is not None:
+        if attempted_context['role'] != role or attempted_context['model_identity'] != context['model_identity']:
+            raise StateStoreError('Capacity retry changed its model or role.')
+        context = attempted_context
     context_tokens = int(context.get('token_count', 0))
     context_ceiling = limits.get('model_context_window',
         limits['request_input_token_bound'] + limits['request_output_token_bound'] + 2048)

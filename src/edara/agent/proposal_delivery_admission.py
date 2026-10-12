@@ -65,7 +65,8 @@ def response_exhausted_feedback(view, invocation):
     rows = _response_calls(view, progress)
     sent = [row for row in rows if row[1]['phase'] != 'prepared']
     duties = {row[3]['work_id'] for row in sent}
-    if progress['work_id'] not in duties or len(sent) - len(duties) < 1:
+    allowance = response_allowance(view, progress)
+    if progress['work_id'] not in duties or (allowance['stage_remaining'] and allowance['total_remaining']):
         return None
     for feedback in sorted(feedbacks(view), key=lambda row: row['source_state_ref']['sequence'], reverse=True):
         if feedback['capability_id'] != invocation['capability_id']:
@@ -79,9 +80,9 @@ def response_exhausted_feedback(view, invocation):
     return None
 
 
-def _response_binding(view, invocation):
+def _response_binding(view, invocation, *, version=None):
     """Derive both allowance and scientific revision from immutable native inputs."""
-    from .proposal_response_protocol import DELIVERY, STAGES
+    from .proposal_response_protocol import DELIVERY, DELIVERY_V2, STAGE_REMEDIES, MAX_TOTAL_REMEDIES, recovery_enabled
     from .store_v2 import digest, StateRef
     source = view.at(StateRef.parse(invocation['source_state_ref']))
     from .proposal_delivery import enabled
@@ -103,8 +104,13 @@ def _response_binding(view, invocation):
         revision = source.read_object(ref)['revision_round']
     if type(revision) is not int or revision not in (0, 1):
         raise StateStoreError('Comparison delivery has an invalid scientific revision round.')
-    return dict(schema_version=DELIVERY, window_id=window, stage=stage,
-        work_id=stage + ':' + str(revision), max_stage_remedies=1)
+    version = version or (DELIVERY_V2 if recovery_enabled(view) else DELIVERY)
+    if version not in {DELIVERY, DELIVERY_V2} or version == DELIVERY_V2 and not recovery_enabled(view):
+        raise StateStoreError('Response delivery version is not explicitly authorized.')
+    return dict(schema_version=version, window_id=window, stage=stage,
+        work_id=stage + ':' + str(revision),
+        max_stage_remedies=STAGE_REMEDIES[stage] if version == DELIVERY_V2 else 1,
+        **(dict(max_total_remedies=MAX_TOTAL_REMEDIES) if version == DELIVERY_V2 else {}))
 
 
 def response_progress(view, operation, body):
@@ -113,14 +119,16 @@ def response_progress(view, operation, body):
     prepared = view.get('skill_invocations', operation.split(':model:', 1)[0])
     if prepared is None:
         raise StateStoreError('Response delivery lacks its prepared scientific task.')
-    progress = _response_binding(view, prepared['invocation'])
+    version = body.get('response_delivery', {}).get('schema_version')
+    progress = (_response_binding(view, prepared['invocation']) if version is None else
+                _response_binding(view, prepared['invocation'], version=version))
     if (progress['stage'] != STAGES[body['operation']] or progress['stage'] == 'comparison'
             and str(body.get('inputs', {}).get('revision_round')) != progress['work_id'].split(':')[1]):
         raise StateStoreError('Response delivery changed its prepared responsibility or revision.')
     return progress
 
 
-def _response_calls(view, progress):
+def _response_calls(view, progress, *, all_stages=False):
     from .output_context import scientific_prompt
     rows = []
     for key, ref in view.references('model_calls'):
@@ -129,9 +137,35 @@ def _response_calls(view, progress):
         body = response_body(scientific_prompt(view, request))
         old = None if body is None else body.get('response_delivery')
         if (isinstance(old, dict) and old.get('window_id') == progress['window_id']
-                and old.get('stage') == progress['stage']):
+                and (all_stages or old.get('stage') == progress['stage'])):
             rows.append((key, call, request, old))
     return rows
+
+
+def _response_extras(view, rows):
+    """Only a full first request per scientific duty is a baseline call.
+
+    Fixed task IDs never create free calls. Old v1 calls share the same window
+    and are counted, including failed or unsettled sends.
+    """
+    from .output_context import scientific_prompt
+    sent = [row for row in rows if row[1]['phase'] != 'prepared']
+    baselines = set()
+    for _, _, request, delivery in sent:
+        body = response_body(scientific_prompt(view, request))
+        if body.get('response_task', {}).get('task_id', 'full') == 'full':
+            baselines.add((delivery['stage'], delivery['work_id']))
+    return len(sent) - len(baselines)
+
+
+def response_allowance(view, progress):
+    """Read-only remaining actual sends, shared across versions and restarts."""
+    from .proposal_response_protocol import DELIVERY_V2, MAX_TOTAL_REMEDIES
+    stage = _response_extras(view, _response_calls(view, progress))
+    total = _response_extras(view, _response_calls(view, progress, all_stages=True))
+    return dict(stage_used=stage, stage_remaining=max(0, progress['max_stage_remedies']-stage),
+        total_used=total, total_remaining=max(0, (MAX_TOTAL_REMEDIES if
+            progress['schema_version'] == DELIVERY_V2 else 4)-total))
 
 
 def response_repair_available(view, request):
@@ -142,11 +176,68 @@ def response_repair_available(view, request):
     body = response_body(scientific_prompt(view, request))
     if body is None:
         return None
-    progress = response_progress(view, request['operation_id'], body)
-    if body.get('response_delivery') != progress:
+    recorded = response_progress(view, request['operation_id'], body)
+    if body.get('response_delivery') != recorded:
         raise StateStoreError('Response delivery changed its original allowance binding.')
-    sent = [row for row in _response_calls(view, progress) if row[1]['phase'] != 'prepared']
-    return len(sent) - len({row[3]['work_id'] for row in sent}) < 1
+    prepared = view.get('skill_invocations', request['operation_id'].split(':model:', 1)[0])
+    progress = _response_binding(view, prepared['invocation'])
+    remaining = response_allowance(view, progress)
+    return remaining['stage_remaining'] > 0 and remaining['total_remaining'] > 0
+
+
+def _admit_response_task(view, body, rows):
+    """Validate the fixed retry schedule independently of operation names."""
+    from .proposal_response_protocol import validate_response_task
+    from .output_context import scientific_prompt
+    task = body.get('response_task')
+    if task is not None:
+        validate_response_task(task)
+        if body['response_delivery']['stage'] != 'comparison':
+            raise StateStoreError('Fixed subtasks are only authorized for comparison.')
+    task_id = task['task_id'] if task is not None else 'full'
+    sent = [(call, request, response_body(scientific_prompt(view, request)))
+            for _, call, request, _ in rows if call['phase'] != 'prepared']
+    duty = body['response_delivery']['work_id']
+    same = [(call, request, old) for call, request, old in sent
+            if old['response_delivery']['work_id'] == duty
+            and old.get('response_task', {}).get('task_id', 'full') == task_id]
+    if task is not None and task['attempt'] != len(same):
+        raise PartCapacityUnavailable('proposal_delivery_task_attempt: changing package or task IDs cannot reset attempts.')
+    if len(same) >= 2:
+        raise PartCapacityUnavailable('proposal_delivery_task_exhausted: preserve this fixed task after its one repair.')
+    if same and task_id == 'full':
+        full_rows = [row for row in rows if response_body(scientific_prompt(view, row[2])).get(
+            'response_task', {}).get('task_id', 'full') == 'full']
+        if _response_extras(view, full_rows) >= 1:
+            raise PartCapacityUnavailable('proposal_delivery_full_remedy_exhausted: scientific revision cannot grant another full remedy.')
+    reason = body.get('response_attempt')
+    if not same and task_id == 'full':
+        return  # Initial full duty, including its independently bound scientific revision.
+    fields = {'kind', 'source_call_id', 'diagnostic_paths', 'previous_output_limit'}
+    if not isinstance(reason, dict) or set(reason) != fields:
+        raise StateStoreError('A further response request needs an explicit change justification.')
+    if not isinstance(reason['diagnostic_paths'], list) or any(
+            not isinstance(p, str) or not p.startswith('/') for p in reason['diagnostic_paths']):
+        raise StateStoreError('Response repair requires precise diagnostic paths.')
+    prior = next((row for row in sent if row[0]['call_id'] == reason['source_call_id']), None)
+    if prior is None:
+        raise StateStoreError('Response attempt lacks its source call in this window.')
+    if same and reason['source_call_id'] != same[-1][0]['call_id']:
+        raise StateStoreError('Targeted repair must address the latest attempt of this fixed task.')
+    if not same:
+        if reason['kind'] != 'fixed_subtask' or task is None:
+            raise StateStoreError('A new fixed task must identify its changed responsibility.')
+        return
+    if reason['kind'] == 'repair_fields':
+        if not reason['diagnostic_paths']:
+            raise StateStoreError('Targeted repair cannot repeat a request with no identified gaps.')
+    elif reason['kind'] == 'expand_output':
+        if (type(reason['previous_output_limit']) is not int or
+                reason['previous_output_limit'] != prior[1]['parameters']['max_tokens']):
+            raise StateStoreError('Capacity remedy changed its original output limit.')
+        # Actual growth is checked against the final rendered request parameters.
+    else:
+        raise PartCapacityUnavailable('proposal_delivery_no_change: another send needs specific repair or actual capacity.')
 
 
 def _admit_response(view, operation, body):
@@ -156,13 +247,16 @@ def _admit_response(view, operation, body):
     rows = _response_calls(view, progress)
     if any(row[2]['operation_id'] == operation and row[1]['phase'] in {'received', 'committed'} for row in rows):
         return  # Stored delivery is replay, not another provider send.
-    if any(row[1]['phase'] == 'dispatched' for row in rows):
+    if any(row[1]['phase'] == 'dispatched' for row in _response_calls(view, progress, all_stages=True)):
         raise PartCapacityUnavailable('proposal_delivery_unresolved_send: reconcile the saved send before another attempt.')
     sent = [row for row in rows if row[1]['phase'] != 'prepared']
     duties = {row[3]['work_id'] for row in sent}
-    extras = len(sent) - len(duties)
-    if progress['work_id'] in duties and extras >= 1:
-        raise PartCapacityUnavailable('proposal_delivery_exhausted: this stage already spent its one shared remedy; preserve failures and stop.')
+    allowance = response_allowance(view, progress)
+    if progress['work_id'] in duties and (not allowance['stage_remaining'] or not allowance['total_remaining']):
+        raise PartCapacityUnavailable('proposal_delivery_exhausted: shared stage or chain remedies exhausted; preserve failures and stop.')
+    from .proposal_response_protocol import DELIVERY_V2
+    if progress['schema_version'] == DELIVERY_V2:
+        _admit_response_task(view, body, rows)
 
 
 def check_response_capacity(view, operation, prompt, context):
@@ -175,6 +269,30 @@ def check_response_capacity(view, operation, prompt, context):
     limit = context_budget_for_role(view, context['role'])['input_limit']
     if context['token_count'] > limit:
         raise PartCapacityUnavailable('proposal_response_capacity: complete input exceeds its current request limit; zero send.')
+
+
+def check_response_attempt(view, body, parameters):
+    """Validate real capacity gain after rendering, not an intention in a prompt."""
+    from .proposal_response_protocol import DELIVERY_V2, classify_delivery
+    if body is None or body.get('response_delivery', {}).get('schema_version') != DELIVERY_V2:
+        return
+    reason = body.get('response_attempt', {})
+    if reason.get('kind') != 'expand_output':
+        return
+    from .model_transport import read_provider_delivery
+    call = view.get('model_calls', reason.get('source_call_id'))
+    if call is None or call['phase'] not in {'received', 'committed'}:
+        raise StateStoreError('Capacity remedy has no complete provider delivery.')
+    request = view.read_object(ObjectRef.parse(call['request_ref']))
+    raw, _ = read_provider_delivery(view.read_blob(ObjectRef.parse(call['response_ref'])),
+        model_id=request['model_identity']['model_id'], usage=call['usage'], view=view)
+    if classify_delivery(raw)['kind'] not in {'text_truncated', 'reasoning_only_truncated', 'empty_truncated'}:
+        raise StateStoreError('Capacity remedy requires confirmed output truncation.')
+    previous = request['parameters']
+    if parameters['max_tokens'] <= previous['max_tokens']:
+        raise PartCapacityUnavailable('proposal_delivery_no_capacity_gain: use a fixed subtask instead of repeating the exhausted request.')
+    if any(parameters[k] != v for k, v in previous.items() if k != 'max_tokens'):
+        raise StateStoreError('Output recovery cannot silently change model sampling or reasoning settings.')
 
 
 def _progress(prompt):

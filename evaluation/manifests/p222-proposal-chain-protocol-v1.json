@@ -203,6 +203,53 @@
     "history": "Policy output failures at the earlier source binding remain immutable and replayable; automatic resolution is a new recorded native turn, not a rewritten Policy response.",
     "preservation": "No new Policy or scientific call to choose the encoding. No failure reset, new regeneration allowance, source or budget change. The original scientific comparison remains independent."
   },
+  "response_delivery": {
+    "contract_api": "proposal_response_contract.describe_response(operation, *, inputs, rubrics=None, coverage_manifest=None, method_schema=None) -> complete response rule description",
+    "current_recovery": "One explicit source-bound scientific reconsideration of the saved unvalidated comparison. Independent diagnostic questions are not evidence or predetermined answers. Preserve original campaign and all costs.",
+    "diagnostic_api": "proposal_response_contract.diagnose_response(operation, value, *, inputs, rubrics=None, coverage_manifest=None, method_schema=None) -> {schema_version, operation, issues, not_checked}",
+    "diagnostic_schema": "edara.proposal-response-diagnostic/v1",
+    "issue_fields": [
+      "path",
+      "code",
+      "message",
+      "kind"
+    ],
+    "normalization_api": "proposal_response_protocol.normalize_response(operation, value) -> (copied_value, exact_changes)",
+    "normalization_schema": "edara.proposal-response-normalization/v1",
+    "ownership": {
+      "A": [
+        "response rules",
+        "shared checker",
+        "four stage prompts and consumers",
+        "runtime tests"
+      ],
+      "B": [
+        "offline diagnostics",
+        "synthetic diagnostic fixtures",
+        "evaluation exports",
+        "offline integration tests"
+      ],
+      "root": [
+        "protocol",
+        "normalization records",
+        "output feedback/context",
+        "admission",
+        "engineering continuation",
+        "registry",
+        "authoritative docs"
+      ]
+    },
+    "record_binding": "Original request and response references, source state, rule version, before/after hashes and exact changes; raw response unchanged.",
+    "remedies": "One additional paid delivery per stage across formatting, required content completion, truncation and transport replacements; four in the whole recovery window. One approved candidate science revision and its comparison are separate normal work. Revisions, renamed nodes, new encoding and restarts never reset stage remedies.",
+    "schema_version": "edara.proposal-response-contract/v1",
+    "stages": [
+      "comparison",
+      "method",
+      "plan",
+      "reviewer"
+    ],
+    "versioning": "New requests explicitly bind response_contract. Historical requests retain their renderer and rules. Artifact science versions remain unchanged."
+  },
   "saved_candidate_delivery": {
     "activation": "Only after an explicit resume implementation source manifest contains the registered candidate ID delivery module. Historical menus and failure projection exclusion reasons remain unchanged.",
     "binding": [

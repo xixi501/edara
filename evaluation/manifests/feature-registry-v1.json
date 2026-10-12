@@ -476,6 +476,98 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_proposal_response_protocol.py::test_only_explicit_supported_null_is_equivalent"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain stopped; historical contracts are retained and tested without rewriting their evidence."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.p222_x13",
+            "metric_id": "p222_x13",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "ca1754c2dcf885175fc78d75caa1889d45adaa29",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "2e57b83791fe94e31693b0990ce9e303172859636f93e414ba33558ee1c9046d",
+        "inputs": [
+          {
+            "path": "src/edara/agent/proposal_model_ports.py",
+            "sha256": "f97c6640e10e0a19a47993b85f9b611367204fa0231dfd0bd5889e3edec698a4"
+          },
+          {
+            "path": "src/edara/agent/output_feedback.py",
+            "sha256": "1aaaf059fc05cde7515302bed7c4be7a869eb641669cc48891255c76c88207ff"
+          },
+          {
+            "path": "src/edara/agent/proposal_delivery_admission.py",
+            "sha256": "3f699b9cac642f20c733659ce13544bfe08b4502ae9707b46dace2d7a6a40b1f"
+          }
+        ],
+        "observation": "Paused development case has an unaccepted complete comparison response; no Method, Plan or external score. Historical failures and fees remain authoritative."
+      },
+      "consumers": [
+        "Proposal authors, selection, reviewers and Policy",
+        "AI Idea Bench adapter and external judges"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent",
+          "evaluation"
+        ],
+        "feature_ids": [
+          "P222-X7",
+          "P222-X8"
+        ]
+      },
+      "expected_behavior": "Use one explicit response rule set for comparison, Method, Plan and Review; collect diagnostics; normalize only equivalent representation; bound all stage remedies and preserve source, failure and cost ancestry.",
+      "feature_id": "P222-X13",
+      "implementation": {
+        "boundary": "Four existing stages only. Representation validity never implies scientific validity. Explicit source-bound continuation preserves all old responses and costs.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/output_feedback.py",
+          "src/edara/agent/proposal_delivery_admission.py",
+          "src/edara/agent/proposal_response_protocol.py"
+        ]
+      },
+      "non_goals": [
+        "No new model, capacity, budget campaign, scientific experiment or paid diagnostic sample.",
+        "No mutation of historical requests, failures, reviews or fees; M4 and JEV stay stopped.",
+        "No activation of composition checking in the current development case."
+      ],
+      "problem": "Prompt, validation and independent repair paths disagree and reveal errors serially, causing avoidable repeated delivery attempts.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Shared four-stage response contracts and bounded development continuation"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_source_context.py::test_native_readback_commits_and_replays",
           "tests/test_policy_source_context.py::test_native_reopen_never_resends_saved_calls",
           "tests/test_policy_source_context.py::test_native_pagination_retains_readback_and_single_read_allowance",

@@ -9,7 +9,23 @@ def statement_progress_enabled(view):
     # Saved Policy menus and historical executions use their original sources.
     from .runtime import package_sources
     return getattr(view, 'source_manifest', {}).get('package_sources', {}).get(
-        'agent/scientific_action_progress.py') == package_sources()['agent/scientific_action_progress.py']
+        'agent/scientific_action_progress.py') in {
+            package_sources()['agent/scientific_action_progress.py'],
+            'd9396bd45228766006fdccc18951248f22794db29b019c2a827d8fb3f68895f6',
+        }
+
+
+def _reusable_statement(view, call, result, spec_sha):
+    """Only reuse the same contract's still-current completed extraction."""
+    from .plan_state import read_plan
+    plan = read_plan(view)
+    nodes = {} if plan is None else {n['node_id']: n for n in plan['nodes']}
+    node = nodes.get(call['plan_node_id'])
+    return (result['status'] == 'completed' and call['skill_spec_sha256'] == spec_sha
+        and node is not None and node['state'] == 'verified'
+        and all(nodes[key]['state'] == 'verified' for key in node['dependencies'])
+        and all(view.reference('research_artifacts', sha) is not None
+                for sha in result['output_artifact_sha256']))
 
 
 def scientific_material(value):
@@ -25,13 +41,15 @@ def scientific_material(value):
         if k not in wrappers}
 
 
-def signature(view, capability, inputs):
+def signature(view, capability, inputs, *, exact_need=False):
     if capability == 'evidence.statement.extract':
         gap_sha = inputs.get('evidence_gap_sha256')
         gap = None if gap_sha in {None, '0'*64} else view.get('research_artifacts', gap_sha)
         bindings = {k:v for k,v in inputs.items() if k != 'evidence_gap_sha256'}
         if gap is not None:
             bindings['evidence_gap'] = {k:gap[k] for k in ('atom_id', 'required_relation', 'status')}
+            if exact_need:
+                bindings['evidence_gap']['description'] = gap['description']
         return dict(capability=capability, materials=bindings)
     bindings = {}
     for key in ('candidate_sha256', 'method_sha256', 'experiment_plan_sha256'):
@@ -64,7 +82,14 @@ def repeated(view, capability, inputs, *, invocation=None):
     if capability == 'evidence.statement.extract' and not statement_progress_enabled(view):
         return None
     from .execution_state import read_skill_executions
-    current = signature(view, capability, inputs)
+    spec_sha = None
+    if capability == 'evidence.statement.extract':
+        from .condition_aware_proposal import composition_enabled
+        if composition_enabled(view):
+            from .stage_checkpoints import effective_skill_specs
+            spec_sha = (invocation['skill_spec_sha256'] if invocation is not None else
+                digest(next(s for s in effective_skill_specs(view) if s['capability_id'] == capability)))
+    current = signature(view, capability, inputs, exact_need=spec_sha is not None)
     for execution in reversed(read_skill_executions(view)):
         call, result = execution['skill_invocation'], execution['skill_result']
         if call['capability_id'] != capability or (result['status'] != 'completed'
@@ -72,7 +97,9 @@ def repeated(view, capability, inputs, *, invocation=None):
             continue
         if capability == 'proposal.design.review' and result['outputs'].get('accepted') is not False:
             continue
-        if signature(view, capability, call['inputs']) == current:
+        if spec_sha is not None and not _reusable_statement(view, call, result, spec_sha):
+            continue
+        if signature(view, capability, call['inputs'], exact_need=spec_sha is not None) == current:
             return dict(source_invocation_id=call['invocation_id'], action_signature_sha256=digest(current),
                 reason='The same scientific action already used these materials and obligations.')
     return None

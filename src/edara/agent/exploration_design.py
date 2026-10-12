@@ -168,6 +168,15 @@ def native_policy_messages(state, policy_view):
     from .contracts import canonical_json_bytes
     system, prompt = policy_messages(policy_view)
     body = json.loads(prompt)
+    from .condition_aware_proposal import composition_enabled
+    if composition_enabled(state):
+        body['targeted_evidence_instruction'] = (
+            'For supplementation, identify the concrete atom or reviewed evidence need and the admission, '
+            'candidate, or method decision new evidence could change. A new relation about another target, '
+            'rewritten prose, or another receipt is not progress on that need. Missing counterevidence does '
+            'not refute a direction; unresolved premises may enter the Proposal as explicit unknowns with '
+            'discriminating validation. Use only offered checkpoints and bounded actions; returned evidence '
+            'does not automatically close a review issue.')
     if any(a.get('evidence_need_schema') for a in policy_view['legal_actions']):
         from .policy_evidence_need import INSTRUCTION as need_instruction
         from .policy_evidence_need import INSTRUCTION_V2, SCHEMA_V2

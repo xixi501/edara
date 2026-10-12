@@ -73,7 +73,7 @@ def _statement_progress_fixture(monkeypatch):
                        status='open', gap_id='old', graph_sha256='a'*64, exhausted_query_ids=[])}
     gaps['new'] = dict(gaps['old'], gap_id='new', graph_sha256='b'*64, exhausted_query_ids=['q'])
     view = SimpleNamespace(source_manifest={'package_sources':dict(package_sources())},
-        get=lambda collection,key:gaps[key])
+        get=lambda collection,key:gaps.get(key) if collection == 'research_artifacts' else None)
     inputs = dict(atom_set_sha256='a'*64, evidence_plan_sha256='b'*64,
         parsed_index_sha256='c'*64, parsed_index_sha256s=['c'*64], evidence_gap_sha256='old')
     history = [dict(skill_invocation=dict(invocation_id='prior',capability_id='evidence.statement.extract',inputs=inputs),

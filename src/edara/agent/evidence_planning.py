@@ -37,14 +37,36 @@ def _coverage_accepted_pairs(coverage):
     )
 
 
+def _targeted_facts(workspace, coverage, gap):
+    """New source observations for this need, not new graph/receipt identities."""
+    from .research_evidence_contracts import (
+        validate_evidence_graph, validate_evidence_relation, validate_evidence_statement,
+    )
+    relevant = {
+        'direct_validation': {'supports', 'contradicts', 'bounds'},
+        'extension_transfer': {'extends', 'contradicts', 'bounds'},
+        'boundary_condition': {'bounds'},
+        'conflict_failure': {'contradicts'},
+    }[gap['required_relation']]
+    graph = validate_evidence_graph(workspace.read_json(coverage['graph_sha256']))
+    facts = set()
+    for sha in graph['accepted_relation_sha256']:
+        relation = validate_evidence_relation(workspace.read_json(sha))
+        if (relation['status'] != 'accepted' or relation['target_atom_id'] != gap['atom_id']
+                or relation['relation'] not in relevant):
+            continue
+        statement = validate_evidence_statement(workspace.read_json(relation['statement_sha256']))
+        facts.add((statement['document_text_sha256'], statement['char_start'], statement['char_end'],
+            statement['quote_sha256'], relation['target_atom_id'], relation['relation'], relation['requested_need']))
+    return facts
+
+
 def evidence_gap_query_revision_count(context, gap):
     """Return completed supplemental query plans for the current gap."""
 
-    from .research_capability_routing import execution_history
-
     key = (str(gap["atom_id"]), str(gap["required_relation"]))
     count = 0
-    for execution in execution_history(context.store):
+    for execution in _supplementation_history(context):
         call = execution["skill_invocation"]
         result = execution["skill_result"]
         if (call["capability_id"] != QUERY_PLAN_CAPABILITY
@@ -59,20 +81,39 @@ def evidence_gap_query_revision_count(context, gap):
     return count
 
 
+def _supplementation_history(context):
+    """A real replacement focus/plan starts a new need; prose changes do not."""
+    from .condition_aware_proposal import composition_enabled
+    from .research_capability_routing import execution_history
+    history = execution_history(context.store)
+    if composition_enabled(getattr(context.store, 'view', None)):
+        for index in range(len(history) - 1, -1, -1):
+            execution = history[index]
+            if (execution['skill_result']['status'] == 'completed'
+                    and execution['skill_invocation']['capability_id']
+                    in {ATOM_FOCUS_CAPABILITY, EVIDENCE_QUERY_CAPABILITY}):
+                return history[index + 1:]
+    return history
+
+
 def evidence_gap_query_revision_available(context, gap):
     return evidence_gap_query_revision_count(context, gap) < MAX_EVIDENCE_GAP_QUERY_REVISIONS
 
 
 def supplementation_exhausted(context):
     """Bound repeated unresolved coverage as well as query-only loops."""
-    from .research_capability_routing import execution_history
     from .policy_evidence_need import developing_pending
     if developing_pending(context.store.view):
         return False
 
+    from .condition_aware_proposal import composition_enabled
+    targeted = composition_enabled(context.store.view)
+    gap = current_gap(context) if targeted else None
+    if targeted and gap is None:
+        return False
     best_accepted = set()
     no_progress = 0
-    for execution in execution_history(context.store):
+    for execution in _supplementation_history(context):
         call, result = execution["skill_invocation"], execution["skill_result"]
         if (call["capability_id"] != EVIDENCE_COVERAGE_CAPABILITY
                 or result["status"] != "completed"):
@@ -80,7 +121,11 @@ def supplementation_exhausted(context):
         coverage = validate_evidence_coverage(
             context.workspace.read_json(result["outputs"]["coverage_sha256"])
         )
-        accepted = _coverage_accepted_pairs(coverage)
+        if targeted and not any(item['atom_id'] == gap['atom_id']
+                and gap['required_relation'] in item['required_relations'] for item in coverage['items']):
+            continue
+        accepted = (_targeted_facts(context.workspace, coverage, gap) if targeted
+                    else _coverage_accepted_pairs(coverage))
         if accepted - best_accepted:
             best_accepted.update(accepted)
             no_progress = 0
@@ -89,7 +134,7 @@ def supplementation_exhausted(context):
     if no_progress >= MAX_EVIDENCE_GAP_NO_PROGRESS_INSPECTIONS:
         return True
 
-    gap = current_gap(context)
+    gap = gap if targeted else current_gap(context)
     if gap is None:
         return False
     return not evidence_gap_query_revision_available(context, gap)
@@ -102,6 +147,7 @@ def _current_implementation(context):
     from .runtime import package_sources
     # Replay saved menus with their original implementation semantics.
     return manifest.get('package_sources', {}).get('agent/evidence_planning.py') in {package_sources()['agent/evidence_planning.py'],
+        'e203f6817fd492f45216c1a1c406ff27a0319e3948a0cff315ba4b46fca6e886',
         '978e3026ef59a543424f35f8d9a5a01aec754180fd6ada0cffc70b0b4047357f'}
 
 
@@ -195,7 +241,12 @@ def _statement_exhausted(context, node):
                       skill_spec_sha256=canonical_sha256(spec),
                       inputs=EvidenceGraphCoordinator().prepare_invocation(context, node))
     from .scientific_action_progress import repeated
-    return (repeated(view, EVIDENCE_STATEMENT_CAPABILITY, invocation['inputs']) is not None
+    from .condition_aware_proposal import composition_enabled
+    bound = composition_enabled(view)
+    if bound:
+        invocation['source_state_ref'] = view.state_ref.as_dict()
+    return (repeated(view, EVIDENCE_STATEMENT_CAPABILITY, invocation['inputs'],
+                    invocation=invocation if bound else None) is not None
             or exhausted_feedback(view, invocation) is not None
             or exhausted_operation(view, invocation) is not None)
 

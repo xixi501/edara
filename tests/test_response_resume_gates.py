@@ -47,3 +47,24 @@ def test_exhausted_stage_does_not_reenter_the_paid_policy_menu(monkeypatch):
     monkeypatch.setattr(admission, 'response_repair_available', exhausted)
     assert feedback.repair_choices(SimpleNamespace(store=SimpleNamespace(view=view))) == []
     assert checked == [request]
+
+
+def test_response_status_does_not_invent_legacy_parts(tmp_path, monkeypatch):
+    from edara.agent import engineering_repair as repair
+    from edara.agent.run_control import run_status
+    from edara.agent.proposal_repair_seed import RESPONSE_SEED
+    import control_fixture as f
+    with f.open_store(tmp_path/'run', create=True) as store:
+        f.setup(store, initialize=True)
+        window = dict(window_id='one-explicit-window', max_stage_remedies=1)
+        record = dict(schema_version=repair.RESPONSE_REPAIR, source_invocation_id='old',
+            capability_id='proposal.hypothesis.select', lineage_id='lineage',
+            superseded_call_ids=['saved-comparison'], helper_history=[],
+            seed=dict(schema_version=RESPONSE_SEED), response_window=window)
+        monkeypatch.setattr(repair, 'active_repair', lambda view:record)
+        monkeypatch.setattr(repair, 'pending_repair', lambda view:record)
+        status = run_status(store.view())['engineering_repair']
+        assert status['response_window'] == window
+        assert status['draft_status'] == 'unvalidated_development_feedback'
+        assert status['successor_status'] == 'not_started'
+        assert 'part_status' not in status and 'cumulative_part_attempts' not in status

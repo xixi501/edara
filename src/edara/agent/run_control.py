@@ -291,7 +291,7 @@ def run_status(view, *, fast=False):
     if closed_evaluations:
         result['closed_evaluations'] = [dict(evaluation_id=row['evaluation_id'], reason=row['reason'],
             unsent_calls=row['unsent_calls'], charges_and_reservations_preserved=True) for row in closed_evaluations]
-    from .engineering_repair import active_repair, pending_repair, seed_for_invocation
+    from .engineering_repair import active_repair, pending_repair, seed_for_invocation, RESPONSE_REPAIR
     repair = active_repair(view)
     if repair is not None:
         pending = pending_repair(view)
@@ -301,10 +301,13 @@ def run_status(view, *, fast=False):
             and seed_for_invocation(view,view.read_object(ref)['invocation']) == repair['seed']]
         call = None if not successor else successor[-1]
         execution = None if call is None else view.get('executions',call['invocation_id'])
-        rows = {e['row']['call_id']:e['row'] for e in repair['seed']['entries']}
-        states = {e['row']['node_id']:('validated' if e['reusable'] else 'unvalidated')
-            for e in repair['seed']['entries']}
-        if call is not None:
+        response_repair = repair['schema_version'] == RESPONSE_REPAIR
+        rows, states = {}, {}
+        if not response_repair:
+            rows = {e['row']['call_id']:e['row'] for e in repair['seed']['entries']}
+            states = {e['row']['node_id']:('validated' if e['reusable'] else 'unvalidated')
+                for e in repair['seed']['entries']}
+        if call is not None and not response_repair:
             drafts = [(view.version_sequence('proposal_drafts',key),view.read_object(ref))
                 for key,ref in view.references('proposal_drafts')
                 if view.read_object(ref).get('invocation_id') == call['invocation_id']]
@@ -319,10 +322,15 @@ def run_status(view, *, fast=False):
             successor_invocation_id=None if call is None else call['invocation_id'],
             successor_status='not_started' if call is None else 'pending' if execution is None
                 else execution['skill_result']['status'],
-            preserved_received_calls=repair['superseded_call_ids'],part_status=states,
-            cumulative_part_attempts=counts,cumulative_extra_attempts=sum(int(row['extra']) for row in rows.values()),
+            preserved_received_calls=repair['superseded_call_ids'],
             inherited_helper_rounds=sum(h['invalid_round_count'] for h in repair['helper_history']),
             pending=pending is not None)
+        if response_repair:
+            result['engineering_repair']['response_window'] = repair['response_window']
+            result['engineering_repair']['draft_status'] = 'unvalidated_development_feedback'
+        else:
+            result['engineering_repair'].update(part_status=states, cumulative_part_attempts=counts,
+                cumulative_extra_attempts=sum(int(row['extra']) for row in rows.values()))
     from .effective_budget import captured_status
     from .retained_review import current as retained_review, consumption_complete
     retained = retained_review(view)

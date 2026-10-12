@@ -362,6 +362,9 @@ def batch_records(plan_ref, plan):
 
 
 def validate_result(value):
+    if isinstance(value, dict) and value.get('schema_version') == 'edara.agent-context-management/v6':
+        from .context_regeneration_encoding import validate
+        return validate(value)
     if isinstance(value, dict) and value.get('schema_version') in {'edara.agent-context-management/v4', 'edara.agent-context-management/v5'}:
         from .context_helper_v4 import validate_result as validate_helper_result
         return validate_helper_result(value)
@@ -391,6 +394,8 @@ CODECS = (PLAN_CODEC, ObjectCodec('context_batch', BATCH_SCHEMA, validate_batch)
           ObjectCodec('context_management', RESULT_SCHEMA, validate_result))
 from .context_helper_v4 import CODEC as HELPER_V4_CODEC, PROGRESS_CODEC as HELPER_PROGRESS_CODEC
 CODECS += (HELPER_V4_CODEC, HELPER_PROGRESS_CODEC)
+from .context_regeneration_encoding import CODEC as REGENERATION_ENCODING_CODEC
+CODECS += (REGENERATION_ENCODING_CODEC,)
 
 
 def management_results(view, plan_ref):
@@ -399,6 +404,9 @@ def management_results(view, plan_ref):
 
 
 def management_routes(view, plan_ref, plan):
+    from .context_regeneration_encoding import available, CAPABILITY
+    if available(view, plan_ref):
+        return (CAPABILITY,)
     from .context_list_batches import routes as list_routes, records as list_records
     alternatives = list_routes(view, plan_ref, plan)
     if list_records(view, plan_ref):
@@ -509,6 +517,9 @@ def execute_management(loop, turn):
     if len(choices) != 1:
         raise StateStoreError('Context management requires exactly one suspended execution.')
     _, plan_ref, plan = choices[0]
+    from .context_regeneration_encoding import CAPABILITY, execute as execute_encoding
+    if turn['selected_action']['capability_id'] == CAPABILITY:
+        return execute_encoding(loop, turn, plan_ref)
     from .context_list_batches import ROUTES, execute as execute_list
     if turn['selected_action']['capability_id'] in ROUTES:
         return execute_list(loop, turn, plan_ref, plan)
@@ -605,6 +616,10 @@ def execute_management(loop, turn):
 
 
 def managed_context(view, operation, *, system, prompt):
+    from .context_regeneration_encoding import context
+    encoded = context(view, operation, system=system, prompt=prompt)
+    if encoded is not None:
+        return encoded
     for key, ref in view.references('context_plans'):
         plan = view.read_object(ref)
         if plan['cause'] != 'input_capacity' or plan['operation_id'] != operation or view.reference('context_resolutions', key) is None:
@@ -616,6 +631,9 @@ def managed_context(view, operation, *, system, prompt):
 
 
 def validate_managed_request(view, request, captured):
+    from .context_regeneration_encoding import validate_request as validate_encoding
+    if validate_encoding(view, request, captured):
+        return True
     from .context_list_batches import validate_request as validate_list_request
     if validate_list_request(view, request, captured):
         return True
@@ -787,6 +805,10 @@ def validate_transition(view, batch):
         if view.reference(update.collection, update.key) is not None:
             raise StateStoreError('Context records cannot be overwritten.')
         record = view.read_object(update.value)
+        if record.get('schema_version') == 'edara.agent-context-management/v6':
+            from .context_regeneration_encoding import validate_transition as validate_encoding
+            validate_encoding(view, batch, record)
+            continue
         if (view.read_object(ObjectRef.parse(record['plan_ref']))['implementation'] in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}
                 and record.get('mode') not in {'list_split', 'list_continue', 'list_compact', 'reuse'}
                 and record.get('implementation') != 'reused-extractive-summary/v1'):

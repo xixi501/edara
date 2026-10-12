@@ -305,6 +305,8 @@ class ResearchEvidenceAgentKernel:
                   "capability_id": route or "agent.control.pause", "plan_node_id": node_id,
                   "description": ("Regenerate a complete compact object from the original inputs; preserve the truncated response and its cost."
                                   if route == 'context.output_compact' else
+                                  "Reencode the complete regeneration request losslessly using its already authorized encoding; preserve sources, limits and prior calls."
+                                  if route == 'context.reencode' else
                                   "Split only the next unfinished source-bound list partition; preserve the original research goal and completed work."
                                   if route == 'context.split' else
                                   "Execute the next frozen list partition with all shared constraints; retain its actual response and receipt."

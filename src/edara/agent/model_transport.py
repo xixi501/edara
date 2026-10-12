@@ -973,11 +973,18 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         if existing is None:
             managed = False
             input_managed = False
+            from .context_regeneration_encoding import context as reencoded_context, SCHEMA as ENCODING_RESOLUTION
+            encoded = reencoded_context(journal.store.view(), operation, system=system, prompt=prompt)
+            if encoded is not None:
+                input_managed = True
+                managed = context == encoded
             from .context_management import merged_prompt
             for key, ref in journal.store.view().references('context_plans'):
                 plan = journal.store.read_object(ref)
                 if (plan['cause'] == 'input_capacity' and plan['operation_id'] == operation and plan['system'] == system and plan['prompt'] == prompt
                         and journal.store.view().reference('context_resolutions', key) is not None):
+                    if journal.store.view().get('context_resolutions', key).get('schema_version') == ENCODING_RESOLUTION:
+                        continue
                     input_managed = True
                     managed = context_query(context) == merged_prompt(journal.store.view(), ref)
             if ':output:' in operation and not input_managed:

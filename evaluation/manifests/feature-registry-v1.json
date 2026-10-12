@@ -250,7 +250,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p222-candidate-id-delivery-engineering-v1.json",
         "schema_version": "edara.p222-candidate-id-delivery-engineering/v1",
-        "sha256": "a44722de1738dc43c892c95633ca7d4e60dceab0e42a82ae337b1bdafc838a7e",
+        "sha256": "6f651cbf79571aa0fcd71b9d9b1da25be93a84afee33bfc969624e883db1402e",
         "verdict": true,
         "verdict_field": "checks.p222_x10"
       },

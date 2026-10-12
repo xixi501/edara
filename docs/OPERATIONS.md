@@ -24,6 +24,8 @@ P222-X8 的 continuation 继承原生成子额度；查看 `scope_budget_summary
 
 已审计的旧终态不例行重扫；恢复保留目标前缀打开时必要的 Gate 校验。新冻结源码的最终 `store.verify()` 与保存证据重放合并一次。旧 source 的审计与后继审计分别绑定各自源码和 head，不能相互代替。
 
+已经建立 v8 后继、且问题综合已完成的候选输出故障，优先从准确停点原生 resume，不再次回退 Evidence 检查点刷新额度。将修复源码和执行记录冻结在新的独立目录，原 run 通过 `resume_implementation` 绑定源码并追加事件；保留原配置、执行 scope、祖先、已收响应和旧失败。生成 Rubrics envelope 的结构错误可归入既有有界输出修复，但存储错误和来源错误不能一并吞掉。新的 frozen 目录不代表新的 run 或 campaign，评价命令的 `--source-run` 必须指向实际继续追加的原生 run。
+
 新版恢复为 staging 创建运行目录外的新空临时审计缓存：投影重建先完整执行 Gate 并校验字节，紧接着的 opening audit 复用本次领域校验，只重复完整性检查。缓存绑定源码、validator、运行路径和 head；不导入旧审计 JSON，child 关闭后清理缓存。这不会改变已经冻结并启动的旧恢复过程。
 
 先通过定向测试，再冻结 package 源码、评测脚本、topic、config、材料清单与实际运行标识。Windows 原生解析使用仓库外 ASCII 路径；Campaign 测试需设置 `EDARA_TEST_ROOT` 为仓库外 D 盘路径，并经 `python tools/test_runner.py run -- ...` 执行。保留首次失败及修复后的补验，不能把补验写成一次全绿。

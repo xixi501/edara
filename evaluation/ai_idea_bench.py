@@ -19,6 +19,7 @@ CODE_REVISION = '4ea6390491a7452118092e170e1e4af6606481ae'
 SOURCE_SHA256 = '92a7bb707b9e65ca561c6639e2fcbbab14a2d961656a36e71f560f58fac9c238'
 SCHEMA = 'edara.ai-idea-bench-case/v1'
 SUBMISSION = 'edara.ai-idea-bench-submission/v2'
+SUBMISSION_V3 = 'edara.ai-idea-bench-submission/v3'
 SETTING = 'fixed-inspiration-fulltext-selected-proposal'
 
 
@@ -119,12 +120,13 @@ def bind_fulltexts(public, materials):
 
 ANCHOR_FIELDS = ('research_question', 'constraints', 'non_goals', 'success_conditions', 'uncertainties', 'gap')
 CANDIDATE_FIELDS = ('mechanism', 'intervention', 'observable_prediction', 'falsification_rule',
-                    'rival_explanation', 'scope', 'assumptions', 'unknowns', 'material_uses')
+                    'rival_explanation', 'scope', 'assumptions', 'unknowns', 'material_uses', 'interactions')
 METHOD_FIELDS = ('mechanism', 'inputs', 'outputs', 'intervention_location', 'baseline_difference',
                  'formalism', 'excluded_complexity', 'preparation_requirements')
 # Scientific experiment fields are preserved, control-plane bindings are removed.
 PLAN_METADATA = {'schema_version', 'plan_id', 'candidate_sha256', 'method_sha256',
-                 'source_state_ref', 'scope_state_ref_sha256', 'policy_view_sha256', 'evidence_view_sha256'}
+                 'source_state_ref', 'scope_state_ref_sha256', 'policy_view_sha256', 'evidence_view_sha256',
+                 'comparison_sha256'}
 SOURCE_FIELDS = ('evidence_id', 'target_atom_id', 'relation', 'source_statement', 'source_quote')
 ATOM_FIELDS = ('mechanism', 'condition', 'expected_effect', 'source_quote', 'source_clause', 'limitation_notes')
 STATEMENT_FIELDS = ('statement_id', 'candidate_id', 'chunk_id', 'char_start', 'char_end', 'qualifiers')
@@ -173,13 +175,21 @@ def build_submission(view):
     from edara.agent.proposal_delivery import load_packet
     packet = load_packet(view)
     completion = packet['completion']
-    if (completion['schema_version'] != 'edara.research-proposal-completion/v1'
+    if (completion['schema_version'] not in {'edara.research-proposal-completion/v1', 'edara.research-proposal-completion/v2'}
             or completion['verdict'] != 'research_proposal_reviewed'
             or completion['review_status'] not in {'accepted', 'open_issues'}
             or completion['experiment_status'] != 'not_run'):
         raise StateStoreError('A reviewed research proposal without executed experiments is required.')
     projected = project_packet_unchecked(packet)
-    return dict(schema_version=SUBMISSION, source_state_ref=packet['state_ref'],
+    composition = completion['schema_version'] == 'edara.research-proposal-completion/v2'
+    if composition:
+        materials = packet['materials']
+        if (materials['candidate']['schema_version'] != 'edara.hypothesis-candidate/v3'
+                or materials['experiment_plan']['schema_version'] != 'edara.research-proposal-plan/v2'
+                or materials['comparison']['schema_version'] != 'edara.hypothesis-comparison/v2'
+                or materials['experiment_plan']['comparison_sha256'] != digest(materials['comparison'])):
+            raise StateStoreError('Composition delivery has an inconsistent native version or comparison binding.')
+    submission = dict(schema_version=SUBMISSION_V3 if composition else SUBMISSION, source_state_ref=packet['state_ref'],
         native_packet_sha256=digest(packet), material_refs=completion['material_refs'],
         review_status=completion['review_status'], experiment_status='not_run',
         selected_candidate_id=packet['materials']['candidate']['candidate_id'],
@@ -189,6 +199,9 @@ def build_submission(view):
         source_evidence=projected['source_evidence'],
         evaluation_unit='selected_complete_proposal', best_of_two=False,
         boundary='Internal comparison is a selection record, not an external best-of-two score.')
+    if composition:
+        submission['comparison_sha256'] = materials['experiment_plan']['comparison_sha256']
+    return submission
 
 
 def capture_submission(run_root):

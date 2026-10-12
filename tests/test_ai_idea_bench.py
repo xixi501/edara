@@ -183,3 +183,42 @@ def test_wire_whitelist_strips_extra_source_metadata(case):
     assert 'INTERNAL_' not in json.dumps(body)
     assert body['source_evidence']['entries'][0]['statement_context']['qualifiers'] == ['development-only']
     assert 'diagnostics' in wire[0]['content']
+
+
+def test_composition_submission_retains_science_and_hides_selection_binding_from_judges(case, monkeypatch):
+    p = packet()
+    p['completion']['schema_version'] = 'edara.research-proposal-completion/v2'
+    materials = p['materials']
+    materials['candidate'].update(schema_version='edara.hypothesis-candidate/v3', interactions=[
+        dict(from_use_id='use-sharing', to_use_id='use-main', affected_condition='Measured condition',
+            effect='Sharing can alter input error dependence.', justification='Check the joint distribution.', evidence_ids=['evidence-a'])])
+    materials['comparison']['schema_version'] = 'edara.hypothesis-comparison/v2'
+    binding = digest(materials['comparison'])
+    materials['experiment_plan'].update(schema_version='edara.research-proposal-plan/v2', comparison_sha256=binding,
+        interaction_tests=[dict(from_use_id='use-sharing', to_use_id='use-main', test='Measure post-sharing covariance.',
+            supports='Low covariance.', falsifies='High covariance.', inconclusive='Insufficient observations.')])
+    monkeypatch.setitem(sys.modules, 'edara.agent.proposal_delivery', SimpleNamespace(load_packet=lambda view: p))
+    submission = bench.build_submission('native-loader-fixture')
+    assert submission['schema_version'] == bench.SUBMISSION_V3
+    assert submission['comparison_sha256'] == binding
+    assert submission['output']['Motivation']['hypothesis']['interactions'] == materials['candidate']['interactions']
+    assert submission['output']['Experiment']['experiment_plan']['interaction_tests'] == materials['experiment_plan']['interaction_tests']
+    public, private = bench.prepare_case(case)
+    for metric in judging.METRICS:
+        wire = json.dumps(judging.judge_messages(public, private, submission, metric))
+        assert binding not in wire and 'INTERNAL_' not in wire and 'open_issues' not in wire
+    materials['experiment_plan']['comparison_sha256'] = 'f'*64
+    with pytest.raises(StateStoreError, match='comparison binding'):
+        bench.build_submission('native-loader-fixture')
+
+
+def test_received_but_uncommitted_response_cannot_be_exported(monkeypatch):
+    from edara.agent.run_control import CompletionMaterialsUnavailable
+    calls = []
+    def uncommitted(view):
+        calls.append(view)
+        raise CompletionMaterialsUnavailable('No committed independent Review; compose response is only received.')
+    monkeypatch.setitem(sys.modules, 'edara.agent.proposal_delivery', SimpleNamespace(load_packet=uncommitted))
+    with pytest.raises(CompletionMaterialsUnavailable):
+        bench.build_submission(dict(received_compose_response=packet()))
+    assert len(calls) == 1

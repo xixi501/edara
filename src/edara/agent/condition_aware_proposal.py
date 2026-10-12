@@ -39,3 +39,8 @@ def composition_enabled(view):
         return False
     config = effective(view)
     return config is not None and config['schema_version'] == CONFIG_V2
+
+
+def composition_port(port):
+    config = getattr(port, 'condition_aware_proposal', None)
+    return config is not None and config['schema_version'] == CONFIG_V2

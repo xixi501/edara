@@ -202,6 +202,10 @@ class _ProposalModelPort:
             if not independent:
                 instruction += rubric_path_instruction(
                     self.explicit_rubric_paths or self.condition_aware_proposal is not None, bundled=bundled)
+                from .condition_aware_proposal import composition_port
+                if composition_port(self):
+                    instruction += (' Detailed alignment claims are permitted only for att-01 and dat-01. '
+                                    'For every other criterion return claims: [].')
             if part:
                 instruction += (' Alignment paths must name persistent authored fields, not the root, scientific_manifest, '
                     'procedure_manifest, item_manifest or changed_fields. Name individual rows for items and procedures; '
@@ -380,25 +384,35 @@ class ProposalModelProposer(_ProposalModelPort):
 
     def compose_conditioned_hypotheses(self, *, anchor, evidence_view):
         from .proposal_condition_runtime import candidate_contract
+        from .condition_aware_proposal import composition_port
+        composition = composition_port(self)
         return self._call(system=_PROPOSER_SYSTEM, operation='compose_conditioned_hypotheses',
-            contract=candidate_contract(), inputs=dict(anchor=anchor, evidence_view=evidence_view),
+            contract=candidate_contract(composition=composition), inputs=dict(anchor=anchor, evidence_view=evidence_view),
             instruction='Produce exactly two substantively different hypotheses under this same problem and Evidence snapshot. '
                 'For each, identify the adopted mechanisms, their reviewed Evidence IDs, purpose, target context and '
                 'combination or transfer rationale. Copy source_condition exactly from the canonical atom. '
                 'Distinguish supported conditions, untested transfer assumptions and actual counterevidence. '
                 'Unknown conditions are allowed with a concrete verification. Neither candidate is selected yet. '
-                'Compare neither candidate with a fully expanded method; both must remain equally specified hypotheses.')
+                'Compare neither candidate with a fully expanded method; both must remain equally specified hypotheses.' +
+                (' Record identified directed interactions between adopted uses: can applying one mechanism change '
+                 'another mechanism\'s exact source_condition? Preserve both endpoint sources. interactions may be '
+                 'empty when none identified; the independent comparison will check every ordered pair.' if composition else ''))
 
     def revise_conditioned_hypothesis(self, *, anchor, evidence_view, candidates, comparison):
         from .proposal_condition_runtime import candidate_contract
+        from .condition_aware_proposal import composition_port
+        composition = composition_port(self)
         return self._call(system=_PROPOSER_SYSTEM, operation='revise_conditioned_hypothesis',
-            contract=candidate_contract(), inputs=dict(anchor=anchor, evidence_view=evidence_view,
+            contract=candidate_contract(composition=composition), inputs=dict(anchor=anchor, evidence_view=evidence_view,
                 candidates=candidates, comparison=comparison),
             instruction='Revise only revision_target_candidate_id according to the independent comparison. '
                 'Return its complete scientific payload and alignment. Do not rewrite the other candidate or '
                 'change the frozen problem and evidence. Address contradictions by an actual scoped claim, '
                 'method change or boundary-study question; changing a status label is not a scientific revision. '
-                'This is the only targeted revision permitted.')
+                'This is the only targeted revision permitted.' +
+                (' Preserve stable use IDs for corresponding same-atom mechanisms; renaming, adding or deleting '
+                 'a use alone is not a scientific revision. Change the actual mechanism or target_context/adaptation/claim '
+                 'needed to address the specific conflict and update identified interactions.' if composition else ''))
 
     def compose_hypothesis(self, *, anchor, evidence_view, parent, trigger_reason):
         return self._call(
@@ -514,13 +528,17 @@ class ProposalModelReviewer(_ProposalModelPort):
             raise ValueError('Unsupported scientific review version.')
         self.review_version = review_version
 
-    def compare_hypotheses(self, *, anchor, evidence_view, candidates):
+    def compare_hypotheses(self, *, anchor, evidence_view, candidates, previous_candidates=None, previous_comparison=None):
         from .proposal_condition_runtime import comparison_contract
         from .proposal_contracts import _digest
+        from .condition_aware_proposal import composition_port
+        composition = composition_port(self)
+        parents = (dict(previous_candidates=previous_candidates, previous_comparison=previous_comparison)
+                   if composition and candidates['revision_round'] == 1 else {})
         return self._call(system=_REVIEWER_SYSTEM, operation='compare_hypotheses',
-            contract=comparison_contract(), inputs=dict(anchor=anchor, evidence_view=evidence_view,
+            contract=comparison_contract(composition=composition), inputs=dict(anchor=anchor, evidence_view=evidence_view,
                 candidates=candidates, revision_round=candidates['revision_round'],
-                candidate_refs={c['candidate_id']: _digest(c) for c in candidates['candidates']}),
+                candidate_refs={c['candidate_id']: _digest(c) for c in candidates['candidates']}, **parents),
             instruction='Independently check every adopted material use for both candidates against the original '
                 'conditions, supporting relations and counterevidence. Assess both under the exact same supplied '
                 'Rubrics criteria and choose by explained scientific merits, not list order. Unknown is allowed '
@@ -529,7 +547,18 @@ class ProposalModelReviewer(_ProposalModelPort):
                 'adaptation or claim field in full; an enum cannot invent a repair. Select one eligible candidate, '
                 'request one targeted revision of exactly one candidate only at revision_round=0, or stop. '
                 'Copy each candidate_sha256 from candidate_refs; never calculate or guess a hash. '
-                'The comparison concerns hypotheses before method expansion, not final Proposal quality.')
+                'The comparison concerns hypotheses before method expansion, not final Proposal quality.' +
+                (' Independently check EVERY ORDERED pair of distinct adopted use IDs, even when absent from '
+                 'author interactions; one-use candidates have []. Explain no_interaction concretely with '
+                 'affected_condition=null and resolution=none. Otherwise copy the to-use source_condition exactly '
+                 'and preserve Evidence from both endpoints. Unresolved single or pair contradicted prevents selection; '
+                 'no_interaction cannot cancel a single conflict. Unknown with a discriminating test remains eligible. '
+                 'Resolution basis must identify an endpoint use_id and quote its existing scientific field in full. '
+                 'At round1 compare previous_candidates and the actual previous_comparison: do not erase an unresolved '
+                 'conflict by relabeling it. A claimed repair must quote a changed corresponding endpoint field; '
+                 'unchanged pre-existing valid resolutions may remain. A retained old conflict cannot become '
+                 'no_interaction. Structural field changes do not establish scientific sufficiency; evaluate that '
+                 'independently and stop if neither candidate is eligible.' if composition else ''))
 
     @staticmethod
     def _contract(rules):

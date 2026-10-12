@@ -116,7 +116,7 @@ def validate_proposal_review_response(view, execution, batch):
             'evidence_view':workspace.read_json(call['inputs']['evidence_view_sha256'])}
     inputs.update(method=workspace.read_json(call['inputs']['method_sha256']),
                   experiment=workspace.read_json(call['inputs']['experiment_plan_sha256']))
-    if prepared['skill_spec']['skill_version'] == 'research-proposal-v1':
+    if prepared['skill_spec']['skill_version'] in {'research-proposal-v1', 'research-proposal-review-v2'}:
         from .proposal_delivery import read_selection
         from .proposal_rubrics import effective
         inputs['comparison'] = read_selection(workspace.read_json, call['inputs']['comparison_sha256'],
@@ -135,14 +135,15 @@ def validate_proposal_review_response(view, execution, batch):
             **budget_arguments(view, inputs['experiment'], at_state_ref=call['source_state_ref']))
     model_inputs = dict(inputs)
     model_inputs['evidence_view'] = contracts.build_proposal_model_input(inputs['evidence_view'])
-    proposal_delivery = prepared['skill_spec']['skill_version'] == 'research-proposal-v1'
+    proposal_delivery = prepared['skill_spec']['skill_version'] in {'research-proposal-v1', 'research-proposal-review-v2'}
     operation = 'review_research_proposal' if proposal_delivery else 'review_design'
     if proposal_delivery:
         from .proposal_rubrics import effective, stage_view
         from .proposal_delivery import enabled, bind_plan
         if not enabled(view) or prompt.get('proposal_rubrics') != stage_view(effective(view), 'review'):
             raise StateStoreError('Research proposal Review lost its frozen stage rules.')
-        bind_plan(inputs['experiment'], candidate=inputs['candidate'], method=inputs['method'], evidence_view=inputs['evidence_view'])
+        bind_plan(inputs['experiment'], candidate=inputs['candidate'], method=inputs['method'], evidence_view=inputs['evidence_view'],
+                  comparison=inputs['comparison'])
     if (request['messages'][0]['content']!=_REVIEWER_SYSTEM or prompt['inputs']!=model_inputs
             or prompt['operation'] != operation):
         raise StateStoreError('Proposal review request differs from its bound candidate and sources.')

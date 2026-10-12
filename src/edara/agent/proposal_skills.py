@@ -852,8 +852,8 @@ class MethodDesignSkill(_ProposalSkill):
             compensation_action=None,
         )
         if getattr(proposer, 'condition_aware_proposal', None) is not None:
-            from .condition_aware_proposal import SKILL_VERSION
-            self._spec = dict(self._spec, skill_version=SKILL_VERSION,
+            from .condition_aware_proposal import SKILL_VERSION, COMPOSITION_SKILL_VERSION, composition_port
+            self._spec = dict(self._spec, skill_version=COMPOSITION_SKILL_VERSION if composition_port(proposer) else SKILL_VERSION,
                 input_schema=dict(self._spec['input_schema'], comparison_sha256='sha256'))
             self._spec = build_skill_spec(**{k: v for k, v in self._spec.items()
                                             if k not in {'schema_version', 'skill_spec_id'}})

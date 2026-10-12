@@ -204,6 +204,8 @@ def validate_comparison(value):
               'hypothesis_set_sha256', 'rubrics_sha256', 'revision_round', 'assessments',
               'outcome', 'selected_candidate_id', 'rationale', 'revision_instructions'}
     fields.add('revision_target_candidate_id')
+    if isinstance(value, dict) and value.get('schema_version') == COMPARISON_V2:
+        fields.add('previous_comparison_sha256')
     raw = pc._exact(value, fields, 'Hypothesis comparison')
     if raw['schema_version'] not in {COMPARISON, COMPARISON_V2} or raw['outcome'] not in {'selected', 'revise', 'stop'}:
         raise ArtifactValidationError('Unsupported hypothesis comparison outcome.')
@@ -213,6 +215,12 @@ def validate_comparison(value):
         raise ArtifactValidationError('Comparison revision bound is invalid.')
     if raw['outcome'] == 'revise' and raw['revision_round'] != 0:
         raise ArtifactValidationError('Candidate revision allowance is exhausted.')
+    if raw['schema_version'] == COMPARISON_V2:
+        if raw['revision_round'] == 0:
+            if raw['previous_comparison_sha256'] is not None:
+                raise ArtifactValidationError('Initial comparison cannot invent a revision parent.')
+        else:
+            pc._sha(raw['previous_comparison_sha256'], 'Previous comparison')
     pc._text(raw['rationale'], 'Comparison rationale')
     pc._texts(raw['revision_instructions'], 'Comparison instructions', allow_empty=True)
     if raw['outcome'] == 'revise' and not raw['revision_instructions']:
@@ -280,6 +288,8 @@ def validate_comparison(value):
 
 
 def build_comparison(*, schema_version=COMPARISON, **fields):
+    if schema_version == COMPARISON_V2:
+        fields.setdefault('previous_comparison_sha256', None)
     return _build(schema_version, 'hypothesis-comparison', 'comparison_id', validate_comparison, fields)
 
 
@@ -345,6 +355,8 @@ def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics,
             raise ArtifactValidationError('Recomparison requires its actual parent candidate set.')
         previous_comparison = bind_comparison(previous_comparison, candidates=previous_candidates,
             anchor=anchor, evidence_view=evidence_view, rubrics=rubrics)
+        if pc._digest(previous_comparison) != comparison['previous_comparison_sha256']:
+            raise ArtifactValidationError('Recomparison changed its triggering comparison.')
         bind_revision(candidates, previous=previous_candidates, comparison=previous_comparison)
     if set(a['candidate_id'] for a in comparison['assessments']) != set(by_id):
         raise ArtifactValidationError('Comparison omitted or replaced a candidate.')
@@ -370,11 +382,14 @@ def bind_comparison(comparison, *, candidates, anchor, evidence_view, rubrics,
                 raise ArtifactValidationError('Resolution is not present in the assessed candidate.')
         if composition:
             bind_interaction_checks(assessment['interaction_checks'], candidate=candidate, evidence_view=evidence_view)
-            if candidates['revision_round'] == 1 and candidate not in previous_candidates['candidates']:
-                parents = [c for c in previous_candidates['candidates'] if c['candidate_id'] == candidate['parent_candidate_id']]
+            if candidates['revision_round'] == 1:
+                unchanged = candidate in previous_candidates['candidates']
+                parents = ([candidate] if unchanged else
+                    [c for c in previous_candidates['candidates'] if c['candidate_id'] == candidate['parent_candidate_id']])
                 if len(parents) != 1:
                     raise ArtifactValidationError('Recomparison lost the revised candidate parent.')
-                _substantive_revision(candidate, parents[0])
+                if not unchanged:
+                    _substantive_revision(candidate, parents[0])
                 prior_assessment = next(a for a in previous_comparison['assessments']
                     if a['candidate_id'] == parents[0]['candidate_id'])
                 _bind_revised_resolutions(assessment, candidate, parents[0], prior_assessment)
@@ -443,8 +458,6 @@ def _bind_revised_resolutions(assessment, candidate, previous, prior_assessment)
                            if row['status'] == 'contradicted' and row['resolution'] == 'none'})
     for row in assessment['checks'] + assessment['interaction_checks']:
         basis = row['resolution_basis']
-        if basis is None:
-            continue
         endpoints = [row['use_id']] if 'use_id' in row else list(_pair(row))
         # Existing valid resolutions need no new change. Only a claimed repair of
         # a previously unresolved conflict must point to this revision's change.
@@ -453,6 +466,11 @@ def _bind_revised_resolutions(assessment, candidate, previous, prior_assessment)
                 'pair', *(mapping[key]['use_id'] for key in endpoints))
             if key not in prior_conflicts:
                 continue
+            if row['status'] == 'contradicted' and row['resolution'] == 'none':
+                continue
+            if basis is None:
+                raise ArtifactValidationError('A previous unresolved conflict cannot disappear by changing its status label or no_interaction; '
+                    'preserve the conflict and cite an actual endpoint change as its resolution.')
             old = mapping[basis['use_id']]
             if not _changed(uses[basis['use_id']][basis['field']], old[basis['field']]):
                 raise ArtifactValidationError('Revision resolution must quote a changed corresponding endpoint field.')

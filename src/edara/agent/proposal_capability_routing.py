@@ -885,9 +885,12 @@ class ProposalDesignCoordinator:
                 comparison_sha256=out(parent, 'comparison_sha256'))
         if conditioned and capability == HYPOTHESIS_SELECT_CAPABILITY:
             source = dependency(HYPOTHESIS_COMPOSE_CAPABILITY)
+            from .condition_aware_proposal import composition_enabled
             return dict(anchor_sha256=inp(source, 'anchor_sha256'),
                 evidence_view_sha256=inp(source, 'evidence_view_sha256'),
-                hypothesis_set_sha256=out(source, 'hypothesis_set_sha256'))
+                hypothesis_set_sha256=out(source, 'hypothesis_set_sha256'),
+                **({'previous_comparison_sha256': inp(source, 'comparison_sha256')}
+                   if composition_enabled(context.store.view) else {}))
         if capability == EVIDENCE_BIND_CAPABILITY:
             from .native_proposal_state import binding_inputs
             return binding_inputs(context.store.view)

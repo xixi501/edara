@@ -34,14 +34,14 @@ def explicit_path_recovery(view,feedback):
 
 def validate_author_request(view, prepared, request):
     """Verify the standard and canonical evidence actually sent to the author."""
-    from .condition_aware_proposal import SKILL_VERSION, SKILL_VERSIONS
-    if prepared.get('skill_spec', {}).get('skill_version') in {SKILL_VERSION, 'research-proposal-v2'}:
+    from .condition_aware_proposal import SKILL_VERSION, SKILL_VERSIONS, COMPOSITION_SKILL_VERSION
+    if prepared.get('skill_spec', {}).get('skill_version') in {SKILL_VERSION, COMPOSITION_SKILL_VERSION, 'research-proposal-v2', 'research-proposal-v3'}:
         import json
         from .output_context import scientific_prompt
         from .output_correction_context import RUBRIC_PATH_ROOT, BUNDLED_RUBRIC_PATH_ROOT
         body = json.loads(scientific_prompt(view, request).split('\n<output_correction>', 1)[0])
         guidance = BUNDLED_RUBRIC_PATH_ROOT if body.get('operation') == 'compose_conditioned_hypotheses' else RUBRIC_PATH_ROOT
-        if guidance not in body.get('instruction', ''):
+        if body.get('operation') != 'compare_hypotheses' and guidance not in body.get('instruction', ''):
             raise StateStoreError('Condition-aware author v2 requires its explicit payload-relative Rubrics paths.')
     from .proposal_delivery import validate_author_request as validate_plan_request
     if validate_plan_request(view, prepared, request):
@@ -80,6 +80,10 @@ def validate_author_request(view, prepared, request):
         expected = {'candidate': read(call['inputs']['candidate_sha256'])}
         if 'comparison_sha256' in call['inputs']:
             expected['comparison'] = read(call['inputs']['comparison_sha256'])
+            if prepared.get('skill_spec', {}).get('skill_version') == COMPOSITION_SKILL_VERSION:
+                from .proposal_delivery import read_selection
+                expected['comparison'] = read_selection(read, call['inputs']['comparison_sha256'],
+                    candidate=expected['candidate'], evidence_view=evidence, rubrics=config['specification'])
         operation = 'design_method'
     else:
         parent = None

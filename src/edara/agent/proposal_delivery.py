@@ -133,8 +133,10 @@ def read_selection(read, comparison_sha256, *, candidate, evidence_view, rubrics
         raise StateStoreError('Selection record differs from its bound hash.')
     candidates = conditions.validate_set(read(comparison['hypothesis_set_sha256']))
     anchor = conditions.validate_anchor(read(candidates['anchor_sha256']))
+    from .proposal_condition_runtime import comparison_parent
+    parents = comparison_parent(read, candidates, comparison.get('previous_comparison_sha256') or pc.ZERO_SHA256)
     conditions.bind_comparison(comparison, candidates=candidates, anchor=anchor,
-                               evidence_view=evidence_view, rubrics=rubrics)
+                               evidence_view=evidence_view, rubrics=rubrics, **parents)
     if comparison['outcome'] != 'selected' or candidate['status'] != 'selected' or candidate['parent_candidate_id'] != comparison['selected_candidate_id']:
         raise StateStoreError('Downstream design must consume the actual selected candidate.')
     original = next(c for c in candidates['candidates'] if c['candidate_id'] == comparison['selected_candidate_id'])
@@ -173,7 +175,6 @@ def derive_completion(view):
             raise StateStoreError('Research proposal delivery lacks an active artifact.')
         return view.read_object(ref)
     candidate, method, plan, evidence = (read(hashes[k]) for k in ('candidate', 'method', 'experiment_plan', 'evidence_view'))
-    bind_plan(plan, candidate=candidate, method=method, evidence_view=evidence)
     selections = [e for e in executions if e['skill_invocation']['capability_id'] == HYPOTHESIS_SELECT_CAPABILITY
         and e['skill_result']['outputs'].get('selected_candidate_sha256') == hashes['candidate']]
     if len(selections) != 1:
@@ -187,8 +188,12 @@ def derive_completion(view):
     candidates = conditions.validate_set(read(hashes['candidates']))
     hashes['anchor'] = candidates['anchor_sha256']
     anchor = conditions.validate_anchor(read(hashes['anchor']))
-    conditions.bind_comparison(comparison, candidates=candidates, anchor=anchor,
-        evidence_view=evidence, rubrics=frozen_from_view(view)['specification'])
+    read_selection(read, hashes['comparison'], candidate=candidate, evidence_view=evidence,
+        rubrics=frozen_from_view(view)['specification'])
+    bind_plan(plan, candidate=candidate, method=method, evidence_view=evidence, comparison=comparison)
+    from .condition_aware_proposal import composition_enabled
+    if (plan['schema_version'] == PLAN_V2) != composition_enabled(view):
+        raise StateStoreError('Research plan contract differs from the frozen delivery profile.')
     if comparison['outcome'] != 'selected' or candidate['parent_candidate_id'] != comparison['selected_candidate_id']:
         raise StateStoreError('Delivered candidate is not the independently selected source.')
     original = next(c for c in candidates['candidates'] if c['candidate_id'] == comparison['selected_candidate_id'])
@@ -205,7 +210,8 @@ def derive_completion(view):
         review=ledger, review_sha256=hashes['issue_ledger'],
         receipt=read(ledger['reviewer_receipt_sha256']), capability=DESIGN_REVIEW_CAPABILITY,
         output_name='ledger_sha256', state_view=view)
-    return validate_completion(dict(schema_version=COMPLETION, source_state_ref=view.state_ref.as_dict(),
+    return validate_completion(dict(schema_version=COMPLETION_V2 if plan['schema_version'] == PLAN_V2 else COMPLETION,
+        source_state_ref=view.state_ref.as_dict(),
         material_refs={key: view.reference('research_artifacts', sha).as_dict() for key, sha in hashes.items()},
         verdict='research_proposal_reviewed', review_status='open_issues' if any(i['status'] == 'open' for i in ledger['issues']) else 'accepted',
         experiment_status='not_run'))
@@ -276,13 +282,17 @@ def validate_author_execution(view, batch, call, done):
     inputs = call['inputs']
     evidence = verify_sources(read(inputs['evidence_view_sha256']), view.read_object)
     payload, rows = rubrics.unpack_author(answers[0], evidence_ids=[r['evidence_id'] for r in evidence['evidence']])
-    pc._exact(payload, PAYLOAD_FIELDS, 'Research plan response')
-    expected = build_plan(**payload, candidate_sha256=inputs['candidate_sha256'],
+    from .condition_aware_proposal import composition_enabled
+    composition = composition_enabled(view)
+    pc._exact(payload, PAYLOAD_FIELDS_V2 if composition else PAYLOAD_FIELDS, 'Research plan response')
+    expected = build_plan(schema_version=PLAN_V2 if composition else PLAN,
+        **({'comparison_sha256': inputs['comparison_sha256']} if composition else {}),
+        **payload, candidate_sha256=inputs['candidate_sha256'],
         method_sha256=inputs['method_sha256'], evidence_view_sha256=inputs['evidence_view_sha256'])
     candidate, method = (read(inputs[k + '_sha256']) for k in ('candidate', 'method'))
-    read_selection(read, inputs['comparison_sha256'], candidate=candidate,
+    comparison = read_selection(read, inputs['comparison_sha256'], candidate=candidate,
         evidence_view=evidence, rubrics=rubrics.effective(view)['specification'])
-    bind_plan(expected, candidate=candidate, method=method, evidence_view=evidence)
+    bind_plan(expected, candidate=candidate, method=method, evidence_view=evidence, comparison=comparison)
     if read(done['outputs']['experiment_plan_sha256']) != expected or alignment['rows'] != rows:
         raise StateStoreError('Research plan changed the actual authored design or coverage.')
     rubrics.verify_alignment(alignment, stage=rubrics.stage_view(rubrics.effective(view), 'experiment'),

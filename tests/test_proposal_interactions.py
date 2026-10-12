@@ -123,6 +123,7 @@ def test_recomparison_binds_actual_parent_and_changed_resolution_field():
         lambda f: f['material_uses'][0].update(use_id='renamed-use', target_context='Mild shift only'))
     c.bind_revision(updated, previous=previous, comparison=prior)
     fields = composition_comparison_fields(anchor, view, updated)
+    fields['previous_comparison_sha256'] = pc._digest(prior)
     check = fields['assessments'][1]['checks'][0]
     check.update(status='contradicted', resolution='scope_restricted',
         resolution_basis=dict(use_id='renamed-use', field='target_context', quote='Mild shift only'))
@@ -132,6 +133,51 @@ def test_recomparison_binds_actual_parent_and_changed_resolution_field():
     use = updated['candidates'][1]['material_uses'][0]
     check['resolution_basis'] = dict(use_id=use['use_id'], field='claim', quote=use['claim'])
     with pytest.raises(ArtifactValidationError, match='changed corresponding endpoint'):
+        bind(fields, anchor, view, updated, previous_candidates=previous, previous_comparison=prior)
+
+
+@pytest.mark.parametrize('status', ['supported', 'unknown'])
+def test_revision_cannot_erase_prior_conflict_with_status_and_unrelated_mechanism_edit(status):
+    anchor, view, previous, prior, updated = revised_bundle(lambda f: f.update(mechanism=f['mechanism'] + ' Add a control.'))
+    fields = composition_comparison_fields(anchor, view, updated)
+    fields['previous_comparison_sha256'] = pc._digest(prior)
+    fields['assessments'][1]['checks'][0]['status'] = status
+    with pytest.raises(ArtifactValidationError, match='status label'):
+        bind(fields, anchor, view, updated, previous_candidates=previous, previous_comparison=prior)
+
+
+def test_unchanged_rival_cannot_erase_its_prior_conflict():
+    anchor, view, previous, prior, updated = revised_bundle(lambda f: f['material_uses'][0].update(target_context='Mild shift'))
+    prior_fields = {k: deepcopy(v) for k, v in prior.items() if k not in {'schema_version', 'comparison_id'}}
+    prior_fields['assessments'][0]['checks'][0]['status'] = 'contradicted'
+    prior = c.build_comparison(schema_version=c.COMPARISON_V2, **prior_fields)
+    fields = composition_comparison_fields(anchor, view, updated)
+    fields.update(previous_comparison_sha256=pc._digest(prior), selected_candidate_id=updated['candidates'][0]['candidate_id'])
+    fields['assessments'][0]['checks'][0]['status'] = 'supported'
+    fields['assessments'][1]['checks'][0]['status'] = 'contradicted'
+    with pytest.raises(ArtifactValidationError, match='status label'):
+        bind(fields, anchor, view, updated, previous_candidates=previous, previous_comparison=prior)
+
+
+def test_retained_pair_conflict_cannot_turn_into_no_interaction():
+    anchor, view, previous = composition_bundle()
+    fields = composition_comparison_fields(anchor, view, previous)
+    fields.update(outcome='revise', selected_candidate_id=None, revision_instructions=['Resolve sharing'],
+                  revision_target_candidate_id=previous['candidates'][1]['candidate_id'])
+    fields['assessments'][1]['interaction_checks'][0]['status'] = 'contradicted'
+    prior = bind(fields, anchor, view, previous)
+    old = previous['candidates'][1]
+    changed = {k: deepcopy(v) for k, v in old.items() if k not in {'schema_version', 'candidate_id'}}
+    changed.update(parent_candidate_id=old['candidate_id'], status='revised', revision=2,
+                   mechanism=old['mechanism'] + ' Add a control.')
+    candidate = c.build_candidate(schema_version=c.CANDIDATE_V3, **changed)
+    updated = c.build_set(schema_version=c.SET_V3, anchor_sha256=c.pc._digest(anchor), evidence_view_sha256=c.pc._digest(view),
+        candidates=[previous['candidates'][0], candidate], selected_candidate_id=None, revision_round=1,
+        parent_set_sha256=c.pc._digest(previous))
+    fields = composition_comparison_fields(anchor, view, updated)
+    fields['previous_comparison_sha256'] = c.pc._digest(prior)
+    fields['assessments'][1]['interaction_checks'][0].update(status='no_interaction', affected_condition=None, verification='')
+    with pytest.raises(ArtifactValidationError, match='no_interaction'):
         bind(fields, anchor, view, updated, previous_candidates=previous, previous_comparison=prior)
 
 

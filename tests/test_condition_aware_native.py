@@ -11,7 +11,7 @@ from edara.agent.task_state import CAPSULE_SCHEMA
 from test_condition_aware_runtime import CONFIG, authored
 
 
-def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch, *, recover=False, native_context=False):
+def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch, *, recover=False, native_context=False, composition=False):
     from edara.agent.native_proposal_state import NativeEvidenceBindSkill
     from edara.agent.proposal_skills import ProposalDesignCapabilityPack, PROPOSAL_CAPABILITIES
     from edara.agent.resume_state import ensure_implementation_binding
@@ -21,6 +21,7 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
     from test_proposal_conditions import bundle, comparison_fields
     from test_proposal_delivery import plan_for
     from proposal_fixture import FakeProposer
+    profile = dict(CONFIG, schema_version='edara.condition-aware-proposal-config/v2') if composition else CONFIG
 
     if recover:
         from edara.agent import stage_checkpoints as cp
@@ -32,7 +33,7 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
         from edara.agent.research_work_policy import FULL_POLICY
         from edara.agent.proposal_consumer import JOINT
         config = json.loads(store.read_blob(ObjectRef.parse(root['config_capsule'])))
-        config.update(condition_aware_proposal=CONFIG, proposal_rubrics=r.configuration(),
+        config.update(condition_aware_proposal=profile, proposal_rubrics=r.configuration(),
             work_policy=FULL_POLICY, proposal_consumer=JOINT)
         if recover:
             from edara.agent.campaign_budget import create_usd_campaign
@@ -58,7 +59,7 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
             reviewer = loop.registry.resolve('proposal.design.review').reviewer
             for port in (proposer, reviewer):
                 port.rubrics = r.configuration()
-                port.condition_aware_proposal = CONFIG
+                port.condition_aware_proposal = profile
             skills = [NativeEvidenceBindSkill(old.workspace, rubrics=r.configuration()),
                 *ProposalDesignCapabilityPack(old.workspace, proposer, reviewer).skills()]
             keep = {s.skill_spec['capability_id'] for s in skills}
@@ -106,8 +107,17 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
                     use = payload['material_uses'][0]
                     use.update(atom_id=row['target_atom_id'], evidence_ids=[row['evidence_id']],
                         source_condition=row['source_context']['atom']['technical_atom']['condition'])
+                    if composition:
+                        payload['material_uses'].append(dict(deepcopy(use), use_id='use-sharing', adaptation='Share cached information'))
+                        payload['interactions'] = []
                     answers.append(authored(payload))
                 return dict(candidates=answers)
+            if op == 'revise_conditioned_hypothesis' and composition:
+                candidate = next(c for c in inputs['candidates']['candidates']
+                    if c['candidate_id'] == inputs['comparison']['revision_target_candidate_id'])
+                payload = {k: deepcopy(v) for k, v in candidate.items() if k in CANDIDATE_FIELDS | {'interactions'}}
+                payload['material_uses'][1]['target_context'] = 'Share only after independent decisions are recorded'
+                return authored(payload)
             if op == 'design_method':
                 assert inputs['comparison']['selected_candidate_id'] == inputs['candidate']['parent_candidate_id']
                 return authored(FakeProposer().design_method()[0])
@@ -115,6 +125,11 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
                 assert inputs['comparison']['selected_candidate_id'] == inputs['candidate']['parent_candidate_id']
                 plan = plan_for(inputs['candidate'], inputs['method'], inputs['evidence_view'])
                 value = authored({k: v for k, v in plan.items() if k in d.PAYLOAD_FIELDS})
+                if composition:
+                    test = value['payload']['condition_tests'][0]
+                    value['payload']['condition_tests'] = [dict(test, use_id=u['use_id']) for u in inputs['candidate']['material_uses']]
+                    value['payload']['interaction_tests'] = [dict(from_use_id=a, to_use_id=b,
+                        **{k: v for k, v in test.items() if k != 'use_id'}) for a, b in sorted(c.ordered_pairs(inputs['candidate']['material_uses']))]
                 for row in value['alignment']: row['paths'] = ['/research_question']
                 return value
             return original_author(prompt)
@@ -125,6 +140,19 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
             seen.append((op, deepcopy(inputs)))
             if op == 'compare_hypotheses':
                 fields = comparison_fields(inputs['anchor'], inputs['evidence_view'], inputs['candidates'])
+                if composition:
+                    from test_proposal_interactions import composition_comparison_fields
+                    fields = composition_comparison_fields(inputs['anchor'], inputs['evidence_view'], inputs['candidates'])
+                    pair = fields['assessments'][1]['interaction_checks'][0]
+                    pair['status'] = 'contradicted'
+                    if inputs['revision_round'] == 0:
+                        fields.update(outcome='revise', selected_candidate_id=None, revision_instructions=['Delay shared information'],
+                            revision_target_candidate_id=inputs['candidates']['candidates'][1]['candidate_id'])
+                    else:
+                        assert inputs['previous_comparison']['outcome'] == 'revise'
+                        assert inputs['previous_candidates']['revision_round'] == 0
+                        pair.update(resolution='mechanism_revised', resolution_basis=dict(use_id='use-sharing', field='target_context',
+                            quote='Share only after independent decisions are recorded'))
                 return {k: v for k, v in fields.items() if k in COMPARISON_FIELDS}
             if op == 'review_research_proposal':
                 assert inputs['experiment']['experiment_status'] == 'not_run'
@@ -148,16 +176,24 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
         advance_to(loop, policy, 'proposal.design.review')
         loop.step(created_at=f.NOW, policy_model=policy)
         packet = d.load_packet(store.view())
-        if recover:
+        if recover or composition:
             from evaluation.ai_idea_bench import build_submission
-            assert build_submission(store.view())
+            submission = build_submission(store.view())
+            if composition:
+                assert submission['schema_version'] == 'edara.ai-idea-bench-submission/v3'
+                assert submission['comparison_sha256'] == c.pc._digest(packet['materials']['comparison'])
         assert packet['completion']['experiment_status'] == 'not_run'
         assert packet['completion']['review_status'] == 'open_issues'
         assert packet['materials']['issue_ledger']['issues'][0]['status'] == 'open'
         materials = packet['materials']
         assert materials['candidate']['parent_candidate_id'] == materials['candidates']['candidates'][1]['candidate_id']
         assert [op for op, _ in seen] == ['synthesize_problem', 'compose_conditioned_hypotheses',
-            'compare_hypotheses', 'design_method', 'design_research_plan', 'review_research_proposal']
+            'compare_hypotheses', *(['revise_conditioned_hypothesis', 'compare_hypotheses'] if composition else []),
+            'design_method', 'design_research_plan', 'review_research_proposal']
+        if composition:
+            assert materials['experiment_plan']['comparison_sha256'] == c.pc._digest(materials['comparison'])
+            assert len(materials['experiment_plan']['interaction_tests']) == 2
+            assert packet['completion']['schema_version'] == d.COMPLETION_V2
         assert not any('execution-card' in ref.object_schema for _, ref in store.view().references('research_artifacts'))
         from edara.agent.native_proposal_state import completion_status, target_completion
         completion = target_completion(store.view())
@@ -206,7 +242,7 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
             if node['node_id'] in retired)
         with pytest.raises((StateStoreError, CompletionMaterialsUnavailable)):
             d.load_packet(store.view())
-        if recover:
+        if recover or composition:
             with pytest.raises((StateStoreError, CompletionMaterialsUnavailable)):
                 build_submission(store.view())
         sends = [t.sends for t in transports]
@@ -215,3 +251,7 @@ def test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkey
         for transport in transports: monkeypatch.setattr(transport, 'obtain', no_send)
         assert store.verify()['verdict'] == 'passed'
         assert [t.sends for t in transports] == sends
+
+
+def test_native_composition_revision_delivery_export_and_saved_replay(tmp_path, monkeypatch):
+    test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch, composition=True)

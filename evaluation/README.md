@@ -2,6 +2,10 @@
 
 ## P222-X13：完整响应诊断与辅助开发归属
 
+当前输出恢复收敛轮仅做离线工程验证，不续跑案例或发送外评。原生截断测试必须经过响应和费用保存、context plan/决议、`:output:`、真实请求构造与 fake 发送，不能把预先修好的 `_captured` 输入当作路径覆盖。首次与补救的实际消息、编码、计数、哈希和参数都应可比较；诊断存储上限不改变实际请求表示。测试和补验分批记录。
+
+导出显式识别 `response-delivery/v1` 与 v2，保留固定 `response_task`、`response_attempt`、请求/响应引用和共同失败分类；不导出内部推理正文。H1/H2/joint 仍属于同一 `proposal.hypothesis.select`，不能拆出新的费用或重试账户。正文截断、仅推理截断、推理用量未知、完整返回但无最终答案及发送不确定分别显示；Gate 拦截不能算科学判断正确。真实停点仍为 #2218，无合格方案的六项外评仍为 `not_sent/no_verified_submission`。
+
 离线诊断复用运行时共同契约，分别记录表示/结构、来源/绑定、`not_checked` 和待核实科学问题；规范化的前后哈希、精确路径和原值可重算。可提交测试使用合成数据，真实输入与响应留在本地 run 外的诊断制品中。当前保存的完整比较响应六处 supported 空值规范化后通过结构和来源检查；这不支持其科学结论，也不构成已提交的选择。
 
 原生 `continuation/v9 → repair/v5.response_window` 的归属导出为 `ai-idea-bench-submission/v4`。它保留恢复来源、问题绑定和实际请求契约版本，明确标记 assisted development；旧 v2/v3 保持旧行为。Judge 白名单不包含内部自评分、Reviewer 结论或这些开发诊断。

@@ -329,9 +329,11 @@ class ResearchEvidenceAgentKernel:
                                context_plan_ref=plan_ref.as_dict())
         from .context_management import mechanical_action
         automatic = mechanical_action(view, management, actions)
+        from .context_reencoding_action import RULE as REENCODE_RULE
         return PreparedAgentTurn(plan_node=dict(node), legal_actions=tuple(actions),
                                  auto_action=automatic,
-                                 auto_rule_id='unique-context-list-action/v1' if automatic is not None else None,
+                                 auto_rule_id=(REENCODE_RULE if automatic['capability_id'] == 'context.reencode'
+                                               else 'unique-context-list-action/v1') if automatic is not None else None,
                                  obligation_state_sha256=obligation_state_sha256(obligations),
                                  obligation_state=obligations, materials=(), diagnostics=diagnostics)
 

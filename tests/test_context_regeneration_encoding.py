@@ -44,7 +44,8 @@ def test_reencoding_still_rejects_an_insufficient_frozen_window():
         encoding.reencode(oversized_snapshot(), state_ref=StateRef('fixture', 2, 'c'*64), input_limit=200)
 
 
-def test_native_reencoding_resumes_same_invocation_without_replacing_saved_calls(tmp_path, monkeypatch):
+@pytest.mark.parametrize('mechanical', [False, True])
+def test_native_reencoding_resumes_same_invocation_without_replacing_saved_calls(tmp_path, monkeypatch, mechanical):
     import control_fixture as f
     from test_agent_output_feedback import setup, attach_proposer, SCOPE
     from edara.agent.research_evidence_skills import TOPIC_FRAME_CAPABILITY
@@ -113,6 +114,36 @@ def test_native_reencoding_resumes_same_invocation_without_replacing_saved_calls
                 def get(self, collection, key):
                     return {} if collection == 'executions' else fixed_view.get(collection, key)
             assert not encoding.available(StaleView(), ref)
+            policy_failures = []
+            if mechanical:
+                from test_agent_output_feedback import Transport, PARAMETERS
+                from edara.agent.native_policy import NativePolicyModel
+                from edara.agent.context_management import mechanical_action
+                from edara.agent.context_reencoding_action import eligible, RULE
+                from edara.agent.plan_state import read_plan
+                action = dict(action_type='context_management', capability_id=encoding.CAPABILITY)
+                assert mechanical_action(store.view(), plan, [action]) is None
+                bad = json.dumps(dict(schema_version='edara.agent-skill-selection/v1',
+                    capability_id='proposal.hypothesis.select', reason_code='invalid_suspended_skill',
+                    material_ids=[], research_intent=None))
+                policy_transport = Transport(store, f.POLICY_IDENTITY, [bad]*3)
+                policy = NativePolicyModel(policy_transport, context_factory=f.context_factory, parameters=PARAMETERS)
+                for _ in range(4):
+                    loop.step(created_at=f.NOW, policy_model=policy)
+                assert loop.status()['reason_code'] == 'policy_output_stagnation'
+                policy_failures = deepcopy(feedbacks(store.view()))
+                assert len(policy_failures) == 3 and policy_transport.sends == 3
+                historical = store.view()
+                ensure_implementation_binding(store, sources={'agent/context_regeneration_encoding.py':'e'*64,
+                    'agent/context_reencoding_action.py':'f'*64},
+                    skill_specs=[loop.registry._skills[k].skill_spec for k in sorted(loop.registry._skills)], created_at=f.NOW)
+                assert mechanical_action(historical, plan, [action]) is None
+                assert not eligible(store.view(), plan, [action, action])
+                assert not eligible(store.view(), plan, [dict(action, capability_id='context.output_compact')])
+                loop.resume(created_at=f.NOW, verify=False)
+                prepared_turn = loop.kernel.prepare_turn(plan=read_plan(store.view()))
+                assert prepared_turn.auto_rule_id == RULE
+                assert prepared_turn.auto_action['capability_id'] == encoding.CAPABILITY
             loop.step(created_at=f.NOW, policy_model=policy)  # Zero-model representation resolution.
             row = store.view().get('context_resolutions', ref.sha256)
             assert row['schema_version'] == encoding.SCHEMA and transport.sends == 1
@@ -136,7 +167,9 @@ def test_native_reencoding_resumes_same_invocation_without_replacing_saved_calls
             executions = read_skill_executions(store.view())
             assert len(executions) == 1 and executions[0]['skill_result']['status'] == 'completed'
             assert executions[0]['skill_invocation']['invocation_id'] == store.read_object(ObjectRef.parse(plan['prepared_ref']))['invocation']['invocation_id']
-            assert transport.sends == 2 and not feedbacks(store.view())
+            assert transport.sends == 2 and feedbacks(store.view()) == policy_failures
+            if mechanical:
+                assert policy_transport.sends == 3
             from edara.agent.research_history import context_provenance
             report = next(item for item in context_provenance(store.view()) if item['plan_ref'] == ref.as_dict())
             assert report['results'][0]['call_id'] is None and report['calls'] == []

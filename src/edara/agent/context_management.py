@@ -717,8 +717,10 @@ def list_implementation(prepared):
 
 
 def mechanical_action(view, plan, actions):
-    if (plan['implementation'] != 'context-manager/v7' or len(actions) != 1
-            or actions[0]['capability_id'] not in {'context.split', 'context.continue_batch'}):
+    from .context_reencoding_action import eligible
+    list_action = (plan['implementation'] == 'context-manager/v7' and len(actions) == 1
+                   and actions[0]['capability_id'] in {'context.split', 'context.continue_batch'})
+    if not list_action and not eligible(view, plan, actions):
         return None
     from .policy_input_context import pending_catalogues
     from .model_recovery import active_calls

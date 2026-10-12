@@ -143,7 +143,8 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             actions=prepared.legal_actions,
             registry=self.registry,
         )
-        if safety_blockers and prepared.auto_rule_id == 'unique-context-list-action/v1':
+        if safety_blockers and prepared.auto_rule_id in {
+                'unique-context-list-action/v1', 'unique-context-reencode-action/v1'}:
             prepared = replace(prepared, auto_action=None, auto_rule_id=None)
         if safety_blockers:
             directions = [

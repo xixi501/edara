@@ -1,5 +1,9 @@
 # 配置、运行、恢复与审计
 
+## P222-X11：保留输入编码后续接比较
+
+若原生输出截断已经获准 `output_compact`，而完整再生输入因旧编码超过上限，可在新冻结源码的显式 resume 绑定后由 Policy 选择 `context.reencode`。该动作只重编码完整保存输入，零模型调用；随后仍执行原 operation、原模型、原预算和有限再生。不能从截断推理文本补写比较结论，不能覆盖旧响应或新建预算。生成 writer 退出后再导出和评分；最终审计在生成及外评账本均固定后合并一次。
+
 ## P222-X9：离线组合机制版本
 
 新任务使用显式 `edara.condition-aware-proposal-config/v2`；对应作者 `condition-aware-v3`、计划 `research-proposal-v3` 和 Review `research-proposal-review-v2`。只在新任务或正式兼容恢复中启用，不能改写活跃任务的配置或旧制品版本。本轮当前开发案例保持原冻结源码和配置；组合检查、目标相关进展及诊断工具在隔离工作区实施，收益需后续付费评测另行验证。

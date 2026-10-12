@@ -35,6 +35,15 @@ def main(argv=None):
     costs.add_argument('--history-run', type=Path, action='append', default=[])
     costs.add_argument('--config', type=Path, required=True)
     costs.add_argument('--output', type=Path, required=True)
+    diagnostic_preview = commands.add_parser('diagnostic-preview', help='Offline 54-call upper bound; no ledger or model calls.')
+    diagnostic_preview.add_argument('--config', type=Path, required=True)
+    diagnostic_preview.add_argument('--role', required=True)
+    diagnostic_preview.add_argument('--input-token-limit', type=int, required=True)
+    diagnostic_preview.add_argument('--context-token-limit', type=int, required=True)
+    diagnostic_preview.add_argument('--output', type=Path, required=True)
+    diagnostic_replay = commands.add_parser('diagnostic-replay', help='Score saved synthetic-diagnostic responses only.')
+    diagnostic_replay.add_argument('--saved', type=Path, required=True)
+    diagnostic_replay.add_argument('--output', type=Path, required=True)
     for command in ('preview', 'evaluate'):
         task = commands.add_parser(command)
         task.add_argument('--case', type=Path, required=True)
@@ -46,7 +55,17 @@ def main(argv=None):
             task.add_argument('--replay-only', action='store_true')
     args = parser.parse_args(argv)
     read = lambda path: json.loads(path.read_bytes())
-    if args.command == 'prepare':
+    if args.command in {'diagnostic-preview', 'diagnostic-replay'}:
+        from evaluation import proposal_diagnostics as diagnostic
+        cases = diagnostic.load_cases()
+        if args.command == 'diagnostic-preview':
+            result = diagnostic.preview_chain(cases, read(args.config), role=args.role,
+                input_token_limit=args.input_token_limit, context_token_limit=args.context_token_limit)
+        else:
+            result = diagnostic.replay_episodes(cases, diagnostic.load_reference(cases), read(args.saved))
+        freeze(args.output, result)
+        result = {k: v for k, v in result.items() if k not in {'calls', 'episodes', 'parameters'}}
+    elif args.command == 'prepare':
         public, private = bench.save_case(args.source, args.generation_dir, args.evaluation_dir, row_offset=0)
         result = dict(case_id=public['case_id'], row_offset=0, source_index=private['source_index'],
             references=len(public['references']), split='development')

@@ -37,9 +37,7 @@ def main(argv=None):
     costs.add_argument('--output', type=Path, required=True)
     diagnostic_preview = commands.add_parser('diagnostic-preview', help='Offline 54-call upper bound; no ledger or model calls.')
     diagnostic_preview.add_argument('--config', type=Path, required=True)
-    diagnostic_preview.add_argument('--role', required=True)
-    diagnostic_preview.add_argument('--input-token-limit', type=int, required=True)
-    diagnostic_preview.add_argument('--context-token-limit', type=int, required=True)
+    diagnostic_preview.add_argument('--role', default='scientific_reviewer')
     diagnostic_preview.add_argument('--output', type=Path, required=True)
     diagnostic_replay = commands.add_parser('diagnostic-replay', help='Score saved synthetic-diagnostic responses only.')
     diagnostic_replay.add_argument('--saved', type=Path, required=True)
@@ -59,8 +57,7 @@ def main(argv=None):
         from evaluation import proposal_diagnostics as diagnostic
         cases = diagnostic.load_cases()
         if args.command == 'diagnostic-preview':
-            result = diagnostic.preview_chain(cases, read(args.config), role=args.role,
-                input_token_limit=args.input_token_limit, context_token_limit=args.context_token_limit)
+            result = diagnostic.preview_chain(cases, read(args.config), role=args.role)
         else:
             result = diagnostic.replay_episodes(cases, diagnostic.load_reference(cases), read(args.saved))
         freeze(args.output, result)

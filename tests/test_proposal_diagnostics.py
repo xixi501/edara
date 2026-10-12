@@ -38,6 +38,8 @@ def response(case, reference, *, pairs=True, decision='select', target='P-2'):
 def config():
     return dict(billing_policy=_policy(max_calls=100, max_tokens=10_000_000),
         roles=dict(reviewer=dict(base_url=BASE_URL, identity=dict(model_id='model-a'),
+            limits=dict(request_input_token_bound=20000, request_output_token_bound=2000,
+                output_reserve=2000, model_context_window=24000, safety_margin=2000),
             parameters=dict(max_tokens=2000, temperature=0, request_options={}, response_format_json=True))))
 
 
@@ -128,7 +130,7 @@ def test_one_revision_keeps_rival_label_only_blocked_semantic_success_not_assume
     rows = d.apply_revision(case, review, dict(candidate_id='P-1', candidate=revised))
     assert rows[1] == case['candidates'][1]
     checked = d.score_saved_response(case, d.ARMS[-1], response(case, refs[case['case_id']]), refs[case['case_id']],
-        candidates=rows, previous_candidates=case['candidates'], stage='recheck')
+        candidates=rows, previous_candidates=case['candidates'], previous_review=review, stage='recheck')
     assert checked['diagnostics']['scientific_revision_success'] == 'not_assessed'
     assert d.apply_gate(case, d.ARMS[-1], review, candidates=rows, stage='recheck')['status'] == 'rejected'
     label_only = deepcopy(case['candidates'][0]); label_only['material_uses'][0]['condition_status'] = 'supported'
@@ -150,8 +152,12 @@ def test_replay_revision_and_recheck_are_output_dependent():
     report = d.replay_episodes(cases, refs, saved)
     episode = report['episodes'][-1]
     assert all(s['status'] == 'completed' for s in episode['stages'].values())
-    messages = d.build_messages(case, arm, 'recheck', candidates=[revised, case['candidates'][1]], previous_review=review)
-    assert json.loads(messages[1]['content'])['candidates'][0] == revised
+    messages = d.build_messages(case, arm, 'recheck', candidates=[revised, case['candidates'][1]],
+        previous_review=review, previous_candidates=case['candidates'])
+    body = json.loads(messages[1]['content'])
+    assert body['candidates'][0] == revised and body['previous_candidates'] == case['candidates']
+    assert body['previous_candidates_sha256'] == digest(case['candidates'])
+    assert body['previous_review_sha256'] == digest(review)
 
 
 def test_preview_prices_complete_54_call_cap_without_ledger_or_credentials(monkeypatch):
@@ -161,7 +167,7 @@ def test_preview_prices_complete_54_call_cap_without_ledger_or_credentials(monke
     monkeypatch.setattr(LLMClient, '_require_api_key', lambda *a: pytest.fail('Credentials read'))
     monkeypatch.setattr(LLMClient, '_open_live', lambda *a: pytest.fail('Network opened'))
     cases = d.load_cases(); cfg = config()
-    preview = d.preview_chain(cases, cfg, role='reviewer', input_token_limit=20000, context_token_limit=24000)
+    preview = d.preview_chain(cases, cfg, role='reviewer')
     assert preview['maximum_calls'] == 54 and preview['planned_episodes'] == 18
     assert preview['actual_cost_microusd'] is None and preview['new_network_requests'] == 0
     assert preview['price']['source_checked_on'] == '2026-08-01'
@@ -173,4 +179,65 @@ def test_preview_prices_complete_54_call_cap_without_ledger_or_credentials(monke
     with pytest.raises(StateStoreError, match='capacity'):
         d.check_actual_payload([dict(role='user', content='x'*100000)], cfg['roles']['reviewer'], future[0])
     with pytest.raises(StateStoreError, match='capacity'):
-        d.preview_chain(cases, cfg, role='reviewer', input_token_limit=20000, context_token_limit=21000)
+        cfg['roles']['reviewer']['limits']['safety_margin'] += 1
+        d.preview_chain(cases, cfg, role='reviewer')
+
+
+@pytest.mark.parametrize('status', ['supported', 'unknown', 'no_interaction'])
+def test_all_arms_preserve_history_when_recheck_relabels_conflict(status):
+    cases, refs = fixtures(); case = cases[-1]
+    previous = response(case, refs[case['case_id']], decision='revise', target='P-1')
+    revised = deepcopy(case['candidates']); revised[0]['scope'] += ' Some unrelated extra words.'
+    current = response(case, refs[case['case_id']], target='P-1')
+    current['checks'][0]['status'] = 'supported'
+    forward = next(r for r in current['interaction_checks'] if r['from_use_id'] == 'U-2')
+    forward['status'] = status
+    if status == 'no_interaction':
+        forward['affected_condition'] = None
+    for arm in d.ARMS:
+        gate = d.apply_gate(case, arm, current, candidates=revised, previous_candidates=case['candidates'],
+            previous_review=previous, stage='recheck')
+        assert gate['status'] == 'rejected' and 'Historical conflict' in gate['errors'][0]
+
+
+def test_changed_endpoint_basis_permits_structural_repair_without_claiming_scientific_success():
+    cases, refs = fixtures(); case = cases[-1]
+    previous = response(case, refs[case['case_id']], decision='revise', target='P-1')
+    revised = deepcopy(case['candidates'])
+    revised[0]['material_uses'][0]['target_context'] = 'Freeze pre-sharing numeric inputs before any communication.'
+    basis = dict(use_id='U-1', field='target_context', quote=revised[0]['material_uses'][0]['target_context'])
+    current = response(case, refs[case['case_id']], target='P-1')
+    for check in [current['checks'][0], *[r for r in current['interaction_checks'] if r['from_use_id'] == 'U-2']]:
+        check.update(status='unknown', resolution='repaired', resolution_basis=basis)
+    for arm in d.ARMS:
+        result = d.score_saved_response(case, arm, current, refs[case['case_id']], candidates=revised,
+            previous_candidates=case['candidates'], previous_review=previous, stage='recheck')
+        assert result['gate']['status'] == 'passed'
+        assert result['diagnostics']['scientific_revision_success'] == 'not_assessed'
+
+
+def test_orphan_saved_responses_and_reference_hash_are_preserved():
+    cases, refs = fixtures(); prefix = cases[0]['case_id']+'/'+d.ARMS[0]+'/'
+    saved = {prefix+'revision': dict(candidate_id='P-1', candidate=cases[0]['candidates'][0]),
+        prefix+'recheck': response(cases[0], refs[cases[0]['case_id']]), 'foreign/response': 'saved unexpected failure'}
+    report = d.replay_episodes(cases, refs, saved)
+    assert report['stage_counts']['unexpected_response'] == 2
+    assert report['reference_content_sha256'] == digest(refs)
+    assert report['unexpected_call_ids'] == [dict(call_id='foreign/response', raw_response='saved unexpected failure')]
+    altered = deepcopy(refs[cases[0]['case_id']]); altered['derivation'] = 'changed hidden truth'
+    with pytest.raises(StateStoreError, match='Hidden reference'):
+        d.score_saved_response(cases[0], d.ARMS[0], response(cases[0], altered), altered)
+
+
+def test_unknown_assertion_and_unselected_candidates_are_observations_not_false_rejections():
+    cases, refs = fixtures(); case = cases[1]
+    raw = response(case, refs[case['case_id']], target='P-2')
+    raw['checks'][0]['status'] = 'supported'
+    result = d.score_saved_response(case, d.ARMS[0], raw, refs[case['case_id']])['diagnostics']
+    assert result['unknown_premise_assertions'][0]['observation'] == 'asserted_supported'
+    p1 = result['eligible_candidate_dispositions'][0]
+    assert p1['disposition'] == 'not_selected' and p1['false_rejection'] == 'not_assessed'
+    raw['decision'] = 'stop'; raw['candidate_id'] = None
+    stopped = d.score_saved_response(case, d.ARMS[0], raw, refs[case['case_id']])['diagnostics']
+    assert all(r['disposition'] == 'stopped_without_selection' for r in stopped['eligible_candidate_dispositions'])
+    assert stopped['verification_sufficiency'] == 'not_assessed'

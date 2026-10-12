@@ -1,5 +1,6 @@
 """One source-bound lossless representation resolution for output regeneration."""
 from copy import deepcopy
+import json
 
 from .store_v2 import CommitBatch, ObjectCodec, ObjectRef, StateRef, StateStoreError, StateUpdate, digest
 from .context_encoding import capsule_body, render_wire_body
@@ -8,6 +9,7 @@ from .research_memory import ContextBudgetExceeded, validate_context_capsule
 
 SCHEMA = 'edara.agent-context-management/v6'
 TRANSFORM = 'edara.context-regeneration-encoding/v1'
+TRANSFORM_V2 = 'edara.context-regeneration-encoding/v2'
 CAPABILITY = 'context.reencode'
 REF_FIELDS = ('prepared_ref', 'output_plan_ref', 'output_resolution_ref', 'source_call_ref',
               'source_request_ref', 'source_response_ref', 'source_context_ref', 'implementation_ref')
@@ -24,10 +26,18 @@ def enabled(view):
             and 'agent/context_regeneration_encoding.py' in row['package_sources'])
 
 
-def reencode(snapshot, *, state_ref, input_limit):
-    """Preserve even the query string, rather than parsing or summarizing it."""
+def reencode(snapshot, *, state_ref, input_limit, transform=TRANSFORM):
+    """Old transforms retain text; v2 decodes the verified outer JSON once."""
     from .research_context import request_token_upper_bound
     body = capsule_body(snapshot)
+    if transform == TRANSFORM_V2:
+        if not isinstance(body.get('query'), str):
+            raise StateStoreError('Prospective regeneration requires the saved outer JSON string.')
+        body = dict(body, query=json.loads(body['query']))
+        if not isinstance(body['query'], dict) or set(body['query']) != {'original_request', 'output_instruction'}:
+            raise StateStoreError('Prospective regeneration changed the original wrapper.')
+    elif transform != TRANSFORM:
+        raise StateStoreError('Unknown regeneration representation transform.')
     wire, referenced = render_wire_body(body, encoding=WIRE_ENCODING)
     value = deepcopy(snapshot)
     value.update(schema_version='edara.agent-context-capsule/v5', state_ref=state_ref.as_dict(),
@@ -40,6 +50,14 @@ def reencode(snapshot, *, state_ref, input_limit):
     value['retrieval_token_count'] = request_token_upper_bound([
         dict(role='user', content=render_wire_body(retrieval, encoding=WIRE_ENCODING)[0])])
     if max(value['token_count'], value['retrieval_token_count']) > input_limit:
+        if transform == TRANSFORM_V2:
+            from .research_memory import response_capacity_diagnostic
+            value['token_limit'] = max(value['token_count'], value['retrieval_token_count'], input_limit)
+            value['retrieval_token_limit'] = max(value['retrieval_token_count'], input_limit)
+            value['capsule_sha256'] = digest({k: v for k, v in value.items() if k != 'capsule_sha256'})
+            captured = validate_context_capsule(value)
+            raise ContextBudgetExceeded('Complete regeneration still exceeds its frozen input bound.', management=dict(
+                snapshot=captured, capacity_diagnostic=response_capacity_diagnostic(captured, input_limit)))
         raise ContextBudgetExceeded('Complete regeneration still exceeds its frozen input bound.')
     value['capsule_sha256'] = digest({k: v for k, v in value.items() if k != 'capsule_sha256'})
     validate_context_capsule(value)
@@ -49,7 +67,7 @@ def reencode(snapshot, *, state_ref, input_limit):
     return value
 
 
-def source(view, plan_ref, *, unresolved=True):
+def source(view, plan_ref, *, unresolved=True, transform=None):
     from .context_management import pending_plans
     from .context_wire_policy import effective
     from .model_budget_state import context_budget_for_role
@@ -59,6 +77,12 @@ def source(view, plan_ref, *, unresolved=True):
     if not enabled(view):
         raise Unavailable('Implementation is not explicitly bound.')
     plan = view.read_object(plan_ref)
+    from .proposal_response_protocol import recovery_enabled, REQUEST_REPRESENTATION
+    from .proposal_delivery_admission import response_body
+    prospective = recovery_enabled(view) and response_body(plan['prompt']) is not None
+    transform = transform or (TRANSFORM_V2 if prospective else TRANSFORM)
+    if transform == TRANSFORM_V2 and not prospective:
+        raise Unavailable('Structured regeneration requires the explicit response delivery binding.')
     if (plan['cause'] != 'input_capacity' or ':output:' not in plan['operation_id']
             or not isinstance(plan.get('snapshot'), dict)):
         raise Unavailable('Only a captured output-regeneration input plan is supported.')
@@ -106,7 +130,11 @@ def source(view, plan_ref, *, unresolved=True):
             or context_budget_for_role(view, plan['role']) != plan['budget']):
         raise Unavailable('The original encoding, identity or frozen budget is not authorized.')
     first = min(plans_for(view, original), key=lambda item: item[1]['state_ref']['sequence'])[1]
-    expected = canonical_json_bytes(dict(original_request=capsule_body(first['snapshot']),
+    original_body = capsule_body(first['snapshot'])
+    parsed = response_body(first['prompt'])
+    if parsed is not None:
+        original_body = dict(original_body, query=parsed)
+    expected = canonical_json_bytes(dict(original_request=original_body,
                                          output_instruction=INSTRUCTION)).decode().strip()
     body = capsule_body(plan['snapshot'])
     if (not isinstance(body['query'], str) or body['query'] != expected
@@ -114,7 +142,7 @@ def source(view, plan_ref, *, unresolved=True):
             or plan['snapshot']['role'] != plan['role']
             or plan['snapshot']['model_identity'] != plan['budget']['model_identity']):
         raise Unavailable('Regeneration must retain its complete original query string and sources.')
-    captured = reencode(plan['snapshot'], state_ref=view.state_ref, input_limit=plan['budget']['input_limit'])
+    captured = reencode(plan['snapshot'], state_ref=view.state_ref, input_limit=plan['budget']['input_limit'], transform=transform)
     binding = dict(prepared_ref=plan['prepared_ref'], output_plan_ref=out_ref.as_dict(),
         output_resolution_ref=resolution_ref.as_dict(),
         source_call_ref=view.reference('model_calls', out['call_id']).as_dict(),
@@ -122,6 +150,9 @@ def source(view, plan_ref, *, unresolved=True):
         source_context_ref=request['context_ref'],
         implementation_ref=view.reference('resume_implementation', 'current').as_dict(),
         dependency_refs=dependencies, decoded_sha256=digest(body), template_capsule_sha256=captured['capsule_sha256'])
+    if transform == TRANSFORM_V2:
+        binding.update(request_representation=REQUEST_REPRESENTATION,
+            encoded_decoded_sha256=digest(capsule_body(captured)))
     return plan, binding, captured
 
 
@@ -135,26 +166,32 @@ def available(view, plan_ref):
 
 def record(view, plan_ref):
     _, binding, _ = source(view, plan_ref)
-    return dict(schema_version=SCHEMA, transform=TRANSFORM, mode='reencode', status='completed',
+    return dict(schema_version=SCHEMA, transform=TRANSFORM_V2 if 'request_representation' in binding else TRANSFORM,
+        mode='reencode', status='completed',
         state_ref=view.state_ref.as_dict(), plan_ref=plan_ref.as_dict(), call_id=None, binding=binding)
 
 
 def validate(value):
     if (not isinstance(value, dict) or set(value) != {'schema_version', 'transform', 'mode', 'status', 'state_ref', 'plan_ref', 'call_id', 'binding'}
-            or value['schema_version'] != SCHEMA or value['transform'] != TRANSFORM
+            or value['schema_version'] != SCHEMA or value['transform'] not in {TRANSFORM, TRANSFORM_V2}
             or value['mode'] != 'reencode' or value['status'] != 'completed' or value['call_id'] is not None):
         raise StateStoreError('Regeneration encoding resolution contract differs.')
     StateRef.parse(value['state_ref']); ObjectRef.parse(value['plan_ref'])
     b = value['binding']
-    if not isinstance(b, dict) or set(b) != set(REF_FIELDS) | {'dependency_refs', 'decoded_sha256', 'template_capsule_sha256'}:
+    extra = {'request_representation', 'encoded_decoded_sha256'} if value['transform'] == TRANSFORM_V2 else set()
+    if not isinstance(b, dict) or set(b) != set(REF_FIELDS) | {'dependency_refs', 'decoded_sha256', 'template_capsule_sha256'} | extra:
         raise StateStoreError('Regeneration encoding source bindings differ.')
+    if extra:
+        from .proposal_response_protocol import REQUEST_REPRESENTATION
+        if b['request_representation'] != REQUEST_REPRESENTATION:
+            raise StateStoreError('Regeneration encoding request representation differs.')
     for key in REF_FIELDS:
         ObjectRef.parse(b[key])
     if not isinstance(b['dependency_refs'], dict):
         raise StateStoreError('Regeneration encoding dependencies are missing.')
     for ref in b['dependency_refs'].values():
         ObjectRef.parse(ref)
-    for key in ('decoded_sha256', 'template_capsule_sha256'):
+    for key in ('decoded_sha256', 'template_capsule_sha256', *(('encoded_decoded_sha256',) if extra else ())):
         if not isinstance(b[key], str) or len(b[key]) != 64 or any(c not in '0123456789abcdef' for c in b[key]):
             raise StateStoreError('Regeneration encoding digest is invalid.')
     return value
@@ -202,7 +239,7 @@ def context(view, operation, *, system, prompt):
         if row != record(fixed, ref):
             raise StateStoreError('Regeneration encoding resolution lost its historical binding.')
         try:
-            _, binding, captured = source(view, ref, unresolved=False)
+            _, binding, captured = source(view, ref, unresolved=False, transform=row['transform'])
         except (Unavailable, ContextBudgetExceeded) as error:
             raise StateStoreError(str(error)) from error
         if (plan['system'] != system or plan['prompt'] != prompt

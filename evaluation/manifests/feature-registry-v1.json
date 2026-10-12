@@ -483,7 +483,10 @@
           "tests/test_response_request_preview.py::test_initial_preview_is_readonly_and_matches_actual_request",
           "tests/test_response_request_preview.py::test_remedy_keeps_one_complete_draft_and_checks_actual_larger_input",
           "tests/test_response_request_preview.py::test_saved_request_preview_preserves_old_context_and_parameters",
-          "tests/test_response_recovery_protocol.py"
+          "tests/test_response_recovery_protocol.py::test_delivery_classification_keeps_unknown_usage",
+          "tests/test_response_recovery_protocol.py::test_fixed_tasks_cannot_create_unbounded_retry_ids",
+          "tests/test_response_recovery_allowance.py::test_cross_stage_limit_and_unknown_send_are_shared",
+          "tests/test_response_recovery_allowance.py::test_capacity_grant_cannot_silently_expand_original_input"
         ],
         "historical_backtest": {
           "applicable": false,

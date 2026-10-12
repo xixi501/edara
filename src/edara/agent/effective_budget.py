@@ -334,10 +334,14 @@ def validate_transition(view, batch):
             if (continuation and continuation['schema_version'] == 'edara.checkpoint-continuation/v8'
                     and continuation['ownership_claim'] not in claims):
                 raise StateStoreError('Captured budget lost the continuation ownership claim.')
+            if (continuation and continuation['schema_version'] == 'edara.checkpoint-continuation/v9'
+                    and continuation['campaign_claim'] not in claims):
+                raise StateStoreError('Captured budget lost the response continuation ownership claim.')
         else:
             from .stage_checkpoints import latest_continuation
             continuation = latest_continuation(view)
-            if continuation and continuation['schema_version'] == 'edara.checkpoint-continuation/v8':
+            if continuation and continuation['schema_version'] in {
+                    'edara.checkpoint-continuation/v8', 'edara.checkpoint-continuation/v9'}:
                 raise StateStoreError('Proposal continuation requires inherited budget evidence.')
         if (set(evidence) != evidence_fields
                 or evidence['schema_version'] not in {EVIDENCE, EVIDENCE_V2} or evidence['campaign'] != config.get('campaign')

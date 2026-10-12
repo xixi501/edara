@@ -398,8 +398,9 @@ def _audit_model_consumption(view, batch, execution_ref):
     diagnostic_receipts = {ObjectRef.parse(ref).sha256 for item in feedback for ref in item['receipt_refs']}
     reused = {ObjectRef.parse(view.read_object(u.value)['receipt_ref']).sha256 for u in batch.updates if u.collection=='output_reuses'}
     from .engineering_repair import seed_for_invocation
+    from .proposal_repair_seed import RESPONSE_SEED
     seed = seed_for_invocation(view, prepared['invocation'])
-    if seed is not None:
+    if seed is not None and seed['schema_version'] != RESPONSE_SEED:
         # audit_composition above independently checks each inherited source.
         # Their receipts stay public; this execution charges only new calls.
         reused |= {entry['row']['receipt_sha256'] for entry in seed['entries']}

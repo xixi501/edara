@@ -744,10 +744,11 @@ def validate_control_transition(view, batch):
                 raise StateStoreError("Resume requires a paused run or an interrupted unsent connection.")
         elif (old['status'] == 'paused' and record['status'] == 'paused'
                 and record['reason_code'] == 'engineering_repair_restored'):
-            from .engineering_repair import CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_HELD, CONTINUATION_WIRE
+            from .engineering_repair import (CONTINUATION, CONTINUATION_PROGRESS,
+                CONTINUATION_HELD, CONTINUATION_WIRE, CONTINUATION_RESPONSE)
             repairs = [json.loads(view.read_blob(u.value)) for u in batch.updates
                        if u.collection == 'checkpoint_continuations']
-            if len(repairs) != 1 or repairs[0].get('schema_version') not in {CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_HELD, CONTINUATION_WIRE} or record['turn_id'] is not None:
+            if len(repairs) != 1 or repairs[0].get('schema_version') not in {CONTINUATION, CONTINUATION_PROGRESS, CONTINUATION_HELD, CONTINUATION_WIRE, CONTINUATION_RESPONSE} or record['turn_id'] is not None:
                 raise StateStoreError('Engineering repair pause requires its explicit continuation.')
         elif revision and record['status'] == 'paused' and record['reason_code'] == 'revision_requested':
             if old['status'] not in {'paused', 'completed'}:

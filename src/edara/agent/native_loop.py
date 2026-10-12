@@ -482,6 +482,16 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 audit_refs=batch.audit_refs, expected_head=source)
         else:
             committed = self.store.commit(source, batch)
+        if result['status'] == 'failed' and calls:
+            from .proposal_delivery_admission import response_repair_available
+            view = self.store.view()
+            last = view.get('model_calls', calls[-1])
+            request = view.read_object(ObjectRef.parse(last['request_ref']))
+            if response_repair_available(view, request) is False:
+                self.pause(created_at=created_at, reason_code='model_output_invalid',
+                    diagnostic=dict(error_type='response_remedy_exhausted',
+                        message='The stage remedy is exhausted; preserve the failed output and stop.'))
+                return self.store.head()
         from .research_revision import record_pending_autonomous_request
         if record_pending_autonomous_request(self.store, created_at=created_at):
             return self.store.head()

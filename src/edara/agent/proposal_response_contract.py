@@ -327,6 +327,8 @@ def diagnose_response(operation, value, *, inputs, rubrics=None, coverage_manife
         _add(not_checked, '/', 'artifact_build', 'Full artifact construction requires a structurally complete response.')
     elif not issues:
         _full_gate(operation, payload, inputs, rubrics, method_schema, issues, not_checked)
+    else:
+        _add(not_checked, '/', 'artifact_build', 'Final artifact construction is blocked by the listed independent binding errors.')
     return dict(schema_version=DIAGNOSTIC, operation=operation, issues=issues, not_checked=not_checked)
 
 

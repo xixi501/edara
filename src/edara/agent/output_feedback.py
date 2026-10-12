@@ -560,6 +560,12 @@ def repair_choices(context):
             continue
         if original is None or original['state']!='failed':
             continue
+        from .proposal_delivery_admission import response_repair_available
+        if value['call_ids']:
+            last = view.get('model_calls', value['call_ids'][-1])
+            request = view.read_object(ObjectRef.parse(last['request_ref']))
+            if response_repair_available(view, request) is False:
+                continue
         if 'proposal_scientific_revision_required' in value['errors']:
             continue
         from .scientific_action_progress import repeated as repeated_action

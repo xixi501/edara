@@ -538,10 +538,10 @@
           "P222-X8"
         ]
       },
-      "expected_behavior": "Use one explicit response rule set for comparison, Method, Plan and Review; collect diagnostics; normalize only equivalent representation; bound all stage remedies and preserve source, failure and cost ancestry.",
+    "expected_behavior": "Use one explicit response rule set for comparison, Method, Plan and Review; collect diagnostics; normalize only equivalent representation; bound all stage remedies and preserve source, failure and cost ancestry. Preview and dispatch must share the complete request construction path. Check each actual input against the unchanged capacity and budget, without a fixed speculative remedy reserve; a remedy is conditional on its own complete request fitting.",
       "feature_id": "P222-X13",
       "implementation": {
-        "boundary": "Four existing stages. Engineering tests passed and real continuation stopped before send; complete pre-apply capacity preview remains unresolved. No scientific completion or benefit claimed.",
+      "boundary": "Four existing stages. Complete request preview and actual-input admission are authorized follow-up work after the zero-send stop. Resume the same run, execution owner, response window and cumulative campaign; no new recovery module or allowance. Historical frozen results remain unchanged; no scientific completion or benefit claimed.",
         "commits": [
           "37785a391ed04cbbd887b8ab90abd32615018cc4",
           "0b12c50f254167d2130008ff102b9fe455ed6fa0",

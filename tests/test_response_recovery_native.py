@@ -94,7 +94,7 @@ def exercise_response_recovery(store, loop, policy, transports, install, author,
             writable=True, audit_on_open=False) as child:
         assert all(child.view().reference('model_calls', key) == ref for key, ref in source_refs.items())
         assert raw_payload(child.view(), source_call) == source_raw
-        record = child.view().get('checkpoint_continuations', result['branch_id'])
+        record = json.loads(child.read_blob(child.view().reference('checkpoint_continuations', result['branch_id'])))
         assert record['schema_version'] == repair.CONTINUATION_RESPONSE
         assert record['source_ancestor_scopes'] == []
         ancestors = cp.ancestor_scopes(child.view())

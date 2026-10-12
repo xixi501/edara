@@ -105,3 +105,19 @@ def test_upstream_documentation_is_not_endpoint_capacity(monkeypatch):
         schema_version=PROFILE_V2, roles=dict(scientific_reviewer=dict(verification='documented_pending_endpoint'))))))
     with pytest.raises(PartCapacityUnavailable, match='unverified_capacity'):
         admission.check_response_attempt(view, retry, dict(max_tokens=65536))
+
+
+def test_partial_output_growth_cannot_replace_the_required_full_capacity(monkeypatch):
+    view = setup(monkeypatch, [body()])
+    view.objects['call-0'].update(response_ref='response', usage={})
+    view.objects['request-0']['model_identity'] = dict(model_id='fixture')
+    view.read_blob = lambda ref: b'saved provider response'
+    monkeypatch.setattr('edara.agent.model_capacity.current_grant', lambda v: None)
+    monkeypatch.setattr('edara.agent.model_transport.read_provider_delivery', lambda *a, **k: (
+        dict(choices=[dict(finish_reason='length', message=dict(content=''))],
+             usage=dict(completion_tokens_details=dict(reasoning_tokens=32768))), None))
+    retry = body('full', 1)
+    retry['response_attempt'].update(kind='expand_output', previous_output_limit=32768)
+    with pytest.raises(PartCapacityUnavailable, match='no_capacity_gain'):
+        admission.check_response_attempt(view, retry, dict(max_tokens=41732))
+    admission.check_response_attempt(view, retry, dict(max_tokens=65536))

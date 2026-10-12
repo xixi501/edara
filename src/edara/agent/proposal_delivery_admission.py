@@ -302,7 +302,8 @@ def check_response_attempt(view, body, parameters):
     if classify_delivery(raw)['kind'] not in {'text_truncated', 'reasoning_only_truncated', 'empty_truncated'}:
         raise StateStoreError('Capacity remedy requires confirmed output truncation.')
     previous = request['parameters']
-    if parameters['max_tokens'] <= previous['max_tokens']:
+    required = min(65536, previous['max_tokens'] * 2)
+    if parameters['max_tokens'] <= previous['max_tokens'] or parameters['max_tokens'] < required:
         raise PartCapacityUnavailable('proposal_delivery_no_capacity_gain: use a fixed subtask instead of repeating the exhausted request.')
     if any(parameters[k] != v for k, v in previous.items() if k != 'max_tokens'):
         raise StateStoreError('Output recovery cannot silently change model sampling or reasoning settings.')

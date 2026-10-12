@@ -371,6 +371,7 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             self.network_transport.bind_execution(invocation['invocation_id'])
         feedback_updates, diagnostic_refs = (), ()
         escalation_updates = ()
+        bounded_response_stop = None
         from .research_memory import ContextBudgetExceeded
         try:
             from .output_feedback import exhausted_feedback, exhausted_operation
@@ -410,6 +411,12 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
             models = [m for m in self.model_ports if m.call_ids]
             if not models:
                 raise
+            from .proposal_response_protocol import recovery_enabled
+            if (invocation['capability_id'] == 'proposal.hypothesis.select'
+                    and 'fixed_comparison_incomplete' in error.errors
+                    and recovery_enabled(self.store.view())):
+                bounded_response_stop = dict(error_type='fixed_comparison_incomplete',
+                    message=error.errors['fixed_comparison_incomplete'])
             receipts = [r for m in models for r in m.receipts]
             diagnostic_refs = tuple(self.store.put_object('research_artifact', r) for r in receipts)
             usages = [u for m in models for u in m.usages]
@@ -482,6 +489,10 @@ No writer fallback, implicit provider creation, or unbounded run loop is provide
                 audit_refs=batch.audit_refs, expected_head=source)
         else:
             committed = self.store.commit(source, batch)
+        if bounded_response_stop is not None:
+            self.pause(created_at=created_at, reason_code='model_output_invalid',
+                diagnostic=bounded_response_stop)
+            return self.store.head()
         if result['status'] == 'failed' and calls:
             from .proposal_delivery_admission import response_repair_available
             view = self.store.view()

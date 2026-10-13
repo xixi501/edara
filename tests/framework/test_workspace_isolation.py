@@ -170,6 +170,18 @@ def test_targets_and_same_role_worker_contexts_are_independent(tmp_path):
         assert all(material in task.materials for material in repo.read_set(task.task_id))
 
 
+def test_existing_source_cannot_move_into_another_targets_authorization(tmp_path):
+    workspace = workspace_at(tmp_path)
+    repo = workspace.create_run("concurrent_evidence", "campaign")
+    before = repo.observe()
+    first, second = before.targets
+    source = first.materials[0].source_id
+    with pytest.raises(FrameworkError):
+        repo.put_material(source, "supported", "A revision mislabeled for another target.",
+                          target_id=second.target_id)
+    assert repo.observe() == before
+
+
 def test_dependency_check_and_science_write_exclude_a_competing_writer(tmp_path, monkeypatch):
     workspace = workspace_at(tmp_path)
     repo = workspace.create_run("supplement_supported", "campaign")

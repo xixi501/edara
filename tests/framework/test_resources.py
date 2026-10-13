@@ -94,6 +94,27 @@ def test_confirmed_not_sent_releases_reservation_and_slot(tmp_path):
     assert b.claim("b").status == "granted"
 
 
+@pytest.mark.parametrize("classification", ("unknown", "not_sent"))
+def test_recovery_keeps_the_original_attempt_failure_diagnostic(tmp_path, classification):
+    workspace = setup_workspace(tmp_path)
+    repo = workspace.create_run("supported", "campaign")
+    ledger = prepare(repo, "failed-attempt")
+    assert ledger.claim("failed-attempt").status == "granted"
+    original = "Original transport failure with its concrete provider detail."
+    getattr(ledger, classification)("failed-attempt", original)
+    before = ledger.rows()
+    amounts = ledger.summary()
+
+    recovered = ResourceLedger(RunRepository(Workspace(workspace.root), repo.run_id))
+    getattr(recovered, classification)("failed-attempt", "Generic recovery reclassification.")
+    assert recovered.rows() == before
+    assert recovered.summary() == amounts
+    with workspace.connection() as db:
+        attempts = db.execute("SELECT diagnostic FROM attempts WHERE operation_id=? ORDER BY number",
+                              ("failed-attempt",)).fetchall()
+    assert [row[0] for row in attempts] == [original]
+
+
 def test_settlement_is_idempotent_and_records_malformed_response_cost(tmp_path):
     workspace = setup_workspace(tmp_path)
     repo = workspace.create_run("supported", "campaign")

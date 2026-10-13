@@ -1,5 +1,6 @@
 """Authority, actual dependencies and call identities are checked at the boundary."""
 import ast
+import json
 from pathlib import Path
 
 import pytest
@@ -15,13 +16,26 @@ from edara.framework.storage.calls import CallJournal
 from edara.framework.storage.repository import ResearchStore
 
 
-def admitted_worker(store, calls, action="supplement"):
+def policy_prompt(task, observation, round_index):
+    return HumanMessage(content=json.dumps({
+        "role": "policy", "goal": task.goal,
+        "observation": observation.model_dump(mode="json"),
+        "legal_actions": list(Kernel().legal_actions(observation)),
+        "round_index": round_index,
+    }, sort_keys=True))
+
+
+def admitted_worker(store, calls, action="supplement", *, prepare_initial=True):
     draft = DecisionDraft(action=action, reason="Inspect the available evidence.")
     root = store.root_task()
-    calls.invoke("policy:0", root, [HumanMessage(content=draft.reason)], [],
+    observation = store.observe()
+    calls.invoke("policy:0", root, [policy_prompt(root, observation, 0)], [],
                  lambda: AIMessage(content=draft.model_dump_json()))
-    decision = store.record_decision(0, draft, store.observe(), calls.ids(root.task_id))
-    return Kernel().admit(decision, store)
+    decision = store.record_decision(0, draft, observation, calls.ids(root.task_id))
+    task = Kernel().admit(decision, store)
+    if prepare_initial:
+        store.read_material(task, "primary")
+    return task
 
 
 def bound_result(store, calls, task, *, read_supplement=True, source_ids=None):
@@ -77,6 +91,48 @@ def test_listing_does_not_claim_material_content_was_read(tmp_path):
         assert store.read_set(task.task_id) == initial
         store.read_material(task, "supplement")
         assert {ref.source_id for ref in store.read_set(task.task_id)} == {"primary", "supplement"}
+
+
+def test_authorization_alone_does_not_record_a_material_read(tmp_path):
+    with ResearchStore.create(tmp_path / "run", "supplement_supported") as store:
+        calls = CallJournal(store)
+        task = admitted_worker(store, calls, prepare_initial=False)
+        assert store.read_set(task.task_id) == ()
+        material = store.read_material(task, "primary")
+        assert material["text"]
+        assert {ref.source_id for ref in store.read_set(task.task_id)} == {"primary"}
+
+
+def test_policy_response_cannot_be_consumed_by_another_round(tmp_path):
+    with ResearchStore.create(tmp_path / "run", "supplement_supported") as store:
+        calls = CallJournal(store)
+        admitted_worker(store, calls)
+        before = store.delivery()
+        first = before.decisions[0]
+        draft = DecisionDraft(action=first.action, reason=first.reason)
+        with pytest.raises(FrameworkError):
+            store.record_decision(1, draft, store.observe(), calls.ids(store.root_task().task_id))
+        assert store.delivery() == before
+        assert len(calls.rows()) == 1
+
+
+def test_policy_response_cannot_be_attached_to_a_new_observation(tmp_path):
+    with ResearchStore.create(tmp_path / "run", "supplement_supported") as store:
+        calls = CallJournal(store)
+        task = store.root_task()
+        old_observation = store.observe()
+        draft = DecisionDraft(action="supplement", reason="Read the available evidence.")
+        calls.invoke("policy:0", task, [policy_prompt(task, old_observation, 0)], [],
+                     lambda: AIMessage(content=draft.model_dump_json()))
+        store.put_material("primary", "unknown", "New applicability evidence, not seen by Policy.")
+        new_observation = store.observe()
+        assert new_observation != old_observation
+        before = store.delivery()
+        with pytest.raises(FrameworkError):
+            store.record_decision(0, draft, new_observation, calls.ids(task.task_id))
+        assert store.delivery() == before
+        assert not store.delivery().decisions
+        assert not store.delivery().receipts
 
 
 @pytest.mark.parametrize("violation", ("unread_source", "false_reads", "other_task_response"))

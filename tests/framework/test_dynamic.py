@@ -2,8 +2,11 @@
 import json
 
 import pytest
+from langchain_core.messages import HumanMessage
+from langsmith.run_helpers import get_tracing_context
 
 from edara.framework.domain.kernel import Kernel
+from edara.framework.providers.fake import FakeResearchModel
 from edara.framework.runtime.graph import run
 from edara.framework.storage.calls import CallJournal
 from edara.framework.storage.repository import ResearchStore
@@ -77,6 +80,15 @@ def test_worker_reads_are_bound_and_evidence_does_not_close_issue(tmp_path):
 
         worker_rows = [row for row in calls.rows() if row["task_id"] == evidence.task_id]
         assert len(worker_rows) >= 3  # locate, read, then produce a draft
+        first_prompt = next(message["data"]["content"]
+                            for message in worker_rows[0]["request"]["messages"]
+                            if message["type"] == "human")
+        initial_materials = json.loads(first_prompt)["initial_materials"]
+        primary = next(ref for ref in evidence.dependencies if ref.source_id == "primary")
+        assert initial_materials == [{
+            "source_id": primary.source_id, "version": primary.version,
+            **store.blobs.get(primary.content),
+        }]
         actual_messages = json.dumps([row["request"] for row in worker_rows])
         assert "list_materials" in actual_messages
         assert "read_material" in actual_messages
@@ -96,3 +108,24 @@ def test_completed_run_is_replayable_without_new_calls(tmp_path):
         after = run(store, calls, Kernel(), resume=True)
         assert after == before
         assert calls.rows() == rows
+
+
+def test_policy_and_worker_disable_host_tracing_inside_model_context(tmp_path, monkeypatch):
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGCHAIN_TRACING_V2", "true")
+    original_generate = FakeResearchModel._generate
+    seen_roles = set()
+
+    def checked_generate(self, messages, *args, **kwargs):
+        # Check at the actual provider boundary, after entering the worker's
+        # independent Context. The autouse fixture also denies socket access.
+        assert get_tracing_context()["enabled"] is False
+        prompt = next(message for message in messages if isinstance(message, HumanMessage))
+        seen_roles.add(json.loads(prompt.content)["role"])
+        return original_generate(self, messages, *args, **kwargs)
+
+    monkeypatch.setattr(FakeResearchModel, "_generate", checked_generate)
+    with ResearchStore.create(tmp_path / "run", "supported") as store:
+        delivery = run(store, CallJournal(store), Kernel())
+        assert delivery.terminal_reason
+    assert seen_roles == {"policy", "design"}

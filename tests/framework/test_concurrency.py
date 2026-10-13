@@ -103,15 +103,14 @@ def test_v2_profiles_terminate_and_terminal_resume_adds_no_calls(tmp_path, profi
 
 
 _CRASH_PROCESS = r'''
-import asyncio, os, socket, sys
+import asyncio, os, sys
 sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent / "tests" / "framework"))
+from offline_guard import install_network_guard
+install_network_guard()
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
-def offline(*args, **kwargs):
-    raise AssertionError("child attempted network access")
-socket.socket.connect = offline
-socket.socket.connect_ex = offline
-socket.create_connection = offline
 from edara.framework.runtime.host import run
 from edara.framework.storage.async_calls import AsyncCalls
 from edara.framework.storage.workspace import Workspace, RunRepository
@@ -214,15 +213,14 @@ def test_only_one_control_process_can_own_a_run(tmp_path):
     repo = create_run(tmp_path)
     source = Path(__file__).resolve().parents[2] / "src"
     competitor = r'''
-import asyncio, os, socket, sys
+import asyncio, os, sys
 sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent / "tests" / "framework"))
+from offline_guard import install_network_guard
+install_network_guard()
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
-def offline(*args, **kwargs):
-    raise AssertionError("child attempted network access")
-socket.socket.connect = offline
-socket.socket.connect_ex = offline
-socket.create_connection = offline
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.runtime.host import run
 from edara.framework.storage.async_calls import AsyncCalls

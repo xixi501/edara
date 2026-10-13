@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 import multiprocessing
-import socket
-
 import pytest
+from offline_guard import install_network_guard
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.workspace import AccountLimits, Quote
@@ -239,11 +238,7 @@ def test_pause_blocks_new_claim_but_allows_received_call_to_settle(tmp_path):
 
 
 def _claim_child(path, run_id, operation_id, barrier, pipe):
-    def offline(*args, **kwargs):
-        raise AssertionError("child attempted network access")
-    socket.socket.connect = offline
-    socket.socket.connect_ex = offline
-    socket.create_connection = offline
+    install_network_guard()
     try:
         ledger = ResourceLedger(RunRepository(Workspace(path), run_id))
         barrier.wait(timeout=30)

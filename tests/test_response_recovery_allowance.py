@@ -28,6 +28,7 @@ def body(task='full', attempt=0, *, revision=0, stage='comparison', package='a'*
 
 
 def setup(monkeypatch, bodies, phases=None):
+    monkeypatch.setattr('edara.agent.proposal_response_protocol.delivery_version', lambda view: DELIVERY_V2)
     view = View(monkeypatch, [(op(i, 'source-'+str(i)), 'received' if phases is None else phases[i], json.dumps(b))
                              for i, b in enumerate(bodies)])
     for i in range(len(bodies)):

@@ -153,3 +153,61 @@ def test_saved_billing_and_timeout_use_decision_without_client_floor(monkeypatch
         assert client.request_wire_encoding == 'new'
     assert client.__dict__ == dict(timeout=900, billing_prompt_token_upper_bound=96000,
         billing_completion_token_upper_bound=32768, request_wire_encoding='old', request_capacity_decision=None)
+
+
+@pytest.mark.parametrize('operation', protocol.STAGES)
+def test_new_truncation_captures_full_source_under_v3_without_changing_saved_v2(monkeypatch, operation):
+    from test_response_request_encoding_v2 import capture
+    from edara.agent import output_context
+    from edara.agent.context_encoding import capsule_body
+    from edara.agent.store_v2 import StateRef
+    prompt = json.dumps(dict(operation=operation, response_contract={'schema_version': protocol.VERSION},
+        request_representation=protocol.REQUEST_REPRESENTATION, inputs={'condition': 'exact 未知 condition' * 70},
+        response_delivery=dict(schema_version=protocol.DELIVERY_V2, window_id='window', stage=protocol.STAGES[operation],
+            work_id=protocol.STAGES[operation]+':0', max_stage_remedies=protocol.STAGE_REMEDIES[protocol.STAGES[operation]], max_total_remedies=10)))
+    original = capture(prompt, 30000)
+    ref = SimpleNamespace(sha256='c'*64)
+    plan = dict(cause='output_truncated', operation_id='native:model:scientific_reviewer:0',
+        implementation='context-manager/v8', snapshot=original, prompt=prompt, call_id='call',
+        state_ref={'sequence': 1}, system=original['messages'][0]['content'], role='scientific_reviewer',
+        budget=dict(input_limit=30000, model_identity=original['model_identity'], tokenizer_identity=original['tokenizer_identity']))
+    class View:
+        state_ref = StateRef('fixture', 2, 'd'*64)
+        def references(self, group): return [('plan', ref)] if group == 'context_plans' else []
+        def get(self, group, key): return {'request_ref': 'request'}
+        def read_object(self, value): return {'parameters': {'max_tokens': 100}} if value == 'request' else plan
+        def reference(self, group, key): return ref
+    view = View()
+    monkeypatch.setattr(output_context, 'ObjectRef', SimpleNamespace(parse=lambda value: value))
+    monkeypatch.setattr('edara.agent.task_state.read_task_root', lambda view: {'task_id': 'scope'})
+    monkeypatch.setattr('edara.agent.proposal_delivery_admission.response_progress', lambda v, op, body: body['response_delivery'])
+    monkeypatch.setattr('edara.agent.model_capacity.maximum_context_budget', lambda *args: dict(plan['budget'], input_limit=200000))
+    op = plan['operation_id'] + ':output:' + ref.sha256
+    frozen = deepcopy(plan)
+    old = output_context.context_for(view, op)
+    new = output_context.context_for(view, op, response_version=protocol.DELIVERY_V3)
+    assert plan == frozen and old['token_limit'] == 30000 and new['token_limit'] == 200000
+    old_science = capsule_body(old)['query']['original_request']['query']
+    new_science = capsule_body(new)['query']['original_request']['query']
+    assert old_science['response_delivery']['schema_version'] == protocol.DELIVERY_V2
+    assert new_science['response_delivery']['schema_version'] == protocol.DELIVERY_V3
+    assert new_science['inputs'] == old_science['inputs'] == json.loads(prompt)['inputs']
+    assert new['source_refs'] == old['source_refs'] and new['required_ids'] == old['required_ids']
+    assert new['wire_encoding'] == old['wire_encoding']
+    assert output_context.scientific_prompt(view, {'operation_id': op}) == output_context.regeneration_prompt(view, plan)
+    assert output_context.validate_request(view, {'operation_id': op, 'capacity_decision': {}}, new)
+
+
+def test_v3_allowance_inherits_v2_sends_and_does_not_accept_downgrade(monkeypatch):
+    from test_response_recovery_allowance import body, setup, op
+    from edara.agent import proposal_delivery_admission as admission
+    from edara.agent.proposal_composition import PartCapacityUnavailable
+    rows = [body(), body('full', 1), body('h1'), body('h1', 1), body('h2'), body('h2', 1), body('joint'), body('joint', 1)]
+    view = setup(monkeypatch, rows)
+    monkeypatch.setattr(protocol, 'delivery_version', lambda view: protocol.DELIVERY_V3)
+    new = body('h1'); new['response_delivery']['schema_version'] = protocol.DELIVERY_V3
+    assert admission.response_allowance(view, new['response_delivery'])['stage_remaining'] == 0
+    with pytest.raises(PartCapacityUnavailable, match='exhausted'):
+        admission.admit(view, op(30), json.dumps(new))
+    with pytest.raises(StateStoreError, match='explicitly bound maximum'):
+        admission.admit(view, op(30), json.dumps(body('h1')))

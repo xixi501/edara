@@ -1,0 +1,181 @@
+"""One atomic authority for simulation money, account windows and dispatch claims."""
+from __future__ import annotations
+
+import json
+from ..domain.contracts import FrameworkError
+from ..domain.workspace import Quote, Claim, AccountLimits, ScopedBlob
+from .run_repository import dump
+
+
+class ResourceLedger:
+    def __init__(self,repository):
+        self.repo=repository
+        self.workspace=repository.workspace
+
+    def prepare(self,operation_id,task,request,quote=None,kind="model"):
+        quote=Quote.model_validate((quote or Quote()).model_dump(mode="json"))
+        if not isinstance(operation_id,str) or not operation_id or kind not in {"model","job"}:
+            raise FrameworkError("invalid_operation","Explicit operation identity and kind are required.")
+        ref=self.repo.blobs.put(request)
+        with self.workspace.transaction() as db:
+            self.repo._check_task(db,task)
+            info=self.repo._info(db)
+            row=db.execute("SELECT * FROM operations WHERE operation_id=?",(operation_id,)).fetchone()
+            if row:
+                if (row["run_id"],row["task_id"],row["request_ref"],row["quote"],row["kind"])!=(self.repo.run_id,task.task_id,dump(ref),dump(quote),kind):
+                    raise FrameworkError("identity_conflict","Operation identity differs from its original request or owner.")
+                return
+            if kind=="job" and task.role!="experiment": raise FrameworkError("unauthorized","Task cannot start an experiment.")
+            if kind=="model" and task.role=="experiment": raise FrameworkError("unauthorized","Stage 2 experiment executor is not a model agent.")
+            db.execute("INSERT INTO operations(operation_id,run_id,task_id,campaign_id,account_id,rate_group,kind,request_ref,quote,phase) VALUES (?,?,?,?,?,?,?,?,?,'prepared')",
+                (operation_id,self.repo.run_id,task.task_id,info["campaign_id"],task.account_id,task.rate_group,kind,dump(ref),dump(quote)))
+            scope_id=task.budget_scope_id
+            seen=set()
+            while scope_id:
+                if scope_id in seen: raise FrameworkError("invalid_budget","Budget scope ancestry is cyclic.")
+                seen.add(scope_id)
+                scope=db.execute("SELECT * FROM scopes WHERE scope_id=?",(scope_id,)).fetchone()
+                if not scope or scope["campaign_id"]!=info["campaign_id"]:
+                    raise FrameworkError("unauthorized","Budget scope is outside the run's campaign.")
+                db.execute("INSERT INTO operation_scopes VALUES (?,?)",(operation_id,scope_id))
+                scope_id=scope["parent_id"]
+
+    def _row(self,db,operation_id):
+        return self.repo._operation(db,operation_id)
+
+    def claim(self,operation_id):
+        with self.workspace.transaction() as db:
+            row=self._row(db,operation_id)
+            if row["response_ref"]:
+                return Claim(status="received",operation_id=operation_id)
+            if row["phase"] in {"dispatching","outcome_unknown"}:
+                return Claim(status="unknown",operation_id=operation_id,reason="A prior dispatch may have reached the backend.")
+            if row["phase"] not in {"prepared","not_sent"}:
+                raise FrameworkError("invalid_operation","Operation is not claimable.")
+            task=self.repo._task(db,row["task_id"])
+            info=self.repo._info(db)
+            if info["paused"] or info["stopped"]:
+                return Claim(status="waiting",operation_id=operation_id,reason="Run is paused or stopped.")
+            if db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?",(self.repo.run_id,task.task_id)).fetchone()[0]:
+                raise FrameworkError("cancelled","Task authorization was cancelled.")
+            if not self.repo._current(db,self.repo._reads(db,task.task_id)):
+                raise FrameworkError("stale_dependency","Task inputs changed before dispatch.")
+            quote=Quote.model_validate_json(row["quote"])
+            campaign=db.execute("SELECT * FROM campaigns WHERE campaign_id=?",(row["campaign_id"],)).fetchone()
+            if campaign["blocked"]:
+                return Claim(status="waiting",operation_id=operation_id,reason="Campaign is frozen after an accounting overrun.")
+            attempts=db.execute("SELECT COALESCE(SUM(send_count),0) FROM operations WHERE run_id=? AND task_id=? AND kind='model'",(self.repo.run_id,task.task_id)).fetchone()[0]
+            if (row["kind"]=="model" and attempts>=task.resources.max_model_calls) or row["send_count"]>=3:
+                raise FrameworkError("resource_limit","Cumulative task or retry allowance is exhausted.")
+            scopes=db.execute("SELECT s.* FROM scopes s JOIN operation_scopes o USING(scope_id) WHERE o.operation_id=?",(operation_id,)).fetchall()
+            for scope in scopes:
+                used=db.execute("SELECT COALESCE(SUM(o.hold),0),COALESCE(SUM(o.cost),0),COALESCE(SUM(o.send_count),0) FROM operations o JOIN operation_scopes s USING(operation_id) WHERE s.scope_id=?",(scope["scope_id"],)).fetchone()
+                if used[0]+used[1]+quote.cost_bound_microusd>scope["limit_microusd"]:
+                    return Claim(status="waiting",operation_id=operation_id,reason="Budget reservation would exceed a cumulative scope.")
+                if used[2]>=scope["call_limit"]: raise FrameworkError("resource_limit","Ancestor operation allowance is exhausted.")
+            now=float(self.workspace.clock())
+            # Never allow a backward wall clock to reset a rate window.
+            last=db.execute("SELECT MAX(at) FROM rate_events").fetchone()[0]
+            now=max(now,last or now)
+            if row["kind"]=="job":
+                active=db.execute("SELECT COUNT(*) FROM operations WHERE kind='job' AND slot_active=1").fetchone()[0]
+                if active>=1: return Claim(status="waiting",operation_id=operation_id,reason="Simulated experiment slot is occupied.")
+            else:
+                for group in ("*",row["rate_group"]):
+                    entry=db.execute("SELECT limits FROM accounts WHERE account_id=? AND rate_group=?",(row["account_id"],group)).fetchone()
+                    if not entry: raise FrameworkError("invalid_account","Account rate group is not configured.")
+                    limits=AccountLimits.model_validate_json(entry[0])
+                    clause="account_id=?"+(" AND rate_group=?" if group!="*" else "")
+                    args=(row["account_id"],group) if group!="*" else (row["account_id"],)
+                    active=db.execute("SELECT COUNT(*) FROM operations WHERE kind='model' AND slot_active=1 AND "+clause,args).fetchone()[0]
+                    if active>=limits.concurrent:
+                        return Claim(status="waiting",operation_id=operation_id,reason="Account concurrent request limit is occupied.")
+                    events=db.execute("SELECT at,tokens FROM rate_events WHERE "+clause+" AND at>? ORDER BY at",(*args,now-60)).fetchall()
+                    second=[event for event in events if event[0]>now-1]
+                    if len(second)>=limits.requests_per_second:
+                        return Claim(status="waiting",operation_id=operation_id,reason="Account request-per-second limit.",retry_at=second[0][0]+1)
+                    if len(events)>=limits.requests_per_minute:
+                        return Claim(status="waiting",operation_id=operation_id,reason="Account request-per-minute limit.",retry_at=events[0][0]+60)
+                    if sum(event[1] for event in events)+quote.token_bound>limits.tokens_per_minute:
+                        return Claim(status="waiting",operation_id=operation_id,reason="Account token window limit.",retry_at=events[0][0]+60 if events else None)
+            attempt=row["send_count"]+1
+            changed=db.execute("UPDATE operations SET phase='dispatching',send_count=?,hold=?,slot_active=1,diagnostic=NULL WHERE operation_id=? AND phase IN ('prepared','not_sent')",
+                               (attempt,quote.cost_bound_microusd,operation_id)).rowcount
+            if changed!=1: raise FrameworkError("identity_conflict","Operation was claimed concurrently.")
+            db.execute("INSERT INTO attempts VALUES (?,?,'dispatching',NULL)",(operation_id,attempt))
+            if row["kind"]=="model":
+                db.execute("INSERT INTO rate_events VALUES (?,?,?,?,?,?)",(operation_id,attempt,row["account_id"],row["rate_group"],quote.token_bound,now))
+            return Claim(status="granted",operation_id=operation_id)
+
+    def capture(self,operation_id,response):
+        ref=self.repo.blobs.put(response)
+        with self.workspace.transaction() as db:
+            row=self._row(db,operation_id)
+            if row["phase"] not in {"dispatching","outcome_unknown","received_unsettled","received"}:
+                raise FrameworkError("invalid_operation","Cannot record a response before dispatch.")
+            if row["response_ref"] and row["response_ref"]!=dump(ref):
+                raise FrameworkError("identity_conflict","An immutable response cannot be replaced.")
+            if not row["response_ref"]:
+                db.execute("UPDATE operations SET response_ref=?,phase='received_unsettled',slot_active=0 WHERE operation_id=?",(dump(ref),operation_id))
+
+    def receive(self,operation_id,response,cost_microusd):
+        if cost_microusd is not None and (type(cost_microusd) is not int or cost_microusd<0):
+            raise FrameworkError("invalid_accounting","Actual simulated cost must be a nonnegative integer or unknown.")
+        self.capture(operation_id,response)
+        with self.workspace.transaction() as db:
+            row=self._row(db,operation_id)
+            if row["cost"] is not None:
+                if row["cost"]!=cost_microusd: raise FrameworkError("identity_conflict","Settled cost cannot be rewritten.")
+                return
+            if cost_microusd is None: return  # Raw response known; monetary hold remains conservative.
+            quote=Quote.model_validate_json(row["quote"])
+            db.execute("UPDATE operations SET phase='received',cost=?,hold=0,slot_active=0 WHERE operation_id=?",(cost_microusd,operation_id))
+            db.execute("UPDATE attempts SET phase='received' WHERE operation_id=? AND number=?",(operation_id,row["send_count"]))
+            if cost_microusd>quote.cost_bound_microusd:
+                db.execute("UPDATE campaigns SET blocked=1 WHERE campaign_id=?",(row["campaign_id"],))
+
+    def not_sent(self,operation_id,reason):
+        with self.workspace.transaction() as db:
+            row=self._row(db,operation_id)
+            if row["response_ref"] or row["phase"] not in {"dispatching","not_sent"}:
+                raise FrameworkError("invalid_operation","Only proven pre-send failure can release a dispatch reservation.")
+            db.execute("UPDATE operations SET phase='not_sent',hold=0,slot_active=0,diagnostic=? WHERE operation_id=?",(reason,operation_id))
+            db.execute("UPDATE attempts SET phase='not_sent',diagnostic=? WHERE operation_id=? AND number=?",(reason,operation_id,row["send_count"]))
+            # The operation never reached the account, so remove only this attempt's rate reservation.
+            db.execute("DELETE FROM rate_events WHERE operation_id=? AND number=?",(operation_id,row["send_count"]))
+
+    def unknown(self,operation_id,reason):
+        with self.workspace.transaction() as db:
+            row=self._row(db,operation_id)
+            if row["response_ref"]: return
+            if row["phase"] not in {"dispatching","outcome_unknown"}: raise FrameworkError("invalid_operation","No uncertain dispatch exists.")
+            db.execute("UPDATE operations SET phase='outcome_unknown',diagnostic=? WHERE operation_id=?",(reason,operation_id))
+            db.execute("UPDATE attempts SET phase='outcome_unknown',diagnostic=? WHERE operation_id=? AND number=?",(reason,operation_id,row["send_count"]))
+
+    def row(self,operation_id):
+        with self.workspace.connection() as db:
+            row=self._row(db,operation_id)
+            return self._export(db,row)
+
+    def _export(self,db,row):
+        result={"operation_id":row["operation_id"],"run_id":row["run_id"],"task_id":row["task_id"],"kind":row["kind"],
+            "phase":row["phase"],"send_count":row["send_count"],"reserved_microusd":row["hold"],"cost_microusd":row["cost"],
+            "slot_active":bool(row["slot_active"]),"diagnostic":row["diagnostic"],"quote":json.loads(row["quote"]),
+            "request":self.repo.blobs.get(ScopedBlob.model_validate_json(row["request_ref"])),
+            "response":self.repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"])) if row["response_ref"] else None,
+            "consumed_by":tuple(r[0] for r in db.execute("SELECT owner_id FROM consumption WHERE run_id=? AND operation_id=?",(self.repo.run_id,row["operation_id"]))),
+            "actual_paid_cost_microusd":0,"accounting_mode":"simulation"}
+        return result
+
+    def rows(self):
+        with self.workspace.connection() as db:
+            return [self._export(db,r) for r in db.execute("SELECT * FROM operations WHERE run_id=? ORDER BY rowid",(self.repo.run_id,)).fetchall()]
+
+    def summary(self):
+        with self.workspace.connection() as db:
+            info=self.repo._info(db)
+            campaign=db.execute("SELECT * FROM campaigns WHERE campaign_id=?",(info["campaign_id"],)).fetchone()
+            hold,spent=db.execute("SELECT COALESCE(SUM(hold),0),COALESCE(SUM(cost),0) FROM operations WHERE campaign_id=?",(info["campaign_id"],)).fetchone()
+            return {"campaign_id":info["campaign_id"],"limit_microusd":campaign["limit_microusd"],"spent_microusd":spent,
+                    "held_microusd":hold,"available_microusd":campaign["limit_microusd"]-spent-hold,
+                    "blocked":bool(campaign["blocked"]),"actual_paid_cost_microusd":0,"mode":"simulation"}

@@ -1,0 +1,205 @@
+"""Local async host for independent graphs, durable facts and completion wakeups.
+
+Only live asyncio handles are kept here. LangGraph owns execution positions;
+the application repository owns authorization, results and completion events.
+"""
+from __future__ import annotations
+
+import asyncio
+from contextvars import Context
+from typing import Awaitable, Callable
+
+import aiosqlite
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.types import Command
+from langsmith import tracing_context
+
+from ..domain.contracts import FrameworkError
+from ..domain.workspace import AdmissionWait
+from .control import control_graph
+from .ownership import own_run
+from .task_graph import task_graph
+
+
+def _config(thread_id):
+    return {"configurable": {"thread_id": thread_id}, "recursion_limit": 256}
+
+
+def _inspection(snapshot):
+    return {"next": list(snapshot.next),
+            "checkpoint_id": (snapshot.config or {}).get("configurable", {}).get("checkpoint_id"),
+            "tasks": [{"id": task.id, "name": task.name, "error": task.error,
+                       "interrupts": [{"id": item.id, "value": item.value} for item in task.interrupts]}
+                      for task in snapshot.tasks]}
+
+
+async def run(repository, calls, jobs=None, *, resume: bool = False,
+              hooks: Callable[[str, str], Awaitable[None]] | None = None) -> dict:
+    """Run until terminal, paused, externally waiting, or unrecoverably blocked.
+
+    Fresh Context prevents a containing graph or tracing configuration from
+    changing the identities or observability of these standalone graph threads.
+    """
+    async def isolated():
+        with tracing_context(enabled=False):
+            with own_run(repository.root):
+                await asyncio.to_thread(repository.verify_source_version)
+                async with aiosqlite.connect(repository.root / "checkpoints.sqlite") as connection:
+                    saver = AsyncSqliteSaver(connection, serde=JsonPlusSerializer(
+                        allowed_msgpack_modules=[("edara.framework.domain.contracts", "WorkerDraft")]))
+                    return await _drive(repository, calls, jobs, saver, resume, hooks)
+    return await asyncio.create_task(isolated(), context=Context())
+
+
+async def _drive(repo, calls, jobs, saver, resume, hooks):
+    async def hook(boundary, task_id):
+        if hooks is not None:
+            await hooks(boundary, task_id)
+
+    control = control_graph(repo, calls, saver, hook)
+    control_config = _config(f"{repo.run_id}/control")
+    initial = await control.aget_state(control_config)
+    if initial.values and not resume:
+        raise FrameworkError("existing_checkpoint", "Use resume for an existing workspace execution")
+    if not initial.values and not initial.next and resume:
+        raise FrameworkError("missing_checkpoint", "There is no workspace checkpoint to resume")
+    control_needed = bool(initial.next) or not initial.values
+    control_failed = False
+    control_wait = None
+    active = {}
+    graphs = {}
+    waits = {}
+    cancelled_jobs = set()
+
+    async def graph_for(task):
+        if task.task_id not in graphs:
+            graphs[task.task_id] = task_graph(task, repo, calls, jobs, saver, hook)
+        return graphs[task.task_id]
+
+    async def invoke_task(task, app, snapshot, config):
+        if any(item.interrupts for item in snapshot.tasks):
+            value = Command(resume=True)
+        else:
+            value = None if snapshot.values or snapshot.next else {"task_id": task.task_id}
+        return await app.ainvoke(value, config, durability="sync")
+
+    try:
+        while True:
+            observation = await asyncio.to_thread(repo.observe)
+            if observation.events:
+                control_needed = True
+            now = repo.workspace.clock()
+            if control_wait is not None and control_wait.retry_at is not None and now >= control_wait.retry_at:
+                control_wait = None
+            if (control_needed and not control_failed and control_wait is None
+                    and not observation.paused and not observation.stopped):
+                current = await control.aget_state(control_config)
+                value = None if current.next else {"round_index": current.values.get("round_index", 0)}
+                try:
+                    await control.ainvoke(value, control_config, durability="sync")
+                    control_needed = False
+                except AdmissionWait as exc:
+                    control_wait = exc
+                except FrameworkError as exc:
+                    await asyncio.to_thread(repo.report_failure, repo.root_task().task_id, exc.code, str(exc))
+                    control_failed = True
+                observation = await asyncio.to_thread(repo.observe)
+
+            for task in observation.tasks:
+                if task.role == "policy":
+                    continue
+                # Cancellation affects new sends at the shared boundary. A
+                # running external experiment is cancelled only by its backend.
+                cancelled = await asyncio.to_thread(repo.is_cancelled, task.task_id)
+                if cancelled and task.role == "experiment" and jobs is not None and task.task_id not in cancelled_jobs:
+                    status = await asyncio.to_thread(jobs.status, task)
+                    if status is not None:
+                        await asyncio.to_thread(jobs.cancel, task)
+                    cancelled_jobs.add(task.task_id)
+                if task.task_id in active or cancelled:
+                    continue
+                receipt = await asyncio.to_thread(repo.receipt, task.task_id)
+                if receipt is None and (task.task_id not in observation.pending_task_ids
+                                        or task.task_id in observation.blocked_task_ids):
+                    continue
+                wait = waits.get(task.task_id)
+                if wait is not None and (wait.retry_at is None or now < wait.retry_at):
+                    continue
+                app = await graph_for(task)
+                config = _config(f"{repo.run_id}/task/{task.task_id}")
+                snapshot = await app.aget_state(config)
+                if snapshot.values and not snapshot.next:
+                    continue
+                interrupted = any(item.interrupts for item in snapshot.tasks)
+                if interrupted:
+                    status = await asyncio.to_thread(jobs.status, task)
+                    if status is None or status.status == "running":
+                        continue
+                elif receipt is None and (observation.paused or observation.stopped):
+                    continue
+                if len(active) >= 2:
+                    break
+                waits.pop(task.task_id, None)
+                # Context isolation is required even for independent top-level
+                # graphs when a caller invokes this host from another graph.
+                async def execute(app=app, task=task, snapshot=snapshot, config=config):
+                    with tracing_context(enabled=False):
+                        return await invoke_task(task, app, snapshot, config)
+                active[task.task_id] = asyncio.create_task(execute(), context=Context())
+
+            if not active:
+                deadlines = [wait.retry_at for wait in waits.values() if wait.retry_at is not None]
+                if control_wait is not None and control_wait.retry_at is not None:
+                    deadlines.append(control_wait.retry_at)
+                if deadlines and not observation.paused and not observation.stopped:
+                    before = repo.workspace.clock()
+                    await asyncio.sleep(max(0, min(deadlines) - before))
+                    # A manually controlled fixture clock must be advanced by
+                    # its owner; wall-clock sleeping cannot advance it.
+                    if repo.workspace.clock() <= before:
+                        break
+                    continue
+                break
+
+            deadlines = [wait.retry_at for wait in waits.values() if wait.retry_at is not None]
+            if control_wait is not None and control_wait.retry_at is not None:
+                deadlines.append(control_wait.retry_at)
+            timeout = max(0, min(deadlines) - repo.workspace.clock()) if deadlines else None
+            done, _ = await asyncio.wait(active.values(), timeout=timeout,
+                                         return_when=asyncio.FIRST_COMPLETED)
+            finished = [task_id for task_id, future in active.items() if future in done]
+            for task_id in finished:
+                future = active.pop(task_id)
+                try:
+                    future.result()
+                except AdmissionWait as exc:
+                    waits[task_id] = exc
+                except FrameworkError as exc:
+                    await asyncio.to_thread(repo.report_failure, task_id, exc.code, str(exc))
+            # A completed request may free resources for another task. Retry
+            # the same checkpoint and operation identity, never a new request.
+            if any(task_id not in waits for task_id in finished):
+                waits.clear()
+                control_wait = None
+    finally:
+        if active:
+            for future in active.values():
+                future.cancel()
+            await asyncio.gather(*active.values(), return_exceptions=True)
+
+    output = await asyncio.to_thread(repo.snapshot)
+    execution = {f"{repo.run_id}/control": _inspection(await control.aget_state(control_config))}
+    for task in await asyncio.to_thread(repo.tasks):
+        if task.role == "policy":
+            continue
+        app = await graph_for(task)
+        thread_id = f"{repo.run_id}/task/{task.task_id}"
+        execution[thread_id] = _inspection(await app.aget_state(_config(thread_id)))
+    output["execution"] = execution
+    output["resource_waits"] = {task_id: {"reason": str(wait), "retry_at": wait.retry_at}
+                                for task_id, wait in waits.items()}
+    if control_wait is not None:
+        output["resource_waits"][repo.root_task().task_id] = {
+            "reason": str(control_wait), "retry_at": control_wait.retry_at}
+    return output

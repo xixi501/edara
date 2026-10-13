@@ -129,8 +129,10 @@ def test_request_planner_prices_actual_wire_and_inherited_scope(tmp_path, monkey
             assert decision['limiting_factors'] == ['budget']
 
 
-@pytest.mark.parametrize('damage', [None, 'dispatched', 'inputs', 'same_profile'])
-def test_capacity_takeover_preserves_window_and_received_prepared_bindings(monkeypatch, damage):
+@pytest.mark.parametrize('damage,snapshot_kind', [(None, None), ('dispatched', None),
+    ('inputs', None), ('same_profile', None), (None, 'legacy'), (None, 'structured')])
+def test_capacity_takeover_preserves_window_and_received_prepared_bindings(monkeypatch, damage, snapshot_kind):
+    import json
     from types import SimpleNamespace
     from runtime_fixture import configuration
     from edara.agent import engineering_repair as repair
@@ -152,6 +154,17 @@ def test_capacity_takeover_preserves_window_and_received_prepared_bindings(monke
         calls[1][1]['phase'] = 'dispatched'
     if damage == 'inputs':
         invocation['inputs']['hypothesis_set_sha256'] = 'c'*64
+    context_ref = reference('context_plan', 7)
+    query = dict(inputs=dict(composition=dict(node_id='scientific-part')))
+    body = dict(query=json.dumps(query), sources=[])
+    if snapshot_kind == 'structured':
+        from edara.agent.context_structured_encoding import render
+        message = render(body)
+    else:
+        message = json.dumps(body)
+    plan = dict(prepared_ref=prepared_ref.as_dict(), operation_id='inv:model:task',
+        implementation='context-manager/v8', snapshot=dict(messages=[
+            dict(role='system', content='instructions'), dict(role='user', content=message)]))
     class View:
         state_ref = StateRef('fixture', 9, 'f'*64)
         def get(self, collection, key):
@@ -161,17 +174,21 @@ def test_capacity_takeover_preserves_window_and_received_prepared_bindings(monke
                 return dict(node=dict(state='ready'))
             return None
         def references(self, collection):
-            return {'skill_invocations': [('inv', prepared_ref)], 'turn_invocations': [('turn', prepared_ref)]}.get(collection, [])
+            return {'skill_invocations': [('inv', prepared_ref)], 'turn_invocations': [('turn', prepared_ref)],
+                'context_plans': [('context', context_ref)] if snapshot_kind else []}.get(collection, [])
         def reference(self, collection, key):
             if collection == 'executions':
                 return None
             return turn_ref if collection == 'turn_decisions' else reference('model_call', 5 if key == 'h1' else 6)
         def read_object(self, ref):
+            if ref == context_ref:
+                return plan
             return dict(invocation=invocation) if ref == prepared_ref else dict(operation_id='inv:model:task')
     view = View()
     monkeypatch.setattr(repair, 'active_repair', lambda _: previous)
     monkeypatch.setattr(repair, '_records', lambda *a, **k: [])
     monkeypatch.setattr(repair, 'seed_for_invocation', lambda *a: previous['seed'])
+    monkeypatch.setattr(repair, '_helper_usage', lambda *a: (0, 0))
     monkeypatch.setattr('edara.agent.research_revision.pending_requests', lambda _: [])
     monkeypatch.setattr('edara.agent.model_recovery.active_calls', lambda _: calls)
     monkeypatch.setattr('edara.agent.proposal_delivery.enabled', lambda _: True)
@@ -190,6 +207,8 @@ def test_capacity_takeover_preserves_window_and_received_prepared_bindings(monke
         assert result['superseded_call_ids'] == ['h1', 'h2']
         assert [row['phase'] for row in result['capacity_transition']['calls']] == ['received', 'prepared']
         assert result['capacity_transition']['calls'][1]['response_ref'] is None
+        if snapshot_kind:
+            assert result['helper_history'][0]['node_id'] == 'scientific-part'
 
 
 @pytest.mark.parametrize('input_bound', [1000, 100000])

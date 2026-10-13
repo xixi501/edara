@@ -389,13 +389,16 @@ def _frontier(view, target_specs, work_policy=None, *, allow_held_design=False, 
         records = [dict(ref=r.as_dict(), value=view.read_object(r))
             for _, r in view.references('context_management')
             if view.read_object(r).get('plan_ref') == ref.as_dict()]
-        from .context_management import document
-        captured = document(plan)
+        from .context_encoding import capsule_body
+        # Ownership needs only the saved query. Valid older capsules do not
+        # contain the fragment descriptors used by context-management documents.
+        captured_query = (None if plan['snapshot'] is None
+            else capsule_body(plan['snapshot'])['query'])
         rounds, activity_ms = _helper_usage(view, key)
         if plan.get('implementation') not in {'context-manager/v4', 'context-manager/v5', 'context-manager/v6'}:
             rounds = max(rounds, sum(r['value']['status'] == 'invalid' for r in records))
         helper_history.append(dict(plan_ref=ref.as_dict(), records=records,
-            node_id=_part_owner(None if captured is None else captured['query']),
+            node_id=_part_owner(captured_query),
             operation_id=plan['operation_id'], activity_ms=activity_ms,
             invalid_round_count=rounds))
     # Preserve helper histories through sequential source repairs as well.

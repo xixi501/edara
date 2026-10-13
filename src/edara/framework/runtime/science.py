@@ -138,8 +138,10 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         ("read_span", read_span, "Read an exact source span and its context, recording actual dependencies."),
         ("artifacts", artifacts, "Read authorized scientific objects and their independent review states."),
     ]
-    tools = [StructuredTool.from_function(coroutine=function, name=name, description=description,
-             args_schema=TOOL_INPUTS[name]) for name, function, description in definitions
+    # Inferred schemas retain ToolRuntime as an injected argument; supplying the
+    # public-only args_schema here would remove its injection metadata.
+    tools = [StructuredTool.from_function(coroutine=function, name=name, description=description)
+             for name, function, description in definitions
              if name in task.allowed_capabilities]
     model = ScienceRecordedModel(task=task, calls=calls, backend=ScienceFakeModel(),
         operation_prefix=f"{task.task_id}/worker",

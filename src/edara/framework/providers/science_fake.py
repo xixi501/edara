@@ -110,6 +110,10 @@ class ScienceFakeModel(FakeResearchModel):
     def _decision(payload):
         observation, legal = payload["observation"], payload["legal_actions"]
         research = {item["target_id"]: item for item in observation["research"]}
+        busy_targets = {task["target_id"] for task in observation.get("tasks", [])
+                        if task["task_id"] in observation["pending_task_ids"]}
+        blocked_work = {(task["target_id"], task.get("work_kind")) for task in observation.get("tasks", [])
+                        if task["task_id"] in observation.get("blocked_task_ids", [])}
         priorities = ("review", "extract", "synthesize", "resolve_gap", "acquire")
         for kind in priorities:
             for action in legal:
@@ -118,7 +122,8 @@ class ScienceFakeModel(FakeResearchModel):
                 targets = []
                 for target_id in action["targets"]:
                     target = research[target_id]
-                    if target["no_progress"] >= 2:
+                    if (target["no_progress"] >= 2 or (target_id, kind) in blocked_work
+                            or kind == "acquire" and target_id in busy_targets):
                         continue
                     warranted = {
                         "review": bool(target["review_pending"]),
@@ -208,10 +213,11 @@ class ScienceFakeModel(FakeResearchModel):
                         "reason": "The reported source findings determine applicability within its stated conditions.",
                         "conditions": ["Condition C"]}], "span_ids": spans, "conclusion": conclusion}
             artifacts = context.get("artifacts", [])
+            assigned = set(package.get("review_artifact_ids", [a["artifact_id"] for a in artifacts]))
             uncertain = any(reading.get("ref", {}).get("uncertain", False) for reading in readings.values())
             reviews = []
             for artifact in artifacts:
-                if artifact.get("review_status") == "accepted":
+                if artifact["artifact_id"] not in assigned:
                     continue
                 data = artifact.get("data", {})
                 expected = {"supported": "supports", "contradicted": "contradicts", "unknown": "bounds"}[conclusion]

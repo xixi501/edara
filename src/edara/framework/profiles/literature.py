@@ -44,7 +44,9 @@ def profile(name: str) -> dict:
         "question": QUESTION, "conditions": ["Applicability requires condition C."],
         "query_terms": [QUERY], "providers": ["crossref"],
         "selector": "jev" if name == "literature_jev" else "lexical",
-        "input_token_limit": 16000, "output_token_limit": 2000,
+        # This fake capacity is a conservative UTF-8 byte/framing allowance;
+        # full reviewer schemas, evidence and preserved tool receipts all count.
+        "input_token_limit": 64000, "output_token_limit": 2000,
         "summary_trigger": 6 if name == "literature_summary" else 12,
         "summary_keep": 2 if name == "literature_summary" else 4,
         "fixtures": {

@@ -98,10 +98,12 @@ class FakeBackend:
                 canonical(observation.model_dump(mode="json")).decode()))
             return observation
 
-    def lookup(self, job_key: str) -> JobObservation | None:
+    def lookup(self, job_key: str, spec: ExperimentSpec | None = None) -> JobObservation | None:
         """Recover an existing job without permitting any new launch while paused."""
         with self._transaction() as db:
             row = db.execute("SELECT * FROM jobs WHERE job_key=?", (job_key,)).fetchone()
+            if row is not None and spec is not None and row["spec"] != canonical(spec.model_dump(mode="json")).decode():
+                raise FrameworkError("identity_conflict", "Job key was reused with different input.")
             return None if row is None else self._finish_ready(db, row, self.clock())
 
     @staticmethod

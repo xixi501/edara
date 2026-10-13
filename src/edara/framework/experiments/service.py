@@ -47,12 +47,38 @@ class JobService:
             raise FrameworkError("identity_conflict", "Backend returned another run's job.")
         return observation
 
-    def submit(self, task: Task, spec: ExperimentSpec) -> JobObservation:
-        self._task(task, "experiment.submit")
+    @staticmethod
+    def _spec(task, spec):
         if spec.task_id != task.task_id or spec.run_id != task.run_id:
             raise FrameworkError("unauthorized_task", "Experiment specification crosses the task boundary.")
         if any(material not in task.materials for material in spec.dependencies):
             raise FrameworkError("unauthorized_material", "Experiment dependencies exceed task authorization.")
+
+    def _restore_binding(self, task):
+        operation_id = self._operation(task)
+        if self.backend.lookup(operation_id) is None:
+            return None
+        row = self.ledger.row(operation_id)
+        if (row["run_id"] != task.run_id or row["task_id"] != task.task_id
+                or row["kind"] != "job" or row["phase"] not in {
+                    "dispatching", "outcome_unknown", "received_unsettled", "received"}):
+            raise FrameworkError("identity_conflict", "Backend job has no matching dispatched operation.")
+        spec = ExperimentSpec.model_validate(row["request"]["spec"])
+        self._spec(task, spec)
+        observation = self._observe(task, self.backend.lookup(operation_id, spec))
+        self.repository.bind_job(task, spec, observation)
+        return observation
+
+    def _allow_new_job(self, task):
+        observation = self.repository.observe()
+        if self.repository.is_cancelled(task.task_id):
+            raise FrameworkError("cancelled", "Cancelled task cannot start a new experiment.")
+        if observation.paused or observation.stopped:
+            raise AdmissionWait("The run is paused or stopped; no new experiment may start.")
+
+    def submit(self, task: Task, spec: ExperimentSpec) -> JobObservation:
+        self._task(task, "experiment.submit")
+        self._spec(task, spec)
         operation_id = self._operation(task)
         # prepare is idempotent and rejects any changed request or quote,
         # including a changed experiment identity under the same task.
@@ -66,18 +92,21 @@ class JobService:
             observation = self._observe(task, self.backend.status(binding["observation"]["job_id"]))
             self.repository.update_job(task, observation)
             return observation
-        # A lost local binding can be repaired while paused only when the
-        # backend proves that this stable key already exists.
-        if self.repository.observe().paused:
-            observation = self.backend.lookup(operation_id)
-            if observation is None:
-                raise AdmissionWait("The run is paused; no new experiment may start.")
-            observation = self._observe(task, self.backend.submit(operation_id, spec))
-            self.repository.bind_job(task, spec, observation)
-            return observation
+        # Repair only facts already present at the backend. This remains safe
+        # after pause/cancel/stop and never turns an unknown claim into a launch.
+        restored = self._restore_binding(task)
+        if restored is not None:
+            return restored
+        self._allow_new_job(task)
         claim = self.ledger.claim(operation_id)
         if claim.status == "waiting":
             raise AdmissionWait(claim.reason or "Experiment resources are unavailable.", claim.retry_at)
+        try:
+            self._allow_new_job(task)
+        except FrameworkError as exc:
+            if claim.status == "granted":
+                self.ledger.not_sent(operation_id, str(exc))
+            raise
         try:
             # Unlike an unknown model request, the backend explicitly accepts
             # this unique key idempotently. No new ledger hold is created here.
@@ -97,7 +126,7 @@ class JobService:
         self._task(task, "experiment.status")
         binding = self._binding(task)
         if binding is None:
-            return None
+            return self._restore_binding(task)
         observation = self._observe(task, self.backend.status(binding["observation"]["job_id"]))
         self.repository.update_job(task, observation)
         return observation

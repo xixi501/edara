@@ -71,12 +71,12 @@ def test_review_rejects_opposite_relation_and_does_not_accept_uncertain_ocr():
     artifacts = [{"artifact_id": "relation", "kind": "relation", "review_status": "not_reviewed",
                   "data": {"relation": "supports"}}]
     tools = (tool("locate", [{"span_id": "span-a"}]),
-             tool("read_span", {"text": text, "ref": {"span_id": "span-a"}}))
+             tool("read_span", {"text": text, "ref": {"span_id": "span-a"}}), tool("rank_evidence", []))
     name, draft = ScienceFakeModel._science_worker(worker_messages("review", text=text, artifacts=artifacts, tools=tools))
     assert draft["reviews"][0]["verdict"] == "rejected"
     artifacts[0]["data"]["relation"] = "contradicts"
     _, draft = ScienceFakeModel._science_worker(worker_messages("review", text=text, artifacts=artifacts,
-        uncertain=True, tools=(tools[0], tool("read_span", {"text": text, "ref": {"span_id": "span-a", "uncertain": True}}))))
+        uncertain=True, tools=(tools[0], tool("read_span", {"text": text, "ref": {"span_id": "span-a", "uncertain": True}}), tools[2])))
     assert draft["reviews"][0]["verdict"] == "insufficient"
 
 
@@ -97,7 +97,7 @@ def test_reviewer_rejects_fabricated_mechanism_even_with_real_citations():
         artifacts=[{"artifact_id": "atom", "kind": "atom", "review_status": "not_reviewed",
                     "data": {"mechanism": "Method M eliminates all computation."}}], tools=(
             tool("locate", [{"span_id": "span-a"}]),
-            tool("read_span", {"text": text, "ref": {"span_id": "span-a"}}))))
+            tool("read_span", {"text": text, "ref": {"span_id": "span-a"}}), tool("rank_evidence", []))))
     assert draft["reviews"][0]["verdict"] == "rejected"
 
 
@@ -124,6 +124,58 @@ def test_policy_reacts_to_records_and_legal_actions():
     assert ScienceFakeModel._decision({"observation": observation, "legal_actions": legal})["work_kind"] == "review"
     observation["research"][0]["no_progress"] = 2
     assert ScienceFakeModel._decision({"observation": observation, "legal_actions": legal})["action"] == "stop"
+
+
+def pair_fixture():
+    artifacts = [
+        {"artifact_id": "atom", "kind": "atom", "data": {"mechanism": "adaptive selection",
+            "conditions": ["condition C"], "limitations": ["setting dependent"], "span_ids": ["mechanism-span"]}},
+        {"artifact_id": "support", "kind": "statement", "data": {"statement": "measured benefit",
+            "conditions": ["condition C"], "limitations": ["small sample"], "span_ids": ["support-span"]}},
+        {"artifact_id": "counter", "kind": "statement", "data": {"statement": "measured counterevidence",
+            "conditions": ["condition D"], "limitations": ["measurement uncertainty"], "span_ids": ["counter-span"]}},
+        {"artifact_id": "relation", "kind": "relation", "data": {
+            "relation": "contradicts", "atom_id": "atom", "statement_id": "counter"}},
+    ]
+    task = SimpleNamespace(task_id="reviewer", run_id="run", allowed_capabilities=("rank_evidence",))
+    package = SimpleNamespace(artifact_ids=[a["artifact_id"] for a in artifacts],
+                              required_span_ids=[], selector="jev", question="Does adaptive selection help?")
+    repo = SimpleNamespace(task=lambda identity: task, package=lambda task: package, artifacts=lambda task: artifacts)
+
+    class Calls:
+        def __init__(self):
+            self.requests = []
+
+        async def raw(self, operation_id, task, request, send, **kwargs):
+            self.requests.append(request)
+            return await send()
+
+    return task, repo, package, artifacts, Calls()
+
+
+def test_rank_evidence_records_complete_pairs_and_keeps_counterevidence():
+    from edara.framework.runtime.evidence_selection import rank_evidence
+    task, repo, package, artifacts, calls = pair_fixture()
+    before = json.dumps(artifacts, sort_keys=True)
+    ranked = asyncio.run(rank_evidence(repo, task, calls, "pairs"))
+    assert {(pair["atom_id"], pair["statement_id"]) for pair in ranked} == {
+        ("atom", "support"), ("atom", "counter")}
+    plan = calls.requests[0]["selection_plan"]
+    assert len(plan["candidates"]) == 2
+    counter = next(candidate for candidate in plan["candidates"]
+                   if json.loads(candidate["text"])["statement"]["artifact_id"] == "counter")
+    assert counter["required"]
+    assert json.loads(counter["text"])["statement"]["limitations"] == ["measurement uncertainty"]
+    assert json.dumps(artifacts, sort_keys=True) == before  # Relevance never changes review.
+
+
+def test_rank_evidence_rejects_unauthorized_objects_before_call():
+    from edara.framework.runtime.evidence_selection import rank_evidence
+    task, repo, package, artifacts, calls = pair_fixture()
+    package.artifact_ids.remove("counter")
+    with pytest.raises(FrameworkError, match="unauthorized artifact"):
+        asyncio.run(rank_evidence(repo, task, calls, "pairs"))
+    assert calls.requests == []
 
 
 def science_run(tmp_path, name="literature_supported"):
@@ -173,6 +225,10 @@ def test_science_profiles_reach_different_recorded_routes(tmp_path, name, conclu
     assert before and all(row["send_count"] == 1 for row in before)
     if name == "literature_jev":
         assert any(row["kind"] == "decisions" and row["request"].get("protocol") == "decisions" for row in before)
+        paired = [row for row in before if row["kind"] == "decisions" and "evidence-pairs" in row["operation_id"]]
+        assert paired
+        assert all("atom" in json.loads(candidate["text"]) and "statement" in json.loads(candidate["text"])
+                   for row in paired for candidate in row["request"]["request"]["payload"]["state"]["candidates"].values())
     if name == "literature_summary":
         assert any("summary" in row["operation_id"] for row in before)
     asyncio.run(run(repo, calls, resume=True))

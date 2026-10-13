@@ -42,7 +42,8 @@ class ReadInput(Contract):
 
 
 TOOL_INPUTS = {"catalog": EmptyInput, "search": SearchInput, "acquire": AcquireInput,
-               "locate": LocateInput, "read_span": ReadInput, "artifacts": EmptyInput}
+               "locate": LocateInput, "read_span": ReadInput, "artifacts": EmptyInput,
+               "rank_evidence": EmptyInput}
 
 
 def authorize(task, repo, name, arguments):
@@ -130,6 +131,10 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     async def artifacts():
         return await asyncio.to_thread(repo.artifacts, task)
 
+    async def rank_evidence(runtime: ToolRuntime):
+        from .evidence_selection import rank_evidence as rank
+        return await rank(repo, task, calls, f"{task.task_id}/{runtime.tool_call_id}/evidence-pairs")
+
     definitions = [
         ("catalog", catalog, "List source metadata, document locations and saved tool receipts; not a source reading."),
         ("search", search, "Search an authorized provider and exact query for candidates addressing the gap."),
@@ -137,6 +142,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         ("locate", locate, "Locate document spans; empty query lists every authorized span including limitations."),
         ("read_span", read_span, "Read an exact source span and its context, recording actual dependencies."),
         ("artifacts", artifacts, "Read authorized scientific objects and their independent review states."),
+        ("rank_evidence", rank_evidence, "Rank all authorized atom and evidence pairs by relevance; this never changes scientific review or its coverage."),
     ]
     # Inferred schemas retain ToolRuntime as an injected argument; supplying the
     # public-only args_schema here would remove its injection metadata.

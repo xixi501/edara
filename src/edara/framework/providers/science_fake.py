@@ -212,6 +212,8 @@ class ScienceFakeModel(FakeResearchModel):
                         "relation": {"supported": "supports", "contradicted": "contradicts", "unknown": "bounds"}[conclusion],
                         "reason": "The reported source findings determine applicability within its stated conditions.",
                         "conditions": ["Condition C"]}], "span_ids": spans, "conclusion": conclusion}
+            if not _outputs(tools, "rank_evidence"):
+                return "rank_evidence", {}
             artifacts = context.get("artifacts", [])
             assigned = set(package.get("review_artifact_ids", [a["artifact_id"] for a in artifacts]))
             uncertain = any(reading.get("ref", {}).get("uncertain", False) for reading in readings.values())

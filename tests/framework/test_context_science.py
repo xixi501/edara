@@ -75,7 +75,7 @@ def test_required_context_deduplicates_bodies_without_dropping_edges(tmp_path):
     bodies = {"negative": {"ref": {"span_id": "negative"}, "text": "Counterevidence: M loses under shift." * 100},
               "condition": {"ref": {"span_id": "condition"}, "text": "Condition: IID data only." * 100}}
     original = []
-    def read(identity):
+    def read(_task, identity):
         other = "condition" if identity == "negative" else "negative"
         result = {**bodies[identity], "context": [bodies[other]]}
         original.append(result)

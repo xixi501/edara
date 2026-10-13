@@ -149,6 +149,21 @@ class ScienceSubmission:
                         review = ReviewRecord(**item.model_dump(), review_id=task.task_id + ":review:" + item.artifact_id,
                             run_id=self.run_id, task_id=task.task_id, read_set=reads)
                         db.execute("INSERT INTO science_reviews VALUES (?,?,?,?,?)", (self.run_id, review.review_id, item.artifact_id, task.task_id, dump(review)))
+                        if item.verdict != "accepted":
+                            # A review fact and its actionable gap are committed
+                            # together. Later supplementation receives the full
+                            # original objection, not just a status or lookup ID.
+                            gap_id = "gap-" + digest([self.run_id, task.target_id, item.artifact_id,
+                                                     item.verdict, item.reason])[:24]
+                            old_gap = db.execute("SELECT data FROM science_gaps WHERE run_id=? AND gap_id=?", (self.run_id, gap_id)).fetchone()
+                            prior_ids = EvidenceGap.model_validate_json(old_gap[0]).original_review_ids if old_gap else ()
+                            gap = EvidenceGap(gap_id=gap_id, target_id=task.target_id,
+                                description=item.reason,
+                                needed_fact=f"Resolve the {item.verdict} review of this {artifact['kind']}: {item.reason}",
+                                affected_ids=(item.artifact_id,),
+                                original_review_ids=tuple(dict.fromkeys((*prior_ids, review.review_id))))
+                            db.execute("INSERT INTO science_gaps VALUES (?,?,?,?) ON CONFLICT(run_id,gap_id) DO UPDATE SET data=excluded.data",
+                                       (self.run_id, gap_id, task.target_id, dump(gap)))
                     # Faithfulness reviews are immutable. A changed accepted evidence view invalidates syntheses.
                     if any(self._artifact(db, r.artifact_id)["kind"] != "gap_resolution" for r in draft.reviews):
                         db.execute("UPDATE questions SET evidence_revision=evidence_revision+1 WHERE run_id=? AND target_id=?", (self.run_id, task.target_id))

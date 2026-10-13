@@ -91,12 +91,12 @@
             "sha256": "63d393e5b4322b0bc313d3cc1c1bfe37005b00e27546455bf768b837e038852d"
           }
         ],
-        "observation": "\u5b9e\u65bd\u524d\u6e90\u7801\u53ca\u5df2\u6709\u6587\u6863\u5dee\u5f02\u5df2\u8bb0\u5f55\uff1b\u6821\u51c6\u8349\u6848\u7b49\u5f85\u7528\u6237\u96c6\u4e2d\u5ba1\u6838\uff0c\u672a\u542f\u7528\u8fd0\u884c\u3002"
+        "observation": "实施前源码及已有文档差异已记录；校准草案等待用户集中审核，未启用运行。"
       },
       "consumers": [
-        "Proposal \u4f5c\u8005\u4e0e\u8054\u52a8\u4fee\u8ba2",
-        "\u65e9\u671f\u79d1\u5b66\u5b9a\u4e49\u53ca\u72ec\u7acb\u8bc4\u5ba1",
-        "\u6709\u9650\u8ba8\u8bba\u3001\u6700\u7ec8 Review\u3001\u6062\u590d\u548c\u5ba1\u8ba1"
+        "Proposal 作者与联动修订",
+        "早期科学定义及独立评审",
+        "有限讨论、最终 Review、恢复和审计"
       ],
       "dependencies": {
         "components": [
@@ -104,7 +104,7 @@
         ],
         "feature_ids": []
       },
-      "expected_behavior": "\u5728 full_input \u65b0\u4efb\u52a1\u4e2d\u51bb\u7ed3\u7edf\u4e00\u89c4\u5219\uff0c\u8d2f\u7a7f\u4f5c\u8005\u3001\u72ec\u7acb\u8bc4\u5ba1\u53ca\u539f\u4fee\u8ba2\u94fe\uff0c\u4fdd\u7559\u65e7\u7248\u672c\u91cd\u653e\u3002",
+      "expected_behavior": "在 full_input 新任务中冻结统一规则，贯穿作者、独立评审及原修订链，保留旧版本重放。",
       "feature_id": "P222-X1",
       "implementation": {
         "boundary": "Approved v1 frozen; full-input native author, early science, dialogue, linked revision, final Review and recovery consumers implemented. Targeted checks passed; new native fake workflow including received-response reuse and full offline replay passed, as did four legacy Review recovery and three M0 scientific revision/dialogue cases. Working tree remains uncommitted, so Registry accepted/commit binding is pending. Detailed source hashes, initial failures and reruns are in p222-m0-m1-engineering-record-v1.json. Real smoke not run: existing synthetic-seed engineering entry unavailable; no scientific-quality improvement claim.",
@@ -136,10 +136,10 @@
         ]
       },
       "non_goals": [
-        "M2-M7\u3001\u5bf9\u7167\u6216\u6d88\u878d\u3001\u8bc4\u5206\u72b6\u6001\u673a\u3001\u539f JEV \u6062\u590d",
-        "\u51c6\u5907\u548c\u5206\u6790\u4f5c\u8005\u7684\u8f93\u51fa\u5951\u7ea6\u91cd\u6784\u3001\u5b8c\u6574\u540e\u7eed\u9884\u7b97\u4fdd\u62a4\u6539\u9020"
+        "M2-M7、对照或消融、评分状态机、原 JEV 恢复",
+        "准备和分析作者的输出契约重构、完整后续预算保护改造"
       ],
-      "problem": "\u5f53\u524d\u4f5c\u8005\u3001\u65e9\u671f\u79d1\u5b66\u8bc4\u5ba1\u548c\u6574\u4f53 Review \u6ca1\u6709\u5171\u540c\u51bb\u7ed3\u7684\u6761\u6b3e\u3001\u9636\u6bb5\u89c6\u56fe\u53ca\u8986\u76d6\u8bb0\u5f55\u3002",
+      "problem": "当前作者、早期科学评审和整体 Review 没有共同冻结的条款、阶段视图及覆盖记录。",
       "result": null,
       "rollback": {
         "commits": [],
@@ -151,7 +151,7 @@
         "cross-stage"
       ],
       "status": "in_progress",
-      "title": "\u7edf\u4e00 Proposal Rubrics \u4e0e\u6765\u6e90\u7ed1\u5b9a\u7684\u4f5c\u8005\u8bc4\u5ba1\u4fee\u8ba2"
+      "title": "统一 Proposal Rubrics 与来源绑定的作者评审修订"
     },
     {
       "acceptance": {
@@ -1868,7 +1868,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+          "reason": "旧运行不转换；使用新建合成场景验收原生证据生命周期。"
         },
         "metrics": [
           {
@@ -1906,12 +1906,12 @@
             "sha256": "5e4cabc28f18f9ac089d0bfb1035fc3fde3762f37329adaa863ff5995efefac7"
           }
         ],
-        "observation": "T2 \u8865\u5145\u9a8c\u6536\u540e\u5f00\u59cb T3\uff1b\u5386\u53f2\u6210\u679c\u4fdd\u6301\u539f\u4e49\u3002"
+        "observation": "T2 补充验收后开始 T3；历史成果保持原义。"
       },
       "consumers": [
-        "\u539f\u751f\u7814\u7a76\u6267\u884c",
-        "W11 \u6750\u6599\u68c0\u67e5",
-        "\u540e\u7eed\u8bb0\u5fc6\u4e0e Proposal"
+        "原生研究执行",
+        "W11 材料检查",
+        "后续记忆与 Proposal"
       ],
       "dependencies": {
         "components": [
@@ -1922,10 +1922,10 @@
           "P24-P2-W4"
         ]
       },
-      "expected_behavior": "\u6765\u6e90\u8bc1\u636e\u4e0e\u6267\u884c\u539f\u5b50\u63d0\u4ea4\uff0c\u652f\u6301\u56fa\u5b9a\u89c6\u56fe\u3001\u5c40\u90e8\u5931\u6548\u548c\u54cd\u5e94\u590d\u7528\u6062\u590d\u3002",
+      "expected_behavior": "来源证据与执行原子提交，支持固定视图、局部失效和响应复用恢复。",
       "feature_id": "P24-E1",
       "implementation": {
-        "boundary": "\u4ec5\u539f\u751f\u6765\u6e90 Evidence \u751f\u547d\u5468\u671f\uff1b\u4e0d\u58f0\u660e\u5b8c\u6574 Agent \u6216\u771f\u5b9e\u79d1\u7814\u901a\u8fc7\u3002",
+        "boundary": "仅原生来源 Evidence 生命周期；不声明完整 Agent 或真实科研通过。",
         "commits": [
           "78eac5ffff8d8fd27035f5d41c3ced3023742970"
         ],
@@ -1941,10 +1941,10 @@
         ]
       },
       "non_goals": [
-        "\u5b8c\u6574 W11 \u63a7\u5236\u3001\u751f\u4ea7\u8bb0\u5fc6\u3001Stage 3 \u548c\u4ea7\u54c1 CLI",
-        "\u771f\u5b9e\u6a21\u578b\u3001\u7f51\u7edc\u3001\u4e0b\u8f7d\u53ca\u65e7\u8fd0\u884c\u6539\u5199"
+        "完整 W11 控制、生产记忆、Stage 3 和产品 CLI",
+        "真实模型、网络、下载及旧运行改写"
       ],
-      "problem": "\u539f\u751f\u7814\u7a76\u63d0\u4ea4\u5c1a\u672a\u5efa\u7acb\u6b63\u5f0f\u6765\u6e90\u8bc1\u636e\u3001\u5931\u6548\u7248\u672c\u548c\u5f53\u524d\u4f9d\u636e\u96c6\u5408\u3002",
+      "problem": "原生研究提交尚未建立正式来源证据、失效版本和当前依据集合。",
       "result": {
         "bound_commit": "78eac5ffff8d8fd27035f5d41c3ced3023742970",
         "evidence_boundary": "repository",
@@ -1968,7 +1968,7 @@
         "cross-stage"
       ],
       "status": "accepted",
-      "title": "\u539f\u751f\u6765\u6e90 Evidence \u751f\u547d\u5468\u671f"
+      "title": "原生来源 Evidence 生命周期"
     },
     {
       "acceptance": {
@@ -1985,7 +1985,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u5bf9\u4fdd\u7559\u771f\u5b9e\u6750\u6599\u514d\u8d39\u56de\u653e\uff1b\u65b0\u80fd\u529b\u4f7f\u7528\u65b0\u914d\u7f6e\uff0c\u65e7\u8fd0\u884c\u4e0d\u8fc1\u79fb\u3002"
+          "reason": "对保留真实材料免费回放；新能力使用新配置，旧运行不迁移。"
         },
         "metrics": [
           {
@@ -2019,7 +2019,7 @@
             "sha256": "5c4f15beacafc8aa3587da08aebda4c747638c56b035348dd68a1f0285fa66d2"
           }
         ],
-        "observation": "\u4ee5\u51bb\u7ed3\u57fa\u7ebf\u53ca attempt57 \u7684\u6765\u6e90\u7ed1\u5b9a\u6750\u6599\u5b9e\u65bd\uff1b\u7528\u6237\u6587\u6863\u4fdd\u7559\u3002"
+        "observation": "以冻结基线及 attempt57 的来源绑定材料实施；用户文档保留。"
       },
       "consumers": [
         "Frozen incomplete Proposal diagnosis",
@@ -2033,10 +2033,10 @@
           "P24-X5-W3"
         ]
       },
-      "expected_behavior": "\u56fa\u5b9a\u4ea7\u7269\u72ec\u7acb\u8bc4\u5206\uff0c\u4e25\u683c\u5f15\u7528\u68c0\u67e5\u4e0e\u539f\u59cb\u6a21\u578b\u7ed9\u5206\u5206\u522b\u62a5\u544a\uff1b\u7f3a\u9879\u4fdd\u6301\u672a\u8bc4\uff0c\u7814\u7a76\u548cJudge\u72ec\u7acb\u8bb0\u8d26\u3002",
+      "expected_behavior": "固定产物独立评分，严格引用检查与原始模型给分分别报告；缺项保持未评，研究和Judge独立记账。",
       "feature_id": "P24-E2",
       "implementation": {
-        "boundary": "\u8bc4\u4ef7\u6750\u6599\u4e0d\u8fdb\u5165\u7814\u7a76\u4fa7\uff1b\u4fdd\u7559\u6b63\u5f0f\u8bc4\u4ef7\u5b8c\u6210\u68c0\u67e5\uff0c\u4e0d\u628a\u672a\u901a\u8fc7\u5f15\u7528\u6821\u9a8c\u7684\u7ed9\u5206\u5f53\u4f5c\u6807\u51c6\u9a8c\u6536\u3002",
+        "boundary": "评价材料不进入研究侧；保留正式评价完成检查，不把未通过引用校验的给分当作标准验收。",
         "commits": [],
         "paths": [
           "evaluation/current_artifact_diagnosis.py",
@@ -2046,10 +2046,10 @@
         ]
       },
       "non_goals": [
-        "\u4e0d\u6539\u5199\u5386\u53f2\u8bc4\u5ba1\u6216\u5931\u8d25",
-        "\u4e0d\u751f\u6210\u5b8c\u6574\u8bba\u6587\u6216\u6bd4\u8f83\u5176\u4ed6\u6846\u67b6\u8fd0\u884c"
+        "不改写历史评审或失败",
+        "不生成完整论文或比较其他框架运行"
       ],
-      "problem": "\u5f53\u524d\u8bc4\u4ef7\u8981\u6c42\u6b63\u5f0f\u5b8c\u6210\u4e14 Judge \u578b\u53f7\u4e0e\u9884\u7b97\u9501\u56fa\u5b9a\uff0c\u4e0d\u80fd\u72ec\u7acb\u8bca\u65ad\u63a2\u7d22\u4ea7\u7269\u5e76\u4e0e\u7814\u7a76\u5e76\u884c\u3002",
+      "problem": "当前评价要求正式完成且 Judge 型号与预算锁固定，不能独立诊断探索产物并与研究并行。",
       "result": null,
       "rollback": {
         "commits": [],
@@ -2062,7 +2062,7 @@
         "cross-stage"
       ],
       "status": "in_progress",
-      "title": "\u56fa\u5b9a\u63a2\u7d22\u4ea7\u7269\u7684 ARAC \u521d\u8bc4\u4e0e\u72ec\u7acb Judge \u989d\u5ea6"
+      "title": "固定探索产物的 ARAC 初评与独立 Judge 额度"
     },
     {
       "acceptance": {
@@ -2083,7 +2083,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+          "reason": "历史回测与原始结果留在来源仓库；新包尚未通过完整科研验收。"
         },
         "metrics": [
           {
@@ -2122,7 +2122,7 @@
             "sha256": "568b6ac1d8de4180c936506407022c9f8271ca75cc21b4389d4e4d74644e6c5c"
           }
         ],
-        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aActive public v4, historical readers and obsolete execution paths require explicit ownership to prevent accidental invocation by new Agent runs."
+        "observation": "外部来源基线：Active public v4, historical readers and obsolete execution paths require explicit ownership to prevent accidental invocation by new Agent runs."
       },
       "consumers": [
         "Stage 0-3 Shadow Agent runtime",
@@ -2226,7 +2226,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+          "reason": "历史回测与原始结果留在来源仓库；新包尚未通过完整科研验收。"
         },
         "metrics": [
           {
@@ -2271,7 +2271,7 @@
             "sha256": "7c7562a59e5acf607538d833e3237b65fee4afe69bccf5339b7764bea3b44ae0"
           }
         ],
-        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aHistorical test, build and runtime directories lack one evidence-aware inventory and per-entry approval workflow; successful-session GC cannot safely collect arbitrary artifacts."
+        "observation": "外部来源基线：Historical test, build and runtime directories lack one evidence-aware inventory and per-entry approval workflow; successful-session GC cannot safely collect arbitrary artifacts."
       },
       "consumers": [
         "Stage 0-3 Shadow Agent runtime",
@@ -2366,7 +2366,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u8fc1\u79fb\u4e0d\u8bfb\u53d6\u6216\u6539\u5199\u65e7 run\uff1b\u4f7f\u7528\u65b0\u5efa fixture \u5bf9\u6bd4\u786e\u5b9a\u6027 Proposal \u5236\u54c1\u5e76\u9a8c\u8bc1\u6062\u590d\u3002"
+          "reason": "迁移不读取或改写旧 run；使用新建 fixture 对比确定性 Proposal 制品并验证恢复。"
         },
         "metrics": [
           {
@@ -2735,10 +2735,10 @@
             "sha256": "7c7562a59e5acf607538d833e3237b65fee4afe69bccf5339b7764bea3b44ae0"
           }
         ],
-        "observation": "T1 \u6838\u5b9e\u7684\u5916\u90e8\u5de5\u4f5c\u6811\u6e90\u7801\uff1b\u6e90\u6587\u4ef6 hash \u4e0e\u65e7\u4ed3\u5e93 HEAD \u533a\u5206\uff0c\u8fc1\u79fb\u4e0d\u590d\u5236 Git \u5386\u53f2\u3002"
+        "observation": "T1 核实的外部工作树源码；源文件 hash 与旧仓库 HEAD 区分，迁移不复制 Git 历史。"
       },
       "consumers": [
-        "\u72ec\u7acb v2 Agent \u5f00\u53d1\u4e0e\u79bb\u7ebf\u9a8c\u6536"
+        "独立 v2 Agent 开发与离线验收"
       ],
       "dependencies": {
         "components": [
@@ -2747,10 +2747,10 @@
         ],
         "feature_ids": []
       },
-      "expected_behavior": "\u72ec\u7acb v2 \u5305\u4fdd\u6301\u5df2\u6709\u7ec4\u4ef6\u884c\u4e3a\uff0c\u79bb\u7ebf\u6d4b\u8bd5\u548c wheel \u5b89\u88c5\u4e0d\u501f\u7528\u65e7\u4ed3\u5e93\u3002",
+      "expected_behavior": "独立 v2 包保持已有组件行为，离线测试和 wheel 安装不借用旧仓库。",
       "feature_id": "P24-P2-W3",
       "implementation": {
-        "boundary": "\u72ec\u7acb\u5b89\u88c5 v2 \u7ec4\u4ef6\u3001\u63d0\u53d6\u5fc5\u8981\u5171\u4eab\u80fd\u529b\u3001\u79bb\u7ebf\u884c\u4e3a\u4e0e\u5b89\u88c5\u5305\u9a8c\u6536\uff1b\u4e0d\u5305\u542b\u5b8c\u6574\u79d1\u7814\u63a7\u5236\u6216\u771f\u5b9e\u8fd0\u884c\u9a8c\u6536\u3002",
+        "boundary": "独立安装 v2 组件、提取必要共享能力、离线行为与安装包验收；不包含完整科研控制或真实运行验收。",
         "commits": [
           "9d172fac74b91e2d15b993f10b5e350c14337610"
         ],
@@ -2841,10 +2841,10 @@
         ]
       },
       "non_goals": [
-        "\u6b63\u5f0f Evidence\u3001\u5b8c\u6574\u63a7\u5236\u3001\u751f\u4ea7\u8bb0\u5fc6\u3001\u539f\u751f Stage 3 \u548c CLI \u63a5\u7ebf",
-        "\u65e7\u4ed3\u5e93\u6216\u5386\u53f2\u6750\u6599\u5220\u9664"
+        "正式 Evidence、完整控制、生产记忆、原生 Stage 3 和 CLI 接线",
+        "旧仓库或历史材料删除"
       ],
-      "problem": "\u539f\u751f\u7ec4\u4ef6\u901a\u8fc7\u6df7\u5408\u6a21\u5757\u4f9d\u8d56\u65e7\u6267\u884c\u5668\uff0c\u4e0d\u80fd\u72ec\u7acb\u5b89\u88c5\u4e0e\u9a8c\u6536\u3002",
+      "problem": "原生组件通过混合模块依赖旧执行器，不能独立安装与验收。",
       "result": {
         "bound_commit": "9d172fac74b91e2d15b993f10b5e350c14337610",
         "evidence_boundary": "repository",
@@ -2866,7 +2866,7 @@
         "cross-stage"
       ],
       "status": "accepted",
-      "title": "\u72ec\u7acb\u8fc1\u79fb v2 Agent"
+      "title": "独立迁移 v2 Agent"
     },
     {
       "acceptance": {
@@ -2883,7 +2883,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u8fc1\u79fb\u4e0d\u8bfb\u53d6\u6216\u6539\u5199\u65e7 run\uff1b\u4f7f\u7528\u65b0\u5efa fixture \u5bf9\u6bd4\u786e\u5b9a\u6027 Proposal \u5236\u54c1\u5e76\u9a8c\u8bc1\u6062\u590d\u3002"
+          "reason": "迁移不读取或改写旧 run；使用新建 fixture 对比确定性 Proposal 制品并验证恢复。"
         },
         "metrics": [
           {
@@ -2921,10 +2921,10 @@
             "sha256": "e40accb1d614633c60cb6d2e24fbb196c2f5846363710572bf28f7cef3b2db23"
           }
         ],
-        "observation": "\u72ec\u7acb\u7ec4\u4ef6\u9a8c\u6536\u4e4b\u540e\u7684\u65b0\u4ed3\u5e93\u57fa\u7ebf\uff1b\u672c\u8f6e\u8865\u9f50\u8fc1\u79fb\u8303\u56f4\u3002"
+        "observation": "独立组件验收之后的新仓库基线；本轮补齐迁移范围。"
       },
       "consumers": [
-        "\u72ec\u7acb v2 Agent \u5f00\u53d1\u4e0e\u79bb\u7ebf\u9a8c\u6536"
+        "独立 v2 Agent 开发与离线验收"
       ],
       "dependencies": {
         "components": [
@@ -2934,10 +2934,10 @@
           "P24-P2-W3"
         ]
       },
-      "expected_behavior": "\u65b0\u9879\u76ee\u5b8c\u6574\u4fdd\u5b58\u9002\u7528\u8bbe\u8ba1\u3001\u5df2\u6709\u53ef\u590d\u7528\u5b9e\u73b0\u53ca\u9a8c\u6536\u6848\u4f8b\uff1b\u65e0\u65e7\u6267\u884c\u5668\u4f9d\u8d56\uff0c\u5386\u53f2\u6765\u6e90\u4e0e\u5f53\u524d\u9a8c\u8bc1\u5206\u79bb\u3002",
+      "expected_behavior": "新项目完整保存适用设计、已有可复用实现及验收案例；无旧执行器依赖，历史来源与当前验证分离。",
       "feature_id": "P24-P2-W4",
       "implementation": {
-        "boundary": "\u8865\u8fc1\u65e2\u6709\u89c4\u5219\u53ca\u914d\u5957\uff0c\u4fdd\u7559\u5c1a\u672a\u5b9e\u73b0\u7684\u5951\u7ea6\u8fb9\u754c\uff1b\u4e0d\u5b9e\u73b0 T3\u2013T7\u3002",
+        "boundary": "补迁既有规则及配套，保留尚未实现的契约边界；不实现 T3–T7。",
         "commits": [
           "abc15f66f4bda7c873f75a35a5f6ddc45f1cdcce"
         ],
@@ -2961,10 +2961,10 @@
         ]
       },
       "non_goals": [
-        "\u91cd\u505a StateStore\u3001\u63a5\u901a\u5b8c\u6574\u63a7\u5236\u548c\u539f\u751f Stage 3",
-        "\u771f\u5b9e\u6a21\u578b\u8c03\u7528\u3001\u4e0b\u8f7d\u3001\u65e7\u4ed3\u5e93\u5199\u5165\u6216\u5386\u53f2\u6539\u5199"
+        "重做 StateStore、接通完整控制和原生 Stage 3",
+        "真实模型调用、下载、旧仓库写入或历史改写"
       ],
-      "problem": "\u72ec\u7acb\u7ec4\u4ef6\u5df2\u8fc1\u79fb\uff0c\u4f46\u90e8\u5206\u8bbe\u8ba1\u3001\u534f\u8c03\u89c4\u5219\u3001\u670d\u52a1\u9002\u914d\u5668\u548c\u76f4\u63a5\u6d4b\u8bd5\u4ecd\u7559\u5728\u65e7\u9879\u76ee\u3002",
+      "problem": "独立组件已迁移，但部分设计、协调规则、服务适配器和直接测试仍留在旧项目。",
       "result": {
         "bound_commit": "abc15f66f4bda7c873f75a35a5f6ddc45f1cdcce",
         "evidence_boundary": "repository",
@@ -2986,7 +2986,7 @@
         "cross-stage"
       ],
       "status": "accepted",
-      "title": "\u65b0 Agent \u6210\u679c\u8fc1\u79fb\u5b8c\u6574\u6027\u8865\u9f50"
+      "title": "新 Agent 成果迁移完整性补齐"
     },
     {
       "acceptance": {
@@ -3021,7 +3021,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+          "reason": "历史回测与原始结果留在来源仓库；新包尚未通过完整科研验收。"
         },
         "metrics": [
           {
@@ -3082,7 +3082,7 @@
             "sha256": "0e2fd7f09e8a2a9750eed8cf332d59432a9caaac2dd21fcfabb2dd93e62c65c9"
           }
         ],
-        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aRepeated complete history reads and cumulative PlanGraph persistence make the v1 hot path expensive; file snapshot identities couple consumers to v1 layout."
+        "observation": "外部来源基线：Repeated complete history reads and cumulative PlanGraph persistence make the v1 hot path expensive; file snapshot identities couple consumers to v1 layout."
       },
       "consumers": [
         "Stage 0-3 Shadow Agent runtime",
@@ -3185,7 +3185,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+          "reason": "历史回测与原始结果留在来源仓库；新包尚未通过完整科研验收。"
         },
         "metrics": [
           {
@@ -3240,7 +3240,7 @@
             "sha256": "9501e09b0d41a6cfc045048c55b0a1e9fe972640cd7d067c483fab737d6c21f7"
           }
         ],
-        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aResearch context lacks commit-scoped hybrid retrieval and durable bindings between selected memory and actual model requests."
+        "observation": "外部来源基线：Research context lacks commit-scoped hybrid retrieval and durable bindings between selected memory and actual model requests."
       },
       "consumers": [
         "Stage 0-3 Shadow Agent runtime",
@@ -3337,7 +3337,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+          "reason": "旧运行不转换；使用新建合成场景验收原生证据生命周期。"
         },
         "metrics": [
           {
@@ -3367,10 +3367,10 @@
             "sha256": "4929007f49e9640aa34a15e28d4b1403e11349e4d096cce147584cc1a592c220"
           }
         ],
-        "observation": "T3 \u901a\u8fc7\u540e\u5f00\u59cb\u5df2\u6279\u51c6\u7684 T4\u2013T13 \u8fde\u7eed\u5b9e\u65bd\u3002"
+        "observation": "T3 通过后开始已批准的 T4–T13 连续实施。"
       },
       "consumers": [
-        "\u539f\u751f Agent \u8fd0\u884c\u4e0e\u9a8c\u6536"
+        "原生 Agent 运行与验收"
       ],
       "dependencies": {
         "components": [
@@ -3380,10 +3380,10 @@
           "P24-E1"
         ]
       },
-      "expected_behavior": "\u6301\u7eed\u6267\u884c\u3001\u7d2f\u8ba1\u8d44\u6e90\u3001\u6682\u505c\u6062\u590d\u548c\u72ec\u7acb\u5b8c\u6210\u4e8b\u52a1; completion is offered only with an active evidence graph and matching coverage. A saved premature finish decision is recorded as a material-unavailable pause without scientific completion or a repeated model request.",
+      "expected_behavior": "持续执行、累计资源、暂停恢复和独立完成事务; completion is offered only with an active evidence graph and matching coverage. A saved premature finish decision is recorded as a material-unavailable pause without scientific completion or a repeated model request.",
       "feature_id": "P24-P4-W1",
       "implementation": {
-        "boundary": "\u6301\u7eed\u6267\u884c\u3001\u7d2f\u8ba1\u8d44\u6e90\u3001\u6682\u505c\u6062\u590d\u548c\u72ec\u7acb\u5b8c\u6210\u4e8b\u52a1\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
+        "boundary": "持续执行、累计资源、暂停恢复和独立完成事务；未取得结构化证据前不宣称通过。",
         "commits": [
           "8014d486250010daffeacbeb05e8c1cc4602d526"
         ],
@@ -3402,10 +3402,10 @@
         ]
       },
       "non_goals": [
-        "Stage 4 \u5b9e\u9a8c\u3001\u6a21\u578b\u8bad\u7ec3\u548c\u8de8 run \u8bb0\u5fc6",
-        "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
+        "Stage 4 实验、模型训练和跨 run 记忆",
+        "历史运行改写和未批准的旧代码删除"
       ],
-      "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
+      "problem": "现有组件尚未接通本项原生运行与验收边界。",
       "result": {
         "bound_commit": "8014d486250010daffeacbeb05e8c1cc4602d526",
         "evidence_boundary": "repository",
@@ -3429,7 +3429,7 @@
         "cross-stage"
       ],
       "status": "in_progress",
-      "title": "\u539f\u751f W11 \u5b8c\u6574\u63a7\u5236"
+      "title": "原生 W11 完整控制"
     },
     {
       "acceptance": {
@@ -3445,7 +3445,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+          "reason": "旧运行不转换；使用新建合成场景验收原生证据生命周期。"
         },
         "metrics": [
           {
@@ -3505,10 +3505,10 @@
             "sha256": "80183ab478ac68c8ac5b45422793dc1ca4f8c1875e10054aa7f386703fe65703"
           }
         ],
-        "observation": "T3 \u901a\u8fc7\u540e\u5f00\u59cb\u5df2\u6279\u51c6\u7684 T4\u2013T13 \u8fde\u7eed\u5b9e\u65bd\u3002"
+        "observation": "T3 通过后开始已批准的 T4–T13 连续实施。"
       },
       "consumers": [
-        "\u539f\u751f Agent \u8fd0\u884c\u4e0e\u9a8c\u6536"
+        "原生 Agent 运行与验收"
       ],
       "dependencies": {
         "components": [
@@ -3521,10 +3521,10 @@
           "P24-P4-W1"
         ]
       },
-      "expected_behavior": "\u7814\u7a76\u5236\u54c1\u6743\u9650\u3001\u56fa\u5b9a\u68c0\u7d22\u548c\u5b9e\u9645\u6a21\u578b\u4e0a\u4e0b\u6587",
+      "expected_behavior": "研究制品权限、固定检索和实际模型上下文",
       "feature_id": "P24-P4-W2",
       "implementation": {
-        "boundary": "\u7814\u7a76\u5236\u54c1\u6743\u9650\u3001\u56fa\u5b9a\u68c0\u7d22\u548c\u5b9e\u9645\u6a21\u578b\u4e0a\u4e0b\u6587\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
+        "boundary": "研究制品权限、固定检索和实际模型上下文；未取得结构化证据前不宣称通过。",
         "commits": [
           "99df04b3e5a6b383a7a87af01a1d436838284a74"
         ],
@@ -3539,10 +3539,10 @@
         ]
       },
       "non_goals": [
-        "Stage 4 \u5b9e\u9a8c\u3001\u6a21\u578b\u8bad\u7ec3\u548c\u8de8 run \u8bb0\u5fc6",
-        "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
+        "Stage 4 实验、模型训练和跨 run 记忆",
+        "历史运行改写和未批准的旧代码删除"
       ],
-      "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
+      "problem": "现有组件尚未接通本项原生运行与验收边界。",
       "result": {
         "bound_commit": "99df04b3e5a6b383a7a87af01a1d436838284a74",
         "evidence_boundary": "repository",
@@ -3566,7 +3566,7 @@
         "cross-stage"
       ],
       "status": "accepted",
-      "title": "\u7814\u7a76\u8bb0\u5fc6\u751f\u4ea7\u63a5\u7ebf"
+      "title": "研究记忆生产接线"
     },
     {
       "acceptance": {
@@ -3584,7 +3584,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+          "reason": "旧运行不转换；使用新建合成场景验收原生证据生命周期。"
         },
         "metrics": [
           {
@@ -3614,10 +3614,10 @@
             "sha256": "52de8c47c4b960a44274fd6bac119ef8c543413e8a0913e062d1c0f0dcdf1bde"
           }
         ],
-        "observation": "T3 \u901a\u8fc7\u540e\u5f00\u59cb\u5df2\u6279\u51c6\u7684 T4\u2013T13 \u8fde\u7eed\u5b9e\u65bd\u3002"
+        "observation": "T3 通过后开始已批准的 T4–T13 连续实施。"
       },
       "consumers": [
-        "\u539f\u751f Agent \u8fd0\u884c\u4e0e\u9a8c\u6536"
+        "原生 Agent 运行与验收"
       ],
       "dependencies": {
         "components": [
@@ -3641,10 +3641,10 @@
           "P24-P4-W2"
         ]
       },
-      "expected_behavior": "\u539f\u751f\u8bc1\u636e\u89c6\u56fe\u3001Stage 3 \u539f\u5b50\u6267\u884c\u548c\u5c40\u90e8\u8865\u8bc1",
+      "expected_behavior": "原生证据视图、Stage 3 原子执行和局部补证",
       "feature_id": "P24-P4-W3",
       "implementation": {
-        "boundary": "\u539f\u751f\u8bc1\u636e\u89c6\u56fe\u3001Stage 3 \u539f\u5b50\u6267\u884c\u548c\u5c40\u90e8\u8865\u8bc1\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002 Layered proposal reviews retired in P24-X9; original acceptance remains bound to its source commit. Joint design review is registered under P24-X9/X10.",
+        "boundary": "原生证据视图、Stage 3 原子执行和局部补证；未取得结构化证据前不宣称通过。 Layered proposal reviews retired in P24-X9; original acceptance remains bound to its source commit. Joint design review is registered under P24-X9/X10.",
         "commits": [
           "0b953da0db7fb5fcfa848ef5a7c41afcb24c4b8f"
         ],
@@ -3666,10 +3666,10 @@
         ]
       },
       "non_goals": [
-        "Stage 4 \u5b9e\u9a8c\u3001\u6a21\u578b\u8bad\u7ec3\u548c\u8de8 run \u8bb0\u5fc6",
-        "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
+        "Stage 4 实验、模型训练和跨 run 记忆",
+        "历史运行改写和未批准的旧代码删除"
       ],
-      "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
+      "problem": "现有组件尚未接通本项原生运行与验收边界。",
       "result": {
         "bound_commit": "0b953da0db7fb5fcfa848ef5a7c41afcb24c4b8f",
         "evidence_boundary": "repository",
@@ -3694,7 +3694,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u539f\u751f Proposal \u4e0e\u8865\u8bc1\u56de\u8def"
+      "title": "原生 Proposal 与补证回路"
     },
     {
       "acceptance": {
@@ -3710,7 +3710,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+          "reason": "旧运行不转换；使用新建合成场景验收原生证据生命周期。"
         },
         "metrics": [
           {
@@ -3740,10 +3740,10 @@
             "sha256": "66a8fa9b7874003565be347efe86139e2abe1aefe14eb9d063c5ffa8140f05df"
           }
         ],
-        "observation": "T3 \u901a\u8fc7\u540e\u5f00\u59cb\u5df2\u6279\u51c6\u7684 T4\u2013T13 \u8fde\u7eed\u5b9e\u65bd\u3002"
+        "observation": "T3 通过后开始已批准的 T4–T13 连续实施。"
       },
       "consumers": [
-        "\u539f\u751f Agent \u8fd0\u884c\u4e0e\u9a8c\u6536"
+        "原生 Agent 运行与验收"
       ],
       "dependencies": {
         "components": [
@@ -3753,10 +3753,10 @@
           "P24-P4-W3"
         ]
       },
-      "expected_behavior": "\u7edf\u4e00\u547d\u4ee4\u3001\u539f\u751f\u5bfc\u51fa\u548c\u72ec\u7acb\u5b89\u88c5",
+      "expected_behavior": "统一命令、原生导出和独立安装",
       "feature_id": "P24-P4-W4",
       "implementation": {
-        "boundary": "\u7edf\u4e00\u547d\u4ee4\u3001\u539f\u751f\u5bfc\u51fa\u548c\u72ec\u7acb\u5b89\u88c5\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002",
+        "boundary": "统一命令、原生导出和独立安装；未取得结构化证据前不宣称通过。",
         "commits": [
           "c202fb050567cc6653e4fd9a9f730ce0452a83f7"
         ],
@@ -3780,10 +3780,10 @@
         ]
       },
       "non_goals": [
-        "Stage 4 \u5b9e\u9a8c\u3001\u6a21\u578b\u8bad\u7ec3\u548c\u8de8 run \u8bb0\u5fc6",
-        "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
+        "Stage 4 实验、模型训练和跨 run 记忆",
+        "历史运行改写和未批准的旧代码删除"
       ],
-      "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
+      "problem": "现有组件尚未接通本项原生运行与验收边界。",
       "result": {
         "bound_commit": "c202fb050567cc6653e4fd9a9f730ce0452a83f7",
         "evidence_boundary": "repository",
@@ -3807,7 +3807,7 @@
         "cross-stage"
       ],
       "status": "accepted",
-      "title": "\u72ec\u7acb Agent \u547d\u4ee4\u4e0e\u6574\u4f53\u9a8c\u6536"
+      "title": "独立 Agent 命令与整体验收"
     },
     {
       "acceptance": {
@@ -3835,7 +3835,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u65e7\u8fd0\u884c\u4e0d\u8f6c\u6362\uff1b\u4f7f\u7528\u65b0\u5efa\u5408\u6210\u573a\u666f\u9a8c\u6536\u539f\u751f\u8bc1\u636e\u751f\u547d\u5468\u671f\u3002"
+          "reason": "旧运行不转换；使用新建合成场景验收原生证据生命周期。"
         },
         "metrics": [
           {
@@ -3865,10 +3865,10 @@
             "sha256": "107254957e5afaefcf93360819312ccba7ebd2dd3b2d197ebf93ebab6f598610"
           }
         ],
-        "observation": "T3 \u901a\u8fc7\u540e\u5f00\u59cb\u5df2\u6279\u51c6\u7684 T4\u2013T13 \u8fde\u7eed\u5b9e\u65bd\u3002"
+        "observation": "T3 通过后开始已批准的 T4–T13 连续实施。"
       },
       "consumers": [
-        "\u539f\u751f Agent \u8fd0\u884c\u4e0e\u9a8c\u6536"
+        "原生 Agent 运行与验收"
       ],
       "dependencies": {
         "components": [
@@ -3878,10 +3878,10 @@
           "P24-P4-W4"
         ]
       },
-      "expected_behavior": "\u8de8\u8fd0\u884c\u8d39\u7528\u3001A C B D E \u8bc1\u636e\u3001\u5f85\u5ba1\u9000\u5f79\u53ca\u53d1\u5e03",
+      "expected_behavior": "跨运行费用、A C B D E 证据、待审退役及发布",
       "feature_id": "P24-P4-W5",
       "implementation": {
-        "boundary": "\u8de8\u8fd0\u884c\u8d39\u7528\u3001A C B D E \u8bc1\u636e\u3001\u5f85\u5ba1\u9000\u5f79\u53ca\u53d1\u5e03\uff1b\u672a\u53d6\u5f97\u7ed3\u6784\u5316\u8bc1\u636e\u524d\u4e0d\u5ba3\u79f0\u901a\u8fc7\u3002 New native output-feedback behavior is scoped to P24-P5-W6; historical pause receipts retain their original meaning.",
+        "boundary": "跨运行费用、A C B D E 证据、待审退役及发布；未取得结构化证据前不宣称通过。 New native output-feedback behavior is scoped to P24-P5-W6; historical pause receipts retain their original meaning.",
         "commits": [
           "5ff76e3b013dfeed3a9c10ee43901732fe11fc59",
           "fb72deb240dcf7de1441344fb9bf8a09377a4721",
@@ -3922,10 +3922,10 @@
         ]
       },
       "non_goals": [
-        "Stage 4 \u5b9e\u9a8c\u3001\u6a21\u578b\u8bad\u7ec3\u548c\u8de8 run \u8bb0\u5fc6",
-        "\u5386\u53f2\u8fd0\u884c\u6539\u5199\u548c\u672a\u6279\u51c6\u7684\u65e7\u4ee3\u7801\u5220\u9664"
+        "Stage 4 实验、模型训练和跨 run 记忆",
+        "历史运行改写和未批准的旧代码删除"
       ],
-      "problem": "\u73b0\u6709\u7ec4\u4ef6\u5c1a\u672a\u63a5\u901a\u672c\u9879\u539f\u751f\u8fd0\u884c\u4e0e\u9a8c\u6536\u8fb9\u754c\u3002",
+      "problem": "现有组件尚未接通本项原生运行与验收边界。",
       "result": {
         "bound_commit": "a40e1c519978134edf9da4d7e27b50879638bdda",
         "evidence_boundary": "repository",
@@ -3949,7 +3949,7 @@
         "cross-stage"
       ],
       "status": "in_progress",
-      "title": "\u6709\u754c\u771f\u5b9e\u9a8c\u6536\u4e0e\u9000\u5f79\u6536\u5c3e"
+      "title": "有界真实验收与退役收尾"
     },
     {
       "acceptance": {
@@ -4013,7 +4013,7 @@
             "sha256": "5df33456a45fad3e36e8418f19d01eaaa44ce76c33a4d6c1cd90b66f07faf4ed"
           }
         ],
-        "observation": "Read-only Stage 0\u20133 decision-authority audit before focused Stage 0 changes."
+        "observation": "Read-only Stage 0–3 decision-authority audit before focused Stage 0 changes."
       },
       "consumers": [
         "NativeResearchLoop",
@@ -4035,7 +4035,7 @@
       "expected_behavior": "Policy selects the next existing discovery capability and its committed input materials; persistent research intent and actual retrieval outcomes drive revisions. Mechanical execution, independent review, budgets and Evidence remain enforced.",
       "feature_id": "P24-P5-W1",
       "implementation": {
-        "boundary": "Audit Stage 0\u20133; implement and verify Stage 0 only.",
+        "boundary": "Audit Stage 0–3; implement and verify Stage 0 only.",
         "commits": [
           "211ff07eb67d044cabb6b9bda723da8c0ddc6e14",
           "5cc28960b69bfdbbe8fb18e6132fc7b18ca491cb"
@@ -4067,7 +4067,7 @@
       },
       "non_goals": [
         "Redesign StateStore or add a second Harness",
-        "Implement Stage 1\u20133 autonomy changes or claim full live Agent acceptance",
+        "Implement Stage 1–3 autonomy changes or claim full live Agent acceptance",
         "Modify historical runs or remove unapproved source files"
       ],
       "problem": "Native discovery hardcodes continuations and only injected provider faults receive recovery; research intent is reset in Policy views.",
@@ -4202,7 +4202,7 @@
         "Cross-process retry after exhausted or interrupted transport",
         "Push remote"
       ],
-      "problem": "\u8fde\u63a5\u4e0e\u8bf7\u6c42\u53d1\u9001\u5171\u7528\u4e0d\u660e\u786e\u7684 open \u9636\u6bb5\uff0c\u65e0\u6cd5\u5b89\u5168\u5904\u7406\u672a\u53d1\u9001\u8bf7\u6c42\u7684\u77ed\u6682\u8fde\u63a5\u5931\u8d25\u3002",
+      "problem": "连接与请求发送共用不明确的 open 阶段，无法安全处理未发送请求的短暂连接失败。",
       "result": {
         "bound_commit": "0fb10e87bf01a72a97f46a15a7abf1a1fad386da",
         "evidence_boundary": "repository",
@@ -4224,7 +4224,7 @@
         "governance"
       ],
       "status": "accepted",
-      "title": "\u6a21\u578b\u8bf7\u6c42\u53d1\u9001\u524d\u7684\u6709\u754c\u8fde\u63a5\u6062\u590d"
+      "title": "模型请求发送前的有界连接恢复"
     },
     {
       "acceptance": {
@@ -4333,7 +4333,7 @@
         "Apply unrestricted deduplication to other Evidence inputs",
         "Push remote"
       ],
-      "problem": "\u56fa\u5b9a\u539f\u5b50\u8bc4\u5ba1\u8f93\u5165\u53c8\u88ab\u5168\u91cf\u52a0\u5165\u5fc5\u9700\u8bb0\u5fc6\uff0c\u91cd\u590d\u5185\u5bb9\u89e6\u53d1\u68c0\u7d22\u5b50\u9884\u7b97\u5e76\u963b\u65ad\u72ec\u7acb\u8bc4\u5ba1\u3002",
+      "problem": "固定原子评审输入又被全量加入必需记忆，重复内容触发检索子预算并阻断独立评审。",
       "result": {
         "bound_commit": "3a19c9e4ee725daa6c22fcde2570064c13d345b9",
         "evidence_boundary": "repository",
@@ -4355,7 +4355,7 @@
         "governance"
       ],
       "status": "accepted",
-      "title": "\u539f\u5b50\u8bc4\u5ba1\u5fc5\u9700\u8f93\u5165\u4e0e\u68c0\u7d22\u9884\u7b97\u5206\u79bb"
+      "title": "原子评审必需输入与检索预算分离"
     },
     {
       "acceptance": {
@@ -4490,7 +4490,7 @@
         "Dependency upgrades",
         "Remote push"
       ],
-      "problem": "\u8fde\u63a5\u524d\u6807\u8bb0 dispatched \u5bfc\u81f4\u672a\u53d1\u9001\u8c03\u7528\u65e0\u6cd5\u6062\u590d\uff1b\u89e3\u6790\u5668\u539f\u751f\u5185\u5b58\u5f71\u54cd\u4e3b\u8fdb\u7a0b\u3002",
+      "problem": "连接前标记 dispatched 导致未发送调用无法恢复；解析器原生内存影响主进程。",
       "result": {
         "bound_commit": "9cab0bc7a1103c728dca0eb8da356f9321dc89c2",
         "evidence_boundary": "repository",
@@ -4515,7 +4515,7 @@
         "governance"
       ],
       "status": "accepted",
-      "title": "\u672a\u53d1\u9001\u8bf7\u6c42\u8fde\u7eed\u6062\u590d\u4e0e\u9010\u7bc7\u89e3\u6790\u9694\u79bb"
+      "title": "未发送请求连续恢复与逐篇解析隔离"
     },
     {
       "acceptance": {
@@ -4640,7 +4640,7 @@
         "stage-1"
       ],
       "status": "accepted",
-      "title": "\u5168\u6587\u6765\u6e90\u8bca\u65ad\u4e0e\u67e5\u8be2\u4fee\u8ba2\u8854\u63a5"
+      "title": "全文来源诊断与查询修订衔接"
     },
     {
       "acceptance": {
@@ -4745,7 +4745,7 @@
         "governance"
       ],
       "status": "in_progress",
-      "title": "\u5f53\u524d\u67e5\u8be2\u8ba1\u5212\u7684\u6709\u754c\u52a8\u4f5c\u76ee\u5f55"
+      "title": "当前查询计划的有界动作目录"
     },
     {
       "acceptance": {
@@ -4872,7 +4872,7 @@
         "stage-3"
       ],
       "status": "in_progress",
-      "title": "\u65b0\u8fd0\u884c\u7684\u5bbd\u88d5\u975e\u91d1\u989d\u8d44\u6e90\u6a21\u677f"
+      "title": "新运行的宽裕非金额资源模板"
     },
     {
       "acceptance": {
@@ -4977,7 +4977,7 @@
         "governance"
       ],
       "status": "in_progress",
-      "title": "\u5168\u6587\u6765\u6e90\u5931\u8d25\u4e0e\u5f53\u524d\u6750\u6599\u7ed1\u5b9a"
+      "title": "全文来源失败与当前材料绑定"
     },
     {
       "acceptance": {
@@ -5075,7 +5075,7 @@
         "governance"
       ],
       "status": "in_progress",
-      "title": "Evidence \u67e5\u8be2\u7ed1\u5b9a\u6240\u9009\u7126\u70b9\u539f\u5b50\u96c6\u5408"
+      "title": "Evidence 查询绑定所选焦点原子集合"
     },
     {
       "acceptance": {
@@ -5177,7 +5177,7 @@
         "governance"
       ],
       "status": "in_progress",
-      "title": "Evidence \u67e5\u8be2\u76f4\u63a5\u8f93\u5165\u4e0e\u68c0\u7d22\u8bb0\u5fc6\u53bb\u91cd"
+      "title": "Evidence 查询直接输入与检索记忆去重"
     },
     {
       "acceptance": {
@@ -5277,7 +5277,7 @@
         "governance"
       ],
       "status": "in_progress",
-      "title": "\u6210\u529f\u6750\u6599\u7ed1\u5b9a\u7684\u91cd\u590d\u9009\u62e9\u6291\u5236"
+      "title": "成功材料绑定的重复选择抑制"
     },
     {
       "acceptance": {
@@ -5487,7 +5487,7 @@
         "governance"
       ],
       "status": "in_progress",
-      "title": "\u771f\u5b9e\u6a21\u578b\u957f\u54cd\u5e94\u7b49\u5f85\u8fb9\u754c"
+      "title": "真实模型长响应等待边界"
     },
     {
       "acceptance": {
@@ -5977,7 +5977,7 @@
         "Change review or source integrity requirements",
         "Retry uncertain historical requests"
       ],
-      "problem": "\u7ec4\u5408\u52a8\u4f5c\u83dc\u5355\u4f7f\u8bf7\u6c42\u8d85\u9650\uff0c\u6574\u4f53\u77ed\u540d\u5355\u963b\u65ad\u53ef\u8bfb\u6765\u6e90\uff0c\u4f4e\u76f8\u5173\u6280\u672f\u539f\u5b50\u88ab\u76f4\u63a5\u62d2\u7edd\u3002",
+      "problem": "组合动作菜单使请求超限，整体短名单阻断可读来源，低相关技术原子被直接拒绝。",
       "result": {
         "bound_commit": "9cab0bc7a1103c728dca0eb8da356f9321dc89c2",
         "evidence_boundary": "repository",
@@ -6003,7 +6003,7 @@
         "governance"
       ],
       "status": "accepted",
-      "title": "\u53c2\u6570\u5316 Skill \u9009\u62e9\u3001\u90e8\u5206\u8bc4\u5ba1\u9605\u8bfb\u4e0e\u6309\u4ef7\u503c\u63d0\u53d6\u539f\u5b50"
+      "title": "参数化 Skill 选择、部分评审阅读与按价值提取原子"
     },
     {
       "acceptance": {
@@ -6171,7 +6171,7 @@
         "Cross-run memory",
         "Push remote"
       ],
-      "problem": "\u6a21\u578b\u8f93\u51fa\u7ed3\u6784\u6216\u5019\u9009\u9519\u8bef\u4e0d\u80fd\u53ef\u9760\u63d0\u4ea4\u4e3a\u5931\u8d25\u5e76\u4ea4\u56de Agent\uff0c\u5bfc\u81f4\u7814\u7a76\u9700\u8981\u4eba\u5de5\u8865\u4e01\u3002",
+      "problem": "模型输出结构或候选错误不能可靠提交为失败并交回 Agent，导致研究需要人工补丁。",
       "result": {
         "bound_commit": "4aeaf268f0307864ba8f1abcc9a8383398d451be",
         "evidence_boundary": "repository",
@@ -6195,7 +6195,7 @@
         "governance"
       ],
       "status": "accepted",
-      "title": "\u6a21\u578b\u8f93\u51fa\u53cd\u9988\u4e0e\u5c40\u90e8\u4fee\u8ba2"
+      "title": "模型输出反馈与局部修订"
     },
     {
       "acceptance": {
@@ -6344,7 +6344,7 @@
         "governance"
       ],
       "status": "in_progress",
-      "title": "Stage 2 \u53c2\u6570\u5316\u8865\u8bc1\u51b3\u7b56"
+      "title": "Stage 2 参数化补证决策"
     },
     {
       "acceptance": {
@@ -6439,7 +6439,7 @@
         "Recover historical missing responses",
         "Push remote"
       ],
-      "problem": "HTTP 200 \u540e\u6b63\u6587\u4e2d\u65ad\u53ea\u80fd\u7559\u4e0b\u7ed3\u679c\u4e0d\u660e\uff0c\u7f3a\u5c11\u54cd\u5e94\u5934\u3001\u9636\u6bb5\u8017\u65f6\u53ca\u5df2\u6536\u5230\u5b57\u8282\uff0c\u65e0\u6cd5\u533a\u5206\u4f20\u8f93\u5931\u8d25\u4e0e\u6a21\u578b\u8f93\u51fa\u9519\u8bef\u3002",
+      "problem": "HTTP 200 后正文中断只能留下结果不明，缺少响应头、阶段耗时及已收到字节，无法区分传输失败与模型输出错误。",
       "result": {
         "bound_commit": "716806b16246a57cfcdeb01dca302386c4522b7f",
         "evidence_boundary": "repository",
@@ -6461,7 +6461,7 @@
         "governance"
       ],
       "status": "accepted",
-      "title": "\u6a21\u578b\u54cd\u5e94\u4f20\u8f93\u8bca\u65ad\u4e0e\u4e2d\u65ad\u5b57\u8282\u4fdd\u7559"
+      "title": "模型响应传输诊断与中断字节保留"
     },
     {
       "acceptance": {
@@ -6583,7 +6583,7 @@
         "Rewrite old contracts or runs",
         "Push remote"
       ],
-      "problem": "\u5408\u7406\u7684\u540c\u8bba\u6587\u4e0d\u540c\u7247\u6bb5\u4efb\u52a1\u88ab\u6309\u8bba\u6587\u53bb\u91cd\u62d2\u7edd\uff1b\u8bf7\u6c42\u8eab\u4efd\u548c\u5269\u4f59\u989d\u5ea6\u91cd\u7f6e\u5931\u8d25\u8ba1\u6570\u3002",
+      "problem": "合理的同论文不同片段任务被按论文去重拒绝；请求身份和剩余额度重置失败计数。",
       "result": {
         "bound_commit": "9cab0bc7a1103c728dca0eb8da356f9321dc89c2",
         "evidence_boundary": "repository",
@@ -6606,7 +6606,7 @@
         "governance"
       ],
       "status": "accepted",
-      "title": "\u6309\u63d0\u53d6\u4efb\u52a1\u5206\u914d\u539f\u5b50\u4e0e\u7a33\u5b9a\u5931\u8d25\u8ba1\u6570"
+      "title": "按提取任务分配原子与稳定失败计数"
     },
     {
       "acceptance": {
@@ -6622,7 +6622,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+          "reason": "历史回测与原始结果留在来源仓库；新包尚未通过完整科研验收。"
         },
         "metrics": [
           {
@@ -6734,7 +6734,7 @@
             "sha256": "29bf844bef27b427d7185604493b16ea3e70f70ab9354f34cfa6552c0468a705"
           }
         ],
-        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aThe accepted W10 Shadow route ends at a metadata-based literature shortlist. Full-text acquisition, source-bound TechnicalAtoms, reviewed evidence relations and evidence-gap-driven return to the same literature discovery path remain coupled to legacy Stage writers or absent from the Agent loop."
+        "observation": "外部来源基线：The accepted W10 Shadow route ends at a metadata-based literature shortlist. Full-text acquisition, source-bound TechnicalAtoms, reviewed evidence relations and evidence-gap-driven return to the same literature discovery path remain coupled to legacy Stage writers or absent from the Agent loop."
       },
       "consumers": [
         "P24-W12 minimum Proposal and hypothesis Skills",
@@ -6827,7 +6827,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u5386\u53f2\u56de\u6d4b\u4e0e\u539f\u59cb\u7ed3\u679c\u7559\u5728\u6765\u6e90\u4ed3\u5e93\uff1b\u65b0\u5305\u5c1a\u672a\u901a\u8fc7\u5b8c\u6574\u79d1\u7814\u9a8c\u6536\u3002"
+          "reason": "历史回测与原始结果留在来源仓库；新包尚未通过完整科研验收。"
         },
         "metrics": [
           {
@@ -6923,7 +6923,7 @@
             "sha256": "53e798cc1c9781f4e8cb1e67f16df5a8ed77493484cb110d3c38baf504c0843d"
           }
         ],
-        "observation": "\u5916\u90e8\u6765\u6e90\u57fa\u7ebf\uff1aThe W11 Shadow path can produce a reviewed canonical evidence prefix, but Proposal and experiment-design methods remain bundled inside the fixed canonical Stage 3 controller; no Agent-native capability pack can yet form a minimum falsifiable design, revise only the faulty layer, or request a specific W11 evidence repair while preserving valid work."
+        "observation": "外部来源基线：The W11 Shadow path can produce a reviewed canonical evidence prefix, but Proposal and experiment-design methods remain bundled inside the fixed canonical Stage 3 controller; no Agent-native capability pack can yet form a minimum falsifiable design, revise only the faulty layer, or request a specific W11 evidence repair while preserving valid work."
       },
       "consumers": [
         "P24-W13 Agent-native experiment design and execution Skills",
@@ -7163,7 +7163,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u5b8c\u6574\u5b9e\u9a8c\u6267\u884c\u5361\u4e0e\u81ea\u52a8\u8d44\u6e90\u51c6\u5907"
+      "title": "完整实验执行卡与自动资源准备"
     },
     {
       "acceptance": {
@@ -8702,7 +8702,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "Codex \u7f16\u7801\u3001\u9996\u6b21\u5b9e\u9a8c\u4e0e\u7814\u7a76\u53cd\u9988"
+      "title": "Codex 编码、首次实验与研究反馈"
     },
     {
       "acceptance": {
@@ -10181,7 +10181,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u65e7 run \u4fdd\u6301\u51bb\u7ed3\u4ee3\u7801\u548c\u539f\u7ed3\u8bba\uff1b\u672c\u8f6e\u4f7f\u7528\u4fdd\u7559\u54cd\u5e94\u56de\u653e\u3001\u5408\u6210\u95ed\u73af\u548c\u65b0\u7684\u771f\u5b9e\u89c2\u5bdf\u3002"
+          "reason": "旧 run 保持冻结代码和原结论；本轮使用保留响应回放、合成闭环和新的真实观察。"
         },
         "metrics": [
           {
@@ -10249,7 +10249,7 @@
             "sha256": "d10fe3fbf315798bd165053f749cca48acdaef553bf5e40bb9b6e068f64f0c47"
           }
         ],
-        "observation": "\u63a2\u7d22\u5b9e\u9a8c\u53ef\u8bb0\u5f55\u4e00\u6b21\u53cd\u9988\u9009\u62e9\uff0c\u4f46\u5047\u8bbe\u62d2\u7edd\u540e\u7684\u7f29\u5c0f\u547d\u9898\u4f9d\u8d56\u5c1a\u672a\u5b58\u5728\u7684\u5b9e\u9a8c\u8bbe\u8ba1\uff0c\u79d1\u5b66\u5b9e\u73b0\u95ee\u9898\u6ca1\u6709 Proposal \u8fd4\u56de\u8def\u5f84\uff0c\u5b9e\u9a8c\u53cd\u9988\u4e5f\u672a\u5efa\u7acb\u5b9e\u9645\u540e\u7eed\u4efb\u52a1\u3002"
+        "observation": "探索实验可记录一次反馈选择，但假设拒绝后的缩小命题依赖尚未存在的实验设计，科学实现问题没有 Proposal 返回路径，实验反馈也未建立实际后续任务。"
       },
       "consumers": [
         "Exploratory experiment run",
@@ -10267,10 +10267,10 @@
           "P24-P5-W6"
         ]
       },
-      "expected_behavior": "\u88ab\u62d2\u7edd\u7684\u5047\u8bbe\u53ef\u5728\u65b9\u6cd5\u8bbe\u8ba1\u524d\u4fee\u8ba2\u6216\u6362\u7528\u7ade\u4e89\u5047\u8bbe\uff1b\u5b9e\u73b0\u8bc4\u5ba1\u4e0e\u5b9e\u9a8c\u7ed3\u679c\u53cd\u9988\u5206\u522b\u5efa\u7acb\u53d7\u95ee\u9898\u7ea6\u675f\u7684\u5de5\u7a0b\u4fee\u590d\u3001\u5b9e\u9a8c\u91cd\u8bbe\u8ba1\u3001\u8865\u8bc1\u3001\u6269\u5927\u5b9e\u9a8c\u6216\u505c\u6b62\u4efb\u52a1\uff0c\u5e76\u4fdd\u7559\u539f\u54cd\u5e94\u3001\u8bc4\u5ba1\u3001\u7ed3\u679c\u548c\u7d2f\u8ba1\u7528\u91cf\u3002",
+      "expected_behavior": "被拒绝的假设可在方法设计前修订或换用竞争假设；实现评审与实验结果反馈分别建立受问题约束的工程修复、实验重设计、补证、扩大实验或停止任务，并保留原响应、评审、结果和累计用量。",
       "feature_id": "P24-X3",
       "implementation": {
-        "boundary": "\u6269\u5c55\u65e2\u6709 Proposal \u4e0e\u5b9e\u9a8c Capability Pack\u3001\u8f93\u51fa\u53cd\u9988\u548c\u539f\u751f\u5f52\u7ea6\uff1b\u4e0d\u589e\u52a0\u63a7\u5236\u5668\u3001\u4e0d\u8fc1\u79fb\u65e7 run\u3001\u4e0d\u628a\u5f00\u653e\u8865\u8bc1\u8bf7\u6c42\u5199\u6210\u5df2\u53d6\u5f97 Evidence\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "boundary": "扩展既有 Proposal 与实验 Capability Pack、输出反馈和原生归约；不增加控制器、不迁移旧 run、不把开放补证请求写成已取得 Evidence。 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "71206e6d4d22bd227f57e060abb31080aadbfbc1",
           "6a01f0926756679561b5618e1d0854ea937c4700",
@@ -10307,7 +10307,7 @@
         "Treat an evidence request as acquired Evidence",
         "Force repeated experiments after Policy selects stop"
       ],
-      "problem": "\u7814\u7a76\u53cd\u9988\u80fd\u591f\u88ab\u8bb0\u5f55\uff0c\u5374\u4e0d\u80fd\u7a33\u5b9a\u6539\u53d8\u540e\u7eed\u6267\u884c\uff1b\u90e8\u5206\u62d2\u7edd\u8def\u7ebf\u5728\u6240\u9700\u524d\u9a71\u4ea7\u751f\u524d\u8c03\u7528\u4e86\u9519\u8bef\u7684\u4fee\u8ba2\u80fd\u529b\u3002",
+      "problem": "研究反馈能够被记录，却不能稳定改变后续执行；部分拒绝路线在所需前驱产生前调用了错误的修订能力。",
       "result": {
         "bound_commit": "d55651afca4b41f61d1e08a71acee27ee8844b7c",
         "evidence_boundary": "repository",
@@ -10336,7 +10336,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u7814\u7a76\u4fee\u8ba2\u4e0e\u5b9e\u9a8c\u53cd\u9988\u6267\u884c"
+      "title": "研究修订与实验反馈执行"
     },
     {
       "acceptance": {
@@ -11546,7 +11546,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u65e7 run \u4fdd\u6301\u51bb\u7ed3\u4ee3\u7801\u548c\u539f\u7ed3\u8bba\uff1b\u672c\u8f6e\u4f7f\u7528\u4fdd\u7559\u54cd\u5e94\u56de\u653e\u3001\u5408\u6210\u95ed\u73af\u548c\u65b0\u7684\u771f\u5b9e\u89c2\u5bdf\u3002"
+          "reason": "旧 run 保持冻结代码和原结论；本轮使用保留响应回放、合成闭环和新的真实观察。"
         },
         "metrics": [
           {
@@ -11630,7 +11630,7 @@
             "sha256": "16404a20f15eff933d015041f7da6c0156ca6ae155190a93ffd1aef3cafec1b8"
           }
         ],
-        "observation": "\u5b9e\u65bd\u524d\u65e0 tracked \u4fee\u6539\uff0c\u4fdd\u7559\u4e09\u4efd\u7528\u6237\u6c47\u62a5\u6587\u6863\u3002X4-A \u4e0e X4-B \u5206\u522b\u9a8c\u6536\uff0c\u672a\u53d6\u5f97\u771f\u5b9e\u5b9e\u9a8c\u7ed3\u679c\u3002"
+        "observation": "实施前无 tracked 修改，保留三份用户汇报文档。X4-A 与 X4-B 分别验收，未取得真实实验结果。"
       },
       "consumers": [
         "Exploratory experiment run",
@@ -11648,10 +11648,10 @@
           "P24-X3"
         ]
       },
-      "expected_behavior": "\u8d44\u6e90\u7ea6\u675f\u8fdb\u5165\u5c40\u90e8\u7814\u7a76\u8bbe\u8ba1\uff1b\u8054\u5408\u8bc4\u5ba1\u4e0e\u5173\u8054\u4fee\u8ba2\u8d2f\u901a\uff1bCodex \u5206\u56de\u5408\u4ea4\u63a5\uff0c\u7531 Harness \u9694\u79bb\u6267\u884c\uff1b\u539f\u59cb\u7ed3\u679c\u4e0e\u72ec\u7acb\u590d\u7b97\u5148\u4f5c\u4e3a X4-A \u4ea4\u4ed8\uff0c\u7ed3\u679c\u9a71\u52a8\u52a8\u4f5c\u53e6\u4f5c X4-B \u9a8c\u6536\u3002",
+      "expected_behavior": "资源约束进入局部研究设计；联合评审与关联修订贯通；Codex 分回合交接，由 Harness 隔离执行；原始结果与独立复算先作为 X4-A 交付，结果驱动动作另作 X4-B 验收。",
       "feature_id": "P24-X4",
       "implementation": {
-        "boundary": "\u590d\u7528\u539f\u751f\u63a2\u7d22\u5165\u53e3\u3001Skills\u3001\u63d0\u4ea4\u53ca\u8c03\u7528\u8d26\u672c\uff1b\u65b0\u5951\u7ea6\u4e0d\u4f2a\u9020\u65e7\u5047\u8bbe\u63a5\u53d7\u8bb0\u5f55\uff0c\u4e0d\u65b0\u589e\u7814\u7a76\u63a7\u5236\u5668\u3002 \u65b0\u8fd0\u884c\u53ef\u663e\u5f0f\u6388\u6743 DeepSeek \u8fd4\u56de\u540d\u4e34\u65f6\u4f8b\u5916\uff1b\u8bf7\u6c42\u4e0e\u8fd4\u56de\u8eab\u4efd\u5206\u522b\u4fdd\u7559\uff0c\u6309\u539f\u8d39\u7387\u4f30\u7b97\u5355\u5217\uff0c\u65e7\u8d26\u672c\u7b56\u7565\u548c\u5386\u53f2\u8c03\u7528\u4e0d\u6539\u5199\u3002 \u8d44\u6e90\u51c6\u5907 v2 \u7ed1\u5b9a\u51bb\u7ed3\u5bb9\u5668\u7684\u5df2\u63a2\u6d4b\u4f9d\u8d56\uff1b\u8d44\u6e90\u7f3a\u9879\u4f5c\u4e3a\u5b9e\u9a8c\u4fee\u8ba2\u8f93\u5165\u4ea4\u56de Policy\uff0c\u4e0d\u4f2a\u9020\u6587\u4ef6\u6216\u79d1\u5b66\u8bc4\u5ba1\u3002 \u65b9\u6cd5\u516c\u5f0f\u5141\u8bb8\u5b8c\u6574\u957f\u6587\u672c\uff1b\u5173\u8054\u8bbe\u8ba1\u683c\u5f0f\u4fee\u590d\u53ea\u643a\u5e26\u4e00\u6b21\u5b8c\u6574\u5f85\u4fee\u5019\u9009\uff0c\u4fdd\u7559\u539f\u8bbe\u8ba1\u8eab\u4efd\u3001\u6765\u6e90\u7ed1\u5b9a\u4e0e\u8bc4\u5ba1\u95ee\u9898\uff0c\u63d0\u4ea4\u6309\u539f\u6750\u6599\u91cd\u65b0\u6821\u9a8c\uff0c\u4e0d\u63d0\u5347\u79d1\u5b66\u8bc4\u5ba1\u72b6\u6001\u3002 \u7814\u7a76 campaign \u53ef\u663e\u5f0f\u6269\u5145\u975e\u91d1\u989d\u8c03\u7528\u4e0e token \u4e0a\u9650\uff1b\u4fdd\u7559\u539f\u59cb\u8d26\u672c\u5feb\u7167\u3001\u5168\u90e8\u5386\u53f2\u5c1d\u8bd5\u3001\u539f\u8d39\u7387\u548c\u4eba\u6c11\u5e01\u603b\u989d\uff0c\u65b0\u8fd0\u884c\u51bb\u7ed3\u751f\u6548\u7b56\u7565\uff0c\u6682\u505c\u539f\u56e0\u533a\u5206\u91d1\u989d\u4e0e\u975e\u91d1\u989d\u3002 \u7f16\u7801\u5bb9\u5668\u53ef\u663e\u5f0f\u51bb\u7ed3\u4e0d\u542b\u51ed\u636e\u7684 HTTPS \u4ee3\u7406\u5730\u5740\uff1b\u4ec5\u4f20\u5165 Codex \u5ba2\u6237\u7aef\uff0c\u6b63\u5f0f\u5b9e\u9a8c\u7ee7\u7eed\u7981\u7f51\uff0c\u4e0d\u7ee7\u627f\u5bbf\u4e3b\u4ee3\u7406\u6216\u6539\u5199\u65e7\u8fd0\u884c\u3002 \u65b0\u8bf7\u6c42\u8d85\u51fa\u672c\u5730\u8f93\u5165\u4e0a\u754c\u65f6\uff0c\u5148\u5c1d\u8bd5\u65e0\u635f\u7684\u7ed3\u6784\u5316 JSON \u4e0a\u4e0b\u6587\u8868\u793a\uff1b\u4fdd\u7559\u5168\u90e8\u79d1\u5b66\u5b57\u6bb5\u3001\u6765\u6e90\u4e0e\u539f\u8bf7\u6c42\u7684\u7cbe\u786e\u8fd8\u539f\uff0c\u4f7f\u7528\u72ec\u7acb ContextCapsule v3\uff0c\u4e0d\u6539\u5199\u65e7\u8bf7\u6c42\u6216\u589e\u52a0\u8d39\u7528\u4e0a\u9650\u3002\u65e0\u6cd5\u5bb9\u7eb3\u5fc5\u8981\u5185\u5bb9\u65f6\u4ecd\u660e\u786e\u8bb0\u5f55\u9650\u5236\uff1b\u6a21\u578b\u6458\u8981\u4e0e\u4efb\u52a1\u5206\u6279\u53e6\u884c\u63a5\u7ebf\u3002 \u7528\u6237\u660e\u786e\u8ffd\u52a0\u7814\u7a76\u8d39\u7528\u65f6\uff0c\u6cbf\u7528\u540c\u4e00 campaign \u7684\u7248\u672c\u5316\u4e0a\u9650\u8c03\u6574\u4e0e\u539f receipt \u5feb\u7167\uff1b\u589e\u52a0\u6388\u6743\u603b\u989d\uff0c\u4e0d\u4fee\u6539\u8d39\u7387\u3001\u5386\u53f2\u5c1d\u8bd5\u6216 Judge \u989d\u5ea6\u3002\u8c03\u6574\u8981\u6c42\u8fd0\u884c\u5199\u9501\u5df2\u91ca\u653e\uff0c\u65b0\u8fd0\u884c\u7ed1\u5b9a\u65b0\u7b56\u7565\u3002 \u672c\u8f6e\u65b0\u589e\u663e\u5f0f\u542f\u7528\u7684\u6a21\u578b\u901a\u4fe1\u4e2d\u65ad\u6062\u590d\uff1a\u53ea\u5bf9\u5df2\u786e\u8ba4\u8fde\u63a5\u7ed3\u675f\u7684\u4e0d\u5b8c\u6574\u751f\u6210\u54cd\u5e94\u5efa\u7acb\u6709\u9650\u5173\u8054\u65b0\u8c03\u7528\uff0c\u590d\u7528\u539f\u8f93\u5165\uff0c\u4fdd\u7559\u65e7\u4e0d\u786e\u5b9a\u9884\u7559\uff1b\u4ec5\u6210\u529f\u8c03\u7528\u8fdb\u5165\u79d1\u5b66\u63d0\u4ea4\uff0c\u4e0d\u6269\u5c55\u5230\u5b9e\u9a8c\u6267\u884c\u6216\u79d1\u5b66\u62d2\u7edd\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "boundary": "复用原生探索入口、Skills、提交及调用账本；新契约不伪造旧假设接受记录，不新增研究控制器。 新运行可显式授权 DeepSeek 返回名临时例外；请求与返回身份分别保留，按原费率估算单列，旧账本策略和历史调用不改写。 资源准备 v2 绑定冻结容器的已探测依赖；资源缺项作为实验修订输入交回 Policy，不伪造文件或科学评审。 方法公式允许完整长文本；关联设计格式修复只携带一次完整待修候选，保留原设计身份、来源绑定与评审问题，提交按原材料重新校验，不提升科学评审状态。 研究 campaign 可显式扩充非金额调用与 token 上限；保留原始账本快照、全部历史尝试、原费率和人民币总额，新运行冻结生效策略，暂停原因区分金额与非金额。 编码容器可显式冻结不含凭据的 HTTPS 代理地址；仅传入 Codex 客户端，正式实验继续禁网，不继承宿主代理或改写旧运行。 新请求超出本地输入上界时，先尝试无损的结构化 JSON 上下文表示；保留全部科学字段、来源与原请求的精确还原，使用独立 ContextCapsule v3，不改写旧请求或增加费用上限。无法容纳必要内容时仍明确记录限制；模型摘要与任务分批另行接线。 用户明确追加研究费用时，沿用同一 campaign 的版本化上限调整与原 receipt 快照；增加授权总额，不修改费率、历史尝试或 Judge 额度。调整要求运行写锁已释放，新运行绑定新策略。 本轮新增显式启用的模型通信中断恢复：只对已确认连接结束的不完整生成响应建立有限关联新调用，复用原输入，保留旧不确定预留；仅成功调用进入科学提交，不扩展到实验执行或科学拒绝。 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
@@ -11689,12 +11689,12 @@
         ]
       },
       "non_goals": [
-        "\u91cd\u5efa\u5b58\u50a8\u6216\u53e6\u589e\u7814\u7a76\u63a7\u5236\u5668",
-        "\u5f3a\u8feb\u6240\u6709\u53cd\u9988\u8def\u7ebf\u5148\u901a\u8fc7",
-        "\u628a\u5de5\u7a0b\u5931\u8d25\u89e3\u91ca\u4e3a\u79d1\u5b66\u8d1f\u7ed3\u679c",
-        "\u8fdc\u7a0b\u7b97\u529b\u4e0e\u591a Agent \u8c03\u5ea6"
+        "重建存储或另增研究控制器",
+        "强迫所有反馈路线先通过",
+        "把工程失败解释为科学负结果",
+        "远程算力与多 Agent 调度"
       ],
-      "problem": "\u63a2\u7d22\u8bbe\u8ba1\u4ecd\u6709\u5206\u6bb5\u8bc4\u5ba1\u548c\u5b57\u6bb5\u4fee\u8ba2\u963b\u585e\uff1b\u5bbf\u4e3b\u673a\u6267\u884c\u53ca\u4ec5\u5b58\u6458\u8981\u4e0d\u8db3\u4ee5\u5f62\u6210\u53ef\u590d\u6838\u5b9e\u9a8c\u4ea4\u4ed8\u3002",
+      "problem": "探索设计仍有分段评审和字段修订阻塞；宿主机执行及仅存摘要不足以形成可复核实验交付。",
       "result": null,
       "rollback": {
         "commits": [],
@@ -11707,7 +11707,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u9996\u4efd\u771f\u5b9e\u5b9e\u9a8c\u4ea7\u7269\u4e0e\u7ed3\u679c\u9a71\u52a8\u884c\u52a8"
+      "title": "首份真实实验产物与结果驱动行动"
     },
     {
       "acceptance": {
@@ -12656,7 +12656,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u65e7 run \u4fdd\u6301\u51bb\u7ed3\u4ee3\u7801\u548c\u539f\u7ed3\u8bba\uff1b\u672c\u8f6e\u4f7f\u7528\u4fdd\u7559\u54cd\u5e94\u56de\u653e\u3001\u5408\u6210\u95ed\u73af\u548c\u65b0\u7684\u771f\u5b9e\u89c2\u5bdf\u3002"
+          "reason": "旧 run 保持冻结代码和原结论；本轮使用保留响应回放、合成闭环和新的真实观察。"
         },
         "metrics": [
           {
@@ -12734,7 +12734,7 @@
             "sha256": "7f3dc0f6d25e9716d2f356bfc00d5a1d6c383f7478475b8fa54f223ad1fd404d"
           }
         ],
-        "observation": "\u5b9e\u65bd\u524d\u65e0 tracked \u4fee\u6539\uff1b\u4fdd\u7559\u56db\u4efd\u7528\u6237\u6c47\u62a5\u6587\u6863\u3002\u65e7 attempt \u4e0e\u63a5\u53d7\u8bb0\u5f55\u4e0d\u6539\u5199\u3002"
+        "observation": "实施前无 tracked 修改；保留四份用户汇报文档。旧 attempt 与接受记录不改写。"
       },
       "consumers": [
         "Exploratory experiment coding, collection, verification and export"
@@ -12748,10 +12748,10 @@
           "P24-X4"
         ]
       },
-      "expected_behavior": "\u91c7\u7528\u6765\u6e90\u5b8c\u6574\u7684\u5df2\u8bc4\u5ba1\u8bbe\u8ba1\uff0c\u8865\u5145\u8ba1\u91cf\u8ba1\u5212\uff1b\u5b8c\u6574\u4fdd\u5b58\u5206\u7ec4\u7ed3\u679c\uff0c\u5728\u9694\u79bb\u73af\u5883\u72ec\u7acb\u590d\u6838\u5173\u952e\u8ba1\u7b97\uff0c\u4ea4\u4ed8\u9996\u6b21\u5b9e\u9a8c\u4e0e\u72ec\u7acb\u89e3\u91ca\u3002",
+      "expected_behavior": "采用来源完整的已评审设计，补充计量计划；完整保存分组结果，在隔离环境独立复核关键计算，交付首次实验与独立解释。",
       "feature_id": "P24-X5",
       "implementation": {
-        "boundary": "\u590d\u7528\u539f\u751f Skills\u3001\u56fa\u5b9a\u89c6\u56fe\u3001\u4e8b\u52a1\u548c\u5bb9\u5668\u6267\u884c\uff1b\u5206\u7ec4\u7ed3\u679c\u4f7f\u7528\u72ec\u7acb\u7248\u672c\uff1b\u5ba1\u8ba1\u4e0d\u6267\u884c\u751f\u6210\u811a\u672c\u3002 \u672c\u8f6e\u8865\u9f50\u5206\u6bb5\u72ec\u7acb\u8ba1\u91cf\u8bc4\u5ba1\u53ca\u5173\u952e\u6837\u4f8b\u8986\u76d6\uff1b\u622a\u65ad\u4fee\u8ba2\u5728\u51bb\u7ed3\u4e0a\u9650\u5185\u81ea\u52a8\u8c03\u6574\u8f93\u51fa\u989d\u5ea6\uff0c\u5386\u53f2\u8bf7\u6c42\u4fdd\u6301\u4e0d\u53d8\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "boundary": "复用原生 Skills、固定视图、事务和容器执行；分组结果使用独立版本；审计不执行生成脚本。 本轮补齐分段独立计量评审及关键样例覆盖；截断修订在冻结上限内自动调整输出额度，历史请求保持不变。 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "fcd1ba284f4bcbfeac925efba61c6bcbf17afd0c",
           "7b94185be414a940f9bdbae08cade2a0df123ed8",
@@ -12793,12 +12793,12 @@
         ]
       },
       "non_goals": [
-        "\u4e0d\u6267\u884c X4-B \u6216\u7b2c\u4e8c\u6b21\u5b9e\u9a8c",
-        "\u4e0d\u91cd\u65b0\u8bbe\u8ba1\u5b58\u50a8\u6216\u53e6\u5efa\u63a7\u5236\u5668",
-        "\u4e0d\u5efa\u8bbe\u901a\u7528\u516c\u5f0f\u8bed\u8a00",
-        "\u4e0d\u5ba3\u79f0\u5168\u65b0\u81ea\u4e3b\u7814\u7a76\u901a\u8fc7"
+        "不执行 X4-B 或第二次实验",
+        "不重新设计存储或另建控制器",
+        "不建设通用公式语言",
+        "不宣称全新自主研究通过"
       ],
-      "problem": "\u5355\u6807\u91cf\u8ba1\u91cf\u63a5\u53e3\u65e0\u6cd5\u8868\u8fbe\u5df2\u8bc4\u5ba1\u7684\u591a\u6761\u4ef6\u8bbe\u8ba1\uff0c\u7f16\u7801\u3001\u91c7\u96c6\u4e0e\u9a8c\u8bc1\u8fb9\u754c\u5171\u540c\u963b\u585e\u9996\u4efd\u5b9e\u9a8c\u6570\u636e\u3002",
+      "problem": "单标量计量接口无法表达已评审的多条件设计，编码、采集与验证边界共同阻塞首份实验数据。",
       "result": {
         "bound_commit": "b8f1a9054bc355f323f05837ed6e97ebb23a5b53",
         "evidence_boundary": "repository",
@@ -12829,7 +12829,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u5206\u7ec4\u5b9e\u9a8c\u7ed3\u679c\u4e0e\u5173\u952e\u8ba1\u7b97\u72ec\u7acb\u590d\u6838"
+      "title": "分组实验结果与关键计算独立复核"
     },
     {
       "acceptance": {
@@ -12842,7 +12842,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u65e7 run \u4fdd\u6301\u51bb\u7ed3\u4ee3\u7801\u548c\u539f\u7ed3\u8bba\uff1b\u672c\u8f6e\u4f7f\u7528\u4fdd\u7559\u54cd\u5e94\u56de\u653e\u3001\u5408\u6210\u95ed\u73af\u548c\u65b0\u7684\u771f\u5b9e\u89c2\u5bdf\u3002"
+          "reason": "旧 run 保持冻结代码和原结论；本轮使用保留响应回放、合成闭环和新的真实观察。"
         },
         "metrics": [
           {
@@ -12918,7 +12918,7 @@
             "sha256": "2e79138c23265e38aea978e89d490bbad8290c363beaa0f5048354717bab6ac4"
           }
         ],
-        "observation": "\u91c7\u7528 attempt48 \u4fdd\u7559\u54cd\u5e94\u514d\u8d39\u56de\u653e\uff1b\u4e0d\u6539\u5199\u5386\u53f2\u7ed3\u8bba\uff0c\u4fdd\u7559\u56db\u4efd\u7528\u6237\u6587\u6863\u3002"
+        "observation": "采用 attempt48 保留响应免费回放；不改写历史结论，保留四份用户文档。"
       },
       "consumers": [
         "Exploratory experiment coding, collection, verification and export"
@@ -12932,10 +12932,10 @@
           "P24-X5"
         ]
       },
-      "expected_behavior": "Policy \u9009\u62e9\u811a\u672c\u4fee\u590d\u3001\u6848\u4f8b\u91cd\u5ba1\u6216\u8ba1\u91cf\u4fee\u8ba2\uff1b\u5148\u7f16\u7801\u8bd5\u8dd1\uff0c\u8054\u5408\u5b9e\u73b0\u8bc4\u5ba1\u540e\u6b63\u5f0f\u6267\u884c\u3001\u590d\u6838\u5e76\u72ec\u7acb\u89e3\u91ca\u3002",
+      "expected_behavior": "Policy 选择脚本修复、案例重审或计量修订；先编码试跑，联合实现评审后正式执行、复核并独立解释。",
       "feature_id": "P24-X5-W1",
       "implementation": {
-        "boundary": "\u590d\u7528\u539f\u751f\u63a7\u5236\u3001\u4e8b\u52a1\u548c\u5bb9\u5668\uff1b\u8ba1\u91cf\u4e0e\u590d\u6838\u65b0\u7248\u672c\uff0c\u6b63\u5f0f\u8d44\u683c\u7ee7\u7eed\u72ec\u7acb\u68c0\u67e5\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "boundary": "复用原生控制、事务和容器；计量与复核新版本，正式资格继续独立检查。 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
@@ -12960,12 +12960,12 @@
         ]
       },
       "non_goals": [
-        "\u4e0d\u6267\u884c X4-B \u6216\u7b2c\u4e8c\u6b21\u5b9e\u9a8c",
-        "\u4e0d\u91cd\u65b0\u8bbe\u8ba1\u5b58\u50a8\u6216\u53e6\u5efa\u63a7\u5236\u5668",
-        "\u4e0d\u5efa\u8bbe\u901a\u7528\u516c\u5f0f\u8bed\u8a00",
-        "\u4e0d\u5ba3\u79f0\u5168\u65b0\u81ea\u4e3b\u7814\u7a76\u901a\u8fc7"
+        "不执行 X4-B 或第二次实验",
+        "不重新设计存储或另建控制器",
+        "不建设通用公式语言",
+        "不宣称全新自主研究通过"
       ],
-      "problem": "\u590d\u6838\u5931\u8d25\u53ea\u80fd\u53cd\u590d\u4fee\u6539\u811a\u672c\uff0c\u9519\u8bef\u6848\u4f8b\u65e0\u6cd5\u8fd4\u5ba1\uff1b\u7f16\u7801\u4e0e\u8bd5\u8dd1\u88ab checker \u524d\u7f6e\u8d44\u683c\u963b\u65ad\u3002",
+      "problem": "复核失败只能反复修改脚本，错误案例无法返审；编码与试跑被 checker 前置资格阻断。",
       "result": null,
       "rollback": {
         "commits": [],
@@ -12978,7 +12978,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u590d\u6838\u7ea0\u9519\u4e0e\u63d0\u524d\u7f16\u7801\u8bd5\u8dd1"
+      "title": "复核纠错与提前编码试跑"
     },
     {
       "acceptance": {
@@ -12991,7 +12991,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u4f7f\u7528\u4fdd\u7559\u54cd\u5e94\u514d\u8d39\u56de\u653e\u548c\u5408\u6210\u95ed\u73af\uff0c\u4e0d\u542f\u52a8\u65b0\u7684\u4ed8\u8d39\u89c2\u5bdf\uff1b\u65e7 run \u4fdd\u6301\u51bb\u7ed3\u4ee3\u7801\u53ca\u539f\u7ed3\u8bba\u3002"
+          "reason": "使用保留响应免费回放和合成闭环，不启动新的付费观察；旧 run 保持冻结代码及原结论。"
         },
         "metrics": [
           {
@@ -13055,7 +13055,7 @@
             "sha256": "d374bdca832c3f4328176af27e70b6ce58174b7b53ff6955f2602af0f3e9e396"
           }
         ],
-        "observation": "\u4f7f\u7528 attempt50 \u4fdd\u7559\u6750\u6599\u514d\u8d39\u56de\u653e\uff1b\u672c\u8f6e\u4e0d\u542f\u52a8\u65b0\u7684\u4ed8\u8d39\u89c2\u5bdf\u3002"
+        "observation": "使用 attempt50 保留材料免费回放；本轮不启动新的付费观察。"
       },
       "consumers": [
         "Exploratory experiment coding, collection, verification and export"
@@ -13069,10 +13069,10 @@
           "P24-X5-W1"
         ]
       },
-      "expected_behavior": "\u590d\u7528\u56fa\u5b9a\u5df2\u5ba1\u8bbe\u8ba1\u4e0e\u8ba1\u91cf\uff0c\u51bb\u7ed3\u673a\u68b0\u5b57\u6bb5\uff1b\u540c\u4e00\u7f16\u7801\u64cd\u4f5c\u5931\u8d25\u540e\u4fdd\u7559\u8bb0\u5f55\u5e76\u5c40\u90e8\u7ee7\u7eed\uff0c\u4e0d\u91cd\u590d\u8bbe\u8ba1\u8bc4\u5ba1\u6216\u8bd5\u8dd1\u3002",
+      "expected_behavior": "复用固定已审设计与计量，冻结机械字段；同一编码操作失败后保留记录并局部继续，不重复设计评审或试跑。",
       "feature_id": "P24-X5-W2",
       "implementation": {
-        "boundary": "\u73b0\u6709\u6750\u6599\u91c7\u7528\u3001\u7f16\u7801\u56de\u5408\u548c\u539f\u751f\u6267\u884c\u8def\u5f84\uff1b\u4e0d\u8fc1\u79fb\u65e7\u63a7\u5236\u72b6\u6001\uff0c\u4e0d\u964d\u4f4e\u6b63\u5f0f\u8d44\u683c\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "boundary": "现有材料采用、编码回合和原生执行路径；不迁移旧控制状态，不降低正式资格。 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "358018eeea4d30a5ecddcbef90d05fa37a4b7feb",
           "6c8283972c25474128ff01e987a8430202f83bf0"
@@ -13100,12 +13100,12 @@
         ]
       },
       "non_goals": [
-        "\u4e0d\u542f\u52a8\u4ed8\u8d39 run",
-        "\u4e0d\u5efa\u8bbe\u901a\u7528\u5386\u53f2\u8fc1\u79fb\u6216\u6062\u590d\u6846\u67b6",
-        "\u4e0d\u5c06\u8bd5\u8dd1\u6539\u79f0\u6b63\u5f0f\u5b9e\u9a8c",
-        "\u4e0d\u6539\u5199\u5386\u53f2\u8bc4\u5ba1\u6216\u6269\u5927\u79d1\u5b66\u7ed3\u8bba"
+        "不启动付费 run",
+        "不建设通用历史迁移或恢复框架",
+        "不将试跑改称正式实验",
+        "不改写历史评审或扩大科学结论"
       ],
-      "problem": "\u7f16\u7801\u4e0e\u4ea4\u63a5\u9519\u8bef\u5bfc\u81f4\u91cd\u590d\u4e0a\u6e38\u8c03\u7528\uff1b\u767b\u5f55\u5931\u8d25\u4e0d\u80fd\u53ea\u6062\u590d\u5f53\u524d\u64cd\u4f5c\u3002",
+      "problem": "编码与交接错误导致重复上游调用；登录失败不能只恢复当前操作。",
       "result": {
         "bound_commit": "358018eeea4d30a5ecddcbef90d05fa37a4b7feb",
         "evidence_boundary": "repository",
@@ -13128,7 +13128,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u7f16\u7801\u5c40\u90e8\u7eed\u63a5\u4e0e\u51bb\u7ed3\u4ea4\u63a5\u6a21\u677f"
+      "title": "编码局部续接与冻结交接模板"
     },
     {
       "acceptance": {
@@ -13140,7 +13140,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u4f7f\u7528\u4fdd\u7559\u54cd\u5e94\u514d\u8d39\u56de\u653e\u548c\u5408\u6210\u95ed\u73af\uff0c\u4e0d\u542f\u52a8\u65b0\u7684\u4ed8\u8d39\u89c2\u5bdf\uff1b\u65e7 run \u4fdd\u6301\u51bb\u7ed3\u4ee3\u7801\u53ca\u539f\u7ed3\u8bba\u3002"
+          "reason": "使用保留响应免费回放和合成闭环，不启动新的付费观察；旧 run 保持冻结代码及原结论。"
         },
         "metrics": [
           {
@@ -13178,7 +13178,7 @@
             "sha256": "f119b13bfd18fdea57b28fe37f833c9b25f388888695e9b839d4d6ab346fec58"
           }
         ],
-        "observation": "\u51bb\u7ed3\u7eed\u63a5\u76f8\u5173\u6e90\u7801\uff1b\u540c\u8f6e\u7f16\u7801 schema \u4e0e\u53cd\u9988\u4fee\u590d\u5355\u72ec\u9a8c\u8bc1\uff0c\u56db\u4efd\u7528\u6237\u6587\u6863\u4fdd\u7559\u3002"
+        "observation": "冻结续接相关源码；同轮编码 schema 与反馈修复单独验证，四份用户文档保留。"
       },
       "consumers": [
         "Exploratory experiment coding, collection, verification and export"
@@ -13192,10 +13192,10 @@
           "P24-X5-W2"
         ]
       },
-      "expected_behavior": "\u4fdd\u7559\u539f\u91c7\u7528\u8bc1\u660e\u53ca\u5404\u6b21\u72ec\u7acb\u91cd\u5ba1\u3001\u5931\u8d25\u6765\u6e90\u548c\u4ee3\u7801\u8349\u7a3f\uff1b\u65b0 run \u590d\u7528\u63a5\u53d7\u7684\u8ba1\u91cf\uff0c\u4e0d\u590d\u7528\u65e7\u63a7\u5236\u72b6\u6001\u6216\u6b63\u5f0f\u8d44\u683c\u3002",
+      "expected_behavior": "保留原采用证明及各次独立重审、失败来源和代码草稿；新 run 复用接受的计量，不复用旧控制状态或正式资格。",
       "feature_id": "P24-X5-W3",
       "implementation": {
-        "boundary": "\u73b0\u6709\u6750\u6599\u91c7\u7528\u3001\u7f16\u7801\u56de\u5408\u548c\u539f\u751f\u6267\u884c\u8def\u5f84\uff1b\u4e0d\u8fc1\u79fb\u65e7\u63a7\u5236\u72b6\u6001\uff0c\u4e0d\u964d\u4f4e\u6b63\u5f0f\u8d44\u683c\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "boundary": "现有材料采用、编码回合和原生执行路径；不迁移旧控制状态，不降低正式资格。 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "8f7ddc7730687f3246d6498af930834a0b007601",
           "6c8283972c25474128ff01e987a8430202f83bf0"
@@ -13211,11 +13211,11 @@
         ]
       },
       "non_goals": [
-        "\u4e0d\u8fc1\u79fb\u65e7\u63a7\u5236\u72b6\u6001\u6216\u8bd5\u8dd1\u8d44\u683c",
-        "\u4e0d\u66f4\u6539\u79d1\u5b66\u5185\u5bb9\u548c\u8bc4\u5ba1\u7ed3\u8bba",
-        "\u4e0d\u5efa\u8bbe\u901a\u7528\u5386\u53f2\u8fc1\u79fb\u6846\u67b6"
+        "不迁移旧控制状态或试跑资格",
+        "不更改科学内容和评审结论",
+        "不建设通用历史迁移框架"
       ],
-      "problem": "\u7f16\u7801\u5de5\u7a0b\u4fee\u590d\u540e\uff0c\u5df2\u91cd\u5ba1\u6848\u4f8b\u548c\u518d\u6b21\u91c7\u7528\u7684\u6750\u6599\u4ecd\u88ab\u521d\u7248\u7eed\u63a5\u8f93\u5165\u62d2\u7edd\uff0c\u8feb\u4f7f\u91cd\u590d\u72ec\u7acb\u8bc4\u5ba1\u3002",
+      "problem": "编码工程修复后，已重审案例和再次采用的材料仍被初版续接输入拒绝，迫使重复独立评审。",
       "result": {
         "bound_commit": "8f7ddc7730687f3246d6498af930834a0b007601",
         "evidence_boundary": "repository",
@@ -13238,7 +13238,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u5df2\u91cd\u5ba1\u8ba1\u91cf\u4e0e\u8fde\u7eed\u91c7\u7528\u6765\u6e90\u590d\u7528"
+      "title": "已重审计量与连续采用来源复用"
     },
     {
       "acceptance": {
@@ -13263,7 +13263,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u5bf9\u4fdd\u7559\u771f\u5b9e\u6750\u6599\u514d\u8d39\u56de\u653e\uff1b\u65b0\u80fd\u529b\u4f7f\u7528\u65b0\u914d\u7f6e\uff0c\u65e7\u8fd0\u884c\u4e0d\u8fc1\u79fb\u3002"
+          "reason": "对保留真实材料免费回放；新能力使用新配置，旧运行不迁移。"
         },
         "metrics": [
           {
@@ -13297,7 +13297,7 @@
             "sha256": "b1f7a73905a74f6aff1b700cfaba5270ec5b3c5b33579c5b76c6e6239874f6c3"
           }
         ],
-        "observation": "\u4ee5\u51bb\u7ed3\u57fa\u7ebf\u53ca attempt57 \u7684\u6765\u6e90\u7ed1\u5b9a\u6750\u6599\u5b9e\u65bd\uff1b\u7528\u6237\u6587\u6863\u4fdd\u7559\u3002"
+        "observation": "以冻结基线及 attempt57 的来源绑定材料实施；用户文档保留。"
       },
       "consumers": [
         "Exploratory experiment coding, collection, verification and export"
@@ -13310,10 +13310,10 @@
           "P24-X5-W3"
         ]
       },
-      "expected_behavior": "\u5b8c\u6574\u79d1\u5b66\u6750\u6599\u6309\u6765\u6e90\u53bb\u91cd\u3001\u5fc5\u8981\u65f6\u5206\u6279\u8bc4\u5ba1\uff1b\u91c7\u7528\u6765\u6e90\u4fdd\u7559\u539f\u8bc4\u5ba1\u548c\u8349\u7a3f\u8eab\u4efd\uff0c\u6b63\u5f0f\u6570\u636e\u3001\u590d\u6838\u53ca\u89e3\u91ca\u5206\u522b\u4ea4\u4ed8\u3002 \u8ba1\u91cf\u89c4\u5212 Skill v5 \u5c06\u65e0\u5185\u5bb9\u53d8\u5316\u7684\u4fee\u8ba2\u4f5c\u4e3a\u53ef\u5904\u7406\u53cd\u9988\uff0c\u4fdd\u7559\u539f\u8ba1\u5212\u3001\u8bc4\u5ba1\u548c\u4ee3\u7801\uff1bPolicy \u7ee7\u7eed\u9009\u62e9\u6848\u4f8b\u91cd\u5ba1\u3001\u811a\u672c\u4fee\u590d\u6216\u5b9e\u9645\u5b9a\u4e49\u4fee\u8ba2\u3002 \u91cd\u590d\u91c7\u7528\u8bb0\u5f55\u7ed1\u5b9a\u76f8\u540c\u79d1\u5b66\u6620\u5c04\u548c\u539f\u8bc4\u5ba1\u65f6\uff0c\u4e0d\u56e0\u65b0\u6765\u6e90\u8eab\u4efd\u653e\u884c\u65e0\u5185\u5bb9\u53d8\u5316\u7684\u4fee\u8ba2\uff1b\u65e7 v4 \u4fdd\u7559\u539f\u9a8c\u6536\u8bed\u4e49\u3002",
+      "expected_behavior": "完整科学材料按来源去重、必要时分批评审；采用来源保留原评审和草稿身份，正式数据、复核及解释分别交付。 计量规划 Skill v5 将无内容变化的修订作为可处理反馈，保留原计划、评审和代码；Policy 继续选择案例重审、脚本修复或实际定义修订。 重复采用记录绑定相同科学映射和原评审时，不因新来源身份放行无内容变化的修订；旧 v4 保留原验收语义。",
       "feature_id": "P24-X5-W4",
       "implementation": {
-        "boundary": "\u4ec5\u5f53\u524d\u5b9e\u9a8c\u5fc5\u7ecf\u63a5\u53e3\u548c\u72ec\u7acb\u8bc4\u4ef7\uff1b\u4e0d\u4fee\u6539\u79d1\u5b66 Gate\u3001\u5386\u53f2\u8fd0\u884c\u6216 SQLite \u7ed3\u6784\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "boundary": "仅当前实验必经接口和独立评价；不修改科学 Gate、历史运行或 SQLite 结构。 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
@@ -13334,10 +13334,10 @@
         ]
       },
       "non_goals": [
-        "\u4e0d\u6539\u5199\u5386\u53f2\u8bc4\u5ba1\u6216\u5931\u8d25",
-        "\u4e0d\u751f\u6210\u5b8c\u6574\u8bba\u6587\u6216\u6bd4\u8f83\u5176\u4ed6\u6846\u67b6\u8fd0\u884c"
+        "不改写历史评审或失败",
+        "不生成完整论文或比较其他框架运行"
       ],
-      "problem": "\u5b9e\u73b0\u8bc4\u5ba1\u628a\u91cd\u590d\u6267\u884c\u8bb0\u5f55\u53ca\u6848\u4f8b\u539f\u6587\u6574\u6279\u9001\u5165\u4e0a\u4e0b\u6587\uff0c\u963b\u6b62\u5df2\u6709\u4ee3\u7801\u8fdb\u5165\u6b63\u5f0f\u68c0\u67e5\u3002\uff1b\u8ba1\u91cf\u4fee\u8ba2\u4ec5\u66f4\u6362\u8eab\u4efd\u3001\u5185\u5bb9\u672a\u53d8\u65f6\u4ecd\u89e6\u53d1\u6574\u5957\u91cd\u5ba1\uff0c\u91cd\u590d\u6d88\u8017\u8c03\u7528\u5e76\u4f7f\u65e2\u6709\u4ee3\u7801\u5931\u53bb\u8d44\u683c\u3002 \u91cd\u590d\u91c7\u7528\u7684\u6765\u6e90\u8bb0\u5f55 hash \u6539\u53d8\uff0c\u53ef\u80fd\u4f7f\u540c\u4e00\u79d1\u5b66\u8ba1\u5212\u7ed5\u8fc7\u65e0\u53d8\u5316\u68c0\u67e5\u3002",
+      "problem": "实现评审把重复执行记录及案例原文整批送入上下文，阻止已有代码进入正式检查。；计量修订仅更换身份、内容未变时仍触发整套重审，重复消耗调用并使既有代码失去资格。 重复采用的来源记录 hash 改变，可能使同一科学计划绕过无变化检查。",
       "result": null,
       "rollback": {
         "commits": [],
@@ -13350,7 +13350,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u5b9e\u9a8c\u8bc4\u5ba1\u4e0a\u4e0b\u6587\u4e0e\u9996\u8f6e\u5b9e\u9a8c\u95ed\u73af"
+      "title": "实验评审上下文与首轮实验闭环"
     },
     {
       "acceptance": {
@@ -14329,7 +14329,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u4fdd\u7559\u54cd\u5e94\u514d\u8d39\u56de\u653e\uff1b\u65b0\u771f\u5b9e\u89c2\u5bdf\u4f7f\u7528\u65b0\u51bb\u7ed3\u8eab\u4efd\u3002"
+          "reason": "保留响应免费回放；新真实观察使用新冻结身份。"
         },
         "metrics": [
           {
@@ -14378,10 +14378,10 @@
             "sha256": "244edf9e5efe962f1bf14a10eb1b4b8f43e248d9f8b40fb7baf7306854fb262a"
           }
         ],
-        "observation": "\u4fdd\u7559\u56db\u4efd\u7528\u6237\u6587\u6863\u3001\u51bb\u7ed3\u8fd0\u884c\u548c\u539f\u59cb\u8bc1\u636e\u3002"
+        "observation": "保留四份用户文档、冻结运行和原始证据。"
       },
       "consumers": [
-        "\u63a2\u7d22\u5b9e\u9a8c Skills\u3001\u539f\u751f\u6267\u884c\u3001\u6062\u590d\u3001\u5bfc\u51fa\u4e0e\u9a8c\u6536\u5de5\u5177"
+        "探索实验 Skills、原生执行、恢复、导出与验收工具"
       ],
       "dependencies": {
         "components": [
@@ -14391,10 +14391,10 @@
           "P24-X5-W4"
         ]
       },
-      "expected_behavior": "\u72ec\u7acb\u5b9a\u4e49\u4e0e\u4ee3\u7801\u68c0\u67e5\u53d6\u5f97\u91c7\u96c6\u8d44\u683c\uff1b\u6848\u4f8b\u53ca checker \u72ec\u7acb\u51c6\u5907\u548c\u590d\u6838\uff1b\u5f53\u524d\u95ee\u9898\u5c40\u90e8\u4fee\u590d\uff0c\u5df2\u6709\u6570\u636e\u4fdd\u7559\uff0c\u91c7\u96c6\u3001\u6570\u503c\u590d\u6838\u4e0e\u79d1\u5b66\u89e3\u91ca\u5206\u522b\u62a5\u544a\u3002",
+      "expected_behavior": "独立定义与代码检查取得采集资格；案例及 checker 独立准备和复核；当前问题局部修复，已有数据保留，采集、数值复核与科学解释分别报告。",
       "feature_id": "P24-X6",
       "implementation": {
-        "boundary": "\u73b0\u6709\u63a7\u5236\u4e0e\u5b58\u50a8\u4e0a\u7684\u7248\u672c\u5316\u8d44\u683c\u3001\u5c40\u90e8\u7ea0\u9519\uff1b\u4e0d\u4fee\u6539 SQLite\uff0c\u4e0d\u8fdb\u5165 X4-B\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "boundary": "现有控制与存储上的版本化资格、局部纠错；不修改 SQLite，不进入 X4-B。 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
@@ -14414,10 +14414,10 @@
         ]
       },
       "non_goals": [
-        "\u4e0d\u6539\u5199\u5386\u53f2\u6216\u653e\u5bbd\u79d1\u5b66\u5224\u65ad\u6761\u4ef6",
-        "\u4e0d\u589e\u52a0\u63a7\u5236\u5668\u3001\u6a21\u578b\u3001\u8fdc\u7a0b\u8d44\u6e90\u6216\u7b2c\u4e8c\u6b21\u7814\u7a76\u5b9e\u9a8c"
+        "不改写历史或放宽科学判断条件",
+        "不增加控制器、模型、远程资源或第二次研究实验"
       ],
-      "problem": "\u6848\u4f8b\u548c\u811a\u672c\u8d44\u683c\u963b\u65ad\u91c7\u96c6\uff0c\u683c\u5f0f\u4fee\u590d\u4e0e\u6b63\u5e38\u52a8\u4f5c\u4e92\u65a5\uff0c\u5386\u53f2\u95ee\u9898\u6df7\u5165\u5f53\u524d\u9009\u62e9\u3002",
+      "problem": "案例和脚本资格阻断采集，格式修复与正常动作互斥，历史问题混入当前选择。",
       "result": null,
       "rollback": {
         "commits": [],
@@ -14430,7 +14430,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u5b9e\u9a8c\u91c7\u96c6\u4e0e\u7ed3\u8bba\u8d44\u683c\u5206\u79bb\u53ca\u5c40\u90e8\u7ea0\u9519"
+      "title": "实验采集与结论资格分离及局部纠错"
     },
     {
       "acceptance": {
@@ -15160,7 +15160,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u4fdd\u7559\u54cd\u5e94\u514d\u8d39\u56de\u653e\uff1b\u65b0\u771f\u5b9e\u89c2\u5bdf\u4f7f\u7528\u65b0\u51bb\u7ed3\u8eab\u4efd\u3002"
+          "reason": "保留响应免费回放；新真实观察使用新冻结身份。"
         },
         "metrics": [
           {
@@ -15205,10 +15205,10 @@
             "sha256": "97b73f495e7e20dd010222f2b74f90cef86f836a4bd553132a49e5a9f5ea7d79"
           }
         ],
-        "observation": "\u4ee5\u5df2\u6709\u63d0\u4ea4\u51bb\u7ed3\u8f93\u5165\uff1b\u4fdd\u7559\u4efb\u52a1\u5f00\u59cb\u524d\u7684\u672a\u63d0\u4ea4\u8bfb\u53d6\u4fee\u590d\u53ca\u56db\u4efd\u7528\u6237\u6750\u6599\u3002"
+        "observation": "以已有提交冻结输入；保留任务开始前的未提交读取修复及四份用户材料。"
       },
       "consumers": [
-        "\u539f\u751f\u63a2\u7d22\u8fd0\u884c\u3001\u8865\u8bc1\u3001\u56fa\u5b9a\u72b6\u6001\u5ba1\u8ba1\u4e0e\u8bba\u6587\u4ea4\u4ed8"
+        "原生探索运行、补证、固定状态审计与论文交付"
       ],
       "dependencies": {
         "components": [
@@ -15218,10 +15218,10 @@
           "P24-X6"
         ]
       },
-      "expected_behavior": "Policy \u9009\u62e9\u5e76\u6267\u884c\u540e\u7eed\u7814\u7a76\u52a8\u4f5c\uff0c\u4fdd\u7559\u539f\u59cb\u7ed3\u679c\uff1b\u660e\u786e\u505c\u6b62\u540e\u5bfc\u51fa\u6709\u6765\u6e90\u7684\u7814\u7a76\u4e0e\u8bba\u6587\u6750\u6599\u3002",
+      "expected_behavior": "Policy 选择并执行后续研究动作，保留原始结果；明确停止后导出有来源的研究与论文材料。",
       "feature_id": "P24-X7",
       "implementation": {
-        "boundary": "\u590d\u7528\u73b0\u6709 Kernel\u3001Loop\u3001Store \u548c\u80fd\u529b\u6ce8\u518c\uff1b\u4e0d\u66ff Policy \u9009\u62e9\u79d1\u7814\u8def\u7ebf\u3002 Proposal \u62a5\u544a\u8d44\u6e90\u7f3a\u9879\u548c\u7528\u6237\u63d0\u4f9b\u6307\u5f15\uff1b\u540c\u4e00 run \u8d44\u6e90\u91cd\u68c0\u5fc5\u987b\u4fdd\u7559\u8bbe\u8ba1\u4e0e\u5386\u53f2\u51c6\u5907\u8bb0\u5f55\uff0c\u672a\u5b8c\u6210\u63a5\u7ebf\u4e0d\u5f97\u5ba3\u79f0\u901a\u8fc7\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "boundary": "复用现有 Kernel、Loop、Store 和能力注册；不替 Policy 选择科研路线。 Proposal 报告资源缺项和用户提供指引；同一 run 资源重检必须保留设计与历史准备记录，未完成接线不得宣称通过。 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "6c8283972c25474128ff01e987a8430202f83bf0"
         ],
@@ -15249,10 +15249,10 @@
         ]
       },
       "non_goals": [
-        "\u4e0d\u590d\u7528 attempt64 \u673a\u5236\u7ed3\u8bba\u4f5c\u4e3a diffusion \u4f9d\u636e",
-        "\u4e0d\u65b0\u589e\u63a7\u5236\u5668\u6216\u6539\u5199\u5386\u53f2\u8fd0\u884c"
+        "不复用 attempt64 机制结论作为 diffusion 依据",
+        "不新增控制器或改写历史运行"
       ],
-      "problem": "\u5b9e\u9a8c\u540e\u7eed\u52a8\u4f5c\u4e0d\u5b8c\u6574\uff0c\u5206\u7ec4\u590d\u6838\u7ed3\u679c\u7684\u7ed3\u675f\u68c0\u67e5\u4ecd\u4f9d\u8d56\u76f4\u63a5\u6267\u884c\u94fe\uff0c\u8bba\u6587\u4ea4\u4ed8\u5c1a\u672a\u63a5\u7ebf\u3002",
+      "problem": "实验后续动作不完整，分组复核结果的结束检查仍依赖直接执行链，论文交付尚未接线。",
       "result": null,
       "rollback": {
         "commits": [],
@@ -15265,7 +15265,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u7ed3\u679c\u9a71\u52a8\u8fde\u7eed\u7814\u7a76\u4e0e\u6709\u6765\u6e90\u7684\u8bba\u6587\u4ea4\u4ed8"
+      "title": "结果驱动连续研究与有来源的论文交付"
     },
     {
       "acceptance": {
@@ -15320,7 +15320,7 @@
           "applicable": false,
           "cases": [],
           "manifest": null,
-          "reason": "\u514d\u8d39\u56de\u653e\u4e0e\u65e7\u7248\u672c\u8bfb\u53d6\u5355\u72ec\u6838\u67e5\uff0c\u4e0d\u91cd\u8dd1\u6216\u6539\u5199\u5386\u53f2\u79d1\u7814\u3002"
+          "reason": "免费回放与旧版本读取单独核查，不重跑或改写历史科研。"
         },
         "metrics": [
           {
@@ -15383,10 +15383,10 @@
             "sha256": "897166b1b1fcb327f5871e8012ac8800238dc5faa000ac4d57e5b64255054804"
           }
         ],
-        "observation": "\u4efb\u52a1\u5f00\u59cb\u65f6 tracked \u5de5\u4f5c\u6811\u5e72\u51c0\uff1b\u4e94\u4efd\u672a\u8ddf\u8e2a\u7528\u6237\u6c47\u62a5\u4fdd\u6301\u4e0d\u53d8\u3002\u6b64\u524d\u672c\u8f6e\u53c2\u8003\u8f93\u5165\u4fee\u6539\u5c1a\u672a\u63d0\u4ea4\u3002"
+        "observation": "任务开始时 tracked 工作树干净；五份未跟踪用户汇报保持不变。此前本轮参考输入修改尚未提交。"
       },
       "consumers": [
-        "\u539f\u751f\u7814\u7a76 CLI\u3001Policy\u3001Skill\u3001\u5ba1\u8ba1\u4e0e\u8bba\u6587\u5bfc\u51fa"
+        "原生研究 CLI、Policy、Skill、审计与论文导出"
       ],
       "dependencies": {
         "components": [
@@ -15397,10 +15397,10 @@
           "P24-X6"
         ]
       },
-      "expected_behavior": "\u539f\u59cb topic \u53ef\u901a\u8fc7 `research` \u4e3b\u5165\u53e3\u542f\u52a8\u65b0\u7814\u7a76\uff1b\u7528\u6237 URL \u4f5c\u4e3a\u672a\u6838\u9a8c\u7ebf\u7d22\u8fdb\u5165 Topic Frame\u3001Policy \u548c\u67e5\u8be2\u89c4\u5212\uff1b\u5ba1\u8ba1\u3001\u79d1\u5b66\u4e0e\u4e0a\u4e0b\u6587\u4e09\u4efd Store \u5206\u79bb\u4e14\u53ef\u91cd\u5efa\uff1b`legacy` \u4e0e\u65e7 basis \u7eed\u63a5\u4ecd\u517c\u5bb9\u3002 \u6df7\u5408\u68c0\u7d22\u7ed3\u679c\u6309\u63d0\u4f9b\u65b9\u5206\u522b\u8fdb\u5165 Policy\uff1a\u5df2\u5b8c\u6210\u7684\u96f6\u7ed3\u679c\u5141\u8bb8\u4fee\u8ba2\uff0c\u9650\u6d41\u4fdd\u7559\u539f\u67e5\u8be2\u91cd\u8bd5\uff1b\u53d1\u73b0\u6545\u969c\u540e\u4e0d\u81ea\u52a8\u6dfb\u52a0\u5f85\u6267\u884c\u7684\u641c\u7d22\u8282\u70b9\u3002 Evidence \u57fa\u7840\u5b58\u5728\u4f46 coverage gap \u672a\u95ed\u5408\u65f6\uff0cPolicy \u53ef\u5728\u6709\u754c\u8865\u8bc1\u8017\u5c3d\u6216\u505c\u6ede\u4fdd\u62a4\u540e\u751f\u6210 v4 inconclusive view\uff1b\u7f3a\u53e3\u53ea\u80fd\u4f5c\u4e3a\u5f00\u653e\u95ee\u9898\u3001\u9650\u5236\u6216 claim \u7981\u6b62\u8303\u56f4\uff0c\u4e0d\u80fd\u5347\u4e3a\u652f\u6301\u6027\u7ed3\u8bba\u3002\u88ab\u6d4b API \u539f\u59cb\u54cd\u5e94\u4e0d\u5192\u5145\u72ec\u7acb\u8ba1\u7b97\u6216\u591a\u8f6e\u8ba8\u8bba\u4ea7\u7269\u3002",
+      "expected_behavior": "原始 topic 可通过 `research` 主入口启动新研究；用户 URL 作为未核验线索进入 Topic Frame、Policy 和查询规划；审计、科学与上下文三份 Store 分离且可重建；`legacy` 与旧 basis 续接仍兼容。 混合检索结果按提供方分别进入 Policy：已完成的零结果允许修订，限流保留原查询重试；发现故障后不自动添加待执行的搜索节点。 Evidence 基础存在但 coverage gap 未闭合时，Policy 可在有界补证耗尽或停滞保护后生成 v4 inconclusive view；缺口只能作为开放问题、限制或 claim 禁止范围，不能升为支持性结论。被测 API 原始响应不冒充独立计算或多轮讨论产物。",
       "feature_id": "P24-X8",
       "implementation": {
-        "boundary": "\u53ea\u5728\u65b0\u4e3b\u8def\u5f84\u6536\u655b\u6d3b\u52a8\u5951\u7ea6\uff1b\u7528\u6237\u53c2\u8003\u662f\u5f85\u6838\u9a8c\u7ebf\u7d22\u3002\u88ab\u6d4b API \u9884\u7b97\u72ec\u7acb\uff0c\u51ed\u636e\u53ea\u7531\u53ef\u4fe1 Harness \u4f7f\u7528\u3002 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
+        "boundary": "只在新主路径收敛活动契约；用户参考是待核验线索。被测 API 预算独立，凭据只由可信 Harness 使用。 Retired legacy runtime contract; superseded by P24-X9/X10. Historical paths resolve at the last listed source commit; prior acceptance evidence is unchanged.",
         "commits": [
           "b01965f6dcf9673cc417b02734e4a8be0eceab0c",
           "fce12ddb58aa8a1b4ff5e5d316cfde832ab27c32",
@@ -15475,10 +15475,10 @@
         ]
       },
       "non_goals": [
-        "\u4e0d\u786c\u7f16\u7801\u5177\u4f53\u8bfe\u9898\u7684\u65b9\u6cd5\u3001\u6307\u6807\u6216\u7ed3\u8bba",
-        "\u4e0d\u91cd\u5efa\u63a7\u5236\u5668\uff0c\u4e0d\u6539\u5199\u5386\u53f2 run\u3001\u8bc4\u5ba1\u548c\u7528\u6237\u6587\u6863"
+        "不硬编码具体课题的方法、指标或结论",
+        "不重建控制器，不改写历史 run、评审和用户文档"
       ],
-      "problem": "\u65b0\u7814\u7a76\u4ecd\u4f9d\u8d56\u5916\u90e8\u6750\u6599\u5305\uff1b\u7528\u6237\u53c2\u8003\u7ebf\u7d22\u5c1a\u672a\u8d2f\u901a Scope\u3001Policy \u4e0e\u67e5\u8be2\u89c4\u5212\uff1b\u957f\u4e0a\u4e0b\u6587\u6062\u590d\u4e0e\u88ab\u6d4b API \u6b63\u5f0f\u5b9e\u9a8c\u4ecd\u7f3a\u5c11\u901a\u7528\u63a5\u7ebf\u3002",
+      "problem": "新研究仍依赖外部材料包；用户参考线索尚未贯通 Scope、Policy 与查询规划；长上下文恢复与被测 API 正式实验仍缺少通用接线。",
       "result": null,
       "rollback": {
         "commits": [],
@@ -15494,7 +15494,7 @@
         "cross-stage"
       ],
       "status": "retired",
-      "title": "\u539f\u59cb\u8bfe\u9898\u3001\u7528\u6237\u53c2\u8003\u4e0e\u53ef\u4fe1\u8f7b\u91cf\u7814\u7a76\u8bba\u6587\u95ed\u73af"
+      "title": "原始课题、用户参考与可信轻量研究论文闭环"
     },
     {
       "acceptance": {
@@ -16004,6 +16004,93 @@
       ],
       "status": "accepted",
       "title": "Concurrent framework tasks, shared simulation budgets and durable jobs"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Prior workspaces remain frozen. Stage 1 and 2 behaviors are regression-tested on new fixtures."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.stage3_contracts",
+            "metric_id": "stage3_contracts",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "7b625f0daa1008f23c79b8531fc248aec31573b0",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/workspace.py",
+            "sha256": "56db2b189504f6f50415a4e3f40caf55b8f07f8ebf943f86cae1962e9223fabf"
+          },
+          {
+            "path": "src/edara/framework/storage/run_repository.py",
+            "sha256": "155dd14062d37728044cfe22e23bbe208f404a6e74697213aa943b06a257b259"
+          },
+          {
+            "path": "src/edara/framework/storage/async_calls.py",
+            "sha256": "9ea74dc43ada7c56f4221bd2f258348e0fb3e1120aa8b1d55c17119920905aa1"
+          }
+        ],
+        "input_bundle_sha256": "83c302b8c67a18383b49ee1be7a8d543369dd57307fce72a05c52e6e7b6ff79b",
+        "observation": "Clean tracked stage 2 acceptance before stage 3 changes; historical runs remain frozen."
+      },
+      "consumers": [
+        "edara-framework workspace CLI",
+        "Policy and independently checkpointed workers"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain",
+          "langgraph-checkpoint-sqlite",
+          "docling"
+        ],
+        "feature_ids": [
+          "P333-X2"
+        ]
+      },
+      "expected_behavior": "Immutable full documents and actual spans support independently reviewed evidence, bounded context and gap-driven Policy decisions.",
+      "feature_id": "P333-X3",
+      "implementation": {
+        "boundary": "New v3 simulation workspaces. Real local PDF parsing; remote services and scientific models use fixtures.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/science.py",
+          "src/edara/framework/science_ports.py"
+        ]
+      },
+      "non_goals": [
+        "Live research calls, scientific quality validation, HTML parsing, candidate design and historical run migration."
+      ],
+      "problem": "Synthetic materials cannot represent literature provenance, review coverage or scoped evidence changes.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Readable literature, independent evidence review and gap-driven supplementation"
     }
   ],
   "registry_id": "edara-public-features",

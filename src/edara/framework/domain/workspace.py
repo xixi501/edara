@@ -23,13 +23,15 @@ class Task(Contract):
     parent_task_id: str | None
     target_id: str
     goal: str
-    role: Literal["policy", "evidence", "design", "experiment"]
+    role: Literal["policy", "evidence", "design", "experiment", "reviewer"]
     allowed_capabilities: tuple[str, ...]
     materials: tuple[Material, ...]
     budget_scope_id: str
     account_id: str
     rate_group: str = "default"
     resources: ResourceScope = Field(default_factory=ResourceScope)
+    work_kind: Literal["synthetic", "acquire", "extract", "review", "synthesize", "resolve_gap"] = "synthetic"
+    package_id: str | None = None
 
 
 class AccountLimits(Contract):
@@ -83,11 +85,13 @@ class Observation(Contract):
     experiment_requested: bool = False
     paused: bool = False
     stopped: bool = False
+    research: tuple[dict, ...] = ()
 
 
 class DecisionDraft(Contract):
     action: Literal["dispatch", "wait", "cancel", "stop"]
-    role: Literal["evidence", "design", "experiment"] | None = None
+    role: Literal["evidence", "design", "experiment", "reviewer"] | None = None
+    work_kind: Literal["synthetic", "acquire", "extract", "review", "synthesize", "resolve_gap"] = "synthetic"
     targets: tuple[str, ...] = ()
     cancel_task_ids: tuple[str, ...] = ()
     reason: str = Field(min_length=1)

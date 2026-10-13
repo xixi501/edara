@@ -1,0 +1,246 @@
+"""Stage 3 scientific contracts. Models provide content; repositories bind identities."""
+from __future__ import annotations
+
+from typing import Literal
+from pydantic import Field, model_validator
+from .contracts import Contract
+from .workspace import ScopedBlob
+
+
+class BinaryBlob(ScopedBlob):
+    media_type: str
+
+
+class SourceCandidate(Contract):
+    provider: Literal["arxiv", "openalex", "crossref", "semantic_scholar", "local"]
+    record_id: str
+    title: str = Field(min_length=1)
+    authors: tuple[str, ...] = ()
+    doi: str | None = None
+    arxiv_id: str | None = None
+    version: str | None = None
+    abstract: str = ""
+    pdf_url: str | None = None
+    license: str | None = None
+
+
+class Source(Contract):
+    run_id: str
+    source_id: str
+    work_key: str
+    revision: int = Field(ge=1)
+    candidates: tuple[SourceCandidate, ...]
+
+
+class ParserIdentity(Contract):
+    name: Literal["docling", "fixture"]
+    version: str
+    config: dict
+    resources_sha256: str
+
+
+class ParsedSpan(Contract):
+    """Parser output has no run/document identities; storage binds them."""
+    key: str
+    kind: Literal["text", "table", "caption", "footnote"] = "text"
+    page: int = Field(ge=1)
+    end_page: int | None = Field(default=None, ge=1)
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    bbox: tuple[float, float, float, float] | None = None
+    cells: tuple[dict, ...] = ()
+    context_keys: tuple[str, ...] = ()
+    origin: Literal["digital", "ocr", "mixed", "fixture"] = "digital"
+    uncertain: bool = False
+
+    @model_validator(mode="after")
+    def nonempty(self):
+        if self.end <= self.start:
+            raise ValueError("A span requires a nonempty text interval")
+        return self
+
+
+class ParsedDocument(Contract):
+    parser: ParserIdentity
+    text: str
+    structure: dict
+    spans: tuple[ParsedSpan, ...]
+
+    @model_validator(mode="after")
+    def positions(self):
+        keys = {span.key for span in self.spans}
+        if len(keys) != len(self.spans) or not self.text.strip() or not self.spans:
+            raise ValueError("Document needs text and unique spans")
+        for span in self.spans:
+            if span.end > len(self.text) or not set(span.context_keys) <= keys:
+                raise ValueError("Span lies outside its document")
+        return self
+
+
+class SpanRef(ParsedSpan):
+    run_id: str
+    document_id: str
+    span_id: str
+    text_sha256: str
+
+
+class DocumentRevision(Contract):
+    run_id: str
+    document_id: str
+    source_id: str
+    source_revision: int
+    raw: BinaryBlob
+    parser: ParserIdentity
+    text: ScopedBlob
+    structure: ScopedBlob
+    spans: tuple[SpanRef, ...]
+    cache_key: str
+
+
+class ReadRecord(Contract):
+    run_id: str
+    task_id: str
+    document_id: str
+    span_id: str
+    text_sha256: str
+
+
+class AtomDraft(Contract):
+    key: str = Field(min_length=1)
+    mechanism: str = Field(min_length=1)
+    conditions: tuple[str, ...]
+    effect: str = Field(min_length=1)
+    limitations: tuple[str, ...] = ()
+    span_ids: tuple[str, ...] = Field(min_length=1)
+
+
+class StatementDraft(Contract):
+    key: str = Field(min_length=1)
+    statement: str = Field(min_length=1)
+    conditions: tuple[str, ...]
+    limitations: tuple[str, ...] = ()
+    span_ids: tuple[str, ...] = Field(min_length=1)
+
+
+class RelationDraft(Contract):
+    key: str = Field(min_length=1)
+    atom_key: str
+    statement_key: str
+    relation: Literal["supports", "contradicts", "bounds", "extends"]
+    reason: str = Field(min_length=1)
+    conditions: tuple[str, ...] = ()
+
+
+class ReviewItem(Contract):
+    artifact_id: str
+    verdict: Literal["accepted", "rejected", "insufficient"]
+    reason: str = Field(min_length=1)
+    span_ids: tuple[str, ...] = Field(min_length=1)
+
+
+class ScienceDraft(Contract):
+    kind: Literal["acquire", "extract", "review", "synthesize", "resolve_gap"]
+    text: str = Field(min_length=1)
+    atoms: tuple[AtomDraft, ...] = ()
+    statements: tuple[StatementDraft, ...] = ()
+    relations: tuple[RelationDraft, ...] = ()
+    reviews: tuple[ReviewItem, ...] = ()
+    artifact_ids: tuple[str, ...] = ()
+    span_ids: tuple[str, ...] = ()
+    conclusion: Literal["supported", "contradicted", "unknown"] = "unknown"
+    gap_resolved: bool = False
+
+    @model_validator(mode="after")
+    def separate_duties(self):
+        if self.kind != "extract" and (self.atoms or self.statements or self.relations):
+            raise ValueError("Only extraction produces atoms, statements and relations")
+        if self.kind != "review" and self.reviews:
+            raise ValueError("Only a review draft supplies review judgements")
+        if self.kind != "resolve_gap" and self.gap_resolved:
+            raise ValueError("Only a gap assessment can propose resolution")
+        return self
+
+
+class ScienceResult(Contract):
+    draft: ScienceDraft
+    read_set: tuple[ReadRecord, ...]
+    call_ids: tuple[str, ...]
+
+
+class TechnicalAtom(AtomDraft):
+    artifact_id: str
+    run_id: str
+    task_id: str
+
+
+class EvidenceStatement(StatementDraft):
+    artifact_id: str
+    run_id: str
+    task_id: str
+
+
+class EvidenceRelation(RelationDraft):
+    artifact_id: str
+    run_id: str
+    task_id: str
+    target_id: str
+    question_revision: int
+    atom_id: str
+    statement_id: str
+
+
+class ReviewRecord(ReviewItem):
+    review_id: str
+    run_id: str
+    task_id: str
+    rules_version: str = "source-faithfulness/v1"
+    read_set: tuple[ReadRecord, ...]
+
+
+class EvidenceGap(Contract):
+    gap_id: str
+    target_id: str
+    description: str
+    needed_fact: str
+    affected_ids: tuple[str, ...] = ()
+    original_review_ids: tuple[str, ...] = ()
+    status: Literal["open", "resolved"] = "open"
+    resolution_id: str | None = None
+
+
+class TaskPackage(Contract):
+    package_id: str
+    run_id: str
+    task_id: str
+    target_id: str
+    question: str
+    question_revision: int
+    evidence_revision: int
+    obligations: tuple[str, ...]
+    conditions: tuple[str, ...]
+    counterevidence: tuple[str, ...]
+    gaps: tuple[EvidenceGap, ...]
+    source_ids: tuple[str, ...]
+    document_ids: tuple[str, ...]
+    required_span_ids: tuple[str, ...]
+    artifact_ids: tuple[str, ...]
+    allowed_providers: tuple[str, ...] = ("arxiv", "openalex", "crossref", "semantic_scholar")
+    query_terms: tuple[str, ...] = ()
+    max_searches: int = Field(default=2, ge=0)
+    max_sources: int = Field(default=4, ge=0)
+    selector: Literal["lexical", "jev"] = "lexical"
+    input_token_limit: int = Field(default=12000, ge=256)
+    output_token_limit: int = Field(default=2000, ge=128)
+
+
+class SelectionCandidate(Contract):
+    candidate_id: str
+    text: str
+    required: bool = False
+
+
+class SelectionResult(Contract):
+    selector: Literal["lexical", "jev"]
+    selected_ids: tuple[str, ...]
+    scores: dict[str, float]
+    operation_ids: tuple[str, ...] = ()

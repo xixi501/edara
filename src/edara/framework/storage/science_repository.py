@@ -15,7 +15,7 @@ from .binary import BinaryBlobs
 
 
 CAPABILITIES = {
-    "acquire": ("catalog", "search", "acquire", "locate", "read_span"),
+    "acquire": ("catalog", "search", "acquire", "locate", "read_span", "artifacts"),
     "extract": ("catalog", "locate", "read_span", "artifacts"),
     "review": ("catalog", "locate", "read_span", "artifacts", "rank_evidence"),
     "synthesize": ("catalog", "locate", "read_span", "artifacts"),
@@ -179,7 +179,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             target_id=task.target_id, question=settings["question"], question_revision=question["revision"],
             evidence_revision=question["evidence_revision"], obligations=(task.work_kind, "preserve conditions and counterevidence"),
             conditions=tuple(settings.get("conditions", ())),
-            counterevidence=tuple(a["data"].get("reason", "") for a in artifacts if a["kind"] == "relation" and a["data"]["relation"] in {"contradicts", "bounds"}),
+            counterevidence=tuple(f"[{a['review_status']}] {a['data'].get('reason', '')}" for a in counter),
             gaps=self._gaps(db, task.target_id), source_ids=tuple(sorted({d.source_id for d in docs})),
             document_ids=tuple(d.document_id for d in docs), required_span_ids=tuple(sorted(required)),
             artifact_ids=tuple(sorted(allowed_ids)), review_artifact_ids=tuple(a["artifact_id"] for a in selected) if task.work_kind == "review" else (),
@@ -358,7 +358,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 "failures": [dict(r) for r in db.execute("SELECT task_id,code,message FROM failures WHERE run_id=?", (self.run_id,))]}
         result.update(calls=ResourceLedger(self).rows(), resources=ResourceLedger(self).summary(),
                       sources=self.inspect("source"), artifacts=self.inspect("artifact"), reviews=self.inspect("review"),
-                      open_issues=[g for g in self.inspect("gap") if g["status"] == "open"])
+                      open_issues=[g for g in self.inspect("gap") if g["status"] == "open"],
+                      model_mode="fake", actual_paid_cost_microusd=0, scientific_quality_validated=False)
         return result
 
 

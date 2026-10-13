@@ -69,7 +69,7 @@ class DoclingParser:
         self.timeout = timeout
         self.identity = ParserIdentity(name="docling", version=DOCLING_VERSION,
             config={"ocr": "rapidocr-onnxruntime", "languages": ["english"], "table_mode": "accurate",
-                    "device": "cpu", "threads": 4, "complete_document": True,
+                    "device": "cpu", "threads": 4, "complete_document": True, "generate_parsed_pages": True,
                     "adapter": "positions/v1"}, resources_sha256=resources_sha256)
 
     def parse(self, raw):

@@ -26,6 +26,8 @@ def convert(work):
     socket.create_connection = deny_network
     socket.socket.connect = deny_network
     socket.socket.connect_ex = deny_network
+    socket.socket.sendto = deny_network
+    socket.getaddrinfo = deny_network
     from docling.datamodel.base_models import InputFormat, ConversionStatus
     from docling.datamodel.accelerator_options import AcceleratorOptions
     from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions, TableStructureOptions, TableFormerMode
@@ -33,7 +35,8 @@ def convert(work):
     from docling_core.types.doc import ContentLayer
 
     options = PdfPipelineOptions(artifacts_path=resources, enable_remote_services=False,
-        do_ocr=True, do_table_structure=True, ocr_options=RapidOcrOptions(backend="onnxruntime", lang=["english"]),
+        do_ocr=True, do_table_structure=True, generate_parsed_pages=True,
+        ocr_options=RapidOcrOptions(backend="onnxruntime", lang=["english"]),
         table_structure_options=TableStructureOptions(mode=TableFormerMode.ACCURATE),
         accelerator_options=AcceleratorOptions(device="cpu", num_threads=4),
         ocr_batch_size=1, layout_batch_size=1, table_batch_size=1, queue_max_size=2)
@@ -46,7 +49,7 @@ def convert(work):
     origins = {}
     for page in result.pages:
         flags = {bool(cell.from_ocr) for cell in page.cells}
-        origins[page.page_no] = "mixed" if len(flags) > 1 else "ocr" if flags == {True} else "digital"
+        origins[page.page_no] = "digital" if flags == {False} else "ocr" if flags == {True} else "mixed"
         structure["page_cells"][str(page.page_no)] = [cell.model_dump(mode="json") for cell in page.cells]
     items, seen = [], set()
     for root in (doc.body, doc.furniture):

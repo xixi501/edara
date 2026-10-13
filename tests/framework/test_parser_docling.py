@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 import pytest
@@ -40,8 +41,15 @@ def test_real_docling_text_scan_table_cache(tmp_path):
                 "parser": parsed.parser.model_dump(mode="json"), "text_chars": len(text),
                 "pages": sorted({s.page for s in parsed.spans}), "spans": len(parsed.spans),
                 "ocr_spans": len(scan), "tables": len(tables)}
+    from edara.framework.version import source_version
+    evidence["source_version"] = source_version()
     (tmp_path / "docling-evidence.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
     (tmp_path / "parsed.json").write_text(parsed.model_dump_json(), encoding="utf-8")
+    if os.environ.get("EDARA_FRAMEWORK_PARSER_EVIDENCE"):
+        destination = Path(os.environ["EDARA_FRAMEWORK_PARSER_EVIDENCE"])
+        destination.mkdir(parents=True, exist_ok=True)
+        for name in ("original-fixture.pdf", "docling-evidence.json", "parsed.json"):
+            shutil.copyfile(tmp_path / name, destination / name)
 
 
 def test_parser_resource_mismatch_is_explicit(tmp_path):

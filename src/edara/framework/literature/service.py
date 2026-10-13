@@ -69,9 +69,19 @@ class LiteratureService:
         response = await self.calls.raw(operation_id, task,
             {"source_id": source.source_id, "url": candidate.pdf_url}, send, kind="fetch")
         payload = response["payload"]
-        raw = validate_pdf_response(payload, source.source_id, candidate.pdf_url)
+        try:
+            raw = validate_pdf_response(payload, source.source_id, candidate.pdf_url)
+        except FrameworkError as exc:
+            if exc.code not in {"fetch_failed", "fetch_invalid"}:
+                raise
+            return {"status": "fetch_failed", "source_id": source.source_id, "error": exc.code, "detail": str(exc)}
         # Conversion has no model/network side effects. No database lock spans it.
-        parsed = await asyncio.to_thread(self.parser.parse, raw)
+        try:
+            parsed = await asyncio.to_thread(self.parser.parse, raw)
+        except FrameworkError as exc:
+            if exc.code not in {"parse_failed", "parse_timeout", "parser_resources_invalid", "parser_environment_invalid"}:
+                raise
+            return {"status": "parse_failed", "source_id": source.source_id, "error": exc.code, "detail": str(exc)}
         document = self.repo.record_document(task, source.source_id, raw, parsed, operation_id)
         return {"status": "parsed", "source_id": source.source_id,
                 "document_id": document.document_id, "parser": document.parser.model_dump(mode="json"),

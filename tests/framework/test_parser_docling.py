@@ -40,6 +40,7 @@ def test_real_docling_text_scan_table_cache(tmp_path):
     assert "Sample count" in text[tables[0].start:tables[0].end]
     assert "Table note" in text and "Footnote 1" in text
     assert all(s.bbox is not None and s.end <= len(text) for s in parsed.spans)
+    assert all(s.bbox[0] < s.bbox[2] and s.bbox[1] < s.bbox[3] for s in parsed.spans)
     assert parsed.parser.name == "docling" and parsed.structure["document"]
     assert parser.parse(pdf.read_bytes()) == parsed
     evidence = {"pdf_sha256": hashlib.sha256(pdf.read_bytes()).hexdigest(),

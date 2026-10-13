@@ -120,7 +120,7 @@ def convert(work):
         if not prov:
             raise ValueError("Recognized text has no verifiable page position")
         pages = sorted({p.page_no for p in prov})
-        box = prov[0].bbox
+        box = prov[0].bbox.to_top_left_origin(page_height=doc.pages[pages[0]].size.height)
         origin_set = {origins.get(p, "mixed") for p in pages}
         origin = next(iter(origin_set)) if len(origin_set) == 1 else "mixed"
         chunks.append(text)

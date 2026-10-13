@@ -86,6 +86,9 @@ def test_summary_receipts_preserve_local_tool_choice():
         "name": "search", "tool_call_id": "search-result", "content": {
             "search_id": "saved-search", "candidates": [{"title": "M"}], "status": "ok"}}]})))
     assert ScienceFakeModel._science_worker(messages) == ("acquire", {"search_id": "saved-search", "candidate_index": 0})
+    messages[-1].content = "Here is a summary of the conversation to date:\n" + json.dumps(
+        json.loads(messages[-1].content), separators=(",", ":"))
+    assert ScienceFakeModel._science_worker(messages) == ("acquire", {"search_id": "saved-search", "candidate_index": 0})
 
 
 def test_reviewer_rejects_fabricated_mechanism_even_with_real_citations():

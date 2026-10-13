@@ -20,6 +20,14 @@ def _json(value):
     try:
         return json.loads(value)
     except (ValueError, TypeError):
+        # LangChain wraps working memory with explanatory prose. This is still
+        # the actual visible summary, not an out-of-band state lookup.
+        marker = value.find('{"kind":"working_memory"')
+        if marker >= 0:
+            try:
+                return json.JSONDecoder().raw_decode(value[marker:])[0]
+            except ValueError:
+                pass
         return None
 
 

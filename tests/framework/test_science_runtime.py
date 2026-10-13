@@ -2,6 +2,11 @@
 from __future__ import annotations
 
 import json
+import asyncio
+import os
+from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -83,6 +88,16 @@ def test_summary_receipts_preserve_local_tool_choice():
     assert ScienceFakeModel._science_worker(messages) == ("acquire", {"search_id": "saved-search", "candidate_index": 0})
 
 
+def test_reviewer_rejects_fabricated_mechanism_even_with_real_citations():
+    text = "The experiment satisfies condition C. Method M improves the measured score."
+    _, draft = ScienceFakeModel._science_worker(worker_messages("review", text=text,
+        artifacts=[{"artifact_id": "atom", "kind": "atom", "review_status": "not_reviewed",
+                    "data": {"mechanism": "Method M eliminates all computation."}}], tools=(
+            tool("locate", [{"span_id": "span-a"}]),
+            tool("read_span", {"text": text, "ref": {"span_id": "span-a"}}))))
+    assert draft["reviews"][0]["verdict"] == "rejected"
+
+
 def test_whole_batch_and_role_rejected_before_tools_can_dispatch():
     task = SimpleNamespace(work_kind="extract", role="evidence")
     response = AIMessage(content="", tool_calls=[
@@ -106,3 +121,99 @@ def test_policy_reacts_to_records_and_legal_actions():
     assert ScienceFakeModel._decision({"observation": observation, "legal_actions": legal})["work_kind"] == "review"
     observation["research"][0]["no_progress"] = 2
     assert ScienceFakeModel._decision({"observation": observation, "legal_actions": legal})["action"] == "stop"
+
+
+def science_run(tmp_path, name="literature_supported"):
+    from edara.framework.domain.workspace import AccountLimits
+    from edara.framework.storage.workspace import Workspace
+    workspace = Workspace.create(tmp_path / "workspace")
+    workspace.create_campaign("science", 100000)
+    workspace.configure_account("fake", AccountLimits())
+    return workspace.create_run(name, "science")
+
+
+@pytest.mark.parametrize("name,conclusion", (
+    ("literature_supported", "supported"), ("literature_contradicted", "contradicted"),
+    ("literature_empty", "unknown"), ("literature_fetch_failure", "unknown"),
+    ("literature_insufficient", "unknown"), ("literature_jev", "supported"),
+    ("literature_summary", "supported"),
+))
+def test_science_profiles_reach_different_recorded_routes(tmp_path, name, conclusion):
+    from edara.framework.runtime.host import run
+    from edara.framework.storage.async_calls import AsyncCalls
+    from edara.framework.storage.resources import ResourceLedger
+    repo = science_run(tmp_path, name)
+    calls = AsyncCalls(repo)
+    asyncio.run(run(repo, calls))
+    observation = repo.observe()
+    assert observation.stopped
+    assert not observation.blocked_task_ids
+    assert observation.research[0]["conclusion"] == conclusion
+    workers = [task for task in repo.tasks() if task.role != "policy"]
+    assert workers and all(repo.receipt(task.task_id).status == "recorded" for task in workers)
+    if conclusion != "unknown":
+        assert any(task.role == "reviewer" for task in workers)
+        assert any(task.work_kind == "synthesize" for task in workers)
+    if conclusion != "supported":
+        assert all(gap["status"] == "open" for gap in observation.research[0]["gaps"])
+    before = calls.rows()
+    assert before and all(row["send_count"] == 1 for row in before)
+    if name == "literature_jev":
+        assert any("decisions" in row["operation_id"] or row["request"].get("kind") == "decisions" for row in before)
+    if name == "literature_summary":
+        assert any("summary" in row["operation_id"] for row in before)
+    asyncio.run(run(repo, calls, resume=True))
+    assert calls.rows() == before
+    summary = ResourceLedger(repo).summary()
+    assert summary["spent_microusd"] > 0 and summary["actual_paid_cost_microusd"] == 0
+
+
+_SCIENCE_CRASH = r'''
+import asyncio, os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, str(Path(sys.argv[1]).parent / "tests" / "framework"))
+from offline_guard import install_network_guard
+install_network_guard()
+from edara.framework.runtime.host import run
+from edara.framework.storage.async_calls import AsyncCalls
+from edara.framework.storage.workspace import Workspace
+repo = Workspace(sys.argv[2]).run(sys.argv[3])
+boundary, kind = sys.argv[4:6]
+async def hook(actual, task_id):
+    if actual == boundary and repo.task(task_id).work_kind == kind:
+        os._exit(77)
+def fault(actual, operation_id):
+    if actual == boundary:
+        row = next(row for row in calls.rows() if row["operation_id"] == operation_id)
+        if repo.task(row["task_id"]).work_kind == kind:
+            os._exit(77)
+calls = AsyncCalls(repo, fault=fault)
+asyncio.run(run(repo, calls, hooks=hook))
+raise RuntimeError("fault was not reached")
+'''
+
+
+@pytest.mark.parametrize("boundary,kind", (
+    ("after_response_saved", "extract"), ("after_worker_result", "review"),
+    ("after_science_commit", "review"),
+))
+def test_science_real_process_exit_reuses_saved_work(tmp_path, boundary, kind):
+    from edara.framework.runtime.host import run
+    from edara.framework.storage.async_calls import AsyncCalls
+    repo = science_run(tmp_path, "literature_summary")
+    source = Path(__file__).resolve().parents[2] / "src"
+    result = subprocess.run([sys.executable, "-c", _SCIENCE_CRASH, str(source),
+        str(repo.workspace.root), repo.run_id, boundary, kind], capture_output=True, text=True,
+        timeout=60, env={**os.environ, "LANGSMITH_TRACING": "false", "LANGCHAIN_TRACING_V2": "false"})
+    assert result.returncode == 77, result.stdout + result.stderr
+    calls = AsyncCalls(repo)
+    before = calls.rows()
+    asyncio.run(run(repo, calls, resume=True))
+    assert repo.observe().stopped
+    assert not repo.observe().blocked_task_ids
+    after = {row["operation_id"]: row for row in calls.rows()}
+    for row in before:
+        assert after[row["operation_id"]]["request"] == row["request"]
+        assert after[row["operation_id"]]["response"] == row["response"]
+        assert after[row["operation_id"]]["send_count"] == row["send_count"] == 1

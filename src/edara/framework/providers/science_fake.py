@@ -129,7 +129,14 @@ class ScienceFakeModel(FakeResearchModel):
                             "reason": f"Recorded evidence and open obligations warrant {kind}."}
         if observation["pending_task_ids"] and any(a["action"] == "wait" for a in legal):
             return {"action": "wait", "reason": "Wait for the authorized tasks still in flight."}
-        return {"action": "stop", "reason": "No authorized action can advance the recorded evidence; preserve unresolved gaps."}
+        resolution_ids = sorted({gap_id for target in research.values()
+            for resolution in target.get("accepted_resolutions", [])
+            if resolution.get("conclusion") == "supported" for gap_id in resolution["gap_ids"]})
+        decision = {"action": "stop", "reason": "No authorized action can advance the recorded evidence; preserve unresolved gaps."}
+        if resolution_ids:
+            decision.update(resolve_gap_ids=resolution_ids,
+                reason="Independent review accepted the explicit gap assessments; close only their covered gaps.")
+        return decision
 
     @staticmethod
     def _science_worker(messages):
@@ -201,12 +208,24 @@ class ScienceFakeModel(FakeResearchModel):
                 data = artifact.get("data", {})
                 expected = {"supported": "supports", "contradicted": "contradicts", "unknown": "bounds"}[conclusion]
                 verdict = "insufficient" if uncertain or conclusion == "unknown" else "accepted"
+                if data.get("mechanism") and data["mechanism"] not in text:
+                    verdict = "rejected"
                 if data.get("relation") and data["relation"] != expected:
                     verdict = "rejected"
                 if data.get("statement") and data["statement"] != text:
                     # Ordering may differ when required spans are re-injected.
                     segments = data["statement"].split("\n\n")
                     if any(segment not in text for segment in segments):
+                        verdict = "rejected"
+                if artifact.get("kind") == "gap_resolution":
+                    accepted_ids = {item["artifact_id"] for item in artifacts
+                                    if item.get("review_status") == "accepted"}
+                    gap_ids = {gap["gap_id"] for gap in package.get("gaps", [])}
+                    if (not data.get("resolved") or data.get("conclusion") != "supported"
+                            or conclusion != "supported"
+                            or not data.get("evidence_artifact_ids")
+                            or not set(data["evidence_artifact_ids"]) <= accepted_ids
+                            or not set(data.get("gap_ids", [])) <= gap_ids):
                         verdict = "rejected"
                 reviews.append({"artifact_id": artifact["artifact_id"], "verdict": verdict,
                     "reason": "Compared the object against the reread source conditions, findings and limitations.",

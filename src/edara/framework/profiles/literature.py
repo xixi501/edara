@@ -47,7 +47,7 @@ def profile(name: str) -> dict:
         # This fake capacity is a conservative UTF-8 byte/framing allowance;
         # full reviewer schemas, evidence and preserved tool receipts all count.
         "input_token_limit": 64000, "output_token_limit": 2000,
-        "summary_trigger": 6 if name == "literature_summary" else 12,
+        "summary_trigger": 4 if name == "literature_summary" else 12,
         "summary_keep": 2 if name == "literature_summary" else 4,
         "fixtures": {
             "searches": {("crossref", QUERY): {"status": "ok", "message": {"items": items}}},

@@ -147,12 +147,22 @@ def test_science_profiles_reach_different_recorded_routes(tmp_path, name, conclu
     from edara.framework.storage.resources import ResourceLedger
     repo = science_run(tmp_path, name)
     calls = AsyncCalls(repo)
-    asyncio.run(run(repo, calls))
+    witnessed = []
+
+    async def hooks(boundary, task_id):
+        if boundary == "after_science_commit":
+            # Acquisition, drafting and even a positive review are not the
+            # explicit Policy decision that closes a reviewed gap assessment.
+            assert all(gap["status"] == "open" for gap in repo.observe().research[0]["gaps"])
+            witnessed.append(repo.task(task_id).work_kind)
+
+    asyncio.run(run(repo, calls, hooks=hooks))
     observation = repo.observe()
     assert observation.stopped
     assert not observation.blocked_task_ids
     assert observation.research[0]["conclusion"] == conclusion
     workers = [task for task in repo.tasks() if task.role != "policy"]
+    assert witnessed
     assert workers and all(repo.receipt(task.task_id).status == "recorded" for task in workers)
     if conclusion != "unknown":
         assert any(task.role == "reviewer" for task in workers)
@@ -162,7 +172,7 @@ def test_science_profiles_reach_different_recorded_routes(tmp_path, name, conclu
     before = calls.rows()
     assert before and all(row["send_count"] == 1 for row in before)
     if name == "literature_jev":
-        assert any("decisions" in row["operation_id"] or row["request"].get("kind") == "decisions" for row in before)
+        assert any(row["kind"] == "decisions" and row["request"].get("protocol") == "decisions" for row in before)
     if name == "literature_summary":
         assert any("summary" in row["operation_id"] for row in before)
     asyncio.run(run(repo, calls, resume=True))
@@ -189,7 +199,9 @@ async def hook(actual, task_id):
 def fault(actual, operation_id):
     if actual == boundary:
         row = next(row for row in calls.rows() if row["operation_id"] == operation_id)
-        if repo.task(row["task_id"]).work_kind == kind:
+        task_kind = repo.task(row["task_id"]).work_kind
+        if (task_kind == kind or kind == "summary" and "/summary/" in operation_id
+                or kind == "decisions" and row["kind"] == "decisions"):
             os._exit(77)
 calls = AsyncCalls(repo, fault=fault)
 asyncio.run(run(repo, calls, hooks=hook))
@@ -200,11 +212,12 @@ raise RuntimeError("fault was not reached")
 @pytest.mark.parametrize("boundary,kind", (
     ("after_response_saved", "extract"), ("after_worker_result", "review"),
     ("after_science_commit", "review"),
+    ("after_response_saved", "summary"), ("after_response_saved", "decisions"),
 ))
 def test_science_real_process_exit_reuses_saved_work(tmp_path, boundary, kind):
     from edara.framework.runtime.host import run
     from edara.framework.storage.async_calls import AsyncCalls
-    repo = science_run(tmp_path, "literature_summary")
+    repo = science_run(tmp_path, "literature_jev" if kind == "decisions" else "literature_summary")
     source = Path(__file__).resolve().parents[2] / "src"
     result = subprocess.run([sys.executable, "-c", _SCIENCE_CRASH, str(source),
         str(repo.workspace.root), repo.run_id, boundary, kind], capture_output=True, text=True,

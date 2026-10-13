@@ -12,6 +12,8 @@
 
 现有 `engineering-repair/v6` 沿用 checkpoint-continuation/v9，保存收到的失败和未发送 prepared 绑定，接管原响应窗口而不创建新窗口。旧请求保持不变并禁止后继发送；`resume-implementation/v4` 绑定容量 profile。费用与7/10次额外请求窗口继续累计。
 
+接管归属从保存胶囊的无损查询中读取，兼容没有 `fragments` 的旧 capsule/v2；此处不为取得任务归属而重建未使用的来源片段。原始胶囊、来源绑定与累计上下文记录仍保留。
+
 ## P222-X13：四阶段响应契约与有界失败处理
 
 `proposal_response_contract.py` 使用已有声明式检查器的同一方言，定义 comparison、Method、研究 Plan 和研究目标 Reviewer 的完整响应。首次提示只携带一份 `response_contract/v1`，`output_contract` 指向它；返回后诊断与原生请求 Gate 使用同一份规则。Method schema 在请求准备时确定。旧 prepared source 不含该协议时继续使用原格式，不以缺少字段猜测版本。

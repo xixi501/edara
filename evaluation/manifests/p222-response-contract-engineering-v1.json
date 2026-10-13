@@ -7,7 +7,7 @@
     "Runtime source stayed frozen. M4, JEV, Subject, scientific experiments, capability probes and new paid diagnostics were not started."
   ],
   "capacity_unification": {
-    "bound_commit": "a1a744b3089cb48644bc80c357b0db790ce8e805",
+    "bound_commit": "41d5692b8b5953e1293c3a2117062453d5231150",
     "boundaries": [
       "No paid endpoint probe or automatic web-discovery agent.",
       "Synthetic tests validate engineering behavior, not science quality.",
@@ -27,6 +27,7 @@
         "status": "unconfirmed"
       }
     },
+    "engineering_validated": true,
     "feature_id": "P222-X14",
     "legacy_limit_inventory": [
       {
@@ -185,6 +186,7 @@
         "integrity_scanned_events": 200,
         "verdict": "passed"
       },
+      "bound_runtime_commit": "a1a744b3089cb48644bc80c357b0db790ce8e805",
       "fake_sends": 4,
       "head": {
         "run_id": "ae8c0267-e7af-4ff2-8044-fbb9e1acea3f",
@@ -220,8 +222,65 @@
         "commit": "a1a744b",
         "finding": "Run status assumed every new repair used legacy proposal parts.",
         "fix": "Recognize capacity takeover as a response-window continuation."
+      },
+      {
+        "commit": "41d5692b8b5953e1293c3a2117062453d5231150",
+        "finding": "Capacity takeover only needed the saved query but required fragments absent from a valid legacy v2 context capsule.",
+        "fix": "Read the query using the existing lossless capsule decoder; preserve original capsules, source bindings and helper accounting."
       }
     ],
+    "native_takeover": {
+      "allowance": {
+        "stage_remaining": 6,
+        "stage_used": 1,
+        "total_remaining": 9,
+        "total_used": 1
+      },
+      "ancestor_uncertain_microusd": 300,
+      "bound_runtime_commit": "41d5692b8b5953e1293c3a2117062453d5231150",
+      "child_head": {
+        "run_id": "e56294f0-347f-4078-b3af-9faa65d45e3c",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 181,
+        "sha256": "35e534bea4627263109ae8db2638bc0540339ab7437d49f3307bffaca26a371d"
+      },
+      "failure_history": [
+        {
+          "detail": "Reservation needed explicit billing_uncertain classification before preview; source failures retained.",
+          "kind": "fixture"
+        },
+        {
+          "detail": "Synthetic length transport originally failed to raise ProviderOutputTruncated; corrected to provider_response_content.",
+          "kind": "fixture"
+        },
+        {
+          "detail": "advance_to wrongly selected a second turn while pending_repair already authorized the original; #170 retained and helper corrected.",
+          "kind": "fixture"
+        },
+        {
+          "detail": "Valid old capsule/v2 lacked fragments required by unused document reconstruction; #179 retained, root fixed in 41d5692, saved tail passed.",
+          "kind": "runtime_compatibility"
+        }
+      ],
+      "generation_limit_microusd": 24000000,
+      "new_profile_sends": 0,
+      "old_h2_dispatch_rejected": true,
+      "paid_sends": 0,
+      "portable_test_commit": "57e2b1cd3f97cd9988f2d4bde102bb59a4247b78",
+      "source_authority_transferred": true,
+      "source_head": {
+        "run_id": "e56294f0-347f-4078-b3af-9faa65d45e3c",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 179,
+        "sha256": "6968836d46cc7611831b44f9ea26e5306829656382dd24127c7efb2b830d848d"
+      },
+      "source_report_sha256": "5f736de0599aede489e9032e320a11dd1bfe4fd0948d74a78262a54bd122f8e0",
+      "status": "passed_on_saved_frontier",
+      "transport_boundary": "Legacy received deliveries used a synthetic journal transport with ledger=None; 300 microusd is retained ancestor billing uncertainty. Maximum priced request/reservation equality is covered separately by the four-stage fake HTTP test.",
+      "validation_scope": "Native preview/apply, source ownership, old H2 dispatch refusal, exact saved call refs, response window/seed and allowance continuity; no new full-history audit.",
+      "verification_boundary": "Saved H1/H2 frontier after earlier fixture failures; no new response, HTTP, or paid calls in this tail.",
+      "window_id": "response-window-035964a2225a9ef31c368b345109b7c138ed2ecb52355b564a3511a3cb568449"
+    },
     "native_truncation": {
       "audit": {
         "audit_mode": "full",
@@ -229,6 +288,7 @@
         "integrity_scanned_events": 179,
         "verdict": "passed"
       },
+      "bound_runtime_commit": "a1a744b3089cb48644bc80c357b0db790ce8e805",
       "fake_sends": 4,
       "head": {
         "run_id": "ae8c0267-e7af-4ff2-8044-fbb9e1acea3f",
@@ -254,6 +314,7 @@
     "real_case_resumed": false,
     "real_preview": {
       "attempt": 1,
+      "code_commit": "41d5692b8b5953e1293c3a2117062453d5231150",
       "model_sends": 0,
       "new_billing_upper_microusd": null,
       "new_input_count": null,
@@ -290,7 +351,7 @@
       "profile": "v3",
       "resume": "v4"
     },
-    "status": "implementation_pending_native_acceptance",
+    "status": "offline_engineering_complete_endpoint_unconfirmed",
     "validation_batches": [
       {
         "kind": "initial_contract",
@@ -411,8 +472,30 @@
         "kind": "h1_takeover_router_main",
         "passed": 2,
         "seconds": 1.82
+      },
+      {
+        "kind": "legacy_context_takeover_compatibility",
+        "new_paid_sends": 0,
+        "passed": 28,
+        "seconds": 5.28
+      },
+      {
+        "already_reached": "H1 received, H2 prepared, user_paused",
+        "failed": 1,
+        "kind": "native_takeover_frontier",
+        "resolution": "Preserved frontier #179; fixed valid legacy context compatibility in 41d5692 without repeating scientific requests.",
+        "seconds": 312.54
+      },
+      {
+        "boundary": "Separate tail pass after preserved failure; not one fresh all-green run.",
+        "kind": "native_takeover_saved_tail",
+        "new_simulated_deliveries": 0,
+        "paid_sends": 0,
+        "passed": 1,
+        "seconds": 9.52
       }
-    ]
+    ],
+    "validation_boundary": "Targeted batches and preserved-frontier tails, with failures retained; no single fresh full-regression claim. Delivery/truncation audited once at a1a744b; final 41d5692 changes only legacy takeover query reading, covered by 28 targeted tests and the native takeover tail."
   },
   "checks": {
     "actual_h1_preview_matches": true,
@@ -425,6 +508,7 @@
     "offline_recovery_convergence": true,
     "original_failure_and_fee_preserved": true,
     "p222_x13": false,
+    "p222_x14": true,
     "real_copy_prepared_gate": true,
     "shared_actual_request_path": true,
     "targeted_live_stop_inspection": true

@@ -48,10 +48,12 @@ def _text(value):
 def _openalex_abstract(index):
     if not index:
         return ""
+    if not isinstance(index, dict):
+        raise FrameworkError("search_invalid", "Invalid OpenAlex abstract index")
     positions = {}
     for token, offsets in index.items():
         for offset in offsets:
-            if not isinstance(offset, int) or offset < 0 or offset in positions:
+            if type(offset) is not int or offset < 0 or offset > 1000000 or offset in positions:
                 raise FrameworkError("search_invalid", "Invalid OpenAlex abstract offsets")
             positions[offset] = token
     return " ".join(positions.get(i, "") for i in range(max(positions, default=-1) + 1))
@@ -119,26 +121,34 @@ def normalize_search(provider, raw):
         raise FrameworkError("provider_unsupported", "Unknown literature provider")
     except FrameworkError:
         raise
-    except (KeyError, IndexError, TypeError, ValueError, ET.ParseError) as exc:
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError, ET.ParseError) as exc:
         raise FrameworkError("search_invalid", "Provider response does not match its protocol") from exc
 
 
 def validate_pdf_response(payload, source_id, requested_url, max_bytes=32 * 1024 * 1024):
     """Validate the saved transport envelope before parsing or scientific writes."""
+    if not isinstance(payload, dict):
+        raise FrameworkError("fetch_invalid", "PDF response must be an object")
     if payload.get("status", "ok") != "ok":
         raise FrameworkError("fetch_failed", str(payload.get("error", "Full text unavailable")))
     if payload.get("source_id") != source_id or payload.get("requested_url") != requested_url:
         raise FrameworkError("source_mismatch", "PDF response is not bound to the authorized source")
-    urls = [requested_url, *payload.get("redirects", []), payload.get("final_url")]
+    redirects = payload.get("redirects", [])
+    if not isinstance(redirects, (list, tuple)):
+        raise FrameworkError("fetch_invalid", "Invalid redirect history")
+    urls = [requested_url, *redirects, payload.get("final_url")]
     if len(urls) > 7:
         raise FrameworkError("fetch_invalid", "Too many redirects")
     for url in urls:
+        if not isinstance(url, str):
+            raise FrameworkError("fetch_invalid", "Invalid full text location")
         parsed = urlparse(url or "")
         if parsed.scheme not in ("https", "local") or not parsed.netloc or parsed.username or parsed.password or parsed.fragment:
             raise FrameworkError("fetch_invalid", "Invalid full text location or redirect")
     if urlparse(requested_url).scheme == "local" and any(url != requested_url for url in urls):
         raise FrameworkError("fetch_invalid", "Local imports cannot redirect")
-    if payload.get("content_type", "").split(";", 1)[0].strip().lower() != "application/pdf":
+    media_type = payload.get("content_type", "")
+    if not isinstance(media_type, str) or media_type.split(";", 1)[0].strip().lower() != "application/pdf":
         raise FrameworkError("fetch_invalid", "Response is not a PDF media type")
     body = payload.get("body_base64", "")
     if not isinstance(body, str) or len(body) > (max_bytes + 2) // 3 * 4:

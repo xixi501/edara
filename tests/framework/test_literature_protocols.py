@@ -51,6 +51,7 @@ def test_source_bound_fulltext_and_explicit_fixture():
     {"content_type": "text/html"}, {"final_url": "file:///secrets.pdf"},
     {"redirects": ["http://example.org/plain.pdf"]}, {"sha256": "0" * 64},
     {"body_base64": "!!!!"}, {"status": "failed", "error": "not_found"},
+    {"redirects": None}, {"final_url": 42}, {"content_type": None},
 ])
 def test_invalid_fetch_is_not_parsed(update):
     raw = b"%PDF-1.4\nfixture-only\n%%EOF"

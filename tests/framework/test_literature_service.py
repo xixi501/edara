@@ -47,6 +47,8 @@ def test_response_saved_recovery_and_exact_read_delivery(tmp_path):
         service = LiteratureService(repo, calls, transport, parser)
         with pytest.raises(InjectedCrash):
             await crashing.search(task, search_id, "crossref", QUERY)
+        saved_raw = next(row["response"]["payload"] for row in calls.rows() if row["operation_id"] == search_id)
+        assert "raw" in saved_raw and "candidates" not in saved_raw
         result = await service.search(task, search_id, "crossref", QUERY)
         assert await service.search(task, search_id, "crossref", QUERY) == result
         assert transport.search_count == 1 and len(repo.searches(task)) == 1
@@ -63,6 +65,19 @@ def test_response_saved_recovery_and_exact_read_delivery(tmp_path):
         assert read["text"] and repo.science_reads(task.task_id)
         assert all(row["send_count"] == 1 for row in calls.rows())
         assert repo.inspect("gap")[0]["status"] == "open"
+    asyncio.run(scenario())
+
+
+def test_malformed_search_is_saved_before_normalization(tmp_path):
+    async def scenario():
+        repo, task, calls, transport, parser = await authorize(tmp_path)
+        transport.searches[("crossref", QUERY)] = {"message": None}
+        service = LiteratureService(repo, calls, transport, parser)
+        result = await service.search(task, task.task_id + "/invalid", "crossref", QUERY)
+        assert result["status"] == "failed" and result["candidates"] == []
+        raw = next(row for row in calls.rows() if row["kind"] == "search")
+        assert raw["response"]["payload"]["raw"] == {"message": None}
+        assert raw["response"]["simulation_cost_microusd"] == 20
     asyncio.run(scenario())
 
 

@@ -36,20 +36,17 @@ class LiteratureService:
 
         async def send():
             raw = await self.transport.search(provider, query)
-            try:
-                candidates = normalize_search(provider, raw)
-                status, error = ("ok" if candidates else "empty"), None
-            except FrameworkError as exc:
-                candidates, status, error = (), "failed", exc.code
-            payload = {"provider": provider, "query": query, "raw": raw,
-                       "candidates": [c.model_dump(mode="json") for c in candidates], "status": status}
-            if error:
-                payload["error"] = error
+            payload = {"provider": provider, "query": query, "raw": raw}
             return {"payload": payload, "simulation_cost_microusd": self.transport.cost_microusd}
 
         response = await self.calls.raw(operation_id, task, {"provider": provider, "query": query}, send, kind="search")
         payload = response["payload"]
-        candidates = tuple(SourceCandidate.model_validate(item) for item in payload["candidates"])
+        try:
+            candidates = normalize_search(provider, payload["raw"])
+        except FrameworkError:
+            candidates = ()
+        # Storage independently verifies this derivation against the saved raw
+        # provider reply, including empty versus invalid protocol status.
         return self.repo.record_search(task, operation_id, candidates)
 
     async def acquire(self, task, operation_id, search_id, candidate_index):

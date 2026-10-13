@@ -1,34 +1,42 @@
 # 配置、运行、恢复与审计
 
-## plan333 阶段 1：fake 入口与恢复
+## plan333 阶段 2：共享工作区与恢复
 
-新入口为 `edara-framework`，也可执行 `python -m edara.framework`。仅接受 `fake` provider；不读取 `.env`、环境凭据、旧模型配置或旧运行状态，费用固定为零。
+入口为 `edara-framework` 或 `python -m edara.framework`，只接受 `--provider fake`。工作区必须显式指定并位于源码仓库外；不读取 `.env`、环境凭据、旧模型配置或旧运行记录。
 
 ```powershell
-edara-framework demo --run-dir ../framework-data/runs/demo-001 --profile supplement_supported
-edara-framework status --run-dir ../framework-data/runs/demo-001
-edara-framework resume --run-dir ../framework-data/runs/demo-001
+edara-framework workspace-init --workspace ../framework-data/workspace-v2 --campaign demo --limit-microusd 10000
+edara-framework campaign-add --workspace ../framework-data/workspace-v2 --campaign second --limit-microusd 5000
+edara-framework demo --workspace ../framework-data/workspace-v2 --campaign demo --profile concurrent_evidence
+edara-framework status --workspace ../framework-data/workspace-v2 --run-id <run-id>
+edara-framework pause --workspace ../framework-data/workspace-v2 --run-id <run-id>
+edara-framework resume --workspace ../framework-data/workspace-v2 --run-id <run-id>
 ```
 
-`demo` 必须给出新目录与 profile，已有目录不能覆盖；`status` 只读取新格式的已保存状态；`resume` 使用同一 run、任务和调用身份。入口拒绝旧运行目录。没有默认 run 目录，也不从旧 pending 推断恢复点。
+`workspace-init` 创建新目录、campaign 和默认 fake 账户，默认合成额度为 10000 微美元，账户名可用 `--account` 指定。`campaign-add` 要求明确额度，已有 campaign 不可借同名创建重置。`demo` 每次新建 run，必须绑定已有 campaign 与已配置账户；可设置 `--scope-limit`、`--account`、`--rate-group`，默认后两项为 fake/default。共享 campaign 的多个 run 累计使用同一额度；账户和 rate group 的程序化配置见 `Workspace.configure_account`。
 
-| profile | 可见材料与预期路径 |
+| profile | 可见材料和行为 |
 | --- | --- |
-| `supplement_supported` | 条件未知，补证支持后再形成设计草案 |
-| `supported` | 初始条件满足，可直接设计 |
-| `contradicted` | 初始材料明确反驳条件，保存理由后停止 |
+| `supplement_supported` | 条件未知，补证支持后形成待审查设计 |
+| `supported` | 条件已满足，直接形成设计 |
+| `contradicted` | 条件被反驳，保存理由后停止 |
 | `supplement_contradicted` | 补证发现反证，再决策停止 |
-| `no_progress` | 补证不改变目标相关状态，两次后停止重复 |
+| `no_progress` | 两次补证无目标相关进展，停止重复 |
+| `concurrent_evidence` | 两个独立目标同时补证，先完成的结果先处理 |
+| `concurrent_contradiction` | 两个目标分别得到支持与反证，各自记录结果 |
+| `long_job` | 形成设计后提交持久 fake 实验；默认运行 60 秒，恢复时查询并收集 |
 
-成功时 stdout 输出 JSON，含 `delivery` 与 `calls`。`delivery` 中的设计始终 `not_reviewed`，实验为 `not_run`，`scientific_acceptance=false`。参数错误返回退出码 2，其余失败返回 1；stderr 的 JSON 含显式 `error.code`。运行已打开时，失败输出同时包含可读取的科研和调用状态，便于区分拒绝、过期提交和未知发送。
+`status` 只读科研与调用快照，不打开执行图或实验后端；因此展示的是已保存 job 状态，不主动刷新远端事实。`pause` 阻止新的模型发送和实验提交，不自动取消已运行 job。`resume` 先验证源码，再明确解除暂停，按原身份继续；新建后即暂停、尚无 checkpoint 的 run 也可恢复。实验等待时 CLI 返回，稍后执行 resume 查询并接续，不用后台长 sleep 伪装持久运行。
 
-源码身份绑定框架包及复用的 `artifacts`、`path_utils`、`errors` 基础模块的相对路径和精确字节、Python 完整版本，以及 LangGraph、LangChain、SQLite checkpointer、Pydantic、packaging 五个运行时根和当前环境下有效默认传递依赖的版本。SHA256 不依赖安装目录或 Git，也不把 pytest 等无关开发依赖计入。`resume` 拒绝不同源码身份；`status` 仍可查看旧记录。阶段 1 不提供跨源码迁移。
+stdout 输出 JSON，含 `run_id`、观察、决定、回执、事件、调用和共享资源快照；实际运行额外提供原生 checkpoint 的 `execution` 位置与 `resource_waits`。等待资源、暂停和未知结果分别保留事实，不等同于科研完成。草案为 `not_reviewed`，`scientific_acceptance=false`。合成模型调用通常计 20 微美元、发送前预留 60；这是非零模拟账本，`actual_paid_cost_microusd=0`，真实实验数为 0。
 
-恢复边界如下：响应已落盘、节点未完成时复用响应；科研提交成功、checkpoint 落后时复用提交回执；可能已发送而响应未保存时保留未知状态，拒绝自动重发。故障注入只供测试，无 CLI 隐藏重试或付费恢复入口。框架 checkpoint、科研仓、调用日志的职责见 [架构](ARCHITECTURE.md#plan333-阶段-1模块与状态边界)。
+参数错误退出码为 2，入口或执行异常为 1；stderr JSON 含 `error.code` 和可用快照。任务自身被预算阻塞或发生未知发送时，宿主保留其状态并允许其他合法任务推进；检查 `observation.blocked_task_ids`、`calls`、`resource_waits`，不能仅凭 CLI 返回码判断全部任务完成。
 
-环境复现使用新副本的 Python 3.12 `.venv`，先按 `requirements/framework-stage0.lock` 安装并校验哈希，再执行 `uv --no-config pip install --python .venv/Scripts/python.exe --no-deps --no-build-isolation --editable .`。上面的 CLI 命令使用已激活的新环境，也可明确调用 `.venv/Scripts/edara-framework.exe`。运行测试前将 `EDARA_TEST_ROOT` 显式设为新数据根的 `test-sessions`，然后执行 `python tools/test_runner.py run -- tests/framework -q`。不得复制旧 `.venv` 或通过 `PYTHONPATH` 指向旧仓库。
+恢复复用已保存响应和幂等提交回执。可能已发送但没有响应的操作不自动重发，也不会按超时释放费用预留或未知账户槽。费用计量不足继续保守预留；请求格式错误仍计费，没有自动修复调用。fake 实验后端明确支持幂等提交，因此提交回执丢失可用原提交键取回 job；这不构成模型未知发送重发许可。
 
-本机数据位置与迁移背景仍由被 Git 排除的 `HANDOFF-plan333.md` 记录。阶段 0 环境安装中的 Windows 访问拒绝及复制模式重试是历史记录，见阶段 0 工程 manifest。
+源码身份绑定框架源码字节、复用基础模块、Python 及有效框架依赖版本。`resume` 拒绝不同源码身份；`status` 仍可查看已保存 v2 记录。阶段 1 的 `--run-dir` 格式不再由此 CLI 启动或续接，旧运行及冻结源码保留。
+
+环境使用 Python 3.12 和 `requirements/framework-stage0.lock`。激活新环境后安装项目；测试先将 `EDARA_TEST_ROOT` 设为仓库外独立测试根，再运行 `python tools/test_runner.py run -- tests/framework -q`。不复制旧环境、不指向旧仓库。新增 CLI／打包变更需做 wheel 干净安装检查。本机位置与阶段 0 历史准备记录由被 Git 排除的交接文档保存。
 
 ## 迁移基线：旧系统操作
 

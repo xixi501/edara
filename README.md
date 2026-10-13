@@ -1,18 +1,22 @@
 # E-DARA-autoresearch
 
-## 当前分支：plan333 阶段 1
+## 当前分支：plan333 阶段 2
 
-新入口 `edara-framework` 使用真实 LangGraph 和 LangChain `create_agent`，主 Policy 与证据／设计 worker 均调用确定性 fake 模型。相同研究目标会根据实际材料选择补证、设计或停止。结果是未审查的合成草案和可检查运行记录；没有 Reviewer、实验执行、真实模型或科学质量结论。
+新入口 `edara-framework` 在显式的 v2 工作区运行。主 Policy、每个任务和 worker 工具循环使用独立 LangGraph thread；两个 worker 可同时推进，先完成的结果先提交并交给 Policy，不必等待另一个任务结束。模型全部为确定性 fake，使用真实 LangGraph、LangChain `create_agent` 和 SQLite checkpoint。
 
-安装使用 Python 3.12 与阶段 0 精确哈希锁：`python -m pip install --require-hashes -r requirements/framework-stage0.lock`，随后 `python -m pip install --no-deps --no-build-isolation -e .`。发布包也提供 `[framework]` 可选依赖组。阶段 0 环境记录见 `evaluation/manifests/p333-stage0-engineering-v1.json`。
+工作区共享 campaign 预算及账户并发／速率限制。账本使用非零合成费用验证预留与结算，`actual_paid_cost_microusd=0`。持久化 fake 实验后端支持提交、查询、收集与取消；实验等待释放 worker 槽。真实模型、真实实验、独立 Reviewer 和科学质量尚未验收，阶段 3 尚未开始。
+
+安装使用 Python 3.12 与阶段 0 精确哈希锁：`python -m pip install --require-hashes -r requirements/framework-stage0.lock`，随后 `python -m pip install --no-deps --no-build-isolation -e .`。发布包提供 `[framework]` 可选依赖组。
 
 ```powershell
-edara-framework demo --run-dir ../framework-data/runs/demo-001 --profile supplement_supported
-edara-framework status --run-dir ../framework-data/runs/demo-001
-edara-framework resume --run-dir ../framework-data/runs/demo-001
+edara-framework workspace-init --workspace ../framework-data/workspace-v2 --campaign demo --limit-microusd 10000
+edara-framework demo --workspace ../framework-data/workspace-v2 --campaign demo --profile concurrent_evidence
+edara-framework status --workspace ../framework-data/workspace-v2 --run-id <run-id>
+edara-framework pause --workspace ../framework-data/workspace-v2 --run-id <run-id>
+edara-framework resume --workspace ../framework-data/workspace-v2 --run-id <run-id>
 ```
 
-必须显式指定新的运行目录；只支持 `fake`，不读取环境凭据、`.env`、旧模型配置或旧 run。源码不同的运行可以查看，但不能恢复。目录分层与三类状态的权威来源见 [架构](docs/ARCHITECTURE.md#plan333-阶段-1模块与状态边界)，profile、错误和恢复操作见 [运行说明](docs/OPERATIONS.md#plan333-阶段-1fake-入口与恢复)，验收边界见 [评价说明](evaluation/README.md#plan333-阶段-1动态闭环验收)。
+使用仓库外的新工作区。新入口只支持 fake，不读取凭据、`.env`、旧配置或历史 run，不迁移或续接阶段 1 的运行格式。源码不同的 v2 记录仍可查看，但不能恢复。目录和三类状态的职责见 [架构](docs/ARCHITECTURE.md#plan333-阶段-2模块与状态边界)，命令与恢复见 [运行说明](docs/OPERATIONS.md#plan333-阶段-2共享工作区与恢复)，验证范围见 [评价说明](evaluation/README.md#plan333-阶段-2并发资源与实验接续验收)。
 
 ## 迁移基线：旧系统能力
 

@@ -1,46 +1,53 @@
 # 架构与制品契约
 
-## plan333 阶段 1：模块与状态边界
+## plan333 阶段 2：模块与状态边界
 
-新系统集中在 `src/edara/framework/`，通过独立 `edara-framework` 入口运行。目录按稳定职责分类，不按阶段编号分类，也不为后续阶段创建空壳模块：
+新系统集中在 `src/edara/framework/`。目录按职责分类，运行数据独立于源码：
 
 ```text
 src/edara/framework/
-  domain/       公共 Pydantic 契约、Kernel 准入与工具授权
-  runtime/      LangGraph 控制图、Policy、create_agent worker
-  storage/      科研仓、不可变内容、调用日志与提交事务
-  providers/    确定性 fake 模型、带记录的模型适配
-  profiles/     可见合成材料与初始化夹具
-  ports.py      模块之间的最小 typed 接口
-  cli.py        demo / status / resume 及输出
-  version.py    可移植的源码与框架环境身份
-  __main__.py   python -m edara.framework
-tests/framework/  新框架契约、运行、恢复与 CLI 验收
-requirements/     环境种子及精确哈希锁
-evaluation/manifests/  绑定源码的结构化验收记录
+  domain/           公共契约、目标作用域、Kernel 和工具授权
+  runtime/          异步宿主、独立控制／任务图、worker、进程所有权锁
+  storage/          工作区、按 run 隔离的科研仓、资源账本、模型调用记录
+  providers/        可见消息驱动的 fake 与正式 BaseChatModel 记录适配
+  experiments/      稳定 job 接口、预算化服务、独立持久 fake 后端
+  profiles/         可见合成材料与初始化夹具
+  workspace_ports.py  v2 模块间接口
+  cli.py            工作区、campaign、运行、查看、暂停与恢复
+  version.py        可移植的源码与框架依赖身份
+tests/framework/    契约、并发、预算、恢复、实验与 CLI 验收
+
+workspace/
+  workspace.json
+  application.sqlite
+  runs/<run_id>/
+    checkpoints.sqlite
+    blobs/
+  backends/
+    fake-jobs.sqlite
 ```
 
-`domain` 不依赖框架执行器或存储实现；`runtime` 通过 `ports` 操作科研仓与调用层。工具只获得已授权任务和材料接口，不持有任意文件、shell、网络或凭据能力。CLI 组装实现，profiles 只负责建立合成初始状态，fake 模型只查看实际消息、观察和工具返回，不读取 profile 名称或预期路线。
+`domain` 不依赖执行器或存储实现。runtime 通过仓库、调用和实验接口工作；CLI 组装实现。profiles 只建立可见初始材料，fake 模型只根据实际消息、观察和合法行动选择，不读取 profile 名称或预期路线。v2 主路径不调用阶段 1 图／仓库、旧 NativeLoop、旧恢复链、旧全局 pending 或旧配置；阶段 1 模块仅保留历史行为回归。
 
-运行数据位于显式指定的仓库外目录：`framework-run.json` 标识新运行；`checkpoints.sqlite` 由 LangGraph 保存执行位置、消息和局部进度；`application.sqlite` 分表保存科研元数据与调用记录；`blobs/` 保存哈希绑定的不可变请求、响应和制品。数据库只引用已可靠落盘的内容。源码与运行数据分离，checkpoint 不能充当科研结论或调用账本。
-
-| 公共对象 | 权威职责 |
+| 权威状态 | 保存内容及写入边界 |
 | --- | --- |
-| `ResearchTask` | 身份、目标、完成条件、角色、能力、材料版本和资源授权；不保存框架执行位置 |
-| `Artifact` | 不可变内容、来源、产生任务和实际依赖；没有作者可写的审查通过字段 |
-| `Issue / Decision` | 开放缺口及处理证据；行动、理由、当时观察和合法行动集合 |
-| `ExperimentTask` | 实验定义、环境、数据与 job 身份；阶段 1 只允许 `not_run` |
-| `DeliveryManifest` | 制品、决定、问题、提交回执、审查／实验状态、费用与源码身份 |
+| 框架执行 | 每个 run 的 checkpoint 保存控制图、任务图及 worker 消息与执行位置；使用 `AsyncSqliteSaver` 与同步持久化 |
+| 科研事实 | 共享应用库中按 `run_id` 隔离的授权、来源、实际读集、决定、提交回执和问题；统一提交者写入 |
+| 调用与副作用 | 完整请求、原始响应、发送认领、费用预留／结算及消费绑定；统一调用边界及实验服务写入 |
 
-控制图只表达 `observe → choose → admit → execute → submit → observe`。Kernel 计算合法行动并在执行前重验；Policy 选择行动；worker 通过真实 `create_agent` 自主选择局部工具；统一提交者核验草稿和实际读集。停止决定先保存，再结束图。补证不会自动关闭问题，任务完成也不会将设计标记为科学接受。
+应用数据库的写入使用短 `BEGIN IMMEDIATE` 事务，数据库锁不跨模型调用或等待。响应及制品先以不可变 blob 可靠落盘，再写引用。预算预留与发送认领同事务，科研提交、响应消费与完成通知同事务；checkpoint 不承担跨库原子提交。
 
-初始材料和工具回读均由程序记录依赖，提交只比较实际依赖的版本；相关变化返回 `stale`，无关变化不误拒。ID、版本和内容哈希由程序生成，模型只提供内容、来源短 ID、选择和理由。每次模型返回至多一个工具调用，分发前检查整个工具批次；格式错误显式失败，没有自动格式修复调用。连续两次无目标相关进展后，Policy 必须改变行动或停止。
+`Task` 固定 run／父任务／研究目标、角色、材料快照、能力、账户与 budget scope。一个 `Decision` 可批准最多两个独立任务，也可等待、取消或停止。模型不生成身份、哈希或存储绑定。相同角色的不同任务拥有独立上下文、工具计数和读集；一个目标的结果不会覆盖另一个目标的观察。
 
-调用层先保存操作身份与完整请求，再记录发送状态；原始响应先保存后解析。相同操作身份不能绑定不同输入。提交内容必须匹配已保存响应；Policy 决定还必须匹配该请求中的观察、合法行动、目标和轮次，同一响应不能授权另一份决定或结果。科研提交和响应消费绑定在应用数据库同一事务完成，重复提交返回原回执。框架使用同步 checkpoint，但不要求它与应用数据库形成跨库事务：已收到的响应复用，已提交的结果去重，可能已发送但没有响应的调用保持未知并停止自动重发。
+宿主只持有活跃 asyncio 句柄，默认每 run 最多两个 worker。Policy 按持久观察选择任务，任务图执行后统一提交并产生事件；控制图消费事件时，其他 worker 可以继续在途。已提交回执和通知可以重放，幂等消费不重复调用或科学提交。没有新事实时不反复询问 Policy。每 run 的进程所有权由操作系统文件锁保证，进程结束后自动释放；不同 run 可同时运行。没有新增持久 ready/running 队列或另一套科研路由。
 
-新路径不使用旧 NativeLoop、旧恢复链、旧全局 pending、旧配置和旧 run。LangGraph 接管执行与 checkpoint，`create_agent` 接管 worker 工具循环；Kernel 保留授权与科学提交边界，科研仓保留来源与不可变制品，调用层保留实际请求和副作用身份。这是本阶段退出旧工程职责的范围，不表示旧源码已经删除或所有通用工程已经减完。
+所有工具先检查整批模型输出，阶段 2 每条响应只允许一个工具调用；分发时再次检查任务能力与材料授权。初始材料和工具回读均记录实际版本。依赖核验与提交写入同事务，相关变化保存为 `stale`，无关目标更新不误拒。任务完成、草案保存、独立审查和科学接受分开；补证不会自动关闭问题。
 
-阶段 1 串行执行，任务仍各有独立身份。两个 worker 并发、账户限流、并发预算、长实验续接属于阶段 2；真实文献、独立 Reviewer、科学回溯、实验与完整科研交付由后续阶段验收。
+共享资源按 campaign、run、目标／任务祖先 scope 累计约束同一笔费用。账户模型发送默认最多两个，Policy 与 worker 都计入；不同 campaign 共用账户时仍受账户与显式 rate group 的请求／token 窗口限制。等待限流不占货币预留，不创建新操作身份。金额为整数微美元，计价和上界绑定实际请求。响应已保存可复用；未知发送保留费用预留及未知在途槽，不自动重发。计量不足不记为零，超预留费用如实保存并阻止后续发送。
+
+实验使用 `ExperimentSpec` 和稳定提交键，`submit/status/collect/cancel` 的后端身份与输入绑定。fake 后端独立持久化，默认同时一个 job；同键同输入复用原 job，不同输入拒绝。等待中的实验通过图 interrupt 释放 worker 与模型槽，重复 collect 复用原结果。暂停阻止新发送和提交，仍可保存已到达响应、结算和查询已有 job；取消必须取得后端事实。模拟 job 完成仍不代表科学接受。
+
+阶段 2 使用新工作区格式和新 run，不提供跨版本恢复桥。阶段 1 冻结实现与验收保留历史意义。真实文献、独立 Reviewer、真实模型及真实实验由后续阶段验收；阶段 3 尚未开始。
 
 ## 迁移基线：旧系统架构
 

@@ -611,6 +611,7 @@ def test_supplement_package_preserves_original_negative_review_and_affected_obje
         linked = [gap for gap in package.gaps if record["review_id"] in gap.original_review_ids]
         assert linked, "A supplementation task lost the original independent review"
         assert any(record["artifact_id"] in gap.affected_ids for gap in linked)
+        assert record["artifact_id"] in package.artifact_ids
         assert any(record["reason"] in gap.description + "\n" + gap.needed_fact for gap in linked)
         assert all(gap.status == "open" for gap in linked)
     context = ContextBuilder(repo).build(supplement)

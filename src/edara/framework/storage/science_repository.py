@@ -152,8 +152,11 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         else:
             selected = [a for a in artifacts if self._artifact_usable(db, a)]
         counter = [a for a in artifacts if a["kind"] == "relation" and a["data"]["relation"] in {"contradicts", "bounds"} and self._artifact_current(db, a)]
+        gaps = self._gaps(db, task.target_id)
+        affected = {key for gap in gaps if gap.status == "open" for key in gap.affected_ids}
+        objections = [a for a in artifacts if a["artifact_id"] in affected]
         mandatory = set()
-        for a in [*selected, *counter]:
+        for a in [*selected, *counter, *(a for a in objections if self._artifact_current(db, a))]:
             mandatory.update(self._artifact_spans(db, a["artifact_id"]))
         required = set(mandatory)
         for doc in docs:
@@ -165,8 +168,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                     if neighbor.span_id not in required:
                         required.add(neighbor.span_id)
         # Reviewer sees the source objects behind the relationship, never author messages.
-        allowed_ids = {a["artifact_id"] for a in [*selected, *counter]}
-        for a in [*selected, *counter]:
+        allowed_ids = {a["artifact_id"] for a in [*selected, *counter, *objections]}
+        for a in [*selected, *counter, *objections]:
             if a["kind"] == "relation":
                 allowed_ids.update((a["data"]["atom_id"], a["data"]["statement_id"]))
             if a["kind"] == "gap_resolution":
@@ -180,7 +183,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             evidence_revision=question["evidence_revision"], obligations=(task.work_kind, "preserve conditions and counterevidence"),
             conditions=tuple(settings.get("conditions", ())),
             counterevidence=tuple(f"[{a['review_status']}] {a['data'].get('reason', '')}" for a in counter),
-            gaps=self._gaps(db, task.target_id), source_ids=tuple(sorted({d.source_id for d in docs})),
+            gaps=gaps, source_ids=tuple(sorted({d.source_id for d in docs})),
             document_ids=tuple(d.document_id for d in docs), required_span_ids=tuple(sorted(required)),
             artifact_ids=tuple(sorted(allowed_ids)), review_artifact_ids=tuple(a["artifact_id"] for a in selected) if task.work_kind == "review" else (),
             allowed_providers=tuple(settings.get("providers", ("arxiv",))),

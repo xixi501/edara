@@ -146,14 +146,23 @@ def task_graph(task, repo, calls, jobs, checkpointer, hook):
         if receipt is not None:
             return {"receipt": receipt.model_dump(mode="json")}
         await hook("before_worker", task.task_id)
-        result = await execute_worker(task, repo, calls, checkpointer)
+        if task.work_kind != "synthetic":
+            from .science import execute_science_worker
+            result = await execute_science_worker(task, repo, calls, checkpointer)
+        else:
+            result = await execute_worker(task, repo, calls, checkpointer)
         await hook("after_worker_result", task.task_id)
         return {"result": result.model_dump(mode="json")}
 
     async def submit(state):
         receipt = await asyncio.to_thread(repo.receipt, task.task_id)
         if receipt is None:
-            receipt = await asyncio.to_thread(repo.submit, task, Result.model_validate(state["result"]))
+            if task.work_kind != "synthetic":
+                from ..domain.science import ScienceResult
+                result = ScienceResult.model_validate(state["result"])
+            else:
+                result = Result.model_validate(state["result"])
+            receipt = await asyncio.to_thread(repo.submit, task, result)
         await hook("after_science_commit", task.task_id)
         return {"receipt": receipt.model_dump(mode="json")}
 

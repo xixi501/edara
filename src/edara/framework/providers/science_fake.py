@@ -1,0 +1,226 @@
+"""Deterministic science model using only actual messages and returned source text.
+
+This exercises orchestration and review boundaries, not scientific judgement.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+
+from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+
+from ..domain.contracts import FrameworkError
+from .fake import FakeResearchModel, message_content
+
+
+def _json(value):
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def visible(messages):
+    """Working summaries preserve tool receipts, without adding unseen facts."""
+    payloads = [_json(message.content) for message in messages]
+    package = next((p for p in payloads if isinstance(p, dict)
+                    and p.get("kind") == "task_package"), {})
+    prompt = next((p for p in payloads if isinstance(p, dict)
+                   and p.get("kind") == "science_worker"), {})
+    tools = []
+    for message, payload in zip(messages, payloads):
+        if isinstance(payload, dict) and payload.get("kind") == "working_memory":
+            tools.extend(payload.get("tool_results", []))
+        if isinstance(message, ToolMessage):
+            tools.append({"name": message.name, "tool_call_id": message.tool_call_id,
+                          "content": payload if payload is not None else message.content})
+    unique = {entry["tool_call_id"]: entry for entry in tools}
+    return prompt, package, list(unique.values())
+
+
+def _outputs(tools, name):
+    return [_json(item["content"]) for item in tools if item["name"] == name]
+
+
+def _readings(context, tools):
+    readings = list(context.get("mandatory_spans", [])) + _outputs(tools, "read_span")
+    by_id = {}
+    for reading in readings:
+        if not isinstance(reading, dict):
+            continue
+        reference = reading.get("ref", {})
+        identity = reference.get("span_id", reading.get("span_id"))
+        if identity and isinstance(reading.get("text"), str):
+            by_id[identity] = reading
+        for related in reading.get("context", []):
+            if isinstance(related, dict):
+                ref = related.get("ref", {})
+                related_id = ref.get("span_id", related.get("span_id"))
+                if related_id and isinstance(related.get("text"), str):
+                    by_id[related_id] = related
+    return by_id
+
+
+def condition(text):
+    lowered = text.lower()
+    if "violates condition c" in lowered or "does not improve" in lowered:
+        return "contradicted"
+    if "omit condition c" in lowered or "insufficient" in lowered:
+        return "unknown"
+    if "satisfies condition c" in lowered and "improves" in lowered:
+        return "supported"
+    return "unknown"
+
+
+class ScienceFakeModel(FakeResearchModel):
+    @property
+    def _llm_type(self):
+        return "edara-framework-science-fake-v3"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        digest = hashlib.sha256(json.dumps(message_content(messages), sort_keys=True,
+            ensure_ascii=False).encode()).hexdigest()[:24]
+        payload = next((p for message in messages if isinstance(p := _json(message.content), dict)
+                        and p.get("role") == "policy"), None)
+        if payload is not None:
+            response = AIMessage(content=json.dumps(self._decision(payload), sort_keys=True),
+                                 id=f"science-{digest}")
+        else:
+            name, args = self._science_worker(messages)
+            if name not in {tool["function"]["name"] for tool in self.bound_tools}:
+                raise FrameworkError("unavailable_capability", f"Tool is not bound: {name}")
+            response = AIMessage(content="", id=f"science-{digest}", tool_calls=[{
+                "name": name, "args": args, "id": f"tool-{digest}", "type": "tool_call"}])
+        response.usage_metadata = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+        response.response_metadata["simulation_cost_microusd"] = 20
+        return ChatResult(generations=[ChatGeneration(message=response)])
+
+    @staticmethod
+    def _decision(payload):
+        observation, legal = payload["observation"], payload["legal_actions"]
+        research = {item["target_id"]: item for item in observation["research"]}
+        priorities = ("review", "extract", "synthesize", "resolve_gap", "acquire")
+        for kind in priorities:
+            for action in legal:
+                if action.get("action") != "dispatch" or action.get("work_kind") != kind:
+                    continue
+                targets = []
+                for target_id in action["targets"]:
+                    target = research[target_id]
+                    if target["no_progress"] >= 2:
+                        continue
+                    warranted = {
+                        "review": bool(target["review_pending"]),
+                        "extract": bool(target["unextracted_document_ids"]),
+                        "synthesize": bool(target["accepted_relations"]) and not target["synthesis_current"],
+                        "resolve_gap": target["synthesis_current"] and target["conclusion"] == "supported"
+                                       and any(gap["status"] == "open" for gap in target["gaps"]),
+                        "acquire": not target["synthesis_current"]
+                                   and any(gap["status"] == "open" for gap in target["gaps"]),
+                    }[kind]
+                    if warranted:
+                        targets.append(target_id)
+                if targets:
+                    return {"action": "dispatch", "role": action["role"], "work_kind": kind,
+                            "targets": targets[:2],
+                            "reason": f"Recorded evidence and open obligations warrant {kind}."}
+        if observation["pending_task_ids"] and any(a["action"] == "wait" for a in legal):
+            return {"action": "wait", "reason": "Wait for the authorized tasks still in flight."}
+        return {"action": "stop", "reason": "No authorized action can advance the recorded evidence; preserve unresolved gaps."}
+
+    @staticmethod
+    def _science_worker(messages):
+        prompt, context, tools = visible(messages)
+        package = context.get("package", {})
+        kind = prompt.get("work_kind")
+        if kind is None:
+            raise FrameworkError("invalid_prompt", "Science worker requires an explicit work kind")
+        if kind == "acquire":
+            searches = _outputs(tools, "search")
+            if not searches:
+                providers, queries = package.get("allowed_providers", []), package.get("query_terms", [])
+                if not providers or not queries:
+                    return "ScienceDraft", {"kind": kind, "text": "No authorized query can address this gap."}
+                return "search", {"provider": providers[0], "query": queries[0]}
+            search = searches[-1]
+            if not search.get("candidates"):
+                return "ScienceDraft", {"kind": kind,
+                    "text": f"Search returned {search.get('status', 'empty')}; the scientific question remains open."}
+            acquired = _outputs(tools, "acquire")
+            if not acquired:
+                return "acquire", {"search_id": search.get("search_id", search.get("operation_id")),
+                                   "candidate_index": 0}
+            result = acquired[-1]
+            return "ScienceDraft", {"kind": kind,
+                "text": f"Source acquisition recorded as {result.get('status', 'recorded')}; evidence awaits extraction and independent review."}
+
+        if kind in {"extract", "review"}:
+            directories = _outputs(tools, "locate")
+            if not directories:
+                return "locate", {"query": ""}
+            directory = directories[-1]
+            if isinstance(directory, dict):
+                directory = directory.get("spans", [])
+            readings = _readings(context, tools)
+            # At least one explicit return is exercised even for mandatory source
+            # material; its actual read set remains idempotent.
+            explicit_ids = {entry.get("ref", {}).get("span_id", entry.get("span_id"))
+                            for entry in _outputs(tools, "read_span") if isinstance(entry, dict)}
+            for entry in directory:
+                identity = entry["span_id"]
+                if identity not in readings or (not explicit_ids and identity not in explicit_ids):
+                    return "read_span", {"span_id": identity}
+            text = "\n\n".join(reading["text"] for reading in readings.values())
+            spans = list(readings)
+            if not spans:
+                return "ScienceDraft", {"kind": kind, "text": "No readable source spans were available."}
+            conclusion = condition(text)
+            if kind == "extract":
+                return "ScienceDraft", {"kind": kind,
+                    "text": "Extracted source assertions with applicability and limitations; no author approval.",
+                    "atoms": [{"key": "mechanism", "mechanism": "Method M uses adaptive selection.",
+                        "conditions": ["Applicability requires condition C."],
+                        "effect": "Measured effect depends on the reported condition.",
+                        "limitations": ["Only the reported setting was measured."], "span_ids": spans}],
+                    "statements": [{"key": "observation", "statement": text,
+                        "conditions": ["Condition C must be established."],
+                        "limitations": ["Generalization is untested."], "span_ids": spans}],
+                    "relations": [{"key": "applicability", "atom_key": "mechanism", "statement_key": "observation",
+                        "relation": {"supported": "supports", "contradicted": "contradicts", "unknown": "bounds"}[conclusion],
+                        "reason": "The reported source findings determine applicability within its stated conditions.",
+                        "conditions": ["Condition C"]}], "span_ids": spans, "conclusion": conclusion}
+            artifacts = context.get("artifacts", [])
+            uncertain = any(reading.get("ref", {}).get("uncertain", False) for reading in readings.values())
+            reviews = []
+            for artifact in artifacts:
+                if artifact.get("review_status") == "accepted":
+                    continue
+                data = artifact.get("data", {})
+                expected = {"supported": "supports", "contradicted": "contradicts", "unknown": "bounds"}[conclusion]
+                verdict = "insufficient" if uncertain or conclusion == "unknown" else "accepted"
+                if data.get("relation") and data["relation"] != expected:
+                    verdict = "rejected"
+                if data.get("statement") and data["statement"] != text:
+                    # Ordering may differ when required spans are re-injected.
+                    segments = data["statement"].split("\n\n")
+                    if any(segment not in text for segment in segments):
+                        verdict = "rejected"
+                reviews.append({"artifact_id": artifact["artifact_id"], "verdict": verdict,
+                    "reason": "Compared the object against the reread source conditions, findings and limitations.",
+                    "span_ids": spans})
+            return "ScienceDraft", {"kind": kind, "text": "Independent item-level source review recorded.",
+                                     "reviews": reviews, "span_ids": spans, "conclusion": conclusion}
+
+        artifacts = context.get("artifacts", [])
+        accepted = [item for item in artifacts if item.get("review_status") == "accepted"]
+        relations = [item["data"].get("relation") for item in accepted]
+        conclusion = ("contradicted" if "contradicts" in relations else
+                      "supported" if "supports" in relations else "unknown")
+        return "ScienceDraft", {"kind": kind,
+            "text": f"Reviewed evidence leaves the applicability question {conclusion}; preserve its conditions and counterevidence.",
+            "artifact_ids": [item["artifact_id"] for item in accepted],
+            "span_ids": list(_readings(context, tools)), "conclusion": conclusion,
+            "gap_resolved": kind == "resolve_gap" and conclusion == "supported"}

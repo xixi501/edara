@@ -47,7 +47,8 @@ async def run(repository, calls, jobs=None, *, resume: bool = False,
                 await asyncio.to_thread(repository.verify_source_version)
                 async with aiosqlite.connect(repository.root / "checkpoints.sqlite") as connection:
                     saver = AsyncSqliteSaver(connection, serde=JsonPlusSerializer(
-                        allowed_msgpack_modules=[("edara.framework.domain.contracts", "WorkerDraft")]))
+                        allowed_msgpack_modules=[("edara.framework.domain.contracts", "WorkerDraft"),
+                                                 ("edara.framework.domain.science", "ScienceDraft")]))
                     return await _drive(repository, calls, jobs, saver, resume, hooks)
     return await asyncio.create_task(isolated(), context=Context())
 

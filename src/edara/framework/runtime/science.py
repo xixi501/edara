@@ -1,0 +1,175 @@
+"""Task-local scientific agents with pre-dispatch authorization and saved drafts."""
+from __future__ import annotations
+
+import asyncio
+from contextvars import Context
+import json
+
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.structured_output import ToolStrategy
+from langchain.tools import ToolRuntime
+from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.tools import StructuredTool
+from langsmith import tracing_context
+from pydantic import Field, ValidationError
+
+from ..domain.contracts import Contract, FrameworkError
+from ..domain.science import ScienceDraft, ScienceResult
+from ..providers.science_fake import ScienceFakeModel
+
+
+class EmptyInput(Contract):
+    pass
+
+
+class SearchInput(Contract):
+    provider: str
+    query: str = Field(min_length=1)
+
+
+class AcquireInput(Contract):
+    search_id: str = Field(min_length=1)
+    candidate_index: int = Field(ge=0)
+
+
+class LocateInput(Contract):
+    query: str = ""
+
+
+class ReadInput(Contract):
+    span_id: str = Field(min_length=1)
+
+
+TOOL_INPUTS = {"catalog": EmptyInput, "search": SearchInput, "acquire": AcquireInput,
+               "locate": LocateInput, "read_span": ReadInput, "artifacts": EmptyInput}
+
+
+def authorize(task, repo, name, arguments):
+    if name not in TOOL_INPUTS or name not in task.allowed_capabilities:
+        raise FrameworkError("unavailable_capability", f"Task cannot use capability: {name}")
+    try:
+        TOOL_INPUTS[name].model_validate(arguments)
+    except ValidationError as exc:
+        raise FrameworkError("invalid_model_output", "Tool arguments violate the contract") from exc
+    if repo.task(task.task_id) != task:
+        raise FrameworkError("unauthorized", "Task differs from its saved authorization")
+    package = repo.package(task)
+    if name == "search":
+        if arguments["provider"] not in package.allowed_providers or arguments["query"] not in package.query_terms:
+            raise FrameworkError("scope_violation", "Search exceeds the authorized providers or queries")
+    if name == "read_span":
+        allowed = {span.span_id for document in repo.documents(task) for span in document.spans}
+        if arguments["span_id"] not in allowed:
+            raise FrameworkError("scope_violation", "Source span lies outside the task authorization")
+    if name == "acquire":
+        rows = repo.searches(task)
+        row = next((item for item in rows if arguments["search_id"] in
+                    {item.get("search_id"), item.get("operation_id")}), None)
+        if row is None or arguments["candidate_index"] >= len(row.get("candidates", [])):
+            raise FrameworkError("scope_violation", "Acquisition must reference a returned authorized candidate")
+
+
+def validate_batch(response: AIMessage, task, repo):
+    if response.invalid_tool_calls or len(response.tool_calls) != 1:
+        raise FrameworkError("invalid_model_output", "A science worker must return exactly one tool call")
+    call = response.tool_calls[0]
+    if not call.get("id"):
+        raise FrameworkError("invalid_model_output", "A tool call requires a stable identity")
+    if call["name"] != "ScienceDraft":
+        authorize(task, repo, call["name"], call["args"])
+        return
+    try:
+        draft = ScienceDraft.model_validate(call["args"])
+    except ValidationError as exc:
+        raise FrameworkError("invalid_model_output", "Science draft violates the contract") from exc
+    if draft.kind != task.work_kind or (draft.kind == "review") != (task.role == "reviewer"):
+        raise FrameworkError("scope_violation", "Scientific draft exceeds its authorized role and work kind")
+
+
+class ToolAuthorization(AgentMiddleware):
+    def __init__(self, task, repo):
+        self.task, self.repo = task, repo
+
+    async def awrap_tool_call(self, request, handler):
+        call = request.tool_call
+        authorize(self.task, self.repo, call["name"], call["args"])
+        await asyncio.to_thread(self.repo.record_tool_use, self.task,
+            f"{self.task.task_id}/{call['id']}", call["name"], call["args"])
+        result = await handler(request)
+        if getattr(result, "status", None) == "error":
+            raise FrameworkError("tool_failed", str(result.content))
+        return result
+
+
+async def execute_science_worker(task, repo, calls, checkpointer):
+    from ..context import science_middleware
+    from ..context.recorded import ScienceRecordedModel
+    from ..profiles.literature import profile, service
+    literature = service(repo, calls)
+
+    async def catalog():
+        return {"sources": await asyncio.to_thread(repo.catalog, task),
+            "documents": [document.model_dump(mode="json") for document in await asyncio.to_thread(repo.documents, task)],
+            "searches": await asyncio.to_thread(repo.searches, task),
+            "read_ids": [read.span_id for read in await asyncio.to_thread(repo.science_reads, task.task_id)]}
+
+    async def search(provider: str, query: str, runtime: ToolRuntime):
+        return await literature.search(task, f"{task.task_id}/{runtime.tool_call_id}/search", provider, query)
+
+    async def acquire(search_id: str, candidate_index: int, runtime: ToolRuntime):
+        return await literature.acquire(task, f"{task.task_id}/{runtime.tool_call_id}/acquire", search_id, candidate_index)
+
+    async def locate(query: str, runtime: ToolRuntime):
+        return await literature.locate(task, query,
+            operation_id=f"{task.task_id}/{runtime.tool_call_id}/locate")
+
+    async def read_span(span_id: str):
+        return await asyncio.to_thread(literature.read_span, task, span_id)
+
+    async def artifacts():
+        return await asyncio.to_thread(repo.artifacts, task)
+
+    definitions = [
+        ("catalog", catalog, "List source metadata, document locations and saved tool receipts; not a source reading."),
+        ("search", search, "Search an authorized provider and exact query for candidates addressing the gap."),
+        ("acquire", acquire, "Acquire and parse a returned candidate; preserve full original content."),
+        ("locate", locate, "Locate document spans; empty query lists every authorized span including limitations."),
+        ("read_span", read_span, "Read an exact source span and its context, recording actual dependencies."),
+        ("artifacts", artifacts, "Read authorized scientific objects and their independent review states."),
+    ]
+    tools = [StructuredTool.from_function(coroutine=function, name=name, description=description,
+             args_schema=TOOL_INPUTS[name]) for name, function, description in definitions
+             if name in task.allowed_capabilities]
+    model = ScienceRecordedModel(task=task, calls=calls, backend=ScienceFakeModel(),
+        operation_prefix=f"{task.task_id}/worker",
+        validate_response=lambda response: validate_batch(response, task, repo))
+    settings = profile(repo.profile_name())
+    middleware = science_middleware(repo, task, calls, model,
+        summary_trigger=("messages", settings["summary_trigger"]),
+        summary_keep=("messages", settings["summary_keep"]))
+    agent = create_agent(model, tools=tools,
+        system_prompt=json.dumps({"kind": "science_worker", "role": task.role, "work_kind": task.work_kind,
+            "goal": task.goal, "instructions": "Use one authorized tool at a time. Cite exact source spans. Author drafts cannot self-approve; independent reviews cover only actually reread sources."}, sort_keys=True),
+        middleware=[*middleware, ToolAuthorization(task, repo)],
+        response_format=ToolStrategy(ScienceDraft, handle_errors=False), checkpointer=checkpointer,
+        name=f"science_{task.work_kind}")
+    config = {"configurable": {"thread_id": f"{task.run_id}/worker/{task.task_id}"},
+              "recursion_limit": 8 * task.resources.max_model_calls + 8}
+
+    async def invoke():
+        with tracing_context(enabled=False):
+            snapshot = await agent.aget_state(config)
+            if snapshot.values and not snapshot.next:
+                return snapshot.values
+            initial = None if snapshot.values else {"messages": [HumanMessage(
+                content="Work within the supplied scientific task package.", id=f"{task.task_id}/input")]}
+            return await agent.ainvoke(initial, config, durability="sync")
+
+    output = await asyncio.create_task(invoke(), context=Context())
+    draft = output.get("structured_response")
+    if not isinstance(draft, ScienceDraft):
+        raise FrameworkError("invalid_model_output", "Worker ended without a structured science draft")
+    return ScienceResult(draft=draft,
+        read_set=await asyncio.to_thread(repo.science_reads, task.task_id),
+        call_ids=await asyncio.to_thread(calls.ids, task.task_id))

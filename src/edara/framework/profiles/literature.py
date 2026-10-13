@@ -1,0 +1,66 @@
+"""Offline scientific engineering fixtures; never provider or benchmark answers.
+
+Profiles configure visible documents and explicit transports. The model receives
+their actual text and tool results, never this profile name.
+"""
+from __future__ import annotations
+
+from ..domain.contracts import FrameworkError
+
+SCIENCE_PROFILES = (
+    "literature_supported", "literature_contradicted", "literature_empty",
+    "literature_fetch_failure", "literature_insufficient", "literature_jev",
+    "literature_summary",
+)
+QUESTION = "Does method M meet condition C and merit subsequent experiment design?"
+QUERY = "method M condition C"
+
+
+def profile(name: str) -> dict:
+    if name not in SCIENCE_PROFILES:
+        raise FrameworkError("invalid_profile", "Unknown offline literature profile")
+    mechanism = "Method M uses adaptive selection. Applicability requires condition C."
+    finding = ("The experiment satisfies condition C. Under condition C, method M improves "
+               "the measured score from 0.50 to 0.70.")
+    if name == "literature_contradicted":
+        finding = ("The experiment violates condition C. Method M does not improve the "
+                   "measured score; the reported score decreases from 0.50 to 0.40.")
+    elif name == "literature_insufficient":
+        finding = ("Measurements omit condition C. The report is insufficient to determine "
+                   "whether the applicability condition holds.")
+    limitation = "Limitations: only the reported synthetic setting was measured; generalization is untested."
+    text = "\n\n".join((mechanism, finding, limitation))
+    raw = b"%PDF-1.7\nOffline fixture only; real Docling acceptance uses generated PDFs.\n%%EOF"
+    url = "https://fixtures.invalid/method-m.pdf"
+    items = [{"DOI": "10.1234/method-m", "title": ["Measured applicability of method M"],
+              "abstract": "A synthetic report of method M under condition C.",
+              "link": [{"URL": url, "content-type": "application/pdf"}]}]
+    if name == "literature_empty":
+        items = []
+    document = ({"status": "fetch_failed", "error": "Fixture access is unavailable"}
+                if name == "literature_fetch_failure" else raw)
+    return {
+        "goal": "Build an independently reviewed, source-grounded answer to the research question.",
+        "question": QUESTION, "conditions": ["Applicability requires condition C."],
+        "query_terms": [QUERY], "providers": ["crossref"],
+        "selector": "jev" if name == "literature_jev" else "lexical",
+        "input_token_limit": 16000, "output_token_limit": 2000,
+        "summary_trigger": 6 if name == "literature_summary" else 12,
+        "summary_keep": 2 if name == "literature_summary" else 4,
+        "fixtures": {
+            "searches": {("crossref", QUERY): {"status": "ok", "message": {"items": items}}},
+            "documents": {url: document}, "parsed_documents": {raw: text},
+        },
+    }
+
+
+def service(repo, calls):
+    """Build explicit offline transports; no network or environment discovery."""
+    from ..literature import LiteratureService, FixtureParser, FixtureTransport
+    from ..providers.decisions import Selector, FixtureDecisionsTransport
+    settings = profile(repo.profile_name())
+    fixtures = settings["fixtures"]
+    return LiteratureService(repo, calls,
+        FixtureTransport(fixtures["searches"], fixtures["documents"]),
+        FixtureParser(fixtures["parsed_documents"]),
+        selector=Selector(settings["selector"], calls, FixtureDecisionsTransport()))

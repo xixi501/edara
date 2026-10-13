@@ -48,10 +48,24 @@ def parser_slot(directory):
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
-def parent_lifetime():
-    # Do not hold BufferedReader's lock: third-party imports may query stdin
-    # (isatty/fileno), and a blocking buffered read would deadlock that query.
-    if not os.read(sys.stdin.fileno(), 1):
+def parent_lifetime(request):
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel.OpenEventW.restype = wintypes.HANDLE
+        kernel.WaitForMultipleObjects.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE), wintypes.BOOL, wintypes.DWORD]
+        kernel.WaitForMultipleObjects.restype = wintypes.DWORD
+        parent = kernel.OpenProcess(0x00100000, False, request["parent_pid"])
+        cancel = kernel.OpenEventW(0x00100000, False, request["cancel_event"])
+        if parent and cancel:
+            handles = (wintypes.HANDLE * 2)(parent, cancel)
+            kernel.WaitForMultipleObjects(2, handles, False, 0xFFFFFFFF)
+        os._exit(125)
+    elif not os.read(sys.stdin.fileno(), 1):
         os._exit(125)
 
 
@@ -143,9 +157,9 @@ def convert(work):
 
 if __name__ == "__main__":
     directory = Path(sys.argv[1])
-    threading.Thread(target=parent_lifetime, daemon=True).start()
     try:
         request = json.loads((directory / "request.json").read_text(encoding="utf-8"))
+        threading.Thread(target=parent_lifetime, args=(request,), daemon=True).start()
         with parser_slot(Path(request["slot"])):
             (directory / "child.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
             value = convert(directory)

@@ -1,6 +1,7 @@
 """Complete immutable parsing with an explicit isolated Docling installation."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import subprocess
 import stat
 import tempfile
 import time
+import uuid
 
 from ..domain.contracts import FrameworkError
 from ..domain.science import ParsedDocument, ParsedSpan, ParserIdentity
@@ -19,6 +21,29 @@ DOCLING_VERSION = "2.113.0"
 
 def _digest(raw):
     return hashlib.sha256(raw).hexdigest()
+
+
+@contextmanager
+def cancellation_event():
+    """Windows venv launchers require cancellation to reach the real child."""
+    if os.name != "nt":
+        yield None, lambda: None
+        return
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateEventW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.CreateEventW.restype = wintypes.HANDLE
+    kernel.SetEvent.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    name = "Local\\edara-parser-" + uuid.uuid4().hex
+    handle = kernel.CreateEventW(None, True, False, name)
+    if not handle:
+        raise FrameworkError("parser_environment_invalid", "Cannot create parser cancellation event")
+    try:
+        yield name, lambda: kernel.SetEvent(handle)
+    finally:
+        kernel.CloseHandle(handle)
 
 
 class FixtureParser:
@@ -125,29 +150,30 @@ class DoclingParser:
             raise FrameworkError("parser_environment_invalid", "Parser environment differs from its locked manifest") from exc
 
     def _convert(self, raw, identity, cached):
-        with tempfile.TemporaryDirectory(prefix="docling-", dir=self.root) as work:
+        with tempfile.TemporaryDirectory(prefix="docling-", dir=self.root) as work, cancellation_event() as (event, cancel):
             work = Path(work)
             (work / "input.pdf").write_bytes(raw)
             request = {"resources": str(self.resources), "manifest_sha256": self.resources_sha256,
-                       "identity": identity, "slot": str(self.slot), "parent_pid": os.getpid()}
+                       "identity": identity, "slot": str(self.slot), "parent_pid": os.getpid(), "cancel_event": event}
             (work / "request.json").write_text(json.dumps(request), encoding="utf-8")
             environment = {key: os.environ[key] for key in ("SystemRoot", "WINDIR", "PATH") if key in os.environ}
             environment.update({"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1",
                 "HF_HOME": str(work / "hf"), "USERPROFILE": str(work), "HOME": str(work),
                 "TEMP": str(work), "TMP": str(work), "PYTHONIOENCODING": "utf-8", "OMP_NUM_THREADS": "4"})
             try:
-                # The child's stdin is a parent-lifetime pipe. Keep its write end
-                # open without communicate(); EOF terminates an orphan child.
+                # On POSIX stdin is a parent-lifetime pipe. Windows libraries
+                # inspect stdin during native imports, so Windows uses process
+                # and cancellation handles and leaves stdin attached to DEVNULL.
                 with (work / "stdout.log").open("wb") as stdout, (work / "stderr.log").open("wb") as stderr:
                     with subprocess.Popen([str(self.python), "-I", str(Path(__file__).with_name("docling_child.py")), str(work)],
-                        stdin=subprocess.PIPE, stdout=stdout, stderr=stderr, env=environment,
+                        stdin=subprocess.DEVNULL if event else subprocess.PIPE, stdout=stdout, stderr=stderr, env=environment,
                         creationflags=0x08000000 if os.name == "nt" else 0) as process:
                         try:
                             process.wait(timeout=self.timeout)
                         finally:
-                            process.stdin.close()
-                            # Closing the pipe also reaches a Windows venv's real
-                            # interpreter behind its launcher, unlike kill alone.
+                            if process.stdin:
+                                process.stdin.close()
+                            cancel()
                             try:
                                 process.wait(timeout=15)
                             except subprocess.TimeoutExpired:

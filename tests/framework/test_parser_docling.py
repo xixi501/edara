@@ -78,6 +78,12 @@ def test_parser_slot_is_shared_and_child_exits_when_parent_dies(tmp_path):
     assert first.root != second.root and first.slot == second.slot
     with own_run(first.slot), pytest.raises(AdmissionWait):
         second.parse(b"%PDF-1.4\n%%EOF")
+    timed = DoclingParser(**config, workspace=workspace / "run-timeout", workspace_lock=workspace, timeout=0.01)
+    with pytest.raises(FrameworkError) as error:
+        timed.parse(b"%PDF-1.4\n%%EOF")
+    assert error.value.code == "parse_timeout"
+    with own_run(first.slot):
+        pass
     config.update(workspace=str(first.root.parent), workspace_lock=str(workspace))
     script = ("import json,sys; from edara.framework.literature import DoclingParser; "
               "DoclingParser(**json.loads(sys.argv[1])).parse(b'%PDF-1.4\\n%%EOF')")

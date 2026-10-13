@@ -107,6 +107,11 @@ def test_settlement_is_idempotent_and_records_malformed_response_cost(tmp_path):
     assert ledger.summary()["held_microusd"] == 0
     assert ledger.rows()[0]["response"] == response
     assert ledger.rows()[0]["send_count"] == 1
+    for altered_response, altered_cost in ((response, 24), ({"content": "replacement"}, 23)):
+        with pytest.raises(FrameworkError):
+            ledger.receive("bad-json", altered_response, altered_cost)
+    assert ledger.summary()["spent_microusd"] == 23
+    assert ledger.rows()[0]["response"] == response
 
 
 def test_missing_usage_holds_money_without_recording_zero_cost(tmp_path):
@@ -215,6 +220,22 @@ def test_prepared_identity_binds_request_quote_and_authorization(tmp_path):
             ledger.prepare("stable", authorization, request, quote)
     assert ledger.rows()[0]["send_count"] == 0
     assert ledger.summary()["held_microusd"] == 0
+
+
+def test_pause_blocks_new_claim_but_allows_received_call_to_settle(tmp_path):
+    workspace = setup_workspace(tmp_path)
+    repo = workspace.create_run("supported", "campaign")
+    ledger = prepare(repo, "in-flight")
+    assert ledger.claim("in-flight").status == "granted"
+    prepare(repo, "next")
+    repo.pause()
+    settle(ledger, "in-flight")
+    assert ledger.summary()["spent_microusd"] == 20
+    assert ledger.summary()["held_microusd"] == 0
+    assert ledger.claim("next").status == "waiting"
+    assert ledger.rows()[1]["send_count"] == 0
+    repo.pause(False)
+    assert ledger.claim("next").status == "granted"
 
 
 def _claim_child(path, run_id, operation_id, barrier, pipe):

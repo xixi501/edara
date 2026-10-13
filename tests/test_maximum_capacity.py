@@ -53,6 +53,22 @@ def test_unverified_capability_and_exhausted_space_cannot_send():
         capacity.select_maximum_output(role, input_count=100, budget_output_limit=1000000)
 
 
+def test_maximum_resume_rejects_missing_response_implementation_before_writing(monkeypatch):
+    from types import SimpleNamespace
+    from runtime_fixture import configuration
+    from edara.agent import resume_state
+    config = configuration()
+    view = SimpleNamespace(state_ref=SimpleNamespace(sequence=1))
+    store = SimpleNamespace(view=lambda: view, _event=lambda _: (None, {'terminal': False}),
+        put_blob=lambda *args: pytest.fail('Invalid implementation binding must not be written'))
+    monkeypatch.setattr(resume_state, 'authorized_specs', lambda *args: [])
+    monkeypatch.setattr(resume_state, 'current', lambda _: None)
+    monkeypatch.setattr(capacity, '_baseline', lambda _: (None, {'roles': config['roles']}, config))
+    with pytest.raises(StateStoreError, match='response protocol source'):
+        resume_state.ensure_implementation_binding(store, sources={'fixture': 'a'*64},
+            skill_specs=[], created_at='2026-10-13', capacity_profile=maximum_profile(config))
+
+
 @pytest.mark.parametrize('scope_limit,expected_max', [(10000000, 262144), (20000, None)])
 def test_request_planner_prices_actual_wire_and_inherited_scope(tmp_path, monkeypatch, scope_limit, expected_max):
     from types import SimpleNamespace

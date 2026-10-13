@@ -59,6 +59,8 @@ def ensure_implementation_binding(store, *, sources, skill_specs, created_at, ca
         _after(_baseline(view)[1], capacity_profile)
     delivery = DELIVERY_V3 if capacity_profile is not None else DELIVERY_V2
     response_delivery = 'agent/proposal_response_protocol.py' in sources
+    if capacity_profile is not None and not response_delivery:
+        raise StateStoreError('Maximum capacity requires the response protocol source in its implementation binding.')
     if (active is not None and active.get('continuation_contract') == CONTINUATION_CONTRACT
             and dict(view.source_manifest).get('package_sources') == sources
             and effective_skill_specs(view) == skill_specs
@@ -124,6 +126,8 @@ def validate_transition(view, batch):
                 not isinstance(k, str) or not isinstance(v, str) or len(v) != 64
                 or any(c not in '0123456789abcdef' for c in v) for k, v in sources.items()):
             raise StateStoreError('Resume implementation lacks source identities.')
+        if row['schema_version'] == SCHEMA_V4 and 'agent/proposal_response_protocol.py' not in sources:
+            raise StateStoreError('Maximum capacity requires the response protocol source in its implementation binding.')
         root = read_task_root(view)
         from .preparation_authority import capabilities
         authority_view = view.preview_updates(tuple(u for u in batch.updates if u.collection == 'preparation_authorization'))

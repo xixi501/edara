@@ -95,6 +95,36 @@ def template(target='exploratory-experiment', *, proposal_rubrics=False, policy_
     return result
 
 
+def maximum_capacity_template(profile, *, billing_policy, campaign, config=None):
+    """Opt in with explicit endpoint facts; never infer capacity from old limits.
+
+    The caller may supply an unstarted configuration with explicit role bindings.
+    Existing role parameters remain the defaults for other stages and old paths;
+    response delivery v3 selects scientific request capacity separately.
+    """
+    from .model_capacity import validate_profile, PROFILE_V3
+    from .condition_aware_proposal import CONFIG
+    if validate_profile(profile)['schema_version'] != PROFILE_V3:
+        raise StateStoreError('Maximum-capacity template requires a v3 endpoint profile.')
+    result = (template('proposal-prefix', proposal_rubrics=True) if config is None
+              else copy.deepcopy(config))
+    if result.get('control', {}).get('target') != 'proposal-prefix':
+        raise StateStoreError('Maximum-capacity template requires the research-Proposal target.')
+    from .proposal_rubrics import configuration
+    from .research_work_policy import FULL_POLICY
+    from .proposal_consumer import JOINT
+    result.setdefault('proposal_rubrics', configuration())
+    result.setdefault('work_policy', copy.deepcopy(FULL_POLICY))
+    result.setdefault('proposal_consumer', JOINT)
+    result.setdefault('condition_aware_proposal', dict(schema_version=CONFIG,
+        delivery='research_proposal', requirements=[
+            'Produce two source-grounded candidates, an independent comparison, and the selected method and research plan.']))
+    result.update(model_capacity=copy.deepcopy(profile),
+        billing_policy=copy.deepcopy(billing_policy), campaign=copy.deepcopy(campaign))
+    result['hard_budget']['max_cost_microusd'] = billing_policy['max_cost_microusd']
+    return validate_config(result)
+
+
 def model_authorization(config):
     from edara.llm.budget import policy_sha256
     from .model_budget_state import AUTHORIZATION_SCHEMA_V2
@@ -108,8 +138,11 @@ def model_authorization(config):
         value.update(schema_version=AUTHORIZATION_SCHEMA_V2, services=config['decision_services'])
     baseline = validate_model_authorization(value)
     if 'model_capacity' in config:
-        from .model_capacity import _after
-        return _after(baseline, config['model_capacity'])
+        from .model_capacity import _after, validate_profile, PROFILE_V3
+        profile = validate_profile(config['model_capacity'])
+        # v3 is request-scoped; Policy and historical role authority stay frozen.
+        if profile['schema_version'] != PROFILE_V3:
+            return _after(baseline, profile)
     return baseline
 
 
@@ -170,12 +203,20 @@ def validate_config(value, *, target=None):
             raise StateStoreError('Rubrics requires the full-input work policy and joint Proposal consumer.')
         fields.add('proposal_rubrics')
     if isinstance(value, dict) and 'model_capacity' in value:
-        from .model_capacity import validate_profile, PROFILE_V2
+        from .model_capacity import validate_profile, PROFILE_V2, PROFILE_V3
         from edara.llm.budget import cost_only
-        if (validate_profile(value['model_capacity'])['schema_version'] != PROFILE_V2
+        profile = validate_profile(value['model_capacity'])
+        if (profile['schema_version'] not in {PROFILE_V2, PROFILE_V3}
                 or value.get('work_policy') is None or value.get('campaign') is None
                 or not cost_only(value.get('billing_policy') or {})):
             raise StateStoreError('Generic capacity requires development work and a shared monetary policy.')
+        if profile['schema_version'] == PROFILE_V3:
+            if value.get('condition_aware_proposal', {}).get('delivery') != 'research_proposal':
+                raise StateStoreError('Maximum capacity requires the four-stage research-Proposal boundary.')
+            for role, capability in profile['roles'].items():
+                setting = value.get('roles', {}).get(role, {})
+                if any(capability[key] != setting.get(key) for key in ('identity', 'base_url')):
+                    raise StateStoreError('Maximum capacity differs from the configured endpoint identity.')
         fields.add('model_capacity')
     if isinstance(value, dict) and 'context_wire_encoding' in value:
         from .context_wire_policy import validate as validate_wire

@@ -1,5 +1,32 @@
 # 架构与制品契约
 
+## plan333 阶段 3：来源、证据与上下文
+
+当前入口创建 `edara.framework-workspace/v3` 工作区，继续使用阶段 2 的图、宿主、共享账本和实验接口。旧工作区由各自冻结源码解释，不自动迁移。新模块职责如下：
+
+| 模块 | 职责 |
+| --- | --- |
+| `domain/science.py` | 来源、完整文档、位置、原子、陈述、关系、审查与任务包契约 |
+| `literature/` | 来源规范化、获取、完整 Docling 解析、定位和选段编排 |
+| `context/` | 必需材料覆盖、实际容量、框架工作摘要、持久调用身份 |
+| `runtime/science.py` | 独立文献、证据、Reviewer、综合和缺口处理任务 |
+| `storage/science_sources.py` | 来源事实、原文及实际回读 |
+| `storage/science_repository.py` | 问题观察、授权、材料组织视图和检查入口 |
+| `storage/science_submission.py` | 依赖核验、逐项科研提交、响应消费与通知事务 |
+| `providers/`、`profiles/` | 显式协议 adapter、可见消息驱动 fake 和离线夹具 |
+
+所有新实现位于 `src/edara/framework/`；公共接口见 `science_ports.py`。作品身份与内容身份分开，标题相似不自动合并。同一来源可关联多个问题；所有对象、blob、实际读集仍绑定 run。原始 PDF、完整文本、结构、页/段/表位置分别保存，解析真值不按章节或字符数裁剪。run 内保存解析缓存，工作区 OS 槽限制一个真实解析子进程；解析环境与资源清单独立锁定，运行时禁止网络。
+
+任务包固定问题及证据版本、义务、条件、反证、开放缺口、材料范围和预算。新增检索来源经统一接口登记授权。目录、排序和实际送入模型的正文是不同事实；`read_span` 记录返回正文和结构上下文，摘要不缩小读集。focus 只组织材料，不另做缺口分析；anchor 保存可审查的证据综合，候选、Method/Plan 属于后续阶段。
+
+作者提交待审对象；独立 Reviewer 使用不同任务与 checkpoint。`artifact_ids` 是获准参考材料，`review_artifact_ids` 是本次审查义务。每项审查保存实际回读、理由及 accepted/rejected/insufficient，未审对象保持 not_reviewed。接受反驳关系不代表支持研究主张；OCR 不确定性不能由字符串匹配消除。
+
+综合依赖实际读集、问题证据版本和文档成员集合。相关变化使当前应用过期，历史审查不改写；无关目标更新不误拒。补证到达不关闭问题，解决判断仍需独立审查，Policy 的显式 `resolve_gap_ids` 决定才能关闭。两次没有目标相关进展后改变行动或停止，换查询、摘要和回执不能刷新进展。
+
+`lexical` 或 `jev` 必须显式配置。Jev 使用 Decisions 专用协议，保存完整候选、分批结果和原始回答，分数只表示相关性；必需条件和反证不受 top-k 淘汰。模型、摘要、Decisions、检索与获取共用原始调用记录、预留、认领、结算和未知发送规则。
+
+工作摘要复用 LangChain middleware 的消息分组，使用自定义异步 recorded summarizer，关闭默认裁剪和隐藏重试。checkpoint 保存调用序号、待调用身份和准备好的任务包，不再从压缩后的消息条数推算调用 ID。完整消息及工具 schema 通过显式 UTF-8 字节加 framing 上界检查；fixture 容量不是实际 provider 能力或 usage 声明。
+
 ## plan333 阶段 2：模块与状态边界
 
 新系统集中在 `src/edara/framework/`。目录按职责分类，运行数据独立于源码：
@@ -47,7 +74,7 @@ workspace/
 
 实验使用 `ExperimentSpec` 和稳定提交键，`submit/status/collect/cancel` 的后端身份与输入绑定。fake 后端独立持久化，默认同时一个 job；同键同输入复用原 job，不同输入拒绝。等待中的实验通过图 interrupt 释放 worker 与模型槽，重复 collect 复用原结果。暂停阻止新发送和提交，仍可保存已到达响应、结算和查询已有 job；取消必须取得后端事实。模拟 job 完成仍不代表科学接受。
 
-阶段 2 使用新工作区格式和新 run，不提供跨版本恢复桥。阶段 1 冻结实现与验收保留历史意义。真实文献、独立 Reviewer、真实模型及真实实验由后续阶段验收；阶段 3 尚未开始。
+本节描述阶段 2 冻结实现的职责；当前工作区格式和文献契约以阶段 3 为准。真实模型、真实实验与科学质量仍由后续阶段验收。
 
 ## 迁移基线：旧系统架构
 

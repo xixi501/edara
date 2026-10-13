@@ -17,7 +17,7 @@ from .binary import BinaryBlobs
 CAPABILITIES = {
     "acquire": ("catalog", "search", "acquire", "locate", "read_span"),
     "extract": ("catalog", "locate", "read_span", "artifacts"),
-    "review": ("catalog", "locate", "read_span", "artifacts"),
+    "review": ("catalog", "locate", "read_span", "artifacts", "rank_evidence"),
     "synthesize": ("catalog", "locate", "read_span", "artifacts"),
     "resolve_gap": ("catalog", "locate", "read_span", "artifacts"),
 }
@@ -95,7 +95,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                 "review_pending": pending, "accepted_relations": relations, "synthesis_current": latest is not None,
                 "conclusion": latest["data"]["conclusion"] if latest else "unknown", "no_progress": row["no_progress"],
                 "pending_materials": [s for s in sources if s not in {d.source_id for d in docs}],
-                "last_acquisition_status": statuses[-1] if statuses else None,
+                "last_search_status": statuses[-1] if statuses else None,
                 "accepted_resolutions": [{"artifact_id": a["artifact_id"], "gap_ids": a["data"]["gap_ids"], "conclusion": a["data"]["conclusion"]} for a in artifacts if a["kind"] == "gap_resolution" and a["review_status"] == "accepted" and a["data"]["resolved"] and self._artifact_current(db, a)]}
 
     def _observe(self, db):
@@ -313,6 +313,22 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         return sorted([dict(**s.model_dump(mode="json"), score=values[s.span_id]) for d in self.documents(task) for s in d.spans], key=lambda s: (-s["score"], s["span_id"]))
 
     def inspect(self, kind, identity=None):
+        if kind == "focus":
+            with self.workspace.connection() as db:
+                targets = [identity] if identity else [r[0] for r in db.execute("SELECT target_id FROM questions WHERE run_id=? ORDER BY target_id", (self.run_id,))]
+                views = []
+                for target in targets:
+                    question = self._question(db, target)
+                    artifacts = self._target_artifacts(db, target)
+                    groups = {"support": [], "counterevidence": [], "context": [], "pending": []}
+                    for artifact in artifacts:
+                        relation = artifact["data"].get("relation")
+                        key = "pending" if artifact["review_status"] == "not_reviewed" else "counterevidence" if relation in {"contradicts", "bounds"} else "support" if relation == "supports" else "context"
+                        groups[key].append({"artifact_id": artifact["artifact_id"], "review_status": artifact["review_status"],
+                                            "current": self._artifact_current(db, artifact), "reason": artifact["data"].get("reason", artifact["kind"])})
+                    views.append({"target_id": target, "evidence_revision": question["evidence_revision"], "groups": groups,
+                                  "document_ids": [d.document_id for d in self._target_documents(db, target)]})
+                return views[0] if identity else views
         tables = {"source": ("sources", "source_id"), "document": ("documents", "document_id"),
                   "artifact": ("science_artifacts", "artifact_id"), "review": ("science_reviews", "review_id"),
                   "context": ("packages", "package_id"), "gap": ("science_gaps", "gap_id"), "search": ("searches", "search_id")}

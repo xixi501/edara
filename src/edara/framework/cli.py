@@ -67,7 +67,7 @@ def _parser() -> Parser:
         if command in {"status", "resume", "pause", "inspect"}:
             child.add_argument("--run-id", required=True)
         if command == "inspect":
-            child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search"), required=True)
+            child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search", "focus"), required=True)
             child.add_argument("--id")
     return parser
 

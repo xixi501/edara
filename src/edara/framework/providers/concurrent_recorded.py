@@ -43,7 +43,7 @@ class ConcurrentRecordedModel(BaseChatModel):
             raise FrameworkError("resource_limit", "Task model-call limit reached")
         model = self.backend.bind_tools(self.bound_tools) if self.bound_tools else self.backend
         response = await self.calls.invoke(self.operation_id(messages), self.task,
-            messages, self.bound_tools, lambda: model.ainvoke(messages))
+            messages, self.bound_tools, lambda: model.ainvoke(messages), model_identity=self.backend._llm_type)
         if self.validate_response is not None:
             self.validate_response(response)
         return ChatResult(generations=[ChatGeneration(message=response)])

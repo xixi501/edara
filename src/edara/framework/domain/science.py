@@ -47,7 +47,7 @@ class ParsedSpan(Contract):
     end_page: int | None = Field(default=None, ge=1)
     start: int = Field(ge=0)
     end: int = Field(ge=0)
-    bbox: tuple[float, float, float, float] | None = None
+    bbox: tuple[float, float, float, float] | None = Field(default=None, description="PDF points: left, top, right, bottom, top-left origin")
     cells: tuple[dict, ...] = ()
     context_keys: tuple[str, ...] = ()
     origin: Literal["digital", "ocr", "mixed", "fixture"] = "digital"

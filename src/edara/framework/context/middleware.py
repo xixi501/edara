@@ -120,7 +120,8 @@ class RecordedSummarization(SummarizationMiddleware):
         estimate = check_capacity(summary_messages, (), package.input_token_limit)
         response = await self.calls.invoke(operation_id, self.task, summary_messages, [],
                                            lambda: self.backend.ainvoke(summary_messages),
-                                           quote=Quote(token_bound=estimate + package.output_token_limit))
+                                           quote=Quote(token_bound=estimate + package.output_token_limit),
+                                           model_identity=self.backend._llm_type)
         if not isinstance(response.content, str) or not response.content.strip() or response.tool_calls:
             raise FrameworkError("invalid_summary", "Summary must be nonempty text without tool calls")
         from langchain_core.messages import RemoveMessage

@@ -1,5 +1,25 @@
 # 配置、运行、恢复与审计
 
+## plan333 阶段 3：文献运行与检查
+
+使用仓库外的新 v3 工作区，沿用 workspace-init/demo/status/pause/resume。文献 profile 为 `literature_supported`、`literature_contradicted`、`literature_empty`、`literature_fetch_failure`、`literature_insufficient`、`literature_jev`、`literature_summary`；远端服务和模型均为离线夹具，费用为合成值，实际付费为零。
+
+```powershell
+edara-framework workspace-init --workspace ../framework-data/workspace-v3 --campaign literature --limit-microusd 10000
+edara-framework demo --workspace ../framework-data/workspace-v3 --campaign literature --profile literature_supported
+edara-framework inspect --workspace ../framework-data/workspace-v3 --run-id <run-id> --kind source
+edara-framework inspect --workspace ../framework-data/workspace-v3 --run-id <run-id> --kind review
+edara-framework inspect --workspace ../framework-data/workspace-v3 --run-id <run-id> --kind span --id <span-id>
+```
+
+inspect 还支持 document、artifact、context、gap、search；省略 ID 返回目录，span 必须提供精确 ID。status/inspect 不调用模型、获取或解析。源码变化后只能检查，不能用当前代码恢复旧 run；旧格式使用对应冻结版本。
+
+真实 PDF 解析使用独立 Python 3.12 环境，按 `requirements/framework-parser.lock.txt` 安装精确版本，不安装到核心环境。资源准备显式执行 `tools/framework_parser_prepare.py --resources <new-resource-root> --download`，保存返回的 manifest SHA256。准备可下载公开模型，运行时只使用指定资源并禁网，清单同时绑定包版本和模型文件哈希。
+
+本地导入使用 `demo --profile literature_local --local-pdf <file.pdf> --parser-config <config.json>`，同时指定 workspace/campaign，可加 title/question。配置必须提供绝对 `python`、`resources` 和 `resources_sha256`，可选 `timeout` 秒数。原始字节在执行前保存到 run；恢复读取已保存字节与配置，不重读用户路径。worker 没有任意路径工具。该入口的科研模型仍为 fake，真实解析通过不代表文献判断正确。
+
+原文和解析缓存完整保存。OCR 不确定、部分转换、缺资源和获取失败分别记录，不以摘要替代全文。解析超时/父进程退出结束子进程并释放 OS 槽；模型或 Jev 未知发送保留预留与账户槽，不自动重发。暂停阻止新发送，已保存响应可继续结算。
+
 ## plan333 阶段 2：共享工作区与恢复
 
 入口为 `edara-framework` 或 `python -m edara.framework`，只接受 `--provider fake`。工作区必须显式指定并位于源码仓库外；不读取 `.env`、环境凭据、旧模型配置或旧运行记录。

@@ -1,22 +1,22 @@
 # E-DARA-autoresearch
 
-## 当前分支：plan333 阶段 2
+## 当前分支：plan333 阶段 3
 
-新入口 `edara-framework` 在显式的 v2 工作区运行。主 Policy、每个任务和 worker 工具循环使用独立 LangGraph thread；两个 worker 可同时推进，先完成的结果先提交并交给 Policy，不必等待另一个任务结束。模型全部为确定性 fake，使用真实 LangGraph、LangChain `create_agent` 和 SQLite checkpoint。
+新入口 `edara-framework` 在显式的 v3 工作区运行。真实 LangGraph、LangChain `create_agent` 与 SQLite checkpoint 管理独立 Policy、worker 和 Reviewer。文献 profile 提供检索、原文回读、原子与证据关系、逐项独立审查、缺口补证及工作摘要；两个 worker 继续先完成先处理。
 
-工作区共享 campaign 预算及账户并发／速率限制。账本使用非零合成费用验证预留与结算，`actual_paid_cost_microusd=0`。持久化 fake 实验后端支持提交、查询、收集与取消；实验等待释放 worker 槽。真实模型、真实实验、独立 Reviewer 和科学质量尚未验收，阶段 3 尚未开始。
+远端检索、Jev 和科研模型全部为确定性 fake／协议夹具，共享 campaign 预算和账户限流，`actual_paid_cost_microusd=0`。真实本地 PDF 使用独立锁定的 Docling 环境，保存完整文本、OCR 来源、表格和位置。工程验收、真实解析与科学质量分别报告；真实模型和真实实验尚未接入。阶段 2 的持久 fake 实验继续可用。
 
 安装使用 Python 3.12 与阶段 0 精确哈希锁：`python -m pip install --require-hashes -r requirements/framework-stage0.lock`，随后 `python -m pip install --no-deps --no-build-isolation -e .`。发布包提供 `[framework]` 可选依赖组。
 
 ```powershell
-edara-framework workspace-init --workspace ../framework-data/workspace-v2 --campaign demo --limit-microusd 10000
-edara-framework demo --workspace ../framework-data/workspace-v2 --campaign demo --profile concurrent_evidence
-edara-framework status --workspace ../framework-data/workspace-v2 --run-id <run-id>
-edara-framework pause --workspace ../framework-data/workspace-v2 --run-id <run-id>
-edara-framework resume --workspace ../framework-data/workspace-v2 --run-id <run-id>
+edara-framework workspace-init --workspace ../framework-data/workspace-v3 --campaign demo --limit-microusd 10000
+edara-framework demo --workspace ../framework-data/workspace-v3 --campaign demo --profile literature_supported
+edara-framework status --workspace ../framework-data/workspace-v3 --run-id <run-id>
+edara-framework inspect --workspace ../framework-data/workspace-v3 --run-id <run-id> --kind review
+edara-framework resume --workspace ../framework-data/workspace-v3 --run-id <run-id>
 ```
 
-使用仓库外的新工作区。新入口只支持 fake，不读取凭据、`.env`、旧配置或历史 run，不迁移或续接阶段 1 的运行格式。源码不同的 v2 记录仍可查看，但不能恢复。目录和三类状态的职责见 [架构](docs/ARCHITECTURE.md#plan333-阶段-2模块与状态边界)，命令与恢复见 [运行说明](docs/OPERATIONS.md#plan333-阶段-2共享工作区与恢复)，验证范围见 [评价说明](evaluation/README.md#plan333-阶段-2并发资源与实验接续验收)。
+使用仓库外的新工作区，不读取旧凭据、`.env`、配置或历史 run。旧格式使用对应冻结源码，不自动迁移。目录与职责见 [架构](docs/ARCHITECTURE.md#plan333-阶段-3来源证据与上下文)，Docling 准备、本地 PDF 导入与恢复见 [运行说明](docs/OPERATIONS.md#plan333-阶段-3文献运行与检查)，验收边界见 [评价说明](evaluation/README.md#plan333-阶段-3文献证据和上下文验收)。
 
 ## 迁移基线：旧系统能力
 

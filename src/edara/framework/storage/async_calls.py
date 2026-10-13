@@ -19,8 +19,8 @@ class AsyncCalls:
             result=self.fault(boundary,operation_id)
             if inspect.isawaitable(result): await result
 
-    async def invoke(self,operation_id,task,messages,tools,send,quote=None):
-        request={"model_identity":"edara-deterministic-fake/v2","provider_mode":"fake",
+    async def invoke(self,operation_id,task,messages,tools,send,quote=None,*,model_identity="edara-deterministic-fake/v2"):
+        request={"model_identity":model_identity,"provider_mode":"fake",
                  "task":task.model_dump(mode="json"),"messages":messages_to_dict(messages),"tools":tools,
                  "parameters":{"automatic_retries":0},"pricing_version":"synthetic-flat-v1"}
         await asyncio.to_thread(self.ledger.prepare,operation_id,task,request,quote or Quote())

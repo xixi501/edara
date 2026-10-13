@@ -8,7 +8,7 @@
 
 恢复在原始返回保存、费用结算、worker 完成与科研提交边界注入真实子进程退出；摘要和 Jev 也经过实际统一调用边界，未知发送保留资源而不重发。阶段 1/2 行为在新夹具中回归，不迁移历史运行。所有 pytest 经 `tools/test_runner.py` 使用仓库外测试根。
 
-真实解析测试显式设置 `EDARA_FRAMEWORK_PARSER_PYTHON`、`EDARA_FRAMEWORK_PARSER_RESOURCES`、`EDARA_FRAMEWORK_PARSER_RESOURCES_SHA256`；`EDARA_FRAMEWORK_PARSER_EVIDENCE` 指定外部证据目录。缺少解析环境会跳过 opt-in 测试，该结果不得计作解析验收。各批失败、修复和补验、干净安装及源码绑定由阶段 3 工程 manifest 记录。
+真实解析测试显式设置 `EDARA_FRAMEWORK_PARSER_PYTHON`、`EDARA_FRAMEWORK_PARSER_RESOURCES`、`EDARA_FRAMEWORK_PARSER_RESOURCES_SHA256`；`EDARA_FRAMEWORK_PARSER_EVIDENCE` 指定外部证据目录。缺少解析环境会跳过 opt-in 测试，该结果不得计作解析验收。各批失败、修复和补验、干净安装及源码绑定见 [阶段 3 工程记录](manifests/p333-stage3-engineering-v1.json)。首次完整框架回归为229通过、2失败、2跳过；修复后33项定向检查通过。后续上下文批次16通过、1个测试夹具失败，最终修复及缺口绑定批次14项通过。批次存在重叠，不能合称一次无失败全量回归。最终 wheel 的四个场景通过，包含真实本地 PDF 导入和零新增调用恢复。
 
 ## plan333 阶段 2：并发资源与实验接续验收
 

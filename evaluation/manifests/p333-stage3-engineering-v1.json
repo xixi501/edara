@@ -1,0 +1,200 @@
+{
+  "actual_paid_cost_microusd": 0,
+  "checks": {
+    "canonical_identity_and_versions": true,
+    "captured_response_crash_recovery": true,
+    "clean_core_wheel_install": true,
+    "clean_parser_install": true,
+    "concurrent_supplement_membership": true,
+    "content_reuse_independent_of_draft_keys": true,
+    "cross_run_isolation": true,
+    "durable_call_identity_after_summary": true,
+    "explicit_gap_resolution": true,
+    "final_workspace_integrity": true,
+    "final_zero_send_replay": true,
+    "four_provider_raw_protocols": true,
+    "full_document_and_exact_span_reread": true,
+    "independent_item_review": true,
+    "jev_passages_and_evidence_pairing": true,
+    "original_review_opinions_in_supplement": true,
+    "parser_parent_death_and_timeout": true,
+    "public_inspection_read_only": true,
+    "qualified_relation_endpoints": true,
+    "raw_before_normalization": true,
+    "real_docling_text_ocr_tables": true,
+    "recorded_framework_summaries": true,
+    "relevant_dependencies_atomic_stale": true,
+    "required_conditions_and_counterevidence": true,
+    "run_scoped_parser_cache": true,
+    "stage1_stage2_behavior_regression": true,
+    "stage3_contracts": true,
+    "targeted_feature_registry": true,
+    "unknown_outcome_retains_resources": true,
+    "unrelated_updates_do_not_invalidate": true
+  },
+  "clean_install": {
+    "actual_paid_cost_microusd": 0,
+    "core_packages_checked": 56,
+    "evidence_file": "p333-stage3-wheel-release.json",
+    "evidence_sha256": "32b71158ae07f69a3ba8c7d068892f4a1b86390a019dc2783602b8aa5be4c1c5",
+    "held_microusd": 0,
+    "profiles": [
+      {
+        "calls": 31,
+        "profile": "literature_jev",
+        "receipts": 6,
+        "reviews": 4,
+        "run_consistency": true,
+        "run_id": "95cce67cde624497b9b3731234a7103e",
+        "zero_send_replay": true
+      },
+      {
+        "calls": 33,
+        "profile": "literature_summary",
+        "receipts": 6,
+        "reviews": 4,
+        "run_consistency": true,
+        "run_id": "6d77eaf927de43f18264feef534729cd",
+        "zero_send_replay": true
+      },
+      {
+        "calls": 18,
+        "profile": "concurrent_evidence",
+        "receipts": 4,
+        "reviews": 0,
+        "run_consistency": true,
+        "run_id": "79ee8d2be6f14dc8b7ae3173ee1ffb73",
+        "zero_send_replay": true
+      },
+      {
+        "calls": 38,
+        "profile": "literature_local",
+        "receipts": 5,
+        "reviews": 3,
+        "run_consistency": true,
+        "run_id": "159f95614ea84bd880f0a0fbb22458b2",
+        "zero_send_replay": true
+      }
+    ],
+    "simulated_spent_microusd": 2280,
+    "source_environment_fingerprint": "32e9532bf347ab334b1b580ccd88a2043ed3759b31f3d130e9634a0e429936a2",
+    "sqlite_integrity": true,
+    "wheel_name": "e_dara_autoresearch-0.1.0-py3-none-any.whl",
+    "wheel_sha256": "61370ac419a9bede0c6f588e763f189007605126749021ba3807dbed13ccca6a"
+  },
+  "date": "2026-10-14",
+  "evidence_policy": "Main full regression and subsequent targeted repairs are separate source-bound batches, not one failure-free full run. Generated originals, prior failures, external result files and immutable simulation runs are retained.",
+  "feature_id": "P333-X3",
+  "limitations": [
+    "Scientific quality and research benefit have not been evaluated.",
+    "Remote scientific models, live searches and live Jev were not called.",
+    "OCR acceptance covers the explicitly configured English resources; graphical interpretation and other OCR languages need separate validation.",
+    "Working-memory fixtures retain tool content; no general long-document compression benefit is claimed.",
+    "Legacy full-registry validation still depends on the pre-existing unavailable P222-X1 local result; P333-X1/X2/X3 were validated directly.",
+    "Historical v1/v2 workspaces and original research runs were not migrated or resumed."
+  ],
+  "preserved_failures": [
+    {
+      "finding": "Some component tests initially used a test root inside a Git checkout or changed source during a test.",
+      "resolution": "Used the independent external data root and froze source during each validation batch; original failed sessions retained."
+    },
+    {
+      "finding": "ToolRuntime injection was hidden by explicit tool schemas; the initial fixed Reviewer profile input allowance was too small.",
+      "resolution": "Kept public batch validation while letting framework tool inference preserve injected runtime; configured explicit fixture capacity."
+    },
+    {
+      "finding": "First OCR provenance was marked digital, then stdin lifetime monitoring blocked Windows native imports.",
+      "resolution": "Preserved parsed page cells and accurate OCR flags; Windows child now uses parent process and cancellation handles. Initial failures and clean-parser retries retained."
+    },
+    {
+      "finding": "Stale unreviewed artifacts blocked new reviews, rejected endpoints could qualify relationships, known counterevidence was not mandatory, and old parse replay could roll back a document head.",
+      "resolution": "Four failures were reproduced before repairs; currentness, endpoint qualification, mandatory reference context and stable parse receipts now have regression coverage."
+    },
+    {
+      "finding": "The initial full framework run had two test wrapper signature failures; a later new dedup test also had a callback signature error.",
+      "resolution": "Corrected the test wrappers without weakening assertions; final targeted runs pass."
+    },
+    {
+      "finding": "The first wheel local-PDF run exceeded the explicit context allowance because neighboring source bodies were duplicated.",
+      "resolution": "Kept the failed run and original responses; deduplicated immutable source bodies while retaining all text and context edges; fresh wheel runs pass."
+    },
+    {
+      "finding": "Temporary draft labels prevented reuse; complete negative review opinions did not reach follow-up supplementation packages.",
+      "resolution": "Content identity excludes local labels; review and specific gap bindings commit atomically, and the task package includes original objections and affected objects."
+    }
+  ],
+  "real_parser": {
+    "clean_environment_packages": 108,
+    "component_final_xml_sha256": "f47848ef4272fc5ab4341c443d0bcf11f0fc944e72a66a954a51f0264a92d962",
+    "dependency_lock_sha256": "b12243d93ac4286115e8d1cffb692ea61ece24b32e305de107d85bc7fd752bf5",
+    "environment_boundary": "Separate Python 3.12.12 parser environment; explicit resources; offline during parsing.",
+    "evidence_file": "p333-stage3-parser-final/docling-evidence.json",
+    "evidence_sha256": "e7a6427ec48c5bb3005b4c085cb56a42455b5b21fd1fa2db44bc1e1761f28e97",
+    "ocr_languages": [
+      "english"
+    ],
+    "ocr_spans": 1,
+    "pages": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "pdf_sha256": "c7d4e954eed7bd97a13d188777187579559785ad894e854c7a79d4a964f5e5b3",
+    "resource_manifest_sha256": "ff7f27bc16cc3d166214ff0c0385940bdd4347794dde8591f1085b4d65658ce3",
+    "spans": 18,
+    "tables": 1,
+    "version": "2.113.0"
+  },
+  "schema_version": "edara.framework-stage3-engineering/v1",
+  "scope": "Offline engineering with real local PDF parsing; remote literature, Decisions and scientific models are deterministic fixtures.",
+  "source_commit": "d65dd5de1eb636e75b9ea4f1e645636a1eefef55",
+  "source_environment_fingerprint": "32e9532bf347ab334b1b580ccd88a2043ed3759b31f3d130e9634a0e429936a2",
+  "validation_batches": [
+    {
+      "errors": 0,
+      "failures": 2,
+      "file": "p333-stage3-main-framework.xml",
+      "passed": 229,
+      "reason": "Full stage 1-3 framework regression; two instrumentation wrappers lacked the new model_identity argument; two opt-in real parser cases were skipped.",
+      "sha256": "8c9c58a64b80cbc3a4ed3454d8be7f4739190b9c7843317f0e753d63938d6955",
+      "skipped": 2,
+      "source_commit": "c48427e679edd77296f93affe448480cddff8de5",
+      "tests": 233
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "file": "p333-stage3-final-targeted.xml",
+      "passed": 33,
+      "reason": "After wrapper and content-identity repairs: context, storage, CLI and real Docling in a clean parser environment.",
+      "sha256": "9bf5a8baa620c64e5998d21274f47caf738cb5abb850b3aca46e90b664322fc3",
+      "skipped": 0,
+      "source_commit": "d3edb892e6b86eb00eba34f1ca988d944214d00a",
+      "tests": 33
+    },
+    {
+      "errors": 0,
+      "failures": 1,
+      "file": "p333-stage3-context-final.xml",
+      "passed": 16,
+      "reason": "All scientific routes and CLI passed; the newly added dedup fixture had an incorrect callback signature, subsequently fixed.",
+      "sha256": "8207f5746dc4541e2d3493013ed951d2b5bf92c4bdef2282ae7c8438105a66bf",
+      "skipped": 0,
+      "source_commit": "d87ffa923f11c0367caa2d69f5df7b16f4152fe8",
+      "tests": 17
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "file": "p333-stage3-gap-final.xml",
+      "passed": 14,
+      "reason": "Final context, original review-to-gap binding and seven dynamic routes; no failures or skips.",
+      "sha256": "2fbb8ef3cf586002495e622e6d14afea06f44f09a3297ea2fe50eaf590c1f6b0",
+      "skipped": 0,
+      "source_commit": "d65dd5de1eb636e75b9ea4f1e645636a1eefef55",
+      "tests": 14
+    }
+  ],
+  "verdict": "passed"
+}

@@ -16009,6 +16009,7 @@
       "acceptance": {
         "fixed_tests": [
           "tests/framework/test_context_science.py::test_builder_reads_complete_required_material_and_keeps_gaps",
+          "tests/framework/test_context_science.py::test_required_context_deduplicates_bodies_without_dropping_edges",
           "tests/framework/test_context_science.py::test_capacity_counts_tools_and_does_not_truncate",
           "tests/framework/test_context_science.py::test_real_framework_summary_identity_and_response_recovery",
           "tests/framework/test_context_science.py::test_summary_failure_has_no_retry_or_trim",
@@ -16055,6 +16056,8 @@
           "tests/framework/test_science_storage.py::test_later_review_keeps_earlier_counterevidence_as_mandatory_reference",
           "tests/framework/test_science_storage.py::test_replaying_an_old_document_commit_does_not_rewind_source_head",
           "tests/framework/test_science_storage.py::test_structural_context_is_one_hop_and_tail_counterevidence_remains_readable",
+          "tests/framework/test_science_storage.py::test_short_draft_keys_do_not_break_cross_question_faithfulness_reuse",
+          "tests/framework/test_science_storage.py::test_supplement_package_preserves_original_negative_review_and_affected_objects",
           "tests/framework/test_literature_protocols.py::test_raw_provider_normalization",
           "tests/framework/test_literature_protocols.py::test_malformed_protocol_is_explicit",
           "tests/framework/test_literature_protocols.py::test_titles_never_deduplicate_and_empty_stays_empty",
@@ -16081,6 +16084,180 @@
           {
             "evidence_field": "checks.stage3_contracts",
             "metric_id": "stage3_contracts",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.four_provider_raw_protocols",
+            "metric_id": "four_provider_raw_protocols",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.raw_before_normalization",
+            "metric_id": "raw_before_normalization",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.canonical_identity_and_versions",
+            "metric_id": "canonical_identity_and_versions",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.full_document_and_exact_span_reread",
+            "metric_id": "full_document_and_exact_span_reread",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_docling_text_ocr_tables",
+            "metric_id": "real_docling_text_ocr_tables",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.run_scoped_parser_cache",
+            "metric_id": "run_scoped_parser_cache",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.parser_parent_death_and_timeout",
+            "metric_id": "parser_parent_death_and_timeout",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.independent_item_review",
+            "metric_id": "independent_item_review",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.qualified_relation_endpoints",
+            "metric_id": "qualified_relation_endpoints",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.required_conditions_and_counterevidence",
+            "metric_id": "required_conditions_and_counterevidence",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.recorded_framework_summaries",
+            "metric_id": "recorded_framework_summaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.durable_call_identity_after_summary",
+            "metric_id": "durable_call_identity_after_summary",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.jev_passages_and_evidence_pairing",
+            "metric_id": "jev_passages_and_evidence_pairing",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.explicit_gap_resolution",
+            "metric_id": "explicit_gap_resolution",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.original_review_opinions_in_supplement",
+            "metric_id": "original_review_opinions_in_supplement",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.content_reuse_independent_of_draft_keys",
+            "metric_id": "content_reuse_independent_of_draft_keys",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.relevant_dependencies_atomic_stale",
+            "metric_id": "relevant_dependencies_atomic_stale",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.unrelated_updates_do_not_invalidate",
+            "metric_id": "unrelated_updates_do_not_invalidate",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.concurrent_supplement_membership",
+            "metric_id": "concurrent_supplement_membership",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.cross_run_isolation",
+            "metric_id": "cross_run_isolation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.captured_response_crash_recovery",
+            "metric_id": "captured_response_crash_recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.unknown_outcome_retains_resources",
+            "metric_id": "unknown_outcome_retains_resources",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.stage1_stage2_behavior_regression",
+            "metric_id": "stage1_stage2_behavior_regression",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.clean_core_wheel_install",
+            "metric_id": "clean_core_wheel_install",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.clean_parser_install",
+            "metric_id": "clean_parser_install",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.public_inspection_read_only",
+            "metric_id": "public_inspection_read_only",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.final_zero_send_replay",
+            "metric_id": "final_zero_send_replay",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.final_workspace_integrity",
+            "metric_id": "final_workspace_integrity",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.targeted_feature_registry",
+            "metric_id": "targeted_feature_registry",
             "operator": "eq",
             "target": true
           }
@@ -16161,9 +16338,17 @@
           "4f7c67ea0bc5a97c7a85b1a6cb519a41a1848696",
           "068c1f2ee167c3576180c6a70a099ffe56acda1b",
           "c392df4a4191b3409386708dc8bcf1e6700dbcf7",
-          "c48427e679edd77296f93affe448480cddff8de5"
+          "c48427e679edd77296f93affe448480cddff8de5",
+          "60e3bef8d13e78a8a411c5135ed8855e3fbf4f38",
+          "5313b8986f855459ed74d794f3d3d115158d2348",
+          "d3edb892e6b86eb00eba34f1ca988d944214d00a",
+          "d87ffa923f11c0367caa2d69f5df7b16f4152fe8",
+          "11c99f1f767fd120ea5d6780b68afdaa134b3208",
+          "f996303f733563f9ca99f39238fd69e668a0e930",
+          "d65dd5de1eb636e75b9ea4f1e645636a1eefef55"
         ],
         "paths": [
+          "evaluation/manifests/p333-stage3-engineering-v1.json",
           "requirements/framework-parser.in",
           "requirements/framework-parser.lock.txt",
           "src/edara/framework/cli.py",
@@ -16196,6 +16381,7 @@
           "src/edara/framework/storage/science_sources.py",
           "src/edara/framework/storage/science_submission.py",
           "src/edara/framework/storage/workspace.py",
+          "src/edara/framework/workspace_ports.py",
           "tests/framework/test_cli.py",
           "tests/framework/test_context_science.py",
           "tests/framework/test_decisions_science.py",
@@ -16214,7 +16400,15 @@
         "Live research calls, scientific quality validation, HTML parsing, candidate design and historical run migration."
       ],
       "problem": "Synthetic materials cannot represent literature provenance, review coverage or scoped evidence changes.",
-      "result": null,
+      "result": {
+        "bound_commit": "d65dd5de1eb636e75b9ea4f1e645636a1eefef55",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-stage3-engineering-v1.json",
+        "schema_version": "edara.framework-stage3-engineering/v1",
+        "sha256": "953d05ca556a53afd51b9aac63f4ee7b6b5d9a8caa3a7db0bd85ec6042ff7ba3",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
         "commits": [
           "8884a654cff9c2de8d39aa267fc31a2fbd564236",
@@ -16244,7 +16438,14 @@
           "4f7c67ea0bc5a97c7a85b1a6cb519a41a1848696",
           "068c1f2ee167c3576180c6a70a099ffe56acda1b",
           "c392df4a4191b3409386708dc8bcf1e6700dbcf7",
-          "c48427e679edd77296f93affe448480cddff8de5"
+          "c48427e679edd77296f93affe448480cddff8de5",
+          "60e3bef8d13e78a8a411c5135ed8855e3fbf4f38",
+          "5313b8986f855459ed74d794f3d3d115158d2348",
+          "d3edb892e6b86eb00eba34f1ca988d944214d00a",
+          "d87ffa923f11c0367caa2d69f5df7b16f4152fe8",
+          "11c99f1f767fd120ea5d6780b68afdaa134b3208",
+          "f996303f733563f9ca99f39238fd69e668a0e930",
+          "d65dd5de1eb636e75b9ea4f1e645636a1eefef55"
         ],
         "preserve_evidence": true,
         "strategy": "git_revert"
@@ -16252,7 +16453,7 @@
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Readable literature, independent evidence review and gap-driven supplementation"
     }
   ],

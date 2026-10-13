@@ -10,7 +10,7 @@ from ..domain.contracts import FrameworkError
 SCIENCE_PROFILES = (
     "literature_supported", "literature_contradicted", "literature_empty",
     "literature_fetch_failure", "literature_insufficient", "literature_jev",
-    "literature_summary",
+    "literature_summary", "literature_local",
 )
 QUESTION = "Does method M meet condition C and merit subsequent experiment design?"
 QUERY = "method M condition C"
@@ -39,7 +39,7 @@ def profile(name: str) -> dict:
         items = []
     document = ({"status": "fetch_failed", "error": "Fixture access is unavailable"}
                 if name == "literature_fetch_failure" else raw)
-    return {
+    result = {
         "goal": "Build an independently reviewed, source-grounded answer to the research question.",
         "question": QUESTION, "conditions": ["Applicability requires condition C."],
         "query_terms": [QUERY], "providers": ["crossref"],
@@ -52,6 +52,9 @@ def profile(name: str) -> dict:
             "documents": {url: document}, "parsed_documents": {raw: text},
         },
     }
+    if name == "literature_local":
+        result.update(providers=["local"], query_terms=["local PDF"], input_token_limit=64000)
+    return result
 
 
 def service(repo, calls):
@@ -59,6 +62,18 @@ def service(repo, calls):
     from ..literature import LiteratureService, FixtureParser, FixtureTransport
     from ..providers.decisions import Selector, FixtureDecisionsTransport
     settings = profile(repo.profile_name())
+    if repo.profile_name() == "literature_local":
+        from ..domain.science import BinaryBlob
+        from ..literature.parser import DoclingParser
+        from ..providers.literature import LocalImportTransport
+        configured = repo.runtime_settings().get("local_input")
+        if not configured:
+            raise FrameworkError("missing_local_input", "Local PDF and explicit parser configuration are required")
+        raw = repo.binary.get(BinaryBlob.model_validate(configured["raw"]))
+        return LiteratureService(repo, calls,
+            LocalImportTransport.from_bytes(raw, configured["title"]),
+            DoclingParser(**configured["parser"], workspace=repo.root, workspace_lock=repo.workspace.root),
+            selector=Selector("lexical", calls))
     fixtures = settings["fixtures"]
     return LiteratureService(repo, calls,
         FixtureTransport(fixtures["searches"], fixtures["documents"]),

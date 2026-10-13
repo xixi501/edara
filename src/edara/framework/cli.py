@@ -12,6 +12,9 @@ PROFILES = (
     "supplement_supported", "supported", "contradicted",
     "supplement_contradicted", "no_progress", "concurrent_evidence",
     "concurrent_contradiction", "long_job",
+    "literature_supported", "literature_contradicted", "literature_empty",
+    "literature_fetch_failure", "literature_insufficient", "literature_jev",
+    "literature_summary", "literature_local",
 )
 
 
@@ -32,7 +35,7 @@ def _nonnegative(value: str) -> int:
 
 
 def _parser() -> Parser:
-    parser = Parser(description="Run and inspect fake research tasks in a shared v2 workspace.")
+    parser = Parser(description="Run and inspect fake research tasks and local PDFs in a shared v3 workspace.")
     commands = parser.add_subparsers(dest="command", required=True)
     for command, help_text in (
         ("workspace-init", "Create a new simulation workspace, campaign and account."),
@@ -41,6 +44,7 @@ def _parser() -> Parser:
         ("status", "Inspect saved research and calls without running agents."),
         ("resume", "Resume a run with its original framework source version."),
         ("pause", "Stop new sends while preserving responses and running experiments."),
+        ("inspect", "Read run-scoped source, span, evidence, review or task-package records."),
     ):
         child = commands.add_parser(command, help=help_text)
         child.add_argument("--workspace", type=Path, required=True)
@@ -56,8 +60,15 @@ def _parser() -> Parser:
             child.add_argument("--profile", choices=PROFILES, required=True)
             child.add_argument("--rate-group", default="default")
             child.add_argument("--scope-limit", type=_nonnegative)
-        if command in {"status", "resume", "pause"}:
+            child.add_argument("--local-pdf", type=Path)
+            child.add_argument("--parser-config", type=Path)
+            child.add_argument("--title", default="Explicit local PDF")
+            child.add_argument("--question")
+        if command in {"status", "resume", "pause", "inspect"}:
             child.add_argument("--run-id", required=True)
+        if command == "inspect":
+            child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search"), required=True)
+            child.add_argument("--id")
     return parser
 
 
@@ -86,12 +97,26 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "limit_microusd": args.limit_microusd})
             return 0
         if args.command == "demo":
+            local = args.profile == "literature_local"
+            if local != bool(args.local_pdf and args.parser_config) or not local and (args.local_pdf or args.parser_config or args.question):
+                raise ArgumentError("literature_local requires --local-pdf and --parser-config; other profiles do not accept local inputs")
             repository = workspace.create_run(args.profile, args.campaign, args.account,
                 scope_limit=args.scope_limit, rate_group=args.rate_group)
+            if local:
+                from .providers.literature import LocalImportTransport
+                imported = LocalImportTransport.from_local_pdf(args.local_pdf, args.title)
+                raw = next(iter(imported.documents.values()))
+                repository.configure_local_input(raw, args.title,
+                    json.loads(args.parser_config.read_text(encoding="utf-8")), args.question)
         else:
             repository = workspace.run(args.run_id)
         if args.command == "status":
             _print(repository.snapshot())
+            return 0
+        if args.command == "inspect":
+            if not hasattr(repository, "inspect"):
+                raise ArgumentError("Scientific inspection requires a literature run")
+            _print({"run_id": repository.run_id, "kind": args.kind, "records": repository.inspect(args.kind, args.id)})
             return 0
         if args.command == "pause":
             repository.pause(True)

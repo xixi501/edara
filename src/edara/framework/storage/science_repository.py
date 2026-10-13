@@ -34,6 +34,29 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         with self.workspace.connection() as db:
             return self._info(db)["profile"]
 
+    def runtime_settings(self):
+        with self.workspace.connection() as db:
+            return json.loads(self._question(db, "method")["data"])
+
+    def configure_local_input(self, raw, title, parser_config, question=None):
+        """Operator-only, explicit CLI import before any graph or provider activity."""
+        from ..providers.literature import LocalImportTransport
+        LocalImportTransport.from_bytes(raw, title)
+        if not isinstance(parser_config, dict) or not {"python", "resources", "resources_sha256"} <= parser_config.keys() or set(parser_config) - {"python", "resources", "resources_sha256", "timeout"}:
+            raise FrameworkError("invalid_parser_config", "Explicit parser environment and resource identity are required")
+        ref = self.binary.put(raw, "application/pdf")
+        with self.workspace.transaction() as db:
+            if self._info(db)["profile"] != "literature_local" or db.execute("SELECT 1 FROM operations WHERE run_id=?", (self.run_id,)).fetchone() or db.execute("SELECT COUNT(*) FROM tasks WHERE run_id=?", (self.run_id,)).fetchone()[0] != 1:
+                raise FrameworkError("unauthorized", "Local import is only allowed before a new local run starts")
+            config = json.loads(self._question(db, "method")["data"])
+            binding = {"raw": ref.model_dump(mode="json"), "title": title, "parser": parser_config}
+            if "local_input" in config and config["local_input"] != binding:
+                raise FrameworkError("identity_conflict", "An imported original cannot be replaced")
+            config["local_input"] = binding
+            if question:
+                config["question"] = question
+            db.execute("UPDATE questions SET data=? WHERE run_id=? AND target_id='method'", (dump(config), self.run_id))
+
     def _question(self, db, target_id):
         row = db.execute("SELECT * FROM questions WHERE run_id=? AND target_id=?", (self.run_id, target_id)).fetchone()
         if row is None:

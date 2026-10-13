@@ -144,7 +144,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
     model = ScienceRecordedModel(task=task, calls=calls, backend=ScienceFakeModel(),
         operation_prefix=f"{task.task_id}/worker",
         validate_response=lambda response: validate_batch(response, task, repo))
-    settings = profile(repo.profile_name())
+    settings = repo.runtime_settings()
     middleware = science_middleware(repo, task, calls, model,
         summary_trigger=("messages", settings["summary_trigger"]),
         summary_keep=("messages", settings["summary_keep"]))

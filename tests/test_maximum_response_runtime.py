@@ -196,6 +196,16 @@ def test_new_truncation_captures_full_source_under_v3_without_changing_saved_v2(
     assert new['wire_encoding'] == old['wire_encoding']
     assert output_context.scientific_prompt(view, {'operation_id': op}) == output_context.regeneration_prompt(view, plan)
     assert output_context.validate_request(view, {'operation_id': op, 'capacity_decision': {}}, new)
+    from edara.agent.research_memory import ContextBudgetExceeded
+    monkeypatch.setattr('edara.agent.model_capacity.maximum_context_budget', lambda *args: dict(plan['budget'], input_limit=500))
+    with pytest.raises(ContextBudgetExceeded) as rejected:
+        output_context.context_for(view, op, response_version=protocol.DELIVERY_V3)
+    attempted = rejected.value.management['snapshot']
+    diagnostic = rejected.value.management['capacity_diagnostic']
+    assert attempted['messages'] == new['messages'] and attempted['token_count'] == new['token_count']
+    assert diagnostic['actual_input_count'] == new['token_count'] and diagnostic['input_limit'] == 500
+    assert diagnostic['messages_sha256'] == digest(new['messages'])
+    assert plan == frozen
 
 
 def test_v3_allowance_inherits_v2_sends_and_does_not_accept_downgrade(monkeypatch):

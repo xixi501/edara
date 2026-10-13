@@ -29,12 +29,30 @@ STAGE_REMEDIES = dict(comparison=7, method=1, plan=1, reviewer=1)
 MAX_TOTAL_REMEDIES = 10
 
 
+def delivery_version(view):
+    """Select future delivery from explicit configuration or resume authority."""
+    from .resume_state import current
+    from .model_capacity import maximum_profile
+    from .store_v2 import StateStoreError, digest
+    binding = current(view)
+    profile = maximum_profile(view)
+    if binding is not None and binding.get('schema_version') == 'edara.resume-implementation/v4':
+        if (binding.get('proposal_response_delivery') != DELIVERY_V3 or profile is None
+                or binding.get('capacity_profile') != profile
+                or binding.get('capacity_profile_sha256') != digest(profile)):
+            raise StateStoreError('Maximum response delivery differs from its explicit capacity binding.')
+        return DELIVERY_V3
+    if profile is not None:
+        return DELIVERY_V3  # maximum_profile validates the explicit new-run opt-in.
+    if (binding is not None and binding.get('schema_version') == 'edara.resume-implementation/v3'
+            and binding.get('proposal_response_delivery') == DELIVERY_V2):
+        return DELIVERY_V2
+    return DELIVERY
+
+
 def recovery_enabled(view):
     """Require an explicit prospective binding, never infer from missing fields."""
-    from .resume_state import current
-    binding = current(view)
-    return (binding is not None and binding.get('schema_version') == 'edara.resume-implementation/v3'
-            and binding.get('proposal_response_delivery') == DELIVERY_V2)
+    return delivery_version(view) in {DELIVERY_V2, DELIVERY_V3}
 
 
 def make_response_task(*, package_id, task_id, attempt, hypothesis_set_sha256,

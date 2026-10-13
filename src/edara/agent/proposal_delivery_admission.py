@@ -75,14 +75,15 @@ def response_exhausted_feedback(view, invocation):
             call = view.get('model_calls', key)
             request = view.read_object(ObjectRef.parse(call['request_ref']))
             body = response_body(scientific_prompt(view, request))
-            if body is not None and body.get('response_delivery') == progress:
+            old = None if body is None else body.get('response_delivery')
+            if old is not None and all(old.get(key) == progress[key] for key in ('window_id', 'stage', 'work_id')):
                 return feedback
     return None
 
 
 def _response_binding(view, invocation, *, version=None):
     """Derive both allowance and scientific revision from immutable native inputs."""
-    from .proposal_response_protocol import DELIVERY, DELIVERY_V2, STAGE_REMEDIES, MAX_TOTAL_REMEDIES, recovery_enabled
+    from .proposal_response_protocol import DELIVERY, DELIVERY_V2, DELIVERY_V3, STAGE_REMEDIES, MAX_TOTAL_REMEDIES, delivery_version
     from .store_v2 import digest, StateRef
     source = view.at(StateRef.parse(invocation['source_state_ref']))
     from .proposal_delivery import enabled
@@ -104,13 +105,16 @@ def _response_binding(view, invocation, *, version=None):
         revision = source.read_object(ref)['revision_round']
     if type(revision) is not int or revision not in (0, 1):
         raise StateStoreError('Comparison delivery has an invalid scientific revision round.')
-    version = version or (DELIVERY_V2 if recovery_enabled(view) else DELIVERY)
-    if version not in {DELIVERY, DELIVERY_V2} or version == DELIVERY_V2 and not recovery_enabled(view):
+    active = delivery_version(view)
+    version = version or active
+    if (version not in {DELIVERY, DELIVERY_V2, DELIVERY_V3}
+            or version == DELIVERY_V2 and active not in {DELIVERY_V2, DELIVERY_V3}
+            or version == DELIVERY_V3 and active != DELIVERY_V3):
         raise StateStoreError('Response delivery version is not explicitly authorized.')
     return dict(schema_version=version, window_id=window, stage=stage,
         work_id=stage + ':' + str(revision),
-        max_stage_remedies=STAGE_REMEDIES[stage] if version == DELIVERY_V2 else 1,
-        **(dict(max_total_remedies=MAX_TOTAL_REMEDIES) if version == DELIVERY_V2 else {}))
+        max_stage_remedies=STAGE_REMEDIES[stage] if version in {DELIVERY_V2, DELIVERY_V3} else 1,
+        **(dict(max_total_remedies=MAX_TOTAL_REMEDIES) if version in {DELIVERY_V2, DELIVERY_V3} else {}))
 
 
 def response_progress(view, operation, body):
@@ -160,12 +164,12 @@ def _response_extras(view, rows):
 
 def response_allowance(view, progress):
     """Read-only remaining actual sends, shared across versions and restarts."""
-    from .proposal_response_protocol import DELIVERY_V2, MAX_TOTAL_REMEDIES
+    from .proposal_response_protocol import DELIVERY_V2, DELIVERY_V3, MAX_TOTAL_REMEDIES
     stage = _response_extras(view, _response_calls(view, progress))
     total = _response_extras(view, _response_calls(view, progress, all_stages=True))
     return dict(stage_used=stage, stage_remaining=max(0, progress['max_stage_remedies']-stage),
         total_used=total, total_remaining=max(0, (MAX_TOTAL_REMEDIES if
-            progress['schema_version'] == DELIVERY_V2 else 4)-total))
+            progress['schema_version'] in {DELIVERY_V2, DELIVERY_V3} else 4)-total))
 
 
 def response_repair_available(view, request):
@@ -245,6 +249,10 @@ def _admit_response(view, operation, body):
     if body.get('response_delivery') != progress:
         raise StateStoreError('Response delivery lacks its exact source-derived allowance.')
     rows = _response_calls(view, progress)
+    from .proposal_response_protocol import delivery_version, DELIVERY_V3
+    if (not any(row[2]['operation_id'] == operation for row in rows)
+            and delivery_version(view) == DELIVERY_V3 and progress['schema_version'] != DELIVERY_V3):
+        raise StateStoreError('New scientific requests must use the explicitly bound maximum-capacity delivery.')
     if any(row[2]['operation_id'] == operation and row[1]['phase'] in {'received', 'committed'} for row in rows):
         return  # Stored delivery is replay, not another provider send.
     if any(row[1]['phase'] == 'dispatched' for row in _response_calls(view, progress, all_stages=True)):
@@ -254,8 +262,8 @@ def _admit_response(view, operation, body):
     allowance = response_allowance(view, progress)
     if progress['work_id'] in duties and (not allowance['stage_remaining'] or not allowance['total_remaining']):
         raise PartCapacityUnavailable('proposal_delivery_exhausted: shared stage or chain remedies exhausted; preserve failures and stop.')
-    from .proposal_response_protocol import DELIVERY_V2
-    if progress['schema_version'] == DELIVERY_V2:
+    from .proposal_response_protocol import DELIVERY_V2, DELIVERY_V3
+    if progress['schema_version'] in {DELIVERY_V2, DELIVERY_V3}:
         _admit_response_task(view, body, rows)
 
 
@@ -266,8 +274,12 @@ def check_response_capacity(view, operation, prompt, context):
         return
     from .model_budget_state import context_budget_for_role
     response_progress(view, operation, body)
-    limit = context_budget_for_role(view, context['role'])['input_limit']
-    from .proposal_response_protocol import DELIVERY_V2
+    from .proposal_response_protocol import DELIVERY_V2, DELIVERY_V3
+    if body.get('response_delivery', {}).get('schema_version') == DELIVERY_V3:
+        from .model_capacity import maximum_context_budget
+        limit = maximum_context_budget(view, context['role'])['input_limit']
+    else:
+        limit = context_budget_for_role(view, context['role'])['input_limit']
     if body.get('response_delivery', {}).get('schema_version') == DELIVERY_V2:
         from .task_state import read_task_root
         root = read_task_root(view)
@@ -279,15 +291,16 @@ def check_response_capacity(view, operation, prompt, context):
 
 def check_response_attempt(view, body, parameters):
     """Validate real capacity gain after rendering, not an intention in a prompt."""
-    from .proposal_response_protocol import DELIVERY_V2, classify_delivery
-    if body is None or body.get('response_delivery', {}).get('schema_version') != DELIVERY_V2:
+    from .proposal_response_protocol import DELIVERY_V2, DELIVERY_V3, classify_delivery
+    if body is None or body.get('response_delivery', {}).get('schema_version') not in {DELIVERY_V2, DELIVERY_V3}:
         return
     reason = body.get('response_attempt', {})
     if reason.get('kind') != 'expand_output':
         return
     from .model_capacity import current_grant, PROFILE_V2
     grant = current_grant(view)
-    if grant is not None and grant[1]['profile']['schema_version'] == PROFILE_V2:
+    if (body['response_delivery']['schema_version'] == DELIVERY_V2 and grant is not None
+            and grant[1]['profile']['schema_version'] == PROFILE_V2):
         request_role = 'scientific_reviewer' if body['response_delivery']['stage'] in {'comparison', 'reviewer'} else 'proposer'
         capacity = grant[1]['profile']['roles'][request_role]
         if capacity['verification'] != 'endpoint_verified':
@@ -302,7 +315,8 @@ def check_response_attempt(view, body, parameters):
     if classify_delivery(raw)['kind'] not in {'text_truncated', 'reasoning_only_truncated', 'empty_truncated'}:
         raise StateStoreError('Capacity remedy requires confirmed output truncation.')
     previous = request['parameters']
-    required = min(65536, previous['max_tokens'] * 2)
+    required = (previous['max_tokens'] + 1 if body['response_delivery']['schema_version'] == DELIVERY_V3
+                else min(65536, previous['max_tokens'] * 2))
     if parameters['max_tokens'] <= previous['max_tokens'] or parameters['max_tokens'] < required:
         raise PartCapacityUnavailable('proposal_delivery_no_capacity_gain: use a fixed subtask instead of repeating the exhausted request.')
     if any(parameters[k] != v for k, v in previous.items() if k != 'max_tokens'):

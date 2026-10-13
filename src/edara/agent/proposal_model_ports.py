@@ -279,7 +279,9 @@ class _ProposalModelPort:
                 request['upstream_coverage'] = coverage(materials)
             request['instruction'] += ((' Independently review the delivered research design and preserve unresolved '
                 'verification obligations. Return the specified direct review response, not an author alignment.')
-                if operation == 'review_research_proposal' else (' Independently compare both hypotheses at the same stage. Do not compare '
+                if operation == 'review_research_proposal' else ((' Independently assess the assigned hypothesis at this stage. Do not compare '
+                if response_task is not None and response_task['task_id'] in {'h1', 'h2'} else
+                ' Independently compare both hypotheses at the same stage. Do not compare ') +
                 'an expanded method or completed experiment against an unexpanded hypothesis. Existing unknowns '
                 'are not refutations; preserve verification obligations. Return the specified direct response, '
                 'not an author alignment.') if independent else (' Apply the frozen stage-relative criteria before authoring. Return payload and '
@@ -588,34 +590,51 @@ class ProposalModelReviewer(_ProposalModelPort):
         composition = composition_port(self)
         parents = (dict(previous_candidates=previous_candidates, previous_comparison=previous_comparison)
                    if composition and candidates['revision_round'] == 1 else {})
+        task_id = None if response_task is None else response_task['task_id']
+        single = task_id in {'h1', 'h2'}
+        if single:
+            scope = ('Independently check every adopted material use for the assigned candidate only against '
+                'the original conditions, supporting relations and counterevidence. Apply all supplied '
+                'Rubrics criteria to this candidate and return its one complete assessment. The complete '
+                'common materials remain available. The joint task owns the final comparison and decision. ')
+        elif task_id == 'joint':
+            scope = ('Compare the two complete saved comparison_assessments under the same supplied Rubrics. '
+                'Reconcile their scientific judgments against the complete common materials and choose by '
+                'explained merits, not list order. Preserve each saved assessment unless an explicit whole-row '
+                'assessment_replacements entry includes that candidate ID, the complete corrected assessment '
+                'and a source-grounded rationale. Return assessment_replacements: [] when no row changes. ')
+        else:
+            scope = ('Independently check every adopted material use for both candidates against the original '
+                'conditions, supporting relations and counterevidence. Assess both under the exact same supplied '
+                'Rubrics criteria and choose by explained scientific merits, not list order. ')
+        instruction = scope + ('Unknown is allowed with verification; do not call an untested prediction '
+            'contradicted. An unresolved contradicted adopted mechanism cannot be selected. A resolution must '
+            'quote an actual existing target_context, adaptation or claim field in full; an enum cannot invent '
+            'a repair. ') + ('' if single else 'Select one eligible candidate, request one targeted revision of '
+            'exactly one candidate only at revision_round=0, or stop. ') + (
+            'Copy each candidate_sha256 from candidate_refs; never calculate or guess a hash. '
+            'The comparison concerns hypotheses before method expansion, not final Proposal quality.')
+        if composition:
+            instruction += (' Independently check EVERY ORDERED pair of distinct adopted use IDs in each '
+                'assessment owned by this task, even when absent from author interactions; one-use candidates '
+                'have []. Explain no_interaction concretely with affected_condition=null and resolution=none. '
+                'Otherwise copy the to-use source_condition exactly and preserve Evidence from both endpoints. '
+                'Unresolved single or pair contradicted prevents selection; no_interaction cannot cancel a '
+                'single conflict. Unknown with a discriminating test remains eligible. Resolution basis must '
+                'identify an endpoint use_id and quote its existing scientific field in full. At round1 compare '
+                'previous_candidates and the actual previous_comparison: do not erase an unresolved conflict by '
+                'relabeling it. A claimed repair must quote a changed corresponding endpoint field; unchanged '
+                'pre-existing valid resolutions may remain. A retained old conflict cannot become no_interaction. '
+                'Structural field changes do not establish scientific sufficiency; evaluate that independently. ')
+            instruction += ("Report the assigned candidate's unresolved conditions without making a final decision."
+                if single else 'Stop if neither candidate is eligible.')
         return self._call(system=_REVIEWER_SYSTEM, operation='compare_hypotheses',
             response_task=response_task, assessment_records=assessment_records, response_attempt=response_attempt,
-            response_repair=response_repair, preview=preview, contract=comparison_contract(composition=composition), inputs=dict(anchor=anchor, evidence_view=evidence_view,
-                candidates=candidates, revision_round=candidates['revision_round'],
+            response_repair=response_repair, preview=preview, contract=comparison_contract(composition=composition),
+            inputs=dict(anchor=anchor, evidence_view=evidence_view, candidates=candidates,
+                revision_round=candidates['revision_round'],
                 candidate_refs={c['candidate_id']: _digest(c) for c in candidates['candidates']}, **parents),
-            instruction=('The fixed response_task limits this call to its assigned candidate or joint decision; '
-                'the complete common materials remain available. Follow its response_contract exactly. '
-                if response_task is not None and response_task['task_id'] != 'full' else '') +
-                'Independently check every adopted material use for both candidates against the original '
-                'conditions, supporting relations and counterevidence. Assess both under the exact same supplied '
-                'Rubrics criteria and choose by explained scientific merits, not list order. Unknown is allowed '
-                'with verification; do not call an untested prediction contradicted. An unresolved contradicted '
-                'adopted mechanism cannot be selected. A resolution must quote an actual existing target_context, '
-                'adaptation or claim field in full; an enum cannot invent a repair. Select one eligible candidate, '
-                'request one targeted revision of exactly one candidate only at revision_round=0, or stop. '
-                'Copy each candidate_sha256 from candidate_refs; never calculate or guess a hash. '
-                'The comparison concerns hypotheses before method expansion, not final Proposal quality.' +
-                (' Independently check EVERY ORDERED pair of distinct adopted use IDs, even when absent from '
-                 'author interactions; one-use candidates have []. Explain no_interaction concretely with '
-                 'affected_condition=null and resolution=none. Otherwise copy the to-use source_condition exactly '
-                 'and preserve Evidence from both endpoints. Unresolved single or pair contradicted prevents selection; '
-                 'no_interaction cannot cancel a single conflict. Unknown with a discriminating test remains eligible. '
-                 'Resolution basis must identify an endpoint use_id and quote its existing scientific field in full. '
-                 'At round1 compare previous_candidates and the actual previous_comparison: do not erase an unresolved '
-                 'conflict by relabeling it. A claimed repair must quote a changed corresponding endpoint field; '
-                 'unchanged pre-existing valid resolutions may remain. A retained old conflict cannot become '
-                 'no_interaction. Structural field changes do not establish scientific sufficiency; evaluate that '
-                 'independently and stop if neither candidate is eligible.' if composition else ''))
+            instruction=instruction)
 
     @staticmethod
     def _contract(rules):

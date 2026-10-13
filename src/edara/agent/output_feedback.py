@@ -141,7 +141,7 @@ def corrected_output_prompt(prompt, feedback, repair, role, *, previous=None):
     from .proposal_delivery_admission import response_body
     response = response_body(prompt)
     if response is not None:
-        from .proposal_response_protocol import VERSION, DELIVERY_V2
+        from .proposal_response_protocol import VERSION, DELIVERY_V2, DELIVERY_V3
         correction['context_version'] = VERSION
         if previous is not None:
             correction['previous_output' if isinstance(previous, dict) else 'previous_invalid_text'] = previous
@@ -153,7 +153,7 @@ def corrected_output_prompt(prompt, feedback, repair, role, *, previous=None):
             'Change only allowed_paths or their descendants; root diagnostics do not authorize rewriting the full draft. '
             'Do not invent missing evidence, identifiers, status or experimental results. '
             'This is the stage\'s single remedy shared with truncation regeneration.')
-        if (response.get('response_delivery', {}).get('schema_version') == DELIVERY_V2
+        if (response.get('response_delivery', {}).get('schema_version') in {DELIVERY_V2, DELIVERY_V3}
                 and not isinstance(previous, dict)):
             correction['mode'] = 'regenerate_no_complete_object'
             correction['instruction'] = (

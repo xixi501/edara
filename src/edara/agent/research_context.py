@@ -403,7 +403,15 @@ class NativeResearchContext:
         result = index.query(MemoryQuery(view.state_ref, role, scope, query_text, required, limit=80))
         scoped = MemoryResult(result.query, result.index_sha256,
             tuple(hit for hit in result.hits if hit.source_ref.sha256 in allowed), result.retrieval_mode)
-        limit = context_budget_for_role(view, role)['input_limit']
+        from .proposal_delivery_admission import response_body
+        from .proposal_response_protocol import DELIVERY_V3
+        response = response_body(prompt)
+        maximum = response is not None and response.get('response_delivery', {}).get('schema_version') == DELIVERY_V3
+        if maximum:
+            from .model_capacity import maximum_context_budget
+            limit = maximum_context_budget(view, role)['input_limit']
+        else:
+            limit = context_budget_for_role(view, role)['input_limit']
         configured_target = read_model_authorization(view)['roles'][role].get('context_batch_target', 6000)
         optional_target = max(1, min(configured_target, limit // 4))
         if input_limit is not None:
@@ -590,7 +598,11 @@ def validate_native_context_transition(view, batch):
         retrieval_text = (render_wire_body(retrieval_body, encoding=capsule['wire_encoding'])[0] if capsule['schema_version'] == CAPSULE_V5_SCHEMA else
             render_body(retrieval_body, references=capsule['query_encoding']=='references'))
         retrieval_count = request_token_upper_bound([{'role':'user','content':retrieval_text}])
-        configured = context_budget_for_role(view, role)['input_limit']
+        if request.get('capacity_decision') is not None:
+            from .model_capacity import maximum_context_budget
+            configured = maximum_context_budget(view, role)['input_limit']
+        else:
+            configured = context_budget_for_role(view, role)['input_limit']
         if (capsule.get('schema_version') not in {CAPSULE_V4_SCHEMA, CAPSULE_V5_SCHEMA}
                 or capsule.get('retrieval_token_count') != retrieval_count
                 or capsule.get('retrieval_token_limit') != configured

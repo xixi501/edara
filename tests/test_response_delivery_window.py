@@ -20,6 +20,7 @@ def body(revision=0):
 
 
 def setup(monkeypatch, revisions, phases=None):
+    monkeypatch.setattr('edara.agent.proposal_response_protocol.delivery_version', lambda view: DELIVERY)
     view = View(monkeypatch, [(op(i, 'changed-skill-'+str(i)),
         'received' if phases is None else phases[i], json.dumps(body(rev)))
         for i, rev in enumerate(revisions)])

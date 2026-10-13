@@ -649,6 +649,11 @@ def managed_context(view, operation, *, system, prompt):
 
 
 def validate_managed_request(view, request, captured):
+    if request.get('capacity_decision') is not None:
+        # Future maximum-capacity requests recapture complete sources. Historical
+        # input-management resolutions keep their original request authority.
+        from .output_context import validate_request
+        return validate_request(view, request, captured)
     from .context_regeneration_encoding import validate_request as validate_encoding
     if validate_encoding(view, request, captured):
         return True
@@ -770,7 +775,14 @@ def suspend(store, turn, prepared_ref, error):
     invocation = prepared['invocation']
     detail = error.management
     role = detail.get('role', 'proposer')
-    budget = context_budget_for_role(view, role)
+    from .proposal_delivery_admission import response_body
+    from .proposal_response_protocol import DELIVERY_V3
+    response = response_body(detail.get('prompt', ''))
+    if response is not None and response.get('response_delivery', {}).get('schema_version') == DELIVERY_V3:
+        from .model_capacity import maximum_context_budget
+        budget = maximum_context_budget(view, role)
+    else:
+        budget = context_budget_for_role(view, role)
     snapshot = detail.get('snapshot')
     sources = [] if snapshot is None else sorted({r['sha256'] for r in snapshot['source_refs']})
     required = [] if snapshot is None else sorted(snapshot['required_ids'])
@@ -995,7 +1007,15 @@ def validate_transition(view, batch):
                 or not plan['operation_id'].startswith(invocation['invocation_id'] + ':')):
             raise StateStoreError('Context suspension differs from its unfinished scientific execution.')
         from .model_budget_state import context_budget_for_role
-        if plan['budget'] != context_budget_for_role(view, plan['role']):
+        from .proposal_delivery_admission import response_body
+        from .proposal_response_protocol import DELIVERY_V3
+        response = response_body(plan['prompt'])
+        if response is not None and response.get('response_delivery', {}).get('schema_version') == DELIVERY_V3:
+            from .model_capacity import maximum_context_budget
+            expected_budget = maximum_context_budget(view, plan['role'])
+        else:
+            expected_budget = context_budget_for_role(view, plan['role'])
+        if plan['budget'] != expected_budget:
             raise StateStoreError('Context plan changed the frozen request budget.')
         from .design_context_coverage import goal_context
         if plan['research_goal'] != goal_context(view):

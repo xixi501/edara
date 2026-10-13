@@ -303,10 +303,12 @@ class JournalModelTransport:
         return self._obtain_once(self.last_call_id)
 
     @contextmanager
-    def _recovery_response_timeout(self, record):
+    def _recovery_response_timeout(self, record, request=None):
         from .work_continuation import response_timeout
         original = self.client.timeout
-        self.client.timeout = response_timeout(self.journal.store.view(), record, original)
+        decision = None if request is None else request.get('capacity_decision')
+        self.client.timeout = (decision['timeout_seconds'] if decision is not None else
+            response_timeout(self.journal.store.view(), record, original))
         try:
             yield
         finally:
@@ -318,7 +320,8 @@ class JournalModelTransport:
         client = self.client
         from edara.llm.request_wire import ASCII_JSON, encode_request_payload
         previous = (client.billing_prompt_token_upper_bound, client.billing_completion_token_upper_bound,
-                    getattr(client, "request_wire_encoding", ASCII_JSON))
+                    getattr(client, "request_wire_encoding", ASCII_JSON),
+                    getattr(client, "request_capacity_decision", None))
         try:
             from .review_cycle import for_operation as cycle_operation
             cycle = cycle_operation(self.journal.store.view(), request['operation_id'])
@@ -326,6 +329,12 @@ class JournalModelTransport:
             if cycle is not None:
                 client.billing_prompt_token_upper_bound = cycle['input_bound']
                 client.billing_completion_token_upper_bound = request['parameters']['max_tokens']
+            decision = request.get('capacity_decision')
+            client.request_capacity_decision = decision
+            if decision is not None:
+                client.request_wire_encoding = decision['request_wire_encoding']
+                client.billing_prompt_token_upper_bound = decision['billing_input_token_upper_bound']
+                client.billing_completion_token_upper_bound = decision['billing_output_token_limit']
             identifier = None if recovery is None else recovery.row()['reservation_id']
             if identifier is not None and self.ledger is not None:
                 attempts = {item['reservation_id']: item for item in self.ledger.receipt()['attempts']}
@@ -339,12 +348,15 @@ class JournalModelTransport:
                             or attempt['input_token_upper_bound'] < len(encode_request_payload(payload, client.request_wire_encoding)) + 1024
                             or attempt['output_token_limit'] < parameters['max_tokens']):
                         raise StateStoreError('Saved reservation cannot cover its captured request.')
+                    if decision is not None and (attempt['input_token_upper_bound'] != decision['billing_input_token_upper_bound']
+                            or attempt['output_token_limit'] != decision['billing_output_token_limit']):
+                        raise StateStoreError('Saved maximum-capacity reservation differs from its original decision.')
                     client.billing_prompt_token_upper_bound = attempt['input_token_upper_bound']
                     client.billing_completion_token_upper_bound = attempt['output_token_limit']
             yield
         finally:
             (client.billing_prompt_token_upper_bound, client.billing_completion_token_upper_bound,
-             client.request_wire_encoding) = previous
+             client.request_wire_encoding, client.request_capacity_decision) = previous
 
     def _obtain_once(self, call_id: str) -> tuple[str, dict[str, int] | None]:
         from .method_document_recovery import excluded_calls
@@ -459,7 +471,7 @@ class JournalModelTransport:
             # parsing or reconciling its price ledger. Errors remain errors.
             from edara.errors import LLMError
             try:
-                with self._saved_billing_bounds(request, recovery), self._recovery_response_timeout(record):
+                with self._saved_billing_bounds(request, recovery), self._recovery_response_timeout(record, request):
                     self.client.chat(request["messages"], max_tokens=parameters["max_tokens"],
                         temperature=parameters["temperature"], json_mode=True,
                         request_options_override=parameters["request_options"], response_observer=capture,
@@ -890,8 +902,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         response_seed = None
         if response is not None:
             response['response_delivery'] = response_progress(view, operation, response)
-            from .proposal_response_protocol import DELIVERY_V2, REQUEST_REPRESENTATION
-            if response['response_delivery']['schema_version'] == DELIVERY_V2:
+            from .proposal_response_protocol import DELIVERY_V2, DELIVERY_V3, REQUEST_REPRESENTATION
+            if response['response_delivery']['schema_version'] in {DELIVERY_V2, DELIVERY_V3}:
                 response['request_representation'] = REQUEST_REPRESENTATION
             from .engineering_repair import seed_for_invocation
             from .proposal_repair_seed import RESPONSE_SEED, response_seed_input
@@ -900,6 +912,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 response_seed = seed
                 response['development_feedback'] = response_seed_input(view, seed)
             prompt = json.dumps(response, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+        response_version = None if response is None else response.get('response_delivery', {}).get('schema_version')
         from .research_revision import revision_system
         if _operation is None or response is not None and response.get('response_task', {}).get('task_id') in {'h1', 'h2', 'joint'}:
             system = revision_system(view, self._operation_prefix, system, role=self.role)
@@ -955,7 +968,7 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                     capacity_feedback = {'call_ids': [plan['call_id']]}
                     if plan['implementation'] == 'context-manager/v8':
                         from .output_context import regeneration_prompt
-                        prompt = regeneration_prompt(view, plan)
+                        prompt = regeneration_prompt(view, plan, response_version=response_version)
         if feedback is not None:
             from .output_composition import reuse_output
             reused = reuse_output(view,feedback,role=self.role,ordinal=self._ordinal,
@@ -974,8 +987,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             prompt = corrected_output_prompt(prompt, feedback, request, self.role,
                                                previous=previous_output(view, feedback))
             response = response_body(prompt)
-            from .proposal_response_protocol import DELIVERY_V2
-            if response is not None and response.get('response_delivery', {}).get('schema_version') == DELIVERY_V2:
+            from .proposal_response_protocol import DELIVERY_V2, DELIVERY_V3
+            if response is not None and response.get('response_delivery', {}).get('schema_version') in {DELIVERY_V2, DELIVERY_V3}:
                 prior = view.get('model_calls', feedback['call_ids'][-1])
                 prior_request = view.read_object(ObjectRef.parse(prior['request_ref']))
                 prior_body = response_body(scientific_prompt(view, prior_request))
@@ -993,9 +1006,11 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             from .research_memory import ContextBudgetExceeded
             from .context_management import managed_context
             try:
-                context = _captured or managed_context(journal.store.view(), operation, system=system, prompt=prompt)
+                from .proposal_response_protocol import DELIVERY_V3
+                context = _captured or (None if response_version == DELIVERY_V3 else
+                    managed_context(journal.store.view(), operation, system=system, prompt=prompt))
                 if context is None:
-                    context = context_for(journal.store.view(), operation)
+                    context = context_for(journal.store.view(), operation, response_version=response_version)
                 if context is None:
                     context = self.context_factory(journal.store.view(), role=self.role, system=system,
                                                    prompt=prompt, identity=self.transport.identity)
@@ -1020,12 +1035,14 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             managed = False
             input_managed = False
             from .context_regeneration_encoding import context as reencoded_context, SCHEMA as ENCODING_RESOLUTION
-            encoded = reencoded_context(journal.store.view(), operation, system=system, prompt=prompt)
+            from .proposal_response_protocol import DELIVERY_V3
+            encoded = (None if response_version == DELIVERY_V3 else
+                reencoded_context(journal.store.view(), operation, system=system, prompt=prompt))
             if encoded is not None:
                 input_managed = True
                 managed = context == encoded
             from .context_management import merged_prompt
-            for key, ref in journal.store.view().references('context_plans'):
+            for key, ref in (() if response_version == DELIVERY_V3 else journal.store.view().references('context_plans')):
                 plan = journal.store.read_object(ref)
                 if (plan['cause'] == 'input_capacity' and plan['operation_id'] == operation and plan['system'] == system and plan['prompt'] == prompt
                         and journal.store.view().reference('context_resolutions', key) is not None):
@@ -1034,57 +1051,69 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                     input_managed = True
                     managed = context_query(context) == merged_prompt(journal.store.view(), ref)
             if ':output:' in operation and not input_managed:
-                managed = (context_query(context) == context_query(context_for(journal.store.view(), operation))
-                           and scientific_prompt(journal.store.view(), {'operation_id': operation}) == prompt)
+                managed = (context_query(context) == context_query(context_for(journal.store.view(), operation, response_version=response_version))
+                           and scientific_prompt(journal.store.view(), {'operation_id': operation}, response_version=response_version) == prompt)
             if (context["role"] != self.role or context["messages"][0]["content"] != system
                     or not (managed or prompt_matches(context, prompt))):
                 raise StateStoreError("Research prompt differs from its captured operation context.")
         from .model_budget_state import repair_parameters, affordable_parameters
         response_request = response_body(prompt)
-        from .proposal_response_protocol import DELIVERY_V2
-        modern_response = response_request is not None and response_request.get('response_delivery', {}).get('schema_version') == DELIVERY_V2
-        parameters = (request['parameters'] if existing is not None else
-            repair_parameters(journal.store.view(),self.parameters,role=self.role,
-                feedback=capacity_feedback or feedback,
-                **({'attempted_context': context} if modern_response else {})))
-        if existing is None:
-            if prepared is not None and prepared['invocation']['capability_id'] in {'science.review','science.clarify','science.adjudicate'}:
-                parameters=dict(parameters,max_tokens=16384,request_options=dict(parameters['request_options'],stream=True))
-            if _proposal_max_tokens is not None:
-                parameters = dict(parameters, max_tokens=(_proposal_max_tokens if self.output_capacity() is not None else min(parameters['max_tokens'], _proposal_max_tokens)))
-            parameters = affordable_parameters(self.transport,context,operation,parameters,
-                default_limit=self.parameters['max_tokens'])
-            capacity = self.output_capacity()
-            if capacity is not None:
-                available = capacity['model_context_window'] - context['token_count'] - capacity['safety_margin']
-                parameters['max_tokens'] = min(parameters['max_tokens'], available, capacity['max_output_tokens'])
-                if parameters['max_tokens'] <= 0:
-                    from .proposal_composition import PartCapacityUnavailable
-                    raise PartCapacityUnavailable('No output space remains after the complete required input.')
+        from .proposal_response_protocol import DELIVERY_V2, DELIVERY_V3
+        modern_response = response_request is not None and response_request.get('response_delivery', {}).get('schema_version') in {DELIVERY_V2, DELIVERY_V3}
+        maximum_response = (response_request is not None and
+            response_request.get('response_delivery', {}).get('schema_version') == DELIVERY_V3)
+        capacity_decision = request.get('capacity_decision') if existing is not None else None
+        if existing is None and maximum_response:
+            from .model_budget_state import plan_request_capacity, ModelBudgetExceeded
+            try:
+                planned = plan_request_capacity(self.transport, context, operation, self.parameters)
+            except ModelBudgetExceeded as error:
+                from .proposal_composition import PartCapacityUnavailable
+                raise PartCapacityUnavailable(str(error)) from error
+            parameters, capacity_decision = planned['parameters'], planned['capacity_decision']
+        else:
+            parameters = (request['parameters'] if existing is not None else
+                repair_parameters(journal.store.view(),self.parameters,role=self.role,
+                    feedback=capacity_feedback or feedback,
+                    **({'attempted_context': context} if modern_response else {})))
+            if existing is None:
+                if prepared is not None and prepared['invocation']['capability_id'] in {'science.review','science.clarify','science.adjudicate'}:
+                    parameters=dict(parameters,max_tokens=16384,request_options=dict(parameters['request_options'],stream=True))
                 if _proposal_max_tokens is not None:
-                    body = json.loads(prompt).get('inputs', {})
-                    meta = body.get('composition', body.get('review_composition', {}))
-                    action = meta.get('work_progress', {}).get('action', '')
-                    if 'expand_output/' in action:
-                        ids = []
-                        for key in reversed(self.call_ids):
-                            prior_call = view.get('model_calls', key)
-                            prior_request = view.read_object(ObjectRef.parse(prior_call['request_ref']))
-                            source_body = json.loads(scientific_prompt(view, prior_request)).get('inputs', {})
-                            source_meta = source_body.get('composition', source_body.get('review_composition', {}))
-                            if all(source_meta.get(k) == meta.get(k) for k in ('root_sha256', 'node_id')):
-                                ids = [key]
-                                break
-                        if not ids and 'composition' in body:
-                            seed = self.proposal_repair_seed()
-                            ids = [] if seed is None else [e['row']['call_id'] for e in seed['entries']
-                                if e['row']['node_id'] == meta.get('node_id')]
-                        if ids:
-                            prior_call = view.get('model_calls', ids[-1])
-                            prior_request = view.read_object(ObjectRef.parse(prior_call['request_ref']))
-                            if parameters['max_tokens'] <= prior_request['parameters']['max_tokens']:
-                                from .proposal_composition import PartCapacityUnavailable
-                                raise PartCapacityUnavailable('No larger output fits the complete input and remaining budget.')
+                    parameters = dict(parameters, max_tokens=(_proposal_max_tokens if self.output_capacity() is not None else min(parameters['max_tokens'], _proposal_max_tokens)))
+                parameters = affordable_parameters(self.transport,context,operation,parameters,
+                    default_limit=self.parameters['max_tokens'])
+                capacity = self.output_capacity()
+                if capacity is not None:
+                    available = capacity['model_context_window'] - context['token_count'] - capacity['safety_margin']
+                    parameters['max_tokens'] = min(parameters['max_tokens'], available, capacity['max_output_tokens'])
+                    if parameters['max_tokens'] <= 0:
+                        from .proposal_composition import PartCapacityUnavailable
+                        raise PartCapacityUnavailable('No output space remains after the complete required input.')
+                    if _proposal_max_tokens is not None:
+                        body = json.loads(prompt).get('inputs', {})
+                        meta = body.get('composition', body.get('review_composition', {}))
+                        action = meta.get('work_progress', {}).get('action', '')
+                        if 'expand_output/' in action:
+                            ids = []
+                            for key in reversed(self.call_ids):
+                                prior_call = view.get('model_calls', key)
+                                prior_request = view.read_object(ObjectRef.parse(prior_call['request_ref']))
+                                source_body = json.loads(scientific_prompt(view, prior_request)).get('inputs', {})
+                                source_meta = source_body.get('composition', source_body.get('review_composition', {}))
+                                if all(source_meta.get(k) == meta.get(k) for k in ('root_sha256', 'node_id')):
+                                    ids = [key]
+                                    break
+                            if not ids and 'composition' in body:
+                                seed = self.proposal_repair_seed()
+                                ids = [] if seed is None else [e['row']['call_id'] for e in seed['entries']
+                                    if e['row']['node_id'] == meta.get('node_id')]
+                            if ids:
+                                prior_call = view.get('model_calls', ids[-1])
+                                prior_request = view.read_object(ObjectRef.parse(prior_call['request_ref']))
+                                if parameters['max_tokens'] <= prior_request['parameters']['max_tokens']:
+                                    from .proposal_composition import PartCapacityUnavailable
+                                    raise PartCapacityUnavailable('No larger output fits the complete input and remaining budget.')
 
         if _proposal_max_tokens is not None:
             if existing is None and capacity_feedback is not None:
@@ -1111,13 +1140,13 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             from .proposal_delivery_admission import check_response_attempt
             check_response_attempt(view, response_body(prompt), parameters)
             check_response_capacity(view, operation, prompt, context)
-            capacity_adjustment = actual_capacity_audit(view, parameters, role=self.role,
-                feedback=capacity_feedback)
+            capacity_adjustment = (None if capacity_decision is not None else
+                actual_capacity_audit(view, parameters, role=self.role, feedback=capacity_feedback))
         else:
             capacity_adjustment = request.get('parameter_adjustment')
         return dict(mode='new' if existing is None else 'saved', operation=operation,
             original_operation=original_operation, system=system, prompt=prompt, context=context,
-            parameters=parameters, parameter_adjustment=capacity_adjustment,
+            parameters=parameters, parameter_adjustment=capacity_adjustment, capacity_decision=capacity_decision,
             existing=existing, feedback=feedback,
             source_state_ref=None if prepared is None else prepared['invocation']['source_state_ref'])
 
@@ -1130,6 +1159,10 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         operation = f'{self._operation_prefix}:model:{self.role}:{ordinal}'
         method = self.preview_call if preview else self.call
         return method(system=system, prompt=prompt, _operation=operation)
+
+    def proposal_response_delivery_version(self):
+        from .proposal_response_protocol import delivery_version
+        return delivery_version(self.transport.journal.store.view())
 
     def proposal_response_recovery_enabled(self):
         from .proposal_response_protocol import recovery_enabled
@@ -1150,8 +1183,13 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
             result['reuse'] = plan['reused'][2]
             return result
         context, parameters = plan['context'], plan['parameters']
-        from .model_budget_state import context_budget_for_role
-        budget = context_budget_for_role(self.transport.journal.store.view(), self.role)
+        decision = plan['capacity_decision']
+        if decision is not None:
+            budget = dict(decision['capability'], input_limit=decision['input_limit'])
+            result['capacity_decision'] = decision
+        else:
+            from .model_budget_state import context_budget_for_role
+            budget = context_budget_for_role(self.transport.journal.store.view(), self.role)
         result.update(system=plan['system'], prompt=plan['prompt'], context=context,
             parameters=parameters, parameter_adjustment=plan['parameter_adjustment'],
             request_sha256=research_request_sha256(self.transport.identity, context['messages']),
@@ -1160,6 +1198,9 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
                 model_context_window=budget['model_context_window'], output_tokens=parameters['max_tokens'],
                 safety_margin=budget['safety_margin'],
                 remaining_input=budget['input_limit']-context['token_count'], future_remedy='conditional'))
+        if decision is not None:
+            result['capacity']['capture_input_limit'] = decision['capture_input_limit']
+            result['capacity']['limiting_factors'] = decision['limiting_factors']
         return result
 
     def call(self, *, system: str, prompt: str, _operation=None, _captured=None, _proposal_max_tokens=None):
@@ -1181,7 +1222,8 @@ is injected so retrieval, tokenizer and required sources remain run-configured.
         if _proposal_max_tokens is not None:
             self.last_request_max_tokens = parameters['max_tokens']
         call_id = (journal.prepare(plan['operation'], context, parameters=parameters,
-            parameter_adjustment=plan['parameter_adjustment']) if plan['mode'] == 'new'
+            parameter_adjustment=plan['parameter_adjustment'],
+            **({'capacity_decision': plan['capacity_decision']} if plan['capacity_decision'] is not None else {})) if plan['mode'] == 'new'
             else plan['existing']['call_id'])
         self.last_receipt = None
         self.last_usage = None

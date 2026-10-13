@@ -539,6 +539,9 @@ def fixed_comparison(skill, *, anchor, evidence_view, candidates, parents):
     from .research_memory import ContextBudgetExceeded
     from .output_feedback import ModelOutputError
     reviewer, model = skill.reviewer, skill.reviewer.model
+    from .proposal_response_protocol import DELIVERY_V3
+    version = getattr(model, 'proposal_response_delivery_version', None)
+    maximum = callable(version) and version() == DELIVERY_V3
     enabled = getattr(model, 'proposal_response_recovery_enabled', None)
     if not callable(enabled) or not enabled():
         return None
@@ -558,11 +561,12 @@ def fixed_comparison(skill, *, anchor, evidence_view, candidates, parents):
     if not fixed and len(full) == 1:
         try:
             complete = latest['classification']['kind'] in {'complete', 'final_missing'}
-            if not complete:
+            if not complete and not maximum:
                 require_growth_authorization(model, latest['request']['parameters']['max_tokens'])
             preview = reviewer.compare_hypotheses(anchor=anchor, evidence_view=evidence_view,
                 candidates=candidates, **parents, preview=True)
-            target = min(65536, 2 * latest['request']['parameters']['max_tokens'])
+            previous_limit = latest['request']['parameters']['max_tokens']
+            target = previous_limit + 1 if maximum else min(65536, 2 * previous_limit)
             if complete or preview['parameters']['max_tokens'] >= target and target > latest['request']['parameters']['max_tokens']:
                 return None
         except (PartCapacityUnavailable, ContextBudgetExceeded):
@@ -625,9 +629,11 @@ def fixed_comparison(skill, *, anchor, evidence_view, candidates, parents):
                 response_attempt=reason, response_repair=repair)
             try:
                 if kind == 'expand_output':
-                    require_growth_authorization(model, reason['previous_output_limit'])
+                    if not maximum:
+                        require_growth_authorization(model, reason['previous_output_limit'])
                     preview = reviewer.compare_hypotheses(**arguments, preview=True)
-                    target = min(65536, 2 * reason['previous_output_limit'])
+                    target = (reason['previous_output_limit'] + 1 if maximum else
+                              min(65536, 2 * reason['previous_output_limit']))
                     if preview['parameters']['max_tokens'] < target or target <= reason['previous_output_limit']:
                         raise PartCapacityUnavailable('No complete enlarged fixed-task envelope fits.')
                 reviewer.compare_hypotheses(**arguments)

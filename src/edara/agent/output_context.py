@@ -38,7 +38,7 @@ def operation_for(view, operation):
     return operation + ':output:' + ref.sha256
 
 
-def regeneration_prompt(view, plan):
+def regeneration_prompt(view, plan, *, response_version=None):
     """Explicit prospective retry metadata; scientific inputs remain complete."""
     if plan['implementation'] != 'context-manager/v8':
         return plan['prompt']
@@ -46,6 +46,11 @@ def regeneration_prompt(view, plan):
     from .proposal_response_protocol import REQUEST_REPRESENTATION
     from .contracts import canonical_json_bytes
     body = json.loads(plan['prompt'])
+    from .proposal_response_protocol import DELIVERY_V3
+    if response_version == DELIVERY_V3:
+        from .proposal_delivery_admission import response_progress
+        body['response_delivery'] = dict(body.get('response_delivery', {}), schema_version=DELIVERY_V3)
+        body['response_delivery'] = response_progress(view, plan['operation_id'], body)
     call = view.get('model_calls', plan['call_id'])
     request = view.read_object(ObjectRef.parse(call['request_ref']))
     body['request_representation'] = REQUEST_REPRESENTATION
@@ -56,7 +61,7 @@ def regeneration_prompt(view, plan):
     return canonical_json_bytes(body).decode().strip()
 
 
-def context_for(view, operation, *, limit=None):
+def context_for(view, operation, *, limit=None, response_version=None):
     if ':output:' not in operation:
         return None
     original, sha = operation.rsplit(':output:', 1)
@@ -74,7 +79,8 @@ def context_for(view, operation, *, limit=None):
     first = min(prior, key=lambda item: item[1]['state_ref']['sequence'])[1]
     snapshot = capsule_body(first['snapshot'])
     from .proposal_delivery_admission import response_body
-    parsed = response_body(regeneration_prompt(view, plan) if plan['implementation'] == 'context-manager/v8' else first['prompt'])
+    parsed = response_body(regeneration_prompt(view, plan, response_version=response_version)
+        if plan['implementation'] == 'context-manager/v8' else first['prompt'])
     if parsed is not None:
         # Keep the complete original capsule once, with its JSON query decoded
         # as data instead of nesting and re-escaping the whole request string.
@@ -82,6 +88,10 @@ def context_for(view, operation, *, limit=None):
     prompt = canonical_json_bytes(dict(original_request=snapshot,
         output_instruction=INSTRUCTION)).decode().strip()
     from .research_memory import ContextBudgetExceeded
+    from .proposal_response_protocol import DELIVERY_V3
+    if response_version == DELIVERY_V3:
+        from .model_capacity import maximum_context_budget
+        plan = dict(plan, budget=maximum_context_budget(view, plan['role']))
     try:
         return capsule(view, plan, system=plan['system'], prompt=prompt, limit=limit)
     except ContextBudgetExceeded as error:
@@ -99,7 +109,9 @@ def context_for(view, operation, *, limit=None):
 def validate_request(view, request, captured):
     if ':output:' not in request['operation_id']:
         return False
-    if context_for(view, request['operation_id']) != captured:
+    from .proposal_response_protocol import DELIVERY_V3
+    version = DELIVERY_V3 if request.get('capacity_decision') is not None else None
+    if context_for(view, request['operation_id'], response_version=version) != captured:
         raise StateStoreError('Output regeneration changed its original input or instruction.')
     return True
 
@@ -204,7 +216,7 @@ def scientific_suffix(operation):
     return operation.split(':model:', 1)[1].split(':output:', 1)[0]
 
 
-def scientific_prompt(view, request):
+def scientific_prompt(view, request, *, response_version=None):
     """Original binding for consumers; actual messages remain in the capsule."""
     from .research_memory import context_query
     operation = request['operation_id']
@@ -216,7 +228,11 @@ def scientific_prompt(view, request):
         plan = view.read_object(ref)
         if plan['operation_id'] != original or plan['cause'] != 'output_truncated':
             raise StateStoreError('Managed scientific request changed its operation.')
-        return regeneration_prompt(view, plan)
+        from .proposal_response_protocol import DELIVERY_V3
+        version = DELIVERY_V3 if request.get('capacity_decision') is not None else response_version
+        return regeneration_prompt(view, plan, response_version=version)
+    if request.get('capacity_decision') is not None:
+        return context_query(request)
     for key, ref in view.references('context_plans'):
         plan = view.read_object(ref)
         if (plan['cause'] == 'input_capacity' and plan['operation_id'] == operation

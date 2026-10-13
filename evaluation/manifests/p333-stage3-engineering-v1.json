@@ -26,6 +26,7 @@
     "relevant_dependencies_atomic_stale": true,
     "required_conditions_and_counterevidence": true,
     "run_scoped_parser_cache": true,
+    "source_bytes_match_git": true,
     "stage1_stage2_behavior_regression": true,
     "stage3_contracts": true,
     "targeted_feature_registry": true,
@@ -35,8 +36,8 @@
   "clean_install": {
     "actual_paid_cost_microusd": 0,
     "core_packages_checked": 56,
-    "evidence_file": "p333-stage3-wheel-release.json",
-    "evidence_sha256": "32b71158ae07f69a3ba8c7d068892f4a1b86390a019dc2783602b8aa5be4c1c5",
+    "evidence_file": "p333-stage3-wheel-verified.json",
+    "evidence_sha256": "e5a1aba27420a48fdbaf9eb3b4afbf8aa6b3b2d2a5cdd33d15c84bf50d6158de",
     "held_microusd": 0,
     "profiles": [
       {
@@ -45,7 +46,7 @@
         "receipts": 6,
         "reviews": 4,
         "run_consistency": true,
-        "run_id": "95cce67cde624497b9b3731234a7103e",
+        "run_id": "9fa38dd45b924ab29969ee137165bcf2",
         "zero_send_replay": true
       },
       {
@@ -54,7 +55,7 @@
         "receipts": 6,
         "reviews": 4,
         "run_consistency": true,
-        "run_id": "6d77eaf927de43f18264feef534729cd",
+        "run_id": "d4cd7dd39d0c479c9ba5b86a681c3e0f",
         "zero_send_replay": true
       },
       {
@@ -63,7 +64,7 @@
         "receipts": 4,
         "reviews": 0,
         "run_consistency": true,
-        "run_id": "79ee8d2be6f14dc8b7ae3173ee1ffb73",
+        "run_id": "38ef061e41c94b4abc0ccd9fcac276b8",
         "zero_send_replay": true
       },
       {
@@ -72,15 +73,15 @@
         "receipts": 5,
         "reviews": 3,
         "run_consistency": true,
-        "run_id": "159f95614ea84bd880f0a0fbb22458b2",
+        "run_id": "f2fb52ac62784d1bb44fb6fe91261d86",
         "zero_send_replay": true
       }
     ],
     "simulated_spent_microusd": 2280,
-    "source_environment_fingerprint": "32e9532bf347ab334b1b580ccd88a2043ed3759b31f3d130e9634a0e429936a2",
+    "source_environment_fingerprint": "62d37eafb81796418f576ccd5175bb0813100a0839a9fefe34a55e1437a80679",
     "sqlite_integrity": true,
     "wheel_name": "e_dara_autoresearch-0.1.0-py3-none-any.whl",
-    "wheel_sha256": "61370ac419a9bede0c6f588e763f189007605126749021ba3807dbed13ccca6a"
+    "wheel_sha256": "5e13dd6be463ec8da46805ee1ca4f929fdf18fb8e12c539b238ebc60d99db032"
   },
   "date": "2026-10-14",
   "evidence_policy": "Main full regression and subsequent targeted repairs are separate source-bound batches, not one failure-free full run. Generated originals, prior failures, external result files and immutable simulation runs are retained.",
@@ -130,6 +131,7 @@
     "environment_boundary": "Separate Python 3.12.12 parser environment; explicit resources; offline during parsing.",
     "evidence_file": "p333-stage3-parser-final/docling-evidence.json",
     "evidence_sha256": "e7a6427ec48c5bb3005b4c085cb56a42455b5b21fd1fa2db44bc1e1761f28e97",
+    "final_installed_run_id": "f2fb52ac62784d1bb44fb6fe91261d86",
     "ocr_languages": [
       "english"
     ],
@@ -148,8 +150,17 @@
   },
   "schema_version": "edara.framework-stage3-engineering/v1",
   "scope": "Offline engineering with real local PDF parsing; remote literature, Decisions and scientific models are deterministic fixtures.",
+  "source_byte_normalization": {
+    "change": "Inherited CRLF working bytes normalized to the existing LF Git objects; no committed source behavior changed. Earlier wheels and runs remain preserved.",
+    "files": [
+      "src/edara/framework/ports.py",
+      "src/edara/framework/domain/__init__.py"
+    ],
+    "final_wheel_revalidated": true,
+    "previous_runtime_fingerprint": "32e9532bf347ab334b1b580ccd88a2043ed3759b31f3d130e9634a0e429936a2"
+  },
   "source_commit": "d65dd5de1eb636e75b9ea4f1e645636a1eefef55",
-  "source_environment_fingerprint": "32e9532bf347ab334b1b580ccd88a2043ed3759b31f3d130e9634a0e429936a2",
+  "source_environment_fingerprint": "62d37eafb81796418f576ccd5175bb0813100a0839a9fefe34a55e1437a80679",
   "validation_batches": [
     {
       "errors": 0,

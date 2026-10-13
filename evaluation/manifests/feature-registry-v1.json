@@ -16082,146 +16082,14 @@
         },
         "metrics": [
           {
-            "evidence_field": "checks.stage3_contracts",
-            "metric_id": "stage3_contracts",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.four_provider_raw_protocols",
-            "metric_id": "four_provider_raw_protocols",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.raw_before_normalization",
-            "metric_id": "raw_before_normalization",
-            "operator": "eq",
-            "target": true
-          },
-          {
             "evidence_field": "checks.canonical_identity_and_versions",
             "metric_id": "canonical_identity_and_versions",
             "operator": "eq",
             "target": true
           },
           {
-            "evidence_field": "checks.full_document_and_exact_span_reread",
-            "metric_id": "full_document_and_exact_span_reread",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.real_docling_text_ocr_tables",
-            "metric_id": "real_docling_text_ocr_tables",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.run_scoped_parser_cache",
-            "metric_id": "run_scoped_parser_cache",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.parser_parent_death_and_timeout",
-            "metric_id": "parser_parent_death_and_timeout",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.independent_item_review",
-            "metric_id": "independent_item_review",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.qualified_relation_endpoints",
-            "metric_id": "qualified_relation_endpoints",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.required_conditions_and_counterevidence",
-            "metric_id": "required_conditions_and_counterevidence",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.recorded_framework_summaries",
-            "metric_id": "recorded_framework_summaries",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.durable_call_identity_after_summary",
-            "metric_id": "durable_call_identity_after_summary",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.jev_passages_and_evidence_pairing",
-            "metric_id": "jev_passages_and_evidence_pairing",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.explicit_gap_resolution",
-            "metric_id": "explicit_gap_resolution",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.original_review_opinions_in_supplement",
-            "metric_id": "original_review_opinions_in_supplement",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.content_reuse_independent_of_draft_keys",
-            "metric_id": "content_reuse_independent_of_draft_keys",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.relevant_dependencies_atomic_stale",
-            "metric_id": "relevant_dependencies_atomic_stale",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.unrelated_updates_do_not_invalidate",
-            "metric_id": "unrelated_updates_do_not_invalidate",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.concurrent_supplement_membership",
-            "metric_id": "concurrent_supplement_membership",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.cross_run_isolation",
-            "metric_id": "cross_run_isolation",
-            "operator": "eq",
-            "target": true
-          },
-          {
             "evidence_field": "checks.captured_response_crash_recovery",
             "metric_id": "captured_response_crash_recovery",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.unknown_outcome_retains_resources",
-            "metric_id": "unknown_outcome_retains_resources",
-            "operator": "eq",
-            "target": true
-          },
-          {
-            "evidence_field": "checks.stage1_stage2_behavior_regression",
-            "metric_id": "stage1_stage2_behavior_regression",
             "operator": "eq",
             "target": true
           },
@@ -16238,14 +16106,32 @@
             "target": true
           },
           {
-            "evidence_field": "checks.public_inspection_read_only",
-            "metric_id": "public_inspection_read_only",
+            "evidence_field": "checks.concurrent_supplement_membership",
+            "metric_id": "concurrent_supplement_membership",
             "operator": "eq",
             "target": true
           },
           {
-            "evidence_field": "checks.final_zero_send_replay",
-            "metric_id": "final_zero_send_replay",
+            "evidence_field": "checks.content_reuse_independent_of_draft_keys",
+            "metric_id": "content_reuse_independent_of_draft_keys",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.cross_run_isolation",
+            "metric_id": "cross_run_isolation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.durable_call_identity_after_summary",
+            "metric_id": "durable_call_identity_after_summary",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.explicit_gap_resolution",
+            "metric_id": "explicit_gap_resolution",
             "operator": "eq",
             "target": true
           },
@@ -16256,8 +16142,128 @@
             "target": true
           },
           {
+            "evidence_field": "checks.final_zero_send_replay",
+            "metric_id": "final_zero_send_replay",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.four_provider_raw_protocols",
+            "metric_id": "four_provider_raw_protocols",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.full_document_and_exact_span_reread",
+            "metric_id": "full_document_and_exact_span_reread",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.independent_item_review",
+            "metric_id": "independent_item_review",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.jev_passages_and_evidence_pairing",
+            "metric_id": "jev_passages_and_evidence_pairing",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.original_review_opinions_in_supplement",
+            "metric_id": "original_review_opinions_in_supplement",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.parser_parent_death_and_timeout",
+            "metric_id": "parser_parent_death_and_timeout",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.public_inspection_read_only",
+            "metric_id": "public_inspection_read_only",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.qualified_relation_endpoints",
+            "metric_id": "qualified_relation_endpoints",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.raw_before_normalization",
+            "metric_id": "raw_before_normalization",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.real_docling_text_ocr_tables",
+            "metric_id": "real_docling_text_ocr_tables",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.recorded_framework_summaries",
+            "metric_id": "recorded_framework_summaries",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.relevant_dependencies_atomic_stale",
+            "metric_id": "relevant_dependencies_atomic_stale",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.required_conditions_and_counterevidence",
+            "metric_id": "required_conditions_and_counterevidence",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.run_scoped_parser_cache",
+            "metric_id": "run_scoped_parser_cache",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.stage1_stage2_behavior_regression",
+            "metric_id": "stage1_stage2_behavior_regression",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.stage3_contracts",
+            "metric_id": "stage3_contracts",
+            "operator": "eq",
+            "target": true
+          },
+          {
             "evidence_field": "checks.targeted_feature_registry",
             "metric_id": "targeted_feature_registry",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.unknown_outcome_retains_resources",
+            "metric_id": "unknown_outcome_retains_resources",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.unrelated_updates_do_not_invalidate",
+            "metric_id": "unrelated_updates_do_not_invalidate",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.source_bytes_match_git",
+            "metric_id": "source_bytes_match_git",
             "operator": "eq",
             "target": true
           }
@@ -16405,7 +16411,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p333-stage3-engineering-v1.json",
         "schema_version": "edara.framework-stage3-engineering/v1",
-        "sha256": "953d05ca556a53afd51b9aac63f4ee7b6b5d9a8caa3a7db0bd85ec6042ff7ba3",
+        "sha256": "031a76d3e4db6334d55f64ab3b7e4dfa14ad08eee209e5915594873ca6ffc34f",
         "verdict": "passed",
         "verdict_field": "verdict"
       },

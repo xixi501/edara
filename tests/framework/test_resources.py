@@ -159,6 +159,53 @@ def test_account_slots_are_shared_between_campaigns_but_not_accounts(tmp_path):
     assert b.summary()["spent_microusd"] == 0
 
 
+def test_group_has_its_own_slot_and_window_without_consuming_other_groups(tmp_path):
+    clock = Clock()
+    workspace = setup_workspace(tmp_path, limits=AccountLimits(concurrent=2), clock=clock)
+    workspace.configure_account("fake", AccountLimits(concurrent=1, requests_per_minute=2),
+                                rate_group="slow")
+    first = workspace.create_run("supported", "campaign", rate_group="slow")
+    second = workspace.create_run("supported", "campaign", rate_group="slow")
+    default = workspace.create_run("supported", "campaign")
+    assert first.root_task().rate_group == second.root_task().rate_group == "slow"
+    a, b, c = prepare(first, "slow-a"), prepare(second, "slow-b"), prepare(default, "default")
+    assert a.claim("slow-a").status == "granted"
+    # Only one request has used the two-request window; this denial is the
+    # slow group's occupied slot, not the account's second available slot.
+    assert b.claim("slow-b").status == "waiting"
+    assert b.rows()[0]["send_count"] == b.rows()[0]["reserved_microusd"] == 0
+    assert c.claim("default").status == "granted"
+    settle(a, "slow-a")
+    assert b.claim("slow-b").status == "granted"
+    settle(b, "slow-b")
+
+    third = workspace.create_run("supported", "campaign", rate_group="slow")
+    d = prepare(third, "slow-c")
+    assert d.claim("slow-c").status == "waiting"
+    assert d.rows()[0]["send_count"] == d.rows()[0]["reserved_microusd"] == 0
+    clock.now += 60.01
+    assert d.claim("slow-c").status == "granted"
+    assert c.rows()[0]["slot_active"]
+
+
+def test_distinct_groups_still_share_the_account_total_limit(tmp_path):
+    workspace = setup_workspace(tmp_path, limits=AccountLimits(concurrent=1))
+    for group in ("slow", "fast"):
+        workspace.configure_account("fake", AccountLimits(concurrent=1), rate_group=group)
+    first = workspace.create_run("supported", "campaign", rate_group="slow")
+    second = workspace.create_run("supported", "campaign", rate_group="fast")
+    a, b = prepare(first, "slow"), prepare(second, "fast")
+    assert first.root_task().rate_group == "slow"
+    assert second.root_task().rate_group == "fast"
+    assert a.claim("slow").status == "granted"
+    assert b.claim("fast").status == "waiting"
+    assert b.rows()[0]["send_count"] == b.rows()[0]["reserved_microusd"] == 0
+    settle(a, "slow")
+    assert b.claim("fast").status == "granted"
+    with pytest.raises(FrameworkError):
+        workspace.create_run("supported", "campaign", rate_group="*")
+
+
 @pytest.mark.parametrize("limits,advance", (
     (AccountLimits(requests_per_second=1), 1.01),
     (AccountLimits(requests_per_minute=1), 60.01),

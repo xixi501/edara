@@ -1,22 +1,25 @@
 {
   "bound_commit": "ee5ff22965cbe7c071658ccef960d54c4702e496",
   "boundaries": [
-    "Offline implementation and validation only. No real case continuation, external judge, capability probe, M4, JEV, Subject or paid diagnostic.",
-    "Original source run, failures, responses, candidate materials and 24/6/30 USD campaign are unchanged.",
-    "Prospective delivery/v2 has seven comparison and ten chain extra sends; stage and fixed task limits survive restarts and scientific revision.",
-    "Runtime source is frozen independently from the final documentation commit; scientific quality has not been measured."
+    "Offline recovery engineering was followed by explicitly authorized original-case continuation from #2218 on frozen ee5ff229. It stopped at #2235 without a verified Proposal or paid evaluation.",
+    "Original history, responses, failures, upstream scientific artifacts, execution scope and cumulative 24/6/30 USD campaign are preserved.",
+    "Prospective delivery/v2 has seven comparison and ten chain extra sends. One H1 request was dispatched; H2 remained prepared. No unchanged H1 retry, joint choice or downstream execution occurred.",
+    "Runtime source stayed frozen. M4, JEV, Subject, scientific experiments, capability probes and new paid diagnostics were not started."
   ],
   "checks": {
+    "actual_h1_preview_matches": true,
     "actual_overflow_snapshot": true,
     "engineering_tests_passed": true,
     "final_full_audit_repeated": false,
     "fixed_assessment_success_and_bounded_failure": true,
+    "fixed_task_instruction_consistent": false,
     "native_truncation_branch_engineering": true,
     "offline_recovery_convergence": true,
     "original_failure_and_fee_preserved": true,
     "p222_x13": false,
     "real_copy_prepared_gate": true,
-    "shared_actual_request_path": true
+    "shared_actual_request_path": true,
+    "targeted_live_stop_inspection": true
   },
   "evidence_levels": {
     "code_implemented": true,
@@ -31,6 +34,7 @@
     "current_input_limit": 96000,
     "encoding": "Legacy context-manager/v3 output branch lost encoding and serialized the outer task as a string; previous preview integration omitted this branch.",
     "endpoint_output_65536_confirmed": false,
+    "fixed_task_prompt_conflict": "Single-assessment response_task/output schema coexists with full comparison and selection instructions in compare_hypotheses and the shared Rubrics suffix. Causation of reasoning exhaustion is not established.",
     "old_input_count": 192516,
     "old_wide_diagnostic_count": 138638,
     "output": "Confirmed length with 32768 reasoning tokens and no final text. Existing growth stopped at the current authorized output ceiling; old low-reasoning recovery applies elsewhere."
@@ -492,12 +496,40 @@
       "file": "h1-preview-verified-summary.json",
       "sha256": "5a88f3266488e7058606d5ad9c80d35e93de5ff3224f9b7a3fb4cc4e461c88c5"
     },
+    "live_evaluation_report": {
+      "file": "report.json",
+      "sha256": "afaff2eb5c01148fbcceb36b02ebcbb2664f19816003212af3adc134e92f2f18"
+    },
+    "live_generation_result": {
+      "file": "generation-result.json",
+      "sha256": "077dd51aa83b20cc0f50b6483c266e6308d8f0ee7892b1c26e44319a0b249d7d"
+    },
+    "live_h1_request_check": {
+      "file": "first-request-check.json",
+      "sha256": "6f756b9fa0820b31b66c957195fd358e6b343f9732eefeaa96cb244788f7f2c8"
+    },
+    "live_pause_reason": {
+      "file": "pause-for-instruction-conflict.json",
+      "sha256": "42d8a83212a91f1298ed94f869bf5fcfc338131b92e388f8b06754df6e100a31"
+    },
+    "live_source_binding": {
+      "file": "source-binding.json",
+      "sha256": "13aedc0a894d8724e3d00a8427c98e7f7be4bd23c879909d128b1c2fe9f8a9c3"
+    },
+    "live_stage_costs": {
+      "file": "stage-costs.json",
+      "sha256": "c14bf712414eafbb4cfbcbea586173b0c2d03f82227a498b38c77bdd5aad8370"
+    },
+    "live_stop_inspection": {
+      "file": "p222-live-h1-stop-inspection.json",
+      "sha256": "bae53e24102789b46e43521d5c5e84316d17cf6e3b52fea36e42db810c82d420"
+    },
     "native_truncation": {
       "file": "p222-native-truncation-verification.json",
       "sha256": "e16c40159f7bf1339a2d87f6ce978cee6aabe2b8f9977f4589fcf94754bd0de2"
     }
   },
-  "next_step_boundary": "Offline work complete. Real continuation requires confirmation of the actual configuration and fee preview. Resume original #2218 only; the validation copy has no execution authorization. M4, JEV and new paid diagnostics remain stopped.",
+  "next_step_boundary": "The authorized continuation stopped at #2235 and its writer exited. Do not rerun its existing launch/result or refresh retry windows. Discuss task-specific final prompt rendering and pre-dispatch pause reservation semantics, verify offline before any further paid continuation. Do not infer that prompt cleanup alone resolves output exhaustion.",
   "preview": {
     "capacity": {
       "future_remedy": "conditional",
@@ -645,8 +677,8 @@
   },
   "real_development_case": {
     "assisted_development": true,
-    "attempts_cumulative": 196,
-    "conservative_cost_microusd": 1101343,
+    "attempts_cumulative": 198,
+    "conservative_cost_microusd": 1143615,
     "experiment_status": "not_run",
     "external_evaluation": {
       "all_not_sent": true,
@@ -655,24 +687,49 @@
       "scored_calls": 0,
       "status": "incomplete"
     },
-    "new_model_calls": 0,
-    "new_model_cost_microusd": 0,
+    "h1": {
+      "accepted_assessment": false,
+      "actual_context_input_count": 86751,
+      "call_id": "call-21b3b379e024ca540bab1a6a18588679ec4466ae84e2e021301fa4113e79f290",
+      "completion_tokens": 32768,
+      "final_content_chars": 0,
+      "finish_reason": "length",
+      "ledger_bound_explanation": "ASCII wire bytes 101758 plus 1024 billing protection; not provider token usage.",
+      "ledger_input_upper_bound": 102782,
+      "phase": "received",
+      "prompt_tokens": 23602,
+      "reasoning_tokens": 32768
+    },
+    "h2": {
+      "call_id": "call-511821554fd531562d7a9309ed4025c5cc16e41fcc52b76f0b5660267948a1f5",
+      "conservative_reservation_microusd": 25840,
+      "conservative_reservation_status": "billing_uncertain",
+      "dispatched": false,
+      "phase": "prepared",
+      "response_received": false
+    },
+    "new_conservative_cost_microusd": 42272,
+    "new_model_calls": 1,
+    "new_model_cost_microusd": 16432,
     "new_policy_calls": 0,
     "new_remedy_comparison_calls": 0,
-    "new_scientific_comparison_calls": 0,
-    "reason_code": "context_management_blocked",
+    "new_scientific_comparison_calls": 1,
+    "new_undispatched_uncertain_reservation_microusd": 25840,
+    "reason_code": "user_paused",
     "reserved_calls": 0,
-    "settled_calls": 192,
-    "settled_cost_microusd": 904429,
+    "settled_calls": 193,
+    "settled_cost_microusd": 920861,
     "source_state_sequence": 2218,
-    "state_sequence": 2218,
-    "state_sha256": "72d9464049ffea3912d77bee19872e68c12a630084a83961742126f1dd4aa079",
+    "state_sequence": 2235,
+    "state_sha256": "fa1b425a1bf880ac08a86222d52fd895ec03cae892f706969d720db3b1730643",
+    "status": "paused",
+    "stop_reason": "Operator used the existing cooperative pause after repeated reasoning-only exhaustion and independent confirmation that single-candidate task instructions still demand both-candidate comparison and selection. No frozen code was edited.",
     "unattributed_calls": 0,
-    "uncertain_calls": 4,
-    "uncertain_cost_microusd": 196914,
+    "uncertain_calls": 5,
+    "uncertain_cost_microusd": 222754,
     "writer_exited": true
   },
-  "remaining_gap": "Original case remains #2218 without a comparison or Proposal. H1 is prepared-only on an offline copy; monetary admission is not reserved. Fixed-task scientific adequacy and future joint/downstream capacity remain unverified. One zero-send native preview consumed approximately 841 seconds, mostly CPU in preparation; no performance speedup is claimed.",
+  "remaining_gap": "No accepted H1/H2 assessment, comparison, selection, Method, Plan, Proposal or external score. Frozen task instructions retain conflicting full-comparison responsibilities; existing tests validated structure and bindings, not semantic instruction consistency. H2 was not dispatched but its pre-send reservation remains conservatively uncertain. Scientific and efficiency benefits remain unverified.",
   "schema_version": "edara.p222-response-contract-engineering/v1",
   "test_batches": [
     {
@@ -730,13 +787,14 @@
       "seconds": 62.2
     }
   ],
-  "test_scope_note": "Separate targeted runner batches with overlapping coverage; do not sum. Synthetic native prefixes and saved tails are identified below. No full repository regression, wheel, paid provider or repeated full historical audit.",
+  "test_scope_note": "Engineering tests listed below were separate overlapping offline batches, not a fresh full regression. This turn changed no runtime code and ran no new pytest or wheel. Live H1 evidence and the targeted read-only stop inspection are recorded separately; no full historical Gate replay was repeated.",
   "validation_history": [
     "The initial fixed-task integration batch reported 53 passed / 1 failed because a native fixture retained the old package hash; revised fixed-task checks were run separately.",
     "Native truncation fixture setup and validator-use mistakes were corrected; the preceding native truncation/Policy prefix and passing saved tail remain separate evidence.",
     "The fixed native success/failure tail batch saved successful delivery and bounded failure, then a read-only assertion used the wrong source-field path. Its original full stdout and exact duration are unavailable; no inferred passing count is reported.",
     "The corrected failure assertion reopened the saved #178 state without redoing the upstream flow. Final 15-check stdout is retained.",
     "Root independent inspection first loaded the installed package, then used a projection-scoped read for a feedback object; the read-only inspection was corrected to source imports and the saved full object reference. No runtime changes or requests resulted.",
-    "The initial local summary filtered the old uncertain status name; its derived uncertainty breakdown was corrected from the unchanged billing_uncertain ledger entries. The original summary and raw preview are preserved; total charged cost never changed and no preview was rerun."
+    "The initial local summary filtered the old uncertain status name; its derived uncertainty breakdown was corrected from the unchanged billing_uncertain ledger entries. The original summary and raw preview are preserved; total charged cost never changed and no preview was rerun.",
+    "Live H1 exposed conflicting task responsibilities in the final instruction and Rubrics suffix despite correct single-assessment task/schema bindings. The omitted semantic rendering check is documented; no fix or second paid request was performed in this turn."
   ]
 }

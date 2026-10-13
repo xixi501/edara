@@ -6,6 +6,8 @@
 
 Method/Plan 的 `{payload, alignment}` 包括十四项 Rubrics、正文路径、来源和 claims；Reviewer 的 `{issues, coverage}` 包括全部 manifest ID。可独立检查的字段与来源问题汇总，前置错误阻止的完整 builder 标为 `not_checked`；最后仍执行原生 builder、绑定和科学 Gate。结构有效不等于科学正确。
 
+冻结 `ee5ff229` 的真实H1暴露了未解决的提示一致性缺口：单候选response_task和单条assessment结构正确，但比较入口与Rubrics尾部仍要求比较双方、选择候选。原验收覆盖结构、绑定和依赖，没有验证最终自然语言职责一致。真实H1再次仅推理截断，不能把任务拆分的科学有效性写成已验证；上述提示尚未修改，当前状态见 `plan222.md`。
+
 | 阶段 | 绑定输入 | 完整响应与实际消费 |
 | --- | --- | --- |
 | 比较 | 同一 anchor、EvidenceView、两个候选及修订轮次 | 两候选 assessments、条件 checks、选择或修订结果；冻结合法比较及选中候选，供 Method/Plan/Review 消费 |

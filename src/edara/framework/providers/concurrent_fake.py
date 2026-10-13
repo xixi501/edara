@@ -9,6 +9,12 @@ class ConcurrentFakeModel(FakeResearchModel):
     def _llm_type(self) -> str:
         return "edara-framework-concurrent-fake-v2"
 
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        result = super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        for generation in result.generations:
+            generation.message.response_metadata["simulation_cost_microusd"] = 20
+        return result
+
     @staticmethod
     def _decision(payload: dict) -> dict:
         observation = payload["observation"]

@@ -1,12 +1,24 @@
 # 架构与制品契约
 
+## P222-X14：完整输入后的最大可用容量
+
+显式 `model-output-capacity-profile/v3` 与 `proposal-response-delivery/v3` 仅用于比较（含 H1/H2/joint）、Method、研究 Plan 和 Reviewer。`model-request/v4` 保存同一次准备得到的 `capacity_decision`；request/v3 已属于 Decisions 协议，不能复用。旧请求、旧上下文和旧 profile 保持原版。
+
+先构造完整科学输入并应用既有无损编码，按 `utf8-bytes-plus-framing/v1` 计数，再选择 `min(端点最大输出, 总上下文－实际输入－安全余量, 有效预算可承担的输出)`。没有固定 96K 输入帽子，也没有 32K 起点或 64K/128K 阶梯。捕获胶囊的上界为 `C－margin－1`，决议记录最终输入空间 `C－margin－O`；二者用途不同，Gate 同时核验。费用输入上界来自实际序列化 wire 字节加1024，不把整窗口或旧客户端初始值当成本次用量。
+
+决议绑定精确端点、模型、能力来源及日期、输入算法与消息/来源哈希、campaign 证据、祖先 scope 余额、实际参数、wire 哈希、费用预留及超时。模型授权中的仍有效累计调用/token预算继续约束；新 profile 不扩展 Policy、Subject、Judge 或上下文助手。账本在发送前原子复核；历史重放从保存证据重算，不能读取活账本改写过去。
+
+首次、结构修复和 `:output:` 再生共用决议。缺能力依据或剩余空间/预算为零则零发送；已到最大额度且没有有效变化，不再以扩容名义重试。H1/H2 的自然语言任务只核查各自候选，共同选择仍由 joint 完成；来源和科学 Gate 不变，不保证消除推理耗尽。
+
+现有 `engineering-repair/v6` 沿用 checkpoint-continuation/v9，保存收到的失败和未发送 prepared 绑定，接管原响应窗口而不创建新窗口。旧请求保持不变并禁止后继发送；`resume-implementation/v4` 绑定容量 profile。费用与7/10次额外请求窗口继续累计。
+
 ## P222-X13：四阶段响应契约与有界失败处理
 
 `proposal_response_contract.py` 使用已有声明式检查器的同一方言，定义 comparison、Method、研究 Plan 和研究目标 Reviewer 的完整响应。首次提示只携带一份 `response_contract/v1`，`output_contract` 指向它；返回后诊断与原生请求 Gate 使用同一份规则。Method schema 在请求准备时确定。旧 prepared source 不含该协议时继续使用原格式，不以缺少字段猜测版本。
 
 Method/Plan 的 `{payload, alignment}` 包括十四项 Rubrics、正文路径、来源和 claims；Reviewer 的 `{issues, coverage}` 包括全部 manifest ID。可独立检查的字段与来源问题汇总，前置错误阻止的完整 builder 标为 `not_checked`；最后仍执行原生 builder、绑定和科学 Gate。结构有效不等于科学正确。
 
-冻结 `ee5ff229` 的真实H1暴露了未解决的提示一致性缺口：单候选response_task和单条assessment结构正确，但比较入口与Rubrics尾部仍要求比较双方、选择候选。原验收覆盖结构、绑定和依赖，没有验证最终自然语言职责一致。真实H1再次仅推理截断，不能把任务拆分的科学有效性写成已验证；上述提示尚未修改，当前状态见 `plan222.md`。
+冻结 `ee5ff229` 的真实H1暴露了未解决的提示一致性缺口：单候选response_task和单条assessment结构正确，但比较入口与Rubrics尾部仍要求比较双方、选择候选。原验收覆盖结构、绑定和依赖，没有验证最终自然语言职责一致。真实H1再次仅推理截断，不能把任务拆分的科学有效性写成已验证；该历史提示在 X14 的显式 v3 请求中已统一职责；旧请求不改写，真实质量仍待运行。
 
 | 阶段 | 绑定输入 | 完整响应与实际消费 |
 | --- | --- | --- |
@@ -33,7 +45,7 @@ Method/Plan 的 `{payload, alignment}` 包括十四项 Rubrics、正文路径、
 
 同一次执行中的合法核查可以引用尚待提交的规范化记录；提交验证按这些暂存引用重建来源，重新打开后则按已保存引用重建。固定比较无法完成且已有模型响应时，先提交失败、调用用量、规范化及已完成核查引用，再按 `model_output_invalid` 暂停；不为处理耗尽再次调用 Policy。零发送的容量拒绝保留原容量停止路径。
 
-输出扩容的真实发送准入要求达到 `min(65536, 2 * previous_limit)` 且大于旧额度；上下文或费用只允许部分增长时不能据此重发。旧 input-capacity 停点可在显式新执行绑定下使用现有 `context-regeneration-encoding/v2` 转换，把已验证的外层 JSON 对象化一次；旧原文、请求、计划和失败仍保留，转换只解除表示问题，不产生科学核查结果。
+历史 delivery/v2 的输出扩容发送准入要求达到 `min(65536, 2 * previous_limit)` 且大于旧额度；上下文或费用只允许部分增长时不能据此重发。旧 input-capacity 停点可在显式新执行绑定下使用现有 `context-regeneration-encoding/v2` 转换，把已验证的外层 JSON 对象化一次；旧原文、请求、计划和失败仍保留，转换只解除表示问题，不产生科学核查结果。
 
 已有工程续接扩展为 `checkpoint-continuation/v9`、`engineering-repair/v5` 和 `proposal-repair-seed/v6`。它保留当前完整前沿、未验收草稿、失败和费用，通过 campaign 转移唯一发送权；v8 检查点恢复的权属链和多级祖先费用继续继承。诊断问题只引用原允许输入，并标记为辅助开发反馈。当前案例的科学制品仍为条件检查 v1，不启用组合检查。
 

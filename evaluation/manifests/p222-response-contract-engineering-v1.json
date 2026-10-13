@@ -6,6 +6,194 @@
     "Prospective delivery/v2 has seven comparison and ten chain extra sends. One H1 request was dispatched; H2 remained prepared. No unchanged H1 retry, joint choice or downstream execution occurred.",
     "Runtime source stayed frozen. M4, JEV, Subject, scientific experiments, capability probes and new paid diagnostics were not started."
   ],
+  "capacity_unification": {
+    "boundaries": [
+      "No paid endpoint probe or automatic web-discovery agent.",
+      "Synthetic tests validate engineering behavior, not science quality.",
+      "No changes to historical frozen launcher, request, failure or ledger."
+    ],
+    "endpoint_evidence": {
+      "proposer": {
+        "checked_on": "2026-10-13",
+        "context": 1048576,
+        "output": 393216,
+        "source": "https://api-docs.deepseek.com/api/list-models/"
+      },
+      "scientific_reviewer": {
+        "checked_on": "2026-10-13",
+        "source": "https://www.autodl.art/llm/market/82",
+        "status": "unconfirmed"
+      }
+    },
+    "feature_id": "P222-X14",
+    "legacy_limit_inventory": [
+      {
+        "behavior": "Original 32768/96000/131072/reserve32768 remains immutable; prospective four-stage decisions replace its per-request bounds.",
+        "consumers": [
+          "model_capacity.maximum_profile",
+          "resume_state.ensure_implementation_binding"
+        ],
+        "disposition": "\u65e7\u7248\u672c\u4e13\u7528",
+        "item": "frozen_case_role_settings"
+      },
+      {
+        "behavior": "New explicit profile binds endpoint evidence. Baseline role defaults remain for stages outside this policy, never synthesize v3 endpoint capacity.",
+        "consumers": [
+          "runtime_config.maximum_capacity_template",
+          "runtime_config.validate_config"
+        ],
+        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "item": "configuration_defaults"
+      },
+      {
+        "behavior": "profile/v3 has no initial_max_tokens and does not mutate global role or Policy settings.",
+        "consumers": [
+          "model_capacity.validate_profile",
+          "model_capacity.effective_role_settings"
+        ],
+        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "item": "profile_initial_max_tokens"
+      },
+      {
+        "behavior": "Capture complete encoded input at C-margin-1, then record final C-margin-O space; no initial32K reserve.",
+        "consumers": [
+          "research_context.NativeResearchContext",
+          "model_capacity.maximum_context_budget"
+        ],
+        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "item": "fixed_output_reserve"
+      },
+      {
+        "behavior": "delivery/v3 requires actual positive capacity gain; no min65536 or doubling target.",
+        "consumers": [
+          "proposal_condition_runtime.fixed_comparison",
+          "proposal_delivery_admission.check_response_attempt"
+        ],
+        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "item": "growth_router_and_gate"
+      },
+      {
+        "behavior": "New explicit decision bypasses original96000 clamp; legacy requests preserve it.",
+        "consumers": [
+          "proposal_delivery_admission.check_response_capacity",
+          "research_context.validate_native_context_transition"
+        ],
+        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "item": "original_input_clamp"
+      },
+      {
+        "behavior": "Every initial/remedy request uses actual wire, campaign and inherited scopes, cumulative quotas; zero balance has no output floor.",
+        "consumers": [
+          "model_budget_state.plan_request_capacity",
+          "model_budget_state.validate_model_call_budget"
+        ],
+        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "item": "campaign_only_affordability_and_floor"
+      },
+      {
+        "behavior": "Decision bounds replace initialized client floors; wire hash and exact reservation match before reserve.",
+        "consumers": [
+          "model_transport.JournalModelTransport._saved_billing_bounds",
+          "llm.client.LLMClient.chat"
+        ],
+        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "item": "client_initial_billing_floor"
+      },
+      {
+        "behavior": "Every v3 request requires verified endpoint evidence, including direct new config.",
+        "consumers": [
+          "model_capacity.request_capability",
+          "model_budget_state.plan_request_capacity"
+        ],
+        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "item": "grant_only_capability_check"
+      },
+      {
+        "behavior": "Original frozen driver remains evidence and cannot be restarted with modified config; future entry consumes shared decision. Real takeover not executed.",
+        "consumers": [
+          "runtime.resume_run",
+          "NativeResearchJSONModel.preview_call"
+        ],
+        "disposition": "\u65e7\u7248\u672c\u4e13\u7528",
+        "item": "local_frozen_launcher_assertions"
+      },
+      {
+        "behavior": "v4 request requires explicit positive max_tokens; timeout and billing use actual decision. Generic client default remains outside four-stage policy.",
+        "consumers": [
+          "call_journal.validate_request",
+          "llm.client.LLMClient.chat",
+          "model_transport._recovery_response_timeout"
+        ],
+        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "item": "default8192_and_timeout"
+      },
+      {
+        "behavior": "Network read chunk size in bytes, not model output capacity.",
+        "consumers": [
+          "llm.client raw transport read loop"
+        ],
+        "disposition": "\u672c\u8f6e\u8303\u56f4\u5916",
+        "item": "read1_65536"
+      },
+      {
+        "behavior": "Scientific artifact/field constraints remain.",
+        "consumers": [
+          "proposal_response_contract",
+          "proposal_conditions"
+        ],
+        "disposition": "\u672c\u8f6e\u8303\u56f4\u5916",
+        "item": "scientific_field_maxLength"
+      },
+      {
+        "behavior": "Old protocol ladders remain replayable; no v3 capacity is applied to these routes.",
+        "consumers": [
+          "proposal_parts",
+          "review_cycle",
+          "model_capacity.role_capacity"
+        ],
+        "disposition": "\u65e7\u7248\u672c\u4e13\u7528",
+        "item": "legacy_parts_staged_review_ladders"
+      },
+      {
+        "behavior": "Their independent settings and budgets are unchanged.",
+        "consumers": [
+          "native_policy",
+          "subject_api",
+          "evaluation AI Idea Bench judges",
+          "context_management"
+        ],
+        "disposition": "\u672c\u8f6e\u8303\u56f4\u5916",
+        "item": "policy_subject_judge_context_helpers"
+      },
+      {
+        "behavior": "v3 single candidate instructions no longer demand both-candidate selection; joint retains final selection.",
+        "consumers": [
+          "proposal_model_ports.compare_hypotheses"
+        ],
+        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "item": "H1_H2_shared_selection_instruction"
+      }
+    ],
+    "paid_calls": 0,
+    "real_capacity_readiness": "reviewer_endpoint_unconfirmed",
+    "real_case_resumed": false,
+    "real_run": {
+      "conservative_cost_microusd": 1143615,
+      "external_scores": false,
+      "proposal_completed": false,
+      "sequence": 2235,
+      "status": "user_paused"
+    },
+    "schema_versions": {
+      "checkpoint": "v9",
+      "delivery": "v3",
+      "engineering_repair": "v6",
+      "model_request": "v4",
+      "profile": "v3",
+      "resume": "v4"
+    },
+    "status": "implementation_pending_native_acceptance"
+  },
   "checks": {
     "actual_h1_preview_matches": true,
     "actual_overflow_snapshot": true,

@@ -630,7 +630,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p222-response-contract-engineering-v1.json",
         "schema_version": "edara.p222-response-contract-engineering/v1",
-        "sha256": "08bc0b7c73e4f47144009d1f159b5959b81074b3af32139fe805365ff3cc1772",
+        "sha256": "488aaf6c15adde9b4f473ec41381e91ac666fc444b3da93c8f17d17766264a21",
         "verdict": false,
         "verdict_field": "checks.p222_x13"
       },
@@ -650,7 +650,10 @@
         "fixed_tests": [
           "tests/test_maximum_capacity.py::test_maximum_output_has_no_initial_or_128k_ceiling",
           "tests/test_maximum_capacity.py::test_maximum_profile_distinguishes_capability_from_joint_feasibility",
-          "tests/test_maximum_capacity.py::test_unverified_capability_and_exhausted_space_cannot_send"
+          "tests/test_maximum_capacity.py::test_unverified_capability_and_exhausted_space_cannot_send",
+          "tests/test_maximum_capacity.py::test_request_planner_prices_actual_wire_and_inherited_scope",
+          "tests/test_maximum_capacity.py::test_capacity_takeover_preserves_window_and_received_prepared_bindings",
+          "tests/test_maximum_capacity.py::test_maximum_resume_rejects_missing_response_implementation_before_writing"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -712,13 +715,38 @@
       "feature_id": "P222-X14",
       "implementation": {
         "boundary": "Four-stage prospective requests only; no paid sends, historical mutation, model change, Policy/Subject/Judge expansion or new recovery module.",
-        "commits": [],
+        "commits": [
+          "94b9d15da046356bdc3333faee68eb6ca98d3846",
+          "e5ace4f75db85b9a92cd3a89b89a4fa4d7014a8f",
+          "eae9c8e91bd6c87d66cb8ba12a073e472a8fff19",
+          "302598cdce27932d41840f5247721e64f1d2c261",
+          "83259752b5b0b4961aef575980852565e953d4bf",
+          "a5264a1c8e31209db943c9687d02c7d6f971345d",
+          "0d9f9dd957a796306c732ebfe610bb8225c891aa",
+          "53cd1618a664cdb4000061f7fc2d46690ec0c1ee",
+          "8f9fe901894a4597ce9610fb51c2a71bbd8e2e29",
+          "1c6272f71b1686bc2dc94c202cf6ea69266ba757",
+          "34313903f5517803d61136828f17ee411931f0a8"
+        ],
         "paths": [
           "src/edara/agent/model_capacity.py",
           "src/edara/agent/model_transport.py",
           "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/research_context.py",
+          "src/edara/agent/output_context.py",
+          "src/edara/agent/context_management.py",
           "src/edara/agent/proposal_response_protocol.py",
-          "tests/test_maximum_capacity.py"
+          "src/edara/agent/proposal_delivery_admission.py",
+          "src/edara/agent/proposal_model_ports.py",
+          "src/edara/agent/proposal_condition_runtime.py",
+          "src/edara/agent/resume_state.py",
+          "src/edara/agent/engineering_repair.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/runtime_config.py",
+          "src/edara/llm/client.py",
+          "tests/test_maximum_capacity.py",
+          "tests/test_maximum_response_runtime.py",
+          "tests/test_maximum_capacity_config.py"
         ]
       },
       "non_goals": [

@@ -16,8 +16,6 @@ class ResourceLedger:
         quote=Quote.model_validate((quote or Quote()).model_dump(mode="json"))
         if not isinstance(operation_id,str) or not operation_id or kind not in {"model","job","search","fetch","decisions","summary"}:
             raise FrameworkError("invalid_operation","Explicit operation identity and kind are required.")
-        if hasattr(self.repo, "authorize_operation"):
-            self.repo.authorize_operation(task, kind, request)
         ref=self.repo.blobs.put(request)
         with self.workspace.transaction() as db:
             self.repo._check_task(db,task)
@@ -27,6 +25,8 @@ class ResourceLedger:
                 if (row["run_id"],row["task_id"],row["request_ref"],row["quote"],row["kind"])!=(self.repo.run_id,task.task_id,dump(ref),dump(quote),kind):
                     raise FrameworkError("identity_conflict","Operation identity differs from its original request or owner.")
                 return
+            if hasattr(self.repo, "authorize_operation"):
+                self.repo.authorize_operation(task, kind, request, db=db)
             if kind=="job" and task.role!="experiment": raise FrameworkError("unauthorized","Task cannot start an experiment.")
             if kind=="model" and task.role=="experiment": raise FrameworkError("unauthorized","Stage 2 experiment executor is not a model agent.")
             db.execute("INSERT INTO operations(operation_id,run_id,task_id,campaign_id,account_id,rate_group,kind,request_ref,quote,phase) VALUES (?,?,?,?,?,?,?,?,?,'prepared')",
@@ -69,7 +69,7 @@ class ResourceLedger:
             if campaign["blocked"]:
                 return Claim(status="waiting",operation_id=operation_id,reason="Campaign is frozen after an accounting overrun.")
             attempts=db.execute("SELECT COALESCE(SUM(send_count),0) FROM operations WHERE run_id=? AND task_id=? AND kind IN ('model','summary','decisions')",(self.repo.run_id,task.task_id)).fetchone()[0]
-            if (row["kind"]=="model" and attempts>=task.resources.max_model_calls) or row["send_count"]>=3:
+            if (row["kind"] in {"model","summary","decisions"} and attempts>=task.resources.max_model_calls) or row["send_count"]>=3:
                 raise FrameworkError("resource_limit","Cumulative task or retry allowance is exhausted.")
             scopes=db.execute("SELECT s.* FROM scopes s JOIN operation_scopes o USING(scope_id) WHERE o.operation_id=?",(operation_id,)).fetchall()
             for scope in scopes:

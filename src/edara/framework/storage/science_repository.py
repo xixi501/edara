@@ -92,8 +92,11 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             return []
         actions = []
         busy = {(t.target_id, t.work_kind) for t in observation.tasks if t.task_id in observation.pending_task_ids}
+        blocked = {t.target_id for t in observation.tasks if t.task_id in observation.blocked_task_ids}
         for view in observation.research:
             target = view["target_id"]
+            if target in blocked:
+                continue
             kinds = []
             if view["review_pending"] and (target, "review") not in busy: kinds.append("review")
             if view["unextracted_document_ids"] and (target, "extract") not in busy: kinds.append("extract")
@@ -214,7 +217,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             self._consume(db, root.task_id, (call_id,), decision_id)
             return decision
 
-    def authorize_operation(self, task, kind, request):
+    def authorize_operation(self, task, kind, request, db=None):
         if task.role == "policy":
             if kind != "model": raise FrameworkError("unauthorized", "Policy does not fetch source data directly")
             return
@@ -226,6 +229,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             query = body.get("query", "")
             if not isinstance(query, str) or not query.strip() or package.query_terms and not any(t.casefold() in query.casefold() for t in package.query_terms):
                 raise FrameworkError("scope_violation", "Query is outside the approved gap")
+            if db is not None and db.execute("SELECT COUNT(*) FROM operations WHERE run_id=? AND task_id=? AND kind='search'", (self.run_id, task.task_id)).fetchone()[0] >= package.max_searches:
+                raise FrameworkError("resource_limit", "Search allowance is exhausted before sending")
         if kind == "fetch":
             sources = self.catalog(task)
             source = next((s for s in sources if s["source_id"] == body.get("source_id")), None)

@@ -50,6 +50,8 @@ class ScienceSubmission:
             if data["question_revision"] != question["revision"]: return False
             if artifact["kind"] in {"anchor", "gap_resolution"} and data["evidence_revision"] != question["evidence_revision"]:
                 return False
+            if artifact["kind"] in {"anchor", "gap_resolution"} and set(data["document_scope_ids"]) != {d.document_id for d in self._target_documents(db, data["target_id"])}:
+                return False
         return True
 
     def _put_artifact(self, db, task, kind, data, reads):
@@ -93,6 +95,7 @@ class ScienceSubmission:
             stale = question["revision"] != package.question_revision or not self._reads_current(db, [r.model_dump() for r in reads])
             if draft.kind in {"synthesize", "resolve_gap"}:
                 stale |= question["evidence_revision"] != package.evidence_revision
+                stale |= set(package.document_ids) != {d.document_id for d in self._target_documents(db, task.target_id)}
             reason = "Question, document or relevant evidence changed" if stale else None
             before = self._progress(db, task.target_id)
             if not stale:
@@ -148,7 +151,7 @@ class ScienceSubmission:
                         raise FrameworkError("unreviewed_evidence", "Synthesis requires current independently reviewed evidence")
                     data = {"target_id": task.target_id, "question": package.question, "question_revision": package.question_revision,
                         "evidence_revision": package.evidence_revision, "text": draft.text, "conclusion": draft.conclusion,
-                        "evidence_artifact_ids": list(draft.artifact_ids), "span_ids": sorted(read_ids)}
+                        "evidence_artifact_ids": list(draft.artifact_ids), "span_ids": sorted(read_ids), "document_scope_ids": list(package.document_ids)}
                     kind = "anchor"
                     if draft.kind == "resolve_gap":
                         kind = "gap_resolution"

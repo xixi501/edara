@@ -156,7 +156,8 @@ class ScienceSources:
             old = db.execute("SELECT data FROM documents WHERE run_id=? AND source_id=? AND cache_key=?", (self.run_id, source_id, cache_key)).fetchone()
             if old:
                 doc = DocumentRevision.model_validate_json(old[0])
-                if doc.text != text_ref or doc.structure != structure_ref:
+                old_spans = [s.model_dump(exclude={"run_id", "document_id", "span_id", "text_sha256"}) for s in doc.spans]
+                if doc.text != text_ref or doc.structure != structure_ref or old_spans != [s.model_dump() for s in parsed.spans]:
                     raise FrameworkError("identity_conflict", "Identical parser inputs produced different content")
             else:
                 doc_id = "doc-" + digest([self.run_id, source_id, cache_key])[:24]

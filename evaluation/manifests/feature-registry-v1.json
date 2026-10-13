@@ -15612,6 +15612,89 @@
       ],
       "status": "in_progress",
       "title": "Unified API research and independently verified paper loop"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_contracts.py::test_contracts_reject_live_and_author_acceptance"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "New runtime does not import or resume historical runs."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.offline_stage1",
+            "metric_id": "offline_stage1",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "8deca2c9f7f52d17cb959d8319c907eca0bbeb17",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "6067ccc1624544e7f66ef2d69e278e5580ee27acf71c440b724b2a4b8b72285c",
+        "inputs": [
+          {
+            "path": "pyproject.toml",
+            "sha256": "4a4ffb6fa8bb87db19606218ede92a19bf18802a42cd5c7c1fae36201bce4079"
+          },
+          {
+            "path": "evaluation/manifests/p333-stage0-engineering-v1.json",
+            "sha256": "1e4bf52c7577fbb4541da80f8916c0e5ba37156e5327ef480b2e7fa47309b438"
+          }
+        ],
+        "observation": "Stage 0 clean tracked baseline; local handoff remains excluded."
+      },
+      "consumers": [
+        "edara-framework fake CLI",
+        "Policy and scoped worker adapters"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain",
+          "pydantic"
+        ],
+        "feature_ids": []
+      },
+      "expected_behavior": "Policy and scoped workers use real framework execution with deterministic fake calls, transactional scientific submission, explicit unknown sends, and idempotent restart.",
+      "feature_id": "P333-X1",
+      "implementation": {
+        "boundary": "Offline synthetic stage 1 only; no old control loop or credentials.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/contracts.py",
+          "src/edara/framework/ports.py",
+          "tests/framework/test_contracts.py"
+        ]
+      },
+      "non_goals": [
+        "Live model calls, historical run migration, concurrent workers and scientific acceptance."
+      ],
+      "problem": "The new clone has dependencies but no framework research runtime.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Framework contracts and offline dynamic research loop"
     }
   ],
   "registry_id": "edara-public-features",

@@ -7,6 +7,7 @@
     "Runtime source stayed frozen. M4, JEV, Subject, scientific experiments, capability probes and new paid diagnostics were not started."
   ],
   "capacity_unification": {
+    "bound_commit": "a1a744b3089cb48644bc80c357b0db790ce8e805",
     "boundaries": [
       "No paid endpoint probe or automatic web-discovery agent.",
       "Synthetic tests validate engineering behavior, not science quality.",
@@ -21,7 +22,8 @@
       },
       "scientific_reviewer": {
         "checked_on": "2026-10-13",
-        "source": "https://www.autodl.art/llm/market/82",
+        "reason": "AutoDL public model-market page does not establish exact proxy context/output limits; upstream specs do not verify this endpoint.",
+        "source": "https://www.autodl.art/large-model/market/30",
         "status": "unconfirmed"
       }
     },
@@ -33,7 +35,7 @@
           "model_capacity.maximum_profile",
           "resume_state.ensure_implementation_binding"
         ],
-        "disposition": "\u65e7\u7248\u672c\u4e13\u7528",
+        "disposition": "旧版本专用",
         "item": "frozen_case_role_settings"
       },
       {
@@ -42,7 +44,7 @@
           "runtime_config.maximum_capacity_template",
           "runtime_config.validate_config"
         ],
-        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "disposition": "新版已替换",
         "item": "configuration_defaults"
       },
       {
@@ -51,7 +53,7 @@
           "model_capacity.validate_profile",
           "model_capacity.effective_role_settings"
         ],
-        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "disposition": "新版已替换",
         "item": "profile_initial_max_tokens"
       },
       {
@@ -60,7 +62,7 @@
           "research_context.NativeResearchContext",
           "model_capacity.maximum_context_budget"
         ],
-        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "disposition": "新版已替换",
         "item": "fixed_output_reserve"
       },
       {
@@ -69,7 +71,7 @@
           "proposal_condition_runtime.fixed_comparison",
           "proposal_delivery_admission.check_response_attempt"
         ],
-        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "disposition": "新版已替换",
         "item": "growth_router_and_gate"
       },
       {
@@ -78,16 +80,18 @@
           "proposal_delivery_admission.check_response_capacity",
           "research_context.validate_native_context_transition"
         ],
-        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "disposition": "新版已替换",
         "item": "original_input_clamp"
       },
       {
-        "behavior": "Every initial/remedy request uses actual wire, campaign and inherited scopes, cumulative quotas; zero balance has no output floor.",
+        "behavior": "Every request uses actual wire plus campaign, inherited scopes and TaskRoot monetary remainder; native preparation and unknown-cost reports use decision input, with no default floor.",
         "consumers": [
           "model_budget_state.plan_request_capacity",
-          "model_budget_state.validate_model_call_budget"
+          "model_budget_state.validate_model_call_budget",
+          "run_control.validate_model_call_cost",
+          "run_control.run_model_cost"
         ],
-        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "disposition": "新版已替换",
         "item": "campaign_only_affordability_and_floor"
       },
       {
@@ -96,7 +100,7 @@
           "model_transport.JournalModelTransport._saved_billing_bounds",
           "llm.client.LLMClient.chat"
         ],
-        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "disposition": "新版已替换",
         "item": "client_initial_billing_floor"
       },
       {
@@ -105,7 +109,7 @@
           "model_capacity.request_capability",
           "model_budget_state.plan_request_capacity"
         ],
-        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "disposition": "新版已替换",
         "item": "grant_only_capability_check"
       },
       {
@@ -114,7 +118,7 @@
           "runtime.resume_run",
           "NativeResearchJSONModel.preview_call"
         ],
-        "disposition": "\u65e7\u7248\u672c\u4e13\u7528",
+        "disposition": "旧版本专用",
         "item": "local_frozen_launcher_assertions"
       },
       {
@@ -124,7 +128,7 @@
           "llm.client.LLMClient.chat",
           "model_transport._recovery_response_timeout"
         ],
-        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "disposition": "新版已替换",
         "item": "default8192_and_timeout"
       },
       {
@@ -132,7 +136,7 @@
         "consumers": [
           "llm.client raw transport read loop"
         ],
-        "disposition": "\u672c\u8f6e\u8303\u56f4\u5916",
+        "disposition": "本轮范围外",
         "item": "read1_65536"
       },
       {
@@ -141,7 +145,7 @@
           "proposal_response_contract",
           "proposal_conditions"
         ],
-        "disposition": "\u672c\u8f6e\u8303\u56f4\u5916",
+        "disposition": "本轮范围外",
         "item": "scientific_field_maxLength"
       },
       {
@@ -151,7 +155,7 @@
           "review_cycle",
           "model_capacity.role_capacity"
         ],
-        "disposition": "\u65e7\u7248\u672c\u4e13\u7528",
+        "disposition": "旧版本专用",
         "item": "legacy_parts_staged_review_ladders"
       },
       {
@@ -162,7 +166,7 @@
           "evaluation AI Idea Bench judges",
           "context_management"
         ],
-        "disposition": "\u672c\u8f6e\u8303\u56f4\u5916",
+        "disposition": "本轮范围外",
         "item": "policy_subject_judge_context_helpers"
       },
       {
@@ -170,13 +174,107 @@
         "consumers": [
           "proposal_model_ports.compare_hypotheses"
         ],
-        "disposition": "\u65b0\u7248\u5df2\u66ff\u6362",
+        "disposition": "新版已替换",
         "item": "H1_H2_shared_selection_instruction"
       }
     ],
+    "native_delivery": {
+      "audit": {
+        "audit_mode": "full",
+        "domain_replayed_events": 199,
+        "integrity_scanned_events": 200,
+        "verdict": "passed"
+      },
+      "fake_sends": 4,
+      "head": {
+        "run_id": "ae8c0267-e7af-4ff2-8044-fbb9e1acea3f",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 199,
+        "sha256": "5dbc6578fe9aaac532ba0fa4f7895f1354e3bbca91ad21610195ab4ac41a4ba3"
+      },
+      "max_output_tokens": [
+        262147,
+        262147,
+        262147,
+        262147
+      ],
+      "paid_sends": 0,
+      "source_report_sha256": "a0b7cf5d71ad70852b6ba80f848cf8d9f8770979815af92cd4589c1dac7718dd",
+      "submission_status": {
+        "experiment_status": "not_run",
+        "review_status": "open_issues"
+      }
+    },
+    "native_findings_fixed": [
+      {
+        "commit": "a1a744b",
+        "finding": "Journal canonical object ordering changed wire hash after preparation.",
+        "fix": "New capacity decision requests canonicalize wire object keys in the shared encoder for planner/replay/actual client; historical serialization unchanged."
+      },
+      {
+        "commit": "a1a744b",
+        "finding": "Native cost Gate and unknown cost retained old input reservations; planner omitted TaskRoot monetary remainder.",
+        "fix": "Use decision input in both consumers and select against TaskRoot/campaign/inherited scope minimum."
+      },
+      {
+        "commit": "a1a744b",
+        "finding": "Run status assumed every new repair used legacy proposal parts.",
+        "fix": "Recognize capacity takeover as a response-window continuation."
+      }
+    ],
+    "native_truncation": {
+      "audit": {
+        "audit_mode": "full",
+        "domain_replayed_events": 178,
+        "integrity_scanned_events": 179,
+        "verdict": "passed"
+      },
+      "fake_sends": 4,
+      "head": {
+        "run_id": "ae8c0267-e7af-4ff2-8044-fbb9e1acea3f",
+        "schema_version": "edara.agent-state-ref/v2",
+        "sequence": 178,
+        "sha256": "57f0df747378e13264fb6d7f0a436ed69c5d41ce41b3d56040249b1d627031f0"
+      },
+      "output_regeneration_sent": false,
+      "paid_sends": 0,
+      "replayed_call_count": 4,
+      "selected_candidate": "second",
+      "sent_tasks": [
+        "full",
+        "h1",
+        "h2",
+        "joint"
+      ],
+      "source_report_sha256": "00c2d5d7441cb24aedf1e07ea217e05ac0e9fb4dbd4ebaa73dabe3cff27c950c",
+      "source_unchanged": true
+    },
     "paid_calls": 0,
     "real_capacity_readiness": "reviewer_endpoint_unconfirmed",
     "real_case_resumed": false,
+    "real_preview": {
+      "attempt": 1,
+      "model_sends": 0,
+      "new_billing_upper_microusd": null,
+      "new_input_count": null,
+      "new_max_tokens": null,
+      "new_timeout_seconds": null,
+      "next_task": "h1",
+      "reason": "Reviewer endpoint capability is unconfirmed; do not substitute historical counts or a small fallback.",
+      "remaining": {
+        "all_stage_extras": 9,
+        "comparison_extras": 6,
+        "fixed_h1": 1,
+        "fixed_h2": 2,
+        "fixed_joint": 2,
+        "fixed_total": 5,
+        "unused_full_remedy_transferable": false
+      },
+      "source_and_ledgers_unchanged": true,
+      "status": "not_ready",
+      "takeover_performed": false,
+      "writer_opened": false
+    },
     "real_run": {
       "conservative_cost_microusd": 1143615,
       "external_scores": false,
@@ -192,7 +290,129 @@
       "profile": "v3",
       "resume": "v4"
     },
-    "status": "implementation_pending_native_acceptance"
+    "status": "implementation_pending_native_acceptance",
+    "validation_batches": [
+      {
+        "kind": "initial_contract",
+        "passed": 5
+      },
+      {
+        "failed": 12,
+        "kind": "core_first",
+        "passed": 5,
+        "resolution": "Fixed budget receipt return assumption and reserved request/v3 collision; new requests use v4."
+      },
+      {
+        "failed": 6,
+        "kind": "core_second",
+        "passed": 11,
+        "resolution": "Six Windows hardlink permission failures; journal rerun with approved filesystem access passed 10."
+      },
+      {
+        "kind": "journal_compatibility",
+        "passed": 10
+      },
+      {
+        "deselected": 17,
+        "kind": "takeover_frontier",
+        "passed": 4
+      },
+      {
+        "kind": "ownership_and_engineering_repair",
+        "passed": 20
+      },
+      {
+        "deselected": 9,
+        "kind": "stage_binding_gate",
+        "passed": 2
+      },
+      {
+        "deselected": 11,
+        "kind": "source_binding",
+        "passed": 1
+      },
+      {
+        "kind": "cost_wire_scope_status",
+        "passed": 21,
+        "seconds": 4.84
+      },
+      {
+        "kind": "old_wire_client_compatibility",
+        "passed": 40,
+        "seconds": 29.85
+      },
+      {
+        "kind": "runtime_fixture_corrected",
+        "passed": 28,
+        "resolution": "First batch exposed fixture assembly errors; corrected fixture expectations without weakening runtime gates."
+      },
+      {
+        "kind": "legacy_allowance_representation",
+        "passed": 30,
+        "resolution": "Earlier single expected-message regex mismatch corrected."
+      },
+      {
+        "boundary": "Renderer unit checks, not native response lifecycle.",
+        "kind": "exact_overflow_rendering",
+        "passed": 4
+      },
+      {
+        "kind": "config",
+        "passed": 9
+      },
+      {
+        "kind": "diagnostic_export",
+        "passed": 16
+      },
+      {
+        "failed": 1,
+        "kind": "native_four_stage_first",
+        "resolution": "Synthetic implementation binding omitted response protocol source; zero fake sends. Kept scientific prefix and corrected binding before native preparation.",
+        "seconds": 1078.7
+      },
+      {
+        "failed": 1,
+        "kind": "native_four_stage_wire",
+        "resolution": "Real journal/wire key-order mismatch; fixed in a1a744b and reran only tail."
+      },
+      {
+        "failed_final_test_assertion": true,
+        "fake_sends": 4,
+        "kind": "native_four_stage_delivery",
+        "resolution": "Actual four stages completed; test expected settled instead of completed. Saved terminal state then verified without resend."
+      },
+      {
+        "fake_resends": 0,
+        "kind": "native_four_stage_saved_audit_replay",
+        "passed": 1,
+        "seconds": 64.45
+      },
+      {
+        "boundary": "Branch lacked added stage/role decision Gate; rerun tail under integrated gate is recorded separately.",
+        "kind": "native_truncation_prior_branch",
+        "passed": 1,
+        "seconds": 109.82
+      },
+      {
+        "fake_sends": 4,
+        "kind": "native_truncation_integrated_stage_gate",
+        "passed": 1,
+        "seconds": 105.23
+      },
+      {
+        "kind": "native_truncation_final_audit_replay",
+        "new_sends": 0,
+        "replayed_calls": 4,
+        "source_unchanged": true,
+        "verdict": "passed"
+      },
+      {
+        "deselected": 16,
+        "kind": "h1_takeover_router_main",
+        "passed": 2,
+        "seconds": 1.82
+      }
+    ]
   },
   "checks": {
     "actual_h1_preview_matches": true,

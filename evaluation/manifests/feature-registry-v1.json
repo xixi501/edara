@@ -630,7 +630,7 @@
         "evidence_boundary": "repository",
         "location": "evaluation/manifests/p222-response-contract-engineering-v1.json",
         "schema_version": "edara.p222-response-contract-engineering/v1",
-        "sha256": "488aaf6c15adde9b4f473ec41381e91ac666fc444b3da93c8f17d17766264a21",
+        "sha256": "8a8c1e3c52acc0fe7ed8601b7230220473186625fdecfedfce409e5e92a715e4",
         "verdict": false,
         "verdict_field": "checks.p222_x13"
       },
@@ -648,12 +648,18 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_maximum_capacity.py::test_capacity_takeover_preserves_window_and_received_prepared_bindings",
           "tests/test_maximum_capacity.py::test_maximum_output_has_no_initial_or_128k_ceiling",
           "tests/test_maximum_capacity.py::test_maximum_profile_distinguishes_capability_from_joint_feasibility",
-          "tests/test_maximum_capacity.py::test_unverified_capability_and_exhausted_space_cannot_send",
+          "tests/test_maximum_capacity.py::test_maximum_resume_rejects_missing_response_implementation_before_writing",
+          "tests/test_maximum_capacity.py::test_maximum_wire_preserves_nested_values_but_ignores_object_insertion_order",
+          "tests/test_maximum_capacity.py::test_native_cost_gate_and_unknown_charge_use_request_bound",
           "tests/test_maximum_capacity.py::test_request_planner_prices_actual_wire_and_inherited_scope",
-          "tests/test_maximum_capacity.py::test_capacity_takeover_preserves_window_and_received_prepared_bindings",
-          "tests/test_maximum_capacity.py::test_maximum_resume_rejects_missing_response_implementation_before_writing"
+          "tests/test_maximum_capacity.py::test_unverified_capability_and_exhausted_space_cannot_send",
+          "tests/test_maximum_capacity_native.py::test_four_stages_use_maximum_first_request_and_exact_reservation",
+          "tests/test_maximum_response_runtime.py::test_fixed_assessment_prompt_owns_one_candidate_and_all_scientific_checks",
+          "tests/test_maximum_response_runtime.py::test_maximum_takeover_retries_saved_h1_only_with_real_output_growth",
+          "tests/test_maximum_truncation_native.py::test_maximum_length_uses_native_output_plan_before_fixed_comparison"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -726,27 +732,43 @@
           "53cd1618a664cdb4000061f7fc2d46690ec0c1ee",
           "8f9fe901894a4597ce9610fb51c2a71bbd8e2e29",
           "1c6272f71b1686bc2dc94c202cf6ea69266ba757",
-          "34313903f5517803d61136828f17ee411931f0a8"
+          "34313903f5517803d61136828f17ee411931f0a8",
+          "8a333076554ddc674df240ca6906544f0a5d2a05",
+          "a1a744b3089cb48644bc80c357b0db790ce8e805",
+          "5400bed1d7f4d1ecab2a7f910a4f7b516eb6e614",
+          "5512a5f690e9fd457f687d15bebc37ba42fc4b63",
+          "df2339e4a56ea79cc0ccb50cc21de0a9db4b08cc"
         ],
         "paths": [
+          "configs/model-capacity-v3.synthetic.example.json",
+          "evaluation/proposal_response_diagnostics.py",
+          "src/edara/agent/call_journal.py",
+          "src/edara/agent/context_management.py",
+          "src/edara/agent/engineering_repair.py",
+          "src/edara/agent/model_budget_state.py",
           "src/edara/agent/model_capacity.py",
           "src/edara/agent/model_transport.py",
-          "src/edara/agent/model_budget_state.py",
-          "src/edara/agent/research_context.py",
           "src/edara/agent/output_context.py",
-          "src/edara/agent/context_management.py",
-          "src/edara/agent/proposal_response_protocol.py",
+          "src/edara/agent/output_feedback.py",
+          "src/edara/agent/proposal_condition_runtime.py",
           "src/edara/agent/proposal_delivery_admission.py",
           "src/edara/agent/proposal_model_ports.py",
-          "src/edara/agent/proposal_condition_runtime.py",
+          "src/edara/agent/proposal_response_protocol.py",
+          "src/edara/agent/research_context.py",
           "src/edara/agent/resume_state.py",
-          "src/edara/agent/engineering_repair.py",
-          "src/edara/agent/call_journal.py",
+          "src/edara/agent/run_control.py",
           "src/edara/agent/runtime_config.py",
           "src/edara/llm/client.py",
+          "src/edara/llm/request_wire.py",
           "tests/test_maximum_capacity.py",
+          "tests/test_maximum_capacity_config.py",
+          "tests/test_maximum_capacity_native.py",
           "tests/test_maximum_response_runtime.py",
-          "tests/test_maximum_capacity_config.py"
+          "tests/test_maximum_truncation_native.py",
+          "tests/test_proposal_response_diagnostics.py",
+          "tests/test_response_delivery_window.py",
+          "tests/test_response_recovery_allowance.py",
+          "tests/test_response_resume_gates.py"
         ]
       },
       "non_goals": [

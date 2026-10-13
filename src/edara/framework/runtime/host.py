@@ -60,10 +60,10 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
     control = control_graph(repo, calls, saver, hook)
     control_config = _config(f"{repo.run_id}/control")
     initial = await control.aget_state(control_config)
-    if initial.values and not resume:
+    if (initial.values or initial.next) and not resume:
         raise FrameworkError("existing_checkpoint", "Use resume for an existing workspace execution")
-    if not initial.values and not initial.next and resume:
-        raise FrameworkError("missing_checkpoint", "There is no workspace checkpoint to resume")
+    # A run paused before its first send legitimately has no checkpoint yet.
+    # Repository identity/source verification already ran; resume can start it.
     control_needed = bool(initial.next) or not initial.values
     control_failed = False
     control_wait = None
@@ -87,6 +87,8 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
     try:
         while True:
             observation = await asyncio.to_thread(repo.observe)
+            waits = {task_id: wait for task_id, wait in waits.items()
+                     if task_id in observation.pending_task_ids}
             if observation.events:
                 control_needed = True
             now = repo.workspace.clock()
@@ -162,8 +164,10 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                     continue
                 break
 
-            deadlines = [wait.retry_at for wait in waits.values() if wait.retry_at is not None]
-            if control_wait is not None and control_wait.retry_at is not None:
+            deadlines = ([wait.retry_at for wait in waits.values() if wait.retry_at is not None]
+                         if not observation.paused and not observation.stopped else [])
+            if (control_wait is not None and control_wait.retry_at is not None
+                    and not observation.paused and not observation.stopped):
                 deadlines.append(control_wait.retry_at)
             timeout = max(0, min(deadlines) - repo.workspace.clock()) if deadlines else None
             done, _ = await asyncio.wait(active.values(), timeout=timeout,

@@ -1,0 +1,39 @@
+{
+  "schema_version": "edara.framework-stage0-engineering/v1",
+  "phase": 0,
+  "base_commit": "b25667a22531031238f9d9a8b28fe85d9fa68266",
+  "branch": "codex/framework-migration",
+  "python": "3.12.12",
+  "versions": {
+    "langgraph": "1.2.15",
+    "langchain": "1.4.5",
+    "langgraph-checkpoint-sqlite": "3.1.2",
+    "langchain-openai": "1.7.1",
+    "pydantic": "2.14.1",
+    "numpy": "2.1.3",
+    "pytest": "8.3.4"
+  },
+  "lock_sha256": "aaf0e10b21fba7643bb806e5b981cc9251d3fe664be72c6f831b4a24d811c453",
+  "checks": {
+    "clean_environment_install": true,
+    "dependency_consistency": true,
+    "source_import_is_new_clone": true,
+    "required_framework_imports": true,
+    "sqlite_checkpointer_setup": true,
+    "network_denied_during_import_check": true
+  },
+  "known_install_failure": [
+    {
+      "attempt": 1,
+      "failure": "httpx install reported Windows access denied",
+      "action": "rechecked same lock with copy link mode; versions unchanged"
+    }
+  ],
+  "runtime_adaptation_implemented": false,
+  "framework_cli_implemented": false,
+  "research_agent_created": false,
+  "scientific_run_started": false,
+  "model_calls": 0,
+  "paid_cost_usd": 0,
+  "next_action": "Discuss stage 1 with the user after reading local handoff and plan333; do not automatically implement."
+}

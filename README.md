@@ -1,5 +1,13 @@
 # E-DARA-autoresearch
 
+## 当前分支：plan333 阶段 0
+
+本分支已完成独立 clone、Python 3.12 环境和基础框架依赖准备。新科研运行时、Policy/Kernel 适配与 `edara-framework` 入口尚未实现；不要用下文继承的旧 CLI 代替新系统运行。
+
+阶段 0 的依赖种子和哈希锁位于 `requirements/framework-stage0.in` 与 `requirements/framework-stage0.lock`，环境验收见 `evaluation/manifests/p333-stage0-engineering-v1.json`。本机交接文件为被 Git 排除的 `HANDOFF-plan333.md`。下一对话先阅读交接和总计划，与用户讨论阶段 1 细节，再开展实现。
+
+以下内容描述迁移基线中的旧系统能力，不能视为新框架已完成适配。
+
 E-DARA 是可回溯的科研 Agent，从原始 topic 进入文献、技术原子、证据关系、Proposal、实验设计、API 采集、分析和独立结果评审。Policy 选择动作与材料，Kernel 检查权限、预算及契约，Coordinator 绑定输入并处理结果。
 
 系统保留三个研究角色。Jev 通过 OpenRouter Decisions 辅助固定来源的段落相关性评分；科学接受、完成状态和预算仍由原研究流程及代码控制。原始材料、未选段落、响应和失败记录继续保留，StateStore 是唯一权威，检索索引可以重建。

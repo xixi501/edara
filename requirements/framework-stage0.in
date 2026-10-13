@@ -1,0 +1,8 @@
+# Stage 0 environment only; research runtime is not implemented here.
+langgraph==1.2.15
+langchain==1.4.5
+langgraph-checkpoint-sqlite==3.1.2
+langchain-openai==1.7.1
+pydantic==2.14.1
+setuptools==81.0.0
+wheel==0.45.1

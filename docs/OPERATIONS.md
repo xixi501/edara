@@ -1,5 +1,15 @@
 # 配置、运行、恢复与审计
 
+## plan333 阶段 0：独立环境已准备，运行时未迁移
+
+仅完成新副本、迁移分支、独立 Python 3.12 环境、依赖锁和导入检查。没有新增研究运行入口、运行状态库、模型配置或费用授权；新系统 live 准入将在后续阶段实现，不能把本地准备记录当作已生效的运行时安全控制。
+
+环境复现使用新目录的 `.venv`，先按 `requirements/framework-stage0.lock` 执行带哈希校验的安装，再以 `--no-deps --no-build-isolation --editable .` 安装本副本。Windows 首次安装发生访问拒绝；以相同锁、`--link-mode copy` 重试后成功。不得复制旧 `.venv` 或通过 `PYTHONPATH` 指向旧仓库。
+
+后续使用仓库测试 runner 前，必须把 `EDARA_TEST_ROOT` 指向新数据根下的 `test-sessions`，避免继承旧系统默认测试目录。当前只验证基础导入、包依赖及 SQLite checkpointer 初始化，没有执行科研 Agent 或全仓测试。
+
+本机数据目录、总计划位置、完整检查结果和旧系统收尾说明见本地 `HANDOFF-plan333.md`；它不入 Git。下一阶段须先与用户讨论。以下旧启动、恢复及付费配置说明仅作历史参考，不构成本分支的运行授权。
+
 ## P222-X14：新版容量入口与零发送边界
 
 四阶段新请求通过 `runtime_config.maximum_capacity_template(profile, billing_policy, campaign, config=...)` 或已核对的现有续接入口显式绑定 profile/v3。程序读取并校验能力；维护者依据实际端点资料登记，不运行自动搜文档 Agent，也不发送付费探测。合成示例见 `configs/model-capacity-v3.synthetic.example.json`：`.invalid` 端点和 pending 状态不能用于真实发送。

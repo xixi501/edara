@@ -266,7 +266,7 @@ def run_model_cost(view, *, _budget=None):
         role=authorized_models(authorization)[context['role']]
         price=next(p for p in policy['pricing'] if p['model']==request['model_identity']['model_id'] and p['base_url']==role['base_url'])
         from .model_budget_state import unknown_input_reservation
-        usage=call['usage'] or dict(input_tokens=unknown_input_reservation(view,context,authorization),output_tokens=output_reservation(request))
+        usage=call['usage'] or dict(input_tokens=unknown_input_reservation(view,context,authorization,request),output_tokens=output_reservation(request))
         total+=_priced_microusd(usage['input_tokens'],price['input_microusd_per_million_tokens'])
         total+=_priced_microusd(usage['output_tokens'],price['output_microusd_per_million_tokens'])
     return total
@@ -291,7 +291,7 @@ def run_status(view, *, fast=False):
     if closed_evaluations:
         result['closed_evaluations'] = [dict(evaluation_id=row['evaluation_id'], reason=row['reason'],
             unsent_calls=row['unsent_calls'], charges_and_reservations_preserved=True) for row in closed_evaluations]
-    from .engineering_repair import active_repair, pending_repair, seed_for_invocation, RESPONSE_REPAIR
+    from .engineering_repair import active_repair, pending_repair, seed_for_invocation, RESPONSE_REPAIR, CAPACITY_REPAIR
     repair = active_repair(view)
     if repair is not None:
         pending = pending_repair(view)
@@ -301,7 +301,7 @@ def run_status(view, *, fast=False):
             and seed_for_invocation(view,view.read_object(ref)['invocation']) == repair['seed']]
         call = None if not successor else successor[-1]
         execution = None if call is None else view.get('executions',call['invocation_id'])
-        response_repair = repair['schema_version'] == RESPONSE_REPAIR
+        response_repair = repair['schema_version'] in {RESPONSE_REPAIR, CAPACITY_REPAIR}
         rows, states = {}, {}
         if not response_repair:
             rows = {e['row']['call_id']:e['row'] for e in repair['seed']['entries']}
@@ -684,7 +684,9 @@ def validate_model_call_cost(view, call, *, _cost=None):
                 frozen = json.loads(view.read_blob(ObjectRef.parse(root['config_capsule'])))
                 price = next(p for p in frozen['billing_policy']['pricing']
                              if p['model'] == request['model_identity']['model_id'] and p['base_url'] == limits['base_url'])
-                input_bound = limits['request_input_token_bound']
+                decision = request.get('capacity_decision')
+                input_bound = (limits['request_input_token_bound'] if decision is None
+                               else decision['billing_input_token_upper_bound'])
                 total_cost += _priced_microusd(input_bound, price['input_microusd_per_million_tokens'])
                 total_cost += _priced_microusd(output_reservation(request), price['output_microusd_per_million_tokens'])
         if total_cost > root['hard_budget']['max_cost_microusd']:

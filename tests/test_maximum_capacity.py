@@ -69,8 +69,9 @@ def test_maximum_resume_rejects_missing_response_implementation_before_writing(m
             skill_specs=[], created_at='2026-10-13', capacity_profile=maximum_profile(config))
 
 
-@pytest.mark.parametrize('scope_limit,expected_max', [(10000000, 262144), (20000, None)])
-def test_request_planner_prices_actual_wire_and_inherited_scope(tmp_path, monkeypatch, scope_limit, expected_max):
+@pytest.mark.parametrize('scope_limit,task_limit,expected_max', [
+    (10000000, 20000000, 262144), (20000, 20000000, None), (10000000, 20000, None)])
+def test_request_planner_prices_actual_wire_and_inherited_scope(tmp_path, monkeypatch, scope_limit, task_limit, expected_max):
     from types import SimpleNamespace
     from runtime_fixture import configuration
     from budget_fixture import _policy, BASE_URL, MODEL
@@ -85,7 +86,7 @@ def test_request_planner_prices_actual_wire_and_inherited_scope(tmp_path, monkey
     view = SimpleNamespace(state_ref=StateRef('capacity-test', 0, 'a' * 64))
     monkeypatch.setattr(capacity, 'request_capability', lambda *_: role)
     monkeypatch.setattr(capacity, 'maximum_profile', lambda *_: profile)
-    monkeypatch.setattr(budget, '_maximum_task_remaining', lambda *_: dict(input_tokens=None, output_tokens=None, calls=None))
+    monkeypatch.setattr(budget, '_maximum_task_remaining', lambda *_: dict(input_tokens=None, output_tokens=None, calls=None, cost_microusd=task_limit))
     campaign = create_usd_campaign(tmp_path/'campaign', policy=_policy(max_cost=30000000, max_tokens=10000000),
         scope_limits_microusd={'generation': scope_limit})
     client = LLMClient(BASE_URL, '', MODEL, billing_prompt_token_upper_bound=999999,
@@ -109,10 +110,17 @@ def test_request_planner_prices_actual_wire_and_inherited_scope(tmp_path, monkey
         with pytest.raises(StateStoreError, match='four-stage'):
             budget.validate_request_capacity_decision(gate_view, request, context)
         wire = encode_request_payload(client._build_payload(context['messages'], max_tokens=decision['max_tokens'],
-            temperature=0.3, json_mode=True, request_options_override={}), client.request_wire_encoding)
+            temperature=0.3, json_mode=True, request_options_override={}), client.request_wire_encoding, canonical_order=True)
+        import hashlib
+        assert decision['wire_sha256'] == hashlib.sha256(wire).hexdigest()
+        # Saving and reading canonical journal JSON preserves the actual wire.
+        import json
+        saved_context = json.loads(json.dumps(context, sort_keys=True))
+        replay = budget.plan_request_capacity(transport, saved_context, 'comparison', planned['parameters'])
+        assert replay == planned
         assert decision['billing_input_token_upper_bound'] == len(wire) + 1024 < 999999
         assert decision['billing_output_token_limit'] == decision['max_tokens']
-        assert decision['reserved_cost_microusd'] <= scope_limit - 30
+        assert decision['reserved_cost_microusd'] <= min(scope_limit - 30, task_limit)
         assert decision['budget_evidence']['receipt']['attempts'][0]['status'] == 'billing_uncertain'
         if expected_max:
             assert decision['max_tokens'] == expected_max
@@ -182,3 +190,48 @@ def test_capacity_takeover_preserves_window_and_received_prepared_bindings(monke
         assert result['superseded_call_ids'] == ['h1', 'h2']
         assert [row['phase'] for row in result['capacity_transition']['calls']] == ['received', 'prepared']
         assert result['capacity_transition']['calls'][1]['response_ref'] is None
+
+
+@pytest.mark.parametrize('input_bound', [1000, 100000])
+def test_native_cost_gate_and_unknown_charge_use_request_bound(monkeypatch, input_bound):
+    import json
+    from types import SimpleNamespace
+    from edara.agent import run_control, model_budget_state as budget
+    from edara.agent.store_v2 import ObjectRef
+    ref = lambda n: ObjectRef('cost', 'fixture', 'fixture/v1', str(n)*64, 1)
+    request_ref, context_ref, call_ref, config_ref = [ref(n) for n in range(1, 5)]
+    root = dict(config_capsule=config_ref.as_dict(), hard_budget={'max_cost_microusd': input_bound + 2000})
+    auth = dict(schema_version=budget.AUTHORIZATION_SCHEMA_V3, roles={'proposer': dict(
+        base_url='https://provider.test/v1', billing_mode='priced', request_input_token_bound=96000)})
+    request = dict(schema_version='edara.agent-model-request/v4', model_identity={'model_id': 'model-a'},
+        context_ref=context_ref.as_dict(), parameters={'max_tokens': 1000},
+        capacity_decision={'billing_input_token_upper_bound': input_bound})
+    call = dict(phase='prepared', request_ref=request_ref.as_dict(), usage=None)
+    objects = {request_ref: request, context_ref: {'role': 'proposer'}, call_ref: call}
+    price = dict(model='model-a', base_url='https://provider.test/v1',
+        input_microusd_per_million_tokens=1000000, output_microusd_per_million_tokens=2000000)
+    view = SimpleNamespace(read_object=objects.__getitem__, references=lambda _: [('call', call_ref)],
+        read_blob=lambda _: json.dumps({'billing_policy': {'pricing': [price]}}).encode())
+    monkeypatch.setattr(run_control, 'read_task_root', lambda _: root)
+    monkeypatch.setattr(budget, 'read_task_root', lambda _: root)
+    monkeypatch.setattr(budget, 'read_model_authorization', lambda *args: auth)
+    monkeypatch.setattr(run_control, '_report_budget', lambda *args: SimpleNamespace(subjects=lambda: {'cost_microusd': 0}))
+    assert run_control.run_model_cost(view) == input_bound + 2000
+    run_control.validate_model_call_cost(view, call, _cost=lambda: 0)
+    with pytest.raises(budget.ModelBudgetExceeded, match='monetary'):
+        run_control.validate_model_call_cost(view, call, _cost=lambda: 1)
+    # Cost remains a hard constraint even when token quotas are only tracked.
+    assert budget._maximum_task_remaining(view, 'proposer') == dict(
+        input_tokens=None, output_tokens=None, calls=None, cost_microusd=0)
+
+
+def test_maximum_wire_preserves_nested_values_but_ignores_object_insertion_order():
+    import json
+    from edara.llm.request_wire import encode_request_payload
+    payload = dict(messages=[dict(role='user', content='原文限定')], max_tokens=262144,
+        extra_body={'z': {'b': 2, 'a': 1}, 'a': True})
+    stored = json.loads(json.dumps(payload, sort_keys=True))
+    assert encode_request_payload(payload) != encode_request_payload(stored)
+    first = encode_request_payload(payload, canonical_order=True)
+    assert first == encode_request_payload(stored, canonical_order=True)
+    assert json.loads(first) == payload

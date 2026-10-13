@@ -119,8 +119,10 @@ def _request_context(view: StateReadView, call):
     return request, context
 
 
-def unknown_input_reservation(view, context, authorization):
+def unknown_input_reservation(view, context, authorization, request=None):
     """Keep the original request's reservation when later capacity is enlarged."""
+    if request is not None and request.get('capacity_decision') is not None:
+        return request['capacity_decision']['billing_input_token_upper_bound']
     role = context['role']
     if authorization['schema_version'] != AUTHORIZATION_SCHEMA_V3:
         return authorized_models(authorization)[role]['request_input_token_bound']
@@ -151,9 +153,7 @@ def model_budget_usage(view: StateReadView, authorization=None):
         total["calls"] += 1
         usage = call["usage"]
         if usage is None:
-            decision = request.get('capacity_decision')
-            total["input_tokens"] += (decision['billing_input_token_upper_bound'] if decision is not None
-                                      else unknown_input_reservation(view, context, authorization))
+            total["input_tokens"] += unknown_input_reservation(view, context, authorization, request)
             total["output_tokens"] += output_reservation(request)
             total["unknown_usage_calls"] += call["phase"] != "prepared"
         else:
@@ -342,17 +342,19 @@ def affordable_parameters(transport, context, operation, parameters, *, default_
 
 def _maximum_task_remaining(view, role):
     authorization = read_model_authorization(view)
-    if authorization['schema_version'] == AUTHORIZATION_SCHEMA_V3:
-        return dict(input_tokens=None, output_tokens=None, calls=None)
-    totals = model_budget_usage(view, authorization)
-    from .run_control import subject_budget_usage
-    subjects = subject_budget_usage(view)
+    from .run_control import run_model_cost, subject_budget_usage
     hard = read_task_root(view)['hard_budget']
+    cost = max(0, hard['max_cost_microusd'] - run_model_cost(view))
+    if authorization['schema_version'] == AUTHORIZATION_SCHEMA_V3:
+        return dict(input_tokens=None, output_tokens=None, calls=None, cost_microusd=cost)
+    totals = model_budget_usage(view, authorization)
+    subjects = subject_budget_usage(view)
     limits = authorization['roles'][role]
-    return {field: max(0, min(limits['max_' + field] - totals[role][field],
+    tokens = {field: max(0, min(limits['max_' + field] - totals[role][field],
         hard['max_model_calls' if field == 'calls' else 'max_' + field]
         - subjects[field] - sum(row[field] for row in totals.values())))
         for field in ('input_tokens', 'output_tokens', 'calls')}
+    return dict(tokens, cost_microusd=cost)
 
 
 def _maximum_budget(evidence, *, base_url, model_id, task_remaining):
@@ -365,6 +367,7 @@ def _maximum_budget(evidence, *, base_url, model_id, task_remaining):
     remaining_cost = max(0, policy['max_cost_microusd'] - used['charged_cost_microusd'])
     if scope is not None:
         remaining_cost = min(remaining_cost, scope)
+    remaining_cost = min(remaining_cost, task_remaining['cost_microusd'])
     price = _policy_price_index(policy)[(base_url, model_id)]
     return dict(cost_microusd=remaining_cost,
         total_tokens=None if policy['max_total_tokens'] is None else max(0, policy['max_total_tokens'] - used['charged_tokens']),
@@ -402,7 +405,9 @@ def plan_request_capacity(transport, context, operation, parameters):
             request_options_override=parameters['request_options'])
         if payload['max_tokens'] != amount or payload['messages'] != context['messages']:
             raise StateStoreError('Provider construction changed the frozen maximum-capacity request.')
-        wire = encode_request_payload(payload, encoding)
+        # A capacity decision binds canonical object order for the whole wire.
+        # Journal JSON storage cannot then change its hash between prepare/send.
+        wire = encode_request_payload(payload, encoding, canonical_order=True)
         return len(wire) + 1024, __import__('hashlib').sha256(wire).hexdigest()
     def fits(amount):
         inputs, _ = reservation(amount)

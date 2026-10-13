@@ -742,8 +742,8 @@ class LLMClient:
 
         last_error = ""
         from .request_wire import encode_request_payload
-        data = encode_request_payload(payload, self.request_wire_encoding)
         decision = self.request_capacity_decision
+        data = encode_request_payload(payload, self.request_wire_encoding, canonical_order=decision is not None)
         if decision is not None:
             import hashlib
             if (max_tokens is None or max_tokens != decision['max_tokens']

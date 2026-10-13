@@ -24,10 +24,15 @@ AsyncCalls.raw(operation_id, task, request:dict, send: async -> dict,
 LiteratureService(repo, calls, transport, parser):
   async search(task, operation_id, provider, query) -> dict
   async acquire(task, operation_id, search_id, candidate_index) -> dict
-  locate(task, query) -> list[dict]
+  async locate(task, query='', operation_id=None) -> list[dict]
   read_span(task, span_id) -> dict
 Transport is explicit, fixture-only at public CLI; raw requests never read env.
 Parser.parse(raw:bytes) -> ParsedDocument (fixed child for Docling).
+DoclingParser(python, resources, workspace=run_root, resources_sha256,
+              workspace_lock=shared_workspace_root, timeout=600).
+  Cache is run-local, parser slot is workspace-wide. PDF bbox is top-left points.
+  Raw search responses are captured before normalization; source facts derive
+  candidates/status from the saved provider payload.
 
 ContextBuilder(repo).build(task) -> dict containing TaskPackage, full mandatory
 source spans, authorized artifacts and catalog. A separate compactable working

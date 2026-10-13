@@ -107,7 +107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 imported = LocalImportTransport.from_local_pdf(args.local_pdf, args.title)
                 raw = next(iter(imported.documents.values()))
                 repository.configure_local_input(raw, args.title,
-                    json.loads(args.parser_config.read_text(encoding="utf-8")), args.question)
+                    json.loads(args.parser_config.read_text(encoding="utf-8-sig")), args.question)
         else:
             repository = workspace.run(args.run_id)
         if args.command == "status":

@@ -115,11 +115,11 @@ def test_real_framework_summary_identity_and_response_recovery(tmp_path, fault_w
     provider_sends = []
     original = calls.invoke
 
-    async def counted(operation, task, messages, tools, send, quote=None):
+    async def counted(operation, task, messages, tools, send, quote=None, **kwargs):
         async def record_send():
             provider_sends.append(operation)
             return await send()
-        return await original(operation, task, messages, tools, record_send, quote)
+        return await original(operation, task, messages, tools, record_send, quote, **kwargs)
 
     calls.invoke = counted
     crash = {"fired": False}

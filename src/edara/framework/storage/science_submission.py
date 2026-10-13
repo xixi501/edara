@@ -64,7 +64,8 @@ class ScienceSubmission:
 
     def _put_artifact(self, db, task, kind, data, reads):
         # Question-independent objects can be reused; relations include their question binding.
-        artifact_id = "artifact-" + digest([self.run_id, kind, data, [r.model_dump(mode="json") | {"task_id": ""} for r in reads]])[:24]
+        semantic = {key: value for key, value in data.items() if key not in {"key", "atom_key", "statement_key"}}
+        artifact_id = "artifact-" + digest([self.run_id, kind, semantic, [r.model_dump(mode="json") | {"task_id": ""} for r in reads]])[:24]
         body = {"artifact_id": artifact_id, "kind": kind, "data": data, "task_id": task.task_id,
                 "dependencies": [r.model_dump(mode="json") for r in reads]}
         db.execute("INSERT OR IGNORE INTO science_artifacts VALUES (?,?,?,?,?)", (self.run_id, artifact_id, task.task_id, kind, dump(body)))

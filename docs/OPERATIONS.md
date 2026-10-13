@@ -12,9 +12,9 @@ edara-framework inspect --workspace ../framework-data/workspace-v3 --run-id <run
 edara-framework inspect --workspace ../framework-data/workspace-v3 --run-id <run-id> --kind span --id <span-id>
 ```
 
-inspect 还支持 document、artifact、context、gap、search；省略 ID 返回目录，span 必须提供精确 ID。status/inspect 不调用模型、获取或解析。源码变化后只能检查，不能用当前代码恢复旧 run；旧格式使用对应冻结版本。
+inspect 还支持 document、artifact、context、gap、search、focus；省略 ID 返回目录，span 必须提供精确 ID。status/inspect 不调用模型、获取或解析。源码变化后只能检查，不能用当前代码恢复旧 run；旧格式使用对应冻结版本。
 
-真实 PDF 解析使用独立 Python 3.12 环境，按 `requirements/framework-parser.lock.txt` 安装精确版本，不安装到核心环境。资源准备显式执行 `tools/framework_parser_prepare.py --resources <new-resource-root> --download`，保存返回的 manifest SHA256。准备可下载公开模型，运行时只使用指定资源并禁网，清单同时绑定包版本和模型文件哈希。
+真实 PDF 解析使用独立 Python 3.12 环境，按 `requirements/framework-parser.lock.txt` 安装精确版本，不安装到核心环境。资源准备显式执行 `tools/framework_parser_prepare.py --resources <new-resource-root> --download`，保存返回的 manifest SHA256。准备可下载公开模型，运行时只使用指定资源并禁网，清单同时绑定包版本和模型文件哈希。当前 OCR 资源配置为英文；其他扫描语言需单独准备和验收。
 
 本地导入使用 `demo --profile literature_local --local-pdf <file.pdf> --parser-config <config.json>`，同时指定 workspace/campaign，可加 title/question。配置必须提供绝对 `python`、`resources` 和 `resources_sha256`，可选 `timeout` 秒数。原始字节在执行前保存到 run；恢复读取已保存字节与配置，不重读用户路径。worker 没有任意路径工具。该入口的科研模型仍为 fake，真实解析通过不代表文献判断正确。
 

@@ -1,14 +1,38 @@
 # 配置、运行、恢复与审计
 
-## plan333 阶段 0：独立环境已准备，运行时未迁移
+## plan333 阶段 1：fake 入口与恢复
 
-仅完成新副本、迁移分支、独立 Python 3.12 环境、依赖锁和导入检查。没有新增研究运行入口、运行状态库、模型配置或费用授权；新系统 live 准入将在后续阶段实现，不能把本地准备记录当作已生效的运行时安全控制。
+新入口为 `edara-framework`，也可执行 `python -m edara.framework`。仅接受 `fake` provider；不读取 `.env`、环境凭据、旧模型配置或旧运行状态，费用固定为零。
 
-环境复现使用新目录的 `.venv`，先按 `requirements/framework-stage0.lock` 执行带哈希校验的安装，再以 `--no-deps --no-build-isolation --editable .` 安装本副本。Windows 首次安装发生访问拒绝；以相同锁、`--link-mode copy` 重试后成功。不得复制旧 `.venv` 或通过 `PYTHONPATH` 指向旧仓库。
+```powershell
+edara-framework demo --run-dir ../framework-data/runs/demo-001 --profile supplement_supported
+edara-framework status --run-dir ../framework-data/runs/demo-001
+edara-framework resume --run-dir ../framework-data/runs/demo-001
+```
 
-后续使用仓库测试 runner 前，必须把 `EDARA_TEST_ROOT` 指向新数据根下的 `test-sessions`，避免继承旧系统默认测试目录。当前只验证基础导入、包依赖及 SQLite checkpointer 初始化，没有执行科研 Agent 或全仓测试。
+`demo` 必须给出新目录与 profile，已有目录不能覆盖；`status` 只读取新格式的已保存状态；`resume` 使用同一 run、任务和调用身份。入口拒绝旧运行目录。没有默认 run 目录，也不从旧 pending 推断恢复点。
 
-本机数据目录、总计划位置、完整检查结果和旧系统收尾说明见本地 `HANDOFF-plan333.md`；它不入 Git。下一阶段须先与用户讨论。以下旧启动、恢复及付费配置说明仅作历史参考，不构成本分支的运行授权。
+| profile | 可见材料与预期路径 |
+| --- | --- |
+| `supplement_supported` | 条件未知，补证支持后再形成设计草案 |
+| `supported` | 初始条件满足，可直接设计 |
+| `contradicted` | 初始材料明确反驳条件，保存理由后停止 |
+| `supplement_contradicted` | 补证发现反证，再决策停止 |
+| `no_progress` | 补证不改变目标相关状态，两次后停止重复 |
+
+成功时 stdout 输出 JSON，含 `delivery` 与 `calls`。`delivery` 中的设计始终 `not_reviewed`，实验为 `not_run`，`scientific_acceptance=false`。参数错误返回退出码 2，其余失败返回 1；stderr 的 JSON 含显式 `error.code`。运行已打开时，失败输出同时包含可读取的科研和调用状态，便于区分拒绝、过期提交和未知发送。
+
+源码身份由框架包内所有 Python 文件的相对路径和精确字节、Python 主／次版本与四个框架依赖版本共同计算 SHA256，不依赖安装目录或 Git。`resume` 拒绝不同源码身份；`status` 仍可查看旧记录。阶段 1 不提供跨源码迁移。
+
+恢复边界如下：响应已落盘、节点未完成时复用响应；科研提交成功、checkpoint 落后时复用提交回执；可能已发送而响应未保存时保留未知状态，拒绝自动重发。故障注入只供测试，无 CLI 隐藏重试或付费恢复入口。框架 checkpoint、科研仓、调用日志的职责见 [架构](ARCHITECTURE.md#plan333-阶段-1模块与状态边界)。
+
+环境复现使用新副本的 Python 3.12 `.venv`，先按 `requirements/framework-stage0.lock` 安装并校验哈希，再执行 `python -m pip install --no-deps --no-build-isolation --editable .`。运行测试前将 `EDARA_TEST_ROOT` 显式设为新数据根的 `test-sessions`，然后执行 `python tools/test_runner.py run -- tests/framework -q`。不得复制旧 `.venv` 或通过 `PYTHONPATH` 指向旧仓库。
+
+本机数据位置与迁移背景仍由被 Git 排除的 `HANDOFF-plan333.md` 记录。阶段 0 环境安装中的 Windows 访问拒绝及复制模式重试是历史记录，见阶段 0 工程 manifest。
+
+## 迁移基线：旧系统操作
+
+以下启动、恢复及付费配置仅用于各自历史版本，不构成本分支的新运行入口或付费授权。
 
 ## P222-X14：新版容量入口与零发送边界
 

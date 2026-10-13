@@ -1,5 +1,51 @@
 # 架构与制品契约
 
+## plan333 阶段 1：模块与状态边界
+
+新系统集中在 `src/edara/framework/`，通过独立 `edara-framework` 入口运行。目录按稳定职责分类，不按阶段编号分类，也不为后续阶段创建空壳模块：
+
+```text
+src/edara/framework/
+  domain/       公共 Pydantic 契约、Kernel 准入与工具授权
+  runtime/      LangGraph 控制图、Policy、create_agent worker
+  storage/      科研仓、不可变内容、调用日志与提交事务
+  providers/    确定性 fake 模型、带记录的模型适配
+  profiles/     可见合成材料与初始化夹具
+  ports.py      模块之间的最小 typed 接口
+  cli.py        demo / status / resume 及输出
+  version.py    可移植的源码与框架环境身份
+  __main__.py   python -m edara.framework
+tests/framework/  新框架契约、运行、恢复与 CLI 验收
+requirements/     环境种子及精确哈希锁
+evaluation/manifests/  绑定源码的结构化验收记录
+```
+
+`domain` 不依赖框架执行器或存储实现；`runtime` 通过 `ports` 操作科研仓与调用层。工具只获得已授权任务和材料接口，不持有任意文件、shell、网络或凭据能力。CLI 组装实现，profiles 只负责建立合成初始状态，fake 模型只查看实际消息、观察和工具返回，不读取 profile 名称或预期路线。
+
+运行数据位于显式指定的仓库外目录：`framework-run.json` 标识新运行；`checkpoints.sqlite` 由 LangGraph 保存执行位置、消息和局部进度；`application.sqlite` 分表保存科研元数据与调用记录；`blobs/` 保存哈希绑定的不可变请求、响应和制品。数据库只引用已可靠落盘的内容。源码与运行数据分离，checkpoint 不能充当科研结论或调用账本。
+
+| 公共对象 | 权威职责 |
+| --- | --- |
+| `ResearchTask` | 身份、目标、完成条件、角色、能力、材料版本和资源授权；不保存框架执行位置 |
+| `Artifact` | 不可变内容、来源、产生任务和实际依赖；没有作者可写的审查通过字段 |
+| `Issue / Decision` | 开放缺口及处理证据；行动、理由、当时观察和合法行动集合 |
+| `ExperimentTask` | 实验定义、环境、数据与 job 身份；阶段 1 只允许 `not_run` |
+| `DeliveryManifest` | 制品、决定、问题、提交回执、审查／实验状态、费用与源码身份 |
+
+控制图只表达 `observe → choose → admit → execute → submit → observe`。Kernel 计算合法行动并在执行前重验；Policy 选择行动；worker 通过真实 `create_agent` 自主选择局部工具；统一提交者核验草稿和实际读集。停止决定先保存，再结束图。补证不会自动关闭问题，任务完成也不会将设计标记为科学接受。
+
+初始材料和工具回读均由程序记录依赖，提交只比较实际依赖的版本；相关变化返回 `stale`，无关变化不误拒。ID、版本和内容哈希由程序生成，模型只提供内容、来源短 ID、选择和理由。每次模型返回至多一个工具调用，分发前检查整个工具批次；格式错误显式失败，没有自动格式修复调用。连续两次无目标相关进展后，Policy 必须改变行动或停止。
+
+调用层先保存操作身份与完整请求，再记录发送状态；原始响应先保存后解析。相同操作身份不能绑定不同输入。科研提交和响应消费绑定在应用数据库同一事务完成，重复提交返回原回执。框架使用同步 checkpoint，但不要求它与应用数据库形成跨库事务：已收到的响应复用，已提交的结果去重，可能已发送但没有响应的调用保持未知并停止自动重发。
+
+新路径不使用旧 NativeLoop、旧恢复链、旧全局 pending、旧配置和旧 run。LangGraph 接管执行与 checkpoint，`create_agent` 接管 worker 工具循环；Kernel 保留授权与科学提交边界，科研仓保留来源与不可变制品，调用层保留实际请求和副作用身份。这是本阶段退出旧工程职责的范围，不表示旧源码已经删除或所有通用工程已经减完。
+
+阶段 1 串行执行，任务仍各有独立身份。两个 worker 并发、账户限流、并发预算、长实验续接属于阶段 2；真实文献、独立 Reviewer、科学回溯、实验与完整科研交付由后续阶段验收。
+
+## 迁移基线：旧系统架构
+
+以下条目按记录的旧源码与契约版本解释，不构成新框架能力证明。
+
 ## P222-X14：完整输入后的最大可用容量
 
 显式 `model-output-capacity-profile/v3` 与 `proposal-response-delivery/v3` 仅用于比较（含 H1/H2/joint）、Method、研究 Plan 和 Reviewer。`model-request/v4` 保存同一次准备得到的 `capacity_decision`；request/v3 已属于 Decisions 协议，不能复用。旧请求、旧上下文和旧 profile 保持原版。

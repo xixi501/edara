@@ -1,12 +1,22 @@
 # E-DARA-autoresearch
 
-## 当前分支：plan333 阶段 0
+## 当前分支：plan333 阶段 1
 
-本分支已完成独立 clone、Python 3.12 环境和基础框架依赖准备。新科研运行时、Policy/Kernel 适配与 `edara-framework` 入口尚未实现；不要用下文继承的旧 CLI 代替新系统运行。
+新入口 `edara-framework` 使用真实 LangGraph 和 LangChain `create_agent`，主 Policy 与证据／设计 worker 均调用确定性 fake 模型。相同研究目标会根据实际材料选择补证、设计或停止。结果是未审查的合成草案和可检查运行记录；没有 Reviewer、实验执行、真实模型或科学质量结论。
 
-阶段 0 的依赖种子和哈希锁位于 `requirements/framework-stage0.in` 与 `requirements/framework-stage0.lock`，环境验收见 `evaluation/manifests/p333-stage0-engineering-v1.json`。本机交接文件为被 Git 排除的 `HANDOFF-plan333.md`。下一对话先阅读交接和总计划，与用户讨论阶段 1 细节，再开展实现。
+安装使用 Python 3.12 与阶段 0 精确哈希锁：`python -m pip install --require-hashes -r requirements/framework-stage0.lock`，随后 `python -m pip install --no-deps --no-build-isolation -e .`。发布包也提供 `[framework]` 可选依赖组。阶段 0 环境记录见 `evaluation/manifests/p333-stage0-engineering-v1.json`。
 
-以下内容描述迁移基线中的旧系统能力，不能视为新框架已完成适配。
+```powershell
+edara-framework demo --run-dir ../framework-data/runs/demo-001 --profile supplement_supported
+edara-framework status --run-dir ../framework-data/runs/demo-001
+edara-framework resume --run-dir ../framework-data/runs/demo-001
+```
+
+必须显式指定新的运行目录；只支持 `fake`，不读取环境凭据、`.env`、旧模型配置或旧 run。源码不同的运行可以查看，但不能恢复。目录分层与三类状态的权威来源见 [架构](docs/ARCHITECTURE.md#plan333-阶段-1模块与状态边界)，profile、错误和恢复操作见 [运行说明](docs/OPERATIONS.md#plan333-阶段-1fake-入口与恢复)，验收边界见 [评价说明](evaluation/README.md#plan333-阶段-1动态闭环验收)。
+
+## 迁移基线：旧系统能力
+
+以下内容保留旧系统背景，只适用于各自记录的源码版本；旧 CLI、历史测试和付费配置不能作为新框架的验收或授权。
 
 E-DARA 是可回溯的科研 Agent，从原始 topic 进入文献、技术原子、证据关系、Proposal、实验设计、API 采集、分析和独立结果评审。Policy 选择动作与材料，Kernel 检查权限、预算及契约，Coordinator 绑定输入并处理结果。
 

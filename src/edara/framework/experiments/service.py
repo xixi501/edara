@@ -51,8 +51,8 @@ class JobService:
     def _spec(task, spec):
         if spec.task_id != task.task_id or spec.run_id != task.run_id:
             raise FrameworkError("unauthorized_task", "Experiment specification crosses the task boundary.")
-        if any(material not in task.materials for material in spec.dependencies):
-            raise FrameworkError("unauthorized_material", "Experiment dependencies exceed task authorization.")
+        if spec.dependencies != task.materials:
+            raise FrameworkError("unauthorized_material", "Experiment dependencies must match the complete authorized input snapshot.")
 
     def _restore_binding(self, task):
         operation_id = self._operation(task)

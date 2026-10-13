@@ -137,6 +137,8 @@ class ResourceLedger:
     def not_sent(self,operation_id,reason):
         with self.workspace.transaction() as db:
             row=self._row(db,operation_id)
+            if row["phase"] == "not_sent":
+                return
             if row["response_ref"] or row["phase"] not in {"dispatching","not_sent"}:
                 raise FrameworkError("invalid_operation","Only proven pre-send failure can release a dispatch reservation.")
             db.execute("UPDATE operations SET phase='not_sent',hold=0,slot_active=0,diagnostic=? WHERE operation_id=?",(reason,operation_id))
@@ -148,6 +150,7 @@ class ResourceLedger:
         with self.workspace.transaction() as db:
             row=self._row(db,operation_id)
             if row["response_ref"]: return
+            if row["phase"] == "outcome_unknown": return
             if row["phase"] not in {"dispatching","outcome_unknown"}: raise FrameworkError("invalid_operation","No uncertain dispatch exists.")
             db.execute("UPDATE operations SET phase='outcome_unknown',diagnostic=? WHERE operation_id=?",(reason,operation_id))
             db.execute("UPDATE attempts SET phase='outcome_unknown',diagnostic=? WHERE operation_id=? AND number=?",(reason,operation_id,row["send_count"]))
@@ -164,6 +167,7 @@ class ResourceLedger:
             "request":self.repo.blobs.get(ScopedBlob.model_validate_json(row["request_ref"])),
             "response":self.repo.blobs.get(ScopedBlob.model_validate_json(row["response_ref"])) if row["response_ref"] else None,
             "consumed_by":tuple(r[0] for r in db.execute("SELECT owner_id FROM consumption WHERE run_id=? AND operation_id=?",(self.repo.run_id,row["operation_id"]))),
+            "attempts":[dict(r) for r in db.execute("SELECT number,phase,diagnostic FROM attempts WHERE operation_id=? ORDER BY number",(row["operation_id"],))],
             "actual_paid_cost_microusd":0,"accounting_mode":"simulation"}
         return result
 

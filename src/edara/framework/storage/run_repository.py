@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-from ..domain.contracts import FrameworkError, WorkerDraft
+from ..domain.contracts import FrameworkError, WorkerDraft, Issue
 from ..domain.workspace import (ScopedBlob, Material, Task, Target, Observation, Event,
     Decision, DecisionDraft, Result, Receipt, ExperimentSpec, JobObservation)
 from ..domain.dispatch import CAPABILITIES, legal_actions, validate_decision, authorize_tool
@@ -89,6 +89,8 @@ class RunRepository:
     def put_material(self,source_id,condition,text,target_id=None):
         with self.workspace.transaction() as db:
             old=db.execute("SELECT target_id FROM materials WHERE run_id=? AND source_id=?",(self.run_id,source_id)).fetchone()
+            if old and target_id is not None and target_id != old[0]:
+                raise FrameworkError("unauthorized", "A source cannot be reassigned to a different research target.")
             target_id=target_id or (old[0] if old else None)
             if target_id is None:
                 # New unrelated material is still run-owned, not part of any task's read set.
@@ -297,6 +299,11 @@ class RunRepository:
                 db.execute("UPDATE targets SET no_progress=CASE WHEN ?=? THEN no_progress+1 ELSE 0 END WHERE run_id=? AND target_id=?",
                            (before,draft.condition,self.run_id,task.target_id))
             self._consume(db,task.task_id,result.call_ids,receipt.commit_id)
+            if draft.issue:
+                issue = Issue(issue_id=receipt.commit_id+":issue",description=draft.issue,
+                              affected_claim=task.target_id,responsible_task_id=task.task_id,
+                              handling_evidence=(receipt.commit_id,))
+                db.execute("INSERT INTO issues VALUES (?,?,?)",(self.run_id,issue.issue_id,dump(issue)))
             db.execute("INSERT INTO commits VALUES (?,?,?,?,?,?)",(self.run_id,receipt.commit_id,task.task_id,task.target_id,fingerprint,dump(receipt)))
             self._event(db,task.task_id,"committed" if status=="recorded" else status,receipt.commit_id)
             return receipt
@@ -343,8 +350,8 @@ class RunRepository:
             if not old or json.loads(old[0])["job_id"]!=observation.job_id or observation.run_id!=self.run_id:
                 raise FrameworkError("unauthorized","Unknown job identity.")
             before=JobObservation.model_validate_json(old[0])
-            if before.status!="running" and observation.status!=before.status:
-                raise FrameworkError("identity_conflict","A terminal job cannot change its outcome.")
+            if before.status!="running" and observation!=before:
+                raise FrameworkError("identity_conflict","A terminal job observation, result and cost are immutable.")
             db.execute("UPDATE jobs SET observation=? WHERE run_id=? AND task_id=?",(dump(observation),self.run_id,task.task_id))
             if observation.status!="running" and before!=observation:
                 self._event(db,task.task_id,"job",observation.job_id+":"+observation.status)
@@ -379,8 +386,9 @@ class RunRepository:
             decisions=[json.loads(r[0]) for r in db.execute("SELECT data FROM decisions WHERE run_id=? ORDER BY round_index",(self.run_id,))]
             receipts=[json.loads(r[0]) for r in db.execute("SELECT data FROM commits WHERE run_id=? ORDER BY rowid",(self.run_id,))]
             events=[dict(r) for r in db.execute("SELECT * FROM events WHERE run_id=? ORDER BY rowid",(self.run_id,))]
+            issues=[json.loads(r[0]) for r in db.execute("SELECT data FROM issues WHERE run_id=? ORDER BY rowid",(self.run_id,))]
         return {"schema_version":"edara.framework-delivery/v2","run_id":self.run_id,"source_version":info["source_version"],
-            "observation":obs.model_dump(mode="json"),"decisions":decisions,"receipts":receipts,"events":events,
+            "observation":obs.model_dump(mode="json"),"decisions":decisions,"receipts":receipts,"events":events,"issues":issues,
             "calls":ResourceLedger(self).rows(),"resources":ResourceLedger(self).summary(),
             "review_status":"not_reviewed","scientific_acceptance":False,"actual_paid_cost_microusd":0,
             "real_experiments_run":0,"backend_mode":"simulation"}

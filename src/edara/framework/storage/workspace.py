@@ -47,6 +47,7 @@ CREATE TABLE commits(run_id TEXT,commit_id TEXT,task_id TEXT,target_id TEXT,fing
  PRIMARY KEY(run_id,commit_id),UNIQUE(run_id,task_id),FOREIGN KEY(run_id,task_id) REFERENCES tasks);
 CREATE TABLE failures(run_id TEXT,task_id TEXT,code TEXT,message TEXT,PRIMARY KEY(run_id,task_id),
  FOREIGN KEY(run_id,task_id) REFERENCES tasks);
+CREATE TABLE issues(run_id TEXT,issue_id TEXT,data TEXT NOT NULL,PRIMARY KEY(run_id,issue_id));
 CREATE TABLE events(run_id TEXT,event_id TEXT,task_id TEXT,kind TEXT,reference TEXT,consumed_by TEXT,
  PRIMARY KEY(run_id,event_id));
 CREATE TABLE operations(operation_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,task_id TEXT NOT NULL,
@@ -150,6 +151,9 @@ class Workspace:
 
     def create_run(self, profile: str, campaign_id: str, account_id="fake", scope_limit=None, rate_group="default"):
         from .run_repository import RunRepository
+        from ..domain.contracts import Issue
+        if rate_group == "*":
+            raise FrameworkError("invalid_account", "The aggregate account group cannot be selected as a model rate group.")
         if profile in {"concurrent_evidence", "concurrent_contradiction"}:
             inputs = {"a": materials("supplement_supported"),
                       "b": materials("supplement_contradicted" if profile == "concurrent_contradiction" else "supplement_supported")}
@@ -187,6 +191,11 @@ class Workspace:
                 budget_scope_id=run_id+":policy",account_id=account_id,rate_group=rate_group,
                 resources=ResourceScope(max_model_calls=32))
             db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (run_id,task.task_id,dump(task)))
+            for target_id, items in inputs.items():
+                if items[0]["condition"] != "supported":
+                    issue = Issue(issue_id=run_id+":issue:"+target_id,description="Applicability needs independent review.",
+                                  affected_claim=target_id,responsible_task_id=task.task_id)
+                    db.execute("INSERT INTO issues VALUES (?,?,?)",(run_id,issue.issue_id,dump(issue)))
         return RunRepository(self,run_id)
 
     def run(self, run_id):

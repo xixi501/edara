@@ -1,0 +1,357 @@
+"""Scientific boundary acceptance through authorized tasks and saved responses.
+
+Only initial question configuration is seeded directly. Sources, drafts, reviews,
+dependencies and consumption all go through their public repository interfaces.
+"""
+from __future__ import annotations
+
+import base64
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import threading
+
+import pytest
+from langchain_core.messages import AIMessage, message_to_dict
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.domain.science import (AtomDraft, EvidenceGap, ParsedDocument, ParsedSpan,
+    ParserIdentity, RelationDraft, ReviewItem, ScienceDraft, ScienceResult, SourceCandidate, StatementDraft)
+from edara.framework.domain.workspace import DecisionDraft
+from edara.framework.storage.resources import ResourceLedger
+from edara.framework.storage.workspace import Workspace
+
+
+def setup_science(tmp_path):
+    workspace = Workspace.create(tmp_path / "workspace")
+    workspace.create_campaign("science", 100000)
+    workspace.configure_account("fake")
+    repo = workspace.create_run("literature_supported", "science")
+    with workspace.transaction() as db:
+        data = json.loads(db.execute("SELECT data FROM questions WHERE run_id=?", (repo.run_id,)).fetchone()[0])
+        data["providers"] = ["crossref", "arxiv", "openalex", "semantic_scholar"]
+        db.execute("UPDATE questions SET data=? WHERE run_id=?", (json.dumps(data), repo.run_id))
+    return repo
+
+
+def add_question(repo, target="other"):
+    with repo.workspace.transaction() as db:
+        data = db.execute("SELECT data FROM questions WHERE run_id=? AND target_id='method'", (repo.run_id,)).fetchone()[0]
+        db.execute("INSERT INTO questions(run_id,target_id,data) VALUES (?,?,?)", (repo.run_id, target, data))
+        db.execute("INSERT INTO scopes VALUES (?,?,?,?,224)",
+                   (repo.run_id + ":target:" + target, "science", repo.run_id, 100000))
+        gap = EvidenceGap(gap_id=repo.run_id + ":gap:" + target, target_id=target,
+                          description="Confirm the applicability condition", needed_fact="condition C")
+        db.execute("INSERT INTO science_gaps VALUES (?,?,?,?)", (repo.run_id, gap.gap_id, target, gap.model_dump_json()))
+
+
+def saved(repo, task, operation, payload, *, kind="model", request=None):
+    ledger = ResourceLedger(repo)
+    operation = task.task_id + "/" + operation
+    ledger.prepare(operation, task, request or {"fixture_operation": operation}, kind=kind)
+    assert ledger.claim(operation).status == "granted"
+    response = (message_to_dict(AIMessage(content=payload.model_dump_json(),
+                 response_metadata={"simulation_cost_microusd": 20})) if kind == "model"
+                else {"payload": payload, "simulation_cost_microusd": 20})
+    ledger.receive(operation, response, 20)
+    return operation
+
+
+def authorize(repo, kind, target="method"):
+    with repo.workspace.connection() as db:
+        ordinal = db.execute("SELECT COUNT(*) FROM decisions WHERE run_id=?", (repo.run_id,)).fetchone()[0]
+    draft = DecisionDraft(action="dispatch", role="reviewer" if kind == "review" else "evidence",
+                           work_kind=kind, targets=(target,), reason="Address the current source-bound gap")
+    observation = repo.observe()
+    call = saved(repo, repo.root_task(), f"decision/{ordinal}", draft)
+    decision = repo.decide(ordinal, draft, observation, call)
+    return repo.task(decision.task_ids[0])
+
+
+def candidate(label="paper", *, provider="crossref", doi=None, arxiv_id=None, title="Method M"):
+    return SourceCandidate(provider=provider, record_id=label, title=title, doi=doi, arxiv_id=arxiv_id,
+                           version=arxiv_id.split("v")[-1] if arxiv_id and "v" in arxiv_id else None,
+                           pdf_url=f"https://fixtures.invalid/{label}.pdf")
+
+
+def search(repo, task, candidates, label="search", *, query="method M condition C"):
+    provider = candidates[0].provider if candidates else "crossref"
+    payload = {"status": "ok" if candidates else "empty", "candidates": [c.model_dump(mode="json") for c in candidates]}
+    call = saved(repo, task, label, payload, kind="search", request={"provider": provider, "query": query})
+    return repo.record_search(task, call, candidates)
+
+
+def parsed(*, uncertain=False, version="1", finding="Condition C holds; method M improves the measured score."):
+    parts = ("Method M uses adaptive selection; applicability requires condition C.", finding,
+             "Limitations: generalization outside the measured setting is untested.")
+    text = "\n\n".join(parts)
+    spans, start = [], 0
+    for index, part in enumerate(parts):
+        spans.append(ParsedSpan(key=f"p{index}", page=index + 1, start=start, end=start + len(part),
+                     origin="ocr" if uncertain else "fixture", uncertain=uncertain,
+                     context_keys=("p2",) if index == 1 else ()))
+        start += len(part) + 2
+    return ParsedDocument(parser=ParserIdentity(name="fixture", version=version, config={}, resources_sha256="a" * 64),
+                          text=text, structure={"fixture": True}, spans=tuple(spans))
+
+
+def add_document(repo, task, item=None, label="document", parse=None):
+    item = item or candidate()
+    result = search(repo, task, (item,), label="search/" + label)
+    source = repo.add_source(task, item, result["search_id"])
+    raw = ("%PDF-1.7\n" + label + "\n%%EOF").encode()
+    response = {"source_id": source.source_id, "body_base64": base64.b64encode(raw).decode(),
+                "sha256": hashlib.sha256(raw).hexdigest()}
+    call = saved(repo, task, "fetch/" + label, response, kind="fetch",
+                 request={"source_id": source.source_id, "url": item.pdf_url})
+    doc = repo.record_document(task, source.source_id, raw, parse or parsed(), call)
+    return source, doc, raw, call
+
+
+def finish(repo, task, draft=None, label="result"):
+    draft = draft or ScienceDraft(kind=task.work_kind, text="Acquired all available authorized material")
+    call = saved(repo, task, label, draft)
+    result = ScienceResult(draft=draft, read_set=repo.science_reads(task.task_id), call_ids=(call,))
+    return repo.submit(task, result), result
+
+
+def extract(repo, target="method", document=None, relation="supports"):
+    task = authorize(repo, "extract", target)
+    spans = [s.span_id for doc in repo.documents(task) if document is None or doc.document_id == document.document_id for s in doc.spans]
+    for span in set(spans) | set(repo.package(task).required_span_ids):
+        repo.read_span(task, span)
+    draft = ScienceDraft(kind="extract", text="Mechanism and measured finding are separate objects",
+        atoms=(AtomDraft(key="a", mechanism="Method M uses adaptive selection", conditions=("condition C",),
+                         effect="changes the measured score", limitations=("one setting",), span_ids=(spans[0],)),),
+        statements=(StatementDraft(key="s", statement="Measured method effect under condition C",
+                                   conditions=("condition C",), span_ids=(spans[1],)),),
+        relations=(RelationDraft(key="r", atom_key="a", statement_key="s", relation=relation,
+                                 reason="Measured effect applies to the stated condition"),), span_ids=tuple(spans))
+    finish(repo, task, draft)
+    return task
+
+
+def review(repo, target="method", verdict="accepted"):
+    task = authorize(repo, "review", target)
+    package = repo.package(task)
+    for span in package.required_span_ids:
+        repo.read_span(task, span)
+    draft = ScienceDraft(kind="review", text="Independent source-faithfulness assessment",
+        reviews=tuple(ReviewItem(artifact_id=identity, verdict=verdict, reason="Original source was inspected",
+                                span_ids=package.required_span_ids) for identity in package.review_artifact_ids))
+    return task, draft
+
+
+def reviewed_evidence(repo, target="method"):
+    acquire = authorize(repo, "acquire", target)
+    source, doc, _, _ = add_document(repo, acquire)
+    finish(repo, acquire)
+    author = extract(repo, target)
+    reviewer, draft = review(repo, target)
+    finish(repo, reviewer, draft)
+    return author, reviewer, source, doc
+
+
+def test_source_aliases_share_a_work_across_targets_but_not_title_only(tmp_path):
+    repo = setup_science(tmp_path)
+    add_question(repo)
+    a, b = authorize(repo, "acquire"), authorize(repo, "acquire", "other")
+    first = candidate("one", doi="https://doi.org/10.1234/METHOD")
+    second = candidate("two", provider="openalex", doi="10.1234/method")
+    source_a = repo.add_source(a, first, search(repo, a, (first,))["search_id"])
+    source_b = repo.add_source(b, second, search(repo, b, (second,))["search_id"])
+    assert source_a.source_id == source_b.source_id
+    assert source_b.revision == 2
+    unrelated = candidate("unrelated", doi="10.1234/unrelated", title=first.title)
+    distinct = repo.add_source(a, unrelated, search(repo, a, (unrelated,), "another-search")["search_id"])
+    assert distinct.source_id != source_a.source_id
+    assert {s["source_id"] for s in repo.catalog(b)} == {source_a.source_id}
+    assert len(repo.inspect("source")) == 2
+
+
+def test_document_versions_reparse_and_old_positions_remain_readable(tmp_path):
+    repo = setup_science(tmp_path)
+    task = authorize(repo, "acquire")
+    one = candidate("arxiv-v1", provider="arxiv", arxiv_id="2601.12345v1")
+    two = candidate("arxiv-v2", provider="arxiv", arxiv_id="2601.12345v2")
+    result = search(repo, task, (one, two))
+    source1 = repo.add_source(task, one, result["search_id"])
+    source2 = repo.add_source(task, two, result["search_id"])
+    assert source1.source_id == source2.source_id
+    # Already saved search identities are reusable, not extra search allowance.
+    raw = b"%PDF-1.7\nversion-one\n%%EOF"
+    payload = {"source_id": source1.source_id, "body_base64": base64.b64encode(raw).decode(), "sha256": hashlib.sha256(raw).hexdigest()}
+    call = saved(repo, task, "fetch-v1", payload, kind="fetch", request={"source_id": source1.source_id, "url": one.pdf_url})
+    original = repo.record_document(task, source1.source_id, raw, parsed(), call)
+    reparse = repo.record_document(task, source1.source_id, raw, parsed(version="2"), call)
+    assert original.document_id != reparse.document_id
+    assert original.raw == reparse.raw
+    assert repo.inspect("span", original.spans[1].span_id)["text"] == parsed().text[original.spans[1].start:original.spans[1].end]
+    assert repo.record_document(task, source1.source_id, raw, parsed(version="2"), call) == reparse
+    assert len(repo.inspect("document")) == 2
+
+
+def test_cache_rejects_changed_positions_or_uncertainty_for_identical_parser_identity(tmp_path):
+    repo = setup_science(tmp_path)
+    task = authorize(repo, "acquire")
+    source, doc, raw, call = add_document(repo, task)
+    changed = parsed().model_copy(update={"spans": (parsed().spans[0].model_copy(update={"uncertain": True}), *parsed().spans[1:])})
+    with pytest.raises(FrameworkError, match="different|identity|parser|position"):
+        repo.record_document(task, source.source_id, raw, changed, call)
+    assert repo.inspect("document", doc.document_id)["spans"][0]["uncertain"] is False
+
+
+def test_run_isolation_covers_task_source_search_span_response_and_binary(tmp_path):
+    repo = setup_science(tmp_path)
+    other = repo.workspace.create_run("literature_supported", "science")
+    a, b = authorize(repo, "acquire"), authorize(other, "acquire")
+    source, doc, _, operation = add_document(repo, a)
+    with pytest.raises(FrameworkError): other.package(a)
+    with pytest.raises(FrameworkError): other.inspect("source", source.source_id)
+    with pytest.raises(FrameworkError): other.read_span(b, doc.spans[0].span_id)
+    with pytest.raises(FrameworkError): other.binary.get(doc.raw)
+    with pytest.raises(FrameworkError): ResourceLedger(other).row(operation)
+    with pytest.raises(FrameworkError): other.add_source(b, candidate(), repo.searches(a)[0]["search_id"])
+    assert other.inspect("source") == []
+    assert other.science_reads(b.task_id) == ()
+
+
+def test_location_is_not_reading_and_contextual_spans_enter_actual_reads(tmp_path):
+    repo = setup_science(tmp_path)
+    task = authorize(repo, "acquire")
+    _, doc, _, _ = add_document(repo, task)
+    assert repo.locate(task, "method")
+    assert repo.selection_candidates(task)
+    assert repo.science_reads(task.task_id) == ()
+    delivered = repo.read_span(task, doc.spans[1].span_id)
+    assert delivered["context"][0]["ref"]["span_id"] == doc.spans[2].span_id
+    assert {r.span_id for r in repo.science_reads(task.task_id)} == {doc.spans[1].span_id, doc.spans[2].span_id}
+
+
+def test_review_requires_all_assigned_objects_and_actual_read_coverage(tmp_path):
+    repo = setup_science(tmp_path)
+    task = authorize(repo, "acquire")
+    add_document(repo, task)
+    finish(repo, task)
+    extract(repo)
+    reviewer = authorize(repo, "review")
+    package = repo.package(reviewer)
+    draft = ScienceDraft(kind="review", text="Unjustified blanket approval", reviews=tuple(
+        ReviewItem(artifact_id=key, verdict="accepted", reason="claimed", span_ids=package.required_span_ids)
+        for key in package.review_artifact_ids))
+    with pytest.raises(FrameworkError, match="not actually delivered"):
+        finish(repo, reviewer, draft, "unread")
+    for span in package.required_span_ids: repo.read_span(reviewer, span)
+    incomplete = draft.model_copy(update={"reviews": draft.reviews[:-1]})
+    with pytest.raises(FrameworkError, match="every assigned object"):
+        finish(repo, reviewer, incomplete, "incomplete")
+    assert repo.inspect("review") == []
+    receipt, result = finish(repo, reviewer, draft, "complete")
+    assert repo.submit(reviewer, result) == receipt
+    assert len(repo.inspect("review")) == len(package.review_artifact_ids)
+    assert all(g["status"] == "open" for g in repo.inspect("gap"))
+
+
+def test_author_cannot_rebind_role_or_submit_review_content(tmp_path):
+    repo = setup_science(tmp_path)
+    task = authorize(repo, "acquire")
+    with pytest.raises(FrameworkError, match="changed|authorization|task|Task"):
+        repo.package(task.model_copy(update={"role": "reviewer", "work_kind": "review"}))
+    with pytest.raises(FrameworkError, match="Author/reviewer"):
+        finish(repo, task, ScienceDraft(kind="review", text="Self-approval"))
+    assert repo.inspect("review") == []
+    assert repo.receipt(task.task_id) is None
+
+
+def test_uncertain_ocr_cannot_be_accepted_but_insufficient_review_is_recorded(tmp_path):
+    repo = setup_science(tmp_path)
+    task = authorize(repo, "acquire")
+    add_document(repo, task, parse=parsed(uncertain=True))
+    finish(repo, task)
+    extract(repo)
+    reviewer, draft = review(repo)
+    with pytest.raises(FrameworkError, match="Unreliable OCR"):
+        finish(repo, reviewer, draft, "attempt-approval")
+    assert repo.inspect("review") == []
+    draft = draft.model_copy(update={"reviews": tuple(r.model_copy(update={"verdict": "insufficient"}) for r in draft.reviews)})
+    finish(repo, reviewer, draft, "uncertain")
+    assert {r["verdict"] for r in repo.inspect("review")} == {"insufficient"}
+    assert not repo.observe().research[0]["accepted_relations"]
+
+
+def test_two_acquisitions_for_one_gap_preserve_both_source_members(tmp_path):
+    repo = setup_science(tmp_path)
+    a, b = authorize(repo, "acquire"), authorize(repo, "acquire")
+    barrier = threading.Barrier(2)
+
+    def work(task, label):
+        local = repo.workspace.run(repo.run_id)
+        item = candidate(label, doi="10.1234/" + label)
+        result = search(local, task, (item,))
+        barrier.wait(timeout=10)
+        return local.add_source(task, item, result["search_id"])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.submit(work, a, "one"), pool.submit(work, b, "two")
+        ids = {first.result().source_id, second.result().source_id}
+    assert {s["source_id"] for s in repo.inspect("source")} == ids
+    assert repo.observe().research[0]["sources_count"] == 2
+    assert len(repo.inspect("gap")) == 1 and repo.inspect("gap")[0]["status"] == "open"
+
+
+def test_empty_queries_and_new_response_ids_do_not_refresh_no_progress(tmp_path):
+    repo = setup_science(tmp_path)
+    for index in range(2):
+        task = authorize(repo, "acquire")
+        search(repo, task, (), query=f"method M condition C alternative wording {index}")
+        finish(repo, task)
+        assert repo.observe().research[0]["no_progress"] == index + 1
+    assert not any(a.get("work_kind") == "acquire" for a in repo.legal_actions(repo.observe()))
+    assert len(repo.inspect("search")) == 2
+    assert repo.inspect("gap")[0]["status"] == "open"
+
+
+@pytest.mark.parametrize("shared_source", [True, False])
+def test_related_document_update_stales_inflight_synthesis_but_unrelated_does_not(tmp_path, shared_source):
+    repo = setup_science(tmp_path)
+    add_question(repo)
+    reviewed_evidence(repo)
+    synth = authorize(repo, "synthesize")
+    package = repo.package(synth)
+    for span in package.required_span_ids: repo.read_span(synth, span)
+    other = authorize(repo, "acquire", "other")
+    # The second question can use the same work; a new document then affects both.
+    item = candidate() if shared_source else candidate("unrelated", doi="10.1234/other")
+    add_document(repo, other, item, label="changed-document", parse=parsed(finding="Condition C is contradicted."))
+    draft = ScienceDraft(kind="synthesize", text="Summary based on the formerly approved evidence",
+                         artifact_ids=package.artifact_ids, conclusion="supported", span_ids=package.required_span_ids)
+    receipt, result = finish(repo, synth, draft)
+    assert receipt.status == ("stale" if shared_source else "recorded")
+    assert repo.submit(synth, result) == receipt
+    assert len([a for a in repo.inspect("artifact") if a["kind"] == "anchor"]) == (0 if shared_source else 1)
+    assert len(repo.inspect("review")) == 3  # original independent judgments are not rewritten
+
+
+def test_new_reviewed_counterevidence_invalidates_an_older_question_view(tmp_path):
+    repo = setup_science(tmp_path)
+    reviewed_evidence(repo)
+    synth = authorize(repo, "synthesize")
+    old_package = repo.package(synth)
+    for span in old_package.required_span_ids: repo.read_span(synth, span)
+    original_reviews = repo.inspect("review")
+    supplement = authorize(repo, "acquire")
+    _, counter, _, _ = add_document(repo, supplement, candidate("counter", doi="10.1234/counter"),
+        label="counter", parse=parsed(finding="Condition C fails; method M reduces the measured score."))
+    finish(repo, supplement)
+    extract(repo, document=counter, relation="contradicts")
+    reviewer, assessment = review(repo)
+    finish(repo, reviewer, assessment)
+    assert repo.observe().research[0]["evidence_revision"] > old_package.evidence_revision
+    assert repo.inspect("review")[:len(original_reviews)] == original_reviews
+    draft = ScienceDraft(kind="synthesize", text="Old positive evidence only", conclusion="supported",
+                         artifact_ids=old_package.artifact_ids, span_ids=old_package.required_span_ids)
+    receipt, _ = finish(repo, synth, draft)
+    assert receipt.status == "stale"
+    relations = repo.observe().research[0]["accepted_relations"]
+    assert {r["relation"] for r in relations} == {"supports", "contradicts"}
+    assert repo.inspect("gap")[0]["status"] == "open"

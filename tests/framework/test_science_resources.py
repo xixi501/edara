@@ -34,7 +34,7 @@ def fault(actual, identity):
 async def send():
     with open(marker, "a", encoding="utf-8") as stream:
         stream.write("sent\n")
-    return {"payload": {"status": "empty", "candidates": []}, "simulation_cost_microusd": 20}
+    return {"payload": {"provider": "crossref", "query": "method M condition C", "raw": {"message": {"items": []}}}, "simulation_cost_microusd": 20}
 calls = AsyncCalls(repo, fault=fault)
 response = asyncio.run(calls.raw(operation, task, {"provider": "crossref", "query": "method M condition C"}, send, kind="search"))
 repo.record_search(task, operation, ())
@@ -81,7 +81,7 @@ def test_unknown_protocol_request_retains_budget_and_slot_but_other_task_can_pro
 
     async def send():
         sends.append("a")
-        return {"payload": {"status": "empty", "candidates": []}, "simulation_cost_microusd": 20}
+        return {"payload": {"provider": "crossref", "query": "method M condition C", "raw": {"message": {"items": []}}}, "simulation_cost_microusd": 20}
 
     def crash(boundary, operation):
         if boundary == "after_dispatch":

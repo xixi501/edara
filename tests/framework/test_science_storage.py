@@ -10,14 +10,17 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import threading
+import xml.etree.ElementTree as ET
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, message_to_dict, messages_to_dict
 
+from edara.framework.context import ContextBuilder
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.science import (AtomDraft, EvidenceGap, ParsedDocument, ParsedSpan,
     ParserIdentity, RelationDraft, ReviewItem, ScienceDraft, ScienceResult, SourceCandidate, StatementDraft)
 from edara.framework.domain.workspace import DecisionDraft
+from edara.framework.providers.literature import normalize_arxiv, normalize_doi, normalize_search
 from edara.framework.storage.resources import ResourceLedger
 from edara.framework.storage.workspace import Workspace
 
@@ -94,14 +97,43 @@ def test_decision_cannot_rebind_the_observation_or_round_seen_by_policy(tmp_path
 
 
 def candidate(label="paper", *, provider="crossref", doi=None, arxiv_id=None, title="Method M"):
-    return SourceCandidate(provider=provider, record_id=label, title=title, doi=doi, arxiv_id=arxiv_id,
-                           version=arxiv_id.split("v")[-1] if arxiv_id and "v" in arxiv_id else None,
+    doi = normalize_doi(doi or ("10.1234/" + label if provider == "crossref" else None))
+    work, version = normalize_arxiv(arxiv_id)
+    record_id = doi if provider == "crossref" else "https://arxiv.org/abs/" + arxiv_id if provider == "arxiv" else label
+    return SourceCandidate(provider=provider, record_id=record_id, title=title, doi=doi, arxiv_id=work,
+                           version=version,
                            pdf_url=f"https://fixtures.invalid/{label}.pdf")
+
+
+def provider_reply(provider, candidates):
+    if provider == "crossref":
+        return {"message": {"items": [{"DOI": c.doi, "title": [c.title], "abstract": c.abstract,
+            "link": [{"URL": c.pdf_url, "content-type": "application/pdf"}]} for c in candidates]}}
+    if provider == "openalex":
+        return {"results": [{"id": c.record_id, "display_name": c.title, "doi": c.doi,
+            "best_oa_location": {"pdf_url": c.pdf_url}} for c in candidates]}
+    if provider == "semantic_scholar":
+        return {"data": [{"paperId": c.record_id, "title": c.title, "externalIds": {
+            "DOI": c.doi, "ArXiv": (c.arxiv_id + (c.version or "")) if c.arxiv_id else None},
+            "openAccessPdf": {"url": c.pdf_url}} for c in candidates]}
+    namespace = "{http://www.w3.org/2005/Atom}"
+    feed = ET.Element(namespace + "feed")
+    for c in candidates:
+        entry = ET.SubElement(feed, namespace + "entry")
+        ET.SubElement(entry, namespace + "id").text = c.record_id
+        ET.SubElement(entry, namespace + "title").text = c.title
+        ET.SubElement(entry, namespace + "summary").text = c.abstract
+        ET.SubElement(entry, namespace + "link", href=c.pdf_url, type="application/pdf")
+        if c.doi:
+            ET.SubElement(entry, "{http://arxiv.org/schemas/atom}doi").text = c.doi
+    return ET.tostring(feed, encoding="unicode")
 
 
 def search(repo, task, candidates, label="search", *, query="method M condition C"):
     provider = candidates[0].provider if candidates else "crossref"
-    payload = {"status": "ok" if candidates else "empty", "candidates": [c.model_dump(mode="json") for c in candidates]}
+    raw = provider_reply(provider, candidates)
+    assert normalize_search(provider, raw) == candidates
+    payload = {"provider": provider, "query": query, "raw": raw}
     call = saved(repo, task, label, payload, kind="search", request={"provider": provider, "query": query})
     return repo.record_search(task, call, candidates)
 
@@ -212,6 +244,7 @@ def test_document_versions_reparse_and_old_positions_remain_readable(tmp_path):
     assert original.document_id != reparse.document_id
     assert original.raw == reparse.raw
     assert repo.inspect("span", original.spans[1].span_id)["text"] == parsed().text[original.spans[1].start:original.spans[1].end]
+    assert repo.read_span(task, original.spans[1].span_id)["text"] == repo.inspect("span", original.spans[1].span_id)["text"]
     assert repo.record_document(task, source1.source_id, raw, parsed(version="2"), call) == reparse
     assert len(repo.inspect("document")) == 2
 
@@ -221,8 +254,9 @@ def test_cache_rejects_changed_positions_or_uncertainty_for_identical_parser_ide
     task = authorize(repo, "acquire")
     source, doc, raw, call = add_document(repo, task)
     changed = parsed().model_copy(update={"spans": (parsed().spans[0].model_copy(update={"uncertain": True}), *parsed().spans[1:])})
-    with pytest.raises(FrameworkError, match="different|identity|parser|position"):
+    with pytest.raises(FrameworkError) as failure:
         repo.record_document(task, source.source_id, raw, changed, call)
+    assert failure.value.code == "identity_conflict"
     assert repo.inspect("document", doc.document_id)["spans"][0]["uncertain"] is False
 
 
@@ -380,3 +414,107 @@ def test_new_reviewed_counterevidence_invalidates_an_older_question_view(tmp_pat
     relations = repo.observe().research[0]["accepted_relations"]
     assert {r["relation"] for r in relations} == {"supports", "contradicts"}
     assert repo.inspect("gap")[0]["status"] == "open"
+
+
+def test_superseded_unreviewed_objects_do_not_poison_current_review_obligations(tmp_path):
+    repo = setup_science(tmp_path)
+    initial = authorize(repo, "acquire")
+    add_document(repo, initial)
+    finish(repo, initial)
+    extract(repo)
+    old_ids = set(repo.observe().research[0]["review_pending"])
+    replacement = authorize(repo, "acquire")
+    _, current, _, _ = add_document(repo, replacement, label="new-source-version")
+    finish(repo, replacement)
+    assert not old_ids.intersection(repo.observe().research[0]["review_pending"])
+    extract(repo, document=current)
+    reviewer, draft = review(repo)
+    assert not old_ids.intersection(repo.package(reviewer).review_artifact_ids)
+    finish(repo, reviewer, draft)
+
+
+def test_relation_with_rejected_endpoint_never_enters_qualified_evidence(tmp_path):
+    repo = setup_science(tmp_path)
+    task = authorize(repo, "acquire")
+    add_document(repo, task)
+    finish(repo, task)
+    extract(repo)
+    reviewer, draft = review(repo)
+    atom_ids = {a["artifact_id"] for a in repo.artifacts(reviewer) if a["kind"] == "atom"}
+    mixed = draft.model_copy(update={"reviews": tuple(r.model_copy(update={"verdict": "rejected"})
+        if r.artifact_id in atom_ids else r for r in draft.reviews)})
+    finish(repo, reviewer, mixed)
+    assert not repo.observe().research[0]["accepted_relations"]
+    assert not any(a.get("work_kind") == "synthesize" for a in repo.legal_actions(repo.observe()))
+    # Both independent judgments stay visible even when their combination is unusable.
+    assert {r["verdict"] for r in repo.inspect("review")} == {"accepted", "rejected"}
+
+
+def test_later_review_keeps_earlier_counterevidence_as_mandatory_reference(tmp_path):
+    repo = setup_science(tmp_path)
+    initial = authorize(repo, "acquire")
+    _, negative, _, _ = add_document(repo, initial, candidate("negative"), label="negative",
+        parse=parsed(finding="Condition C fails; method M reduces the measured score."))
+    finish(repo, initial)
+    extract(repo, relation="contradicts")
+    reviewer, draft = review(repo)
+    finish(repo, reviewer, draft)
+    previously_reviewed = {r["artifact_id"] for r in repo.inspect("review")}
+    supplement = authorize(repo, "acquire")
+    supplement_context = ContextBuilder(repo).build(supplement)
+    assert negative.spans[1].span_id in {s["ref"]["span_id"] for s in supplement_context["mandatory_spans"]}
+    _, positive, _, _ = add_document(repo, supplement, candidate("positive"), label="positive")
+    finish(repo, supplement)
+    extract(repo, document=positive)
+    next_review = authorize(repo, "review")
+    package = repo.package(next_review)
+    assert negative.spans[1].span_id in package.required_span_ids
+    assert previously_reviewed.isdisjoint(package.review_artifact_ids)
+    selected = {c.candidate_id: c for c in repo.selection_candidates(next_review)}
+    assert selected[negative.spans[1].span_id].required
+
+
+def test_replaying_an_old_document_commit_does_not_rewind_source_head(tmp_path):
+    repo = setup_science(tmp_path)
+    old_task = authorize(repo, "acquire")
+    source, original, raw, call = add_document(repo, old_task, label="old-document")
+    finish(repo, old_task)
+    fresh = authorize(repo, "acquire")
+    _, new, _, _ = add_document(repo, fresh, label="new-document", parse=parsed(finding="New counterevidence."))
+    before = repo.observe().research[0]["unextracted_document_ids"]
+    assert new.document_id in before and original.document_id not in before
+    assert repo.record_document(old_task, source.source_id, raw, parsed(), call) == original
+    assert repo.observe().research[0]["unextracted_document_ids"] == before
+
+
+def test_structural_context_is_one_hop_and_tail_counterevidence_remains_readable(tmp_path):
+    repo = setup_science(tmp_path)
+    task = authorize(repo, "acquire")
+    parts = ["Method M requires condition C.", "Local explanation of the applicability condition.",
+             "Other experimental setup details.", "Unrelated appendix entry.",
+             "TAIL_COUNTEREVIDENCE: method M fails under distribution shift."]
+    text, start, spans = "\n\n".join(parts), 0, []
+    for index, part in enumerate(parts):
+        spans.append(ParsedSpan(key=f"p{index}", page=index + 1, start=start, end=start + len(part),
+            context_keys=(f"p{index + 1}",) if index < 4 else (), origin="fixture"))
+        start += len(part) + 2
+    document = ParsedDocument(parser=parsed().parser, text=text, structure={"fixture": "neighbor-chain"}, spans=tuple(spans))
+    _, doc, _, _ = add_document(repo, task, parse=document)
+    delivered = repo.read_span(task, doc.spans[0].span_id)
+    assert {r.span_id for r in repo.science_reads(task.task_id)} == {doc.spans[0].span_id, doc.spans[1].span_id}
+    assert [s["ref"]["span_id"] for s in delivered["context"]] == [doc.spans[1].span_id]
+    located = repo.locate(task, "TAIL_COUNTEREVIDENCE")
+    assert located[0]["span_id"] == doc.spans[4].span_id
+    assert "fails under distribution shift" in repo.read_span(task, doc.spans[4].span_id)["text"]
+    assert not {doc.spans[2].span_id, doc.spans[3].span_id}.intersection(r.span_id for r in repo.science_reads(task.task_id))
+    finish(repo, task)
+    author = authorize(repo, "extract")
+    repo.read_span(author, doc.spans[0].span_id)
+    draft = ScienceDraft(kind="extract", text="A local applicability atom; no claim to full-document coverage",
+        atoms=(AtomDraft(key="a", mechanism=parts[0], conditions=("condition C",), effect="sets applicability",
+                         span_ids=(doc.spans[0].span_id,)),),
+        statements=(StatementDraft(key="s", statement=parts[0], conditions=("condition C",), span_ids=(doc.spans[0].span_id,)),),
+        relations=(RelationDraft(key="r", atom_key="a", statement_key="s", relation="bounds", reason="States a condition"),))
+    finish(repo, author, draft)
+    reviewer = authorize(repo, "review")
+    assert set(repo.package(reviewer).required_span_ids) == {doc.spans[0].span_id, doc.spans[1].span_id}

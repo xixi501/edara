@@ -221,3 +221,43 @@ def test_v3_allowance_inherits_v2_sends_and_does_not_accept_downgrade(monkeypatc
         admission.admit(view, op(30), json.dumps(new))
     with pytest.raises(StateStoreError, match='explicitly bound maximum'):
         admission.admit(view, op(30), json.dumps(body('h1')))
+
+
+@pytest.mark.parametrize('available, expected_calls', [
+    (100001, [('h1', 1), ('h2', 0), ('joint', 0)]),
+    (32768, [('h2', 0)]),
+])
+def test_maximum_takeover_retries_saved_h1_only_with_real_output_growth(monkeypatch, available, expected_calls):
+    from test_response_fixed_comparison import fixture, execute
+    from edara.agent import proposal_condition_runtime as runtime
+    from edara.agent.output_feedback import ModelOutputError
+    seed_skill, seed, inputs = fixture(monkeypatch)
+    execute(seed_skill, inputs)
+    saved = deepcopy(seed.rows[:2])
+    saved[1].update(payload=None, classification={'kind': 'reasoning_only_truncated'})
+    frozen = deepcopy(saved)
+    skill, model, inputs = fixture(monkeypatch, saved=saved)
+    model.proposal_response_delivery_version = lambda: protocol.DELIVERY_V3
+    monkeypatch.setattr(runtime, 'require_growth_authorization',
+        lambda *args: pytest.fail('v3 must not use the legacy tier authorization'))
+    original = model.call_response_task
+    def call(*, system, prompt, preview=False):
+        if preview:
+            body = json.loads(prompt)
+            model.previews.append((body['response_task']['task_id'], body['response_task']['attempt']))
+            return {'parameters': {'max_tokens': available}}
+        return original(system=system, prompt=prompt)
+    model.call_response_task = call
+    if available > 32768:
+        answer, _, _ = execute(skill, inputs)
+        assert answer['outcome'] == 'selected'
+        recovered = model.rows[2]['body']
+        assert recovered['response_attempt'] == dict(kind='expand_output', source_call_id=saved[1]['call_id'],
+            diagnostic_paths=[], previous_output_limit=32768)
+        assert 'response_repair' not in recovered
+    else:
+        with pytest.raises(ModelOutputError, match='fixed_comparison_incomplete'):
+            execute(skill, inputs)
+    assert model.previews == [('h1', 1)]
+    assert model.calls == expected_calls
+    assert model.rows[:2] == frozen

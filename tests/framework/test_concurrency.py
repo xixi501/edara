@@ -10,7 +10,6 @@ import sys
 
 import pytest
 
-from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.workspace import AccountLimits
 from edara.framework.runtime.host import run
 from edara.framework.storage.async_calls import AsyncCalls
@@ -213,6 +212,29 @@ def test_pause_prevents_new_calls_until_explicit_resume(tmp_path):
 
 def test_only_one_control_process_can_own_a_run(tmp_path):
     repo = create_run(tmp_path)
+    source = Path(__file__).resolve().parents[2] / "src"
+    competitor = r'''
+import asyncio, os, socket, sys
+sys.path.insert(0, sys.argv[1])
+os.environ["LANGSMITH_TRACING"] = "false"
+os.environ["LANGCHAIN_TRACING_V2"] = "false"
+def offline(*args, **kwargs):
+    raise AssertionError("child attempted network access")
+socket.socket.connect = offline
+socket.socket.connect_ex = offline
+socket.create_connection = offline
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.runtime.host import run
+from edara.framework.storage.async_calls import AsyncCalls
+from edara.framework.storage.workspace import Workspace, RunRepository
+repo = RunRepository(Workspace(sys.argv[2]), sys.argv[3])
+try:
+    asyncio.run(run(repo, AsyncCalls(repo), resume=True))
+except FrameworkError as error:
+    print(error.code)
+    raise SystemExit(0 if error.code == "run_owned" else 2)
+raise RuntimeError("a second process acquired this run")
+'''
 
     async def exercise():
         owned = asyncio.Event()
@@ -226,8 +248,11 @@ def test_only_one_control_process_can_own_a_run(tmp_path):
         first = asyncio.create_task(run(repo, AsyncCalls(repo), hooks=hooks))
         await asyncio.wait_for(owned.wait(), 15)
         try:
-            with pytest.raises(FrameworkError):
-                await run(repo, AsyncCalls(repo), resume=True)
+            result = await asyncio.to_thread(subprocess.run,
+                [sys.executable, "-c", competitor, str(source), str(repo.workspace.root), repo.run_id],
+                capture_output=True, text=True, timeout=30)
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert result.stdout.strip() == "run_owned"
         finally:
             release.set()
             await asyncio.wait_for(first, 30)

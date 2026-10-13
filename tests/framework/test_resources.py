@@ -1,0 +1,274 @@
+"""Shared resource admission is atomic, durable and conservatively accounted."""
+from __future__ import annotations
+
+import multiprocessing
+import socket
+
+import pytest
+
+from edara.framework.domain.contracts import FrameworkError
+from edara.framework.domain.workspace import AccountLimits, Quote
+from edara.framework.storage.resources import ResourceLedger
+from edara.framework.storage.workspace import RunRepository, Workspace
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def setup_workspace(tmp_path, *, budget=1000, limits=None, clock=None):
+    path = tmp_path / "workspace"
+    Workspace.create(path)
+    workspace = Workspace(path, clock=clock) if clock else Workspace(path)
+    workspace.create_campaign("campaign", budget)
+    workspace.configure_account("fake", limits or AccountLimits())
+    return workspace
+
+
+def prepare(repo, operation_id, *, bound=60, tokens=10, task=None):
+    ledger = ResourceLedger(repo)
+    task = task or repo.root_task()
+    ledger.prepare(operation_id, task, {"prompt": operation_id},
+                   Quote(cost_bound_microusd=bound, token_bound=tokens))
+    return ledger
+
+
+def settle(ledger, operation_id, cost=20):
+    ledger.receive(operation_id, {"content": "synthetic response"}, cost)
+
+
+def test_campaign_reservation_is_shared_and_unused_amount_is_released(tmp_path):
+    workspace = setup_workspace(tmp_path, budget=100)
+    first = workspace.create_run("supported", "campaign")
+    second = workspace.create_run("supported", "campaign")
+    a, b = prepare(first, "a"), prepare(second, "b")
+    assert a.claim("a").status == "granted"
+    assert b.claim("b").status == "waiting"
+    assert a.summary()["held_microusd"] == b.summary()["held_microusd"] == 60
+    assert b.rows()[0]["send_count"] == 0
+
+    settle(a, "a")
+    assert b.claim("b").status == "granted"
+    assert b.summary()["spent_microusd"] == 20
+    assert b.summary()["held_microusd"] == 60
+    settle(b, "b")
+    assert b.summary()["spent_microusd"] == 40
+    assert b.summary()["available_microusd"] == 60
+    assert b.summary()["actual_paid_cost_microusd"] == 0
+
+
+def test_unknown_retains_budget_and_account_slot_across_reopen(tmp_path):
+    workspace = setup_workspace(tmp_path, budget=100, limits=AccountLimits(concurrent=1))
+    first = workspace.create_run("supported", "campaign")
+    a = prepare(first, "unknown-call")
+    assert a.claim("unknown-call").status == "granted"
+    a.unknown("unknown-call", "provider may have received this request")
+
+    reopened = Workspace(workspace.root)
+    a = ResourceLedger(RunRepository(reopened, first.run_id))
+    assert a.claim("unknown-call").status == "unknown"
+    assert a.rows()[0]["send_count"] == 1
+    assert a.summary()["held_microusd"] == 60
+    assert a.summary()["spent_microusd"] == 0
+    reopened.create_campaign("other", 1000)
+    second = reopened.create_run("supported", "other")
+    b = prepare(second, "b")
+    assert b.claim("b").status == "waiting"
+    assert b.rows()[0]["send_count"] == 0
+    assert b.summary()["held_microusd"] == 0
+
+
+def test_confirmed_not_sent_releases_reservation_and_slot(tmp_path):
+    workspace = setup_workspace(tmp_path, budget=60, limits=AccountLimits(concurrent=1))
+    first = workspace.create_run("supported", "campaign")
+    second = workspace.create_run("supported", "campaign")
+    a, b = prepare(first, "a"), prepare(second, "b")
+    assert a.claim("a").status == "granted"
+    a.not_sent("a", "transport rejected before any send")
+    a.not_sent("a", "transport rejected before any send")
+    assert a.summary()["held_microusd"] == 0
+    assert a.summary()["spent_microusd"] == 0
+    assert b.claim("b").status == "granted"
+
+
+def test_settlement_is_idempotent_and_records_malformed_response_cost(tmp_path):
+    workspace = setup_workspace(tmp_path)
+    repo = workspace.create_run("supported", "campaign")
+    ledger = prepare(repo, "bad-json")
+    assert ledger.claim("bad-json").status == "granted"
+    response = {"content": "this is not a valid DecisionDraft"}
+    ledger.receive("bad-json", response, 23)
+    ledger.receive("bad-json", response, 23)
+    assert ledger.summary()["spent_microusd"] == 23
+    assert ledger.summary()["held_microusd"] == 0
+    assert ledger.rows()[0]["response"] == response
+    assert ledger.rows()[0]["send_count"] == 1
+
+
+def test_missing_usage_holds_money_without_recording_zero_cost(tmp_path):
+    workspace = setup_workspace(tmp_path, limits=AccountLimits(concurrent=1))
+    repo = workspace.create_run("supported", "campaign")
+    ledger = prepare(repo, "missing-usage")
+    assert ledger.claim("missing-usage").status == "granted"
+    ledger.receive("missing-usage", {"content": "response arrived"}, None)
+    assert ledger.summary()["held_microusd"] == 60
+    assert ledger.rows()[0]["cost_microusd"] is None
+    assert ledger.rows()[0]["response"] == {"content": "response arrived"}
+    # The reply establishes request completion, so another call can use the slot.
+    prepare(repo, "next")
+    assert ledger.claim("next").status == "granted"
+
+
+def test_real_synthetic_overrun_is_preserved_and_blocks_new_sends(tmp_path):
+    workspace = setup_workspace(tmp_path)
+    repo = workspace.create_run("supported", "campaign")
+    ledger = prepare(repo, "overrun", bound=60)
+    assert ledger.claim("overrun").status == "granted"
+    settle(ledger, "overrun", 75)
+    assert ledger.summary()["spent_microusd"] == 75
+    assert ledger.summary()["blocked"]
+    assert ledger.rows()[0]["cost_microusd"] == 75
+    prepare(repo, "next")
+    assert ledger.claim("next").status == "waiting"
+    assert ledger.rows()[1]["send_count"] == 0
+
+
+def test_account_slots_are_shared_between_campaigns_but_not_accounts(tmp_path):
+    workspace = setup_workspace(tmp_path, limits=AccountLimits(concurrent=1))
+    workspace.create_campaign("other", 1000)
+    workspace.configure_account("separate", AccountLimits(concurrent=1))
+    first = workspace.create_run("supported", "campaign")
+    second = workspace.create_run("supported", "other")
+    third = workspace.create_run("supported", "other", account_id="separate")
+    a, b, c = prepare(first, "a"), prepare(second, "b"), prepare(third, "c")
+    assert a.claim("a").status == "granted"
+    assert b.claim("b").status == "waiting"
+    assert b.summary()["held_microusd"] == 0
+    assert c.claim("c").status == "granted"
+    settle(a, "a")
+    assert b.claim("b").status == "granted"
+    assert a.summary()["spent_microusd"] == 20
+    assert b.summary()["spent_microusd"] == 0
+
+
+@pytest.mark.parametrize("limits,advance", (
+    (AccountLimits(requests_per_second=1), 1.01),
+    (AccountLimits(requests_per_minute=1), 60.01),
+    (AccountLimits(tokens_per_minute=15), 60.01),
+))
+def test_rate_limits_survive_settlement_and_wait_without_reserving(tmp_path, limits, advance):
+    clock = Clock()
+    workspace = setup_workspace(tmp_path, limits=limits, clock=clock)
+    first = workspace.create_run("supported", "campaign")
+    workspace.create_campaign("other", 1000)
+    second = workspace.create_run("supported", "other")
+    a, b = prepare(first, "a"), prepare(second, "b")
+    assert a.claim("a").status == "granted"
+    settle(a, "a")
+    assert b.claim("b").status == "waiting"
+    assert b.summary()["held_microusd"] == 0
+    assert b.rows()[0]["send_count"] == 0
+    clock.now += advance
+    assert b.claim("b").status == "granted"
+    assert b.rows()[0]["operation_id"] == "b"
+    assert b.rows()[0]["send_count"] == 1
+
+
+def test_run_scope_and_campaign_remain_cumulative_across_new_runs(tmp_path):
+    workspace = setup_workspace(tmp_path, budget=100)
+    first = workspace.create_run("supported", "campaign", scope_limit=50)
+    a = prepare(first, "too-large")
+    assert a.claim("too-large").status == "waiting"
+    assert a.summary()["held_microusd"] == 0
+    prepare(first, "fits", bound=40)
+    assert a.claim("fits").status == "granted"
+    settle(a, "fits", 40)
+    prepare(first, "scope-exhausted", bound=20)
+    assert a.claim("scope-exhausted").status == "waiting"
+    second = workspace.create_run("supported", "campaign")
+    b = prepare(second, "remaining-campaign", bound=60)
+    assert b.claim("remaining-campaign").status == "granted"
+    settle(b, "remaining-campaign", 60)
+    third = workspace.create_run("supported", "campaign")
+    c = prepare(third, "new-run-cannot-reset", bound=1)
+    assert c.claim("new-run-cannot-reset").status == "waiting"
+    assert c.summary()["spent_microusd"] == 100
+    assert c.summary()["available_microusd"] == 0
+
+
+def test_prepared_identity_binds_request_quote_and_authorization(tmp_path):
+    workspace = setup_workspace(tmp_path)
+    repo = workspace.create_run("supported", "campaign")
+    ledger = prepare(repo, "stable")
+    task = repo.root_task()
+    ledger.prepare("stable", task, {"prompt": "stable"}, Quote(token_bound=10))
+    for request, quote, authorization in (
+        ({"prompt": "altered"}, Quote(token_bound=10), task),
+        ({"prompt": "stable"}, Quote(cost_bound_microusd=1, token_bound=10), task),
+        ({"prompt": "stable"}, Quote(token_bound=10), task.model_copy(update={"goal": "expanded"})),
+    ):
+        with pytest.raises(FrameworkError):
+            ledger.prepare("stable", authorization, request, quote)
+    assert ledger.rows()[0]["send_count"] == 0
+    assert ledger.summary()["held_microusd"] == 0
+
+
+def _claim_child(path, run_id, operation_id, barrier, pipe):
+    def offline(*args, **kwargs):
+        raise AssertionError("child attempted network access")
+    socket.socket.connect = offline
+    socket.socket.connect_ex = offline
+    socket.create_connection = offline
+    try:
+        ledger = ResourceLedger(RunRepository(Workspace(path), run_id))
+        barrier.wait(timeout=30)
+        pipe.send(ledger.claim(operation_id).status)
+    except BaseException as error:
+        pipe.send({"error": repr(error)})
+        raise
+    finally:
+        pipe.close()
+
+
+@pytest.mark.parametrize("same_operation", (True, False))
+def test_two_real_processes_cannot_overspend_or_duplicate_send(tmp_path, same_operation):
+    workspace = setup_workspace(tmp_path, budget=100)
+    repo = workspace.create_run("supported", "campaign")
+    ledger = prepare(repo, "one-send")
+    other = repo if same_operation else workspace.create_run("supported", "campaign")
+    other_operation = "one-send" if same_operation else "other-send"
+    other_ledger = ledger if same_operation else prepare(other, other_operation)
+    context = multiprocessing.get_context("spawn")
+    barrier = context.Barrier(3)
+    pipes = [context.Pipe(duplex=False) for _ in range(2)]
+    identities = ((repo.run_id, "one-send"), (other.run_id, other_operation))
+    processes = [context.Process(target=_claim_child,
+        args=(workspace.root, run_id, operation_id, barrier, writer))
+        for (run_id, operation_id), (_, writer) in zip(identities, pipes)]
+    try:
+        for process in processes:
+            process.start()
+        barrier.wait(timeout=30)
+        statuses = []
+        for reader, _ in pipes:
+            assert reader.poll(30), "resource claimant failed to return"
+            statuses.append(reader.recv())
+        for process in processes:
+            process.join(30)
+            assert process.exitcode == 0
+        assert statuses.count("granted") == 1, statuses
+        rows = ledger.rows() if same_operation else [*ledger.rows(), *other_ledger.rows()]
+        assert sum(row["send_count"] for row in rows) == 1
+        assert ledger.summary()["held_microusd"] == 60
+    finally:
+        for process in processes:
+            if process.is_alive():
+                process.kill()
+            process.join(5)
+        for reader, writer in pipes:
+            reader.close()
+            writer.close()

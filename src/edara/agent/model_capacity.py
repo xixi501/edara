@@ -11,6 +11,10 @@ from .task_state import CAPSULE_SCHEMA, read_task_root
 
 PROFILE_SCHEMA = 'edara.model-output-capacity-profile/v1'
 PROFILE_V2 = 'edara.model-output-capacity-profile/v2'
+PROFILE_V3 = 'edara.model-output-capacity-profile/v3'
+MAX_AVAILABLE = 'max_available/v1'
+DECISION_SCHEMA = 'edara.model-request-capacity/v1'
+SCIENTIFIC_STAGES = ('comparison', 'method', 'plan', 'reviewer')
 QUOTA_POLICY = 'shared_cost_only/v1'
 PREVIEW_SCHEMA = 'edara.model-output-capacity-preview/v1'
 GRANT_SCHEMA = 'edara.model-output-capacity-grant/v1'
@@ -20,6 +24,8 @@ CAPACITY = dict(request_output_token_bound=131072, model_context_window=1048576,
 
 
 def validate_profile(value):
+    if isinstance(value, dict) and value.get('schema_version') == PROFILE_V3:
+        return _validate_maximum_profile(value)
     if isinstance(value, dict) and value.get('schema_version') == PROFILE_V2:
         return _validate_generic_profile(value)
     fields = {'schema_version', 'role', 'initial_max_tokens', *CAPACITY,
@@ -41,6 +47,58 @@ def validate_profile(value):
     if not valid:
         raise StateStoreError('Output capacity requires a dated provider source URL.')
     return value
+
+
+def _validate_maximum_profile(value):
+    """Endpoint facts, not an initial request size or a new cumulative budget."""
+    if (set(value) != {'schema_version', 'selection_policy', 'stages', 'roles'}
+            or value['selection_policy'] != MAX_AVAILABLE
+            or value['stages'] != list(SCIENTIFIC_STAGES)
+            or not isinstance(value['roles'], dict)
+            or set(value['roles']) != {'proposer', 'scientific_reviewer'}):
+        raise StateStoreError('Maximum capacity must explicitly cover the four scientific stages.')
+    from .kernel_contracts import _model_identity
+    fields = {'identity', 'base_url', 'max_output_tokens', 'model_context_window',
+              'safety_margin', 'reasoning_in_output', 'source_url', 'source_checked_on', 'verification'}
+    for role, capability in value['roles'].items():
+        if not isinstance(capability, dict) or set(capability) != fields:
+            raise StateStoreError('Maximum capacity fields differ; no initial output limit is permitted.')
+        _model_identity(capability['identity'], role + ' capability identity')
+        endpoint = urlsplit(capability['base_url'])
+        source = urlsplit(capability['source_url'])
+        if (endpoint.scheme != 'https' or not endpoint.netloc or endpoint.username or endpoint.password
+                or endpoint.query or endpoint.fragment
+                or capability['base_url'] != capability['base_url'].strip().rstrip('/')
+                or source.scheme != 'https' or not source.netloc or source.username or source.password):
+            raise StateStoreError('Maximum capacity requires explicit credential-free endpoint and source URLs.')
+        try:
+            date.fromisoformat(capability['source_checked_on'])
+        except (TypeError, ValueError) as exc:
+            raise StateStoreError('Maximum capacity requires a dated source.') from exc
+        if (any(type(capability[k]) is not int or capability[k] <= 0
+                for k in ('max_output_tokens', 'model_context_window', 'safety_margin'))
+                or capability['model_context_window'] <= capability['safety_margin'] + 1
+                or type(capability['reasoning_in_output']) is not bool
+                or capability['verification'] not in {'endpoint_verified', 'documented_pending_endpoint'}):
+            raise StateStoreError('Maximum endpoint capacity is invalid.')
+    return value
+
+
+def select_maximum_output(capability, *, input_count, budget_output_limit):
+    """Select once after complete rendering; all limits have an explicit source."""
+    if capability['verification'] != 'endpoint_verified':
+        raise StateStoreError('maximum_capacity_unverified: this endpoint capability is not confirmed.')
+    if type(input_count) is not int or input_count < 0 or type(budget_output_limit) is not int:
+        raise StateStoreError('Maximum capacity requires measured input and a budget output bound.')
+    bounds = dict(endpoint=capability['max_output_tokens'],
+        context=capability['model_context_window'] - input_count - capability['safety_margin'],
+        budget=budget_output_limit)
+    selected = min(bounds.values())
+    if selected <= 0:
+        raise StateStoreError('maximum_capacity_unavailable: no output fits the complete input and remaining budget.')
+    return dict(max_tokens=selected, bounds=bounds,
+        limiting_factors=sorted(name for name, bound in bounds.items() if bound == selected),
+        timeout_seconds=900 * max(1, (selected + 65535) // 65536))
 
 
 def _validate_generic_profile(value):

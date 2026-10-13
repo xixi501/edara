@@ -20,6 +20,7 @@ MAX_STAGE_REMEDIES = 1
 # Prospective execution protocol. The scientific response schema above remains
 # v1; saved delivery/v1 requests retain their original one-remedy semantics.
 DELIVERY_V2 = 'edara.proposal-response-delivery/v2'
+DELIVERY_V3 = 'edara.proposal-response-delivery/v3'
 REQUEST_REPRESENTATION = 'proposal-response-request/v2'
 TASK_VERSION = 'edara.proposal-response-task/v1'
 TASK_IDS = ('full', 'h1', 'h2', 'joint')

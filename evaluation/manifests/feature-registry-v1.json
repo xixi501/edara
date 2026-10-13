@@ -648,6 +648,100 @@
     {
       "acceptance": {
         "fixed_tests": [
+          "tests/test_maximum_capacity.py::test_maximum_output_has_no_initial_or_128k_ceiling",
+          "tests/test_maximum_capacity.py::test_maximum_profile_distinguishes_capability_from_joint_feasibility",
+          "tests/test_maximum_capacity.py::test_unverified_capability_and_exhausted_space_cannot_send"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Old runs remain stopped; historical contracts are retained and tested without rewriting their evidence."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.p222_x14",
+            "metric_id": "p222_x14",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md",
+        "plan222.md"
+      ],
+      "baseline": {
+        "branch": "main",
+        "commit": "70cae60f8633ac262165abbc4b7fe1b6c3b61fdd",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "10c0973451545b2ce2cef59021cfbf7b8abe05951b054375048d904cdb2f2744",
+        "inputs": [
+          {
+            "path": "src/edara/agent/model_capacity.py",
+            "sha256": "1ac6ee7248e2c43d212b15c83bfe9d41faace6b19e04c286ed14f494a844f272"
+          },
+          {
+            "path": "src/edara/agent/model_transport.py",
+            "sha256": "67dc35854dd409f08c7aa44cd8d522edb47d201392cf6d7fa4daf4f93689e0eb"
+          },
+          {
+            "path": "src/edara/agent/model_budget_state.py",
+            "sha256": "1e8441b6d32819dca2c805b55b373bb4eda23a4a7473e2be06e737f72afb281c"
+          }
+        ],
+        "observation": "Paused #2235: H1 reasoning-only truncation; H2 prepared but unsent. Offline implementation only; original run and fees preserved."
+      },
+      "consumers": [
+        "Proposal authors, selection, reviewers and Policy",
+        "AI Idea Bench adapter and external judges"
+      ],
+      "dependencies": {
+        "components": [
+          "src/edara/agent",
+          "evaluation"
+        ],
+        "feature_ids": [
+          "P222-X13"
+        ]
+      },
+      "expected_behavior": "Render complete inputs, choose maximum output from verified endpoint capacity, actual context space and inherited budgets, and bind preview/dispatch/reservation to one decision. Preserve historical requests and bounded remedies.",
+      "feature_id": "P222-X14",
+      "implementation": {
+        "boundary": "Four-stage prospective requests only; no paid sends, historical mutation, model change, Policy/Subject/Judge expansion or new recovery module.",
+        "commits": [],
+        "paths": [
+          "src/edara/agent/model_capacity.py",
+          "src/edara/agent/model_transport.py",
+          "src/edara/agent/model_budget_state.py",
+          "src/edara/agent/proposal_response_protocol.py",
+          "tests/test_maximum_capacity.py"
+        ]
+      },
+      "non_goals": [
+        "No silent model/reasoning/capacity change, new budget campaign, scientific experiment, paid capability probe or paid diagnostic sample.",
+        "No mutation of historical requests, failures, reviews or fees; M4 and JEV stay stopped.",
+        "No activation of composition checking in the current development case."
+      ],
+      "problem": "Legacy initial output, fixed input reservations, duplicate growth gates and billing floors conflict with endpoint-aware maximum capacity.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Maximum available capacity for four-stage Proposal requests"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
           "tests/test_policy_source_context.py::test_native_readback_commits_and_replays",
           "tests/test_policy_source_context.py::test_native_reopen_never_resends_saved_calls",
           "tests/test_policy_source_context.py::test_native_pagination_retains_readback_and_single_read_allowance",

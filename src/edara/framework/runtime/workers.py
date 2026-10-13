@@ -10,6 +10,7 @@ from langchain.agents.structured_output import ToolStrategy
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 from langgraph.checkpoint.sqlite import SqliteSaver
+from langsmith import tracing_context
 from pydantic import ValidationError
 
 from ..domain.contracts import (Contract, FrameworkError, ResearchTask,
@@ -62,7 +63,8 @@ class ToolAuthorization(AgentMiddleware):
     def wrap_tool_call(self, request, handler):
         call = request.tool_call
         self.kernel.authorize_tool(self.task, call["name"], call["args"])
-        self.repository.record_tool_use(self.task, call["id"], call["name"], call["args"])
+        self.repository.record_tool_use(self.task, f"{self.task.task_id}/{call['id']}",
+                                        call["name"], call["args"])
         result = handler(request)
         if getattr(result, "status", None) == "error":
             raise FrameworkError("tool_failed", str(result.content))
@@ -110,11 +112,14 @@ def execute(task: ResearchTask, repository: Repository, calls: Calls,
     }, sort_keys=True), id=f"{task.task_id}/input")
 
     def invoke_independent_task():
-        snapshot = agent.get_state(config)
-        if snapshot.values and not snapshot.next:
-            return snapshot.values
-        return agent.invoke(None if snapshot.values else {"messages": [prompt]},
-                            config, durability="sync")
+        # Context isolation also removes the caller's tracing setting. Keep the
+        # offline contract explicit even when the host enables LangSmith globally.
+        with tracing_context(enabled=False):
+            snapshot = agent.get_state(config)
+            if snapshot.values and not snapshot.next:
+                return snapshot.values
+            return agent.invoke(None if snapshot.values else {"messages": [prompt]},
+                                config, durability="sync")
 
     # Do not inherit the parent graph's checkpoint namespace or task-local config.
     output = Context().run(invoke_independent_task)

@@ -13,7 +13,6 @@ import time
 from ..domain.contracts import FrameworkError
 from ..domain.science import ParsedDocument, ParsedSpan, ParserIdentity
 from ..domain.workspace import AdmissionWait
-from ..runtime.ownership import own_run
 
 DOCLING_VERSION = "2.113.0"
 
@@ -36,7 +35,9 @@ class FixtureParser:
         if isinstance(value, ParsedDocument):
             if value.parser.name != "fixture":
                 raise FrameworkError("parser_invalid", "Fixture transport cannot claim a real parser identity")
-            return value
+            identity = value.parser.model_copy(update={"config": {**value.parser.config,
+                "fixture_sha256": _digest(value.model_dump_json().encode("utf-8"))}})
+            return value.model_copy(update={"parser": identity})
         spans, cursor = [], 0
         for page_no, page in enumerate(value.split("\f"), 1):
             for chunk in page.split("\n\n"):
@@ -49,7 +50,7 @@ class FixtureParser:
             cursor -= 1  # the page delimiter is one character, not two
         spans = [s.model_copy(update={"context_keys": tuple(x.key for x in spans[max(0, i-1):i+2] if x.key != s.key)})
                  for i, s in enumerate(spans)]
-        return ParsedDocument(parser=ParserIdentity(name="fixture", version="paragraphs/v1", config={},
+        return ParsedDocument(parser=ParserIdentity(name="fixture", version="paragraphs/v1", config={"text_sha256": _digest(value.encode("utf-8"))},
             resources_sha256=_digest(b"fixture-no-external-resources")), text=value,
             structure={"fixture": True, "pages": len(value.split("\f"))}, spans=tuple(spans))
 
@@ -60,11 +61,13 @@ class DoclingParser:
     The resource manifest binds both installed package versions and all model
     files. Cached parsed documents bind raw bytes and this entire identity.
     """
-    def __init__(self, python, resources, workspace, resources_sha256, timeout=600):
+    def __init__(self, python, resources, workspace, resources_sha256, timeout=600, workspace_lock=None):
         self.python = Path(python).resolve(strict=True)
         self.resources = Path(resources).resolve(strict=True)
         self.root = Path(workspace).resolve() / "parser-cache"
         self.root.mkdir(parents=True, exist_ok=True)
+        self.slot = Path(workspace_lock or workspace).resolve() / "parser-resource"
+        self.slot.mkdir(parents=True, exist_ok=True)
         self.resources_sha256 = resources_sha256
         self.timeout = timeout
         self.identity = ParserIdentity(name="docling", version=DOCLING_VERSION,
@@ -88,15 +91,7 @@ class DoclingParser:
             if result.parser != self.identity:
                 raise FrameworkError("parser_cache_invalid", "Cached parse has a different parser identity")
             return result
-        try:
-            with own_run(self.root):
-                if cached.exists():
-                    return ParsedDocument.model_validate_json(cached.read_bytes())
-                return self._convert(raw, identity, cached)
-        except FrameworkError as exc:
-            if exc.code == "run_owned":
-                raise AdmissionWait("The workspace parser slot is occupied", time.time() + 1) from exc
-            raise
+        return self._convert(raw, identity, cached)
 
     def _verify_resources(self, manifest):
         try:
@@ -134,22 +129,39 @@ class DoclingParser:
             work = Path(work)
             (work / "input.pdf").write_bytes(raw)
             request = {"resources": str(self.resources), "manifest_sha256": self.resources_sha256,
-                       "identity": identity}
+                       "identity": identity, "slot": str(self.slot), "parent_pid": os.getpid()}
             (work / "request.json").write_text(json.dumps(request), encoding="utf-8")
             environment = {key: os.environ[key] for key in ("SystemRoot", "WINDIR", "PATH") if key in os.environ}
             environment.update({"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1",
                 "HF_HOME": str(work / "hf"), "USERPROFILE": str(work), "HOME": str(work),
                 "TEMP": str(work), "TMP": str(work), "PYTHONIOENCODING": "utf-8", "OMP_NUM_THREADS": "4"})
             try:
-                process = subprocess.run([str(self.python), "-I", str(Path(__file__).with_name("docling_child.py")), str(work)],
-                    capture_output=True, timeout=self.timeout, env=environment, creationflags=0x08000000 if os.name == "nt" else 0)
+                # The child's stdin is a parent-lifetime pipe. Keep its write end
+                # open without communicate(); EOF terminates an orphan child.
+                with (work / "stdout.log").open("wb") as stdout, (work / "stderr.log").open("wb") as stderr:
+                    with subprocess.Popen([str(self.python), "-I", str(Path(__file__).with_name("docling_child.py")), str(work)],
+                        stdin=subprocess.PIPE, stdout=stdout, stderr=stderr, env=environment,
+                        creationflags=0x08000000 if os.name == "nt" else 0) as process:
+                        try:
+                            process.wait(timeout=self.timeout)
+                        finally:
+                            process.stdin.close()
+                            # Closing the pipe also reaches a Windows venv's real
+                            # interpreter behind its launcher, unlike kill alone.
+                            try:
+                                process.wait(timeout=15)
+                            except subprocess.TimeoutExpired:
+                                process.kill()
+                                process.wait()
             except subprocess.TimeoutExpired as exc:
                 raise FrameworkError("parse_timeout", "Docling did not complete within the configured time") from exc
             result_path = work / "result.json"
             if not result_path.exists():
-                detail = process.stderr.decode("utf-8", errors="replace")[-1200:]
+                detail = (work / "stderr.log").read_text(encoding="utf-8", errors="replace")[-1200:]
                 raise FrameworkError("parse_failed", f"Docling child failed: {detail}")
             result = json.loads(result_path.read_text(encoding="utf-8"))
+            if result.get("error") == "parser_busy":
+                raise AdmissionWait("The workspace parser slot is occupied", time.time() + 1)
             if "error" in result:
                 raise FrameworkError(result["error"], result["detail"])
             document = ParsedDocument.model_validate(result)

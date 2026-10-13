@@ -82,3 +82,9 @@ def test_local_import_is_byte_bound_and_has_no_worker_path(tmp_path):
     assert str(tmp_path) not in str(result)
     payload = asyncio.run(transport.fetch("s1", candidate.pdf_url))
     assert validate_pdf_response(payload, "s1", candidate.pdf_url) == raw
+
+
+def test_fixture_parser_identity_binds_visible_text():
+    first = FixtureParser({b"same bytes": "Supported condition."}).parse(b"same bytes")
+    second = FixtureParser({b"same bytes": "Contradicted condition."}).parse(b"same bytes")
+    assert first.parser != second.parser

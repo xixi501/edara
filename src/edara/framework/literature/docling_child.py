@@ -4,13 +4,53 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import os
 from pathlib import Path
 import socket
 import sys
+import threading
+from contextlib import contextmanager
 
 
 def deny_network(*args, **kwargs):
     raise RuntimeError("Network is disabled during document parsing")
+
+
+class ParserBusy(Exception):
+    pass
+
+
+@contextmanager
+def parser_slot(directory):
+    """The child owns the slot until its own process exits, including orphans."""
+    with (directory / "owner.lock").open("a+b") as handle:
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write(b"0")
+            handle.flush()
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ParserBusy("Another Docling child owns the workspace parser slot") from exc
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if os.name == "nt":
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def parent_lifetime():
+    if not sys.stdin.buffer.read(1):
+        os._exit(125)
 
 
 def convert(work):
@@ -101,8 +141,14 @@ def convert(work):
 
 if __name__ == "__main__":
     directory = Path(sys.argv[1])
+    threading.Thread(target=parent_lifetime, daemon=True).start()
     try:
-        value = convert(directory)
+        request = json.loads((directory / "request.json").read_text(encoding="utf-8"))
+        with parser_slot(Path(request["slot"])):
+            (directory / "child.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+            value = convert(directory)
+    except ParserBusy as error:
+        value = {"error": "parser_busy", "detail": str(error)}
     except Exception as error:
         value = {"error": "parse_failed", "detail": f"{type(error).__name__}: {error}"}
     (directory / "result.json").write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")

@@ -4,12 +4,17 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
+import sys
+import time
 
 import pytest
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.literature import DoclingParser
+from edara.framework.domain.workspace import AdmissionWait
+from edara.framework.runtime.ownership import own_run
 
 
 @pytest.mark.skipif(not os.environ.get("EDARA_FRAMEWORK_PARSER_PYTHON"), reason="Requires explicit isolated parser environment and resources")
@@ -59,3 +64,52 @@ def test_parser_resource_mismatch_is_explicit(tmp_path):
     parser = DoclingParser(Path(__import__("sys").executable), resources, tmp_path, "0" * 64)
     with pytest.raises(FrameworkError, match="Resource manifest"):
         parser.parse(b"%PDF-1.4\n%%EOF")
+
+
+@pytest.mark.skipif(not os.environ.get("EDARA_FRAMEWORK_PARSER_PYTHON"), reason="Requires explicit isolated parser environment and resources")
+def test_parser_slot_is_shared_and_child_exits_when_parent_dies(tmp_path):
+    config = dict(python=os.environ["EDARA_FRAMEWORK_PARSER_PYTHON"],
+                  resources=os.environ["EDARA_FRAMEWORK_PARSER_RESOURCES"],
+                  resources_sha256=os.environ["EDARA_FRAMEWORK_PARSER_RESOURCES_SHA256"])
+    workspace = tmp_path / "workspace"
+    first = DoclingParser(**config, workspace=workspace / "run-a", workspace_lock=workspace)
+    second = DoclingParser(**config, workspace=workspace / "run-b", workspace_lock=workspace)
+    assert first.root != second.root and first.slot == second.slot
+    with own_run(first.slot), pytest.raises(AdmissionWait):
+        second.parse(b"%PDF-1.4\n%%EOF")
+    config.update(workspace=str(first.root.parent), workspace_lock=str(workspace))
+    script = ("import json,sys; from edara.framework.literature import DoclingParser; "
+              "DoclingParser(**json.loads(sys.argv[1])).parse(b'%PDF-1.4\\n%%EOF')")
+    process = subprocess.Popen([sys.executable, "-c", script, json.dumps(config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    parent_id = None
+    try:
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            markers = list(first.root.glob("docling-*/child.json"))
+            if markers:
+                request = json.loads(markers[0].with_name("request.json").read_text(encoding="utf-8"))
+                parent_id = request["parent_pid"]
+                break
+            assert process.poll() is None, "Parser parent exited before its child took the slot"
+            time.sleep(0.02)
+        assert parent_id is not None, "No parser child readiness barrier"
+        with pytest.raises(FrameworkError, match="Another process"):
+            with own_run(first.slot):
+                pass
+        os.kill(parent_id, signal.SIGTERM)
+        process.wait(timeout=20)
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                with own_run(first.slot):
+                    break
+            except FrameworkError:
+                assert time.monotonic() < deadline, "Orphan child retained the parser slot"
+                time.sleep(0.02)
+    finally:
+        if process.poll() is None:
+            if parent_id:
+                os.kill(parent_id, signal.SIGTERM)
+            else:
+                process.kill()
+            process.wait(timeout=20)

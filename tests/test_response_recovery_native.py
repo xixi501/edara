@@ -17,7 +17,7 @@ def test_native_saved_comparison_recovery_keeps_history_budget_and_completes(tmp
     test_native_conditioned_proposal_review_delivery_and_replay(tmp_path, monkeypatch, response_recovery=True)
 
 
-def exercise_response_recovery(store, loop, policy, transports, install, author, review, tmp_path, monkeypatch):
+def exercise_response_recovery(store, loop, policy, transports, install, author, review, tmp_path, monkeypatch, *, capacity_takeover=None):
     from edara.agent.output_composition import raw_payload, effective_payload, NORMALIZED_SCHEMA
     from edara.agent.output_context import scientific_prompt
     from edara.agent.proposal_response_protocol import VERSION
@@ -56,8 +56,9 @@ def exercise_response_recovery(store, loop, policy, transports, install, author,
     campaign = config['campaign']
     with CampaignLedger(campaign, scope_id=store.run_id) as ledger:
         ledger.bind_request('uncertain-source-delivery', 'd' * 64)
-        ledger.reserve(base_url='https://provider.test/v1', model='model-a',
+        reservation = ledger.reserve(base_url='https://provider.test/v1', model='model-a',
             input_token_upper_bound=100, output_token_limit=100)
+        ledger.retain_uncertain(reservation, 'interrupted_after_reservation')
         assert ledger.scope_budget_summary()['allocations'][0]['charged_cost_microusd'] == 300
     invocation = store.view().get('skill_invocations', source_request['operation_id'].split(':model:', 1)[0])['invocation']
     allowed = set(invocation['inputs'].values())
@@ -119,6 +120,8 @@ def exercise_response_recovery(store, loop, policy, transports, install, author,
         monkeypatch.setattr(next_transports[0], 'response', author)
         monkeypatch.setattr(next_transports[1], 'response', child_review)
         resumed.resume(created_at=f.NOW, verify=False)
+        if capacity_takeover is not None:
+            return capacity_takeover(child, resumed, next_policy, tmp_path, monkeypatch)
         resumed.step(created_at=f.NOW, policy_model=next_policy)
         assert repair.pending_repair(child.view()) is None
         advance_to(resumed, next_policy, 'proposal.design.review')

@@ -135,7 +135,15 @@ def saved_context(view, call_id):
         binding=dict(source_state_ref=source.state_ref.as_dict(), observed_state_ref=view.state_ref.as_dict(),
             call_id=call_id, request_ref=deepcopy(call['request_ref']), response_ref=deepcopy(call['response_ref']),
             raw_text_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(), parsing_transforms=parsing,
-            original_response_contract=deepcopy(contract), diagnostic_contract=VERSION))
+            original_response_contract=deepcopy(contract), diagnostic_contract=VERSION,
+            **_capacity_binding(request)))
+
+
+def _capacity_binding(request):
+    if 'capacity_decision' not in request:
+        return {}
+    from edara.agent.model_capacity import validate_capacity_decision
+    return dict(capacity_decision=deepcopy(validate_capacity_decision(request['capacity_decision'])))
 
 
 def capture_diagnostic(run_root, call_id, *, questions=()):
@@ -150,6 +158,7 @@ def capture_diagnostic(run_root, call_id, *, questions=()):
 def development_context(view):
     """Export native recovery attribution, never a caller-supplied assistance flag."""
     from edara.agent.stage_checkpoints import continuation_refs
+    from edara.agent.engineering_repair import RESPONSE_REPAIR, CAPACITY_REPAIR
     records = []
     for _, ref in continuation_refs(view):
         row = view.continuation_metadata(ref)
@@ -157,7 +166,7 @@ def development_context(view):
             continue
         repair = row.get('repair', {})
         window = repair.get('response_window')
-        if repair.get('schema_version') != 'edara.engineering-repair/v5' or not isinstance(window, dict):
+        if repair.get('schema_version') not in {RESPONSE_REPAIR, CAPACITY_REPAIR} or not isinstance(window, dict):
             raise StateStoreError('Response-contract continuation lacks its explicit recovery attribution.')
         if (window.get('schema_version') not in {DELIVERY, DELIVERY_V2, DELIVERY_V3}
                 or window.get('assisted_development') is not True):
@@ -166,7 +175,9 @@ def development_context(view):
             source_state_ref=deepcopy(window['source_state_ref']), source_call_id=window['source_call_id'],
             diagnostic_questions_sha256=digest(window['diagnostic_questions']),
             diagnostic_question_count=len(window['diagnostic_questions']),
-            assisted_development=True, contract_version=VERSION))
+            assisted_development=True, contract_version=VERSION,
+            **({'capacity_transition': deepcopy(repair['capacity_transition'])}
+               if repair['schema_version'] == CAPACITY_REPAIR else {})))
     request_contracts = []
     if records:
         from edara.agent.output_context import scientific_prompt
@@ -192,7 +203,7 @@ def development_context(view):
                 raise StateStoreError('Response-window request lacks its explicit contract version.')
             row = dict(call_id=call_id, request_ref=deepcopy(call['request_ref']),
                 phase=call['phase'], response_contract=deepcopy(contract),
-                response_delivery=deepcopy(delivery))
+                response_delivery=deepcopy(delivery), **_capacity_binding(request))
             if 'response_task' in body:
                 row['response_task'] = deepcopy(validate_response_task(body['response_task']))
             if 'response_attempt' in body:

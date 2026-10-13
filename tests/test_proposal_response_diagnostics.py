@@ -314,3 +314,34 @@ def test_fixed_candidate_diagnostic_consumes_the_runtime_task_contract():
     report = diagnostic.inspect_response('compare_hypotheses', wrong, inputs=inputs, rubrics=rubrics,
         response_task=task)
     assert report['diagnostic']['issues']
+
+
+def test_capacity_takeover_export_preserves_window_and_explicit_profile(monkeypatch):
+    from edara.agent.engineering_repair import CAPACITY_REPAIR
+    from test_maximum_capacity_config import configured
+    view = RecoveryView()
+    window = deepcopy(view.row['repair']['response_window'])
+    profile = configured()['model_capacity']
+    transition = dict(profile=profile, profile_sha256=diagnostic.digest(profile),
+        window_id=window['window_id'], source_calls=[{'call_id': 'old-prepared'}])
+    view.row['repair'].update(schema_version=CAPACITY_REPAIR, capacity_transition=transition)
+    report = diagnostic.development_context(view)
+    record = report['response_recoveries'][0]
+    assert record['window_id'] == window['window_id']
+    assert record['capacity_transition'] == transition
+    assert record['assisted_development'] is True
+    record['capacity_transition']['source_calls'].clear()
+    assert view.row['repair']['capacity_transition']['source_calls']
+    assert 'request_contracts' in report and report['autonomous_evaluation_claim'] is False
+
+
+def test_capacity_binding_uses_runtime_validator_and_keeps_legacy_absence(monkeypatch):
+    from edara.agent import model_capacity
+    value = {'schema_version': model_capacity.DECISION_SCHEMA, 'frozen': 'shared-validator'}
+    seen = []
+    monkeypatch.setattr(model_capacity, 'validate_capacity_decision', lambda item: seen.append(item) or item)
+    binding = diagnostic._capacity_binding({'capacity_decision': value})
+    assert seen == [value] and binding == {'capacity_decision': value}
+    binding['capacity_decision']['frozen'] = 'copy'
+    assert value['frozen'] == 'shared-validator'
+    assert diagnostic._capacity_binding({}) == {}

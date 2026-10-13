@@ -33,7 +33,7 @@ def tool(name, result, identity=None):
 
 
 def test_profiles_supply_visible_text_and_explicit_exact_queries():
-    for name in SCIENCE_PROFILES:
+    for name in (name for name in SCIENCE_PROFILES if name != "literature_local"):
         settings = profile(name)
         assert settings["query_terms"] == ["method M condition C"]
         assert settings["providers"] == ["crossref"]

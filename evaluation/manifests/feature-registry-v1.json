@@ -15910,7 +15910,26 @@
       "feature_id": "P333-X2",
       "implementation": {
         "boundary": "New v2 fake workspaces only; retained v1 modules are regression references, not the v2 execution path.",
-        "commits": [],
+        "commits": [
+          "001f4dc16ec75d6394236b380a0bd95be4ff4dc8",
+          "bdc3a53adfef2e4e6a9d1393fec48648ad33f653",
+          "95387cbd1e237cf1509e4aa7171cd4d2c595f348",
+          "97ff5dc485f744cd57b102cf5792b8bf40d0a54c",
+          "d6a0a8ebff5d7469fca4d6bbc9d7c527e6db3834",
+          "2e257bd2ce787f8eac4796e9e1f58fd163800c82",
+          "8b234eb5000203857501feff43e4c33ef5c8ab70",
+          "7f6a4d24e490fd046d18b9a7bdfc733969646de7",
+          "0e9b557bb82c146f0c27278c3452352355e93db9",
+          "bb0dec3a97dde36f1b0156a79a432970869c0f1f",
+          "349498713f25fa682fb6f13fe2274154467a4780",
+          "d5c56a96bf566c61f31eff6ba35b75f4fae5a366",
+          "4e05990ce4ab08c55419d8e12e06c0ab044099d3",
+          "91f558ac2eedae34d03b53bf4bf185ed7b446fd2",
+          "6c2def96205ae3537eedf3964cde47128d0c49f3",
+          "1417cb5876e02598535b3ae894838af3aa4f4875",
+          "8dfbc5c1bcc971708bff52317f980b88b3c05507",
+          "925641fc680656fc362cdd13f02d1fff718f5a77"
+        ],
         "paths": [
           "src/edara/framework/cli.py",
           "src/edara/framework/domain/dispatch.py",
@@ -15939,23 +15958,51 @@
           "tests/framework/test_offline_guard.py",
           "tests/framework/test_resources.py",
           "tests/framework/test_workspace_contracts.py",
-          "tests/framework/test_workspace_isolation.py"
+          "tests/framework/test_workspace_isolation.py",
+          "evaluation/manifests/p333-stage2-engineering-v1.json"
         ]
       },
       "non_goals": [
         "Live models, real experiments, historical run migration, scientific acceptance and distributed orchestration."
       ],
       "problem": "Stage 1 is single-task and its per-run database cannot atomically enforce cross-run resource limits.",
-      "result": null,
+      "result": {
+        "bound_commit": "925641fc680656fc362cdd13f02d1fff718f5a77",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-stage2-engineering-v1.json",
+        "schema_version": "edara.framework-stage2-engineering/v1",
+        "sha256": "0f2e20258e1d8849521cd3ca032a90b298e06c6497741dc2e0327b3b99e9fd6f",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "001f4dc16ec75d6394236b380a0bd95be4ff4dc8",
+          "bdc3a53adfef2e4e6a9d1393fec48648ad33f653",
+          "95387cbd1e237cf1509e4aa7171cd4d2c595f348",
+          "97ff5dc485f744cd57b102cf5792b8bf40d0a54c",
+          "d6a0a8ebff5d7469fca4d6bbc9d7c527e6db3834",
+          "2e257bd2ce787f8eac4796e9e1f58fd163800c82",
+          "8b234eb5000203857501feff43e4c33ef5c8ab70",
+          "7f6a4d24e490fd046d18b9a7bdfc733969646de7",
+          "0e9b557bb82c146f0c27278c3452352355e93db9",
+          "bb0dec3a97dde36f1b0156a79a432970869c0f1f",
+          "349498713f25fa682fb6f13fe2274154467a4780",
+          "d5c56a96bf566c61f31eff6ba35b75f4fae5a366",
+          "4e05990ce4ab08c55419d8e12e06c0ab044099d3",
+          "91f558ac2eedae34d03b53bf4bf185ed7b446fd2",
+          "6c2def96205ae3537eedf3964cde47128d0c49f3",
+          "1417cb5876e02598535b3ae894838af3aa4f4875",
+          "8dfbc5c1bcc971708bff52317f980b88b3c05507",
+          "925641fc680656fc362cdd13f02d1fff718f5a77"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Concurrent framework tasks, shared simulation budgets and durable jobs"
     }
   ],

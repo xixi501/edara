@@ -1,0 +1,210 @@
+{
+  "actual_paid_cost_microusd": 0,
+  "application_owned": [
+    "Scientific authorization, actual dependencies, immutable results and event consumption",
+    "Atomic monetary and account resource admission",
+    "Durable external operation identities and conservative unknown outcomes"
+  ],
+  "checks": {
+    "account_and_rate_group_limits": true,
+    "captured_response_and_settlement_recovery": true,
+    "clean_wheel_install": true,
+    "cross_process_dispatch_claim": true,
+    "final_workspace_integrity": true,
+    "first_completion_policy_progress": true,
+    "immutable_original_failures_and_responses": true,
+    "independent_task_checkpoints": true,
+    "offline_stage2": true,
+    "pause_cancel_and_run_ownership": true,
+    "persistent_job_continuation": true,
+    "run_and_target_scope_isolation": true,
+    "scientific_commit_and_event_atomicity": true,
+    "shared_campaign_and_ancestor_limits": true,
+    "stage1_behavior_regression": true,
+    "targeted_feature_registry": true,
+    "unknown_send_preserves_hold_and_slot": true,
+    "zero_send_replay": true
+  },
+  "clean_install": {
+    "actual_paid_cost_microusd": 0,
+    "profiles": [
+      {
+        "calls": 19,
+        "profile": "concurrent_evidence",
+        "receipts": 4,
+        "zero_send_replay": true
+      },
+      {
+        "calls": 6,
+        "profile": "long_job",
+        "receipts": 2,
+        "zero_send_replay": true
+      }
+    ],
+    "runtime_dependencies": {
+      "aiosqlite": "0.22.1",
+      "annotated-types": "0.8.0",
+      "anyio": "4.15.1",
+      "certifi": "2026.7.22",
+      "charset-normalizer": "3.5.2",
+      "distro": "1.9.0",
+      "h11": "0.16.0",
+      "httpcore": "1.0.9",
+      "httpcore2": "2.13.1",
+      "httpx": "0.28.1",
+      "httpx2": "2.13.1",
+      "idna": "3.20",
+      "jsonpatch": "1.35",
+      "jsonpointer": "3.2.1",
+      "langchain": "1.4.5",
+      "langchain-core": "1.6.10",
+      "langchain-protocol": "0.0.19",
+      "langgraph": "1.2.15",
+      "langgraph-checkpoint": "4.3.0",
+      "langgraph-checkpoint-sqlite": "3.1.2",
+      "langgraph-prebuilt": "1.1.0",
+      "langgraph-sdk": "0.4.7",
+      "langsmith": "0.14.8",
+      "orjson": "3.13.0",
+      "ormsgpack": "1.12.2",
+      "packaging": "26.3",
+      "pydantic": "2.14.1",
+      "pydantic-core": "2.50.1",
+      "pyyaml": "6.0.2",
+      "requests": "2.34.2",
+      "requests-toolbelt": "1.0.0",
+      "sniffio": "1.3.1",
+      "sqlite-vec": "0.1.9",
+      "tenacity": "9.2.1",
+      "truststore": "0.10.5",
+      "typing-extensions": "4.16.0",
+      "typing-inspection": "0.4.4",
+      "urllib3": "2.8.0",
+      "uuid-utils": "0.17.1",
+      "websockets": "16.1.1",
+      "xxhash": "4.0.1",
+      "zstandard": "0.25.0"
+    },
+    "simulated_campaign_spent_microusd": 500,
+    "source_version": "39d609d84fa92f57454f2668a1b9c622ae9560e555464d0a29cdfff233207b3e",
+    "wheel_sha256": "97edca35b26367ad93eb0e733cb2c624718f5ea144ccaaeca47652b7a93daa66"
+  },
+  "feature_id": "P333-X2",
+  "framework_owned": [
+    "Control, task and worker execution positions and message checkpoints",
+    "Task-local create_agent tool loops",
+    "Native interrupt and task graph continuation"
+  ],
+  "limitations": [
+    "Stage 2 uses new v2 workspaces; no migration or cross-source resumption of stage 1 or historical research runs.",
+    "Single control process per run, same-machine SQLite and persistent simulation backend only.",
+    "No real model, Docker/API experiment, independent scientific Reviewer or scientific-quality assessment.",
+    "Full historical Feature Registry remains blocked by the baseline P222-X1 local manifest absent from the clone; P333-X2 is independently validated.",
+    "Setuptools emitted pre-existing license metadata deprecation warnings."
+  ],
+  "live_model_calls": 0,
+  "pre_acceptance_findings": [
+    {
+      "finding": "The inherited network guard blocked Windows asyncio socketpair self-pipe creation before any model operation.",
+      "resolution": "Only the standard-library socketpair construction scope can use local IPC; arbitrary localhost and external connections remain denied. Async follow-up passed."
+    },
+    {
+      "finding": "A worker retained an obsolete resource wait after Policy had released the remaining account slot; the unknown sibling reservation correctly remained held.",
+      "resolution": "An in-memory completion epoch triggers same-checkpoint and same-operation re-admission without changing ledger authority or creating a persistent execution queue."
+    },
+    {
+      "finding": "Initial pause without checkpoint, cancellation before experiment binding, incomplete experiment dependencies and mutable terminal job content exposed lifecycle gaps.",
+      "resolution": "Initial restore, lookup-only rebinding, full input validation before launch and immutable terminal observations are covered by focused tests."
+    },
+    {
+      "finding": "Repeated unknown/not-sent classifications could overwrite the first failure, and an existing source could change target ownership.",
+      "resolution": "First diagnostics and attempt facts remain intact; cross-target rebinding is rejected in the transaction. Final targeted tests passed."
+    },
+    {
+      "finding": "The first final-wheel harness compared Python tuples directly with JSON arrays after the simulated job completed.",
+      "resolution": "Canonical JSON comparison passed on the same preserved terminal workspace; no implementation or recorded output was rewritten."
+    },
+    {
+      "finding": "Some early child-agent checks used an unsuitable source-contained test root or encountered sandbox IPC/temporary-directory restrictions.",
+      "resolution": "Final acceptance uses the declared external test root with scoped reviewed execution; application network checks remain enabled."
+    }
+  ],
+  "real_experiments_run": 0,
+  "retired_from_v2_path": [
+    "Stage 1 single-task control graph and per-run application database",
+    "Per-instance RLock as a cross-process admission guarantee",
+    "Model and worker completion treated as one global pending execution",
+    "In-memory futures or blocking sleeps standing in for durable long experiments"
+  ],
+  "schema_version": "edara.framework-stage2-engineering/v1",
+  "scientific_acceptance": false,
+  "source_commit": "925641fc680656fc362cdd13f02d1fff718f5a77",
+  "source_version": "39d609d84fa92f57454f2668a1b9c622ae9560e555464d0a29cdfff233207b3e",
+  "test_batches": [
+    {
+      "errors": 0,
+      "evidence_file": "p333-stage2-storage-first.xml",
+      "failures": 10,
+      "scope": "First storage, isolation and backend integration; Windows event-loop guard failures retained",
+      "sha256": "57db6973193df0c8201f267c0cfc981af57ab20500ec69498ca2dcf726071632",
+      "skipped": 0,
+      "tests": 34
+    },
+    {
+      "errors": 0,
+      "evidence_file": "p333-stage2-runtime-first.xml",
+      "failures": 14,
+      "scope": "First async runtime integration; Windows event-loop guard failures retained",
+      "sha256": "47e62357a85092c6910bd46fc641d6e1116e207de10c026df1470cfe915672a3",
+      "skipped": 0,
+      "tests": 14
+    },
+    {
+      "errors": 0,
+      "evidence_file": "p333-stage2-async-guard-followup.xml",
+      "failures": 0,
+      "scope": "Socketpair-only guard and async isolation follow-up",
+      "sha256": "e2538efe93bbced66f36d6737697b7ee3360d86902a4e0e37866122bd987f6fd",
+      "skipped": 0,
+      "tests": 12
+    },
+    {
+      "errors": 0,
+      "evidence_file": "p333-stage2-runtime-cli-followup.xml",
+      "failures": 1,
+      "scope": "Runtime and CLI; stale resource-wait failure retained",
+      "sha256": "10b3d20d90d0b66ddff68acfb81b3b2e61145e05229d2f48d134ba9d5123472d",
+      "skipped": 0,
+      "tests": 26
+    },
+    {
+      "errors": 0,
+      "evidence_file": "p333-stage2-jobs-resource-integration.xml",
+      "failures": 0,
+      "scope": "Persistent jobs, job services and shared resource groups",
+      "sha256": "c421a9741c28ad3361ae9dcca1e752d166a6fa1870c9eafa0b77b8c74327ec27",
+      "skipped": 0,
+      "tests": 35
+    },
+    {
+      "errors": 0,
+      "evidence_file": "p333-stage2-framework-regression.xml",
+      "failures": 0,
+      "scope": "Complete framework suite including stage 1 behavior before final two record guards",
+      "sha256": "0599d44078939d517c948542fd52e7b29decc25300a8a960794efc6292a2690d",
+      "skipped": 0,
+      "tests": 131
+    },
+    {
+      "errors": 0,
+      "evidence_file": "p333-stage2-final-targeted.xml",
+      "failures": 0,
+      "scope": "Final failure-history and target-ownership guards with related admission, isolation and unknown-send recovery",
+      "sha256": "e13910d7320aa42d9453fb8c2d8e8274b18257bb9bd3fc6ac73671773691e7a4",
+      "skipped": 0,
+      "tests": 31
+    }
+  ],
+  "test_count_note": "Batches overlap. The 131-test full framework run was followed by 31 targeted tests after final record guards; early failures and follow-ups remain separate. This is not a whole-repository regression.",
+  "verdict": "passed"
+}

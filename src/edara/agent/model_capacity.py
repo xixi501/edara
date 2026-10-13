@@ -308,6 +308,10 @@ def maximum_profile(view):
     binding = current(view)
     if binding is not None and binding.get('schema_version') == 'edara.resume-implementation/v4':
         return validate_profile(binding['capacity_profile'])
+    from .engineering_repair import active_repair
+    repair = active_repair(view)
+    if repair is not None and repair.get('schema_version') == 'edara.engineering-repair/v6':
+        return validate_profile(repair['capacity_transition']['profile'])
     profile = generic_profile(view)
     return profile if profile is not None and profile['schema_version'] == PROFILE_V3 else None
 

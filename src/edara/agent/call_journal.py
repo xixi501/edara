@@ -338,6 +338,8 @@ class ModelCallJournal:
         if value["phase"] != "prepared":
             raise StateStoreError("Reuse the saved response instead of dispatching again.")
         request = self.store.read_object(ObjectRef.parse(value["request_ref"]))
+        from .engineering_repair import assert_active_operation
+        assert_active_operation(self.store.view(), request['operation_id'])
         from .operator_commands import consume_pending
         from .preparation_planning import admit_model_request
         consume_pending(self.store)

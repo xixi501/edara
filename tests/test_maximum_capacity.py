@@ -97,3 +97,66 @@ def test_request_planner_prices_actual_wire_and_inherited_scope(tmp_path, monkey
         else:
             assert 0 < decision['max_tokens'] < 32768
             assert decision['limiting_factors'] == ['budget']
+
+
+@pytest.mark.parametrize('damage', [None, 'dispatched', 'inputs', 'same_profile'])
+def test_capacity_takeover_preserves_window_and_received_prepared_bindings(monkeypatch, damage):
+    from types import SimpleNamespace
+    from runtime_fixture import configuration
+    from edara.agent import engineering_repair as repair
+    from edara.agent.store_v2 import ObjectRef, StateRef
+    config = configuration()
+    profile = maximum_profile(config)
+    reference = lambda kind, n: ObjectRef('fixture', kind, 'fixture/v1', str(n) * 64, 1)
+    prepared_ref, turn_ref = reference('skill_invocation', 1), reference('turn_decision', 2)
+    inputs = dict(anchor_sha256='a'*64, hypothesis_set_sha256='b'*64)
+    invocation = dict(invocation_id='inv', capability_id='proposal.hypothesis.select',
+        plan_node_id='select', inputs=dict(inputs), source_state_ref=StateRef('fixture', 1, 'a'*64).as_dict())
+    previous = dict(response_window=dict(window_id='unchanged-window', source_call_id='original'),
+        seed=dict(schema_version='fixture-seed/v1'), original_inputs=inputs,
+        capability_id=invocation['capability_id'], lineage_id='unchanged-lineage', helper_history=[])
+    calls = [(name, dict(phase=phase, request_ref=reference('model_request', n).as_dict(),
+        response_ref=None if phase == 'prepared' else reference('model_response', 8).as_dict()))
+        for name, phase, n in [('h1', 'received', 3), ('h2', 'prepared', 4)]]
+    if damage == 'dispatched':
+        calls[1][1]['phase'] = 'dispatched'
+    if damage == 'inputs':
+        invocation['inputs']['hypothesis_set_sha256'] = 'c'*64
+    class View:
+        state_ref = StateRef('fixture', 9, 'f'*64)
+        def get(self, collection, key):
+            if collection == 'run_control':
+                return dict(status='paused', reason_code='user_paused')
+            if collection == 'plan_nodes':
+                return dict(node=dict(state='ready'))
+            return None
+        def references(self, collection):
+            return {'skill_invocations': [('inv', prepared_ref)], 'turn_invocations': [('turn', prepared_ref)]}.get(collection, [])
+        def reference(self, collection, key):
+            if collection == 'executions':
+                return None
+            return turn_ref if collection == 'turn_decisions' else reference('model_call', 5 if key == 'h1' else 6)
+        def read_object(self, ref):
+            return dict(invocation=invocation) if ref == prepared_ref else dict(operation_id='inv:model:task')
+    view = View()
+    monkeypatch.setattr(repair, 'active_repair', lambda _: previous)
+    monkeypatch.setattr(repair, '_records', lambda *a, **k: [])
+    monkeypatch.setattr(repair, 'seed_for_invocation', lambda *a: previous['seed'])
+    monkeypatch.setattr('edara.agent.research_revision.pending_requests', lambda _: [])
+    monkeypatch.setattr('edara.agent.model_recovery.active_calls', lambda _: calls)
+    monkeypatch.setattr('edara.agent.proposal_delivery.enabled', lambda _: True)
+    monkeypatch.setattr('edara.agent.stage_checkpoints.latest_continuation', lambda _: None)
+    monkeypatch.setattr(capacity, '_baseline', lambda _: (None, dict(roles=config['roles']), config))
+    monkeypatch.setattr(capacity, 'maximum_profile', lambda _: profile if damage == 'same_profile' else None)
+    specs = [dict(capability_id=invocation['capability_id'])]
+    if damage:
+        with pytest.raises(StateStoreError):
+            repair._frontier(view, specs, capacity_profile=profile)
+    else:
+        result = repair._frontier(view, specs, capacity_profile=profile)
+        assert result['schema_version'] == repair.CAPACITY_REPAIR
+        assert result['response_window'] == previous['response_window']
+        assert result['seed'] == previous['seed']
+        assert result['superseded_call_ids'] == ['h1', 'h2']
+        assert [row['phase'] for row in result['capacity_transition']['calls']] == ['received', 'prepared']
+        assert result['capacity_transition']['calls'][1]['response_ref'] is None

@@ -44,6 +44,11 @@ def ensure_implementation_binding(store, *, sources, skill_specs, created_at, ca
     if capacity_profile is None and active is not None and active.get('schema_version') == SCHEMA_V4:
         capacity_profile = active['capacity_profile']
     if capacity_profile is None:
+        from .engineering_repair import active_repair
+        repair = active_repair(view)
+        if repair is not None and repair.get('schema_version') == 'edara.engineering-repair/v6':
+            capacity_profile = repair['capacity_transition']['profile']
+    if capacity_profile is None:
         configured = _baseline(view)[2].get('model_capacity')
         if isinstance(configured, dict) and configured.get('schema_version') == PROFILE_V3:
             capacity_profile = configured

@@ -1,0 +1,219 @@
+"""Authorized immutable documents and exact delivery records, shared by tasks in one run."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+from urllib.parse import urlparse
+
+from ..domain.contracts import FrameworkError
+from ..domain.science import (BinaryBlob, SourceCandidate, Source, ParsedDocument,
+    DocumentRevision, SpanRef, ReadRecord, TaskPackage)
+from ..domain.workspace import ScopedBlob
+from .blobs import canonical
+from .run_repository import dump
+
+
+def digest(value):
+    return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def aliases(candidate):
+    result = [f"provider:{candidate.provider}:{candidate.record_id}"]
+    if candidate.doi:
+        doi = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", candidate.doi.strip(), flags=re.I).lower()
+        result.insert(0, "doi:" + doi)
+    if candidate.arxiv_id:
+        value = re.sub(r"^https?://arxiv\.org/abs/", "", candidate.arxiv_id.strip())
+        result.append("arxiv:" + re.sub(r"v\d+$", "", value))
+    return tuple(result)
+
+
+class ScienceSources:
+    def _package(self, db, task):
+        self._check_task(db, task)
+        row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=? AND package_id=?",
+                         (self.run_id, task.task_id, task.package_id)).fetchone()
+        if not row:
+            raise FrameworkError("unauthorized", "Task has no scientific material authorization")
+        return TaskPackage.model_validate_json(row[0])
+
+    def package(self, task):
+        with self.workspace.connection() as db:
+            return self._package(db, task)
+
+    def _service(self, db, task, operation_id, kind):
+        self._check_task(db, task)
+        row = self._operation(db, operation_id, task.task_id)
+        if row["kind"] != kind or not row["response_ref"]:
+            raise FrameworkError("unbound_response", "Source facts require the original received service response")
+        request = self.blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))
+        response = self.blobs.get(ScopedBlob.model_validate_json(row["response_ref"]))
+        return request.get("request", request), response["payload"]
+
+    def record_search(self, task, operation_id, candidates):
+        candidates = tuple(SourceCandidate.model_validate(x) for x in candidates)
+        with self.workspace.transaction() as db:
+            package = self._package(db, task)
+            if "search" not in task.allowed_capabilities:
+                raise FrameworkError("unauthorized", "Task cannot discover sources")
+            request, payload = self._service(db, task, operation_id, "search")
+            provider, query = request.get("provider"), request.get("query", "")
+            if provider not in package.allowed_providers or not isinstance(query, str) or not query.strip():
+                raise FrameworkError("scope_violation", "Search is outside the approved provider/query scope")
+            if package.query_terms and not any(term.casefold() in query.casefold() for term in package.query_terms):
+                raise FrameworkError("scope_violation", "Search does not address its approved gap")
+            if tuple(SourceCandidate.model_validate(x) for x in payload.get("candidates", [])) != candidates:
+                raise FrameworkError("unbound_response", "Candidates differ from the saved search response")
+            if any(x.provider != provider for x in candidates):
+                raise FrameworkError("unbound_response", "Candidate provider differs from the saved request")
+            search_id = "search-" + digest([self.run_id, operation_id])[:24]
+            data = {"search_id": search_id, "operation_id": operation_id, "provider": provider,
+                    "query": query, "status": payload.get("status", "ok" if candidates else "empty"),
+                    "candidates": [c.model_dump(mode="json") for c in candidates], "error": payload.get("error")}
+            old = db.execute("SELECT data FROM searches WHERE run_id=? AND search_id=?", (self.run_id, search_id)).fetchone()
+            if old:
+                if json.loads(old[0]) != data:
+                    raise FrameworkError("identity_conflict", "A saved search cannot change")
+                return data
+            count = db.execute("SELECT COUNT(*) FROM searches WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0]
+            if count >= package.max_searches:
+                raise FrameworkError("resource_limit", "Search allowance exhausted")
+            db.execute("INSERT INTO searches VALUES (?,?,?,?,?)", (self.run_id, search_id, task.task_id, operation_id, dump(data)))
+            self._consume(db, task.task_id, (operation_id,), search_id)
+            return data
+
+    def searches(self, task):
+        with self.workspace.connection() as db:
+            self._package(db, task)
+            return [json.loads(r[0]) for r in db.execute("SELECT data FROM searches WHERE run_id=? AND task_id=? ORDER BY rowid", (self.run_id, task.task_id))]
+
+    def add_source(self, task, candidate, search_id):
+        candidate = SourceCandidate.model_validate(candidate)
+        with self.workspace.transaction() as db:
+            package = self._package(db, task)
+            if "acquire" not in task.allowed_capabilities:
+                raise FrameworkError("unauthorized", "Task cannot acquire new sources")
+            search = db.execute("SELECT data FROM searches WHERE run_id=? AND task_id=? AND search_id=?", (self.run_id, task.task_id, search_id)).fetchone()
+            if not search or candidate.model_dump(mode="json") not in json.loads(search[0])["candidates"]:
+                raise FrameworkError("scope_violation", "Source was not returned by this task's approved search")
+            keys = aliases(candidate)
+            hits = {r[0] for key in keys for r in db.execute("SELECT source_id FROM source_aliases WHERE run_id=? AND alias=?", (self.run_id, key))}
+            if len(hits) > 1:
+                raise FrameworkError("ambiguous_source", "Source aliases disagree; explicit disambiguation is required")
+            source_id = next(iter(hits)) if hits else "source-" + digest([self.run_id, keys[0]])[:24]
+            old = db.execute("SELECT data FROM sources WHERE run_id=? AND source_id=?", (self.run_id, source_id)).fetchone()
+            if old:
+                source = Source.model_validate_json(old[0])
+                if candidate not in source.candidates:
+                    source = source.model_copy(update={"revision": source.revision + 1, "candidates": (*source.candidates, candidate)})
+                    db.execute("UPDATE sources SET data=? WHERE run_id=? AND source_id=?", (dump(source), self.run_id, source_id))
+            else:
+                source = Source(run_id=self.run_id, source_id=source_id, work_key=keys[0], revision=1, candidates=(candidate,))
+                db.execute("INSERT INTO sources VALUES (?,?,?,?)", (self.run_id, source_id, keys[0], dump(source)))
+            count = db.execute("SELECT COUNT(*) FROM task_sources WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0]
+            exists = db.execute("SELECT 1 FROM task_sources WHERE run_id=? AND task_id=? AND source_id=?", (self.run_id, task.task_id, source_id)).fetchone()
+            if not exists and count >= package.max_sources:
+                raise FrameworkError("resource_limit", "Source allowance exhausted")
+            for key in keys:
+                db.execute("INSERT OR IGNORE INTO source_aliases VALUES (?,?,?)", (self.run_id, key, source_id))
+            db.execute("INSERT OR IGNORE INTO task_sources VALUES (?,?,?)", (self.run_id, task.task_id, source_id))
+            db.execute("INSERT OR IGNORE INTO source_targets VALUES (?,?,?)", (self.run_id, source_id, task.target_id))
+            return source
+
+    def _source_ids(self, db, task):
+        package = self._package(db, task)
+        return set(package.source_ids) | {r[0] for r in db.execute("SELECT source_id FROM task_sources WHERE run_id=? AND task_id=?", (self.run_id, task.task_id))}
+
+    def catalog(self, task):
+        with self.workspace.connection() as db:
+            ids = self._source_ids(db, task)
+            return [json.loads(r[0]) for r in db.execute("SELECT data FROM sources WHERE run_id=? ORDER BY source_id", (self.run_id,)) if json.loads(r[0])["source_id"] in ids]
+
+    def record_document(self, task, source_id, raw, parsed, operation_id):
+        parsed = ParsedDocument.model_validate(parsed)
+        if not isinstance(raw, bytes) or len(raw) > 32 * 1024 * 1024 or not raw.startswith(b"%PDF-"):
+            raise FrameworkError("invalid_pdf", "Expected a bounded PDF response")
+        # Files are durable before a database transaction can refer to them.
+        raw_ref = self.binary.put(raw, "application/pdf")
+        text_ref, structure_ref = self.blobs.put(parsed.text), self.blobs.put(parsed.structure)
+        with self.workspace.transaction() as db:
+            if "acquire" not in task.allowed_capabilities or source_id not in self._source_ids(db, task):
+                raise FrameworkError("unauthorized", "Source is outside this task's acquisition scope")
+            request, payload = self._service(db, task, operation_id, "fetch")
+            try:
+                saved = base64.b64decode(payload["body_base64"], validate=True)
+            except (ValueError, KeyError) as exc:
+                raise FrameworkError("invalid_pdf", "Saved response contains no complete PDF") from exc
+            if payload.get("source_id") != source_id or request.get("source_id") != source_id or saved != raw or payload.get("sha256") != raw_ref.sha256:
+                raise FrameworkError("unbound_response", "PDF differs from the received source-bound response")
+            source = Source.model_validate_json(db.execute("SELECT data FROM sources WHERE run_id=? AND source_id=?", (self.run_id, source_id)).fetchone()[0])
+            allowed = {c.pdf_url for c in source.candidates if c.pdf_url}
+            if request.get("url", request.get("requested_url")) not in allowed:
+                raise FrameworkError("scope_violation", "Fetch location is not bound to the source")
+            cache_key = digest([raw_ref.sha256, parsed.parser.model_dump(mode="json")])
+            old = db.execute("SELECT data FROM documents WHERE run_id=? AND source_id=? AND cache_key=?", (self.run_id, source_id, cache_key)).fetchone()
+            if old:
+                doc = DocumentRevision.model_validate_json(old[0])
+                if doc.text != text_ref or doc.structure != structure_ref:
+                    raise FrameworkError("identity_conflict", "Identical parser inputs produced different content")
+            else:
+                doc_id = "doc-" + digest([self.run_id, source_id, cache_key])[:24]
+                spans = tuple(SpanRef(**s.model_dump(), run_id=self.run_id, document_id=doc_id,
+                    span_id=doc_id + ":" + s.key, text_sha256=hashlib.sha256(parsed.text[s.start:s.end].encode()).hexdigest()) for s in parsed.spans)
+                doc = DocumentRevision(run_id=self.run_id, document_id=doc_id, source_id=source_id,
+                    source_revision=source.revision, raw=raw_ref, parser=parsed.parser, text=text_ref,
+                    structure=structure_ref, spans=spans, cache_key=cache_key)
+                db.execute("INSERT INTO documents VALUES (?,?,?,?,?)", (self.run_id, doc_id, source_id, cache_key, dump(doc)))
+            db.execute("INSERT INTO document_heads VALUES (?,?,?) ON CONFLICT(run_id,source_id) DO UPDATE SET document_id=excluded.document_id", (self.run_id, source_id, doc.document_id))
+            self._consume(db, task.task_id, (operation_id,), operation_id + ":acquisition")
+            return doc
+
+    def _documents(self, db, task):
+        package = self._package(db, task)
+        ids = set(package.document_ids)
+        for row in db.execute("SELECT h.document_id FROM document_heads h JOIN task_sources s ON h.run_id=s.run_id AND h.source_id=s.source_id WHERE s.run_id=? AND s.task_id=?", (self.run_id, task.task_id)):
+            ids.add(row[0])
+        return tuple(DocumentRevision.model_validate_json(r[0]) for r in db.execute("SELECT data FROM documents WHERE run_id=? ORDER BY document_id", (self.run_id,)) if json.loads(r[0])["document_id"] in ids)
+
+    def documents(self, task):
+        with self.workspace.connection() as db:
+            return self._documents(db, task)
+
+    def read_span(self, task, span_id):
+        with self.workspace.transaction() as db:
+            if "read_span" not in task.allowed_capabilities:
+                raise FrameworkError("unauthorized", "Task cannot read scientific source text")
+            for doc in self._documents(db, task):
+                span = next((s for s in doc.spans if s.span_id == span_id), None)
+                if span is None:
+                    continue
+                text = self.blobs.get(doc.text)
+                by_key = {s.key: s for s in doc.spans}
+                # The parser supplies structural neighbors, including table notes.
+                selected = [span]
+                seen = {span.key}
+                for current in selected:
+                    for key in current.context_keys:
+                        if key not in seen:
+                            selected.append(by_key[key]); seen.add(key)
+                delivered = []
+                for item in selected:
+                    body = text[item.start:item.end]
+                    if hashlib.sha256(body.encode()).hexdigest() != item.text_sha256:
+                        raise FrameworkError("corrupt_state", "Span text failed its immutable binding")
+                    read = ReadRecord(run_id=self.run_id, task_id=task.task_id, document_id=doc.document_id,
+                                      span_id=item.span_id, text_sha256=item.text_sha256)
+                    db.execute("INSERT OR IGNORE INTO science_reads VALUES (?,?,?,?)", (self.run_id, task.task_id, item.span_id, dump(read)))
+                    delivered.append({"ref": item.model_dump(mode="json"), "text": body})
+                return {**delivered[0], "context": delivered[1:]}
+        raise FrameworkError("unauthorized", "Span is outside the task's frozen document scope")
+
+    def _science_reads(self, db, task_id):
+        self._task(db, task_id)
+        return tuple(ReadRecord.model_validate_json(r[0]) for r in db.execute("SELECT data FROM science_reads WHERE run_id=? AND task_id=? ORDER BY span_id", (self.run_id, task_id)))
+
+    def science_reads(self, task_id):
+        with self.workspace.connection() as db:
+            return self._science_reads(db, task_id)

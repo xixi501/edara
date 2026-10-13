@@ -14,8 +14,10 @@ class ResourceLedger:
 
     def prepare(self,operation_id,task,request,quote=None,kind="model"):
         quote=Quote.model_validate((quote or Quote()).model_dump(mode="json"))
-        if not isinstance(operation_id,str) or not operation_id or kind not in {"model","job"}:
+        if not isinstance(operation_id,str) or not operation_id or kind not in {"model","job","search","fetch","decisions","summary"}:
             raise FrameworkError("invalid_operation","Explicit operation identity and kind are required.")
+        if hasattr(self.repo, "authorize_operation"):
+            self.repo.authorize_operation(task, kind, request)
         ref=self.repo.blobs.put(request)
         with self.workspace.transaction() as db:
             self.repo._check_task(db,task)
@@ -53,6 +55,8 @@ class ResourceLedger:
             if row["phase"] not in {"prepared","not_sent"}:
                 raise FrameworkError("invalid_operation","Operation is not claimable.")
             task=self.repo._task(db,row["task_id"])
+            if hasattr(self.repo, "check_dispatch_dependencies"):
+                self.repo.check_dispatch_dependencies(db, task)
             info=self.repo._info(db)
             if info["paused"] or info["stopped"]:
                 return Claim(status="waiting",operation_id=operation_id,reason="Run is paused or stopped.")
@@ -64,7 +68,7 @@ class ResourceLedger:
             campaign=db.execute("SELECT * FROM campaigns WHERE campaign_id=?",(row["campaign_id"],)).fetchone()
             if campaign["blocked"]:
                 return Claim(status="waiting",operation_id=operation_id,reason="Campaign is frozen after an accounting overrun.")
-            attempts=db.execute("SELECT COALESCE(SUM(send_count),0) FROM operations WHERE run_id=? AND task_id=? AND kind='model'",(self.repo.run_id,task.task_id)).fetchone()[0]
+            attempts=db.execute("SELECT COALESCE(SUM(send_count),0) FROM operations WHERE run_id=? AND task_id=? AND kind IN ('model','summary','decisions')",(self.repo.run_id,task.task_id)).fetchone()[0]
             if (row["kind"]=="model" and attempts>=task.resources.max_model_calls) or row["send_count"]>=3:
                 raise FrameworkError("resource_limit","Cumulative task or retry allowance is exhausted.")
             scopes=db.execute("SELECT s.* FROM scopes s JOIN operation_scopes o USING(scope_id) WHERE o.operation_id=?",(operation_id,)).fetchall()
@@ -87,7 +91,7 @@ class ResourceLedger:
                     limits=AccountLimits.model_validate_json(entry[0])
                     clause="account_id=?"+(" AND rate_group=?" if group!="*" else "")
                     args=(row["account_id"],group) if group!="*" else (row["account_id"],)
-                    active=db.execute("SELECT COUNT(*) FROM operations WHERE kind='model' AND slot_active=1 AND "+clause,args).fetchone()[0]
+                    active=db.execute("SELECT COUNT(*) FROM operations WHERE kind!='job' AND slot_active=1 AND "+clause,args).fetchone()[0]
                     if active>=limits.concurrent:
                         return Claim(status="waiting",operation_id=operation_id,reason="Account concurrent request limit is occupied.")
                     events=db.execute("SELECT at,tokens FROM rate_events WHERE "+clause+" AND at>? ORDER BY at",(*args,now-60)).fetchall()
@@ -103,7 +107,7 @@ class ResourceLedger:
                                (attempt,quote.cost_bound_microusd,operation_id)).rowcount
             if changed!=1: raise FrameworkError("identity_conflict","Operation was claimed concurrently.")
             db.execute("INSERT INTO attempts VALUES (?,?,'dispatching',NULL)",(operation_id,attempt))
-            if row["kind"]=="model":
+            if row["kind"]!="job":
                 db.execute("INSERT INTO rate_events VALUES (?,?,?,?,?,?)",(operation_id,attempt,row["account_id"],row["rate_group"],quote.token_bound,now))
             return Claim(status="granted",operation_id=operation_id)
 

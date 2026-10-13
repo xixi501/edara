@@ -1,0 +1,327 @@
+"""Scientific authorization and observation over the shared v3 workspace."""
+from __future__ import annotations
+
+import json
+import uuid
+
+from ..domain.contracts import FrameworkError, ResourceScope
+from ..domain.workspace import Task, Observation, Target, Event, Receipt, Decision
+from ..domain.science import TaskPackage, EvidenceGap, DocumentRevision, SelectionCandidate
+from ..version import source_version
+from .run_repository import RunRepository, dump
+from .science_sources import ScienceSources, digest
+from .science_submission import ScienceSubmission
+from .binary import BinaryBlobs
+
+
+CAPABILITIES = {
+    "acquire": ("catalog", "search", "acquire", "locate", "read_span"),
+    "extract": ("catalog", "locate", "read_span", "artifacts"),
+    "review": ("catalog", "locate", "read_span", "artifacts"),
+    "synthesize": ("catalog", "locate", "read_span", "artifacts"),
+    "resolve_gap": ("catalog", "locate", "read_span", "artifacts"),
+}
+
+
+class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
+    scientific = True
+
+    def __init__(self, workspace, run_id, verify=True):
+        super().__init__(workspace, run_id, verify)
+        self.binary = BinaryBlobs(self.root / "blobs", run_id)
+
+    def profile_name(self):
+        with self.workspace.connection() as db:
+            return self._info(db)["profile"]
+
+    def _question(self, db, target_id):
+        row = db.execute("SELECT * FROM questions WHERE run_id=? AND target_id=?", (self.run_id, target_id)).fetchone()
+        if row is None:
+            raise FrameworkError("unauthorized", "Question does not belong to this run")
+        return row
+
+    def _target_documents(self, db, target_id):
+        return tuple(DocumentRevision.model_validate_json(r[0]) for r in db.execute(
+            "SELECT d.data FROM documents d JOIN document_heads h ON d.run_id=h.run_id AND d.document_id=h.document_id "
+            "JOIN source_targets t ON t.run_id=h.run_id AND t.source_id=h.source_id WHERE t.run_id=? AND t.target_id=? ORDER BY d.document_id", (self.run_id, target_id)))
+
+    def _gaps(self, db, target_id):
+        return tuple(EvidenceGap.model_validate_json(r[0]) for r in db.execute("SELECT data FROM science_gaps WHERE run_id=? AND target_id=? ORDER BY gap_id", (self.run_id, target_id)))
+
+    def _view(self, db, row):
+        target_id = row["target_id"]
+        question = json.loads(row["data"])
+        docs = self._target_documents(db, target_id)
+        extracted = {r[0] for r in db.execute("SELECT document_id FROM extraction_documents WHERE run_id=? AND target_id=?", (self.run_id, target_id))}
+        artifacts = self._target_artifacts(db, target_id)
+        pending = [a["artifact_id"] for a in artifacts if a["kind"] in {"atom", "statement", "relation", "gap_resolution"} and a["review_status"] == "not_reviewed"]
+        relations = [dict(artifact_id=a["artifact_id"], **a["data"]) for a in artifacts
+                     if a["kind"] == "relation" and a["review_status"] == "accepted"
+                     and a["data"]["question_revision"] == row["revision"] and self._artifact_current(db, a)]
+        anchors = [a for a in artifacts if a["kind"] == "anchor" and self._artifact_current(db, a)]
+        latest = anchors[-1] if anchors else None
+        sources = [r[0] for r in db.execute("SELECT source_id FROM source_targets WHERE run_id=? AND target_id=?", (self.run_id, target_id))]
+        statuses = [json.loads(r[0]).get("status") for r in db.execute("SELECT s.data FROM searches s JOIN tasks t ON s.run_id=t.run_id AND s.task_id=t.task_id WHERE s.run_id=? AND json_extract(t.data,'$.target_id')=? ORDER BY s.rowid", (self.run_id, target_id))]
+        return {"target_id": target_id, "question": question["question"], "question_revision": row["revision"],
+                "evidence_revision": row["evidence_revision"], "gaps": [g.model_dump(mode="json") for g in self._gaps(db, target_id)],
+                "sources_count": len(sources), "documents_count": len(docs),
+                "unextracted_document_ids": [d.document_id for d in docs if d.document_id not in extracted],
+                "review_pending": pending, "accepted_relations": relations, "synthesis_current": latest is not None,
+                "conclusion": latest["data"]["conclusion"] if latest else "unknown", "no_progress": row["no_progress"],
+                "pending_materials": [s for s in sources if s not in {d.source_id for d in docs}],
+                "last_acquisition_status": statuses[-1] if statuses else None,
+                "accepted_resolutions": [{"artifact_id": a["artifact_id"], "gap_ids": a["data"]["gap_ids"], "conclusion": a["data"]["conclusion"]} for a in artifacts if a["kind"] == "gap_resolution" and a["review_status"] == "accepted" and a["data"]["resolved"] and self._artifact_current(db, a)]}
+
+    def _observe(self, db):
+        info = self._info(db)
+        tasks = tuple(self._task(db, r[0]) for r in db.execute("SELECT task_id FROM tasks WHERE run_id=? ORDER BY rowid", (self.run_id,)))
+        finished = {r[0] for r in db.execute("SELECT task_id FROM commits WHERE run_id=?", (self.run_id,))}
+        blocked = tuple(r[0] for r in db.execute("SELECT task_id FROM failures WHERE run_id=?", (self.run_id,)))
+        cancelled = {r[0] for r in db.execute("SELECT task_id FROM tasks WHERE run_id=? AND cancelled=1", (self.run_id,))}
+        pending = tuple(t.task_id for t in tasks if t.role != "policy" and t.task_id not in finished | set(blocked) | cancelled)
+        views = tuple(self._view(db, r) for r in db.execute("SELECT * FROM questions WHERE run_id=? ORDER BY target_id", (self.run_id,)))
+        targets = tuple(Target(target_id=v["target_id"], condition=v["conclusion"], materials=(),
+                               no_progress=v["no_progress"], task_ids=tuple(t.task_id for t in tasks if t.target_id == v["target_id"])) for v in views)
+        events = tuple(Event(event_id=r["event_id"], run_id=self.run_id, task_id=r["task_id"], kind=r["kind"], reference=r["reference"])
+                       for r in db.execute("SELECT * FROM events WHERE run_id=? AND consumed_by IS NULL ORDER BY rowid", (self.run_id,)))
+        return Observation(run_id=self.run_id, goal=info["goal"], targets=targets, events=events, tasks=tasks,
+                           pending_task_ids=pending, blocked_task_ids=blocked, paused=bool(info["paused"]), stopped=bool(info["stopped"]), research=views)
+
+    def legal_actions(self, observation):
+        if observation.paused or observation.stopped:
+            return []
+        actions = []
+        busy = {t.target_id for t in observation.tasks if t.task_id in observation.pending_task_ids}
+        for view in observation.research:
+            target = view["target_id"]
+            kinds = []
+            if target not in busy:
+                if view["review_pending"]: kinds.append("review")
+                if view["unextracted_document_ids"]: kinds.append("extract")
+                if view["accepted_relations"] and not view["synthesis_current"] and not view["review_pending"] and not view["unextracted_document_ids"]:
+                    kinds.append("synthesize")
+                if view["synthesis_current"] and view["no_progress"] < 2 and not view["accepted_resolutions"] and not view["review_pending"] and any(g["status"] == "open" for g in view["gaps"]):
+                    kinds.append("resolve_gap")
+            # Several explicit approvals may supplement one gap concurrently.
+            # Fake Policy waits for existing work; the storage protocol has no one-pending restriction.
+            if view["no_progress"] < 2 and not view["synthesis_current"] and any(g["status"] == "open" for g in view["gaps"]):
+                kinds.append("acquire")
+            for kind in kinds:
+                actions.append({"action": "dispatch", "role": "reviewer" if kind == "review" else "evidence", "work_kind": kind, "targets": [target]})
+        if observation.pending_task_ids:
+            actions.append({"action": "wait"})
+            actions.append({"action": "cancel", "task_ids": list(observation.pending_task_ids)})
+        else:
+            actions.append({"action": "stop"})
+        return actions
+
+    def _make_package(self, db, task, question):
+        settings = json.loads(question["data"])
+        docs = self._target_documents(db, task.target_id)
+        artifacts = self._target_artifacts(db, task.target_id)
+        if task.work_kind == "review":
+            selected = [a for a in artifacts if a["review_status"] == "not_reviewed" and a["kind"] != "anchor"]
+        else:
+            selected = [a for a in artifacts if a["review_status"] == "accepted" and self._artifact_current(db, a)]
+        mandatory = set()
+        for a in selected:
+            mandatory.update(self._artifact_spans(db, a["artifact_id"]))
+        required = set(mandatory)
+        for doc in docs:
+            by_key = {s.key: s for s in doc.spans}
+            stack = [s for s in doc.spans if s.span_id in mandatory]
+            for span in stack:
+                for key in span.context_keys:
+                    neighbor = by_key[key]
+                    if neighbor.span_id not in required:
+                        required.add(neighbor.span_id); stack.append(neighbor)
+        # Reviewer sees the source objects behind the relationship, never author messages.
+        allowed_ids = {a["artifact_id"] for a in selected}
+        for a in selected:
+            if a["kind"] == "relation":
+                allowed_ids.update((a["data"]["atom_id"], a["data"]["statement_id"]))
+        return TaskPackage(package_id=task.package_id, run_id=self.run_id, task_id=task.task_id,
+            target_id=task.target_id, question=settings["question"], question_revision=question["revision"],
+            evidence_revision=question["evidence_revision"], obligations=(task.work_kind, "preserve conditions and counterevidence"),
+            conditions=tuple(settings.get("conditions", ())),
+            counterevidence=tuple(a["data"].get("reason", "") for a in artifacts if a["kind"] == "relation" and a["data"]["relation"] in {"contradicts", "bounds"}),
+            gaps=self._gaps(db, task.target_id), source_ids=tuple(sorted({d.source_id for d in docs})),
+            document_ids=tuple(d.document_id for d in docs), required_span_ids=tuple(sorted(required)),
+            artifact_ids=tuple(sorted(allowed_ids)), allowed_providers=tuple(settings.get("providers", ("arxiv",))),
+            query_terms=tuple(settings.get("query_terms", ("method M",))), selector=settings.get("selector", "lexical"),
+            input_token_limit=settings.get("input_token_limit", 30000), output_token_limit=settings.get("output_token_limit", 2000))
+
+    def decide(self, round_index, draft, observation, call_id):
+        decision_id = f"{self.run_id}:decision:{round_index}"
+        with self.workspace.transaction() as db:
+            old = db.execute("SELECT data FROM decisions WHERE run_id=? AND decision_id=?", (self.run_id, decision_id)).fetchone()
+            if old:
+                result = Decision.model_validate_json(old[0])
+                if result.draft != draft or result.observation != observation:
+                    raise FrameworkError("identity_conflict", "Decision identity changed")
+                return result
+            root = self._task(db, self.run_id + ":policy")
+            self._bind_response(db, root.task_id, (call_id,), draft)
+            if observation.run_id != self.run_id:
+                raise FrameworkError("unauthorized", "Observation belongs to another run")
+            actual = self._observe(db)
+            legal = self.legal_actions(actual)
+            task_ids = []
+            if draft.action == "dispatch":
+                for target_id in draft.targets:
+                    if not any(a.get("action") == "dispatch" and a.get("role") == draft.role and a.get("work_kind") == draft.work_kind and target_id in a["targets"] for a in legal):
+                        raise FrameworkError("illegal_action", "Scientific task is not currently legal")
+                    before = next((v for v in observation.research if v["target_id"] == target_id), None)
+                    current = next(v for v in actual.research if v["target_id"] == target_id)
+                    if before != current:
+                        raise FrameworkError("stale_dependency", "Question changed before task admission")
+                    task_id = f"{decision_id}:{target_id}:{draft.work_kind}"
+                    task = Task(task_id=task_id, run_id=self.run_id, parent_task_id=root.task_id, target_id=target_id,
+                        goal=current["question"], role=draft.role, work_kind=draft.work_kind, package_id=task_id + ":package",
+                        allowed_capabilities=CAPABILITIES[draft.work_kind], materials=(), budget_scope_id=self.run_id + ":target:" + target_id,
+                        account_id=root.account_id, rate_group=root.rate_group, resources=ResourceScope(max_model_calls=24, max_tool_calls=24))
+                    db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
+                    package = self._make_package(db, task, self._question(db, target_id))
+                    db.execute("INSERT INTO packages VALUES (?,?,?,?)", (self.run_id, task.package_id, task_id, dump(package)))
+                    task_ids.append(task_id)
+            elif draft.action == "stop":
+                if actual.pending_task_ids:
+                    raise FrameworkError("illegal_action", "In-flight tasks must complete or be cancelled before stopping")
+                for gap_id in draft.resolve_gap_ids:
+                    resolutions = [r for v in actual.research for r in v["accepted_resolutions"] if gap_id in r["gap_ids"]]
+                    row = db.execute("SELECT data FROM science_gaps WHERE run_id=? AND gap_id=?", (self.run_id, gap_id)).fetchone()
+                    if not resolutions or row is None:
+                        raise FrameworkError("unreviewed_resolution", "Gap closure requires a current independent resolution review")
+                    gap = EvidenceGap.model_validate_json(row[0]).model_copy(update={"status": "resolved", "resolution_id": resolutions[-1]["artifact_id"]})
+                    db.execute("UPDATE science_gaps SET data=? WHERE run_id=? AND gap_id=?", (dump(gap), self.run_id, gap_id))
+                db.execute("UPDATE runs SET stopped=1,stop_reason=? WHERE run_id=?", (draft.reason, self.run_id))
+            elif draft.action == "cancel":
+                for task_id in draft.cancel_task_ids:
+                    self._task(db, task_id)
+                    db.execute("UPDATE tasks SET cancelled=1 WHERE run_id=? AND task_id=?", (self.run_id, task_id))
+            elif not actual.pending_task_ids:
+                raise FrameworkError("illegal_action", "Waiting requires pending work")
+            decision = Decision(decision_id=decision_id, round_index=round_index, draft=draft, observation=observation, task_ids=tuple(task_ids))
+            db.execute("INSERT INTO decisions VALUES (?,?,?,?)", (self.run_id, decision_id, round_index, dump(decision)))
+            for event in observation.events:
+                db.execute("UPDATE events SET consumed_by=? WHERE run_id=? AND event_id=? AND consumed_by IS NULL", (decision_id, self.run_id, event.event_id))
+            self._consume(db, root.task_id, (call_id,), decision_id)
+            return decision
+
+    def authorize_operation(self, task, kind, request):
+        if task.role == "policy":
+            if kind != "model": raise FrameworkError("unauthorized", "Policy does not fetch source data directly")
+            return
+        package = self.package(task)
+        body = request.get("request", request)
+        if kind == "search":
+            if "search" not in task.allowed_capabilities or body.get("provider") not in package.allowed_providers:
+                raise FrameworkError("scope_violation", "Search provider is not authorized")
+            query = body.get("query", "")
+            if not isinstance(query, str) or not query.strip() or package.query_terms and not any(t.casefold() in query.casefold() for t in package.query_terms):
+                raise FrameworkError("scope_violation", "Query is outside the approved gap")
+        if kind == "fetch":
+            sources = self.catalog(task)
+            source = next((s for s in sources if s["source_id"] == body.get("source_id")), None)
+            if "acquire" not in task.allowed_capabilities or source is None or body.get("url", body.get("requested_url")) not in {c["pdf_url"] for c in source["candidates"]}:
+                raise FrameworkError("scope_violation", "Fetch source and location are not authorized")
+
+    def check_dispatch_dependencies(self, db, task):
+        if task.role != "policy":
+            package = self._package(db, task)
+            row = self._question(db, task.target_id)
+            if row["revision"] != package.question_revision:
+                raise FrameworkError("stale_dependency", "Question semantics changed")
+
+    def record_tool_use(self, task, operation_id, name, arguments):
+        if name not in task.allowed_capabilities:
+            raise FrameworkError("unauthorized", "Tool is outside task authorization")
+        with self.workspace.transaction() as db:
+            self._package(db, task)
+            value = (task.task_id, name, dump(arguments))
+            old = db.execute("SELECT task_id,name,args FROM tools WHERE run_id=? AND operation_id=?", (self.run_id, operation_id)).fetchone()
+            if old:
+                if tuple(old) != value: raise FrameworkError("identity_conflict", "Tool identity changed")
+                return
+            count = db.execute("SELECT COUNT(*) FROM tools WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0]
+            if count >= task.resources.max_tool_calls:
+                raise FrameworkError("resource_limit", "Tool allowance exhausted")
+            db.execute("INSERT INTO tools VALUES (?,?,?,?,?)", (self.run_id, operation_id, *value))
+
+    def selection_candidates(self, task):
+        package = self.package(task)
+        result = []
+        for doc in self.documents(task):
+            text = self.blobs.get(doc.text)
+            result.extend(SelectionCandidate(candidate_id=s.span_id, text=text[s.start:s.end], required=s.span_id in package.required_span_ids) for s in doc.spans)
+        return tuple(result)
+
+    def locate(self, task, query):
+        if "locate" not in task.allowed_capabilities:
+            raise FrameworkError("unauthorized", "Task cannot locate source passages")
+        terms = set(query.casefold().split())
+        values = {c.candidate_id: sum(t in c.text.casefold() for t in terms) for c in self.selection_candidates(task)}
+        return sorted([dict(**s.model_dump(mode="json"), score=values[s.span_id]) for d in self.documents(task) for s in d.spans], key=lambda s: (-s["score"], s["span_id"]))
+
+    def inspect(self, kind, identity=None):
+        tables = {"source": ("sources", "source_id"), "document": ("documents", "document_id"),
+                  "artifact": ("science_artifacts", "artifact_id"), "review": ("science_reviews", "review_id"),
+                  "context": ("packages", "package_id"), "gap": ("science_gaps", "gap_id"), "search": ("searches", "search_id")}
+        if kind == "span":
+            with self.workspace.connection() as db:
+                for row in db.execute("SELECT data FROM documents WHERE run_id=?", (self.run_id,)):
+                    doc = DocumentRevision.model_validate_json(row[0])
+                    for span in doc.spans:
+                        if span.span_id == identity:
+                            return {"ref": span.model_dump(mode="json"), "text": self.blobs.get(doc.text)[span.start:span.end]}
+            raise FrameworkError("unauthorized", "Span does not belong to this run")
+        if kind not in tables: raise FrameworkError("invalid_inspection", "Unknown scientific record kind")
+        table, key = tables[kind]
+        with self.workspace.connection() as db:
+            rows = db.execute(f"SELECT data FROM {table} WHERE run_id=?" + (f" AND {key}=?" if identity else "") + " ORDER BY rowid", (self.run_id, identity) if identity else (self.run_id,)).fetchall()
+            if identity and not rows: raise FrameworkError("unauthorized", "Record does not belong to this run")
+            return json.loads(rows[0][0]) if identity else [json.loads(r[0]) for r in rows]
+
+    def snapshot(self):
+        from .resources import ResourceLedger
+        with self.workspace.connection() as db:
+            info = self._info(db)
+            result = {"run_id": self.run_id, "profile": info["profile"], "source_version": info["source_version"],
+                "observation": self._observe(db).model_dump(mode="json"), "stop_reason": info["stop_reason"],
+                "receipts": [json.loads(r[0]) for r in db.execute("SELECT data FROM commits WHERE run_id=? ORDER BY rowid", (self.run_id,))],
+                "decisions": [json.loads(r[0]) for r in db.execute("SELECT data FROM decisions WHERE run_id=? ORDER BY rowid", (self.run_id,))],
+                "failures": [dict(r) for r in db.execute("SELECT task_id,code,message FROM failures WHERE run_id=?", (self.run_id,))]}
+        result.update(calls=ResourceLedger(self).rows(), resources=ResourceLedger(self).summary(),
+                      sources=self.inspect("source"), artifacts=self.inspect("artifact"), reviews=self.inspect("review"),
+                      open_issues=[g for g in self.inspect("gap") if g["status"] == "open"])
+        return result
+
+
+def create_science_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default"):
+    from ..profiles.literature import profile
+    settings = profile(profile_name)
+    run_id = uuid.uuid4().hex
+    with workspace.transaction() as db:
+        campaign = db.execute("SELECT * FROM campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()
+        if campaign is None: raise FrameworkError("invalid_budget", "Run requires an existing campaign")
+        if rate_group == "*" or not db.execute("SELECT 1 FROM accounts WHERE account_id=? AND rate_group=?", (account_id, rate_group)).fetchone():
+            raise FrameworkError("invalid_account", "Run requires a configured account")
+        limit = campaign["limit_microusd"] if scope_limit is None else scope_limit
+        if type(limit) is not int or not 0 <= limit <= campaign["limit_microusd"]:
+            raise FrameworkError("invalid_budget", "Run sublimit exceeds its campaign")
+        root = workspace.root / "runs" / run_id
+        root.mkdir(); (root / "blobs").mkdir()
+        goal = settings["goal"]
+        db.execute("INSERT INTO runs(run_id,campaign_id,account_id,profile,source_version,goal,experiment_requested) VALUES (?,?,?,?,?,?,0)", (run_id, campaign_id, account_id, profile_name, source_version(), goal))
+        db.execute("INSERT INTO scopes VALUES (?,?,?,?,256)", (run_id, campaign_id, "campaign:" + campaign_id, limit))
+        db.execute("INSERT INTO scopes VALUES (?,?,?,?,32)", (run_id + ":policy", campaign_id, run_id, limit))
+        db.execute("INSERT INTO scopes VALUES (?,?,?,?,224)", (run_id + ":target:method", campaign_id, run_id, limit))
+        task = Task(task_id=run_id + ":policy", run_id=run_id, parent_task_id=None, target_id="root", goal=goal, role="policy",
+                    allowed_capabilities=("dispatch", "wait", "cancel", "stop"), materials=(), budget_scope_id=run_id + ":policy",
+                    account_id=account_id, rate_group=rate_group, resources=ResourceScope(max_model_calls=32))
+        db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (run_id, task.task_id, dump(task)))
+        config = {k: v for k, v in settings.items() if k not in {"fixtures"}}
+        db.execute("INSERT INTO questions(run_id,target_id,data) VALUES (?,?,?)", (run_id, "method", dump(config)))
+        gap = EvidenceGap(gap_id=run_id + ":gap:method", target_id="method", description="Applicability requires source-bound evidence and independent review", needed_fact=settings["question"])
+        db.execute("INSERT INTO science_gaps VALUES (?,?,?,?)", (run_id, gap.gap_id, "method", dump(gap)))
+    return ScienceRepository(workspace, run_id)

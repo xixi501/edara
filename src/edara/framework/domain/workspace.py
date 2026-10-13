@@ -94,6 +94,7 @@ class DecisionDraft(Contract):
     work_kind: Literal["synthetic", "acquire", "extract", "review", "synthesize", "resolve_gap"] = "synthetic"
     targets: tuple[str, ...] = ()
     cancel_task_ids: tuple[str, ...] = ()
+    resolve_gap_ids: tuple[str, ...] = ()
     reason: str = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -105,6 +106,8 @@ class DecisionDraft(Contract):
             raise ValueError("Only dispatch can create task assignments")
         if (self.action == "cancel") != bool(self.cancel_task_ids):
             raise ValueError("Cancel requires explicit task identities")
+        if self.resolve_gap_ids and self.action != "stop":
+            raise ValueError("Gap closure must be an explicit final decision")
         return self
 
 

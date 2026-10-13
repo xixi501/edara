@@ -53,6 +53,43 @@ class AsyncCalls:
 
     def ids(self,task_id):
         self.repository.task(task_id)
-        return tuple(r["operation_id"] for r in self.ledger.rows() if r["task_id"]==task_id and r["kind"]=="model")
+        return tuple(r["operation_id"] for r in self.ledger.rows() if r["task_id"]==task_id and r["kind"] in {"model","summary","decisions"})
+
+    async def raw(self, operation_id, task, request, send, *, kind="decisions", quote=None):
+        """Protocol-native JSON services share claim, replay and accounting with chat."""
+        if kind not in {"search", "fetch", "decisions", "summary"}:
+            raise FrameworkError("invalid_operation", "Unsupported protocol service")
+        prepared = {"provider_mode": "fake", "protocol": kind,
+                    "task": task.model_dump(mode="json"), "request": request,
+                    "parameters": {"automatic_retries": 0}}
+        await asyncio.to_thread(self.ledger.prepare, operation_id, task, prepared, quote or Quote(), kind)
+        claim = await asyncio.to_thread(self.ledger.claim, operation_id)
+        if claim.status == "waiting":
+            raise AdmissionWait(claim.reason or "Waiting for resources", claim.retry_at)
+        if claim.status == "unknown":
+            await asyncio.to_thread(self.ledger.unknown, operation_id, "Reopened protocol dispatch without a response")
+            raise FrameworkError("outcome_unknown", "Original service request may have been sent; no automatic resend")
+        if claim.status == "received":
+            response = (await asyncio.to_thread(self.ledger.row, operation_id))["response"]
+        else:
+            try:
+                response = await send()
+                await self._fault("after_dispatch", operation_id)
+                if not isinstance(response, dict):
+                    # Capture nonconforming JSON before returning its format failure.
+                    response = {"invalid_raw_response": response, "simulation_cost_microusd": None}
+                await asyncio.to_thread(self.ledger.capture, operation_id, response)
+            except BaseException as error:
+                if isinstance(error, FrameworkError) and error.code == "not_sent":
+                    await asyncio.to_thread(self.ledger.not_sent, operation_id, str(error))
+                else:
+                    await asyncio.to_thread(self.ledger.unknown, operation_id, str(error))
+                raise
+            await self._fault("after_response_saved", operation_id)
+        await asyncio.to_thread(self.ledger.receive, operation_id, response, response.get("simulation_cost_microusd"))
+        await self._fault("after_settlement", operation_id)
+        if "payload" not in response:
+            raise FrameworkError("invalid_response", "Protocol response lacks its raw payload")
+        return response
 
     def rows(self): return self.ledger.rows()

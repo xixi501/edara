@@ -1,0 +1,168 @@
+"""One transaction validates dependencies, submits scientific content and consumes responses."""
+from __future__ import annotations
+
+import json
+from ..domain.contracts import FrameworkError
+from ..domain.science import ScienceResult, ReviewRecord, DocumentRevision, EvidenceGap
+from ..domain.workspace import Receipt
+from .science_sources import digest
+from .run_repository import dump
+
+
+class ScienceSubmission:
+    def _artifact(self, db, artifact_id):
+        row = db.execute("SELECT data FROM science_artifacts WHERE run_id=? AND artifact_id=?", (self.run_id, artifact_id)).fetchone()
+        if not row:
+            raise FrameworkError("unauthorized", "Artifact is outside this run")
+        result = json.loads(row[0])
+        reviews = [json.loads(r[0]) for r in db.execute("SELECT data FROM science_reviews WHERE run_id=? AND artifact_id=? ORDER BY rowid", (self.run_id, artifact_id))]
+        result["review_status"] = reviews[-1]["verdict"] if reviews else "not_reviewed"
+        result["review_ids"] = [r["review_id"] for r in reviews]
+        return result
+
+    def _target_artifacts(self, db, target_id):
+        return [self._artifact(db, r[0]) for r in db.execute("SELECT artifact_id FROM artifact_targets WHERE run_id=? AND target_id=? ORDER BY rowid", (self.run_id, target_id))]
+
+    def artifacts(self, task):
+        with self.workspace.connection() as db:
+            package = self._package(db, task)
+            if "artifacts" not in task.allowed_capabilities:
+                raise FrameworkError("unauthorized", "Task cannot inspect scientific artifacts")
+            return [self._artifact(db, key) for key in package.artifact_ids]
+
+    def _artifact_spans(self, db, artifact_id):
+        artifact = self._artifact(db, artifact_id)
+        if artifact["kind"] == "relation":
+            return self._artifact_spans(db, artifact["data"]["atom_id"]) | self._artifact_spans(db, artifact["data"]["statement_id"])
+        return set(artifact["data"].get("span_ids", ()))
+
+    def _reads_current(self, db, reads):
+        for read in reads:
+            row = db.execute("SELECT d.source_id FROM documents d JOIN document_heads h ON d.run_id=h.run_id AND d.document_id=h.document_id WHERE d.run_id=? AND d.document_id=?", (self.run_id, read["document_id"])).fetchone()
+            if row is None: return False
+        return True
+
+    def _artifact_current(self, db, artifact):
+        if not self._reads_current(db, artifact.get("dependencies", ())): return False
+        if artifact["kind"] in {"relation", "anchor", "gap_resolution"}:
+            data = artifact["data"]
+            question = self._question(db, data["target_id"])
+            if data["question_revision"] != question["revision"]: return False
+            if artifact["kind"] in {"anchor", "gap_resolution"} and data["evidence_revision"] != question["evidence_revision"]:
+                return False
+        return True
+
+    def _put_artifact(self, db, task, kind, data, reads):
+        # Question-independent objects can be reused; relations include their question binding.
+        artifact_id = "artifact-" + digest([self.run_id, kind, data, [r.model_dump(mode="json") | {"task_id": ""} for r in reads]])[:24]
+        body = {"artifact_id": artifact_id, "kind": kind, "data": data, "task_id": task.task_id,
+                "dependencies": [r.model_dump(mode="json") for r in reads]}
+        db.execute("INSERT OR IGNORE INTO science_artifacts VALUES (?,?,?,?,?)", (self.run_id, artifact_id, task.task_id, kind, dump(body)))
+        db.execute("INSERT OR IGNORE INTO artifact_targets VALUES (?,?,?)", (self.run_id, artifact_id, task.target_id))
+        db.execute("INSERT OR IGNORE INTO artifact_tasks VALUES (?,?,?)", (self.run_id, artifact_id, task.task_id))
+        return artifact_id
+
+    def _progress(self, db, target_id):
+        docs = sorted(d.document_id for d in self._target_documents(db, target_id))
+        artifacts = self._target_artifacts(db, target_id)
+        # Source metadata, requests, summaries and query wording do not count as evidence progress.
+        return digest([docs, [(a["artifact_id"], a["review_status"]) for a in artifacts],
+                       [g.model_dump(mode="json") for g in self._gaps(db, target_id)]])
+
+    def submit(self, task, result):
+        result = ScienceResult.model_validate(result)
+        fingerprint = digest(result.model_dump(mode="json"))
+        content = self.blobs.put(result.draft.model_dump(mode="json"))
+        with self.workspace.transaction() as db:
+            self._check_task(db, task)
+            old = db.execute("SELECT fingerprint FROM science_commits WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()
+            if old:
+                if old[0] != fingerprint:
+                    raise FrameworkError("identity_conflict", "Scientific submission identity changed")
+                return self._receipt(db, task.task_id)
+            package = self._package(db, task)
+            draft = result.draft
+            if draft.kind != task.work_kind or (draft.kind == "review") != (task.role == "reviewer"):
+                raise FrameworkError("unauthorized", "Author/reviewer or task-kind boundary violated")
+            reads = self._science_reads(db, task.task_id)
+            if result.read_set != reads:
+                raise FrameworkError("unbound_source", "Submitted dependencies differ from the actual delivered spans")
+            self._bind_response(db, task.task_id, result.call_ids, draft)
+            read_ids = {r.span_id for r in reads}
+            question = self._question(db, task.target_id)
+            stale = question["revision"] != package.question_revision or not self._reads_current(db, [r.model_dump() for r in reads])
+            if draft.kind in {"synthesize", "resolve_gap"}:
+                stale |= question["evidence_revision"] != package.evidence_revision
+            reason = "Question, document or relevant evidence changed" if stale else None
+            before = self._progress(db, task.target_id)
+            if not stale:
+                if draft.kind != "acquire" and not set(package.required_span_ids) <= read_ids:
+                    raise FrameworkError("unread_source", "Required source context was not actually delivered")
+                if not set(draft.span_ids) <= read_ids:
+                    raise FrameworkError("unread_source", "A draft cites an unread span")
+                if draft.kind == "extract":
+                    if not reads and (draft.atoms or draft.statements):
+                        raise FrameworkError("unread_source", "Extraction requires original text")
+                    atom_ids, statement_ids = {}, {}
+                    for kind, items, ids in (("atom", draft.atoms, atom_ids), ("statement", draft.statements, statement_ids)):
+                        for item in items:
+                            if item.key in ids or not set(item.span_ids) <= read_ids:
+                                raise FrameworkError("unread_source", "Duplicate key or unread scientific citation")
+                            relevant = tuple(r for r in reads if r.span_id in item.span_ids)
+                            ids[item.key] = self._put_artifact(db, task, kind, item.model_dump(mode="json"), relevant)
+                    seen = set()
+                    for relation in draft.relations:
+                        if relation.key in seen or relation.atom_key not in atom_ids or relation.statement_key not in statement_ids:
+                            raise FrameworkError("unbound_source", "Relationship endpoints must identify submitted objects")
+                        seen.add(relation.key)
+                        data = relation.model_dump(mode="json") | {"atom_id": atom_ids[relation.atom_key], "statement_id": statement_ids[relation.statement_key],
+                            "target_id": task.target_id, "question_revision": package.question_revision}
+                        self._put_artifact(db, task, "relation", data, reads)
+                    for doc_id in {r.document_id for r in reads}:
+                        db.execute("INSERT OR IGNORE INTO extraction_documents VALUES (?,?,?,?)", (self.run_id, doc_id, task.task_id, task.target_id))
+                elif draft.kind == "review":
+                    expected = set(package.artifact_ids)
+                    if len(draft.reviews) != len(expected) or {r.artifact_id for r in draft.reviews} != expected:
+                        raise FrameworkError("review_coverage", "Review must explicitly cover every assigned object")
+                    for item in draft.reviews:
+                        artifact = self._artifact(db, item.artifact_id)
+                        if db.execute("SELECT 1 FROM artifact_tasks WHERE run_id=? AND artifact_id=? AND task_id=?", (self.run_id, item.artifact_id, task.task_id)).fetchone():
+                            raise FrameworkError("unauthorized", "An author cannot review its own submission")
+                        cited = self._artifact_spans(db, item.artifact_id)
+                        if not cited <= set(item.span_ids) or not set(item.span_ids) <= read_ids:
+                            raise FrameworkError("unread_source", "Review lacks actual source coverage")
+                        by_id = {s.span_id: s for d in self._documents(db, task) for s in d.spans}
+                        if item.verdict == "accepted" and any(by_id[key].uncertain for key in cited):
+                            raise FrameworkError("uncertain_source", "Unreliable OCR or source positioning cannot be accepted as accurate evidence")
+                        review = ReviewRecord(**item.model_dump(), review_id=task.task_id + ":review:" + item.artifact_id,
+                            run_id=self.run_id, task_id=task.task_id, read_set=reads)
+                        db.execute("INSERT INTO science_reviews VALUES (?,?,?,?,?)", (self.run_id, review.review_id, item.artifact_id, task.task_id, dump(review)))
+                    # Faithfulness reviews are immutable. A changed accepted evidence view invalidates syntheses.
+                    if any(self._artifact(db, r.artifact_id)["kind"] != "gap_resolution" for r in draft.reviews):
+                        db.execute("UPDATE questions SET evidence_revision=evidence_revision+1 WHERE run_id=? AND target_id=?", (self.run_id, task.target_id))
+                elif draft.kind in {"synthesize", "resolve_gap"}:
+                    if not draft.artifact_ids or not set(draft.artifact_ids) <= set(package.artifact_ids):
+                        raise FrameworkError("unbound_source", "Synthesis requires explicitly authorized evidence")
+                    referenced = [self._artifact(db, key) for key in draft.artifact_ids]
+                    if any(a["review_status"] != "accepted" or not self._artifact_current(db, a) for a in referenced):
+                        raise FrameworkError("unreviewed_evidence", "Synthesis requires current independently reviewed evidence")
+                    data = {"target_id": task.target_id, "question": package.question, "question_revision": package.question_revision,
+                        "evidence_revision": package.evidence_revision, "text": draft.text, "conclusion": draft.conclusion,
+                        "evidence_artifact_ids": list(draft.artifact_ids), "span_ids": sorted(read_ids)}
+                    kind = "anchor"
+                    if draft.kind == "resolve_gap":
+                        kind = "gap_resolution"
+                        data.update(gap_ids=[g.gap_id for g in package.gaps if g.status == "open"], resolved=draft.gap_resolved)
+                    self._put_artifact(db, task, kind, data, reads)
+            after = self._progress(db, task.target_id)
+            last = db.execute("SELECT progress FROM science_commits c JOIN tasks t ON c.run_id=t.run_id AND c.task_id=t.task_id WHERE c.run_id=? AND json_extract(t.data,'$.target_id')=? ORDER BY c.rowid DESC LIMIT 1", (self.run_id, task.target_id)).fetchone()
+            # Acquisition may have durably added documents before this final submission.
+            progressed = not stale and (before != after or (draft.kind == "acquire" and after != (last[0] if last else digest([[], [], [g.model_dump(mode="json") for g in self._gaps(db, task.target_id)]]))))
+            db.execute("UPDATE questions SET no_progress=CASE WHEN ? THEN 0 ELSE no_progress+1 END WHERE run_id=? AND target_id=?", (int(progressed), self.run_id, task.target_id))
+            receipt = Receipt(commit_id=task.task_id + ":result", run_id=self.run_id, task_id=task.task_id, target_id=task.target_id,
+                status="stale" if stale else "recorded", content=content, dependencies=(), reason=reason)
+            db.execute("INSERT INTO commits VALUES (?,?,?,?,?,?)", (self.run_id, receipt.commit_id, task.task_id, task.target_id, fingerprint, dump(receipt)))
+            db.execute("INSERT INTO science_commits VALUES (?,?,?,?)", (self.run_id, task.task_id, fingerprint, after))
+            self._consume(db, task.task_id, result.call_ids, receipt.commit_id)
+            self._event(db, task.task_id, receipt.status if stale else "committed", receipt.commit_id)
+            return receipt

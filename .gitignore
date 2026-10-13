@@ -10,6 +10,8 @@ config.yaml
 *.pem
 *.key
 runtime/
+!src/edara/framework/runtime/
+!src/edara/framework/runtime/*.py
 runs/
 cache/
 models/

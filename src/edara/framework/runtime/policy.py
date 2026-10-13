@@ -22,6 +22,7 @@ def choose(task: ResearchTask, observation: Observation, legal_actions: tuple[st
             "role": "policy", "goal": task.goal,
             "observation": observation.model_dump(mode="json"),
             "legal_actions": legal_actions,
+            "round_index": round_index,
         }, sort_keys=True), id=f"policy-observation-{round_index}"),
     ]
     model = RecordedChatModel(task=task, calls=calls,

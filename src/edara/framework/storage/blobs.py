@@ -24,6 +24,8 @@ def check_root(path: Path) -> Path:
                 raise FrameworkError("unsafe_path", "Run paths cannot traverse filesystem links.")
         if (part / ".git").exists() or (part / "pyproject.toml").exists():
             raise FrameworkError("unsafe_path", "Run data must be outside source repositories.")
+        if (part / "control" / "agent").is_dir():
+            raise FrameworkError("unsafe_path", "New run data cannot be created inside a legacy research run.")
     return path
 
 

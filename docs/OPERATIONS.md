@@ -22,11 +22,11 @@ edara-framework resume --run-dir ../framework-data/runs/demo-001
 
 成功时 stdout 输出 JSON，含 `delivery` 与 `calls`。`delivery` 中的设计始终 `not_reviewed`，实验为 `not_run`，`scientific_acceptance=false`。参数错误返回退出码 2，其余失败返回 1；stderr 的 JSON 含显式 `error.code`。运行已打开时，失败输出同时包含可读取的科研和调用状态，便于区分拒绝、过期提交和未知发送。
 
-源码身份由框架包内所有 Python 文件的相对路径和精确字节、Python 主／次版本与四个框架依赖版本共同计算 SHA256，不依赖安装目录或 Git。`resume` 拒绝不同源码身份；`status` 仍可查看旧记录。阶段 1 不提供跨源码迁移。
+源码身份绑定框架包及复用的 `artifacts`、`path_utils`、`errors` 基础模块的相对路径和精确字节、Python 完整版本，以及 LangGraph、LangChain、SQLite checkpointer、Pydantic、packaging 五个运行时根和当前环境下有效默认传递依赖的版本。SHA256 不依赖安装目录或 Git，也不把 pytest 等无关开发依赖计入。`resume` 拒绝不同源码身份；`status` 仍可查看旧记录。阶段 1 不提供跨源码迁移。
 
 恢复边界如下：响应已落盘、节点未完成时复用响应；科研提交成功、checkpoint 落后时复用提交回执；可能已发送而响应未保存时保留未知状态，拒绝自动重发。故障注入只供测试，无 CLI 隐藏重试或付费恢复入口。框架 checkpoint、科研仓、调用日志的职责见 [架构](ARCHITECTURE.md#plan333-阶段-1模块与状态边界)。
 
-环境复现使用新副本的 Python 3.12 `.venv`，先按 `requirements/framework-stage0.lock` 安装并校验哈希，再执行 `python -m pip install --no-deps --no-build-isolation --editable .`。运行测试前将 `EDARA_TEST_ROOT` 显式设为新数据根的 `test-sessions`，然后执行 `python tools/test_runner.py run -- tests/framework -q`。不得复制旧 `.venv` 或通过 `PYTHONPATH` 指向旧仓库。
+环境复现使用新副本的 Python 3.12 `.venv`，先按 `requirements/framework-stage0.lock` 安装并校验哈希，再执行 `uv --no-config pip install --python .venv/Scripts/python.exe --no-deps --no-build-isolation --editable .`。上面的 CLI 命令使用已激活的新环境，也可明确调用 `.venv/Scripts/edara-framework.exe`。运行测试前将 `EDARA_TEST_ROOT` 显式设为新数据根的 `test-sessions`，然后执行 `python tools/test_runner.py run -- tests/framework -q`。不得复制旧 `.venv` 或通过 `PYTHONPATH` 指向旧仓库。
 
 本机数据位置与迁移背景仍由被 Git 排除的 `HANDOFF-plan333.md` 记录。阶段 0 环境安装中的 Windows 访问拒绝及复制模式重试是历史记录，见阶段 0 工程 manifest。
 

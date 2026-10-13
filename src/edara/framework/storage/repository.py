@@ -68,7 +68,12 @@ class ResearchStore:
             raise FrameworkError("corrupt_state", "Run identity differs from application state.")
 
     @classmethod
-    def create(cls, root: Path, profile: str, source_version: str = "test"):
+    def create(cls, root: Path, profile: str, source_version: str | None = None):
+        from ..version import source_version as current_source_version
+        actual_version = current_source_version()
+        if source_version is not None and source_version != actual_version:
+            raise FrameworkError("source_version_mismatch", "Requested source identity differs from the running implementation.")
+        source_version = actual_version
         inputs = materials(profile)
         root = check_root(root)
         if root.exists():
@@ -111,6 +116,11 @@ class ResearchStore:
         if row is None:
             raise FrameworkError("corrupt_state", "Required run metadata is missing.")
         return json.loads(row[0])
+
+    def verify_source_version(self):
+        from ..version import source_version
+        if self.meta("identity")["source_version"] != source_version():
+            raise FrameworkError("source_version_mismatch", "Resume requires the original framework implementation and dependency versions.")
 
     def _set_meta(self, key, value):
         self.db.execute("UPDATE metadata SET value=? WHERE key=?", (encoded(value), key))
@@ -165,9 +175,6 @@ class ResearchStore:
                     raise FrameworkError("identity_conflict", "Task identity was reused with a different scope.")
             else:
                 self.db.execute("INSERT INTO tasks VALUES (?,?)", (task.task_id, encoded(task)))
-                for ref in task.materials:
-                    if ref.source_id == "primary":
-                        self._record_read(task.task_id, ref)
         return task
 
     def _record_read(self, task_id: str, ref: MaterialRef):
@@ -236,7 +243,49 @@ class ResearchStore:
             row = self.db.execute("SELECT task_id,phase,response_ref FROM calls WHERE operation_id=?", (call_id,)).fetchone()
             if not row or row[0] != task_id or row[1] != "received" or row[2] is None:
                 raise FrameworkError("unbound_response", "Response is missing or belongs to another task.")
+            prior = self.db.execute("SELECT owner_id FROM consumption WHERE operation_id=?", (call_id,)).fetchall()
+            if any(item[0] != owner_id for item in prior):
+                raise FrameworkError("response_consumed", "A response cannot authorize a second decision or result.")
             self.db.execute("INSERT OR IGNORE INTO consumption VALUES (?,?)", (call_id, owner_id))
+
+    def _bind_draft(self, task_id, call_ids, draft):
+        """Consumption must bind the actual model content, not just any reply."""
+        from ..domain.contracts import BlobRef
+        for call_id in call_ids:
+            row = self.db.execute("SELECT task_id,response_ref FROM calls WHERE operation_id=?", (call_id,)).fetchone()
+            if not row or row[0] != task_id or row[1] is None:
+                continue
+            response = self.blobs.get(BlobRef.model_validate_json(row[1]))["data"]
+            candidates = [call["args"] for call in response.get("tool_calls", ())
+                          if call["name"] == type(draft).__name__]
+            if isinstance(response.get("content"), str):
+                try:
+                    candidates.append(json.loads(response["content"]))
+                except ValueError:
+                    pass
+            for candidate in candidates:
+                try:
+                    parsed = type(draft).model_validate(candidate)
+                except ValueError:
+                    continue
+                if parsed == draft:
+                    return call_id
+        raise FrameworkError("unbound_response", "Submitted content does not match a saved response for this task.")
+
+    def _bind_observation(self, call_id, round_index, observation, legal):
+        from ..domain.contracts import BlobRef
+        row = self.db.execute("SELECT request_ref FROM calls WHERE operation_id=?", (call_id,)).fetchone()
+        request = self.blobs.get(BlobRef.model_validate_json(row[0]))
+        expected = {"role": "policy", "goal": self.root_task().goal,
+                    "observation": observation.model_dump(mode="json"),
+                    "legal_actions": list(legal), "round_index": round_index}
+        humans = [m["data"]["content"] for m in request["messages"] if m["type"] == "human"]
+        try:
+            actual = json.loads(humans[0]) if len(humans) == 1 else None
+        except (TypeError, ValueError):
+            actual = None
+        if actual != expected:
+            raise FrameworkError("unbound_observation", "Policy response belongs to a different observation or decision round.")
 
     def record_decision(self, round_index: int, draft: DecisionDraft,
                         observation: Observation, call_ids: tuple[str, ...]) -> Decision:
@@ -256,6 +305,8 @@ class ResearchStore:
                 raise FrameworkError("stale_dependency", "Decision used an obsolete observation.")
             if draft.action not in legal or draft.action not in root.allowed_capabilities:
                 raise FrameworkError("unauthorized", "Policy selected an illegal action.")
+            response_id = self._bind_draft(root.task_id, call_ids, draft)
+            self._bind_observation(response_id, round_index, observation, legal)
             self._consume(root.task_id, call_ids, decision.decision_id)
             self.db.execute("INSERT INTO decisions VALUES (?,?)", (decision.decision_id, encoded(decision)))
             if draft.action == "stop":
@@ -275,6 +326,7 @@ class ResearchStore:
                 return CommitReceipt.model_validate_json(old[1])
             reads = self.read_set(task.task_id)
             draft = result.draft
+            self._bind_draft(task.task_id, result.call_ids, draft)
             reason = None
             if task.role != draft.kind or result.read_set != reads or not reads:
                 reason = "Result role or actual read set differs from runtime records."

@@ -31,7 +31,7 @@ class ConcurrentFakeModel(FakeResearchModel):
                         continue
                     selected.append(target_id)
                 if selected:
-                    return {"action": "dispatch", "role": role, "targets": selected,
+                    return {"action": "dispatch", "role": role, "targets": selected[:2],
                             "reason": f"Visible target conditions support authorized {role} work."}
         if observation["pending_task_ids"] and any(a["action"] == "wait" for a in allowed):
             return {"action": "wait", "reason": "Authorized tasks remain in flight; wait for new recorded results."}

@@ -92,9 +92,9 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
             now = repo.workspace.clock()
             if control_wait is not None and control_wait.retry_at is not None and now >= control_wait.retry_at:
                 control_wait = None
+            current = await control.aget_state(control_config)
             if (control_needed and not control_failed and control_wait is None
-                    and not observation.paused and not observation.stopped):
-                current = await control.aget_state(control_config)
+                    and (bool(current.next) or (not observation.paused and not observation.stopped))):
                 value = None if current.next else {"round_index": current.values.get("round_index", 0)}
                 try:
                     await control.ainvoke(value, control_config, durability="sync")
@@ -116,7 +116,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                     status = await asyncio.to_thread(jobs.status, task)
                     if status is not None:
                         await asyncio.to_thread(jobs.cancel, task)
-                    cancelled_jobs.add(task.task_id)
+                        cancelled_jobs.add(task.task_id)
                 if task.task_id in active or cancelled:
                     continue
                 receipt = await asyncio.to_thread(repo.receipt, task.task_id)

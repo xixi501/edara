@@ -455,6 +455,16 @@ def validate_request_capacity_decision(view, request, context):
     from .store_v2 import StateRef
     decision = validate_capacity_decision(request['capacity_decision'])
     source = view.at(StateRef.parse(decision['source_state_ref']))
+    from .proposal_delivery_admission import response_body, response_progress
+    from .output_context import scientific_prompt
+    from .proposal_response_protocol import DELIVERY_V3
+    body = response_body(scientific_prompt(source, request))
+    if body is None or body.get('response_delivery', {}).get('schema_version') != DELIVERY_V3:
+        raise StateStoreError('Maximum capacity is only authorized for explicit four-stage scientific requests.')
+    progress = response_progress(source, request['operation_id'], body)
+    expected_role = 'proposer' if progress['stage'] in {'method', 'plan'} else 'scientific_reviewer'
+    if progress != body['response_delivery'] or context['role'] != expected_role:
+        raise StateStoreError('Maximum capacity changed its scientific stage or authorized role.')
     evidence = decision['budget_evidence']
     root = read_task_root(source)
     config = json.loads(source.read_blob(ObjectRef.parse(root['config_capsule'])))

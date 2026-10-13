@@ -86,6 +86,12 @@ def test_request_planner_prices_actual_wire_and_inherited_scope(tmp_path, monkey
         planned = budget.plan_request_capacity(transport, context, 'comparison', params)
         decision = planned['capacity_decision']
         capacity.validate_capacity_decision(decision)
+        # Capacity cannot be attached to an unrelated Policy/atom request.
+        monkeypatch.setattr('edara.agent.output_context.scientific_prompt', lambda *a: '{}')
+        gate_view = SimpleNamespace(at=lambda _: view)
+        request = dict(capacity_decision=decision, operation_id='comparison', parameters=planned['parameters'])
+        with pytest.raises(StateStoreError, match='four-stage'):
+            budget.validate_request_capacity_decision(gate_view, request, context)
         wire = encode_request_payload(client._build_payload(context['messages'], max_tokens=decision['max_tokens'],
             temperature=0.3, json_mode=True, request_options_override={}), client.request_wire_encoding)
         assert decision['billing_input_token_upper_bound'] == len(wire) + 1024 < 999999

@@ -1,0 +1,7 @@
+# Independent parser environment; never install into the core framework env.
+docling==2.113.0
+rapidocr==3.9.2
+onnxruntime==1.25.1
+# Local, generated acceptance fixtures and visual rendering.
+reportlab==4.4.10
+pypdf==6.7.0

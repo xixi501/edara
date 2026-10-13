@@ -49,7 +49,9 @@ def parser_slot(directory):
 
 
 def parent_lifetime():
-    if not sys.stdin.buffer.read(1):
+    # Do not hold BufferedReader's lock: third-party imports may query stdin
+    # (isatty/fileno), and a blocking buffered read would deadlock that query.
+    if not os.read(sys.stdin.fileno(), 1):
         os._exit(125)
 
 

@@ -68,6 +68,32 @@ def test_builder_reads_complete_required_material_and_keeps_gaps(tmp_path):
         ContextBuilder(repo).build(task)
 
 
+def test_required_context_deduplicates_bodies_without_dropping_edges(tmp_path):
+    _, task = setup(tmp_path)
+    repo = RepositoryView(task)
+    repo.value = repo.value.model_copy(update={"required_span_ids": ("negative", "condition")})
+    bodies = {"negative": {"ref": {"span_id": "negative"}, "text": "Counterevidence: M loses under shift." * 100},
+              "condition": {"ref": {"span_id": "condition"}, "text": "Condition: IID data only." * 100}}
+    original = []
+    def read(identity):
+        other = "condition" if identity == "negative" else "negative"
+        result = {**bodies[identity], "context": [bodies[other]]}
+        original.append(result)
+        repo.reads.update((identity, other))
+        return result
+    repo.read_span = read
+    result = ContextBuilder(repo).build(task)
+    delivered = {s["ref"]["span_id"]: s for s in result["mandatory_spans"]}
+    assert set(delivered) == repo.reads == set(bodies)
+    for key, body in bodies.items():
+        assert delivered[key]["text"] == body["text"]
+        assert delivered[key]["ref"] == body["ref"]
+        assert delivered[key]["context_span_ids"] == [other for other in bodies if other != key]
+    assert len(json.dumps(result["mandatory_spans"])) < len(json.dumps(original))
+    assert result["package"]["counterevidence"] == ["Shifted data disproves benefit"]
+    assert result["package"]["gaps"][0]["status"] == "open"
+
+
 def test_capacity_counts_tools_and_does_not_truncate():
     messages = [HumanMessage(content="counterevidence " * 100)]
     original = messages[0].content

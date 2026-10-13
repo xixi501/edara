@@ -41,6 +41,20 @@ class ContextBuilder:
         found = {s["ref"]["span_id"] for s in spans}
         if found != set(package.required_span_ids):
             raise FrameworkError("context_coverage", "Mandatory source span coverage differs")
+        # A required paragraph may also be returned as a neighbor of another.
+        # Deliver each immutable body once and preserve the context edges by ID.
+        # This removes duplication, not scientific content or mandatory coverage.
+        unique, neighbors = {}, {}
+        for reading in spans:
+            identity = reading["ref"]["span_id"]
+            neighbors[identity] = [item["ref"]["span_id"] for item in reading.get("context", ())]
+            for item in (reading, *reading.get("context", ())):
+                key = item["ref"]["span_id"]
+                body = {"ref": item["ref"], "text": item["text"]}
+                if key in unique and unique[key] != body:
+                    raise FrameworkError("context_coverage", "The same immutable span has conflicting deliveries")
+                unique[key] = body
+        complete = [dict(body, context_span_ids=neighbors.get(key, [])) for key, body in unique.items()]
         return {"kind": "task_package", "package": package.model_dump(mode="json"),
-                "mandatory_spans": spans, "artifacts": self.repo.artifacts(task) if package.artifact_ids else [],
+                "mandatory_spans": complete, "artifacts": self.repo.artifacts(task) if package.artifact_ids else [],
                 "catalog": self.repo.catalog(task)}

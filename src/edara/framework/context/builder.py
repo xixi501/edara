@@ -42,5 +42,5 @@ class ContextBuilder:
         if found != set(package.required_span_ids):
             raise FrameworkError("context_coverage", "Mandatory source span coverage differs")
         return {"kind": "task_package", "package": package.model_dump(mode="json"),
-                "mandatory_spans": spans, "artifacts": self.repo.artifacts(task),
+                "mandatory_spans": spans, "artifacts": self.repo.artifacts(task) if package.artifact_ids else [],
                 "catalog": self.repo.catalog(task)}

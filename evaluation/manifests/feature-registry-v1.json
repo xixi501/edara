@@ -15785,6 +15785,96 @@
       ],
       "status": "accepted",
       "title": "Framework contracts and offline dynamic research loop"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_workspace_contracts.py::test_simulation_contracts_are_bounded"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "No historical or v1 run migration."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.offline_stage2",
+            "metric_id": "offline_stage2",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "43a5be7016183672b7b46da46e0383b09e3c4ba2",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "f22053a7d00021a2017d0843a83cc9626931fb12ffe97e836b5c140f321f001e",
+        "inputs": [
+          {
+            "path": "src/edara/framework/ports.py",
+            "sha256": "a3dec627f80ba18c85b220c4622d0148bb5b6fe4f661fcab0335c3d8bce4e680"
+          },
+          {
+            "path": "src/edara/framework/storage/calls.py",
+            "sha256": "13e6a427fd09563896ae69c37d4671991269bb299454804800d4e6cbcb7feea2"
+          },
+          {
+            "path": "src/edara/framework/runtime/graph.py",
+            "sha256": "66715cdeaff7bab6b64148c2108d085db7e668ba506d8d4536d9ef5a8ca8483f"
+          }
+        ],
+        "observation": "Clean tracked stage 1 acceptance; previous local runs remain unchanged."
+      },
+      "consumers": [
+        "edara-framework workspace CLI",
+        "Policy and independently checkpointed workers"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain",
+          "langgraph-checkpoint-sqlite",
+          "aiosqlite"
+        ],
+        "feature_ids": [
+          "P333-X1"
+        ]
+      },
+      "expected_behavior": "Independent persistent graph tasks notify Policy as they finish; shared workspace transactions enforce budgets and account limits; external jobs resume by stable identity.",
+      "feature_id": "P333-X2",
+      "implementation": {
+        "boundary": "New v2 fake workspaces only; retained v1 modules are regression references, not the v2 execution path.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/workspace.py",
+          "src/edara/framework/workspace_ports.py",
+          "tests/framework/test_workspace_contracts.py"
+        ]
+      },
+      "non_goals": [
+        "Live models, real experiments, historical run migration, scientific acceptance and distributed orchestration."
+      ],
+      "problem": "Stage 1 is single-task and its per-run database cannot atomically enforce cross-run resource limits.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Concurrent framework tasks, shared simulation budgets and durable jobs"
     }
   ],
   "registry_id": "edara-public-features",

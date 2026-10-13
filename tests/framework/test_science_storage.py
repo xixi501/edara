@@ -573,3 +573,46 @@ def test_short_draft_keys_do_not_break_cross_question_faithfulness_reuse(tmp_pat
     finish(repo, reviewer, review_draft)
     assert len(repo.inspect("review")) == len(original_reviews) + 1
     assert len(next(v for v in repo.observe().research if v["target_id"] == "other")["accepted_relations"]) == 1
+
+
+def test_supplement_package_preserves_original_negative_review_and_affected_objects(tmp_path):
+    repo = setup_science(tmp_path)
+    acquire = authorize(repo, "acquire")
+    add_document(repo, acquire)
+    finish(repo, acquire)
+    extract(repo)
+    reviewer, draft = review(repo)
+    kinds = {artifact["artifact_id"]: artifact["kind"] for artifact in repo.artifacts(reviewer)}
+    opinions = {
+        "atom": ("insufficient", "The mechanism omits how condition C is established.\n"
+                 "Locate the original measurement and its calibration procedure; retain the stated limitation."),
+        "statement": ("rejected", "The reported effect does not establish the claimed applicability.\n"
+                      "The source reports only one setting. Obtain evidence under the missing control condition."),
+    }
+    judgments = []
+    for item in draft.reviews:
+        if kinds[item.artifact_id] in opinions:
+            verdict, reason = opinions[kinds[item.artifact_id]]
+            item = item.model_copy(update={"verdict": verdict, "reason": reason})
+        judgments.append(item)
+    assessment = draft.model_copy(update={"reviews": tuple(judgments)})
+    receipt, result = finish(repo, reviewer, assessment)
+    original_reviews = repo.inspect("review")
+    negative = [record for record in original_reviews if record["verdict"] in {"rejected", "insufficient"}]
+    assert len(negative) == 2
+    # Recovery must not create another gap or rewrite the original criticism.
+    gaps = repo.inspect("gap")
+    assert repo.submit(reviewer, result) == receipt
+    assert repo.inspect("gap") == gaps
+    assert repo.inspect("review") == original_reviews
+    supplement = authorize(repo, "acquire")
+    package = repo.package(supplement)
+    for record in negative:
+        linked = [gap for gap in package.gaps if record["review_id"] in gap.original_review_ids]
+        assert linked, "A supplementation task lost the original independent review"
+        assert any(record["artifact_id"] in gap.affected_ids for gap in linked)
+        assert any(record["reason"] in gap.description + "\n" + gap.needed_fact for gap in linked)
+        assert all(gap.status == "open" for gap in linked)
+    context = ContextBuilder(repo).build(supplement)
+    visible = json.dumps(context, ensure_ascii=False)
+    assert all(record["review_id"] in visible and json.dumps(record["reason"])[1:-1] in visible for record in negative)

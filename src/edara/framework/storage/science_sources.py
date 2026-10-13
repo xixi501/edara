@@ -64,14 +64,22 @@ class ScienceSources:
                 raise FrameworkError("scope_violation", "Search is outside the approved provider/query scope")
             if package.query_terms and not any(term.casefold() in query.casefold() for term in package.query_terms):
                 raise FrameworkError("scope_violation", "Search does not address its approved gap")
-            if tuple(SourceCandidate.model_validate(x) for x in payload.get("candidates", [])) != candidates:
+            from ..providers.literature import normalize_search
+            if "raw" not in payload or payload.get("provider") != provider or payload.get("query") != query:
+                raise FrameworkError("unbound_response", "Search response lacks its original provider payload")
+            try:
+                normalized = normalize_search(provider, payload["raw"])
+                status, error = ("ok" if normalized else "empty"), None
+            except FrameworkError as exc:
+                normalized, status, error = (), "failed", exc.code
+            if tuple(normalized) != candidates:
                 raise FrameworkError("unbound_response", "Candidates differ from the saved search response")
             if any(x.provider != provider for x in candidates):
                 raise FrameworkError("unbound_response", "Candidate provider differs from the saved request")
             search_id = "search-" + digest([self.run_id, operation_id])[:24]
             data = {"search_id": search_id, "operation_id": operation_id, "provider": provider,
-                    "query": query, "status": payload.get("status", "ok" if candidates else "empty"),
-                    "candidates": [c.model_dump(mode="json") for c in candidates], "error": payload.get("error")}
+                    "query": query, "status": status,
+                    "candidates": [c.model_dump(mode="json") for c in candidates], "error": error}
             old = db.execute("SELECT data FROM searches WHERE run_id=? AND search_id=?", (self.run_id, search_id)).fetchone()
             if old:
                 if json.loads(old[0]) != data:
@@ -112,6 +120,7 @@ class ScienceSources:
             else:
                 source = Source(run_id=self.run_id, source_id=source_id, work_key=keys[0], revision=1, candidates=(candidate,))
                 db.execute("INSERT INTO sources VALUES (?,?,?,?)", (self.run_id, source_id, keys[0], dump(source)))
+            db.execute("INSERT OR IGNORE INTO source_revisions VALUES (?,?,?,?)", (self.run_id, source_id, source.revision, dump(source)))
             count = db.execute("SELECT COUNT(*) FROM task_sources WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0]
             exists = db.execute("SELECT 1 FROM task_sources WHERE run_id=? AND task_id=? AND source_id=?", (self.run_id, task.task_id, source_id)).fetchone()
             if not exists and count >= package.max_sources:
@@ -153,6 +162,13 @@ class ScienceSources:
             if request.get("url", request.get("requested_url")) not in allowed:
                 raise FrameworkError("scope_violation", "Fetch location is not bound to the source")
             cache_key = digest([raw_ref.sha256, parsed.parser.model_dump(mode="json")])
+            parser_key = digest(parsed.parser.model_dump(mode="json"))
+            fingerprint = digest([source_id, raw_ref.sha256, parsed.model_dump(mode="json")])
+            prior = db.execute("SELECT document_id,fingerprint FROM document_receipts WHERE run_id=? AND operation_id=? AND parser_key=?", (self.run_id, operation_id, parser_key)).fetchone()
+            if prior:
+                if prior[1] != fingerprint:
+                    raise FrameworkError("identity_conflict", "A parse receipt cannot change its saved locations or content")
+                return DocumentRevision.model_validate_json(db.execute("SELECT data FROM documents WHERE run_id=? AND document_id=?", (self.run_id, prior[0])).fetchone()[0])
             old = db.execute("SELECT data FROM documents WHERE run_id=? AND source_id=? AND cache_key=?", (self.run_id, source_id, cache_key)).fetchone()
             if old:
                 doc = DocumentRevision.model_validate_json(old[0])
@@ -167,7 +183,9 @@ class ScienceSources:
                     source_revision=source.revision, raw=raw_ref, parser=parsed.parser, text=text_ref,
                     structure=structure_ref, spans=spans, cache_key=cache_key)
                 db.execute("INSERT INTO documents VALUES (?,?,?,?,?)", (self.run_id, doc_id, source_id, cache_key, dump(doc)))
-            db.execute("INSERT INTO document_heads VALUES (?,?,?) ON CONFLICT(run_id,source_id) DO UPDATE SET document_id=excluded.document_id", (self.run_id, source_id, doc.document_id))
+            if not old:
+                db.execute("INSERT INTO document_heads VALUES (?,?,?) ON CONFLICT(run_id,source_id) DO UPDATE SET document_id=excluded.document_id", (self.run_id, source_id, doc.document_id))
+            db.execute("INSERT INTO document_receipts VALUES (?,?,?,?,?)", (self.run_id, operation_id, parser_key, doc.document_id, fingerprint))
             self._consume(db, task.task_id, (operation_id,), operation_id + ":acquisition")
             return doc
 

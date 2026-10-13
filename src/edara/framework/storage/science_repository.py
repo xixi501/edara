@@ -80,10 +80,10 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         docs = self._target_documents(db, target_id)
         extracted = {r[0] for r in db.execute("SELECT document_id FROM extraction_documents WHERE run_id=? AND target_id=?", (self.run_id, target_id))}
         artifacts = self._target_artifacts(db, target_id)
-        pending = [a["artifact_id"] for a in artifacts if a["kind"] in {"atom", "statement", "relation", "gap_resolution"} and a["review_status"] == "not_reviewed"]
+        pending = [a["artifact_id"] for a in artifacts if a["kind"] in {"atom", "statement", "relation", "gap_resolution"} and a["review_status"] == "not_reviewed" and self._artifact_current(db, a)]
         relations = [dict(artifact_id=a["artifact_id"], **a["data"]) for a in artifacts
                      if a["kind"] == "relation" and a["review_status"] == "accepted"
-                     and a["data"]["question_revision"] == row["revision"] and self._artifact_current(db, a)]
+                     and a["data"]["question_revision"] == row["revision"] and self._artifact_usable(db, a)]
         anchors = [a for a in artifacts if a["kind"] == "anchor" and self._artifact_current(db, a)]
         latest = anchors[-1] if anchors else None
         sources = [r[0] for r in db.execute("SELECT source_id FROM source_targets WHERE run_id=? AND target_id=?", (self.run_id, target_id))]
@@ -148,11 +148,12 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         docs = self._target_documents(db, task.target_id)
         artifacts = self._target_artifacts(db, task.target_id)
         if task.work_kind == "review":
-            selected = [a for a in artifacts if a["review_status"] == "not_reviewed" and a["kind"] != "anchor"]
+            selected = [a for a in artifacts if a["review_status"] == "not_reviewed" and a["kind"] != "anchor" and self._artifact_current(db, a)]
         else:
-            selected = [a for a in artifacts if a["review_status"] == "accepted" and self._artifact_current(db, a)]
+            selected = [a for a in artifacts if self._artifact_usable(db, a)]
+        counter = [a for a in artifacts if a["kind"] == "relation" and a["data"]["relation"] in {"contradicts", "bounds"} and self._artifact_current(db, a)]
         mandatory = set()
-        for a in selected:
+        for a in [*selected, *counter]:
             mandatory.update(self._artifact_spans(db, a["artifact_id"]))
         required = set(mandatory)
         for doc in docs:
@@ -164,8 +165,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                     if neighbor.span_id not in required:
                         required.add(neighbor.span_id); stack.append(neighbor)
         # Reviewer sees the source objects behind the relationship, never author messages.
-        allowed_ids = {a["artifact_id"] for a in selected}
-        for a in selected:
+        allowed_ids = {a["artifact_id"] for a in [*selected, *counter]}
+        for a in [*selected, *counter]:
             if a["kind"] == "relation":
                 allowed_ids.update((a["data"]["atom_id"], a["data"]["statement_id"]))
             if a["kind"] == "gap_resolution":

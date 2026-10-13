@@ -54,6 +54,14 @@ class ScienceSubmission:
                 return False
         return True
 
+    def _artifact_usable(self, db, artifact):
+        if artifact["review_status"] != "accepted" or not self._artifact_current(db, artifact):
+            return False
+        if artifact["kind"] == "relation":
+            return all(self._artifact_usable(db, self._artifact(db, artifact["data"][key]))
+                       for key in ("atom_id", "statement_id"))
+        return True
+
     def _put_artifact(self, db, task, kind, data, reads):
         # Question-independent objects can be reused; relations include their question binding.
         artifact_id = "artifact-" + digest([self.run_id, kind, data, [r.model_dump(mode="json") | {"task_id": ""} for r in reads]])[:24]
@@ -147,7 +155,7 @@ class ScienceSubmission:
                     if not draft.artifact_ids or not set(draft.artifact_ids) <= set(package.artifact_ids):
                         raise FrameworkError("unbound_source", "Synthesis requires explicitly authorized evidence")
                     referenced = [self._artifact(db, key) for key in draft.artifact_ids]
-                    if any(a["review_status"] != "accepted" or not self._artifact_current(db, a) for a in referenced):
+                    if any(not self._artifact_usable(db, a) for a in referenced):
                         raise FrameworkError("unreviewed_evidence", "Synthesis requires current independently reviewed evidence")
                     data = {"target_id": task.target_id, "question": package.question, "question_revision": package.question_revision,
                         "evidence_revision": package.evidence_revision, "text": draft.text, "conclusion": draft.conclusion,

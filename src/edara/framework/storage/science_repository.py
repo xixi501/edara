@@ -5,7 +5,7 @@ import json
 import uuid
 
 from ..domain.contracts import FrameworkError, ResourceScope
-from ..domain.workspace import Task, Observation, Target, Event, Receipt, Decision
+from ..domain.workspace import Task, Observation, Target, Event, Receipt, Decision, DecisionDraft, ScopedBlob
 from ..domain.science import TaskPackage, EvidenceGap, DocumentRevision, SelectionCandidate
 from ..version import source_version
 from .run_repository import RunRepository, dump
@@ -55,6 +55,9 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             config["local_input"] = binding
             if question:
                 config["question"] = question
+                for gap in self._gaps(db, "method"):
+                    updated = gap.model_copy(update={"needed_fact": question})
+                    db.execute("UPDATE science_gaps SET data=? WHERE run_id=? AND gap_id=?", (dump(updated), self.run_id, gap.gap_id))
             db.execute("UPDATE questions SET data=? WHERE run_id=? AND target_id='method'", (dump(config), self.run_id))
 
     def _question(self, db, target_id):
@@ -184,6 +187,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             input_token_limit=settings.get("input_token_limit", 30000), output_token_limit=settings.get("output_token_limit", 2000))
 
     def decide(self, round_index, draft, observation, call_id):
+        draft = DecisionDraft.model_validate(draft.model_dump(mode="json"))
         decision_id = f"{self.run_id}:decision:{round_index}"
         with self.workspace.transaction() as db:
             old = db.execute("SELECT data FROM decisions WHERE run_id=? AND decision_id=?", (self.run_id, decision_id)).fetchone()
@@ -193,7 +197,17 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                     raise FrameworkError("identity_conflict", "Decision identity changed")
                 return result
             root = self._task(db, self.run_id + ":policy")
-            self._bind_response(db, root.task_id, (call_id,), draft)
+            response = self._bind_response(db, root.task_id, (call_id,), draft)
+            request = self.blobs.get(ScopedBlob.model_validate_json(response["request_ref"]))
+            humans = [m["data"]["content"] for m in request.get("messages", ()) if m["type"] == "human"]
+            expected = {"role": "policy", "goal": root.goal, "round_index": round_index,
+                        "observation": observation.model_dump(mode="json"), "legal_actions": self.legal_actions(observation)}
+            try:
+                prepared_observation = json.loads(humans[0]) if len(humans) == 1 else None
+            except (TypeError, ValueError):
+                prepared_observation = None
+            if prepared_observation != expected:
+                raise FrameworkError("unbound_observation", "Decision differs from the actually prepared Policy observation")
             if observation.run_id != self.run_id:
                 raise FrameworkError("unauthorized", "Observation belongs to another run")
             actual = self._observe(db)

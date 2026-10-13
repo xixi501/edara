@@ -15675,7 +15675,7 @@
         "commit": "8deca2c9f7f52d17cb959d8319c907eca0bbeb17",
         "dirty": false,
         "dirty_patch_sha256": null,
-        "input_bundle_sha256": "6067ccc1624544e7f66ef2d69e278e5580ee27acf71c440b724b2a4b8b72285c",
+        "input_bundle_sha256": "bd8b852663dacd3284d412f249d412b567dbe903d883fa90a5dfd7806d57b622",
         "inputs": [
           {
             "path": "pyproject.toml",
@@ -15683,7 +15683,7 @@
           },
           {
             "path": "evaluation/manifests/p333-stage0-engineering-v1.json",
-            "sha256": "1e4bf52c7577fbb4541da80f8916c0e5ba37156e5327ef480b2e7fa47309b438"
+            "sha256": "5310ee5554950e383aa7fb4c3bf25585361e44ba2bf1255f08b877b111cd2965"
           }
         ],
         "observation": "Stage 0 clean tracked baseline; local handoff remains excluded."
@@ -15704,7 +15704,18 @@
       "feature_id": "P333-X1",
       "implementation": {
         "boundary": "Offline synthetic stage 1 only; no old control loop or credentials.",
-        "commits": [],
+        "commits": [
+          "0f720ed833dcaf5a1dc88076aeb63167ed93a989",
+          "b373c7926867f8563042e09f8eee32b47c8ac240",
+          "5044a329768a5891ccbbf614aab3bb3afad81ab1",
+          "45b68b4bec0fbff7d41a49aade7846914b21a08c",
+          "c602c1ca8337729f084e4b670eb6ac042a4e2e96",
+          "abddba0a51fe402f53b89ff51d0cab6cc87cb2a4",
+          "c5702872f361495e9f2e683bc427e99f63509dd9",
+          "aca15b3b0cee6c274babf29aa84fdbacd4d41087",
+          "5a8d606b7dc6907536386a02baa97571fa9978f8",
+          "342fc9f09770e800dabdd634d6522484ad3b7c24"
+        ],
         "paths": [
           ".gitignore",
           "pyproject.toml",
@@ -15736,23 +15747,43 @@
           "tests/framework/test_dynamic.py",
           "tests/framework/test_recovery.py",
           "tests/framework/test_storage_guards.py",
-          "tests/framework/test_version.py"
+          "tests/framework/test_version.py",
+          "evaluation/manifests/p333-stage1-engineering-v1.json"
         ]
       },
       "non_goals": [
         "Live model calls, historical run migration, concurrent workers and scientific acceptance."
       ],
       "problem": "The new clone has dependencies but no framework research runtime.",
-      "result": null,
+      "result": {
+        "bound_commit": "342fc9f09770e800dabdd634d6522484ad3b7c24",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-stage1-engineering-v1.json",
+        "schema_version": "edara.framework-stage1-engineering/v1",
+        "sha256": "51cd7a2fc6a03bc56fa7acc2e45bf932289b6fbe1f5a6779646c133ce2818e08",
+        "verdict": "passed",
+        "verdict_field": "verdict"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "0f720ed833dcaf5a1dc88076aeb63167ed93a989",
+          "b373c7926867f8563042e09f8eee32b47c8ac240",
+          "5044a329768a5891ccbbf614aab3bb3afad81ab1",
+          "45b68b4bec0fbff7d41a49aade7846914b21a08c",
+          "c602c1ca8337729f084e4b670eb6ac042a4e2e96",
+          "abddba0a51fe402f53b89ff51d0cab6cc87cb2a4",
+          "c5702872f361495e9f2e683bc427e99f63509dd9",
+          "aca15b3b0cee6c274babf29aa84fdbacd4d41087",
+          "5a8d606b7dc6907536386a02baa97571fa9978f8",
+          "342fc9f09770e800dabdd634d6522484ad3b7c24"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Framework contracts and offline dynamic research loop"
     }
   ],

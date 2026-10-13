@@ -194,6 +194,7 @@ class ScienceSources:
         ids = set(package.document_ids)
         for row in db.execute("SELECT h.document_id FROM document_heads h JOIN task_sources s ON h.run_id=s.run_id AND h.source_id=s.source_id WHERE s.run_id=? AND s.task_id=?", (self.run_id, task.task_id)):
             ids.add(row[0])
+        ids.update(r[0] for r in db.execute("SELECT d.document_id FROM document_receipts d JOIN operations o ON d.run_id=o.run_id AND d.operation_id=o.operation_id WHERE o.run_id=? AND o.task_id=?", (self.run_id, task.task_id)))
         return tuple(DocumentRevision.model_validate_json(r[0]) for r in db.execute("SELECT data FROM documents WHERE run_id=? ORDER BY document_id", (self.run_id,)) if json.loads(r[0])["document_id"] in ids)
 
     def documents(self, task):
@@ -211,12 +212,9 @@ class ScienceSources:
                 text = self.blobs.get(doc.text)
                 by_key = {s.key: s for s in doc.spans}
                 # The parser supplies structural neighbors, including table notes.
-                selected = [span]
-                seen = {span.key}
-                for current in selected:
-                    for key in current.context_keys:
-                        if key not in seen:
-                            selected.append(by_key[key]); seen.add(key)
+                # Context is explicitly local. Recursing an adjacent-paragraph
+                # chain would turn a single span request into the entire paper.
+                selected = [span, *(by_key[key] for key in span.context_keys if key != span.key)]
                 delivered = []
                 for item in selected:
                     body = text[item.start:item.end]

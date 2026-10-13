@@ -158,12 +158,12 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         required = set(mandatory)
         for doc in docs:
             by_key = {s.key: s for s in doc.spans}
-            stack = [s for s in doc.spans if s.span_id in mandatory]
-            for span in stack:
+            selected_spans = [s for s in doc.spans if s.span_id in mandatory]
+            for span in selected_spans:
                 for key in span.context_keys:
                     neighbor = by_key[key]
                     if neighbor.span_id not in required:
-                        required.add(neighbor.span_id); stack.append(neighbor)
+                        required.add(neighbor.span_id)
         # Reviewer sees the source objects behind the relationship, never author messages.
         allowed_ids = {a["artifact_id"] for a in [*selected, *counter]}
         for a in [*selected, *counter]:

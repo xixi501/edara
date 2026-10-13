@@ -10,7 +10,7 @@ import hashlib
 import json
 
 from edara.agent.proposal_response_protocol import (
-    VERSION, NORMALIZATION, STAGES, DELIVERY, DELIVERY_V2,
+    VERSION, NORMALIZATION, STAGES, DELIVERY, DELIVERY_V2, DELIVERY_V3,
     classify_delivery, normalize_response, validate_response_task,
 )
 from edara.agent.store_v2 import ObjectRef, StateRef, StateStoreError, digest
@@ -159,7 +159,7 @@ def development_context(view):
         window = repair.get('response_window')
         if repair.get('schema_version') != 'edara.engineering-repair/v5' or not isinstance(window, dict):
             raise StateStoreError('Response-contract continuation lacks its explicit recovery attribution.')
-        if (window.get('schema_version') not in {DELIVERY, DELIVERY_V2}
+        if (window.get('schema_version') not in {DELIVERY, DELIVERY_V2, DELIVERY_V3}
                 or window.get('assisted_development') is not True):
             raise StateStoreError('Response recovery must retain its assisted-development boundary.')
         records.append(dict(continuation_ref=ref.as_dict(), window_id=window['window_id'],
@@ -188,7 +188,7 @@ def development_context(view):
             contract = body.get('response_contract')
             if (not isinstance(contract, dict) or contract.get('schema_version') != VERSION
                     or contract.get('operation') not in STAGES
-                    or delivery.get('schema_version') not in {DELIVERY, DELIVERY_V2}):
+                    or delivery.get('schema_version') not in {DELIVERY, DELIVERY_V2, DELIVERY_V3}):
                 raise StateStoreError('Response-window request lacks its explicit contract version.')
             row = dict(call_id=call_id, request_ref=deepcopy(call['request_ref']),
                 phase=call['phase'], response_contract=deepcopy(contract),

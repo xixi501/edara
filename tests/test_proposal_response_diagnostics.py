@@ -228,7 +228,8 @@ def test_request_contract_export_is_bound_to_the_native_recovery_window(monkeypa
 
 
 @pytest.mark.parametrize('delivery_version', ['edara.proposal-response-delivery/v1',
-                                             'edara.proposal-response-delivery/v2'])
+                                             'edara.proposal-response-delivery/v2',
+                                             'edara.proposal-response-delivery/v3'])
 def test_truncated_delivery_export_uses_shared_classifier_without_exposing_reasoning(delivery_version, monkeypatch):
     import base64
     from edara.agent import output_context
@@ -239,6 +240,7 @@ def test_truncated_delivery_export_uses_shared_classifier_without_exposing_reaso
     call_ref = ObjectRef('fixture', 'model_call', 'edara.agent-model-call/v1', 'c'*64, 1)
     request_ref = ObjectRef('fixture', 'model_request', 'edara.agent-model-request/v1', 'd'*64, 1)
     response_ref = ObjectRef('fixture', 'model_response', 'edara.agent-model-response-bytes/v1', 'e'*64, 1)
+    view.row['repair']['response_window']['schema_version'] = delivery_version
     task = make_response_task(package_id='1'*64, task_id='h1', attempt=1,
         hypothesis_set_sha256='2'*64, candidate_sha256='3'*64)
     body = dict(response_contract=dict(schema_version=VERSION, operation='compare_hypotheses'),

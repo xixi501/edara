@@ -12,7 +12,7 @@ import json
 import threading
 
 import pytest
-from langchain_core.messages import AIMessage, message_to_dict
+from langchain_core.messages import AIMessage, HumanMessage, message_to_dict, messages_to_dict
 
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.science import (AtomDraft, EvidenceGap, ParsedDocument, ParsedSpan,
@@ -63,9 +63,34 @@ def authorize(repo, kind, target="method"):
     draft = DecisionDraft(action="dispatch", role="reviewer" if kind == "review" else "evidence",
                            work_kind=kind, targets=(target,), reason="Address the current source-bound gap")
     observation = repo.observe()
-    call = saved(repo, repo.root_task(), f"decision/{ordinal}", draft)
+    call = saved(repo, repo.root_task(), f"decision/{ordinal}", draft,
+                 request=policy_request(repo, ordinal, observation))
     decision = repo.decide(ordinal, draft, observation, call)
     return repo.task(decision.task_ids[0])
+
+
+def policy_request(repo, ordinal, observation):
+    payload = {"role": "policy", "goal": repo.root_task().goal, "round_index": ordinal,
+               "observation": observation.model_dump(mode="json"), "legal_actions": repo.legal_actions(observation)}
+    return {"messages": messages_to_dict([HumanMessage(content=json.dumps(payload))])}
+
+
+@pytest.mark.parametrize("tamper", ["observation", "round"])
+def test_decision_cannot_rebind_the_observation_or_round_seen_by_policy(tmp_path, tamper):
+    repo = setup_science(tmp_path)
+    observed = repo.observe()
+    draft = DecisionDraft(action="dispatch", role="evidence", work_kind="acquire", targets=("method",),
+                           reason="Acquire evidence for the observed gap")
+    operation = saved(repo, repo.root_task(), "policy-original", draft, request=policy_request(repo, 0, observed))
+    changed = observed.model_copy(update={"goal": "Unseen replacement goal"}) if tamper == "observation" else observed
+    ordinal = 1 if tamper == "round" else 0
+    with pytest.raises(FrameworkError, match="actually prepared Policy observation"):
+        repo.decide(ordinal, draft, changed, operation)
+    assert len(repo.tasks()) == 1
+    assert ResourceLedger(repo).row(operation)["consumed_by"] == ()
+    decision = repo.decide(0, draft, observed, operation)
+    assert len(decision.task_ids) == 1
+    assert repo.decide(0, draft, observed, operation) == decision
 
 
 def candidate(label="paper", *, provider="crossref", doi=None, arxiv_id=None, title="Method M"):

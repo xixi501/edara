@@ -68,6 +68,8 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
     control_failed = False
     control_wait = None
     active = {}
+    attempt_epochs = {}
+    resource_epoch = 0
     graphs = {}
     waits = {}
     cancelled_jobs = set()
@@ -101,6 +103,8 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                 try:
                     await control.ainvoke(value, control_config, durability="sync")
                     control_needed = False
+                    resource_epoch += 1
+                    waits.clear()
                 except AdmissionWait as exc:
                     control_wait = exc
                 except FrameworkError as exc:
@@ -149,6 +153,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                     with tracing_context(enabled=False):
                         return await invoke_task(task, app, snapshot, config)
                 active[task.task_id] = asyncio.create_task(execute(), context=Context())
+                attempt_epochs[task.task_id] = resource_epoch
 
             if not active:
                 deadlines = [wait.retry_at for wait in waits.values() if wait.retry_at is not None]
@@ -173,19 +178,24 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
             done, _ = await asyncio.wait(active.values(), timeout=timeout,
                                          return_when=asyncio.FIRST_COMPLETED)
             finished = [task_id for task_id, future in active.items() if future in done]
+            if any(not isinstance(active[task_id].exception(), AdmissionWait) for task_id in finished):
+                resource_epoch += 1
+                waits.clear()
+                control_wait = None
             for task_id in finished:
                 future = active.pop(task_id)
+                started_epoch = attempt_epochs.pop(task_id)
                 try:
                     future.result()
                 except AdmissionWait as exc:
-                    waits[task_id] = exc
+                    # The exception may have occurred while Policy occupied a
+                    # slot, even when collected after Policy already finished.
+                    # Recheck the original operation once after any intervening
+                    # resource completion; otherwise preserve its real wait.
+                    if started_epoch == resource_epoch:
+                        waits[task_id] = exc
                 except FrameworkError as exc:
                     await asyncio.to_thread(repo.report_failure, task_id, exc.code, str(exc))
-            # A completed request may free resources for another task. Retry
-            # the same checkpoint and operation identity, never a new request.
-            if any(task_id not in waits for task_id in finished):
-                waits.clear()
-                control_wait = None
     finally:
         if active:
             for future in active.values():

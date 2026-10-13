@@ -8,6 +8,7 @@ from .store_v2 import AgentStateStoreV2, CommitBatch, ObjectCodec, ObjectRef, St
 
 REQUEST_SCHEMA = "edara.agent-model-request/v1"
 REQUEST_SCHEMA_V2 = "edara.agent-model-request/v2"
+REQUEST_SCHEMA_V4 = "edara.agent-model-request/v4"
 from .decisions import REQUEST_SCHEMA as DECISIONS_REQUEST_SCHEMA, REQUEST_CODEC as DECISIONS_REQUEST_CODEC
 
 
@@ -49,10 +50,12 @@ def validate_request(value: object) -> dict[str, object]:
         from .decisions import validate_request as validate_decisions_request
         return validate_decisions_request(value)
     fields = {"schema_version", "operation_id", "context_ref", "model_identity", "messages", "parameters"}
-    if not isinstance(value, dict) or value.get("schema_version") not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2}:
+    if not isinstance(value, dict) or value.get("schema_version") not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2, REQUEST_SCHEMA_V4}:
         raise StateStoreError("Model request fields differ.")
     if value["schema_version"] == REQUEST_SCHEMA_V2:
         fields.add('parameter_adjustment')
+    if value["schema_version"] == REQUEST_SCHEMA_V4:
+        fields.add('capacity_decision')
     if set(value) != fields:
         raise StateStoreError("Model request fields differ.")
     _key(value["operation_id"])
@@ -66,6 +69,14 @@ def validate_request(value: object) -> dict[str, object]:
     if set(value["parameters"]) & {"model", "messages", "api_key", "authorization", "headers", "base_url"}:
         raise StateStoreError("Request parameters cannot replace identity, context or authentication.")
     _positive(value["parameters"].get("max_tokens"))
+    if value["schema_version"] == REQUEST_SCHEMA_V4:
+        from .model_capacity import validate_capacity_decision
+        decision = validate_capacity_decision(value['capacity_decision'])
+        if (decision['operation_id'] != value['operation_id']
+                or decision['max_tokens'] != value['parameters']['max_tokens']
+                or decision['messages_sha256'] != digest(value['messages'])
+                or decision['capability']['identity'] != value['model_identity']):
+            raise StateStoreError('Model capacity decision differs from its request.')
     if value["schema_version"] == REQUEST_SCHEMA_V2:
         adjustment = value['parameter_adjustment']
         if not isinstance(adjustment, dict) or set(adjustment) != {
@@ -114,7 +125,7 @@ def validate_call(value: object) -> dict[str, object]:
     _key(value["call_id"])
     StateRef.parse(value["prepared_state_ref"])
     request = ObjectRef.parse(value["request_ref"])
-    if request.kind != "model_request" or request.object_schema not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2, DECISIONS_REQUEST_SCHEMA} or value["phase"] not in PHASES:
+    if request.kind != "model_request" or request.object_schema not in {REQUEST_SCHEMA, REQUEST_SCHEMA_V2, REQUEST_SCHEMA_V4, DECISIONS_REQUEST_SCHEMA} or value["phase"] not in PHASES:
         raise StateStoreError("Model call request or phase is invalid.")
     has_result = value["phase"] in {"received", "committed"}
     if has_result != (value["response_ref"] is not None):
@@ -139,6 +150,7 @@ def validate_call(value: object) -> dict[str, object]:
 
 REQUEST_CODEC = ObjectCodec("model_request", REQUEST_SCHEMA, validate_request)
 REQUEST_CODEC_V2 = ObjectCodec("model_request", REQUEST_SCHEMA_V2, validate_request)
+REQUEST_CODEC_V4 = ObjectCodec("model_request", REQUEST_SCHEMA_V4, validate_request)
 
 
 CALL_CODEC = ObjectCodec("model_call", CALL_SCHEMA, validate_call)
@@ -151,7 +163,7 @@ from .model_recovery import CALL_SCHEMA as RETRY_CALL_SCHEMA
 RETRY_CALL_CODEC = ObjectCodec('model_call', RETRY_CALL_SCHEMA, validate_call)
 # Keep the original tuple order for callers that use the stable codec slots;
 # the additive v2 request codec is appended for read compatibility.
-CALL_CODECS = (REQUEST_CODEC, CALL_CODEC, RESPONSE_CODEC, RETRY_CALL_CODEC, REQUEST_CODEC_V2, DECISIONS_REQUEST_CODEC)
+CALL_CODECS = (REQUEST_CODEC, CALL_CODEC, RESPONSE_CODEC, RETRY_CALL_CODEC, REQUEST_CODEC_V2, DECISIONS_REQUEST_CODEC, REQUEST_CODEC_V4)
 
 
 def _call_id(run_id: str, operation_id: str) -> str:
@@ -261,6 +273,7 @@ class ModelCallJournal:
 
     def prepare(self, operation_id: str, capsule: Mapping[str, object], *,
                 parameters: Mapping[str, object], parameter_adjustment: Mapping[str, object] | None = None,
+                capacity_decision: Mapping[str, object] | None = None,
                 policy_view_ref: ObjectRef | None = None) -> str:
         _key(operation_id)
         capsule = validate_context_capsule(dict(capsule))
@@ -271,6 +284,10 @@ class ModelCallJournal:
             "operation_id": operation_id,
             "context_ref": context_ref.as_dict(), "model_identity": capsule["model_identity"],
             "messages": capsule.get("messages"), "parameters": dict(parameters)}
+        if capacity_decision is not None:
+            if parameter_adjustment is not None:
+                raise StateStoreError('Initial capacity selection is not a truncation adjustment.')
+            request.update(schema_version=REQUEST_SCHEMA_V4, capacity_decision=dict(capacity_decision))
         from .decisions import CAPSULE_SCHEMA as DECISIONS_CAPSULE_SCHEMA, PROTOCOL
         if capsule["schema_version"] == DECISIONS_CAPSULE_SCHEMA:
             request = dict(schema_version=DECISIONS_REQUEST_SCHEMA, protocol=PROTOCOL,

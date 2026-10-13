@@ -151,7 +151,9 @@ def model_budget_usage(view: StateReadView, authorization=None):
         total["calls"] += 1
         usage = call["usage"]
         if usage is None:
-            total["input_tokens"] += unknown_input_reservation(view, context, authorization)
+            decision = request.get('capacity_decision')
+            total["input_tokens"] += (decision['billing_input_token_upper_bound'] if decision is not None
+                                      else unknown_input_reservation(view, context, authorization))
             total["output_tokens"] += output_reservation(request)
             total["unknown_usage_calls"] += call["phase"] != "prepared"
         else:
@@ -338,6 +340,147 @@ def affordable_parameters(transport, context, operation, parameters, *, default_
     return dict(parameters,max_tokens=max(default_limit,min(parameters['max_tokens'],ceiling)))
 
 
+def _maximum_task_remaining(view, role):
+    authorization = read_model_authorization(view)
+    if authorization['schema_version'] == AUTHORIZATION_SCHEMA_V3:
+        return dict(input_tokens=None, output_tokens=None, calls=None)
+    totals = model_budget_usage(view, authorization)
+    from .run_control import subject_budget_usage
+    subjects = subject_budget_usage(view)
+    hard = read_task_root(view)['hard_budget']
+    limits = authorization['roles'][role]
+    return {field: max(0, min(limits['max_' + field] - totals[role][field],
+        hard['max_model_calls' if field == 'calls' else 'max_' + field]
+        - subjects[field] - sum(row[field] for row in totals.values())))
+        for field in ('input_tokens', 'output_tokens', 'calls')}
+
+
+def _maximum_budget(evidence, *, base_url, model_id, task_remaining):
+    from edara.llm.budget import validate_budget_receipt, _policy_price_index
+    from .effective_budget import scope_remaining
+    receipt = evidence['receipt']
+    validate_budget_receipt(receipt)
+    policy, used = receipt['policy'], receipt['totals']
+    scope = scope_remaining(evidence)
+    remaining_cost = max(0, policy['max_cost_microusd'] - used['charged_cost_microusd'])
+    if scope is not None:
+        remaining_cost = min(remaining_cost, scope)
+    price = _policy_price_index(policy)[(base_url, model_id)]
+    return dict(cost_microusd=remaining_cost,
+        total_tokens=None if policy['max_total_tokens'] is None else max(0, policy['max_total_tokens'] - used['charged_tokens']),
+        calls=None if policy['max_calls'] is None else max(0, policy['max_calls'] - used['attempted_calls']),
+        task=task_remaining, pricing=dict(price))
+
+
+def plan_request_capacity(transport, context, operation, parameters):
+    """One zero-send calculation for preview, journal and actual reservation."""
+    from .model_capacity import request_capability, maximum_profile, select_maximum_output, DECISION_SCHEMA
+    from .store_v2 import digest
+    from edara.llm.budget import _priced_microusd
+    from edara.llm.request_wire import ASCII_JSON, encode_request_payload
+    view = transport.journal.store.view()
+    capability = request_capability(view, context['role'])
+    if capability['verification'] != 'endpoint_verified':
+        raise ModelBudgetExceeded('maximum_capacity_unverified: this endpoint capability is not confirmed.')
+    ledger = transport.ledger
+    if ledger is None or not callable(getattr(ledger, 'budget_evidence', None)):
+        raise ModelBudgetExceeded('Maximum capacity requires the original campaign budget evidence.')
+    evidence = ledger.budget_evidence()
+    remaining = _maximum_budget(evidence, base_url=capability['base_url'],
+        model_id=capability['identity']['model_id'], task_remaining=_maximum_task_remaining(view, context['role']))
+    if any(n is not None and n <= 0 for n in (remaining['calls'], remaining['task']['calls'])):
+        raise ModelBudgetExceeded('maximum_capacity_unavailable: no request allowance remains.')
+    physical = min(capability['max_output_tokens'],
+        capability['model_context_window'] - context['token_count'] - capability['safety_margin'])
+    if physical <= 0:
+        raise ModelBudgetExceeded('maximum_capacity_unavailable: complete input leaves no output space.')
+    client = transport.client
+    encoding = getattr(client, 'request_wire_encoding', ASCII_JSON)
+    def reservation(amount):
+        payload = client._build_payload(context['messages'], max_tokens=amount,
+            temperature=parameters['temperature'], json_mode=True,
+            request_options_override=parameters['request_options'])
+        if payload['max_tokens'] != amount or payload['messages'] != context['messages']:
+            raise StateStoreError('Provider construction changed the frozen maximum-capacity request.')
+        wire = encode_request_payload(payload, encoding)
+        return len(wire) + 1024, __import__('hashlib').sha256(wire).hexdigest()
+    def fits(amount):
+        inputs, _ = reservation(amount)
+        price = remaining['pricing']
+        cost = (_priced_microusd(inputs, price['input_microusd_per_million_tokens'])
+                + _priced_microusd(amount, price['output_microusd_per_million_tokens']))
+        return (cost <= remaining['cost_microusd']
+            and (remaining['total_tokens'] is None or inputs + amount <= remaining['total_tokens'])
+            and (remaining['task']['input_tokens'] is None or inputs <= remaining['task']['input_tokens'])
+            and (remaining['task']['output_tokens'] is None or amount <= remaining['task']['output_tokens']))
+    # Wire length changes with the decimal max_tokens field. Find the largest
+    # feasible integer using the same serialization and rounded prices as send.
+    low, high = 0, physical
+    while low < high:
+        middle = (low + high + 1) // 2
+        if fits(middle):
+            low = middle
+        else:
+            high = middle - 1
+    if low <= 0:
+        raise ModelBudgetExceeded('maximum_capacity_unavailable: remaining budget cannot fund the complete request.')
+    selected = select_maximum_output(capability, input_count=context['token_count'], budget_output_limit=low)
+    amount = selected['max_tokens']
+    inputs, wire_sha = reservation(amount)
+    price = remaining['pricing']
+    # An unconstrained budget is reported independently from the physical cap.
+    factors = [name for name in selected['limiting_factors'] if name != 'budget' or low < physical]
+    decision = dict(schema_version=DECISION_SCHEMA, operation_id=operation,
+        source_state_ref=view.state_ref.as_dict(), profile_sha256=digest(maximum_profile(view)),
+        role=context['role'], capability=capability, messages_sha256=digest(context['messages']),
+        sources_sha256=digest(dict(source_refs=context['source_refs'], required_ids=context['required_ids'])),
+        input_count=context['token_count'], input_algorithm='utf8-bytes-plus-framing/v1',
+        input_limit=capability['model_context_window'] - capability['safety_margin'] - amount,
+        capture_input_limit=capability['model_context_window'] - capability['safety_margin'] - 1,
+        max_tokens=amount, limiting_factors=factors, budget_evidence=evidence, remaining=remaining,
+        billing_input_token_upper_bound=inputs, billing_output_token_limit=amount,
+        reserved_cost_microusd=_priced_microusd(inputs, price['input_microusd_per_million_tokens'])
+            + _priced_microusd(amount, price['output_microusd_per_million_tokens']),
+        request_wire_encoding=encoding, wire_sha256=wire_sha,
+        timeout_seconds=selected['timeout_seconds'])
+    return dict(parameters=dict(parameters, max_tokens=amount), capacity_decision=decision)
+
+
+def validate_request_capacity_decision(view, request, context):
+    """Replay the same selector from its captured authority, without network or ledger I/O."""
+    from types import SimpleNamespace
+    from .model_capacity import validate_capacity_decision
+    from .effective_budget import validate_authority, EVIDENCE_V2
+    from .stage_checkpoints import execution_scope, ancestor_scopes
+    from .store_v2 import StateRef
+    decision = validate_capacity_decision(request['capacity_decision'])
+    source = view.at(StateRef.parse(decision['source_state_ref']))
+    evidence = decision['budget_evidence']
+    root = read_task_root(source)
+    config = json.loads(source.read_blob(ObjectRef.parse(root['config_capsule'])))
+    validate_authority(evidence, config)
+    if (evidence.get('schema_version') != EVIDENCE_V2
+            or evidence.get('scope_id') != execution_scope(source)
+            or evidence.get('ancestor_scopes') != ancestor_scopes(source)):
+        raise StateStoreError('Maximum capacity lost its original budget scope or ancestors.')
+    parameters = request['parameters']
+    def payload(messages, *, max_tokens, temperature, json_mode, request_options_override):
+        body = dict(model=request['model_identity']['model_id'], messages=messages,
+            max_tokens=max_tokens, temperature=temperature, **request_options_override)
+        if parameters['response_format_json']:
+            body['response_format'] = {'type': 'json_object'}
+        return body
+    transport = SimpleNamespace(journal=SimpleNamespace(store=SimpleNamespace(view=lambda: source)),
+        ledger=SimpleNamespace(budget_evidence=lambda: evidence),
+        client=SimpleNamespace(_build_payload=payload, request_wire_encoding=decision['request_wire_encoding']))
+    expected = plan_request_capacity(transport, context, request['operation_id'], parameters)
+    if (expected['capacity_decision'] != decision or expected['parameters'] != parameters
+            or context['token_limit'] != decision['capture_input_limit']
+            or context['token_count'] > decision['input_limit']):
+        raise StateStoreError('Maximum request capacity does not match its measured input and captured authority.')
+    return decision
+
+
 def validate_model_budget_transition(view: StateReadView, batch: CommitBatch) -> None:
     from .model_capacity import validate_transition
     validate_transition(view, batch)
@@ -373,9 +516,16 @@ def validate_model_call_budget(view: StateReadView, call: dict[str, object], *, 
     if limits is None or request["model_identity"] != limits["identity"]:
         raise StateStoreError("Model request differs from its authorized role identity.")
     output_bound = output_reservation(request)
-    budget = context_budget_for_role(view, context['role'])
-    request_input_limit = budget['input_limit']
-    if (context["token_count"] > request_input_limit
+    decision = None
+    if request.get('schema_version') == 'edara.agent-model-request/v4':
+        decision = validate_request_capacity_decision(view, request, context)
+        if call['phase'] == 'prepared' and decision['source_state_ref'] != view.state_ref.as_dict():
+            raise StateStoreError('Maximum capacity must be captured at the request preparation boundary.')
+        request_input_limit = decision['billing_input_token_upper_bound']
+    else:
+        budget = context_budget_for_role(view, context['role'])
+        request_input_limit = budget['input_limit']
+    if decision is None and (context["token_count"] > request_input_limit
             or output_bound > limits["request_output_token_bound"]
             or context['token_count'] + output_bound + budget['safety_margin'] > budget['model_context_window']):
         raise ModelBudgetExceeded("Model request exceeds its frozen token reservation.")
@@ -387,7 +537,7 @@ def validate_model_call_budget(view: StateReadView, call: dict[str, object], *, 
         totals, subjects = _usage(authorization)
     role_total = totals[context["role"]]
     if call["phase"] == "committed" and call["usage"] is not None:
-        committed_input_limit = limits["request_input_token_bound"]
+        committed_input_limit = decision['billing_input_token_upper_bound'] if decision else limits["request_input_token_bound"]
         if (call["usage"]["input_tokens"] > committed_input_limit
                 or call["usage"]["output_tokens"] > output_bound):
             raise ModelBudgetExceeded("Model response exceeded its request token reservation.")

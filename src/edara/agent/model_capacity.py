@@ -101,6 +101,32 @@ def select_maximum_output(capability, *, input_count, budget_output_limit):
         timeout_seconds=900 * max(1, (selected + 65535) // 65536))
 
 
+def validate_capacity_decision(value):
+    fields = {'schema_version', 'operation_id', 'source_state_ref', 'profile_sha256', 'role',
+        'capability', 'messages_sha256', 'sources_sha256', 'input_count', 'input_algorithm',
+        'input_limit', 'capture_input_limit', 'max_tokens', 'limiting_factors', 'budget_evidence',
+        'remaining', 'billing_input_token_upper_bound', 'billing_output_token_limit',
+        'reserved_cost_microusd', 'request_wire_encoding', 'wire_sha256', 'timeout_seconds'}
+    if not isinstance(value, dict) or set(value) != fields or value['schema_version'] != DECISION_SCHEMA:
+        raise StateStoreError('Maximum request capacity decision fields differ.')
+    StateRef.parse(value['source_state_ref'])
+    for key in ('profile_sha256', 'messages_sha256', 'sources_sha256', 'wire_sha256'):
+        if not isinstance(value[key], str) or len(value[key]) != 64 or any(c not in '0123456789abcdef' for c in value[key]):
+            raise StateStoreError('Maximum request capacity has an invalid identity.')
+    if (value['role'] not in {'proposer', 'scientific_reviewer'}
+            or value['input_algorithm'] != 'utf8-bytes-plus-framing/v1'
+            or value['request_wire_encoding'] not in {'ascii-json/v1', 'utf8-json/v1'}
+            or any(type(value[k]) is not int or value[k] <= 0 for k in
+                ('input_limit', 'capture_input_limit', 'max_tokens', 'billing_input_token_upper_bound',
+                 'billing_output_token_limit', 'timeout_seconds'))
+            or any(type(value[k]) is not int or value[k] < 0 for k in ('input_count', 'reserved_cost_microusd'))
+            or value['billing_output_token_limit'] != value['max_tokens']
+            or not isinstance(value['limiting_factors'], list)
+            or not set(value['limiting_factors']) <= {'endpoint', 'context', 'budget'}):
+        raise StateStoreError('Maximum request capacity has invalid bounds.')
+    return value
+
+
 def _validate_generic_profile(value):
     if (set(value) != {'schema_version', 'quota_policy', 'roles'}
             or value['quota_policy'] != QUOTA_POLICY or not isinstance(value['roles'], dict)
@@ -142,6 +168,14 @@ def _baseline(view, root=None):
 def _after(before, profile):
     from .model_budget_state import validate_model_authorization
     profile = validate_profile(profile)
+    if profile['schema_version'] == PROFILE_V3:
+        # These facts authorize individual scientific requests, not Policy or
+        # a replacement cumulative budget. Old role reservations stay intact.
+        for name, capability in profile['roles'].items():
+            role = before['roles'].get(name)
+            if role is None or any(role[k] != capability[k] for k in ('identity', 'base_url')):
+                raise StateStoreError('Maximum capacity differs from the frozen endpoint identity.')
+        return deepcopy(before)
     if profile['schema_version'] == PROFILE_V2:
         if set(profile['roles']) != set(before['roles']):
             raise StateStoreError('Generic capacity must describe every configured research role.')
@@ -166,7 +200,7 @@ def _after(before, profile):
 
 def _binding(view, profile, root=None):
     root, before, config = _baseline(view, root)
-    if profile.get('schema_version') == PROFILE_V2:
+    if profile.get('schema_version') in {PROFILE_V2, PROFILE_V3}:
         from .research_work_policy import effective
         if effective(view) is None or config.get('campaign') is None:
             raise StateStoreError('Shared-cost capacity requires development work and its original campaign.')
@@ -232,14 +266,14 @@ def effective_role_settings(view, config):
         setting['limits'] = {key: value for key, value in effective.items()
                              if key in LIMIT_FIELDS | CONTEXT_LIMIT_FIELDS}
         capacity = generic_profile(view)
-        if capacity is not None and name in capacity['roles']:
+        if capacity is not None and capacity['schema_version'] == PROFILE_V2 and name in capacity['roles']:
             setting['parameters']['max_tokens'] = capacity['roles'][name]['initial_max_tokens']
     return roles
 
 
 def generic_profile(view):
     current = current_grant(view)
-    if current is not None and current[1]['profile']['schema_version'] == PROFILE_V2:
+    if current is not None and current[1]['profile']['schema_version'] in {PROFILE_V2, PROFILE_V3}:
         return current[1]['profile']
     from .retained_review import capacity_profile
     retained = capacity_profile(view)
@@ -260,12 +294,41 @@ def generic_profile(view):
 
 
 def cost_only(view):
-    return generic_profile(view) is not None
+    profile = generic_profile(view)
+    return profile is not None and profile['schema_version'] == PROFILE_V2
 
 
 def role_capacity(view, role):
     profile = generic_profile(view)
-    return None if profile is None else deepcopy(profile['roles'].get(role))
+    return None if profile is None or profile['schema_version'] == PROFILE_V3 else deepcopy(profile['roles'].get(role))
+
+
+def maximum_profile(view):
+    from .resume_state import current
+    binding = current(view)
+    if binding is not None and binding.get('schema_version') == 'edara.resume-implementation/v4':
+        return validate_profile(binding['capacity_profile'])
+    profile = generic_profile(view)
+    return profile if profile is not None and profile['schema_version'] == PROFILE_V3 else None
+
+
+def request_capability(view, role):
+    profile = maximum_profile(view)
+    if profile is None or role not in profile['roles']:
+        raise StateStoreError('maximum_capacity_missing: scientific request has no explicit endpoint capability.')
+    _, original, _ = _baseline(view)
+    _after(original, profile)
+    return deepcopy(profile['roles'][role])
+
+
+def maximum_context_budget(view, role, *, output_tokens=1):
+    from .research_memory import build_context_budget
+    capability = request_capability(view, role)
+    return build_context_budget(role=role, model_identity=capability['identity'],
+        tokenizer_identity={'algorithm': 'utf8-bytes-plus-framing/v1'},
+        request_bound=capability['model_context_window'] - capability['safety_margin'] - 1,
+        model_context_window=capability['model_context_window'],
+        output_reserve=output_tokens, safety_margin=capability['safety_margin'])
 
 
 def effective_capacity(view, role):

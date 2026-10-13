@@ -9,6 +9,7 @@ from .contracts import canonical_json_bytes
 SCHEMA = 'edara.resume-implementation/v1'
 SCHEMA_V2 = 'edara.resume-implementation/v2'
 SCHEMA_V3 = 'edara.resume-implementation/v3'
+SCHEMA_V4 = 'edara.resume-implementation/v4'
 CONTINUATION_CONTRACT = 'registered-continuation/v1'
 
 
@@ -31,26 +32,43 @@ def authorized_specs(view, specs):
             and all(root['permission_ceiling'].get(p) is True for p in spec['required_permissions'])]
 
 
-def ensure_implementation_binding(store, *, sources, skill_specs, created_at):
+def ensure_implementation_binding(store, *, sources, skill_specs, created_at, capacity_profile=None):
     from .stage_checkpoints import effective_skill_specs
     view = store.view()
     skill_specs = authorized_specs(view, skill_specs)
     if store._event(view.state_ref.sequence)[1]['terminal']:
         return None  # There is no new consumer or task to bind after completion.
     active = current(view)
-    from .proposal_response_protocol import DELIVERY_V2
+    from .proposal_response_protocol import DELIVERY_V2, DELIVERY_V3
+    from .model_capacity import PROFILE_V3, validate_profile, _after, _baseline
+    if capacity_profile is None and active is not None and active.get('schema_version') == SCHEMA_V4:
+        capacity_profile = active['capacity_profile']
+    if capacity_profile is None:
+        configured = _baseline(view)[2].get('model_capacity')
+        if isinstance(configured, dict) and configured.get('schema_version') == PROFILE_V3:
+            capacity_profile = configured
+    if capacity_profile is not None:
+        validate_profile(capacity_profile)
+        if capacity_profile['schema_version'] != PROFILE_V3:
+            raise StateStoreError('Prospective maximum capacity requires profile/v3.')
+        _after(_baseline(view)[1], capacity_profile)
+    delivery = DELIVERY_V3 if capacity_profile is not None else DELIVERY_V2
     response_delivery = 'agent/proposal_response_protocol.py' in sources
     if (active is not None and active.get('continuation_contract') == CONTINUATION_CONTRACT
             and dict(view.source_manifest).get('package_sources') == sources
             and effective_skill_specs(view) == skill_specs
-            and (not response_delivery or active.get('proposal_response_delivery') == DELIVERY_V2)):
+            and (not response_delivery or active.get('proposal_response_delivery') == delivery)
+            and (capacity_profile is None or active.get('capacity_profile') == capacity_profile)):
         return None
-    value = dict(schema_version=SCHEMA_V3 if response_delivery else SCHEMA_V2, source_state_ref=view.state_ref.as_dict(),
+    value = dict(schema_version=SCHEMA_V4 if capacity_profile is not None else SCHEMA_V3 if response_delivery else SCHEMA_V2, source_state_ref=view.state_ref.as_dict(),
                  package_sources=sources, skill_specs=skill_specs, created_at=created_at,
                  continuation_contract=CONTINUATION_CONTRACT,
                  proposal_consumer='proposal-evidence-routing/v2')
     if response_delivery:
-        value['proposal_response_delivery'] = DELIVERY_V2
+        value['proposal_response_delivery'] = delivery
+    if capacity_profile is not None:
+        from .store_v2 import digest
+        value.update(capacity_profile=deepcopy(capacity_profile), capacity_profile_sha256=digest(capacity_profile))
     ref = store.put_blob('run_capsule', CAPSULE_SCHEMA, canonical_json_bytes(value))
     store.commit(view.state_ref, CommitBatch(
         (StateUpdate('resume_implementation', 'current', ref),),
@@ -72,17 +90,25 @@ def validate_transition(view, batch):
             continue
         row = json.loads(view.read_blob(update.value))
         fields = {'schema_version', 'source_state_ref', 'package_sources', 'skill_specs', 'created_at', 'proposal_consumer'}
-        if row.get('schema_version') in {SCHEMA_V2, SCHEMA_V3}:
+        if row.get('schema_version') in {SCHEMA_V2, SCHEMA_V3, SCHEMA_V4}:
             fields.add('continuation_contract')
             if row.get('continuation_contract') != CONTINUATION_CONTRACT:
                 raise StateStoreError('Resume implementation has an unregistered continuation contract.')
-        if row.get('schema_version') == SCHEMA_V3:
-            from .proposal_response_protocol import DELIVERY_V2
+        if row.get('schema_version') in {SCHEMA_V3, SCHEMA_V4}:
+            from .proposal_response_protocol import DELIVERY_V2, DELIVERY_V3
             fields.add('proposal_response_delivery')
-            if row.get('proposal_response_delivery') != DELIVERY_V2:
+            if row.get('proposal_response_delivery') != (DELIVERY_V3 if row['schema_version'] == SCHEMA_V4 else DELIVERY_V2):
                 raise StateStoreError('Resume implementation has an unregistered response delivery contract.')
+        if row.get('schema_version') == SCHEMA_V4:
+            from .model_capacity import PROFILE_V3, validate_profile, _after, _baseline
+            from .store_v2 import digest
+            fields |= {'capacity_profile', 'capacity_profile_sha256'}
+            profile = validate_profile(row.get('capacity_profile'))
+            if profile['schema_version'] != PROFILE_V3 or digest(profile) != row['capacity_profile_sha256']:
+                raise StateStoreError('Resume capacity profile binding differs.')
+            _after(_baseline(view)[1], profile)
         if (update.key != 'current' or set(row) != fields
-                or row['schema_version'] not in {SCHEMA, SCHEMA_V2, SCHEMA_V3}
+                or row['schema_version'] not in {SCHEMA, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4}
                 or row['proposal_consumer'] != 'proposal-evidence-routing/v2'
                 or StateRef.parse(row['source_state_ref']) != view.state_ref):
             raise StateStoreError('Resume implementation differs from its fixed source state.')

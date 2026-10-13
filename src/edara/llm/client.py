@@ -344,6 +344,7 @@ class LLMClient:
         self.billing_completion_token_upper_bound = (
             billing_completion_token_upper_bound
         )
+        self.request_capacity_decision = None
         if billing_prompt_token_upper_bound is not None and (
             isinstance(billing_prompt_token_upper_bound, bool)
             or not isinstance(billing_prompt_token_upper_bound, int)
@@ -742,6 +743,17 @@ class LLMClient:
         last_error = ""
         from .request_wire import encode_request_payload
         data = encode_request_payload(payload, self.request_wire_encoding)
+        decision = self.request_capacity_decision
+        if decision is not None:
+            import hashlib
+            if (max_tokens is None or max_tokens != decision['max_tokens']
+                    or payload['max_tokens'] != decision['max_tokens']
+                    or hashlib.sha256(data).hexdigest() != decision['wire_sha256']
+                    or self.request_wire_encoding != decision['request_wire_encoding']
+                    or len(data) + 1024 != decision['billing_input_token_upper_bound']
+                    or self.billing_prompt_token_upper_bound != decision['billing_input_token_upper_bound']
+                    or self.billing_completion_token_upper_bound != decision['billing_output_token_limit']):
+                raise LLMError('capacity_decision_wire_mismatch')
         from edara.provider_error_diagnostics import request_envelope
 
         safe_request_envelope = request_envelope(payload, data)

@@ -121,7 +121,7 @@ class ScienceSubmission:
                     for doc_id in {r.document_id for r in reads}:
                         db.execute("INSERT OR IGNORE INTO extraction_documents VALUES (?,?,?,?)", (self.run_id, doc_id, task.task_id, task.target_id))
                 elif draft.kind == "review":
-                    expected = set(package.artifact_ids)
+                    expected = set(package.review_artifact_ids)
                     if len(draft.reviews) != len(expected) or {r.artifact_id for r in draft.reviews} != expected:
                         raise FrameworkError("review_coverage", "Review must explicitly cover every assigned object")
                     for item in draft.reviews:

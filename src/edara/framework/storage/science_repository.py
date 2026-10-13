@@ -91,17 +91,16 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         if observation.paused or observation.stopped:
             return []
         actions = []
-        busy = {t.target_id for t in observation.tasks if t.task_id in observation.pending_task_ids}
+        busy = {(t.target_id, t.work_kind) for t in observation.tasks if t.task_id in observation.pending_task_ids}
         for view in observation.research:
             target = view["target_id"]
             kinds = []
-            if target not in busy:
-                if view["review_pending"]: kinds.append("review")
-                if view["unextracted_document_ids"]: kinds.append("extract")
-                if view["accepted_relations"] and not view["synthesis_current"] and not view["review_pending"] and not view["unextracted_document_ids"]:
-                    kinds.append("synthesize")
-                if view["synthesis_current"] and view["no_progress"] < 2 and not view["accepted_resolutions"] and not view["review_pending"] and any(g["status"] == "open" for g in view["gaps"]):
-                    kinds.append("resolve_gap")
+            if view["review_pending"] and (target, "review") not in busy: kinds.append("review")
+            if view["unextracted_document_ids"] and (target, "extract") not in busy: kinds.append("extract")
+            if (target, "synthesize") not in busy and view["accepted_relations"] and not view["synthesis_current"] and not view["review_pending"] and not view["unextracted_document_ids"]:
+                kinds.append("synthesize")
+            if (target, "resolve_gap") not in busy and view["synthesis_current"] and view["no_progress"] < 2 and not view["accepted_resolutions"] and not view["review_pending"] and any(g["status"] == "open" for g in view["gaps"]):
+                kinds.append("resolve_gap")
             # Several explicit approvals may supplement one gap concurrently.
             # Fake Policy waits for existing work; the storage protocol has no one-pending restriction.
             if view["no_progress"] < 2 and not view["synthesis_current"] and any(g["status"] == "open" for g in view["gaps"]):
@@ -140,6 +139,12 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         for a in selected:
             if a["kind"] == "relation":
                 allowed_ids.update((a["data"]["atom_id"], a["data"]["statement_id"]))
+            if a["kind"] == "gap_resolution":
+                allowed_ids.update(a["data"]["evidence_artifact_ids"])
+        for key in tuple(allowed_ids):
+            item = self._artifact(db, key)
+            if item["kind"] == "relation":
+                allowed_ids.update((item["data"]["atom_id"], item["data"]["statement_id"]))
         return TaskPackage(package_id=task.package_id, run_id=self.run_id, task_id=task.task_id,
             target_id=task.target_id, question=settings["question"], question_revision=question["revision"],
             evidence_revision=question["evidence_revision"], obligations=(task.work_kind, "preserve conditions and counterevidence"),
@@ -147,7 +152,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             counterevidence=tuple(a["data"].get("reason", "") for a in artifacts if a["kind"] == "relation" and a["data"]["relation"] in {"contradicts", "bounds"}),
             gaps=self._gaps(db, task.target_id), source_ids=tuple(sorted({d.source_id for d in docs})),
             document_ids=tuple(d.document_id for d in docs), required_span_ids=tuple(sorted(required)),
-            artifact_ids=tuple(sorted(allowed_ids)), allowed_providers=tuple(settings.get("providers", ("arxiv",))),
+            artifact_ids=tuple(sorted(allowed_ids)), review_artifact_ids=tuple(a["artifact_id"] for a in selected) if task.work_kind == "review" else (),
+            allowed_providers=tuple(settings.get("providers", ("arxiv",))),
             query_terms=tuple(settings.get("query_terms", ("method M",))), selector=settings.get("selector", "lexical"),
             input_token_limit=settings.get("input_token_limit", 30000), output_token_limit=settings.get("output_token_limit", 2000))
 

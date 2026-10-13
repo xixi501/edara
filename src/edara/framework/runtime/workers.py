@@ -107,6 +107,7 @@ def execute(task: ResearchTask, repository: Repository, calls: Calls,
     prompt = HumanMessage(content=json.dumps({
         "role": task.role, "goal": task.goal,
         "completion_condition": task.completion_condition,
+        "initial_materials": [repository.read_material(task, "primary")],
         "materials": [{"source_id": item.source_id, "version": item.version}
                       for item in task.materials],
     }, sort_keys=True), id=f"{task.task_id}/input")

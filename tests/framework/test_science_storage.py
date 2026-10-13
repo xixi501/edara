@@ -518,3 +518,58 @@ def test_structural_context_is_one_hop_and_tail_counterevidence_remains_readable
     finish(repo, author, draft)
     reviewer = authorize(repo, "review")
     assert set(repo.package(reviewer).required_span_ids) == {doc.spans[0].span_id, doc.spans[1].span_id}
+
+
+def test_short_draft_keys_do_not_break_cross_question_faithfulness_reuse(tmp_path):
+    repo = setup_science(tmp_path)
+    add_question(repo)
+    author, _, _, original_doc = reviewed_evidence(repo)
+    original_artifacts = repo.inspect("artifact")
+    original_ids = {a["kind"]: a["artifact_id"] for a in original_artifacts}
+    original_reviews = repo.inspect("review")
+    original_draft = ScienceDraft.model_validate(repo.blobs.get(repo.receipt(author.task_id).content))
+
+    acquire = authorize(repo, "acquire", "other")
+    _, second_doc, _, _ = add_document(repo, acquire)
+    assert second_doc.document_id == original_doc.document_id
+    finish(repo, acquire)
+    second_author = authorize(repo, "extract", "other")
+    for span in second_doc.spans:
+        repo.read_span(second_author, span.span_id)
+    draft = original_draft.model_copy(update={
+        "atoms": tuple(a.model_copy(update={"key": "second_atom"}) for a in original_draft.atoms),
+        "statements": tuple(s.model_copy(update={"key": "second_statement"}) for s in original_draft.statements),
+        "relations": tuple(r.model_copy(update={"key": "second_relation", "atom_key": "second_atom",
+                                                  "statement_key": "second_statement"}) for r in original_draft.relations),
+    })
+    receipt, _ = finish(repo, second_author, draft)
+    # Temporary labels remain in the saved author output, never scientific identity.
+    assert repo.blobs.get(receipt.content)["atoms"][0]["key"] == "second_atom"
+    artifacts = repo.inspect("artifact")
+    assert {a["artifact_id"] for a in artifacts if a["kind"] == "atom"} == {original_ids["atom"]}
+    assert {a["artifact_id"] for a in artifacts if a["kind"] == "statement"} == {original_ids["statement"]}
+    relations = [a for a in artifacts if a["kind"] == "relation"]
+    assert len(relations) == 2
+    second_relation = next(a for a in relations if a["data"]["target_id"] == "other")
+    assert second_relation["artifact_id"] != original_ids["relation"]
+    assert second_relation["data"]["atom_id"] == original_ids["atom"]
+    assert second_relation["data"]["statement_id"] == original_ids["statement"]
+    assert repo.inspect("review") == original_reviews
+
+    reviewer = authorize(repo, "review", "other")
+    package = repo.package(reviewer)
+    assert package.review_artifact_ids == (second_relation["artifact_id"],)
+    references = {a["artifact_id"]: a for a in repo.artifacts(reviewer)}
+    assert references[original_ids["atom"]]["review_status"] == "accepted"
+    assert references[original_ids["statement"]]["review_status"] == "accepted"
+    assert references[second_relation["artifact_id"]]["review_status"] == "not_reviewed"
+    assert not next(v for v in repo.observe().research if v["target_id"] == "other")["accepted_relations"]
+    for span in package.required_span_ids:
+        repo.read_span(reviewer, span)
+    review_draft = ScienceDraft(kind="review", text="Assess only the new question-bound relationship",
+        reviews=(ReviewItem(artifact_id=second_relation["artifact_id"], verdict="accepted",
+                            reason="This relation applies to the independently assigned second question",
+                            span_ids=package.required_span_ids),))
+    finish(repo, reviewer, review_draft)
+    assert len(repo.inspect("review")) == len(original_reviews) + 1
+    assert len(next(v for v in repo.observe().research if v["target_id"] == "other")["accepted_relations"]) == 1

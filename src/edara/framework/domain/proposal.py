@@ -1,0 +1,244 @@
+"""Stage 4 scientific content. Storage binds identity, provenance and versions."""
+from __future__ import annotations
+
+from typing import Literal
+from pydantic import Field, model_validator
+from .contracts import Contract
+from .science import ReadRecord, TaskPackage
+
+PROPOSAL_KINDS = frozenset({"candidate", "check_candidate", "compare_candidates", "method",
+    "plan", "review_proposal", "revise_candidate", "revise_proposal"})
+Judgment = Literal["supported", "unknown", "contradicted"]
+
+
+class ProblemAnchor(Contract):
+    question: str
+    research_object: str
+    scope: tuple[str, ...]
+    research_type: str
+    success_conditions: tuple[str, ...]
+    non_goals: tuple[str, ...]
+
+
+class EvidenceView(Contract):
+    artifact_ids: tuple[str, ...]
+    pending_ids: tuple[str, ...] = ()
+    counterevidence_ids: tuple[str, ...] = ()
+    gap_ids: tuple[str, ...] = ()
+    fingerprint: str
+
+
+class MaterialUseDraft(Contract):
+    key: str
+    atom_id: str
+    evidence_ids: tuple[str, ...]
+    target_context: tuple[str, ...]
+    adaptation: str
+    claim: str
+
+
+class MaterialUse(MaterialUseDraft):
+    original_conditions: tuple[str, ...]
+    original_limitations: tuple[str, ...]
+
+
+class HypothesisCandidate(Contract):
+    title: str
+    mechanism: str
+    target_context: tuple[str, ...]
+    predictions: tuple[str, ...] = Field(min_length=1)
+    falsifiers: tuple[str, ...] = Field(min_length=1)
+    alternative_explanations: tuple[str, ...] = Field(min_length=1)
+    scope: tuple[str, ...] = Field(min_length=1)
+    material_uses: tuple[MaterialUseDraft, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def unique_uses(self):
+        if len({u.key for u in self.material_uses}) != len(self.material_uses):
+            raise ValueError("Material use keys must be unique")
+        return self
+
+
+class ValidationObligation(Contract):
+    key: str
+    affected_ids: tuple[str, ...]
+    condition: str
+    observation: str
+    support_rule: str
+    refutation_rule: str
+    uncertainty_rule: str
+    data_or_control: str
+    failure_impact: str
+    stop_or_revise: str
+
+
+class ConditionAssessment(Contract):
+    material_key: str
+    judgment: Judgment
+    reason: str
+    evidence_ids: tuple[str, ...]
+    critical: bool = True
+    obligation_keys: tuple[str, ...] = ()
+
+
+class InteractionAssessment(Contract):
+    from_key: str
+    to_key: str
+    judgment: Literal["supported", "unknown", "contradicted", "no_interaction"]
+    affected_conditions: tuple[str, ...]
+    reason: str = Field(min_length=1)
+    evidence_ids: tuple[str, ...]
+    critical: bool = True
+    obligation_keys: tuple[str, ...] = ()
+
+
+class ReviewFinding(Contract):
+    key: str
+    artifact_id: str
+    locations: tuple[str, ...] = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    required_change: str = Field(min_length=1)
+    criterion_id: str | None = None
+    blocking: bool = True
+
+
+class CandidateAssessment(Contract):
+    candidate_id: str
+    conditions: tuple[ConditionAssessment, ...]
+    interactions: tuple[InteractionAssessment, ...]
+    obligations: tuple[ValidationObligation, ...] = ()
+    findings: tuple[ReviewFinding, ...] = ()
+    reason: str
+
+
+class CandidateComparison(Contract):
+    candidate_ids: tuple[str, str]
+    assessment_ids: tuple[str, str]
+    recommendation: Literal["select", "revise", "supplement", "stop"]
+    preferred_candidate_id: str | None = None
+    reasons: tuple[str, ...] = Field(min_length=1)
+    findings: tuple[ReviewFinding, ...] = ()
+
+
+class SelectionDecision(Contract):
+    comparison_id: str
+    candidate_id: str
+    reason: str
+
+
+class MethodDesign(Contract):
+    candidate_id: str
+    inputs: tuple[str, ...]
+    outputs: tuple[str, ...]
+    definition: str
+    intervention: str
+    control_difference: str
+    information_boundary: str
+    conditions: tuple[str, ...]
+    preparation: tuple[str, ...]
+
+
+class ValidationPlan(Contract):
+    candidate_id: str
+    method_id: str
+    groups: tuple[str, ...]
+    data_uses: tuple[str, ...]
+    analysis_unit: str
+    metrics: tuple[str, ...]
+    repetitions: str
+    aggregation: str
+    parameters: tuple[str, ...]
+    budget: str
+    stopping_rules: tuple[str, ...]
+    interpretation_rules: tuple[str, ...]
+    obligations: tuple[ValidationObligation, ...]
+    experiment_status: Literal["not_run"] = "not_run"
+
+
+class RubricJudgment(Contract):
+    criterion_id: str
+    applicability: Literal["applicable", "not_applicable", "deferred"]
+    rating: Literal["not_met", "major_gap", "stage_adequate", "well_supported"]
+    reason: str = Field(min_length=1)
+    artifact_ids: tuple[str, ...]
+
+
+class ProposalReview(Contract):
+    candidate_id: str
+    method_id: str
+    plan_id: str
+    rubrics: tuple[RubricJudgment, ...]
+    findings: tuple[ReviewFinding, ...] = ()
+    resolved_finding_keys: tuple[str, ...] = ()
+    resolution_evidence: tuple[str, ...] = ()
+
+
+class RevisionRecord(Contract):
+    original_ids: tuple[str, ...]
+    finding_keys: tuple[str, ...]
+    changed_locations: tuple[str, ...]
+    new_evidence_ids: tuple[str, ...] = ()
+    expected_resolution: str
+
+
+class ProposalDraft(Contract):
+    kind: Literal["candidate", "check_candidate", "compare_candidates", "method", "plan",
+                  "review_proposal", "revise_candidate", "revise_proposal"]
+    text: str = Field(min_length=1)
+    candidate: HypothesisCandidate | None = None
+    assessment: CandidateAssessment | None = None
+    comparison: CandidateComparison | None = None
+    method: MethodDesign | None = None
+    plan: ValidationPlan | None = None
+    review: ProposalReview | None = None
+    revision: RevisionRecord | None = None
+
+    @model_validator(mode="after")
+    def exact_content(self):
+        required = {"candidate": {"candidate"}, "check_candidate": {"assessment"},
+            "compare_candidates": {"comparison"}, "method": {"method"}, "plan": {"plan"},
+            "review_proposal": {"review"}, "revise_candidate": {"candidate", "revision"},
+            "revise_proposal": {"method", "plan", "revision"}}[self.kind]
+        actual = {k for k in ("candidate", "assessment", "comparison", "method", "plan", "review", "revision")
+                  if getattr(self, k) is not None}
+        if actual != required:
+            raise ValueError("Draft fields do not match the authorized scientific role")
+        return self
+
+
+class ArtifactRead(Contract):
+    artifact_id: str
+    content_hash: str
+    kind: str
+
+
+class ProposalResult(Contract):
+    draft: ProposalDraft
+    read_set: tuple[ReadRecord, ...]
+    artifact_read_set: tuple[ArtifactRead, ...]
+    call_ids: tuple[str, ...]
+
+
+class ProposalTaskPackage(TaskPackage):
+    subject_id: str
+    goal_lineage_id: str
+    design_brief: str
+    problem: ProblemAnchor
+    evidence_view: EvidenceView
+    stage_obligations: tuple[str, ...]
+    finding_ids: tuple[str, ...] = ()
+    rules_version: str = "proposal-rules/v1"
+
+
+class ProposalManifest(Contract):
+    status: Literal["accepted", "open_issues", "review_incomplete"]
+    anchor_id: str
+    candidate_id: str
+    comparison_id: str
+    selection_id: str
+    method_id: str | None
+    plan_id: str | None
+    review_id: str | None
+    open_findings: tuple[str, ...]
+    validation_obligations: tuple[ValidationObligation, ...]
+    experiment_status: Literal["not_run"] = "not_run"

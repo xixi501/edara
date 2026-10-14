@@ -6,6 +6,20 @@ from pydantic import Field, model_validator
 from .contracts import Contract, BlobRef, ResourceScope, WorkerDraft, FrameworkError
 
 
+WorkKind = Literal["synthetic", "acquire", "extract", "review", "synthesize", "resolve_gap",
+                   "candidate", "check_candidate", "compare_candidates", "method", "plan",
+                   "review_proposal", "revise_candidate", "revise_proposal"]
+
+
+class Assignment(Contract):
+    """A Kernel-issued subject identifies a branch, never a model-created task ID."""
+    target_id: str
+    subject_id: str
+    role: Literal["evidence", "design", "reviewer"]
+    work_kind: WorkKind
+    input_ids: tuple[str, ...] = ()
+
+
 class ScopedBlob(BlobRef):
     run_id: str
 
@@ -30,8 +44,11 @@ class Task(Contract):
     account_id: str
     rate_group: str = "default"
     resources: ResourceScope = Field(default_factory=ResourceScope)
-    work_kind: Literal["synthetic", "acquire", "extract", "review", "synthesize", "resolve_gap"] = "synthetic"
+    work_kind: WorkKind = "synthetic"
     package_id: str | None = None
+    subject_id: str | None = None
+    input_artifact_ids: tuple[str, ...] = ()
+    goal_lineage_id: str | None = None
 
 
 class AccountLimits(Contract):
@@ -89,10 +106,13 @@ class Observation(Contract):
 
 
 class DecisionDraft(Contract):
-    action: Literal["dispatch", "wait", "cancel", "stop"]
+    action: Literal["dispatch", "select", "wait", "cancel", "stop"]
     role: Literal["evidence", "design", "experiment", "reviewer"] | None = None
-    work_kind: Literal["synthetic", "acquire", "extract", "review", "synthesize", "resolve_gap"] = "synthetic"
+    work_kind: WorkKind = "synthetic"
     targets: tuple[str, ...] = ()
+    assignments: tuple[Assignment, ...] = ()
+    comparison_id: str | None = None
+    selected_candidate_id: str | None = None
     cancel_task_ids: tuple[str, ...] = ()
     resolve_gap_ids: tuple[str, ...] = ()
     reason: str = Field(min_length=1)
@@ -100,10 +120,19 @@ class DecisionDraft(Contract):
     @model_validator(mode="after")
     def coherent(self):
         if self.action == "dispatch":
-            if self.role is None or not self.targets or len(set(self.targets)) != len(self.targets):
+            if self.assignments:
+                subjects = [(a.target_id, a.subject_id, a.work_kind) for a in self.assignments]
+                if self.role is not None or self.targets or len(set(subjects)) != len(subjects):
+                    raise ValueError("Scoped assignments must have distinct subjects and no legacy targets")
+            elif self.role is None or not self.targets or len(set(self.targets)) != len(self.targets):
                 raise ValueError("Dispatch requires a role and unique targets")
-        elif self.role is not None or self.targets:
+        elif self.role is not None or self.targets or self.assignments:
             raise ValueError("Only dispatch can create task assignments")
+        if self.action == "select":
+            if not self.comparison_id or not self.selected_candidate_id:
+                raise ValueError("Selection requires exact comparison and candidate versions")
+        elif self.comparison_id or self.selected_candidate_id:
+            raise ValueError("Only selection can bind a candidate")
         if (self.action == "cancel") != bool(self.cancel_task_ids):
             raise ValueError("Cancel requires explicit task identities")
         if self.resolve_gap_ids and self.action != "stop":

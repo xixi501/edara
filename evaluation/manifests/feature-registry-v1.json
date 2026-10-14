@@ -16461,6 +16461,156 @@
       ],
       "status": "accepted",
       "title": "Readable literature, independent evidence review and gap-driven supplementation"
+    },
+    {
+      "acceptance": {
+        "fixed_tests": [
+          "tests/framework/test_proposal_rules.py",
+          "tests/framework/test_proposal_runtime.py",
+          "tests/framework/test_proposal_storage.py"
+        ],
+        "historical_backtest": {
+          "applicable": false,
+          "cases": [],
+          "manifest": null,
+          "reason": "Stages 1-3 records remain frozen; their behaviors are regression tested on fresh workspaces."
+        },
+        "metrics": [
+          {
+            "evidence_field": "checks.independent_candidates",
+            "metric_id": "independent_candidates",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.policy_selection",
+            "metric_id": "policy_selection",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.directional_conditions",
+            "metric_id": "directional_conditions",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.bounded_revision",
+            "metric_id": "bounded_revision",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.linked_repair",
+            "metric_id": "linked_repair",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.rubrics_coverage",
+            "metric_id": "rubrics_coverage",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.selective_invalidation",
+            "metric_id": "selective_invalidation",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.crash_recovery",
+            "metric_id": "crash_recovery",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.clean_install",
+            "metric_id": "clean_install",
+            "operator": "eq",
+            "target": true
+          },
+          {
+            "evidence_field": "checks.stage1_stage3_regression",
+            "metric_id": "stage1_stage3_regression",
+            "operator": "eq",
+            "target": true
+          }
+        ]
+      },
+      "authoritative_docs": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/OPERATIONS.md",
+        "evaluation/README.md"
+      ],
+      "baseline": {
+        "branch": "codex/framework-migration",
+        "commit": "cdb867775e03adc06a5bcb1ca1d877e797422979",
+        "dirty": false,
+        "dirty_patch_sha256": null,
+        "input_bundle_sha256": "6770bf4c2c589e80eb77ecb8c665414aa1f95ef7d481520fda14c980fbf39379",
+        "inputs": [
+          {
+            "path": "src/edara/framework/domain/workspace.py",
+            "sha256": "feb0916f43d095a056b91a925336a7a4f8e65e384b7e8f40266e6d365279e317"
+          },
+          {
+            "path": "src/edara/framework/storage/science_repository.py",
+            "sha256": "b031ed96908cde455b996356b980a0f463d07af1428684fb1321d17bed197c88"
+          },
+          {
+            "path": "src/edara/framework/storage/science_submission.py",
+            "sha256": "93569217f6843a514ffd90dcc4b78220f3136affadc160c45c4a9a5c5a173d55"
+          },
+          {
+            "path": "src/edara/agent/proposal_rubrics_data.py",
+            "sha256": "59bbeb4b41586cb4f126b0f503afc4c775eeccdc863b4bbd510759af7a4782fc"
+          }
+        ],
+        "observation": "Clean tracked stage 3 delivery before stage 4 implementation."
+      },
+      "consumers": [
+        "edara-framework v4 CLI",
+        "Independent candidate and scientific reviewer tasks"
+      ],
+      "dependencies": {
+        "components": [
+          "langgraph",
+          "langchain",
+          "langgraph-checkpoint-sqlite"
+        ],
+        "feature_ids": [
+          "P333-X3"
+        ]
+      },
+      "expected_behavior": "Independent candidate tasks, directional condition review, Policy selection, bounded revision and exact dependency invalidation produce a reviewed Method and Plan with experiments not_run.",
+      "feature_id": "P333-X4",
+      "implementation": {
+        "boundary": "New v4 workspaces, deterministic fake scientific models and unexecuted validation plans.",
+        "commits": [],
+        "paths": [
+          "src/edara/framework/domain/proposal.py",
+          "src/edara/framework/domain/workspace.py",
+          "src/edara/framework/storage/proposal_schema.py",
+          "src/edara/framework/proposal_ports.py"
+        ]
+      },
+      "non_goals": [
+        "Real scientific quality, real model calls, experiment execution and historical workspace migration."
+      ],
+      "problem": "Evidence faithfulness alone does not establish valid conditions, fair candidate selection or an executable research proposal.",
+      "result": null,
+      "rollback": {
+        "commits": [],
+        "preserve_evidence": true,
+        "strategy": "git_revert"
+      },
+      "stages": [
+        "cross-stage"
+      ],
+      "status": "in_progress",
+      "title": "Candidate comparison, reviewed proposals and scoped scientific revision"
     }
   ],
   "registry_id": "edara-public-features",

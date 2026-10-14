@@ -231,6 +231,7 @@ class ProposalTaskPackage(TaskPackage):
     stage_obligations: tuple[str, ...]
     finding_ids: tuple[str, ...] = ()
     historical_artifact_ids: tuple[str, ...] = ()
+    dependency_findings: tuple[ReviewFinding, ...] = ()
     rules_version: str = "proposal-rules/v1"
 
 

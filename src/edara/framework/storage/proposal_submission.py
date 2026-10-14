@@ -44,10 +44,12 @@ class ProposalSubmission:
                 raise FrameworkError("unread_artifact", "Revision cites new evidence outside its actual read set")
             inputs = [records[key] for key in task.input_artifact_ids]
             history = set(package.historical_artifact_ids)
+            live_reads = self._live_source_reads(db, package, records, reads)
             stale = package.problem.model_dump(mode="json") != self._goal(db, task.target_id)["problem"]
-            stale |= not self._reads_current(db, [r.model_dump(mode="json") for r in reads])
+            stale |= not self._reads_current(db, [r.model_dump(mode="json") for r in live_reads])
             stale |= any(not a["current"] for key, a in records.items() if key not in history)
-            atoms = {u["atom_id"] for a in inputs if a["kind"] == "candidate" for u in a["data"]["material_uses"]}
+            atoms = ({u["atom_id"] for a in inputs if a["kind"] == "candidate" for u in a["data"]["material_uses"]}
+                     if task.work_kind != "revise_candidate" else set())
             stale |= self._evidence_view(db, task.target_id, atoms).fingerprint != package.evidence_view.fingerprint
             if reviewer and any(a["task_id"] == task.task_id for a in inputs):
                 raise FrameworkError("unauthorized", "An author cannot review its own proposal version")
@@ -63,7 +65,7 @@ class ProposalSubmission:
 
                 def put(kind, payload, dependencies=live_dependencies, **kwargs):
                     identity = self._put_proposal(db, task, kind, payload,
-                        dependencies=dependencies, reads=reads, **kwargs)
+                        dependencies=dependencies, reads=live_reads, **kwargs)
                     created.append(identity)
                     return identity
 
@@ -84,11 +86,12 @@ class ProposalSubmission:
                         if set(draft.revision.original_ids) != {original["artifact_id"]}:
                             raise FrameworkError("revision_scope", "Revision cannot replace the other candidate")
                         findings = self._revision_findings(inputs, {original["artifact_id"]})
+                        findings.extend(f.model_dump(mode="json") for f in package.dependency_findings)
                         rules.validate_revision(original["data"], candidate.model_dump(mode="json"), draft.revision, findings)
                         family = original["family_id"]
                     identity = put("candidate", candidate.model_dump(mode="json"), dependencies=dependencies,
                                    bound_materials=[m.model_dump(mode="json") if hasattr(m, "model_dump") else m for m in bound], family_id=family)
-                    if draft.revision: self._record_revision(db, task, draft.revision, created)
+                    if draft.revision: self._record_revision(db, task, draft.revision, created, findings)
                 elif draft.kind == "check_candidate":
                     candidate = require(draft.assessment.candidate_id, "candidate")
                     rules.validate_assessment(candidate, draft.assessment)
@@ -157,7 +160,7 @@ class ProposalSubmission:
                         rules.validate_plan(method, plan, obligations)
                         if plan.model_dump(mode="json") != old_plan["data"]:
                             put("plan", plan.model_dump(mode="json"), dependencies=(*deps, method_id), family_id=old_plan["family_id"])
-                        self._record_revision(db, task, draft.revision, created)
+                        self._record_revision(db, task, draft.revision, created, self._revision_findings([review], {old_method["artifact_id"], old_plan["artifact_id"]}))
                 elif draft.kind == "review_proposal":
                     for key, kind in ((draft.review.candidate_id, "candidate"), (draft.review.method_id, "method"), (draft.review.plan_id, "plan")):
                         require(key, kind)
@@ -218,12 +221,13 @@ class ProposalSubmission:
                 "resolved_finding_keys": list(review.resolved_finding_keys),
                 "resolution_evidence": list(review.resolution_evidence)}, dependencies=(review_id,))
 
-    def _record_revision(self, db, task, revision, created):
+    def _record_revision(self, db, task, revision, created, findings):
         kind = "candidate" if task.work_kind == "revise_candidate" else "proposal"
         row = db.execute("SELECT task_id FROM proposal_revisions WHERE run_id=? AND lineage_id=? AND kind=?", (self.run_id, task.goal_lineage_id, kind)).fetchone()
         if row is None or row[0] != task.task_id:
             raise FrameworkError("revision_exhausted", "This task does not own the reserved scientific revision")
-        data = revision.model_dump(mode="json") | {"new_ids": list(created), "resolution_status": "awaiting_independent_review"}
+        data = revision.model_dump(mode="json") | {"new_ids": list(created), "resolution_status": "awaiting_independent_review",
+            "findings": findings}
         self._put_proposal(db, task, "revision", data, dependencies=())
         db.execute("UPDATE proposal_revisions SET record=? WHERE run_id=? AND lineage_id=? AND kind=?", (dump(data), self.run_id, task.goal_lineage_id, kind))
 

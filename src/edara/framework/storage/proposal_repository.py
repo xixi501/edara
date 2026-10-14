@@ -35,8 +35,10 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
             assessments = [a for a in own if a["kind"] == "assessment" and candidate
                            and a["data"]["candidate_id"] == candidate["artifact_id"]]
             blocked = any(t.task_id in failures and t.subject_id == subject["subject_id"] for t in self._tasks(db))
+            previous = [a for a in records if a["subject_id"] == subject["subject_id"] and a["kind"] == "candidate"]
             subjects.append(dict(subject, candidate_id=candidate["artifact_id"] if candidate else None,
-                assessment_id=assessments[-1]["artifact_id"] if assessments else None, blocked=blocked))
+                assessment_id=assessments[-1]["artifact_id"] if assessments else None, blocked=blocked,
+                stale_candidate_id=previous[-1]["artifact_id"] if candidate is None and previous else None))
         used = {r[0] for r in db.execute("SELECT kind FROM proposal_revisions WHERE run_id=? AND lineage_id=?",
                                        (self.run_id, goal["lineage_id"]))}
         selections = [r for r in current if r["kind"] == "selection"]
@@ -94,6 +96,12 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
                         before = len(actions)
                         offer(target, sid, "candidate", (p["anchor_id"],))
                         if len(actions) > before: initial.append(actions.pop())
+                    elif subject.get("stale_candidate_id") and not p["candidate_revision_used"]:
+                        original = subject["stale_candidate_id"]
+                        feedback = [a["artifact_id"] for a in p["artifacts"] if (
+                            a["kind"] == "assessment" and a["data"]["candidate_id"] == original or
+                            a["kind"] == "comparison" and original in a["data"]["candidate_ids"])]
+                        offer(target, sid, "revise_candidate", (original, *feedback))
                     continue
                 candidates.append(candidate)
                 if assessment is None:
@@ -261,11 +269,15 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
                         rows = db.execute("SELECT data FROM proposal_artifacts WHERE run_id=? AND kind IN (" + ",".join("?" for _ in kinds) + ") ORDER BY rowid", (self.run_id, *kinds)).fetchall()
                         historical = [json.loads(r[0])["artifact_id"] for r in rows if any(f["artifact_id"] in assignment.input_ids or f["artifact_id"] in self._ancestor_versions(db, assignment.input_ids)
                                       for f in json.loads(r[0])["data"].get("findings", ()))]
+                        if assignment.work_kind == "check_candidate":
+                            historical.extend(json.loads(r[0])["artifact_id"] for r in db.execute(
+                                "SELECT data FROM proposal_artifacts WHERE run_id=? AND kind='revision'", (self.run_id,))
+                                if set(json.loads(r[0])["data"].get("new_ids", ())) & set(assignment.input_ids))
                     package = self._make_proposal_package(db, task, historical_ids=historical)
                     # Admission compares just this subject's actual frozen inputs.
                     old_view = next(v for v in observation.research if v["target_id"] == assignment.target_id)
                     old_records = {r["artifact_id"]: r for r in old_view["proposal"]["artifacts"]}
-                    if any(k not in old_records or not old_records[k]["current"] for k in assignment.input_ids):
+                    if any(k not in old_records or (not old_records[k]["current"] and k not in package.historical_artifact_ids) for k in assignment.input_ids):
                         raise FrameworkError("stale_dependency", "Assignment input was not current in the Policy observation")
                     if assignment.work_kind == "candidate" and old_view["proposal"]["evidence_view"]["fingerprint"] != package.evidence_view.fingerprint:
                         raise FrameworkError("stale_dependency", "Initial design evidence changed before admission")

@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from ..domain.contracts import FrameworkError
-from ..domain.proposal import ArtifactRead, PROPOSAL_KINDS, ProblemAnchor, ProposalTaskPackage
+from ..domain.proposal import ArtifactRead, PROPOSAL_KINDS, ProblemAnchor, ProposalTaskPackage, ReviewFinding
 from ..domain.workspace import ScopedBlob
 from .science_sources import digest
 from .run_repository import dump
@@ -64,12 +64,33 @@ class ProposalContext:
         question = self._question(db, task.target_id)
         settings = json.loads(question["data"])
         inputs = [self._any_artifact(db, key) for key in task.input_artifact_ids]
-        atoms = {u["atom_id"] for a in inputs if a["kind"] == "candidate"
-                 for u in a["data"]["material_uses"]}
+        atoms = ({u["atom_id"] for a in inputs if a["kind"] == "candidate"
+                  for u in a["data"]["material_uses"]} if task.work_kind != "revise_candidate" else set())
         view = self._evidence_view(db, task.target_id, atoms)
         ids = set(task.input_artifact_ids) | set(historical_ids) | set(view.artifact_ids) | set(view.pending_ids) | set(view.counterevidence_ids)
         # Include original feedback and its affected versions as explicit history.
         historical = set(historical_ids)
+        dependency_findings = []
+        if task.work_kind == "revise_candidate":
+            stale_candidates = [a for a in inputs if a["kind"] == "candidate" and not a["current"]]
+            if stale_candidates:
+                historical.update(a["artifact_id"] for a in inputs if not a["current"])
+                for candidate in stale_candidates:
+                    for cause in db.execute("SELECT cause_id,reason FROM proposal_invalidations WHERE run_id=? AND artifact_id=?", (self.run_id, candidate["artifact_id"])):
+                        dependency_findings.append(ReviewFinding(key="dependency-" + digest([candidate["artifact_id"], cause[0]])[:16],
+                            artifact_id=candidate["artifact_id"], locations=("material_uses", "mechanism", "scope"),
+                            reason="Kernel dependency fact (not a scientific verdict): " + cause[1],
+                            required_change="Re-read the current source versions and revise the affected use or claim; independent scientific reassessment is required."))
+                pending = list(historical)
+                while pending:
+                    key = pending.pop()
+                    if not self._is_proposal(db, key): continue
+                    for row in db.execute("SELECT dependency_id FROM proposal_dependencies WHERE run_id=? AND artifact_id=? AND kind='artifact'", (self.run_id, key)):
+                        if row[0] not in historical:
+                            historical.add(row[0]); pending.append(row[0])
+                # A current source is still eligible evidence even when also
+                # encountered through an earlier comparison's history.
+                historical.difference_update(view.artifact_ids)
         for key in tuple(historical):
             record = self._any_artifact(db, key)
             for finding in record["data"].get("findings", ()):
@@ -109,7 +130,16 @@ class ProposalContext:
             review_artifact_ids=task.input_artifact_ids if task.role == "reviewer" else (),
             allowed_providers=(), query_terms=(), input_token_limit=settings.get("proposal_input_limit", 256000),
             output_token_limit=16000, problem=ProblemAnchor.model_validate(goal["problem"]), evidence_view=view,
-            design_brief=brief, finding_ids=tuple(dict.fromkeys(findings)), historical_artifact_ids=tuple(sorted(historical)))
+            design_brief=brief, finding_ids=tuple(dict.fromkeys((*findings, *(f.key for f in dependency_findings)))),
+            historical_artifact_ids=tuple(sorted(historical)), dependency_findings=tuple(dependency_findings))
+
+    def _live_source_reads(self, db, package, records, reads):
+        historical, live = set(), set()
+        for identity, record in records.items():
+            spans = {r["span_id"] for r in record.get("source_reads", record.get("dependencies", ()))}
+            if not self._is_proposal(db, identity): spans.update(self._artifact_spans(db, identity))
+            (historical if identity in package.historical_artifact_ids else live).update(spans)
+        return tuple(r for r in reads if r.span_id not in historical - live)
 
     def _prepared_artifact_coverage(self, db, task, call_ids, reads):
         found, spans, packages = set(), set(), []

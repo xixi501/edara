@@ -49,18 +49,8 @@ def validate_json_shape(value, schema: dict, location: str = "$", *, depth: int 
             validate_json_shape(item, schema["items"], f"{location}[{index}]", depth=depth + 1)
 
 
-def check_json_resource(raw: bytes, expected_sha256: str, *, visibility: str,
-                        consumer: str, schema: dict, purpose: str) -> dict:
-    """Inspect supplied bytes only; do not open another role's blob or mutate it."""
-    access = {"executor": {"executor", "worker"}, "worker": {"worker"},
-              "subject": {"subject"}, "evaluator": {"evaluator", "executor", "worker", "subject"}}
-    if consumer not in access or visibility not in access[consumer]:
-        raise FrameworkError("unauthorized_resource", "Resource visibility excludes this consumer.")
-    actual = hashlib.sha256(raw).hexdigest()
-    if actual != expected_sha256:
-        raise FrameworkError("corrupt_resource", "Resource bytes differ from the frozen hash.")
-    if purpose not in {"environment_preparation", "smoke", "pilot", "study", "analysis"}:
-        raise FrameworkError("invalid_resource", "Resource check requires an explicit supported purpose.")
+def strict_json(raw: bytes):
+    """Reject duplicate properties, NaN/Infinity and overflowing JSON exponents."""
     def reject_constant(value):
         raise ValueError("Non-finite JSON number " + value)
     def finite_float(value):
@@ -76,10 +66,25 @@ def check_json_resource(raw: bytes, expected_sha256: str, *, visibility: str,
             result[key] = value
         return result
     try:
-        value = json.loads(raw, parse_constant=reject_constant, parse_float=finite_float,
-                           object_pairs_hook=unique_object)
+        return json.loads(raw, parse_constant=reject_constant, parse_float=finite_float,
+                          object_pairs_hook=unique_object)
     except (ValueError, UnicodeDecodeError) as exc:
         raise FrameworkError("invalid_resource", "Resource is not strict JSON.") from exc
+
+
+def check_json_resource(raw: bytes, expected_sha256: str, *, visibility: str,
+                        consumer: str, schema: dict, purpose: str) -> dict:
+    """Inspect supplied bytes only; do not open another role's blob or mutate it."""
+    access = {"executor": {"executor", "worker"}, "worker": {"worker"},
+              "subject": {"subject"}, "evaluator": {"evaluator", "executor", "worker", "subject"}}
+    if consumer not in access or visibility not in access[consumer]:
+        raise FrameworkError("unauthorized_resource", "Resource visibility excludes this consumer.")
+    actual = hashlib.sha256(raw).hexdigest()
+    if actual != expected_sha256:
+        raise FrameworkError("corrupt_resource", "Resource bytes differ from the frozen hash.")
+    if purpose not in {"environment_preparation", "smoke", "pilot", "study", "analysis"}:
+        raise FrameworkError("invalid_resource", "Resource check requires an explicit supported purpose.")
+    value = strict_json(raw)
     validate_json_shape(value, schema)
     return {"ready": True, "sha256": actual, "size_bytes": len(raw), "visibility": visibility,
             "consumer": consumer, "purpose": purpose,

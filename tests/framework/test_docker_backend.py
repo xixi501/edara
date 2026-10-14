@@ -1,4 +1,5 @@
 """Real Docker tests. A frozen prepared image is required, never downloaded here."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -49,9 +50,12 @@ def backend(tmp_path, config):
     yield value
     # Keep raw outputs and SQLite facts. Remove only this test's stopped containers.
     with value._transaction() as db:
-        ids = [row[0] for row in db.execute("SELECT container_id FROM jobs WHERE container_id IS NOT NULL")]
+        ids = [row[0] for row in db.execute("SELECT COALESCE(container_id,name) FROM jobs")]
     for identity in ids:
-        state = value.client.inspect_container(identity)["State"]["Status"]
+        actual = value._inspect(identity)
+        if actual is None:
+            continue
+        state = actual["State"]["Status"]
         if state in {"created", "exited", "dead"}:
             value.client.remove_container(identity)
     value.close()
@@ -251,3 +255,28 @@ b.start(sys.argv[3])
     assert done.returncode == 81, done.stderr
     assert backend.start(req.job_key).status == "unknown"
     assert backend.client.inspect_container(backend._row(req.job_key)["container_id"])["State"]["Status"] == "created"
+
+
+@pytest.mark.parametrize("raw", ['{"value":1e999}', '{"value":1,"value":2}', '[1,2]', 'not-json'])
+def test_invalid_result_keeps_original_bytes_and_execution_fact(backend, config, raw):
+    code = "import sys\nfrom pathlib import Path\nPath(sys.argv[2]).write_text(" + repr(raw) + ")\n"
+    req = request(config, code=code)
+    backend.prepare(req)
+    result = finish(backend, req)
+    assert result.observation.status == "succeeded"
+    assert result.output is None
+    assert result.observation.diagnostic.startswith("Invalid result JSON")
+    assert base64.b64decode(result.files["result.json"]) == raw.encode()
+    assert backend.collect(req.job_key) == result
+
+
+def test_corrupt_runner_facts_are_archived(backend, config):
+    req = request(config)
+    backend.prepare(req)
+    started = backend.start(req.job_key)
+    backend.client.wait(started.job_id, timeout=20)
+    (backend._directory(backend._row(req.job_key)) / "output" / "runner.json").write_bytes(b"bad-facts")
+    result = backend.collect(req.job_key)
+    assert result.output == {"value": 6}
+    assert result.resource_usage["status"] == "invalid"
+    assert base64.b64decode(result.files["runner.json"]) == b"bad-facts"

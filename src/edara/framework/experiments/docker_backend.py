@@ -12,6 +12,7 @@ from edara.artifacts import atomic_write_bytes
 from ..domain.contracts import FrameworkError
 from ..domain.execution import BackendObservation, CollectedOutput, ExecutionRequest
 from ..domain.workspace import AdmissionWait
+from ..resources.checks import strict_json
 from ..resources.docker_environment import DockerConfig, local_client
 from ..resources.files import read_outputs, stage_request
 from ..storage.blobs import canonical, check_root
@@ -229,7 +230,7 @@ class DockerBackend:
             else:
                 status = "unknown"
         observation = old.model_copy(update={"job_id": actual["Id"], "status": status,
-            "exit_code": state.get("ExitCode") if status in TERMINAL else None,
+            "exit_code": state.get("ExitCode") if status in TERMINAL and started else None,
             "cancel_requested": bool(row["cancel_requested"]), "diagnostic": None,
             "facts": {"name": row["name"], "image_id": actual["Image"], "state": state,
                       "host_config": actual["HostConfig"], "mounts": actual.get("Mounts", []),
@@ -295,12 +296,20 @@ class DockerBackend:
         output = None
         if "result.json" in files:
             try:
-                output = json.loads(files["result.json"], parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
+                output = strict_json(files["result.json"])
                 if not isinstance(output, dict):
                     raise ValueError("JSON output must be an object")
-            except (ValueError, UnicodeDecodeError) as exc:
+            except (ValueError, FrameworkError) as exc:
+                output = None
                 observation = observation.model_copy(update={"diagnostic": "Invalid result JSON: " + str(exc)})
-        usage = json.loads(files["runner.json"]) if "runner.json" in files else {"status": "unavailable"}
+        usage = {"status": "unavailable"}
+        if "runner.json" in files:
+            try:
+                usage = strict_json(files["runner.json"])
+                if not isinstance(usage, dict):
+                    raise ValueError("Runner facts must be an object")
+            except (ValueError, FrameworkError) as exc:
+                usage = {"status": "invalid", "diagnostic": str(exc)}
         result = CollectedOutput(observation=observation, output=output,
             stdout=files.get("stdout.txt", b"").decode("utf-8", errors="replace"),
             stderr=files.get("stderr.txt", b"").decode("utf-8", errors="replace"),

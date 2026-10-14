@@ -12,6 +12,7 @@ import pytest
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.providers import live
 from edara.framework.providers.single_action import PROTOCOL
+from edara.framework.literature.parser import FixtureParser
 from edara.framework.runtime.science import execute_science_worker
 from edara.framework.storage.async_calls import AsyncCalls
 from edara.framework.storage.proposal_repository import ProposalRepository
@@ -21,16 +22,23 @@ from test_live_policy_runtime import turn
 from test_live_provider import config
 
 
-def setup_agent(tmp_path, monkeypatch, *, invalid=None):
+def setup_agent(tmp_path, monkeypatch, *, invalid=None, source=False, summarize=False, repair=False):
     frozen = config()
     models = {role: profile.model_copy(update={"tool_protocol": PROTOCOL}) if role in {"evidence", "design", "reviewer"}
               else profile for role, profile in frozen.models.items()}
     monkeypatch.setattr(test_live_execution, "config", lambda: frozen.model_copy(update={"models": models}))
     # This transport fixture returns no PDF candidates. Do not require a local
     # parser installation, and fail if an unexpected acquisition reaches it.
-    monkeypatch.setattr("edara.framework.literature.parser.DoclingParser", lambda **kwargs: SimpleNamespace(
+    pdf = b"%PDF-1.7\nExplicit offline parsed-text fixture.\n%%EOF"
+    parser = FixtureParser({pdf: "Reported mechanism.\n\nOnly the declared source condition is supported.\n\nOther conditions remain unknown."})
+    monkeypatch.setattr("edara.framework.literature.parser.DoclingParser", lambda **kwargs: parser if source else SimpleNamespace(
         parse=lambda _: pytest.fail("This empty-search fixture must not parse a document")))
     repo, _, clock = test_live_execution.live_workspace(tmp_path, monkeypatch)
+    if summarize:
+        with repo.workspace.transaction() as db:
+            saved = json.loads(db.execute("SELECT data FROM questions WHERE run_id=?", (repo.run_id,)).fetchone()[0])
+            saved.update(summary_trigger=4, summary_keep=2)
+            db.execute("UPDATE questions SET data=? WHERE run_id=?", (json.dumps(saved), repo.run_id))
     monkeypatch.setenv("EDARA_TEST_LIVE_KEY", "explicit-dummy-fixture")
     requests = []
     client = httpx.AsyncClient
@@ -39,14 +47,35 @@ def setup_agent(tmp_path, monkeypatch, *, invalid=None):
         requests.append(request)
         clock.advance()
         if request.url.host == "export.arxiv.org":
-            return httpx.Response(200, stream=httpx.ByteStream(b'<feed xmlns="http://www.w3.org/2005/Atom"/>'))
+            feed = ('<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2601.00001v1</id>'
+                    '<title>Explicit source fixture</title><summary>A bounded mechanism report.</summary>'
+                    '<link title="pdf" href="https://arxiv.org/pdf/2601.00001v1" type="application/pdf"/>'
+                    '</entry></feed>') if source else '<feed xmlns="http://www.w3.org/2005/Atom"/>'
+            return httpx.Response(200, stream=httpx.ByteStream(feed.encode()))
+        if request.url.host == "arxiv.org":
+            return httpx.Response(200, stream=httpx.ByteStream(pdf), headers={"content-type": "application/pdf"})
         assert request.url.host == "models.example.org"
         body = json.loads(request.content)
         try:
             first = json.loads(body["messages"][0]["content"])
         except ValueError:
             first = {}
-        if first.get("protocol") != PROTOCOL:
+        if body["messages"][0]["content"].startswith("Summarize working history only"):
+            assert "tools" not in body and all("tool_calls" not in m and m["role"] != "tool" for m in body["messages"])
+            receipts = {}
+            for message in body["messages"]:
+                text = message["content"]
+                try:
+                    data = json.loads(text)
+                except ValueError:
+                    marker = text.find('{"kind": "working_memory"')
+                    data = json.JSONDecoder().raw_decode(text[marker:])[0] if marker >= 0 else {}
+                if isinstance(data, dict) and data.get("type") == "tool_result":
+                    receipts[data["call_id"]] = data
+                if isinstance(data, dict) and data.get("kind") == "working_memory":
+                    receipts.update({item["call_id"]: item for item in data["tool_results"]})
+            content = {"kind": "working_memory", "tool_results": list(receipts.values())}
+        elif first.get("protocol") != PROTOCOL:
             content = {"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": ["method"],
                        "reason": "The question needs source evidence."}
         else:
@@ -66,9 +95,21 @@ def setup_agent(tmp_path, monkeypatch, *, invalid=None):
                 assert not json.loads(results[-1]["content"])["documents"]
                 content = {"tool": "search", "arguments": {"provider": "arxiv", "query": "3D language field modeling"}}
             else:
-                assert results[-1]["tool"] == "search" and not json.loads(results[-1]["content"])["candidates"]
-                content = {"tool": "ScienceDraft", "arguments": {"kind": "acquire",
-                    "text": "The authorized search returned no candidates; the evidence gap remains open."}}
+                last = results[-1]
+                data = json.loads(last["content"]) if last["content"].startswith("{") else {}
+                if source and last["tool"] == "search":
+                    assert data["candidates"]
+                    content = {"tool": "acquire", "arguments": {"search_id": data["search_id"], "candidate_index": 0}}
+                elif source and last["tool"] == "acquire":
+                    assert data["status"] == "parsed"
+                    content = {"tool": "read_span", "arguments": {"span_id": data["spans"][0]["span_id"]}}
+                else:
+                    correcting = body["messages"][-1]["content"].startswith("One explicit format correction")
+                    assert correcting or last["tool"] == ("read_span" if source else "search")
+                    content = {"tool": "ScienceDraft", "arguments": {
+                        "kind": "ACQUIRE" if repair and not correcting else "acquire",
+                        "text": "The source remains bounded; the evidence gap remains open." if source else
+                            "The authorized search returned no candidates; the evidence gap remains open."}}
         value = {"model": body["model"], "choices": [{"finish_reason": "stop", "message": {
             "role": "assistant", "content": json.dumps(content), "reasoning_content": "opaque-protocol-fixture"}}],
             "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}}
@@ -151,3 +192,72 @@ def test_batch_and_capability_failures_preserve_raw_fee_without_tool_side_effect
     with pytest.raises(FrameworkError) as replay:
         worker(repo, task, AsyncCalls(repo))
     assert replay.value.code == code and len(requests) == 2
+
+
+def test_forced_summary_preserves_single_action_pairs_reads_fees_and_call_ordinals(tmp_path, monkeypatch):
+    repo, task, _, requests = setup_agent(tmp_path, monkeypatch, source=True, summarize=True)
+    reads_during_summary = []
+
+    def audit(boundary, identity):
+        if boundary == "after_response_saved" and "/summary/" in identity:
+            reads_during_summary.append(tuple(repo.science_reads(task.task_id)))
+
+    calls = AsyncCalls(repo, fault=audit)
+    result = worker(repo, task, calls)
+    rows = calls.rows()
+    models = [row for row in rows if row["task_id"] == task.task_id and row["kind"] == "model"]
+    summaries = [row for row in rows if row["kind"] == "summary"]
+    assert [row["operation_id"] for row in models] == [task.task_id + f"/worker/{index}" for index in range(5)]
+    assert [row["response"]["data"]["tool_calls"][0]["name"] for row in models] == ["catalog", "search", "acquire", "read_span", "ScienceDraft"]
+    assert summaries and any(reads_during_summary)
+    assert result.read_set and tuple(repo.science_reads(task.task_id)) == result.read_set
+    assert all({read.span_id for read in reads} <= {read.span_id for read in result.read_set} for reads in reads_during_summary)
+    for row in summaries:
+        prepared = row["request"]["prepared_call"]
+        assert prepared["response_protocol"] == "native" and "tools" not in prepared["body"]
+        assert all(m["role"] != "tool" and "tool_calls" not in m for m in prepared["body"]["messages"])
+        assert row["raw_response"] and row["send_count"] == 1 and row["cost_microusd"] == 140
+    last_wire = models[-1]["request"]["prepared_call"]["body"]["messages"]
+    assert any("working_memory" in message["content"] for message in last_wire)
+    assert all(row["send_count"] == 1 for row in rows)
+    assert calls.ledger.summary()["spent_microusd"] == 140 * (1 + len(models) + len(summaries))
+    receipt = repo.submit(task, result)
+    before_reads, before_rows, before_http = repo.science_reads(task.task_id), calls.rows(), len(requests)
+    assert worker(repo, task, calls) == result and repo.submit(task, result) == receipt
+    assert calls.rows() == before_rows and len(requests) == before_http and repo.science_reads(task.task_id) == before_reads
+
+
+@pytest.mark.parametrize("boundary", [None, "after_response_saved", "after_settlement"])
+def test_single_action_draft_correction_keeps_original_protocol_and_consumes_both_responses(tmp_path, monkeypatch, boundary):
+    repo, task, clock, requests = setup_agent(tmp_path, monkeypatch, repair=True)
+    calls = AsyncCalls(repo)
+    if boundary:
+        def crash(at, identity):
+            if at == boundary and identity.endswith("/format-repair"):
+                raise RuntimeError("correction response saved")
+        calls.fault = crash
+        with pytest.raises(RuntimeError, match="correction response saved"):
+            worker(repo, task, calls)
+        repo = ProposalRepository(Workspace(repo.workspace.root, clock=clock), repo.run_id)
+        task, calls = repo.task(task.task_id), AsyncCalls(repo)
+    result = worker(repo, task, calls)
+    original_id, repaired_id = task.task_id + "/worker/2", task.task_id + "/worker/2/format-repair"
+    original, repaired = calls.ledger.row(original_id), calls.ledger.row(repaired_id)
+    assert original["response"]["data"]["tool_calls"][0]["args"]["kind"] == "ACQUIRE"
+    assert repaired["response"]["data"]["tool_calls"][0]["args"]["kind"] == "acquire"
+    assert all(row["request"]["prepared_call"]["response_protocol"] == PROTOCOL for row in (original, repaired))
+    assert all(row["raw_response"] and row["send_count"] == 1 and row["cost_microusd"] == 140 for row in (original, repaired))
+    correction_wire = repaired["request"]["prepared_call"]["body"]
+    assert "tools" not in correction_wire and all("tool_calls" not in message and message["role"] != "tool" for message in correction_wire["messages"])
+    assert original["response"]["data"]["content"] in [message["content"] for message in correction_wire["messages"]]
+    assert any("Validation failed before tool execution" in message["content"] for message in correction_wire["messages"])
+    receipt = repo.submit(task, result)
+    assert receipt.status == "recorded"
+    with repo.workspace.connection() as db:
+        consumed = {row[0] for row in db.execute("SELECT operation_id FROM consumption WHERE run_id=?", (repo.run_id,))}
+        assert {original_id, repaired_id} <= consumed
+        assert db.execute("SELECT COUNT(*) FROM format_repairs WHERE task_id=?", (task.task_id,)).fetchone()[0] == 1
+    before = calls.rows()
+    assert worker(repo, task, calls) == result and repo.submit(task, result) == receipt
+    assert calls.rows() == before and len(requests) == 6
+    assert calls.ledger.summary()["spent_microusd"] == 700

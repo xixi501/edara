@@ -91,9 +91,9 @@ def decode(response, *, tools, operation_id, raw_body_sha256):
                               "raw_body_sha256": raw_body_sha256, "operation_id": operation_id}})
 
 
-def project_messages(messages, tools):
+def project_messages(messages, tools, *, include_contract=True):
     """Keep original assistant JSON; expose only completed matching tool results."""
-    projected = [instruction(tools)]
+    projected = [instruction(tools)] if include_contract else []
     known = {}
     for message in messages:
         if not isinstance(message.content, str):
@@ -108,8 +108,12 @@ def project_messages(messages, tools):
             if message.tool_calls:
                 if len(message.tool_calls) != 1 or message.response_metadata.get("response_protocol") != PROTOCOL:
                     raise FrameworkError("invalid_model_history", "Single-action history requires one recorded decoded call")
-                selected = envelope(message.content, tools)
                 call = message.tool_calls[0]
+                # Summary calls have no current execution tools. The historical
+                # name comes from the recorded decoded call; this grants no new
+                # authority and only verifies its original JSON representation.
+                history_tools = tools if include_contract else [{"function": {"name": call["name"]}}]
+                selected = envelope(message.content, history_tools)
                 expected = call_id(message.response_metadata.get("operation_id"), message.response_metadata.get("raw_body_sha256"))
                 if (call["id"] != expected or call["name"] != selected["tool"] or call["args"] != selected["arguments"]
                         or call["id"] in known):
@@ -132,6 +136,6 @@ def project_messages(messages, tools):
             raise FrameworkError("unsupported_model_input", "Unsupported single-action history message")
     if known:
         raise FrameworkError("invalid_model_history", "A single-action tool call has no recorded result")
-    if len(projected) == 1:
+    if len(projected) == int(include_contract):
         raise FrameworkError("invalid_model_input", "A model request requires messages")
     return projected

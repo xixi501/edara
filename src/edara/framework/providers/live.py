@@ -123,6 +123,12 @@ def prepare_call(profile: ModelProfile, messages, tools, *, output_limit=None, p
         options.pop("parallel_tool_calls", None)
         options["response_format"] = {"type": "json_object"}
         wire_messages = project_messages(messages, converted)
+    elif any(isinstance(message, AIMessage) and message.response_metadata.get("response_protocol") == "single_action_json/v1"
+             for message in messages):
+        from .single_action import project_messages
+        # Summarization consumes worker history but returns ordinary text. Its
+        # lack of output tools must not turn derived calls into native history.
+        wire_messages = project_messages(messages, converted, include_contract=False)
     else:
         wire_messages = _messages(messages)
     if protocol == "native" and profile.model_family.casefold() == "deepseek":

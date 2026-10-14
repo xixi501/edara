@@ -197,13 +197,20 @@ class CompileReceipt(Contract):
     diagnostic: str | None = None
 
 
+class ReportDeliveryBinding(Contract):
+    target_id: str
+    snapshot_id: str
+    report_id: str | None
+    report_review_id: str | None
+    document_review: Literal["accepted", "rejected", "insufficient", "not_reviewed"]
+    compile_status: Literal["succeeded", "failed", "not_run"]
+
+
 class ResearchDeliveryManifest(Contract):
     schema_version: Literal["edara.research-delivery/v1"] = "edara.research-delivery/v1"
     run_id: str
     delivery_id: str
-    snapshot_id: str
-    report_id: str | None
-    report_review_id: str | None
+    reports: tuple[ReportDeliveryBinding, ...] = Field(min_length=1)
     scientific_states: dict[str, dict]
     document_review: Literal["accepted", "rejected", "insufficient", "not_reviewed"]
     compile_status: Literal["succeeded", "failed", "not_run"]

@@ -5,7 +5,7 @@ from ..domain.contracts import FrameworkError, ResourceScope
 from ..domain.proposal import ArtifactRead
 from ..domain.reporting import REPORT_KINDS, ReportTaskPackage
 from ..domain.science import ReadRecord
-from ..domain.workspace import Assignment, ScopedBlob
+from ..domain.workspace import Assignment, ScopedBlob, Receipt
 from .proposal_repository import ProposalRepository
 from .study_repository import StudyRepository
 from .report_snapshots import freeze_report_inputs, get_snapshot, scope_fingerprint, snapshot_current
@@ -17,6 +17,23 @@ from .workspace import dump
 
 class ReportingMixin(ReportSubmission):
     reporting = True
+
+    def report_failure(self, task_id, code, message):
+        task = self.task(task_id)
+        if code != "stale_dependency" or task.work_kind not in REPORT_KINDS:
+            return super().report_failure(task_id, code, message)
+        with self.workspace.transaction() as db:
+            if self._receipt(db, task_id) is not None: return
+            received = tuple(r[0] for r in db.execute(
+                "SELECT operation_id FROM operations WHERE run_id=? AND task_id=? AND response_ref IS NOT NULL "
+                "AND phase IN ('received','received_unsettled') ORDER BY rowid", (self.run_id, task_id)))
+            body = {"kind": "stale_execution", "reason": message, "partial_response_ids": list(received)}
+            receipt = Receipt(commit_id=task_id + ":result", run_id=self.run_id, task_id=task_id,
+                target_id=task.target_id, status="stale", content=self.blobs.put(body), dependencies=(), reason=message)
+            db.execute("INSERT INTO commits VALUES (?,?,?,?,?,?)", (self.run_id, receipt.commit_id,
+                task_id, task.target_id, digest(body), dump(receipt)))
+            if received: self._consume(db, task_id, received, receipt.commit_id)
+            self._event(db, task_id, "stale", receipt.commit_id)
 
     def _report_session(self, db, target_id, snapshot_id=None):
         query = "SELECT snapshot_id,data FROM report_sessions WHERE run_id=? AND json_extract(data,'$.target_id')=?"

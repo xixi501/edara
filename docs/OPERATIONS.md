@@ -27,6 +27,8 @@ Policy 的实际请求携带从当前合法行动生成的 `oneOf` 契约；客�
 
 科学 worker 的 final schema 同时绑定已授权 `work_kind`：`acquire` 仅报告材料取得和读取情况；原子、陈述、关系由独立 `extract` 任务产生，审查结论由 `review` 任务产生。越权内容完整保留为失败，不删除字段冒充合法草稿，也不消耗仅用于格式错误的修复额度。格式错误返回具体字段路径，最终仍通过原 `ScienceDraft` 和统一提交接口检查。
 
+Reviewer 的待审对象视图给出程序派生的 `required_source_span_ids`；关系的要求是其原子和陈述两端引用的并集。每项 `ReviewItem.span_ids` 须完整申报该范围，且只能引用实际送入任务的正文；顶层草稿引用和作者的执行依赖不能替代逐项申报。该规则同样适用于拒绝与依据不足。视图不写入科学制品，也不生成读取或审查事实；漏报仍由原提交检查拒绝，不自动补成通过。
+
 Proposal 的 final schema 同样按任务类型要求精确对象：作者返回候选／Method／Plan，Reviewer 只返回对应 assessment／comparison／review；其他对象字段必须省略或为 null。`MaterialUse.atom_id` 指受审原子，`evidence_ids` 只指受审 statement／relation 制品，不能填原文 SpanRef、来源 ID 或原子自身。判断值使用契约中的原词，例如 `no_interaction`，理由写在独立字段。错误引用和失败审查不会自动映射或补成通过，旧停止记录继续保留。
 
 默认 `status` 不输出真实请求、原始响应或思考内容，避免私有评价输入和未过滤检索内容进入生成侧。原账本保留完整记录。报告工程已通过独立验收，真实 Proposal 仍以实际产物和外评记录判断，不能用预检或工程测试代替。

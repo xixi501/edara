@@ -17229,7 +17229,9 @@
           "tests/framework/test_live_literature_authorization.py::test_failed_candidate_does_not_exhaust_metadata_registration_before_fulltext",
           "tests/framework/test_live_literature_authorization.py::test_live_ledger_atomically_claims_last_fulltext_slot_and_unknown_cannot_resend",
           "tests/framework/test_fulltexts.py::test_saved_raw_exit_backfills_without_resending_or_changing_old_scientific_facts",
-          "tests/framework/test_literature_directory.py::test_directory_reference_alone_cannot_authorize_an_extraction_submission"
+          "tests/framework/test_literature_directory.py::test_directory_reference_alone_cannot_authorize_an_extraction_submission",
+          "tests/framework/test_review_source_coverage.py::test_actual_requests_carry_each_required_set_but_gate_still_checks_each_declaration",
+          "tests/framework/test_review_source_coverage.py::test_saved_review_response_recovery_preserves_coverage_verdicts_and_fees"
         ],
         "historical_backtest": {
           "applicable": false,

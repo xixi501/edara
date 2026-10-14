@@ -377,7 +377,14 @@
       ],
       "model_send_count": 28,
       "received_model_responses": 27,
-      "outcome_unknown_count": 0
+      "outcome_unknown_count": 0,
+      "coverage_diagnostic": {
+        "file": "verification/p333-stage6-review-coverage-attempt8.json",
+        "sha256": "bf7fdbb3de1dd67669a7ecf0c869d3e365e5c80c8078f057789e5f72349cc762",
+        "all_required_spans_actually_read": true,
+        "relation_items_with_incomplete_declarations": 4,
+        "accepted_review_records": 0
+      }
     }
   ],
   "budget_microusd": {
@@ -434,6 +441,20 @@
       "file": "p333-stage6-fulltext-metadata-25.xml",
       "sha256": "0ab1ebac9f020f41e140f37e3102b701004d9476b86e73fcc2aa01c40dcc96c6",
       "passed": 15
+    },
+    {
+      "file": "p333-stage6-review-coverage-1.xml",
+      "sha256": "63704d370c4e166f28e36b51e3d32618019526307e12b2baf5c8db51f6958b80",
+      "passed": 24,
+      "source_commit": "71a1a13a95715df6e1ef33718f970d398f82ac85",
+      "scope": "isolated repair worktree"
+    },
+    {
+      "file": "p333-stage6-review-coverage-integrated-26.xml",
+      "sha256": "02761ea971a332fb613f4d643d422633899a7253256f7588374e7b0288612990",
+      "passed": 5,
+      "source_commit": "c0a10ef",
+      "scope": "main integration"
     }
   ]
 }

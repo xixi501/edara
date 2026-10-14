@@ -17328,7 +17328,7 @@
       "expected_behavior": "One new development case, live retrieval and models, 24 USD generation plus 6 USD evaluation within 30 USD total; no scientific experiment or old-run resumption.",
       "feature_id": "P333-X6-W1",
       "implementation": {
-        "boundary": "Explicit frozen live roles, current-offer Policy schema, versioned single-action JSON worker encoding over real create_agent typed tools, raw capture before decoding, shared 24/6/30 USD budget, one bounded format correction and private independent evaluation.",
+        "boundary": "Explicit frozen live roles, current-offer Policy schema, versioned single-action JSON worker encoding over real create_agent typed tools, raw capture before decoding, shared 24/6/30 USD budget, one bounded format correction and private independent evaluation. Task-scoped Proposal final schemas and explicit reviewed-artifact reference types; a material atom cannot stand in for its own evidence and raw span IDs cannot replace reviewed statement/relation IDs. Prior draft failures remain immutable.",
         "commits": [],
         "paths": [
           "src/edara/framework/domain/live.py",
@@ -17339,7 +17339,10 @@
           "src/edara/framework/storage/format_repair.py",
           "src/edara/framework/storage/live_calls.py",
           "src/edara/framework/domain/science_output.py",
-          "src/edara/framework/runtime/host.py"
+          "src/edara/framework/runtime/host.py",
+          "src/edara/framework/domain/proposal.py",
+          "src/edara/framework/design/rules.py",
+          "src/edara/framework/runtime/proposal.py"
         ]
       },
       "non_goals": [

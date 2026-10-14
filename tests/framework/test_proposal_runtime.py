@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -120,13 +121,16 @@ def test_composition_uses_source_bound_independence_and_checks_both_directions()
 
 
 def test_linked_repair_changes_information_boundary_and_propagates_plan():
+    from edara.framework.design.rules import validate_review
     settings = package("proposal_linked_repair")
     record = candidate("candidate", settings, [atom(), evidence()])
     check = assessment(record, settings)
     method = {"artifact_id": "method", "kind": "method", "data": generate("method", settings, [record])["method"]}
     plan = {"artifact_id": "plan", "kind": "plan", "data": generate("plan", settings, [record, check, method])["plan"]}
     review = {"artifact_id": "review", "kind": "proposal_review", "data": generate("review_proposal", settings, [record, method, plan])["review"]}
+    validate_review(review["data"], {"candidate", "method", "plan"})
     assert review["data"]["findings"][0]["key"] == "test_information_leak"
+    assert {f["criterion_id"] for f in review["data"]["findings"]} == {"bas-02", "dat-02", "val-01"}
     revised = generate("revise_proposal", settings, [record, check, method, plan, review])
     assert "training observations only" in revised["method"]["information_boundary"]
     assert revised["method"]["information_boundary"] in revised["plan"]["data_uses"]
@@ -134,6 +138,35 @@ def test_linked_repair_changes_information_boundary_and_propagates_plan():
     assert revised["revision"]["original_ids"] == ["method", "plan"]
     assert revised["candidate"] is None
     assert len(review["data"]["rubrics"]) == 14
+
+
+def test_linked_profile_repairs_every_negative_rubric_finding_once(tmp_path):
+    from edara.framework.domain.workspace import AccountLimits
+    from edara.framework.runtime.host import run
+    from edara.framework.storage.async_calls import AsyncCalls
+    from edara.framework.storage.workspace import Workspace
+    workspace = Workspace.create(tmp_path / "workspace")
+    workspace.create_campaign("linked", 100000)
+    workspace.configure_account("fake", AccountLimits())
+    repo = workspace.create_run("proposal_linked_repair", "linked")
+    calls = AsyncCalls(repo)
+    result = asyncio.run(run(repo, calls))
+    assert not repo.observe().blocked_task_ids, result.get("failures")
+    proposal = repo.observe().research[0]["proposal"]
+    assert proposal["manifest"]["status"] == "accepted"
+    assert proposal["manifest"]["experiment_status"] == "not_run"
+    assert proposal["proposal_revision_used"]
+    assert not proposal["candidate_revision_used"]
+    assert len([task for task in repo.tasks() if task.work_kind == "revise_proposal"]) == 1
+    reviews = [record for record in repo.inspect("proposal") if record["kind"] == "proposal_review"]
+    assert len(reviews) == 2
+    initial_keys = {finding["key"] for finding in reviews[0]["data"]["findings"]}
+    assert initial_keys == {"test_information_leak", "comparison_information_leak", "verification_information_leak"}
+    assert set(reviews[1]["data"]["resolved_finding_keys"]) == initial_keys
+    assert reviews[1]["data"]["findings"] == []
+    before = calls.rows()
+    asyncio.run(run(repo, calls, resume=True))
+    assert calls.rows() == before
 
 
 def test_independent_reassessment_keeps_original_finding_until_scope_really_changes():

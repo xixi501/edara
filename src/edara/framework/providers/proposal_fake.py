@@ -287,6 +287,15 @@ def _review(records, package):
                  "Preprocessing sees test observations before partitioning, so the advertised held-out comparison is not independent.",
                  "Fit preprocessing on training observations only and propagate that boundary to Plan.data_uses.", "dat-02")]
                 if leakage else [])
+    if leakage:
+        findings.extend((
+            _finding(method["artifact_id"], "comparison_information_leak", ["information_boundary"],
+                "The comparison advertises held-out evaluation while its preprocessing has already used test observations.",
+                "Fit preprocessing on training observations only so the declared comparison information boundary can be checked.", "bas-02"),
+            _finding(plan["artifact_id"], "verification_information_leak", ["data_uses"],
+                "The Plan inherits preprocessing on all observations, so its held-out data cannot provide the promised independent verification.",
+                "Propagate training-only preprocessing to the Plan's data uses and reserve held-out observations for verification.", "val-01"),
+        ))
     if mechanism_change:
         findings.append(_finding(candidate["artifact_id"], "candidate_mechanism_changed", ["mechanism", "material_uses"],
             "The expanded method no longer preserves the selected mechanism or material adaptation.",
@@ -335,8 +344,6 @@ def _review(records, package):
         "val-02": "Unknown conditions retain full verification obligations and result-dependent stop or revision rules: " + "; ".join(plan["data"]["stopping_rules"]),
     }
     failed = {f["criterion_id"] for f in findings}
-    if leakage:
-        failed.update(("bas-02", "val-01"))
     resolved = sorted({f["key"] for f in prior_findings} - {f["key"] for f in findings})
     return {"candidate_id": method["data"]["candidate_id"], "method_id": method["artifact_id"], "plan_id": plan["artifact_id"],
             "rubrics": [{"criterion_id": criterion, "applicability": "applicable",

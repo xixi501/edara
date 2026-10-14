@@ -1,8 +1,9 @@
-"""Independent local HTTP fixture with durable reception and result facts.
+"""Explicit local-only test Subject service with durable reception/result facts.
 
 The process reads one JSON control command per stdin line. A blocked response is
 released by {"action":"release","request_id":N}; no sleep establishes ordering.
 Every received request is inserted, including repeated identical wire bytes.
+Start explicitly with python -m edara.framework.providers.subject_fixture.
 """
 from __future__ import annotations
 

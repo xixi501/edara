@@ -9,7 +9,6 @@ import sqlite3
 import subprocess
 import sys
 import threading
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
@@ -23,7 +22,7 @@ from offline_guard import allow_fixture_endpoint
 class FixtureProcess:
     def __init__(self, root, mode="normal"):
         self.database = root / "receipts.sqlite"
-        self.process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("subject_fixture_server.py")),
+        self.process = subprocess.Popen([sys.executable, "-m", "edara.framework.providers.subject_fixture",
                                          "--database", str(self.database), "--mode", mode],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                         text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

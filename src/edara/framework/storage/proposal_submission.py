@@ -158,7 +158,8 @@ class ProposalSubmission:
                             raise FrameworkError("unreviewed_resolution", "Resolved findings require independent resolution reasons")
                     put("proposal_review", draft.review.model_dump(mode="json"))
                 self._refresh_proposal_invalidations(db, task.task_id + ":result")
-                if draft.kind == "review_proposal": self._save_manifest(db, task, task.target_id)
+                if draft.kind in {"method", "plan", "revise_proposal", "review_proposal"}:
+                    self._save_manifest(db, task, task.target_id)
             goal = self._goal(db, task.target_id)
             goal["no_progress"] = 0 if created else goal.get("no_progress", 0) + 1
             db.execute("UPDATE proposal_goals SET data=? WHERE run_id=? AND target_id=?", (dump(goal), self.run_id, task.target_id))

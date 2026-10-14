@@ -211,8 +211,10 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
                 comparison = self._any_artifact(db, draft.comparison_id)
                 candidate = self._any_artifact(db, draft.selected_candidate_id)
                 selected_task = root.model_copy(update={"target_id": candidate["target_id"], "subject_id": candidate["target_id"] + ":proposal"})
-                self._put_proposal(db, selected_task, "selection", {"comparison_id": draft.comparison_id,
+                selection_id = self._put_proposal(db, selected_task, "selection", {"comparison_id": draft.comparison_id,
                     "candidate_id": draft.selected_candidate_id, "reason": draft.reason}, dependencies=(draft.comparison_id, draft.selected_candidate_id))
+                self._save_manifest(db, root, candidate["target_id"])
+                self._event(db, root.task_id, "control", selection_id)
             elif draft.action == "stop":
                 if actual.pending_task_ids: raise FrameworkError("illegal_action", "Pending tasks must finish or be cancelled before stopping")
                 for view in actual.research: self._save_manifest(db, root, view["target_id"])

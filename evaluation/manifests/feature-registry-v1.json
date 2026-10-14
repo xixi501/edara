@@ -16465,9 +16465,7 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_proposal_rules.py",
-          "tests/framework/test_proposal_runtime.py",
-          "tests/framework/test_proposal_storage.py"
+          "tests/framework/test_workspace_contracts.py::test_scoped_assignments_share_question_but_not_subject_and_bind_selection"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -16588,7 +16586,10 @@
       "feature_id": "P333-X4",
       "implementation": {
         "boundary": "New v4 workspaces, deterministic fake scientific models and unexecuted validation plans.",
-        "commits": [],
+        "commits": [
+          "15824641139e2e7f7e0adc8d0d07509a89d95662",
+          "c6055c5f8b1b74fa6e9a40d2385cd759d575a835"
+        ],
         "paths": [
           "src/edara/framework/domain/proposal.py",
           "src/edara/framework/domain/workspace.py",
@@ -16602,7 +16603,10 @@
       "problem": "Evidence faithfulness alone does not establish valid conditions, fair candidate selection or an executable research proposal.",
       "result": null,
       "rollback": {
-        "commits": [],
+        "commits": [
+          "15824641139e2e7f7e0adc8d0d07509a89d95662",
+          "c6055c5f8b1b74fa6e9a40d2385cd759d575a835"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },

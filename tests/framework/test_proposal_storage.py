@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, HumanMessage, message_to_dict, me
 from edara.framework.context import ContextBuilder
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.proposal import ProposalDraft, ProposalResult
+from edara.framework.domain.workspace import DecisionDraft
 from edara.framework.runtime.host import run
 from edara.framework.storage.async_calls import AsyncCalls
 from edara.framework.storage.resources import ResourceLedger
@@ -37,7 +38,7 @@ def completed(tmp_path, name="proposal_supported"):
     return repo, calls, output
 
 
-def pending_candidate(tmp_path):
+def pending_candidate(tmp_path, work_kind="candidate"):
     """Return an actual completed worker response before its scientific submit."""
     repo = proposal_run(tmp_path)
     calls = AsyncCalls(repo)
@@ -48,7 +49,7 @@ def pending_candidate(tmp_path):
 
         async def hook(boundary, task_id):
             task = repo.task(task_id)
-            if task.work_kind != "candidate":
+            if task.work_kind != work_kind:
                 return
             if boundary == "before_worker":
                 if not selected:
@@ -72,6 +73,116 @@ def pending_candidate(tmp_path):
         call_ids=calls.ids(task.task_id))
     assert repo.receipt(task.task_id) is None
     return repo, task, calls, result
+
+
+def decide_recorded(repo, draft):
+    """Record the actual Policy input and response before testing its admission."""
+    observation = repo.observe()
+    with repo.workspace.connection() as db:
+        ordinal = db.execute("SELECT COUNT(*) FROM decisions WHERE run_id=?", (repo.run_id,)).fetchone()[0]
+    task = repo.root_task()
+    context = {"role": "policy", "goal": task.goal, "round_index": ordinal,
+               "observation": observation.model_dump(mode="json"),
+               "legal_actions": repo.legal_actions(observation)}
+    operation = task.task_id + f"/acceptance-decision/{ordinal}"
+    ledger = ResourceLedger(repo)
+    ledger.prepare(operation, task, {"messages": messages_to_dict([
+        HumanMessage(content=json.dumps(context, sort_keys=True))])})
+    assert ledger.claim(operation).status == "granted"
+    ledger.receive(operation, message_to_dict(AIMessage(content=draft.model_dump_json(),
+        response_metadata={"simulation_cost_microusd": 20})), 20)
+    return repo.decide(ordinal, draft, observation, operation)
+
+
+def record_test_judgment(repo, task, result, draft):
+    """An explicit adversarial Reviewer reply uses the real recording boundary."""
+    context = ContextBuilder(repo).build(task)
+    operation = task.task_id + "/acceptance-judgment"
+    ledger = ResourceLedger(repo)
+    ledger.prepare(operation, task, {"messages": messages_to_dict([
+        HumanMessage(content=json.dumps(context, sort_keys=True))])})
+    assert ledger.claim(operation).status == "granted"
+    ledger.receive(operation, message_to_dict(AIMessage(content=draft.model_dump_json(),
+        response_metadata={"simulation_cost_microusd": 20})), 20)
+    return result.model_copy(update={"draft": draft, "call_ids": (*result.call_ids, operation)})
+
+
+@pytest.mark.parametrize("work_kind", ["candidate", "review_proposal"])
+def test_cancel_after_final_response_rejects_submission_and_preserves_cost(tmp_path, work_kind):
+    repo, task, calls, result = pending_candidate(tmp_path, work_kind)
+    original_calls = [row for row in calls.rows() if row["task_id"] == task.task_id]
+    assert original_calls and all(row["response"] and row["cost_microusd"] > 0 for row in original_calls)
+    decide_recorded(repo, DecisionDraft(action="cancel", cancel_task_ids=(task.task_id,),
+        reason="Cancel this exact task after its final response has been durably received"))
+    before = repo.inspect("proposal")
+    receipt = repo.submit(task, result)
+    assert receipt.status == "rejected"
+    assert repo.blobs.get(receipt.content) == result.draft.model_dump(mode="json")
+    assert repo.inspect("proposal") == before
+    assert repo.submit(task, result) == receipt
+    assert repo.inspect("proposal") == before
+    for original in original_calls:
+        after = ResourceLedger(repo).row(original["operation_id"])
+        assert after["response"] == original["response"]
+        assert after["send_count"] == original["send_count"] == 1
+        assert after["cost_microusd"] == original["cost_microusd"]
+        assert after["consumed_by"] == (receipt.commit_id,)
+
+
+def test_complete_comparison_can_request_source_bound_supplement_after_synthesis(tmp_path):
+    repo, task, _, result = pending_candidate(tmp_path, "compare_candidates")
+    assert repo.observe().research[0]["synthesis_current"]
+    comparison = result.draft.comparison
+    affected = comparison.candidate_ids[0]
+    finding = {"key": "compare-measurement-gap", "artifact_id": affected,
+        "locations": ["material_uses.0.claim"], "reason": "The compared claims lack a common measurement calibration source.",
+        "required_change": "Retrieve evidence about whether the score measurement is comparable in the target condition C.",
+        "required_action": "supplement", "blocking": True}
+    value = result.draft.model_dump(mode="json")
+    value["comparison"].update({
+        "recommendation": "supplement", "preferred_candidate_id": None,
+        "findings": [finding], "reasons": [finding["reason"]]})
+    draft = ProposalDraft.model_validate(value)
+    submitted = record_test_judgment(repo, task, result, draft)
+    assert repo.submit(task, submitted).status == "recorded"
+    saved = repo.inspect("comparison")[-1]
+    observed = repo.observe()
+    assert observed.research[0]["synthesis_current"]
+    legal = repo.legal_actions(observed)
+    acquisition = next(a for a in legal if a.get("action") == "dispatch" and a.get("work_kind") == "acquire")
+    decision = decide_recorded(repo, DecisionDraft.model_validate({**acquisition,
+        "reason": "Address the exact jointly reviewed measurement gap"}))
+    supplement = repo.task(decision.task_ids[0])
+    context = ContextBuilder(repo).build(supplement)
+    package = repo.package(supplement)
+    assert saved["artifact_id"] in package.context_artifact_ids
+    gaps = [g for g in package.gaps if affected in g.affected_ids]
+    assert gaps and any(finding["required_change"] in (gap.needed_fact + gap.description) for gap in gaps)
+    original = next(a for a in context["related_artifacts"] if a["artifact_id"] == saved["artifact_id"])
+    assert original["data"]["findings"][0]["reason"] == finding["reason"]
+    assert original["data"]["findings"][0]["required_change"] == finding["required_change"]
+    assert saved["artifact_id"] in {reading.artifact_id for reading in repo.proposal_reads(supplement.task_id)}
+
+
+def test_new_joint_comparison_finding_blocks_only_the_affected_selection(tmp_path):
+    repo, task, _, result = pending_candidate(tmp_path, "compare_candidates")
+    comparison = result.draft.comparison
+    affected, eligible = comparison.candidate_ids
+    finding = {"key": "new-comparison-objection", "artifact_id": affected,
+        "locations": ["alternative_explanations"], "reason": "The first candidate cannot yet distinguish the stated alternative explanation.",
+        "required_change": "Provide a discriminating observation for that candidate before selection.", "blocking": True}
+    value = result.draft.model_dump(mode="json")
+    value["comparison"].update({"preferred_candidate_id": eligible, "findings": [finding]})
+    draft = ProposalDraft.model_validate(value)
+    assert repo.submit(task, record_test_judgment(repo, task, result, draft)).status == "recorded"
+    saved = repo.inspect("comparison")[-1]
+    choices = [a for a in repo.legal_actions(repo.observe()) if a.get("action") == "select"]
+    assert any(a["selected_candidate_id"] == eligible for a in choices)
+    assert all(a["selected_candidate_id"] != affected for a in choices)
+    with pytest.raises(FrameworkError):
+        decide_recorded(repo, DecisionDraft(action="select", comparison_id=saved["artifact_id"],
+            selected_candidate_id=affected, reason="Attempt to select the newly blocked version"))
+    assert repo.inspect("selection") == []
 
 
 def test_selected_exact_version_and_original_conditions_are_preserved(tmp_path):

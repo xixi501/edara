@@ -17028,7 +17028,12 @@
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_stage6_contracts.py"
+          "tests/framework/test_report_bindings.py::test_cross_snapshot_and_actual_read_boundaries",
+          "tests/framework/test_report_bindings.py::test_numeric_values_and_tokens_cannot_be_forged",
+          "tests/framework/test_report_runtime.py::test_author_and_reviewer_have_separate_threads_messages_and_actual_reads",
+          "tests/framework/test_report_runtime.py::test_report_real_agent_summary_and_saved_response_recovery",
+          "tests/framework/test_report_delivery.py::test_real_reviewed_report_exports_pdf_and_reuses_exact_delivery",
+          "tests/framework/test_report_delivery.py::test_real_process_exit_reuses_compilation_and_finishes_publication_once"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -17116,8 +17121,9 @@
         "observation": "Clean stage 5 delivery; preserve frozen runs and environments. New v6 workspaces only."
       },
       "consumers": [
-        "edara-framework v5 CLI",
-        "Independent implementation, analysis and result reviewer tasks"
+        "edara-framework v6 CLI",
+        "Independent report author and reviewer tasks",
+        "Deterministic Markdown/PDF and research delivery consumers"
       ],
       "dependencies": {
         "components": [
@@ -17134,36 +17140,89 @@
       "feature_id": "P333-X6",
       "implementation": {
         "boundary": "Fake scientific models, real offline Markdown/PDF compilation, scoped immutable research delivery.",
-        "commits": [],
+        "commits": [
+          "81f530b075d8cf153cd79828e5e256fe4119cd48",
+          "9bf981a2c243b833b9498c8767ee3818563c3ac0",
+          "605a744ea458741a40646877f4533a3b849ac6c6",
+          "ab2112cb93a249cc0062920df2c1eea50cb3a4e7",
+          "c8c119ca096f42a72c7bcc7248ad84bf70d037b7",
+          "ca259582ffe0b3d62e55a7bc40ae4debf56e8c8f",
+          "0165c49b692fa8af66d3bc3f11a5801bf8298aa2",
+          "bce3ea9e3f25acf7dabb7f1ea696a48d498d18d5",
+          "cb8997ad80c83809c88452bbbbac7fc56fabd661",
+          "0698c0390db3968f4ac06ad72e6630df84d1511a",
+          "f79db2a0d72b1a9eee91a8ca70f52ab8e7a40f1d",
+          "b3af42aad32e26c61640688e7da2409e8a469931",
+          "d54c3cb5941ff26fb42ba5f49efef5c73ff634bc",
+          "144a8c7eccf1f54f75c3916cf6e663f56c6efa42",
+          "f8cd6e4d72db63f6cdd808638c66c00bd1601893"
+        ],
         "paths": [
           "src/edara/framework/domain/reporting.py",
-          "src/edara/framework/reporting_ports.py"
+          "src/edara/framework/reporting_ports.py",
+          "src/edara/framework/runtime/reporting.py",
+          "src/edara/framework/reporting/__init__.py",
+          "src/edara/framework/reporting/bindings.py",
+          "src/edara/framework/reporting/catalog.py",
+          "src/edara/framework/reporting/citations.py",
+          "src/edara/framework/reporting/compiler.py",
+          "src/edara/framework/reporting/export.py",
+          "src/edara/framework/reporting/render.py",
+          "src/edara/framework/storage/report_delivery.py",
+          "src/edara/framework/storage/report_repository.py",
+          "src/edara/framework/storage/report_snapshots.py",
+          "src/edara/framework/storage/report_submission.py"
         ]
       },
       "non_goals": [
         "Old-run migration, scientific experiment execution by the live pilot, official benchmark comparison, training and ablation."
       ],
       "problem": "Traceable research reports, independent document review and complete delivery",
-      "result": null,
+      "result": {
+        "bound_commit": "81f530b075d8cf153cd79828e5e256fe4119cd48",
+        "evidence_boundary": "repository",
+        "location": "evaluation/manifests/p333-stage6-engineering-v1.json",
+        "schema_version": "edara.framework-stage6-engineering/v1",
+        "sha256": "b110b313bea55381b1b567132f1335f5a3b7571704867b16e0eec8539fa2ef02",
+        "verdict": true,
+        "verdict_field": "engineering_accepted"
+      },
       "rollback": {
-        "commits": [],
+        "commits": [
+          "81f530b075d8cf153cd79828e5e256fe4119cd48",
+          "9bf981a2c243b833b9498c8767ee3818563c3ac0",
+          "605a744ea458741a40646877f4533a3b849ac6c6",
+          "ab2112cb93a249cc0062920df2c1eea50cb3a4e7",
+          "c8c119ca096f42a72c7bcc7248ad84bf70d037b7",
+          "ca259582ffe0b3d62e55a7bc40ae4debf56e8c8f",
+          "0165c49b692fa8af66d3bc3f11a5801bf8298aa2",
+          "bce3ea9e3f25acf7dabb7f1ea696a48d498d18d5",
+          "cb8997ad80c83809c88452bbbbac7fc56fabd661",
+          "0698c0390db3968f4ac06ad72e6630df84d1511a",
+          "f79db2a0d72b1a9eee91a8ca70f52ab8e7a40f1d",
+          "b3af42aad32e26c61640688e7da2409e8a469931",
+          "d54c3cb5941ff26fb42ba5f49efef5c73ff634bc",
+          "144a8c7eccf1f54f75c3916cf6e663f56c6efa42",
+          "f8cd6e4d72db63f6cdd808638c66c00bd1601893"
+        ],
         "preserve_evidence": true,
         "strategy": "git_revert"
       },
       "stages": [
         "cross-stage"
       ],
-      "status": "in_progress",
+      "status": "accepted",
       "title": "Traceable research reports, independent document review and complete delivery"
     },
     {
       "acceptance": {
         "fixed_tests": [
-          "tests/framework/test_live_execution.py",
-          "tests/framework/test_live_format_repair.py",
-          "tests/framework/test_live_policy_contract.py",
-          "tests/framework/test_live_policy_runtime.py",
-          "tests/framework/test_stage6_contracts.py"
+          "tests/framework/test_live_execution.py::test_live_campaign_sublimits_survive_new_run_and_restart",
+          "tests/framework/test_live_execution.py::test_legacy_connect_error_text_cannot_reclassify_an_existing_unknown",
+          "tests/framework/test_live_format_repair.py::test_format_repair_rejects_scientific_changes_but_retains_both_fees",
+          "tests/framework/test_live_policy_runtime.py::test_first_live_dispatch_uses_exact_wire_contract_and_kernel_admission",
+          "tests/framework/test_science_output_contract.py::test_live_acquisition_draft_overreach_is_not_repaired_or_submitted",
+          "tests/framework/test_single_action_agent.py::test_empty_locate_result_survives_summary_and_recovery_without_erasing_fetch_failure"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -17251,8 +17310,8 @@
         "observation": "Clean stage 5 delivery; preserve frozen runs and environments. New v6 workspaces only."
       },
       "consumers": [
-        "edara-framework v5 CLI",
-        "Independent implementation, analysis and result reviewer tasks"
+        "edara-framework v6 live CLI",
+        "Independent scientific workers and external judges"
       ],
       "dependencies": {
         "components": [
@@ -17277,7 +17336,8 @@
           "src/edara/framework/providers/single_action.py",
           "src/edara/framework/runtime/evaluation.py",
           "src/edara/framework/storage/format_repair.py",
-          "src/edara/framework/storage/live_calls.py"
+          "src/edara/framework/storage/live_calls.py",
+          "src/edara/framework/domain/science_output.py"
         ]
       },
       "non_goals": [

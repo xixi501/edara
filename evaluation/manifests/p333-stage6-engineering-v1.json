@@ -232,6 +232,7 @@
     "runner_sha256": "7a33590d47133d3f52c37e02a9081e95aad8314503d95d2aaec08ea142c48d98"
   },
   "date": "2026-10-14",
+  "engineering_accepted": true,
   "evidence_locator_policy": "Locators are relative to the private evidence root. Only identifiers, hashes and summaries are committed; no absolute machine paths, run data, PDFs, logs, private evaluation bodies or credentials.",
   "evidence_policy": "Source bindings remain separate. The 06e0fc9 full regression had 666 passes and two obsolete assertion failures; targeted follow-ups passed. Development component reports overlap and are not summed. Frozen 81f530b clean-wheel acceptance passed four profiles after explicit recovery and verifier correction, with both failures retained. Later 6754613/19f7efd targeted fixes neither rewrite this release attribution nor establish full acceptance for the latest development source.",
   "feature_id": "P333-X6",

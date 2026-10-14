@@ -2,13 +2,26 @@
 
 ## 当前实施：plan333 阶段 6
 
-`P333-X6` 正在实现逐主张证据绑定、独立报告审查、Markdown/PDF 和完整研究交付。`P333-X6-W1` 并行接入一个真实 Proposal 开发试跑：公开开发案例、允许扩展文献、新 24/6/30 USD 预算，实验仍为 `not_run`。新代码使用 v6 工作区；真实启动还须通过端点、容量、计费及隔离预检。阶段 6 工程、真实方案和外评分别验收，当前不宣称已完成。以下阶段 5 为冻结历史。
+`P333-X6` 已完成报告工程验收：逐主张和数值绑定、独立报告审查、Markdown/PDF、精确依赖闭包和幂等交付。冻结安装的 Proposal、阴性结果、结果知情分析、研究停止四类报告均完成，11 页 PDF 已实际编译并检查；首次文件写入失败及显式恢复保留。源码与覆盖范围见 [阶段 6 工程记录](evaluation/manifests/p333-stage6-engineering-v1.json)。科研模型为 fake，不证明真实研究质量。
 
-## 当前分支：plan333 阶段 5（工程验收完成）
+`P333-X6-W1` 是独立的真实 Proposal 开发诊断：真实文献和模型、扩展检索、共享 24/6/30 USD 预算，实验保持 `not_run`。其冻结环境与工程开发隔离；失败、未知预留、实际费用和产物单独记在 [试跑记录](evaluation/manifests/p333-stage6-live-pilot-v1.json)，不因工程验收通过而宣称真实方案或外评完成。
+
+当前 CLI 使用新的 `edara.framework-workspace/v6`。核心与实验依赖仍分别由 `requirements/framework-stage0.lock`、`requirements/framework-experiments.lock` 锁定；原 v1—v5 工作区只由各自冻结环境读取和恢复，不自动迁移。准备好显式离线编译环境后，可运行：
+
+```powershell
+edara-framework workspace-init --workspace ../framework-data/workspace-v6 --campaign reports --limit-microusd 100000
+edara-framework demo --workspace ../framework-data/workspace-v6 --campaign reports --profile report_proposal
+edara-framework export --workspace ../framework-data/workspace-v6 --run-id <run-id> --output ../framework-data/deliveries --compiler-environment ../framework-data/resources/compiler-environment.json
+edara-framework verify-delivery --directory ../framework-data/deliveries/<delivery-id>
+```
+
+报告、真实配置预检、暂停与恢复入口见 [操作说明](docs/OPERATIONS.md#plan333-阶段-6真实-proposal-准备与隔离运行实施中)。以下为阶段 5 的冻结历史，示例格式与当时版本对应。
+
+## plan333 阶段 5（冻结历史，工程验收完成）
 
 `P333-X5` 已完成工程验收：受审 Method／Plan 可落实为冻结的执行与分析规格、代码、资源和实验承诺，经真实本地 Docker CPU 或本机 HTTP 夹具执行，再由独立复算与结果审查驱动修订。最终干净安装的 8 个 profiles、预算场景及零新增调用恢复通过。科研模型仍为正式调用接口上的确定性 fake；HTTP 夹具不连接真实模型 Subject，实际付费为零。失败批次、补验和精确源码见 [阶段 5 工程记录](evaluation/manifests/p333-stage5-engineering-v1.json)。
 
-当前 `edara-framework` 使用新的 `edara.framework-workspace/v5` 工作区。旧 v1—v4 工作区与冻结源码保留，不自动迁移或跨版本续跑。原 Proposal 的 `not_run` 是交付当时的历史事实；后续执行、分析和结果审查记录在新的 `StudyManifest`。退出成功、数据有效、复算一致和科学支持是四件不同的事；有效负结果可以通过结果审查。
+阶段 5 的冻结 `edara-framework` 使用 `edara.framework-workspace/v5` 工作区。旧 v1—v4 工作区与冻结源码保留，不自动迁移或跨版本续跑。原 Proposal 的 `not_run` 是交付当时的历史事实；后续执行、分析和结果审查记录在新的 `StudyManifest`。退出成功、数据有效、复算一致和科学支持是四件不同的事；有效负结果可以通过结果审查。
 
 使用 Python 3.12。核心依赖按 `requirements/framework-stage0.lock` 安装；Docker 实验额外安装 `requirements/framework-experiments.lock`，该锁约束已有依赖版本不变。分发包提供 `[framework,experiments]` 可选依赖；核心安装不自动准备 Docker 镜像。环境准备、运行与查看示例见 [阶段 5 操作说明](docs/OPERATIONS.md#plan333-阶段-5实验资源运行与恢复)。
 

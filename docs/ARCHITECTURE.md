@@ -1,8 +1,19 @@
 # 架构与制品契约
 
-## plan333 阶段 6：报告与真实接入（实施中）
+## plan333 阶段 6：报告与真实接入
 
 新 v6 契约将报告快照、逐主张绑定、独立文档审查、编译与交付分开；`reporting/` 只承担绑定检查和确定性导出，不另建科研路由。统一应用数据库新增真实调用原始响应、计量与格式修复事实，以及报告快照、读集和交付事实。图执行位置仍由原 checkpointer 管理。模块集成约定分别在 `reporting_ports.py` 和 `live_ports.py`，源码位于现有 framework 包。v1—v5 冻结数据不迁移；后文为各阶段历史验收边界。
+
+| 模块 | 职责 |
+| --- | --- |
+| `domain/reporting.py`、`domain/live.py` | 报告快照、主张、数量、独立审查和交付契约；明确的真实模型、价格和请求契约 |
+| `reporting/catalog.py`、`render.py`、`compiler.py`、`export.py` | 可回读目录、确定性 Markdown／LaTeX、离线 Tectonic、文件清单与原子发布 |
+| `storage/report_*.py` | 逐目标依据快照、实际读集、审查消费、相关失效、冻结导出意图和幂等回执 |
+| `runtime/reporting.py`、`context/` | 独立作者／Reviewer 图与必要材料注入，复用宿主、摘要和调用账本 |
+| `providers/live.py`、`single_action.py`、`live_literature.py` | 真实模型／检索 transport、单行动表示与原始返回解析，不负责科研接受 |
+| `evaluation/`、`storage/evaluation_repository.py`、`runtime/evaluation.py` | 当前合格 Proposal 的只读投影、私有独立评价任务、精确评分与费用记录 |
+
+报告先按目标核对方案、承诺、结果、分析、独立核验与审查链，再冻结依赖。程序生成主张身份、引用键和数量值；作者不能新增统计计算或用计划代替结果。作者／Reviewer 的实际读取范围均落盘。交付在发布前保存精确字节和费用快照，之后其他 run 结算不改变原导出身份；编译成功不提升科学状态。四类冻结交付及实际覆盖见 [工程记录](../evaluation/manifests/p333-stage6-engineering-v1.json)。
 
 真实模型通过 `providers/model_factory.py` 注入 Policy、worker 和摘要；`storage/live_calls.py` 使用同一共享资源账本，保存实际发送字节、原始返回和计量。价格和能力来源分别冻结；明确授权的原厂能力依据保留 `upstream_documented` 标签。格式修复依附原任务和原操作，不能形成额外科学修订。
 

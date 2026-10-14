@@ -7,6 +7,7 @@ from ..domain.contracts import FrameworkError
 from ..domain.science import SourceCandidate
 from ..providers.literature import normalize_search, validate_pdf_response
 from .authorization import authorize_query
+from .directory import span_metadata
 
 
 class LiteratureService:
@@ -90,7 +91,7 @@ class LiteratureService:
         document = self.repo.record_document(task, source.source_id, raw, parsed, operation_id)
         return {"status": "parsed", "source_id": source.source_id,
                 "document_id": document.document_id, "parser": document.parser.model_dump(mode="json"),
-                "spans": [span.model_dump(mode="json") for span in document.spans]}
+                "spans": [span_metadata(span) for span in document.spans]}
 
     async def locate(self, task, query="", operation_id=None):
         package = self._authorize(task, "locate")

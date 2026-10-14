@@ -17,6 +17,7 @@ from pydantic import Field, ValidationError
 from ..domain.contracts import Contract, FrameworkError
 from ..domain.science import ScienceResult
 from ..domain.science_output import draft_schema, validate_draft, RULES
+from ..literature.directory import document_metadata
 
 
 class EmptyInput(Contract):
@@ -106,7 +107,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
 
     async def catalog():
         return {"sources": await asyncio.to_thread(repo.catalog, task),
-            "documents": [document.model_dump(mode="json") for document in await asyncio.to_thread(repo.documents, task)],
+            "documents": [document_metadata(document) for document in await asyncio.to_thread(repo.documents, task)],
             "searches": await asyncio.to_thread(repo.searches, task),
             "read_ids": [read.span_id for read in await asyncio.to_thread(repo.science_reads, task.task_id)]}
 

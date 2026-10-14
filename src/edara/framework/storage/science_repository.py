@@ -336,11 +336,12 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         return tuple(result)
 
     def locate(self, task, query):
+        from ..literature.directory import span_metadata
         if "locate" not in task.allowed_capabilities:
             raise FrameworkError("unauthorized", "Task cannot locate source passages")
         terms = set(query.casefold().split())
         values = {c.candidate_id: sum(t in c.text.casefold() for t in terms) for c in self.selection_candidates(task)}
-        return sorted([dict(**s.model_dump(mode="json"), score=values[s.span_id]) for d in self.documents(task) for s in d.spans], key=lambda s: (-s["score"], s["span_id"]))
+        return sorted([dict(**span_metadata(s), score=values[s.span_id]) for d in self.documents(task) for s in d.spans], key=lambda s: (-s["score"], s["span_id"]))
 
     def inspect(self, kind, identity=None):
         if kind == "focus":

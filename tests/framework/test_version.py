@@ -23,7 +23,13 @@ def runtime_identity(tmp_path, monkeypatch):
         "langgraph": ["shared-dep>=1", "packaging>=1"],
         "shared-dep": ["langgraph>=1"],
     }
-    monkeypatch.setattr(version, "version", installed.__getitem__)
+    def installed_version(name):
+        try:
+            return installed[name]
+        except KeyError as error:
+            raise version.PackageNotFoundError(name) from error
+
+    monkeypatch.setattr(version, "version", installed_version)
     monkeypatch.setattr(version, "requires", lambda name: declared.get(name))
     return root, installed, declared
 
@@ -54,6 +60,17 @@ def test_source_identity_excludes_unrelated_and_inactive_dependencies(runtime_id
     original = version.source_version()
     installed.update({"pytest": "99.0", "setuptools": "99.0", "inactive-package": "99.0"})
     assert version.source_version() == original
+
+
+def test_source_identity_binds_optional_docker_and_its_dependencies(runtime_identity):
+    _, installed, declared = runtime_identity
+    without_docker = version.source_version()
+    installed.update({"docker": "7.2.0", "requests": "2.32.0"})
+    declared["docker"] = ["requests>=2.26"]
+    with_docker = version.source_version()
+    assert with_docker != without_docker
+    installed["requests"] = "2.33.0"
+    assert version.source_version() != with_docker
 
 
 def test_source_identity_is_portable_and_binds_python_patch(runtime_identity, tmp_path, monkeypatch):

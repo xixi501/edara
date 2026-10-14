@@ -14,7 +14,7 @@ from langsmith import tracing_context
 from pydantic import Field, ValidationError
 
 from ..domain.contracts import Contract, FrameworkError
-from ..domain.proposal import ProposalDraft, ProposalResult
+from ..domain.proposal import ProposalResult
 from ..domain.proposal_output import draft_schema, output_rules, validate_draft, REVIEW_KINDS
 
 

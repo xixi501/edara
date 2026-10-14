@@ -17223,7 +17223,8 @@
           "tests/framework/test_live_policy_runtime.py::test_first_live_dispatch_uses_exact_wire_contract_and_kernel_admission",
           "tests/framework/test_science_output_contract.py::test_live_acquisition_draft_overreach_is_not_repaired_or_submitted",
           "tests/framework/test_single_action_agent.py::test_empty_locate_result_survives_summary_and_recovery_without_erasing_fetch_failure",
-          "tests/framework/test_host_not_sent.py::test_not_sent_stays_suspended_when_sibling_completes_and_resumes_exact_request"
+          "tests/framework/test_host_not_sent.py::test_not_sent_stays_suspended_when_sibling_completes_and_resumes_exact_request",
+          "tests/framework/test_proposal_output_contract.py::test_real_agent_binds_each_final_schema_and_submits_original_proposal_contract"
         ],
         "historical_backtest": {
           "applicable": false,
@@ -17342,7 +17343,8 @@
           "src/edara/framework/runtime/host.py",
           "src/edara/framework/domain/proposal.py",
           "src/edara/framework/design/rules.py",
-          "src/edara/framework/runtime/proposal.py"
+          "src/edara/framework/runtime/proposal.py",
+          "src/edara/framework/domain/proposal_output.py"
         ]
       },
       "non_goals": [

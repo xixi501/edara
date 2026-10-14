@@ -1,5 +1,118 @@
 {
   "acceptance_boundary": "This is an observed failed developer pilot, not successful Proposal generation or an official benchmark score.",
+  "attempts": [
+    {
+      "attempt": 1,
+      "config_sha256": "a0395ff463b7fef3b3226330d409d8d2221527df4f96ecc620e246a72ba5fe17",
+      "diagnosis": "Policy emitted mutually exclusive dispatch forms; its one explicit format correction changed the subject identity, so the scientific-content guard rejected it. No decision or scientific task was admitted.",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "fc717de9f8c9f1a680a5a4fc36a17e780d39b598f8d670a53da72134fd4ecf91"
+        },
+        {
+          "file": "diagnostic.json",
+          "sha256": "b20df05d0e493b7844087f3e29ce5de4ee39b72e6b6c074a075d6420b4d88e9a"
+        },
+        {
+          "file": "final-status.json",
+          "sha256": "f9af640a05b40f1f39c1b81f481b54d9ab24173c63f3b3924d6050e029924a47"
+        },
+        {
+          "file": "installed-preview.json",
+          "sha256": "3d6c903f780529c37699519c2f1984ddcd9b3008548d152612dceba9eebc5bcf"
+        }
+      ],
+      "execution_fingerprint": "5fd4d61fd234675cfb9df00fe06beb2a6e37e954f3aa5862d0b834c1cf2208b0",
+      "experiments": "not_run",
+      "external_evaluation_status": "not_eligible",
+      "model_send_count": 2,
+      "outcome_unknown_count": 0,
+      "paused": true,
+      "proposal_status": "not_created",
+      "reserved_microusd": 0,
+      "run_id": "56f2f24b9dd84983971e1a2dc275b60e",
+      "source_commit": "06e0fc9503bb48d7b9124a789d5fd725c762fc0d",
+      "stopped": false,
+      "usage_cost_microusd": 3185,
+      "wheel_sha256": "f2e3bc1a4379e8d79b2161a3037169f020e6ba3a1b2a488a3211234c9c16db28",
+      "zero_new_send_resume_verified": true
+    },
+    {
+      "attempt": 2,
+      "config_sha256": "a0395ff463b7fef3b3226330d409d8d2221527df4f96ecc620e246a72ba5fe17",
+      "diagnosis": "Policy admitted the authorized acquire task with the exact allowed dispatch shape. The worker then returned catalog and search together; whole-batch validation rejected both before execution. Policy saved an explicit stop decision with the unresolved gap.",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "9e73c72a989958884713e7285761f6280331f2c742f5cebb5e4fd9fc92978f4f"
+        },
+        {
+          "file": "diagnostic.json",
+          "sha256": "bc93b86b5c444698908c0f1bb8318c9fa6415a37a2de2fcfb1526795d5f0ab83"
+        },
+        {
+          "file": "final-status.json",
+          "sha256": "786247b13dbef3eacd86c725f85716b04f14b47dd5bc2b7410d6de85d865db85"
+        },
+        {
+          "file": "installed-preview.json",
+          "sha256": "3d6c903f780529c37699519c2f1984ddcd9b3008548d152612dceba9eebc5bcf"
+        }
+      ],
+      "execution_fingerprint": "e515729e0e726acf9384ec651cf5eda39b2fa5888be0a51406bc598190b3d3f9",
+      "experiments": "not_run",
+      "external_evaluation_status": "not_eligible",
+      "model_send_count": 3,
+      "outcome_unknown_count": 0,
+      "paused": false,
+      "proposal_status": "not_created",
+      "reserved_microusd": 0,
+      "run_id": "f52adbf8d9db4edea2240f2d1ce38161",
+      "source_commit": "9bf981a2c243b833b9498c8767ee3818563c3ac0",
+      "stopped": true,
+      "usage_cost_microusd": 2714,
+      "wheel_sha256": "86a3e8f865b00d533284f1ed70a5bdf4d428ff1b21ecf2494509571e14a62bc8",
+      "zero_new_send_resume_verified": true
+    },
+    {
+      "attempt": 3,
+      "config_sha256": "40561e9ba830b508fa2abb0983dc4e372e44426516eb6d70e982ccb8614a2da8",
+      "diagnosis": "Acquisition final attempted extraction-only objects; original and one format repair rejected. Later Policy ConnectError remains outcome_unknown with its hold and account slot. No retransmission or reconciliation performed.",
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "b727d1e58eaa366ea7697510ed750abede36973827bb9909245423fcd9cc3eff"
+        },
+        {
+          "file": "diagnostic.json",
+          "sha256": "0708ea9f40ad363a06e4ff79a600a960c7dc35dfb08c22bc911307f3122617ed"
+        },
+        {
+          "file": "final-status.json",
+          "sha256": "28e4f72aeeae00233175d9d2e7fc724d5eaf3be2ab24700e1b4edad32cb3745e"
+        },
+        {
+          "file": "installed-preview.json",
+          "sha256": "f54f21d48b781be5ac4c43a50857d3d6e086c8455eefab9204737c98a77f28c0"
+        }
+      ],
+      "execution_fingerprint": "213b1fc5b2ca6acb879693687eeda159e3fb957daa53103bbf9fe67d825d21dc",
+      "experiments": "not_run",
+      "external_evaluation_status": "not_eligible",
+      "model_send_count": 12,
+      "outcome_unknown_count": 1,
+      "paused": true,
+      "proposal_status": "not_created",
+      "reserved_microusd": 8342,
+      "run_id": "f197bb73ae98408c9fa20b1796a2b924",
+      "source_commit": "81f530b075d8cf153cd79828e5e256fe4119cd48",
+      "stopped": false,
+      "usage_cost_microusd": 133844,
+      "wheel_sha256": "a1f006a0ec4f12fdeea96f110edae8294e807837442c5622e9dcbc0d7e21cb7a",
+      "zero_new_send_resume_verified": true
+    }
+  ],
   "budget_microusd": {
     "campaign": 30000000,
     "evaluation": 6000000,
@@ -8,7 +121,7 @@
   "case_id": "ai-idea-bench-development-row-0000",
   "claims": {
     "external_evaluation_completed": false,
-    "live_literature_exercised": false,
+    "live_literature_exercised": true,
     "no_provider_retry": true,
     "proposal_generated": false,
     "real_autodl_called": false,
@@ -16,45 +129,20 @@
     "scientific_experiments_run": false,
     "zero_new_send_recovery": true
   },
-  "config_sha256": "a0395ff463b7fef3b3226330d409d8d2221527df4f96ecc620e246a72ba5fe17",
   "cost_basis": "Saved usage times frozen standard prices; provider invoice amount is not asserted.",
-  "diagnosis": "The first Policy output combined mutually exclusive dispatch shapes. Its one authorized format correction changed a subject ID and was rejected. No research task was admitted. Original bytes and fees are retained; the run is paused. A later prompt clarification changes development source only, not this frozen execution.",
-  "evidence": [
-    {
-      "file": "run-identity.json",
-      "sha256": "fc717de9f8c9f1a680a5a4fc36a17e780d39b598f8d670a53da72134fd4ecf91"
-    },
-    {
-      "file": "diagnostic.json",
-      "sha256": "b20df05d0e493b7844087f3e29ce5de4ee39b72e6b6c074a075d6420b4d88e9a"
-    },
-    {
-      "file": "final-status.json",
-      "sha256": "f9af640a05b40f1f39c1b81f481b54d9ab24173c63f3b3924d6050e029924a47"
-    },
-    {
-      "file": "installed-preview.json",
-      "sha256": "3d6c903f780529c37699519c2f1984ddcd9b3008548d152612dceba9eebc5bcf"
-    }
-  ],
-  "execution_fingerprint": "5fd4d61fd234675cfb9df00fe06beb2a6e37e954f3aa5862d0b834c1cf2208b0",
   "feature_id": "P333-X6-W1",
-  "outcome": {
-    "experiments": "not_run",
-    "external_evaluation_status": "not_eligible",
-    "generation_status": "blocked_before_first_decision",
-    "model_send_count": 2,
-    "paused": true,
-    "proposal_status": "not_created",
-    "reason": "Policy emitted mutually exclusive dispatch forms; its one explicit format correction changed the subject identity, so the scientific-content guard rejected it. No decision or scientific task was admitted.",
-    "reserved_microusd": 0,
-    "reviewer_calls": 0,
-    "run_id": "56f2f24b9dd84983971e1a2dc275b60e",
-    "usage_cost_microusd": 3185,
-    "zero_new_send_resume_verified": true
+  "latest_observed": {
+    "actual_span_read_records_including_context": 12,
+    "attempt": 3,
+    "campaign_reserved_microusd": 8342,
+    "campaign_spent_microusd": 139743,
+    "fetch_operations": 1,
+    "generation_status": "paused_after_acquire_contract_failure_and_unknown_policy_call",
+    "parsed_documents": 1,
+    "read_span_tool_calls": 4,
+    "saved_sources": 1,
+    "search_operations": 1
   },
-  "schema_version": "edara.stage6-live-pilot-evidence/v1",
-  "setting": "augmented-development-proposal",
-  "source_commit": "06e0fc9503bb48d7b9124a789d5fd725c762fc0d",
-  "wheel_sha256": "f2e3bc1a4379e8d79b2161a3037169f020e6ba3a1b2a488a3211234c9c16db28"
+  "schema_version": "edara.stage6-live-pilot-evidence/v2",
+  "setting": "augmented-development-proposal"
 }

@@ -116,6 +116,9 @@ class ProposalFacts:
             current = pending.pop()
             if current in seen: continue
             seen.add(current)
+            if db.execute("SELECT 1 FROM proposal_invalidations WHERE run_id=? AND artifact_id=?",
+                          (self.run_id, current)).fetchone():
+                continue
             if self._is_proposal(db, current):
                 db.execute("INSERT OR IGNORE INTO proposal_invalidations VALUES (?,?,?,?)",
                            (self.run_id, current, cause_id, reason))
@@ -127,6 +130,9 @@ class ProposalFacts:
     def _refresh_proposal_invalidations(self, db, cause_id):
         for row in db.execute("SELECT data FROM proposal_artifacts WHERE run_id=? ORDER BY rowid", (self.run_id,)).fetchall():
             record = json.loads(row[0])
+            if db.execute("SELECT 1 FROM proposal_invalidations WHERE run_id=? AND artifact_id=?",
+                          (self.run_id, record["artifact_id"])).fetchone():
+                continue
             if not self._proposal_current(db, record):
                 self._invalidate(db, record["artifact_id"], cause_id, "An actual dependency or relevant evidence projection changed")
 

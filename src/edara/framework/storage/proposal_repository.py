@@ -68,8 +68,17 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
         for view in observation.research:
             p = view["proposal"]
             target = view["target_id"]
+            science_failures = tuple(t.task_id for t in observation.tasks if t.task_id in observation.blocked_task_ids and t.work_kind not in PROPOSAL_KINDS)
+            science_observation = observation.model_copy(update={"blocked_task_ids": science_failures})
+            literature_actions = [a for a in super().legal_actions(science_observation)
+                                  if a.get("action") == "dispatch" and target in a.get("targets", ())]
             if not view["synthesis_current"] and not any(a["kind"] == "candidate" for a in p["artifacts"]):
-                actions.extend(a for a in super().legal_actions(observation) if a.get("action") == "dispatch" and target in a.get("targets", ()))
+                actions.extend(literature_actions)
+                continue
+            # New material continues through source-faithfulness review before
+            # scientific design review; existing candidates are retained.
+            if view["review_pending"] or view["unextracted_document_ids"]:
+                actions.extend(a for a in literature_actions if a.get("work_kind") in {"review", "extract"})
                 continue
             if p["no_progress"] >= 2: continue
             records = {r["artifact_id"]: r for r in p["artifacts"] if r["current"]}
@@ -112,7 +121,7 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
                     offer(target, candidate["subject_id"], "revise_candidate", (chosen, assessment["artifact_id"], comparison["artifact_id"]))
                 continue
             if recommendation == "supplement":
-                actions.extend(a for a in super().legal_actions(observation) if a.get("action") == "dispatch" and a.get("work_kind") == "acquire" and target in a.get("targets", ()))
+                actions.extend(a for a in literature_actions if a.get("work_kind") == "acquire")
                 continue
             selection = p["selection"]
             if selection is None and recommendation == "select":

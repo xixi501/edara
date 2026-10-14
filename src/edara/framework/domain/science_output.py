@@ -12,7 +12,12 @@ RULES = {
     "acquire": "Record acquisition and reading outcomes, source references, failures and remaining gaps. "
         "Do not create atoms, statements, relations or review judgments. Those require a separately authorized extraction or review task.",
     "extract": "Produce source-bound atoms, statements and relations. Do not approve them or resolve the research gap.",
-    "review": "Produce independent item-level review judgments for the assigned objects. Do not author new scientific objects or resolve gaps.",
+    "review": "Produce independent item-level review judgments for the assigned objects. Do not author new scientific objects or resolve gaps. "
+        "For every artifact in package.review_artifact_ids, its ReviewItem.span_ids must include the full required_source_span_ids "
+        "shown on that artifact's review view, and may cite only spans actually delivered in mandatory_spans or read_span results. "
+        "For a relation this required set is the union of the atom and statement source citations. Author execution dependencies "
+        "and the draft's top-level span_ids are not substitutes for each item's declared coverage. This coverage rule applies to "
+        "accepted, rejected and insufficient verdicts alike; it does not determine the scientific verdict or resolve an objection.",
     "synthesize": "Produce the problem anchor from authorized reviewed artifact references, preserving conditions and gaps. "
         "Do not create extraction objects or review judgments, and do not close a gap.",
     "resolve_gap": "Assess the original gap using authorized reviewed artifact references. A resolution is a proposal for independent review, "

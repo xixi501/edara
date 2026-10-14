@@ -137,7 +137,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
         ("acquire", acquire, "Acquire and parse a returned candidate; preserve full original content."),
         ("locate", locate, "Locate document spans; empty query lists every authorized span including limitations."),
         ("read_span", read_span, "Read an exact source span and its context, recording actual dependencies."),
-        ("artifacts", artifacts, "Read authorized scientific objects and their independent review states."),
+        ("artifacts", artifacts, "Read authorized scientific objects and their independent review states; assigned review objects include required_source_span_ids."),
         ("rank_evidence", rank_evidence, "Rank all authorized atom and evidence pairs by relevance; this never changes scientific review or its coverage."),
     ]
     # Inferred schemas retain ToolRuntime as an injected argument; supplying the

@@ -28,7 +28,17 @@ class ScienceSubmission:
             package = self._package(db, task)
             if "artifacts" not in task.allowed_capabilities:
                 raise FrameworkError("unauthorized", "Task cannot inspect scientific artifacts")
-            return [self._artifact(db, key) for key in package.artifact_ids]
+            assigned = set(package.review_artifact_ids) if task.work_kind == "review" else set()
+            result = []
+            for key in package.artifact_ids:
+                artifact = self._artifact(db, key)
+                if key in assigned:
+                    # A read-only review view, not a new artifact or a claim that
+                    # the reviewer covered these sources. Use the same union as
+                    # the submission gate, including both relation endpoints.
+                    artifact = {**artifact, "required_source_span_ids": sorted(self._artifact_spans(db, key))}
+                result.append(artifact)
+            return result
 
     def _artifact_spans(self, db, artifact_id):
         artifact = self._artifact(db, artifact_id)

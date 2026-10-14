@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, HumanMessage, message_to_dict, me
 from edara.framework.context import ContextBuilder
 from edara.framework.domain.contracts import FrameworkError
 from edara.framework.domain.proposal import ProposalDraft, ProposalResult
+from edara.framework.domain.science import DocumentRevision, ParsedDocument, ParsedSpan
 from edara.framework.domain.workspace import DecisionDraft
 from edara.framework.runtime.host import run
 from edara.framework.storage.async_calls import AsyncCalls
@@ -75,7 +76,7 @@ def pending_candidate(tmp_path, work_kind="candidate"):
     return repo, task, calls, result
 
 
-def decide_recorded(repo, draft):
+def save_policy_response(repo, draft):
     """Record the actual Policy input and response before testing its admission."""
     observation = repo.observe()
     with repo.workspace.connection() as db:
@@ -91,7 +92,124 @@ def decide_recorded(repo, draft):
     assert ledger.claim(operation).status == "granted"
     ledger.receive(operation, message_to_dict(AIMessage(content=draft.model_dump_json(),
         response_metadata={"simulation_cost_microusd": 20})), 20)
+    return ordinal, observation, operation
+
+
+def decide_recorded(repo, draft):
+    ordinal, observation, operation = save_policy_response(repo, draft)
     return repo.decide(ordinal, draft, observation, operation)
+
+
+def reparse_saved_source(repo, calls):
+    """Change parser identity through record_document, preserving the real fetch."""
+    previous = DocumentRevision.model_validate(repo.inspect("document")[0])
+    acquisition = next(row for row in calls.rows() if row["kind"] == "fetch"
+        and row["response"]["payload"]["source_id"] == previous.source_id)
+    task = repo.task(acquisition["task_id"])
+    parser = previous.parser.model_copy(update={"version": previous.parser.version + ".revision-check"})
+    parsed = ParsedDocument(parser=parser, text=repo.blobs.get(previous.text),
+        structure=repo.blobs.get(previous.structure), spans=tuple(ParsedSpan.model_validate(
+            span.model_dump(include=set(ParsedSpan.model_fields))) for span in previous.spans))
+    current = repo.record_document(task, previous.source_id, repo.binary.get(previous.raw),
+                                   parsed, acquisition["operation_id"])
+    assert current.document_id != previous.document_id
+    assert current.raw == previous.raw and current.parser != previous.parser
+    return previous, current
+
+
+@pytest.mark.parametrize("choice", ["select", "method"])
+def test_stale_policy_response_is_consumed_without_admitting_obsolete_work(tmp_path, choice):
+    repo, task, calls, result = pending_candidate(tmp_path, "compare_candidates")
+    repo.submit(task, result)
+    selection_action = next(a for a in repo.legal_actions(repo.observe()) if a["action"] == "select")
+    if choice == "method":
+        decide_recorded(repo, DecisionDraft.model_validate({**selection_action, "reason": "Use the current jointly compared candidate"}))
+        action = next(a for a in repo.legal_actions(repo.observe()) if any(
+            x["work_kind"] == "method" for x in a.get("assignments", ())))
+    else:
+        action = selection_action
+    draft = DecisionDraft.model_validate({**action, "reason": "Act on the currently recorded source and candidate versions"})
+    ordinal, observed, operation = save_policy_response(repo, draft)
+    before_tasks = {t.task_id for t in repo.tasks()}
+    before_selections = {s["artifact_id"] for s in repo.inspect("selection")}
+    old, new = reparse_saved_source(repo, calls)
+    before_calls = calls.rows()
+    decision = repo.decide(ordinal, draft, observed, operation)
+    assert decision.admission_status == "stale" and decision.admission_reason
+    assert decision.task_ids == ()
+    assert {t.task_id for t in repo.tasks()} == before_tasks
+    assert {s["artifact_id"] for s in repo.inspect("selection")} == before_selections
+    row = ResourceLedger(repo).row(operation)
+    assert row["consumed_by"] == (decision.decision_id,) and row["send_count"] == 1
+    assert any(event.kind == "control" and event.reference == decision.decision_id + ":stale"
+               for event in repo.observe().events)
+    assert repo.decide(ordinal, draft, observed, operation) == decision
+    assert len(calls.rows()) == len(before_calls)
+    fresh_action = next(a for a in repo.legal_actions(repo.observe()) if a.get("work_kind") == "extract")
+    fresh = decide_recorded(repo, DecisionDraft.model_validate({**fresh_action,
+        "reason": "Re-read the actual current parser version before reassessing design"}))
+    assert fresh.admission_status == "admitted" and len(fresh.task_ids) == 1
+    assert new.document_id in repo.package(repo.task(fresh.task_ids[0])).document_ids
+    assert old.document_id != new.document_id
+    illegal = DecisionDraft(action="select", comparison_id="unseen-comparison",
+        selected_candidate_id="unseen-candidate", reason="This action was never authorized by the recorded observation")
+    with pytest.raises(FrameworkError) as refused:
+        decide_recorded(repo, illegal)
+    assert refused.value.code == "illegal_action"
+
+
+def test_reparsed_source_allows_one_lineage_revision_with_separate_historical_reads(tmp_path):
+    repo, task, calls, result = pending_candidate(tmp_path, "compare_candidates")
+    repo.submit(task, result)
+    candidates_before = {c["artifact_id"]: c for c in repo.inspect("candidate")}
+    assert len(candidates_before) == 2
+    previous, current = reparse_saved_source(repo, calls)
+    calls_before_source_work = {row["operation_id"]: row for row in calls.rows()}
+    admitted = []
+
+    async def stop_after_revision_admission(boundary, task_id):
+        if boundary != "after_policy_decision":
+            return
+        pending = [t for t in repo.tasks() if t.work_kind == "revise_candidate"]
+        if pending:
+            admitted.append(pending[0])
+            raise BoundaryReached()
+
+    with pytest.raises(BoundaryReached):
+        asyncio.run(run(repo, calls, resume=True, hooks=stop_after_revision_admission))
+    assert len(admitted) == 1
+    revision = admitted[0]
+    package = repo.package(revision)
+    original_id = next(key for key in revision.input_artifact_ids if key in candidates_before)
+    original = candidates_before[original_id]
+    assert revision.goal_lineage_id == repo.task(original["task_id"]).goal_lineage_id
+    assert revision.subject_id == original["subject_id"]
+    assert original_id in package.historical_artifact_ids
+    assert package.dependency_findings
+    assert all("not a scientific verdict" in finding.reason for finding in package.dependency_findings)
+    assert previous.document_id in package.document_ids and current.document_id in package.document_ids
+    context = ContextBuilder(repo).build(revision)
+    records = {a["artifact_id"]: a for a in context["artifacts"]}
+    assert records[original_id]["data"] == original["data"]
+    assert records[original_id]["current"] is False
+    reads = repo.science_reads(revision.task_id)
+    assert {previous.document_id, current.document_id} <= {r.document_id for r in reads}
+    with repo.workspace.connection() as db:
+        live_reads = repo._live_source_reads(db, package, records, reads)
+        assert not repo._reads_current(db, [r.model_dump(mode="json") for r in reads])
+        assert repo._reads_current(db, [r.model_dump(mode="json") for r in live_reads])
+    assert previous.document_id not in {r.document_id for r in live_reads}
+    assert current.document_id in {r.document_id for r in live_reads}
+    reopened = Workspace(repo.workspace.root).run(repo.run_id)
+    assert reopened.observe().research[0]["proposal"]["candidate_revision_used"]
+    assert not any(a["work_kind"] in {"candidate", "revise_candidate"}
+        for action in reopened.legal_actions(reopened.observe()) for a in action.get("assignments", ()))
+    assert {c["artifact_id"] for c in reopened.inspect("candidate")} == set(candidates_before)
+    rows = {row["operation_id"]: row for row in calls.rows()}
+    for identity, before in calls_before_source_work.items():
+        assert rows[identity]["send_count"] == before["send_count"]
+        assert rows[identity]["response"] == before["response"]
+        assert rows[identity]["cost_microusd"] == before["cost_microusd"]
 
 
 def record_test_judgment(repo, task, result, draft):

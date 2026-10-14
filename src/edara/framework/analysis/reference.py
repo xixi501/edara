@@ -21,7 +21,12 @@ def calculate(spec: AnalysisSpec, observations: list[dict], truth: dict[str, flo
                               diagnostics=tuple(sorted(set(reasons))))
 
     def numeric(value):
-        return type(value) in (int, float) and isfinite(value)
+        if type(value) not in (int, float):
+            return False
+        try:
+            return isfinite(value)
+        except OverflowError:
+            return False
 
     if type(truth) is not dict:
         return invalid("invalid_truth")

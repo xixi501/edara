@@ -16,7 +16,12 @@ def _invalid(*diagnostics: str) -> AnalysisResult:
 
 
 def _number(value) -> bool:
-    return isinstance(value, (float, int)) and not isinstance(value, bool) and math.isfinite(value)
+    if type(value) not in (float, int):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def calculate(spec: AnalysisSpec, observations: list[dict], truth: dict[str, float]) -> AnalysisResult:

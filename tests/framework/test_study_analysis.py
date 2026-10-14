@@ -165,3 +165,12 @@ def test_brier_enforces_probability_and_binary_truth_boundaries():
 def test_input_order_does_not_change_pairing_or_selection():
     raw, truth, spec = records(repetitions=3), {"u0": 0, "u1": 2}, specification()
     assert primary.calculate(spec, list(reversed(raw)), truth) == reference.calculate(spec, raw, truth)
+
+
+@pytest.mark.parametrize("too_large,reason", [(10 ** 400, "invalid_value"), (1e308, "nonfinite_loss")])
+def test_numeric_overflow_is_invalid_data_not_an_unhandled_failure(too_large, reason):
+    raw, truth, spec = records(), {"u0": 0, "u1": 2}, specification()
+    raw[0]["value"] = too_large
+    result = primary.calculate(spec, raw, truth)
+    assert result.data_status == "invalid" and result.diagnostics == (reason,)
+    assert verify(spec, raw, truth, result).status == "verified"

@@ -324,6 +324,60 @@
           "sha256": "f649b83db6638dd2b78d1a3a8805c301b201a75c6ff0d0f4695f6824640d91ae"
         }
       ]
+    },
+    {
+      "attempt": 8,
+      "run_id": "5b0f9edfa5254e72a12276018674e2a9",
+      "source_commit": "9ad434785c00d73157b06a060b6ce80a56549db0",
+      "execution_fingerprint": "5b979b42a0021dea8e2144a646e0561b1e46abde0231abe9b035b9e818e56cda",
+      "config_sha256": "97c3f110a6e77f345f61d2e934055afac6e0807b8a4d13a1bfb2f20bd62d72cb",
+      "wheel_sha256": "d72eb41d35917e238921fb16f980fa0b52e436c48bddf683bfa67840ae1816d4",
+      "diagnosis": "Extraction saved twelve pending objects. Reviewer actually received and recorded all ten needed spans, but four relation ReviewItems omitted part of the atom-plus-statement citation union from their declared coverage. The unchanged coverage gate rejected the draft; no source review was accepted. One earlier confirmed not_sent operation resumed explicitly under its original identity.",
+      "experiments": "not_run",
+      "external_evaluation_status": "not_eligible",
+      "paused": false,
+      "stopped": true,
+      "proposal_status": "not_created",
+      "reserved_microusd": 0,
+      "usage_cost_microusd": 92896,
+      "retrieval_operation_counts": {
+        "search": 1,
+        "fetch": 3
+      },
+      "zero_new_send_resume_verified": true,
+      "evidence": [
+        {
+          "file": "run-identity.json",
+          "sha256": "e1e2f13f7df248d0f9b9519529dd92dc3a64d8ed33558f833768f4be6d695521"
+        },
+        {
+          "file": "diagnostic.json",
+          "sha256": "f7f952475faa52c622675b4b3d33f3a891cce6e45e894b0f936eec7937b093d7"
+        },
+        {
+          "file": "final-status.json",
+          "sha256": "0b3794f02e7f7c60d73b5d066ee807d921f06ce902213c25ce22664fafa29ce9"
+        },
+        {
+          "file": "terminal-zero-send-verification.json",
+          "sha256": "927d6eeaf72c7e0fe0eb997f7f3c846edfe94fa0a4d72b2ce8b56a7d85d9abb6"
+        },
+        {
+          "file": "setup-verification.json",
+          "sha256": "dce02ce3979a636bc6ef517a8bff9a7d6c0a3999e8fa9aa589f41d66586e4377"
+        },
+        {
+          "file": "resume-1-intent.json",
+          "sha256": "d80abd61df0005599897d86ddf8d0eaaf8ac555550b4f3896bbe0390a2f58a8b"
+        },
+        {
+          "file": "resume-1-result.json",
+          "sha256": "0b3794f02e7f7c60d73b5d066ee807d921f06ce902213c25ce22664fafa29ce9"
+        }
+      ],
+      "model_send_count": 28,
+      "received_model_responses": 27,
+      "outcome_unknown_count": 0
     }
   ],
   "budget_microusd": {
@@ -346,19 +400,20 @@
   "counts_basis": "model_send_count is the ledger dispatch-attempt count, including confirmed not_sent attempts; received_model_responses counts saved metered replies. Confirmed not_sent is not billed.",
   "feature_id": "P333-X6-W1",
   "latest_observed": {
-    "attempt": 7,
-    "campaign_spent_microusd": 599362,
+    "attempt": 8,
+    "campaign_spent_microusd": 692258,
     "campaign_reserved_microusd": 8342,
-    "search_operations": 7,
-    "fetch_operations": 10,
-    "successful_complete_fetch_responses": 4,
-    "distinct_complete_pdf_contents": 2,
-    "unavailable_fetches": 6,
-    "generation_status": "stopped_at_unread_source_tool_directory_defect",
-    "scope": "completed_attempts_1_through_7; attempt_8_running_with_amended_retrieval_grant",
-    "candidate_artifacts_in_latest_run": 0,
+    "search_operations": 8,
+    "fetch_operations": 13,
+    "generation_status": "stopped_at_independent_review_source_coverage",
+    "scope": "completed_attempts_1_through_8; attempt_9_environment_preparation_only",
+    "pending_science_artifacts_in_latest_run": 12,
     "source_reviews_in_latest_run": 0,
-    "parsed_documents_in_latest_run": 1
+    "actual_reviewer_readings": 10,
+    "parsed_documents_in_latest_run": 1,
+    "successful_complete_fetch_responses": 5,
+    "distinct_complete_pdf_contents": 2,
+    "unavailable_fetches": 8
   },
   "schema_version": "edara.stage6-live-pilot-evidence/v2",
   "setting": "augmented-development-proposal",
@@ -368,46 +423,6 @@
     "scope": "same original campaign including all saved historical operations",
     "reason": "User authorized larger allowances for iterative real-run debugging and autonomous continuation; monetary limits remain unchanged.",
     "successful_pdf_definition": "Complete validated source-bound PDF bytes, deduplicated by SHA256 across the campaign. Not parsing success or scientific acceptance."
-  },
-  "active_attempt": {
-    "attempt": 8,
-    "run_id": "5b0f9edfa5254e72a12276018674e2a9",
-    "source_commit": "9ad434785c00d73157b06a060b6ce80a56549db0",
-    "execution_fingerprint": "5b979b42a0021dea8e2144a646e0561b1e46abde0231abe9b035b9e818e56cda",
-    "wheel_sha256": "d72eb41d35917e238921fb16f980fa0b52e436c48bddf683bfa67840ae1816d4",
-    "config_sha256": "97c3f110a6e77f345f61d2e934055afac6e0807b8a4d13a1bfb2f20bd62d72cb",
-    "retrieval_total_grant": {
-      "distinct_complete_pdfs": 100,
-      "logical_searches": 200
-    },
-    "status": "running",
-    "setup_old_records_unchanged": true,
-    "evidence": [
-      {
-        "file": "run-identity.json",
-        "sha256": "e1e2f13f7df248d0f9b9519529dd92dc3a64d8ed33558f833768f4be6d695521"
-      },
-      {
-        "file": "setup-verification.json",
-        "sha256": "dce02ce3979a636bc6ef517a8bff9a7d6c0a3999e8fa9aa589f41d66586e4377"
-      },
-      {
-        "file": "quota-grant.json",
-        "sha256": "a617926bee5f80596c1d74da257a355433dd3ee1a639da72b751c9c91b04480f"
-      },
-      {
-        "file": "installed-package.json",
-        "sha256": "a3634bd993a8696d15d7c35c36d823c0f78c029d3e06506d3d106f41337274bd"
-      },
-      {
-        "file": "installed-preview.json",
-        "sha256": "7e8124b6c0091773eb6f4f39c7b2d4d1951c4633629a98da48e71e459ac329be"
-      },
-      {
-        "file": "persistent-paths.json",
-        "sha256": "910149c150b9f134796bead0dcd6fce665594b51da3f9963e44efa8cd1dc0b2d"
-      }
-    ]
   },
   "targeted_verification": [
     {

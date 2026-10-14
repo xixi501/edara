@@ -17334,7 +17334,7 @@
       "expected_behavior": "One new development case, live retrieval and models, 24 USD generation plus 6 USD evaluation within 30 USD total; no scientific experiment or old-run resumption.",
       "feature_id": "P333-X6-W1",
       "implementation": {
-        "boundary": "Explicit frozen live roles, current-offer Policy schema, versioned single-action JSON worker encoding over real create_agent typed tools, raw capture before decoding, shared 24/6/30 USD budget, one bounded format correction and private independent evaluation. Task-scoped Proposal final schemas and explicit reviewed-artifact reference types; a material atom cannot stand in for its own evidence and raw span IDs cannot replace reviewed statement/relation IDs. Prior draft failures remain immutable. Literature acquisition/catalog/locate views expose location metadata only; table-cell content stays behind recorded read_span delivery, without retroactively changing prior read sets. Correct fulltext accounting counts successfully validated distinct PDF content, not fetch attempts or failed source registrations; fetch results and in-flight reservations remain separate from monetary accounting, with concurrency checks before dispatch and no history rewriting.",
+        "boundary": "Explicit frozen live roles, current-offer Policy schema, versioned single-action JSON worker encoding over real create_agent typed tools, raw capture before decoding, shared 24/6/30 USD budget, one bounded format correction and private independent evaluation. Task-scoped Proposal final schemas and explicit reviewed-artifact reference types; a material atom cannot stand in for its own evidence and raw span IDs cannot replace reviewed statement/relation IDs. Prior draft failures remain immutable. Literature acquisition/catalog/locate views expose location metadata only; table-cell content stays behind recorded read_span delivery, without retroactively changing prior read sets. Correct fulltext accounting counts successfully validated distinct PDF content, not fetch attempts or failed source registrations; fetch results and in-flight reservations remain separate from monetary accounting, with concurrency checks before dispatch and no history rewriting. Reviewer inputs expose per-object required source coverage derived from the existing source-span rule; relation coverage is the union of both endpoint citations. This only clarifies the read-only task view, without completing a model declaration or weakening submission gates.",
         "commits": [],
         "paths": [
           "src/edara/framework/domain/live.py",
@@ -17356,7 +17356,8 @@
           "src/edara/framework/storage/fulltexts.py",
           "src/edara/framework/storage/async_calls.py",
           "src/edara/framework/storage/resources.py",
-          "src/edara/framework/literature/directory.py"
+          "src/edara/framework/literature/directory.py",
+          "src/edara/framework/storage/science_submission.py"
         ]
       },
       "non_goals": [

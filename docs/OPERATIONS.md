@@ -19,6 +19,8 @@ edara-framework evaluate --workspace workspace-v6-live --run-id RUN_ID --manifes
 
 新 campaign 的生成／内部审查额度 24 USD、外评额度 6 USD、总额度 30 USD 同时生效，跨 run 共用同一组分项约束。每个任务的格式修复、摘要和未知预留都计入。外评仅接受生成已结束、版本当前且终审完整的 Proposal；六个独立请求使用冻结投影，私有参考仅进入其对应外评任务，不回流 Policy。重复评价入口继续原任务，不创建第二轮评分。
 
+Policy 的实际请求携带从当前合法行动生成的 `oneOf` 契约；客户端使用同一契约核验后，Kernel 再检查当前状态。工作角色可明确配置 `tool_protocol=single_action_json/v1`：HTTP 使用 JSON 输出，不发送原生 tools；一个 `{tool, arguments}` 对象经确定性解码后交原 `create_agent` 的 typed tools 执行。原始响应和费用先记录，批次、未知工具与越权参数均在副作用前拒绝。摘要仍是无工具输出，其历史输入按同一协议保留原 JSON 和明确的工具结果，不伪造原生调用。该协议不代表服务端支持 strict JSON Schema，模型输出仍可能被拒绝。
+
 默认 `status` 不输出真实请求、原始响应或思考内容，避免私有评价输入和未过滤检索内容进入生成侧。原账本保留完整记录。当前仍在工程验收，不能将预检通过当作真实 Proposal 或外评完成。
 
 ### 报告与交付入口
@@ -32,7 +34,7 @@ edara-framework verify-delivery --directory deliveries/DELIVERY_ID
 edara-framework inspect --workspace workspace-v6 --run-id RUN_ID --kind report_snapshot
 ```
 
-编译只使用显式准备的 Tectonic、离线 bundle 和字体。Windows 深目录使用资源根下按原编译身份绑定的短临时路径，结果归档回原运行；临时位置不改变资源环境身份。相同导出请求返回原回执。编译失败保留原稿和原失败包，修复资源后可显式指定 `--compile-attempt 1` 产生新的编译回执，最多三次；重复同一编号继续原身份，不触发科研或模型重跑。
+编译只使用显式准备的 Tectonic、离线 bundle 和字体。Windows 深目录使用资源根下按原编译身份绑定的短临时路径，结果归档回原运行；临时位置不改变资源环境身份。发布前保存精确文件及费用快照，其他 run 后续结算不改变原发布请求；`inspect --kind export_operation` 可查看未完成的发布，`delivery` 只返回已发布回执。相同导出请求返回原回执。编译失败保留原稿和原失败包，修复资源后可显式指定 `--compile-attempt 1` 产生新的编译回执，最多三次；重复同一编号继续原身份，不触发科研或模型重跑。
 
 阅读版显示依据截止点，不保证快照之后仍有效。当前导出检查相关依赖，`--historical` 允许明确标记的历史快照。交付包包含主张／数值映射、精确科学版本、必要来源、实现代码及运行和编译环境清单。评价专用资源只列身份和哈希，缺少这些受限资源时不能声称可仅凭交付包独立复算所有结果。
 

@@ -233,7 +233,7 @@ class ReportingMixin(ReportSubmission):
         return super().record_tool_use(task, operation_id, name, arguments)
 
     def inspect(self, kind, identity=None):
-        if kind not in {"report", "report_review", "report_snapshot", "delivery", "compilation"}:
+        if kind not in {"report", "report_review", "report_snapshot", "delivery", "export_operation", "compilation"}:
             return super().inspect(kind, identity)
         with self.workspace.connection() as db:
             if kind == "report_snapshot":
@@ -241,8 +241,9 @@ class ReportingMixin(ReportSubmission):
             if kind in {"report", "report_review"}:
                 return [self._report_record(db, r[0]) for r in db.execute("SELECT report_artifact_id,kind FROM report_artifacts WHERE run_id=? ORDER BY rowid", (self.run_id,))
                     if (r[1] == "review_report") == (kind == "report_review") and (identity is None or r[0] == identity)]
-            table, column = ("research_deliveries", "delivery_id") if kind == "delivery" else ("report_compilations", "operation_id")
-            return [json.loads(r[1]) for r in db.execute(f"SELECT {column},data FROM {table} WHERE run_id=? ORDER BY rowid", (self.run_id,)) if identity is None or r[0] == identity]
+            table, column = ("research_deliveries", "delivery_id") if kind in {"delivery", "export_operation"} else ("report_compilations", "operation_id")
+            return [json.loads(r[1]) for r in db.execute(f"SELECT {column},data FROM {table} WHERE run_id=? ORDER BY rowid", (self.run_id,))
+                    if (identity is None or r[0] == identity) and (kind != "delivery" or "published_files" in json.loads(r[1]))]
 
 
 class ReportingProposalRepository(ReportingMixin, ProposalRepository):

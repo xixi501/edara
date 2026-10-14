@@ -153,8 +153,30 @@ def compile_saved(repo, report_id, sources, environment, fault=None, *, attempt=
     return envelope["receipt"], compiled["files"]
 
 
+def _publish_saved(repo, identity, saved, fault):
+    """Replay the exact saved publication, including its original fee snapshot."""
+    from ..reporting.export import prepare_bundle, publish_prepared_bundle
+    manifest = ResearchDeliveryManifest.model_validate(saved["manifest"])
+    files = {name: repo.binary.get(BinaryBlob.model_validate(ref)) for name, ref in saved["prepared_files"].items()}
+    destination = Path(saved["directory"])
+    prepared = prepare_bundle(destination.parent, identity, files)
+    if fault: fault("before_delivery_publish", identity)
+    with repo.workspace.transaction() as db:
+        for binding in manifest.reports:
+            snapshot = get_snapshot(repo, db, binding.snapshot_id)
+            if not manifest.historical_snapshot and not snapshot_current(repo, db, snapshot):
+                raise FrameworkError("stale_dependency", "Report dependencies changed before publication")
+        published = publish_prepared_bundle(prepared)
+        if fault: fault("after_delivery_publish", identity)
+        envelope = {"manifest": saved["manifest"], "directory": saved["directory"], "publication_status": "published",
+                    "published_files": [item.model_dump(mode="json") for item in published]}
+        db.execute("UPDATE research_deliveries SET data=? WHERE run_id=? AND delivery_id=?",
+                   (dump(envelope), repo.run_id, identity))
+    return envelope
+
+
 def export_delivery(repo, output_root: Path, environment: dict, *, target_ids=None, historical=False, fault=None, compile_attempt=0):
-    from ..reporting.export import prepare_bundle, publish_prepared_bundle, verify_bundle
+    from ..reporting.export import verify_bundle
     if type(compile_attempt) is not int or not 0 <= compile_attempt <= 3:
         raise FrameworkError("compile_attempt", "Choose an explicit compilation attempt from zero through three")
     if not getattr(repo, "reporting", False):
@@ -181,10 +203,12 @@ def export_delivery(repo, output_root: Path, environment: dict, *, target_ids=No
             old = db.execute("SELECT data FROM research_deliveries WHERE run_id=? AND delivery_id=?", (repo.run_id, identity)).fetchone()
             if old:
                 saved = json.loads(old[0])
-                actual = verify_bundle(Path(saved["directory"]))
-                if [f.model_dump(mode="json") for f in actual] != saved["published_files"]:
-                    raise FrameworkError("corrupt_state", "Published delivery no longer matches its receipt")
-                return saved
+                if "published_files" in saved:
+                    actual = verify_bundle(Path(saved["directory"]))
+                    if [f.model_dump(mode="json") for f in actual] != saved["published_files"]:
+                        raise FrameworkError("corrupt_state", "Published delivery no longer matches its receipt")
+                    return saved
+                return _publish_saved(repo, identity, saved, fault)
         files, bindings, states = {}, [], {}
         for target, snapshot, author, review in entries:
             prefix = "reports/" + digest(target)[:12] + "/"
@@ -234,21 +258,24 @@ def export_delivery(repo, output_root: Path, environment: dict, *, target_ids=No
                 for path in sorted([*package.rglob("*.py"), *(package.parent / name for name in ("artifacts.py", "errors.py", "path_utils.py"))])},
             "boundary": "Experiment implementation source is included as scientific artifacts. Framework source hashes identify the matching installed package."})
         files["compiler-environment.json"] = canonical(environment)
+        with repo.workspace.connection() as db:
+            info = repo._info(db)
+            all_targets = {row[0] for row in db.execute("SELECT target_id FROM questions WHERE run_id=?", (repo.run_id,))}
+            files["execution-status.json"] = canonical({"run_id": repo.run_id, "stopped": bool(info["stopped"]),
+                "stop_reason": info["stop_reason"] if set(targets) == all_targets else None,
+                "reason_scope": "entire run" if set(targets) == all_targets else "Global multi-target reason omitted from this scoped delivery"})
         manifest = ResearchDeliveryManifest(run_id=repo.run_id, delivery_id=identity, reports=tuple(bindings),
             scientific_states=states, document_review=review_state, compile_status=compilation_state,
             delivery_status="complete" if complete else "incomplete", historical_snapshot=historical,
             files=tuple(file_record(name, raw) for name, raw in sorted(files.items())),
             source_version=entries[0][1].source_version, accounting=ResourceLedger(repo).summary())
         files["delivery-manifest.json"] = canonical(manifest.model_dump(mode="json"))
-        prepared = prepare_bundle(Path(output_root), identity, files)
-        if fault: fault("before_delivery_publish", identity)
+        saved = {"manifest": manifest.model_dump(mode="json"), "directory": str(Path(output_root).resolve() / identity), "publication_status": "prepared",
+                 "prepared_files": {name: repo.binary.put(raw, file_record(name, raw).media_type).model_dump(mode="json")
+                                    for name, raw in files.items()}}
         with repo.workspace.transaction() as db:
             for _, snapshot, _, _ in entries:
                 if not historical and not snapshot_current(repo, db, snapshot):
                     raise FrameworkError("stale_dependency", "Report dependencies changed while rendering or compiling")
-            published = publish_prepared_bundle(prepared)
-            if fault: fault("after_delivery_publish", identity)
-            envelope = {"manifest": manifest.model_dump(mode="json"), "directory": str(Path(output_root).resolve() / identity),
-                "published_files": [item.model_dump(mode="json") for item in published]}
-            db.execute("INSERT INTO research_deliveries VALUES (?,?,?,?)", (repo.run_id, identity, fingerprint, dump(envelope)))
-        return envelope
+            db.execute("INSERT INTO research_deliveries VALUES (?,?,?,?)", (repo.run_id, identity, fingerprint, dump(saved)))
+        return _publish_saved(repo, identity, saved, fault)

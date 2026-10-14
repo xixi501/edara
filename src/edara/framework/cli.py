@@ -92,7 +92,7 @@ def _parser() -> Parser:
             child.add_argument("--historical", action="store_true")
             child.add_argument("--compile-attempt", type=_nonnegative, default=0)
         if command == "inspect":
-            child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search", "focus", "proposal", "candidate", "comparison", "selection", "revision", "dependency", "invalidation", "study", "resource", "commitment", "study_job", "repair", "spec", "analysis_spec", "implementation", "result", "analysis", "verification", "result_review", "report", "report_review", "report_snapshot", "delivery", "compilation"), required=True)
+            child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search", "focus", "proposal", "candidate", "comparison", "selection", "revision", "dependency", "invalidation", "study", "resource", "commitment", "study_job", "repair", "spec", "analysis_spec", "implementation", "result", "analysis", "verification", "result_review", "report", "report_review", "report_snapshot", "delivery", "export_operation", "compilation"), required=True)
             child.add_argument("--id")
     verify = commands.add_parser("verify-delivery", help="Verify a sealed delivery without running agents.")
     verify.add_argument("--directory", type=Path, required=True)

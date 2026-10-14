@@ -204,6 +204,21 @@ def test_real_process_exit_reuses_compilation_and_finishes_publication_once(comp
     assert len(compiled) == 1 and compiled[0]["receipt"]["status"] == "succeeded"
     assert not repo.inspect("delivery")
     original_pdf = repo.binary.get(BinaryBlob.model_validate(compiled[0]["files"]["report.pdf"]))
+    original_manifest = None
+    if boundary == "after_delivery_publish":
+        original_manifest = next(output.rglob("delivery-manifest.json")).read_bytes()
+        operations = repo.inspect("export_operation")
+        assert operations[0]["publication_status"] == "prepared"
+        # A different run can settle a fee while publication's DB receipt lags.
+        # Recovery must use the already frozen bytes, not rebuild global costs.
+        with repo.workspace.connection() as db:
+            campaign = repo._info(db)["campaign_id"]
+        other = repo.workspace.create_run("supported", campaign)
+        from langchain_core.messages import AIMessage, HumanMessage
+        async def other_response():
+            return AIMessage(content='{}', response_metadata={"simulation_cost_microusd": 20})
+        asyncio.run(AsyncCalls(other).invoke(other.run_id + "/cost", other.root_task(),
+            [HumanMessage(content="Independent run accounting fact")], [], other_response))
     def never_compile(*args, **kwargs):
         raise AssertionError("Recovery must reuse the durable compiler receipt")
     monkeypatch.setattr("edara.framework.storage.report_delivery.compile_report", never_compile)
@@ -212,6 +227,8 @@ def test_real_process_exit_reuses_compilation_and_finishes_publication_once(comp
     assert export_delivery(reopened, output, compiler_environment) == first
     assert first["manifest"]["delivery_status"] == "complete"
     assert next(Path(first["directory"]).rglob("report.pdf")).read_bytes() == original_pdf
+    if original_manifest is not None:
+        assert (Path(first["directory"]) / "delivery-manifest.json").read_bytes() == original_manifest
     assert reopened.inspect("compilation") == compiled
     assert len(reopened.inspect("delivery")) == 1
     assert AsyncCalls(reopened).rows() == before_calls

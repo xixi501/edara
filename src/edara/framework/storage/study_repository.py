@@ -84,7 +84,8 @@ class StudyRepository(StudyContext, StudySubmission, StudyExecution, ProposalRep
             own = [a for a in current if a["subject_id"] == subject]
             last = lambda kind: next((a for a in reversed(own) if a["kind"] == kind), None)
             proposal_inputs = tuple(manifest[k] for k in ("candidate_id", "selection_id", "method_id", "plan_id", "review_id"))
-            spec, analysis_spec, implementation = last("experiment_spec"), last("analysis_spec"), last("implementation")
+            spec, implementation = last("experiment_spec"), last("implementation")
+            analysis_spec = next((a for a in reversed(own) if a["kind"] == "analysis_spec" and spec and a["task_id"] == spec["task_id"]), None)
             if not spec or not analysis_spec:
                 offer(target, subject, "specify_experiment", proposal_inputs); continue
             common = (*proposal_inputs, spec["artifact_id"], analysis_spec["artifact_id"])
@@ -102,12 +103,19 @@ class StudyRepository(StudyContext, StudySubmission, StudyExecution, ProposalRep
                 if view["study"]["environment_ready"] or spec["data"]["backend"] == "http_fixture":
                     offer(target, subject, "execute_experiment", (*common, implementation["artifact_id"], review["artifact_id"]))
                 continue
-            interpretation = next((a for a in reversed(own) if a["kind"] == "analysis_interpretation" and a["data"]["result_id"] == output["artifact_id"]), None)
+            exploratory = last("result_informed_analysis")
+            analysis_common = common
+            active_spec = analysis_spec["artifact_id"]
+            if exploratory and exploratory["data"].get("result_id") == output["artifact_id"]:
+                active_spec = exploratory["data"]["spec_id"]
+                analysis_common = tuple(key for key in common if key != analysis_spec["artifact_id"]) + (active_spec, exploratory["artifact_id"])
+            interpretation = next((a for a in reversed(own) if a["kind"] == "analysis_interpretation" and a["data"]["result_id"] == output["artifact_id"]
+                                   and a["data"]["analysis_spec_id"] == active_spec), None)
             if interpretation is None:
-                offer(target, subject, "analyze", (*common, implementation["artifact_id"], output["artifact_id"])); continue
+                offer(target, subject, "analyze", (*analysis_common, implementation["artifact_id"], output["artifact_id"])); continue
             scientific_review = next((a for a in reversed(own) if a["kind"] == "result_review" and a["data"]["analysis_id"] == interpretation["data"]["analysis_id"]), None)
             if scientific_review is None:
-                offer(target, subject, "review_result", (*common, implementation["artifact_id"], output["artifact_id"], interpretation["artifact_id"], interpretation["data"]["analysis_id"], interpretation["data"]["verification_id"])); continue
+                offer(target, subject, "review_result", (*analysis_common, implementation["artifact_id"], output["artifact_id"], interpretation["artifact_id"], interpretation["data"]["analysis_id"], interpretation["data"]["verification_id"])); continue
             action = scientific_review["data"]["recommended_action"]
             if action == "repair_implementation" and view["study"]["technical_repairs_used"] < 2:
                 offer(target, subject, action, (*common, implementation["artifact_id"], output["artifact_id"], scientific_review["artifact_id"]))

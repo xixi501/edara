@@ -53,6 +53,8 @@ class StudyContext:
         resources = goal["resources"]["validation" if revised else "initial"]
         requirements = dict(goal["execution_requirements"], data_resource_ids=[resources["input"]],
                             environment_id=goal.get("environment_id", "unprepared"))
+        if revised:
+            requirements["random_streams"] = requirements["validation_random_streams"]
         exposures = tuple(a[0] for a in db.execute("SELECT artifact_id FROM proposal_artifacts WHERE run_id=? AND kind='experiment_result' ORDER BY rowid", (self.run_id,)))
         derived = tuple(self._analysis_identity(task, kind)[0] for kind in ("analysis_result", "verification")) if task.work_kind in {"analyze", "reanalyze"} else ()
         obligations = ("Preserve the exact Method and Plan definitions and all validation obligations.",
@@ -61,7 +63,8 @@ class StudyContext:
         package = StudyTaskPackage.model_validate(base.model_dump(mode="json") | {
             "execution_requirements": requirements, "technical_repairs_used": count,
             "exposed_result_ids": exposures, "context_artifact_ids": derived,
-            "stage_obligations": obligations, "obligations": obligations, "rules_version": "study-rules/v1"})
+            "stage_obligations": obligations, "obligations": obligations, "rules_version": "study-rules/v1",
+            "result_informed_analysis": any(a["kind"] == "result_informed_analysis" for a in self._head_records(db, task.target_id))})
         if task.work_kind == "execute_experiment": self._freeze_commitment(db, task, package)
         return package
 

@@ -80,6 +80,8 @@ class ExperimentCommitment(Contract):
     analysis_spec_id: str
     implementation_id: str
     resource_ids: tuple[str, ...]
+    evaluator_resource_ids: tuple[str, ...]
+    resource_manifest: ResourceManifest
     review_id: str
     fingerprint: str
     result_informed: bool

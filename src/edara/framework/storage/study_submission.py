@@ -54,7 +54,8 @@ class StudySubmission:
             def put(kind, data, *, facts=False, dependencies=None):
                 deps = tuple(key for key in actual_ids if key not in history) if dependencies is None else tuple(dependencies)
                 identity = self._put_proposal(db, task, kind, data, dependencies=() if facts else deps,
-                    reads=() if facts else live_reads)
+                    reads=() if facts else live_reads,
+                    family_id=f"{task.target_id}:{task.subject_id}:{kind}:{task.task_id}" if facts else None)
                 if facts: self._bind_historical(db, identity, deps)
                 created.append(identity)
                 return identity
@@ -79,6 +80,10 @@ class StudySubmission:
                     for field in ("value_unit", "confidence", "meaningful_effect", "minimum_units", "aggregation", "missing_rule", "exclusion_rules", "interval_method", "interpretation_rules"):
                         if field not in requirements or analysis.model_dump(mode="json")[field] != requirements[field]:
                             raise FrameworkError("definition_gap", f"Analysis {field} is missing or changed from its approved definition")
+                    for field in ("estimand", "direction", "baseline_group", "candidate_group", "pairing_keys", "independent_unit"):
+                        key = "analysis_independent_unit" if field == "independent_unit" else field
+                        if key not in requirements or analysis.model_dump(mode="json")[field] != requirements[key]:
+                            raise FrameworkError("definition_gap", f"Analysis {field} is missing or changed from its approved scientific contrast")
                     if spec.purpose != "study":
                         raise FrameworkError("definition_gap", "A smoke test or pilot cannot satisfy a study task")
                     # Unsupported calculations are explicit before collection.
@@ -124,12 +129,18 @@ class StudySubmission:
                         original = next(a for a in records.values() if a["kind"] == "analysis_spec")
                         # New definitions are preserved as exploratory; no old
                         # frozen analysis or original raw observation is replaced.
-                        put("result_informed_analysis", {"spec": draft.analysis_spec.model_dump(mode="json"),
+                        from ..analysis.rules import check_supported
+                        check_supported(draft.analysis_spec)
+                        new_spec_id = put("analysis_spec", draft.analysis_spec.model_dump(mode="json"), facts=True)
+                        put("result_informed_analysis", {"spec_id": new_spec_id, "spec": draft.analysis_spec.model_dump(mode="json"), "result_id": interpretation.result_id,
                             "original_spec_id": original["artifact_id"], "exposed_result_ids": list(package.exposed_result_ids),
                             "confirmation": "requires_new_commitment_and_unseen_validation_data"}, facts=True)
                     if analysis["data"]["scientific_observation"] == "not_assessable" and not interpretation.limitations:
                         raise FrameworkError("analysis_scope", "Invalid or unsupported results require explicit limitations")
-                    put("analysis_interpretation", interpretation.model_dump(mode="json"), facts=True)
+                    else:
+                        binding = self._analysis_spec_binding(db, interpretation.analysis_id)
+                        if binding not in actual_ids: raise FrameworkError("unbound_analysis", "Interpretation has not read the analysis definition actually calculated")
+                        put("analysis_interpretation", interpretation.model_dump(mode="json") | {"analysis_spec_id": binding}, facts=True)
                 elif draft.kind == "review_result":
                     review = draft.result_review
                     output = require(review.result_id, "experiment_result")

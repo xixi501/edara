@@ -116,19 +116,20 @@ class StudyJobService:
             goal = self.repo._study_goal(db, task.target_id)
         transport = SubjectTransport(goal["execution_requirements"]["subject_endpoint"], timeout_seconds=5)
         service = SubjectService(self.repo, transport, self.fault)
-        subjects, rounds = request.spec.parameters["subjects"], request.spec.parameters["rounds"]
+        protocol = self._api_protocol(request)
+        subjects, rounds = protocol["subjects"], protocol["rounds"]
         failures, waits = [], []
         semaphore = asyncio.Semaphore(2)
 
         async def sequence(item, condition, repetition, subject):
             async with semaphore:
                 history = []
-                condition_context = next((entry["context"] for entry in request.input_data.get("conditions", ()) if entry["group"] == condition), None)
+                condition_context = next((entry["context"] for entry in protocol["conditions"] if entry["group"] == condition), None)
                 context = tuple(item.get("context", ())) + ((condition_context,) if condition_context else ())
                 for turn in range(rounds):
                     payload = SubjectRequest(item_id=item["item_id"], prompt=item["prompt"], condition=condition,
                         repetition=repetition, subject=subject, round=turn, context=context,
-                        history=tuple(history) if request.spec.parameters["history"] == "same_condition_previous_rounds" else ())
+                        history=tuple(history) if protocol["history"] == "same_condition_previous_rounds" else ())
                     slot = {key: getattr(payload, key) for key in ("item_id", "condition", "repetition", "subject", "round")}
                     try:
                         response = await service.invoke(task, slot, payload)
@@ -149,6 +150,20 @@ class StudyJobService:
             diagnostic=json.dumps(failures) if failures else None, facts={"request_failures": failures})
         self.repo.bind_study_job(task, request, observation, "")
         return observation
+
+    @staticmethod
+    def _api_protocol(request):
+        code = request.implementation
+        if code.entrypoint != "protocol.json" or code.dependencies or len(code.files) != 1 or code.files[0].path != code.entrypoint:
+            raise FrameworkError("unsupported_implementation", "HTTP studies execute an explicitly reviewed typed protocol manifest")
+        try: protocol = json.loads(code.files[0].text)
+        except ValueError as error: raise FrameworkError("invalid_implementation", "Subject protocol is not valid JSON") from error
+        expected = {name: request.spec.parameters[name] for name in ("subjects", "rounds", "history")}
+        expected.update(conditions=request.spec.parameters["subject_protocol"]["conditions"],
+            request_fields=["item_id", "prompt", "condition", "repetition", "subject", "round", "context", "history"])
+        if protocol != expected or protocol["conditions"] != request.input_data["conditions"]:
+            raise FrameworkError("unbound_implementation", "Actual Subject protocol differs from reviewed schedule or authorized contexts")
+        return protocol
 
     def _collect_api(self, task, request, observation):
         rows = [r for r in self.ledger.rows() if r["task_id"] == task.task_id and r["kind"] == "subject"]

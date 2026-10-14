@@ -86,6 +86,7 @@ class StudyTaskPackage(ProposalTaskPackage):
     execution_requirements: dict
     technical_repairs_used: int
     exposed_result_ids: tuple[str, ...]
+    result_informed_analysis: bool = False
     rules_version: str = "study-rules/v1"
 
 

@@ -1,0 +1,284 @@
+"""Candidate-scoped authorization over the existing independent task host."""
+from __future__ import annotations
+
+import json
+from ..domain.contracts import FrameworkError, ResourceScope
+from ..domain.proposal import PROPOSAL_KINDS, ProblemAnchor
+from ..domain.workspace import Assignment, Decision, DecisionDraft, ScopedBlob, Task
+from .run_repository import dump
+from .science_repository import ScienceRepository, create_science_run
+from .science_sources import digest
+from .proposal_context import ProposalContext
+from .proposal_facts import ProposalFacts
+from .proposal_submission import ProposalSubmission
+
+
+class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, ScienceRepository):
+    proposal = True
+
+    def _head_records(self, db, target_id):
+        return [self._any_artifact(db, r[0]) for r in db.execute(
+            "SELECT h.artifact_id FROM proposal_heads h JOIN proposal_artifacts a ON h.run_id=a.run_id AND h.artifact_id=a.artifact_id "
+            "WHERE h.run_id=? AND json_extract(a.data,'$.target_id')=? ORDER BY a.rowid", (self.run_id, target_id))]
+
+    def _view(self, db, row):
+        view = super()._view(db, row)
+        goal = self._goal(db, row["target_id"])
+        records = self._head_records(db, row["target_id"])
+        current = [r for r in records if r["current"]]
+        subjects = []
+        failures = {r[0] for r in db.execute("SELECT task_id FROM failures WHERE run_id=?", (self.run_id,))}
+        for subject in goal["subjects"]:
+            own = [a for a in current if a["subject_id"] == subject["subject_id"]]
+            candidates = [a for a in own if a["kind"] == "candidate"]
+            candidate = candidates[-1] if candidates else None
+            assessments = [a for a in own if a["kind"] == "assessment" and candidate
+                           and a["data"]["candidate_id"] == candidate["artifact_id"]]
+            blocked = any(t.task_id in failures and t.subject_id == subject["subject_id"] for t in self._tasks(db))
+            subjects.append(dict(subject, candidate_id=candidate["artifact_id"] if candidate else None,
+                assessment_id=assessments[-1]["artifact_id"] if assessments else None, blocked=blocked))
+        used = {r[0] for r in db.execute("SELECT kind FROM proposal_revisions WHERE run_id=? AND lineage_id=?",
+                                       (self.run_id, goal["lineage_id"]))}
+        selections = [r for r in current if r["kind"] == "selection"]
+        manifests = [r for r in current if r["kind"] == "manifest"]
+        view["proposal"] = {"problem": goal["problem"], "anchor_id": goal["anchor_id"],
+            "evidence_view": self._evidence_view(db, row["target_id"]).model_dump(mode="json"),
+            "subjects": subjects, "artifacts": records, "candidate_revision_used": "candidate" in used,
+            "proposal_revision_used": "proposal" in used, "selection": selections[-1] if selections else None,
+            "manifest": manifests[-1]["data"] if manifests else None,
+            "no_progress": goal.get("no_progress", 0)}
+        return view
+
+    def _tasks(self, db):
+        return [self._task(db, r[0]) for r in db.execute("SELECT task_id FROM tasks WHERE run_id=? ORDER BY rowid", (self.run_id,))]
+
+    def legal_actions(self, observation):
+        if observation.paused or observation.stopped: return []
+        from ..design.rules import assessment_selectable
+        actions = []
+        busy = {(t.target_id, t.subject_id, t.work_kind) for t in observation.tasks if t.task_id in observation.pending_task_ids}
+        failed = {(t.target_id, t.subject_id, t.work_kind) for t in observation.tasks if t.task_id in observation.blocked_task_ids}
+
+        def offer(target, subject, kind, inputs=()):
+            if (target, subject, kind) in busy | failed: return
+            role = "reviewer" if kind in {"check_candidate", "compare_candidates", "review_proposal"} else "design"
+            assignment = Assignment(target_id=target, subject_id=subject, role=role, work_kind=kind, input_ids=tuple(inputs))
+            actions.append({"action": "dispatch", "assignments": [assignment.model_dump(mode="json")]})
+
+        for view in observation.research:
+            p = view["proposal"]
+            target = view["target_id"]
+            if not view["synthesis_current"] and not any(a["kind"] == "candidate" for a in p["artifacts"]):
+                actions.extend(a for a in super().legal_actions(observation) if a.get("action") == "dispatch" and target in a.get("targets", ()))
+                continue
+            if p["no_progress"] >= 2: continue
+            records = {r["artifact_id"]: r for r in p["artifacts"] if r["current"]}
+            candidates, assessments = [], []
+            initial = []
+            for subject in p["subjects"]:
+                sid = subject["subject_id"]
+                candidate = records.get(subject["candidate_id"])
+                assessment = records.get(subject["assessment_id"])
+                if candidate is None:
+                    # Existing stale content cannot be replaced by free regeneration.
+                    if not any(r["kind"] == "candidate" and r["subject_id"] == sid for r in p["artifacts"]):
+                        before = len(actions)
+                        offer(target, sid, "candidate", (p["anchor_id"],))
+                        if len(actions) > before: initial.append(actions.pop())
+                    continue
+                candidates.append(candidate)
+                if assessment is None:
+                    offer(target, sid, "check_candidate", (candidate["artifact_id"],))
+                else: assessments.append(assessment)
+            if initial:
+                # A single batch authorizes two independent tasks, without a graph Send barrier.
+                actions.append({"action": "dispatch", "assignments": [a for item in initial for a in item["assignments"]]})
+            if len(candidates) != 2 or len(assessments) != 2: continue
+            candidate_ids = tuple(c["artifact_id"] for c in candidates)
+            assessment_ids = tuple(a["artifact_id"] for a in assessments)
+            comparisons = [r for r in records.values() if r["kind"] == "comparison"
+                           and tuple(r["data"]["candidate_ids"]) == candidate_ids
+                           and tuple(r["data"]["assessment_ids"]) == assessment_ids]
+            if not comparisons:
+                offer(target, target + ":comparison", "compare_candidates", (*candidate_ids, *assessment_ids))
+                continue
+            comparison = comparisons[-1]
+            recommendation = comparison["data"]["recommendation"]
+            if recommendation == "revise" and not p["candidate_revision_used"]:
+                chosen = comparison["data"].get("preferred_candidate_id")
+                candidate = records.get(chosen)
+                if candidate is not None:
+                    assessment = next(a for a in assessments if a["data"]["candidate_id"] == chosen)
+                    offer(target, candidate["subject_id"], "revise_candidate", (chosen, assessment["artifact_id"], comparison["artifact_id"]))
+                continue
+            if recommendation == "supplement":
+                actions.extend(a for a in super().legal_actions(observation) if a.get("action") == "dispatch" and a.get("work_kind") == "acquire" and target in a.get("targets", ()))
+                continue
+            selection = p["selection"]
+            if selection is None and recommendation == "select":
+                for candidate, assessment in zip(candidates, assessments):
+                    if assessment_selectable(assessment["data"]):
+                        actions.append({"action": "select", "comparison_id": comparison["artifact_id"],
+                                        "selected_candidate_id": candidate["artifact_id"]})
+                continue
+            if selection is None: continue
+            chosen = selection["data"]["candidate_id"]
+            selected_assessment = next(a for a in assessments if a["data"]["candidate_id"] == chosen)
+            methods = [r for r in records.values() if r["kind"] == "method" and r["data"]["candidate_id"] == chosen]
+            base = (chosen, selected_assessment["artifact_id"], selection["artifact_id"])
+            if not methods:
+                offer(target, target + ":proposal", "method", base)
+                continue
+            method = methods[-1]
+            plans = [r for r in records.values() if r["kind"] == "plan" and r["data"]["method_id"] == method["artifact_id"]]
+            if not plans:
+                offer(target, target + ":proposal", "plan", (*base, method["artifact_id"]))
+                continue
+            plan = plans[-1]
+            reviews = [r for r in records.values() if r["kind"] == "proposal_review" and r["data"]["method_id"] == method["artifact_id"] and r["data"]["plan_id"] == plan["artifact_id"]]
+            if not reviews:
+                offer(target, target + ":proposal", "review_proposal", (*base, method["artifact_id"], plan["artifact_id"]))
+            elif any(f["blocking"] for f in reviews[-1]["data"]["findings"]) and not p["proposal_revision_used"]:
+                offer(target, target + ":proposal", "revise_proposal", (*base, method["artifact_id"], plan["artifact_id"], reviews[-1]["artifact_id"]))
+        if observation.pending_task_ids:
+            actions.extend(({"action": "wait"}, {"action": "cancel", "task_ids": list(observation.pending_task_ids)}))
+        else: actions.append({"action": "stop"})
+        return actions
+
+    def decide(self, round_index, draft, observation, call_id):
+        if draft.action == "dispatch" and not draft.assignments:
+            return super().decide(round_index, draft, observation, call_id)
+        draft = DecisionDraft.model_validate(draft.model_dump(mode="json"))
+        identity = f"{self.run_id}:decision:{round_index}"
+        with self.workspace.transaction() as db:
+            old = db.execute("SELECT data FROM decisions WHERE run_id=? AND decision_id=?", (self.run_id, identity)).fetchone()
+            if old:
+                decision = Decision.model_validate_json(old[0])
+                if decision.draft != draft or decision.observation != observation:
+                    raise FrameworkError("identity_conflict", "Policy decision identity changed")
+                return decision
+            root = self._task(db, self.run_id + ":policy")
+            response = self._bind_response(db, root.task_id, (call_id,), draft)
+            request = self.blobs.get(ScopedBlob.model_validate_json(response["request_ref"]))
+            humans = [m["data"]["content"] for m in request.get("messages", ()) if m["type"] == "human"]
+            expected = {"role": "policy", "goal": root.goal, "round_index": round_index,
+                        "observation": observation.model_dump(mode="json"), "legal_actions": self.legal_actions(observation)}
+            try: prepared = json.loads(humans[0]) if len(humans) == 1 else None
+            except (TypeError, ValueError): prepared = None
+            if observation.run_id != self.run_id or prepared != expected:
+                raise FrameworkError("unbound_observation", "Decision differs from the actually prepared Policy observation")
+            actual = self._observe(db)
+            legal = self.legal_actions(actual)
+            task_ids = []
+            if draft.action == "dispatch":
+                for assignment in draft.assignments:
+                    value = assignment.model_dump(mode="json")
+                    if not any(value in a.get("assignments", ()) for a in legal):
+                        raise FrameworkError("illegal_action", "Candidate-scoped assignment is not currently legal")
+                    goal = self._goal(db, assignment.target_id)
+                    task_id = identity + ":" + digest(value)[:16]
+                    task = Task(task_id=task_id, run_id=self.run_id, parent_task_id=root.task_id,
+                        target_id=assignment.target_id, goal=goal["problem"]["question"], role=assignment.role,
+                        work_kind=assignment.work_kind, subject_id=assignment.subject_id,
+                        input_artifact_ids=assignment.input_ids, goal_lineage_id=goal["lineage_id"], package_id=task_id + ":package",
+                        allowed_capabilities=("read_artifact", "read_span", "artifacts"), materials=(),
+                        budget_scope_id=self.run_id + ":target:" + assignment.target_id, account_id=root.account_id,
+                        rate_group=root.rate_group, resources=ResourceScope(max_model_calls=16, max_tool_calls=12))
+                    db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
+                    historical = []
+                    if assignment.work_kind in {"revise_candidate", "revise_proposal"}:
+                        quota = "candidate" if assignment.work_kind == "revise_candidate" else "proposal"
+                        if db.execute("SELECT 1 FROM proposal_revisions WHERE run_id=? AND lineage_id=? AND kind=?", (self.run_id, goal["lineage_id"], quota)).fetchone():
+                            raise FrameworkError("revision_exhausted", "Research lineage has already used its scientific revision")
+                        db.execute("INSERT INTO proposal_revisions VALUES (?,?,?,?,?)", (self.run_id, goal["lineage_id"], quota, task_id, dump({"status": "authorized"})))
+                    if assignment.work_kind in {"check_candidate", "review_proposal"}:
+                        rows = db.execute("SELECT data FROM proposal_artifacts WHERE run_id=? AND kind IN ('comparison','proposal_review') ORDER BY rowid", (self.run_id,)).fetchall()
+                        historical = [json.loads(r[0])["artifact_id"] for r in rows if any(f["artifact_id"] in assignment.input_ids or f["artifact_id"] in self._ancestor_versions(db, assignment.input_ids)
+                                      for f in json.loads(r[0])["data"].get("findings", ()))]
+                    package = self._make_proposal_package(db, task, historical_ids=historical)
+                    # Admission compares just this subject's actual frozen inputs.
+                    old_view = next(v for v in observation.research if v["target_id"] == assignment.target_id)
+                    old_records = {r["artifact_id"]: r for r in old_view["proposal"]["artifacts"]}
+                    if any(k not in old_records or not old_records[k]["current"] for k in assignment.input_ids):
+                        raise FrameworkError("stale_dependency", "Assignment input was not current in the Policy observation")
+                    if assignment.work_kind == "candidate" and old_view["proposal"]["evidence_view"]["fingerprint"] != package.evidence_view.fingerprint:
+                        raise FrameworkError("stale_dependency", "Initial design evidence changed before admission")
+                    db.execute("INSERT INTO packages VALUES (?,?,?,?)", (self.run_id, task.package_id, task_id, dump(package)))
+                    task_ids.append(task_id)
+            elif draft.action == "select":
+                value = {"action": "select", "comparison_id": draft.comparison_id, "selected_candidate_id": draft.selected_candidate_id}
+                if value not in legal: raise FrameworkError("illegal_selection", "Selection lacks a current complete comparison and eligible candidate")
+                comparison = self._any_artifact(db, draft.comparison_id)
+                candidate = self._any_artifact(db, draft.selected_candidate_id)
+                selected_task = root.model_copy(update={"target_id": candidate["target_id"], "subject_id": candidate["target_id"] + ":proposal"})
+                self._put_proposal(db, selected_task, "selection", {"comparison_id": draft.comparison_id,
+                    "candidate_id": draft.selected_candidate_id, "reason": draft.reason}, dependencies=(draft.comparison_id, draft.selected_candidate_id))
+            elif draft.action == "stop":
+                if actual.pending_task_ids: raise FrameworkError("illegal_action", "Pending tasks must finish or be cancelled before stopping")
+                for view in actual.research: self._save_manifest(db, root, view["target_id"])
+                db.execute("UPDATE runs SET stopped=1,stop_reason=? WHERE run_id=?", (draft.reason, self.run_id))
+            elif draft.action == "cancel":
+                if not set(draft.cancel_task_ids) <= set(actual.pending_task_ids):
+                    raise FrameworkError("illegal_action", "Only pending tasks may be cancelled")
+                for task_id in draft.cancel_task_ids:
+                    db.execute("UPDATE tasks SET cancelled=1 WHERE run_id=? AND task_id=?", (self.run_id, task_id))
+            elif not actual.pending_task_ids:
+                raise FrameworkError("illegal_action", "Wait requires pending work")
+            decision = Decision(decision_id=identity, round_index=round_index, draft=draft, observation=observation, task_ids=tuple(task_ids))
+            db.execute("INSERT INTO decisions VALUES (?,?,?,?)", (self.run_id, identity, round_index, dump(decision)))
+            self._consume(db, root.task_id, (call_id,), identity)
+            for event in observation.events:
+                db.execute("UPDATE events SET consumed_by=? WHERE run_id=? AND event_id=? AND consumed_by IS NULL", (identity, self.run_id, event.event_id))
+            return decision
+
+    def _ancestor_versions(self, db, identities):
+        families = {self._proposal_record(db, key)["family_id"] for key in identities if self._is_proposal(db, key)}
+        return {r[0] for family in families for r in db.execute("SELECT artifact_id FROM proposal_artifacts WHERE run_id=? AND family_id=?", (self.run_id, family))}
+
+    def inspect(self, kind, identity=None):
+        mapping = {"candidate": "candidate", "comparison": "comparison", "selection": "selection",
+                   "proposal": None, "revision": "revision", "dependency": None, "invalidation": None}
+        if kind not in mapping: return super().inspect(kind, identity)
+        with self.workspace.connection() as db:
+            if kind in {"dependency", "invalidation"}:
+                if identity: self._proposal_record(db, identity)
+                table = "proposal_dependencies" if kind == "dependency" else "proposal_invalidations"
+                return [dict(r) for r in db.execute(f"SELECT * FROM {table} WHERE run_id=?" + (" AND artifact_id=?" if identity else "") + " ORDER BY rowid", (self.run_id, identity) if identity else (self.run_id,))]
+            if identity:
+                record = self._any_artifact(db, identity)
+                if mapping[kind] and record["kind"] != mapping[kind]: raise FrameworkError("invalid_inspection", "Record kind differs")
+                return record
+            return [self._any_artifact(db, r[0]) for r in db.execute("SELECT artifact_id FROM proposal_artifacts WHERE run_id=?" + (" AND kind=?" if mapping[kind] else "") + " ORDER BY rowid", (self.run_id, mapping[kind]) if mapping[kind] else (self.run_id,))]
+
+    def snapshot(self):
+        result = super().snapshot()
+        result.update(proposals=self.inspect("proposal"), invalidations=self.inspect("invalidation"),
+                      dependencies=self.inspect("dependency"), experiment_status="not_run")
+        return result
+
+
+def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default"):
+    from ..profiles.proposal import profile
+    settings = profile(profile_name)
+    initial = create_science_run(workspace, settings.get("literature_profile", "literature_supported"), campaign_id, account_id, scope_limit, rate_group)
+    repo = ProposalRepository(workspace, initial.run_id)
+    with workspace.transaction() as db:
+        root = repo._task(db, repo.run_id + ":policy")
+        problem = ProblemAnchor.model_validate(settings["problem"])
+        lineage = repo.run_id + ":goal:method"
+        goal = {"lineage_id": lineage, "problem": problem.model_dump(mode="json"), "no_progress": 0,
+                "subjects": [{"subject_id": repo.run_id + f":candidate:{i}", "brief": brief} for i, brief in enumerate(settings["design_briefs"])]}
+        if len(goal["subjects"]) != 2:
+            raise FrameworkError("invalid_profile", "Stage 4 requires exactly two independent initial design briefs")
+        db.execute("INSERT INTO proposal_goals VALUES (?,?,?,?)", (repo.run_id, "method", lineage, dump(goal)))
+        scoped_root = root.model_copy(update={"target_id": "method", "subject_id": "method:problem"})
+        goal["anchor_id"] = repo._put_proposal(db, scoped_root, "problem_anchor", goal["problem"])
+        db.execute("UPDATE proposal_goals SET data=? WHERE run_id=? AND target_id='method'", (dump(goal), repo.run_id))
+        config = json.loads(repo._question(db, "method")["data"])
+        config.update({k: v for k, v in settings.items() if k not in {"fixtures", "problem", "design_briefs"}})
+        # Source-faithfulness continues to address the actual literature question.
+        db.execute("UPDATE questions SET data=? WHERE run_id=? AND target_id='method'", (dump(config), repo.run_id))
+        db.execute("UPDATE runs SET profile=?,goal=? WHERE run_id=?", (profile_name, settings["goal"], repo.run_id))
+        root = root.model_copy(update={"goal": settings["goal"], "allowed_capabilities": ("dispatch", "select", "wait", "cancel", "stop")})
+        db.execute("UPDATE tasks SET data=? WHERE run_id=? AND task_id=?", (dump(root), repo.run_id, root.task_id))
+    return repo

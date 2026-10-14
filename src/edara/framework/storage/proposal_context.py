@@ -1,0 +1,115 @@
+"""Frozen task packages and actual prepared-request coverage for design work."""
+from __future__ import annotations
+
+import json
+from ..domain.contracts import FrameworkError
+from ..domain.proposal import PROPOSAL_KINDS, ProblemAnchor, ProposalTaskPackage
+from ..domain.workspace import ScopedBlob
+
+
+class ProposalContext:
+    def _package(self, db, task):
+        if task.work_kind not in PROPOSAL_KINDS:
+            return super()._package(db, task)
+        self._check_task(db, task)
+        row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=? AND package_id=?",
+                         (self.run_id, task.task_id, task.package_id)).fetchone()
+        if row is None:
+            raise FrameworkError("unauthorized", "Proposal task has no frozen package")
+        return ProposalTaskPackage.model_validate_json(row[0])
+
+    def _make_proposal_package(self, db, task, *, historical_ids=()):
+        from ..design.rules import stage_obligations
+        goal = self._goal(db, task.target_id)
+        question = self._question(db, task.target_id)
+        settings = json.loads(question["data"])
+        inputs = [self._any_artifact(db, key) for key in task.input_artifact_ids]
+        atoms = {u["atom_id"] for a in inputs if a["kind"] == "candidate"
+                 for u in a["data"]["material_uses"]}
+        view = self._evidence_view(db, task.target_id, atoms)
+        ids = set(task.input_artifact_ids) | set(historical_ids) | set(view.artifact_ids) | set(view.pending_ids) | set(view.counterevidence_ids)
+        # Include original feedback and its affected versions as explicit history.
+        historical = set(historical_ids)
+        for key in tuple(historical):
+            record = self._any_artifact(db, key)
+            for finding in record["data"].get("findings", ()):
+                affected = finding["artifact_id"]
+                self._any_artifact(db, affected)  # Run ownership is checked here.
+                if affected not in task.input_artifact_ids:
+                    historical.add(affected)
+        ids.update(historical)
+        spans = set()
+        for key in tuple(ids):
+            record = self._any_artifact(db, key)
+            if not self._is_proposal(db, key):
+                spans.update(self._artifact_spans(db, key))
+            else:
+                spans.update(r["span_id"] for r in record.get("source_reads", ()))
+        documents = self._target_documents(db, task.target_id)
+        # Historical source versions stay available for feedback; they are not
+        # silently substituted by a newer parse of the same source.
+        document_ids = {d.document_id for d in documents}
+        for key in ids:
+            record = self._any_artifact(db, key)
+            document_ids.update(r["document_id"] for r in record.get("source_reads", record.get("dependencies", ())))
+        source_ids = {r[0] for doc in document_ids for r in db.execute(
+            "SELECT source_id FROM documents WHERE run_id=? AND document_id=?", (self.run_id, doc))}
+        subject = next((s for s in goal["subjects"] if s["subject_id"] == task.subject_id), None)
+        brief = subject["brief"] if subject else "Develop and independently review the selected exact research design."
+        findings = tuple(f["key"] for a in inputs + [self._any_artifact(db, k) for k in historical]
+                         for f in a["data"].get("findings", ()))
+        return ProposalTaskPackage(package_id=task.package_id, run_id=self.run_id, task_id=task.task_id,
+            target_id=task.target_id, subject_id=task.subject_id, goal_lineage_id=goal["lineage_id"],
+            question=settings["question"], question_revision=question["revision"], evidence_revision=question["evidence_revision"],
+            obligations=stage_obligations(task.work_kind), stage_obligations=stage_obligations(task.work_kind),
+            conditions=tuple(settings.get("conditions", ())),
+            counterevidence=tuple(self._any_artifact(db, k)["data"].get("reason", "") for k in view.counterevidence_ids),
+            gaps=self._gaps(db, task.target_id), source_ids=tuple(sorted(source_ids)), document_ids=tuple(sorted(document_ids)),
+            required_span_ids=tuple(sorted(spans)), artifact_ids=tuple(sorted(ids)),
+            review_artifact_ids=task.input_artifact_ids if task.role == "reviewer" else (),
+            allowed_providers=(), query_terms=(), input_token_limit=settings.get("proposal_input_limit", 256000),
+            output_token_limit=16000, problem=ProblemAnchor.model_validate(goal["problem"]), evidence_view=view,
+            design_brief=brief, finding_ids=tuple(dict.fromkeys(findings)), historical_artifact_ids=tuple(sorted(historical)))
+
+    def _prepared_artifact_coverage(self, db, task, call_ids, reads):
+        found = set()
+
+        def scan(value):
+            if isinstance(value, dict):
+                if value.get("artifact_id") and value.get("content_hash") and "data" in value:
+                    found.add((value["artifact_id"], value["content_hash"]))
+                for child in value.values(): scan(child)
+            elif isinstance(value, (list, tuple)):
+                for child in value: scan(child)
+            elif isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+                try: child = json.loads(value)
+                except ValueError: return
+                if not isinstance(child, str): scan(child)
+
+        for call_id in call_ids:
+            row = self._operation(db, call_id, task.task_id)
+            scan(self.blobs.get(ScopedBlob.model_validate_json(row["request_ref"])))
+        missing = {(r.artifact_id, r.content_hash) for r in reads} - found
+        if missing:
+            raise FrameworkError("unread_artifact", "A claimed artifact read was never delivered in an actual prepared model request")
+
+    def authorize_operation(self, task, kind, request, db=None):
+        if task.work_kind not in PROPOSAL_KINDS:
+            return super().authorize_operation(task, kind, request, db)
+        if kind not in {"model", "summary"}:
+            raise FrameworkError("unauthorized", "Design tasks cannot expand their source or experiment permissions")
+        if db is None:
+            with self.workspace.connection() as connection:
+                self._package(connection, task)
+        else:
+            self._package(db, task)
+
+    def check_dispatch_dependencies(self, db, task):
+        if task.work_kind not in PROPOSAL_KINDS:
+            return super().check_dispatch_dependencies(db, task)
+        package = self._package(db, task)
+        if package.problem.model_dump(mode="json") != self._goal(db, task.target_id)["problem"]:
+            raise FrameworkError("stale_dependency", "Problem semantics changed before sending")
+        for identity in task.input_artifact_ids:
+            if identity not in package.historical_artifact_ids and not self._any_artifact(db, identity)["current"]:
+                raise FrameworkError("stale_dependency", "A task input version is no longer current")

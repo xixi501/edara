@@ -15,7 +15,7 @@ from ..profiles.synthetic import materials, GOAL
 from ..version import source_version
 from .blobs import canonical, check_root
 
-SCHEMA = "edara.framework-workspace/v3"
+SCHEMA = "edara.framework-workspace/v4"
 
 
 def dump(value):
@@ -75,10 +75,10 @@ class Workspace:
         self.clock = clock or time.time
         marker = self.root / "workspace.json"
         if not marker.is_file() or not (self.root / "application.sqlite").is_file():
-            raise FrameworkError("invalid_workspace", "Explicit v3 workspace is required; no run migration is performed.")
+            raise FrameworkError("invalid_workspace", "Explicit v4 workspace is required; no run migration is performed.")
         self.identity = json.loads(marker.read_bytes())
         if self.identity.get("schema_version") != SCHEMA or self.identity.get("mode") != "simulation":
-            raise FrameworkError("invalid_workspace", "Only v3 simulation workspaces are supported.")
+            raise FrameworkError("invalid_workspace", "Only v4 simulation workspaces are supported.")
         with self.connection() as db:
             row = db.execute("SELECT value FROM metadata WHERE key='identity'").fetchone()
             if not row or json.loads(row[0]) != self.identity:
@@ -98,6 +98,8 @@ class Workspace:
             db.executescript(SQL)
             from .science_schema import SQL as science_sql
             db.executescript(science_sql)
+            from .proposal_schema import SQL as proposal_sql
+            db.executescript(proposal_sql)
             with db:
                 db.execute("INSERT INTO metadata VALUES ('identity',?)", (dump(identity),))
         atomic_write_bytes(root / "workspace.json", canonical(identity))
@@ -152,6 +154,9 @@ class Workspace:
                 db.execute("INSERT OR IGNORE INTO accounts VALUES (?,?,?)", (account_id,group,dump(limits)))
 
     def create_run(self, profile: str, campaign_id: str, account_id="fake", scope_limit=None, rate_group="default"):
+        if profile.startswith("proposal_"):
+            from .proposal_repository import create_proposal_run
+            return create_proposal_run(self, profile, campaign_id, account_id, scope_limit, rate_group)
         if profile.startswith("literature_"):
             from .science_repository import create_science_run
             return create_science_run(self, profile, campaign_id, account_id, scope_limit, rate_group)
@@ -206,6 +211,9 @@ class Workspace:
     def run(self, run_id):
         from .run_repository import RunRepository
         with self.connection() as db:
+            if db.execute("SELECT 1 FROM proposal_goals WHERE run_id=?", (run_id,)).fetchone():
+                from .proposal_repository import ProposalRepository
+                return ProposalRepository(self, run_id)
             if db.execute("SELECT 1 FROM questions WHERE run_id=?", (run_id,)).fetchone():
                 from .science_repository import ScienceRepository
                 return ScienceRepository(self, run_id)

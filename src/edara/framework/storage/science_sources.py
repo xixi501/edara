@@ -187,6 +187,8 @@ class ScienceSources:
                 db.execute("INSERT INTO document_heads VALUES (?,?,?) ON CONFLICT(run_id,source_id) DO UPDATE SET document_id=excluded.document_id", (self.run_id, source_id, doc.document_id))
             db.execute("INSERT INTO document_receipts VALUES (?,?,?,?,?)", (self.run_id, operation_id, parser_key, doc.document_id, fingerprint))
             self._consume(db, task.task_id, (operation_id,), operation_id + ":acquisition")
+            if hasattr(self, "_refresh_proposal_invalidations"):
+                self._refresh_proposal_invalidations(db, doc.document_id)
             return doc
 
     def _documents(self, db, task):

@@ -227,6 +227,7 @@ class ProposalTaskPackage(TaskPackage):
     evidence_view: EvidenceView
     stage_obligations: tuple[str, ...]
     finding_ids: tuple[str, ...] = ()
+    historical_artifact_ids: tuple[str, ...] = ()
     rules_version: str = "proposal-rules/v1"
 
 

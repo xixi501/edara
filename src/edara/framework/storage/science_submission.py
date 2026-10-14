@@ -181,6 +181,8 @@ class ScienceSubmission:
                         kind = "gap_resolution"
                         data.update(gap_ids=[g.gap_id for g in package.gaps if g.status == "open"], resolved=draft.gap_resolved)
                     self._put_artifact(db, task, kind, data, reads)
+            if hasattr(self, "_refresh_proposal_invalidations"):
+                self._refresh_proposal_invalidations(db, task.task_id + ":result")
             after = self._progress(db, task.target_id)
             last = db.execute("SELECT progress FROM science_commits c JOIN tasks t ON c.run_id=t.run_id AND c.task_id=t.task_id WHERE c.run_id=? AND json_extract(t.data,'$.target_id')=? ORDER BY c.rowid DESC LIMIT 1", (self.run_id, task.target_id)).fetchone()
             # Acquisition may have durably added documents before this final submission.

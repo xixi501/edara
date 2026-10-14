@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-import re
 
 from ..domain.contracts import FrameworkError
 from ..domain.science import SourceCandidate
 from ..providers.literature import normalize_search, validate_pdf_response
+from .authorization import authorize_query
 
 
 class LiteratureService:
@@ -16,6 +16,9 @@ class LiteratureService:
         self.transport = transport
         self.parser = parser
         self.selector = selector
+        self.live_config = repo.live_config() if hasattr(repo, "live_config") else None
+        if getattr(getattr(repo, "workspace", None), "identity", {}).get("mode") == "live" and self.live_config is None:
+            raise FrameworkError("live_not_ready", "Live literature requires its frozen run configuration")
 
     def _authorize(self, task, capability):
         current = self.repo.task(task.task_id)
@@ -25,24 +28,27 @@ class LiteratureService:
 
     async def search(self, task, operation_id, provider, query):
         package = self._authorize(task, "search")
-        if provider not in package.allowed_providers or not isinstance(query, str) or not query.strip():
-            raise FrameworkError("search_denied", "Search provider or query is outside the task package")
-        words = set(re.findall(r"\w+", query.casefold()))
-        if package.query_terms and not any(set(re.findall(r"\w+", term.casefold())) <= words for term in package.query_terms):
-            raise FrameworkError("search_denied", "Search does not address an authorized query term")
+        authorize_query(package, provider, query)
         previous = self.repo.searches(task)
         if operation_id not in {item["operation_id"] for item in previous} and len(previous) >= package.max_searches:
             raise FrameworkError("search_denied", "Task search allowance is exhausted")
 
         async def send():
             raw = await self.transport.search(provider, query)
+            if self.live_config is not None:
+                return raw
             payload = {"provider": provider, "query": query, "raw": raw}
             return {"payload": payload, "simulation_cost_microusd": self.transport.cost_microusd}
 
         response = await self.calls.raw(operation_id, task, {"provider": provider, "query": query}, send, kind="search")
         payload = response["payload"]
         try:
-            candidates = normalize_search(provider, payload["raw"])
+            if self.live_config is not None:
+                from ..providers.live_literature import authorized_candidates
+                candidates = (() if payload.get("diagnostic") else
+                              authorized_candidates(self.live_config.retrieval, provider, payload["raw"]))
+            else:
+                candidates = normalize_search(provider, payload["raw"])
         except FrameworkError:
             candidates = ()
         # Storage independently verifies this derivation against the saved raw
@@ -61,6 +67,8 @@ class LiteratureService:
 
         async def send():
             payload = await self.transport.fetch(source.source_id, candidate.pdf_url)
+            if self.live_config is not None:
+                return payload
             return {"payload": payload, "simulation_cost_microusd": self.transport.cost_microusd}
 
         response = await self.calls.raw(operation_id, task,

@@ -228,6 +228,8 @@ class TaskPackage(Contract):
     review_artifact_ids: tuple[str, ...] = ()
     allowed_providers: tuple[str, ...] = ("arxiv", "openalex", "crossref", "semantic_scholar")
     query_terms: tuple[str, ...] = ()
+    query_scope: Literal["exact", "goal"] = "exact"
+    max_query_chars: int = Field(default=2048, ge=1, le=2048)
     max_searches: int = Field(default=2, ge=0)
     max_sources: int = Field(default=4, ge=0)
     selector: Literal["lexical", "jev"] = "lexical"

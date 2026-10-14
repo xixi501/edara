@@ -56,8 +56,8 @@ def authorize(task, repo, name, arguments):
         raise FrameworkError("unauthorized", "Task differs from its saved authorization")
     package = repo.package(task)
     if name == "search":
-        if arguments["provider"] not in package.allowed_providers or arguments["query"] not in package.query_terms:
-            raise FrameworkError("scope_violation", "Search exceeds the authorized providers or queries")
+        from ..literature.authorization import authorize_query
+        authorize_query(package, arguments["provider"], arguments["query"])
     if name == "read_span":
         allowed = {span.span_id for document in repo.documents(task) for span in document.spans}
         if arguments["span_id"] not in allowed:
@@ -136,7 +136,7 @@ async def execute_science_worker(task, repo, calls, checkpointer):
 
     definitions = [
         ("catalog", catalog, "List source metadata, document locations and saved tool receipts; not a source reading."),
-        ("search", search, "Search an authorized provider and exact query for candidates addressing the gap."),
+        ("search", search, "Search an authorized provider within this task's exact-query or goal-bound query grant."),
         ("acquire", acquire, "Acquire and parse a returned candidate; preserve full original content."),
         ("locate", locate, "Locate document spans; empty query lists every authorized span including limitations."),
         ("read_span", read_span, "Read an exact source span and its context, recording actual dependencies."),

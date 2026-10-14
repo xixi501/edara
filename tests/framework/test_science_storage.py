@@ -360,6 +360,12 @@ def test_two_acquisitions_for_one_gap_preserve_both_source_members(tmp_path):
 
 def test_empty_queries_and_new_response_ids_do_not_refresh_no_progress(tmp_path):
     repo = setup_science(tmp_path)
+    # These two exact queries are explicitly granted before task snapshots are
+    # created. New wording alone must still not count as scientific progress.
+    with repo.workspace.transaction() as db:
+        config = json.loads(repo._question(db, "method")["data"])
+        config["query_terms"] = [f"method M condition C alternative wording {index}" for index in range(2)]
+        db.execute("UPDATE questions SET data=? WHERE run_id=? AND target_id='method'", (json.dumps(config), repo.run_id))
     for index in range(2):
         task = authorize(repo, "acquire")
         search(repo, task, (), query=f"method M condition C alternative wording {index}")

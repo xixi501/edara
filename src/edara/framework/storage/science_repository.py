@@ -145,6 +145,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
 
     def _make_package(self, db, task, question):
         settings = json.loads(question["data"])
+        role_limits = settings.get("role_limits", {}).get(task.role, {})
         docs = self._target_documents(db, task.target_id)
         artifacts = self._target_artifacts(db, task.target_id)
         if task.work_kind == "review":
@@ -187,8 +188,12 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             document_ids=tuple(d.document_id for d in docs), required_span_ids=tuple(sorted(required)),
             artifact_ids=tuple(sorted(allowed_ids)), review_artifact_ids=tuple(a["artifact_id"] for a in selected) if task.work_kind == "review" else (),
             allowed_providers=tuple(settings.get("providers", ("arxiv",))),
-            query_terms=tuple(settings.get("query_terms", ("method M",))), selector=settings.get("selector", "lexical"),
-            input_token_limit=settings.get("input_token_limit", 30000), output_token_limit=settings.get("output_token_limit", 2000))
+            query_terms=tuple(settings.get("query_terms", ("method M",))), query_scope=settings.get("query_scope", "exact"),
+            max_query_chars=settings.get("max_query_chars", 2048),
+            max_searches=settings.get("max_searches", 2), max_sources=settings.get("max_sources", 4),
+            selector=settings.get("selector", "lexical"),
+            input_token_limit=role_limits.get("input_token_limit", settings.get("input_token_limit", 30000)),
+            output_token_limit=role_limits.get("output_token_limit", settings.get("output_token_limit", 2000)))
 
     def decide(self, round_index, draft, observation, call_id):
         draft = DecisionDraft.model_validate(draft.model_dump(mode="json"))
@@ -226,10 +231,20 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
                     if before != current:
                         raise FrameworkError("stale_dependency", "Question changed before task admission")
                     task_id = f"{decision_id}:{target_id}:{draft.work_kind}"
+                    config = self._live_retrieval(db)
+                    account_id, rate_group = root.account_id, root.rate_group
+                    resources = ResourceScope(max_model_calls=24, max_tool_calls=24)
+                    if config is not None:
+                        profile = config.models.get(draft.role)
+                        if profile is None:
+                            raise FrameworkError("live_not_ready", "Scientific role has no explicitly frozen model account")
+                        account_id, rate_group = profile.account_id, profile.rate_group
+                        resources = ResourceScope(max_model_calls=64, max_tool_calls=64, provider_mode="live",
+                            budget_usd=config.generation_limit_microusd / 1_000_000)
                     task = Task(task_id=task_id, run_id=self.run_id, parent_task_id=root.task_id, target_id=target_id,
                         goal=current["question"], role=draft.role, work_kind=draft.work_kind, package_id=task_id + ":package",
                         allowed_capabilities=CAPABILITIES[draft.work_kind], materials=(), budget_scope_id=self.run_id + ":target:" + target_id,
-                        account_id=root.account_id, rate_group=root.rate_group, resources=ResourceScope(max_model_calls=24, max_tool_calls=24))
+                        account_id=account_id, rate_group=rate_group, resources=resources)
                     db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
                     package = self._make_package(db, task, self._question(db, target_id))
                     db.execute("INSERT INTO packages VALUES (?,?,?,?)", (self.run_id, task.package_id, task_id, dump(package)))
@@ -262,21 +277,28 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         if task.role == "policy":
             if kind != "model": raise FrameworkError("unauthorized", "Policy does not fetch source data directly")
             return
-        package = self.package(task)
+        if db is None:
+            with self.workspace.connection() as connection:
+                return self.authorize_operation(task, kind, request, connection)
+        package = self._package(db, task)
         body = request.get("request", request)
         if kind == "search":
-            if "search" not in task.allowed_capabilities or body.get("provider") not in package.allowed_providers:
+            if "search" not in task.allowed_capabilities:
                 raise FrameworkError("scope_violation", "Search provider is not authorized")
-            query = body.get("query", "")
-            if not isinstance(query, str) or not query.strip() or package.query_terms and not any(t.casefold() in query.casefold() for t in package.query_terms):
-                raise FrameworkError("scope_violation", "Query is outside the approved gap")
-            if db is not None and db.execute("SELECT COUNT(*) FROM operations WHERE run_id=? AND task_id=? AND kind='search'", (self.run_id, task.task_id)).fetchone()[0] >= package.max_searches:
+            from ..literature.authorization import authorize_query
+            authorize_query(package, body.get("provider"), body.get("query"))
+            if db.execute("SELECT COUNT(*) FROM operations WHERE run_id=? AND task_id=? AND kind='search'", (self.run_id, task.task_id)).fetchone()[0] >= package.max_searches:
                 raise FrameworkError("resource_limit", "Search allowance is exhausted before sending")
+            self._check_live_operation_limit(db, "search", including_current=False)
         if kind == "fetch":
-            sources = self.catalog(task)
-            source = next((s for s in sources if s["source_id"] == body.get("source_id")), None)
+            allowed_sources = self._source_ids(db, task)
+            row = db.execute("SELECT data FROM sources WHERE run_id=? AND source_id=?", (self.run_id, body.get("source_id"))).fetchone()
+            source = json.loads(row[0]) if row and body.get("source_id") in allowed_sources else None
             if "acquire" not in task.allowed_capabilities or source is None or body.get("url", body.get("requested_url")) not in {c["pdf_url"] for c in source["candidates"]}:
                 raise FrameworkError("scope_violation", "Fetch source and location are not authorized")
+            config = self._check_live_operation_limit(db, "fetch", including_current=False)
+            if config and db.execute("SELECT COUNT(*) FROM operations WHERE run_id=? AND task_id=? AND kind='fetch'", (self.run_id, task.task_id)).fetchone()[0] >= package.max_sources:
+                raise FrameworkError("resource_limit", "Task fulltext allowance is exhausted before sending")
 
     def check_dispatch_dependencies(self, db, task):
         if task.role != "policy":
@@ -366,9 +388,9 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         return result
 
 
-def create_science_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default"):
+def create_science_run(workspace, profile_name, campaign_id, account_id="fake", scope_limit=None, rate_group="default", *, settings=None):
     from ..profiles.literature import profile
-    settings = profile(profile_name)
+    settings = profile(profile_name) if settings is None else settings
     run_id = uuid.uuid4().hex
     with workspace.transaction() as db:
         campaign = db.execute("SELECT * FROM campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()

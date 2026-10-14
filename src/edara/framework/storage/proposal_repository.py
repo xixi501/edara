@@ -378,7 +378,7 @@ def create_proposal_run(workspace, profile_name, campaign_id, account_id="fake",
             campaign = db.execute("SELECT limit_microusd FROM campaigns WHERE campaign_id=?", (campaign_id,)).fetchone()
             if campaign is None: raise FrameworkError("invalid_budget", "Proposal requires an existing campaign")
             scope_limit = min(settings["scope_limit_microusd"], campaign[0])
-    initial = create_science_run(workspace, settings.get("literature_profile", "literature_supported"), campaign_id, account_id, scope_limit, rate_group)
+    initial = create_science_run(workspace, settings.get("literature_profile", "literature_supported"), campaign_id, account_id, scope_limit, rate_group, settings=settings)
     repo = ProposalRepository(workspace, initial.run_id)
     with workspace.transaction() as db:
         root = repo._task(db, repo.run_id + ":policy")

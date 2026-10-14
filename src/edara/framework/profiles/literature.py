@@ -66,9 +66,21 @@ def profile(name: str) -> dict:
 
 
 def service(repo, calls):
-    """Build explicit offline transports; no network or environment discovery."""
+    """Use the frozen run transport; never fall back from live to fixtures."""
     from ..literature import LiteratureService, FixtureParser, FixtureTransport
     from ..providers.decisions import Selector, FixtureDecisionsTransport
+    live = repo.live_config() if hasattr(repo, "live_config") else None
+    if live is not None:
+        from ..literature.parser import DoclingParser
+        from ..providers.live_literature import LiveLiteratureTransport
+        configured = repo.runtime_settings()
+        if configured.get("selector") != "lexical" or not isinstance(configured.get("parser"), dict):
+            raise FrameworkError("live_not_ready", "Live literature needs explicit Docling resources and its approved lexical selector")
+        return LiteratureService(repo, calls, LiveLiteratureTransport(live.retrieval),
+            DoclingParser(**configured["parser"], workspace=repo.root, workspace_lock=repo.workspace.root),
+            selector=Selector("lexical", calls))
+    if getattr(getattr(repo, "workspace", None), "identity", {}).get("mode") == "live":
+        raise FrameworkError("live_not_ready", "Live workspace has no frozen literature configuration")
     settings = profile(repo.profile_name())
     if repo.profile_name() == "literature_local":
         from ..domain.science import BinaryBlob

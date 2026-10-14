@@ -31,6 +31,27 @@ def aliases(candidate):
 
 
 class ScienceSources:
+    def _live_retrieval(self, db):
+        from .live_binding import config_for
+        return config_for(self, db)
+
+    def _check_live_operation_limit(self, db, kind, *, including_current):
+        config = self._live_retrieval(db)
+        if config is None:
+            return None
+        limit = config.retrieval.max_searches if kind == "search" else config.retrieval.max_sources
+        count = db.execute("SELECT COUNT(*) FROM operations WHERE run_id=? AND kind=?", (self.run_id, kind)).fetchone()[0]
+        if count > limit or not including_current and count >= limit:
+            raise FrameworkError("resource_limit", "Cumulative live " + kind + " allowance is exhausted for this run")
+        return config
+
+    @staticmethod
+    def _check_candidate_authorized(config, candidate):
+        if config is not None:
+            from ..providers.live_literature import identity_hashes
+            if set(config.retrieval.forbidden_identity_hashes).intersection(identity_hashes(candidate)):
+                raise FrameworkError("source_denied", "Source identity is excluded from this run's materials")
+
     def _package(self, db, task):
         self._check_task(db, task)
         row = db.execute("SELECT data FROM packages WHERE run_id=? AND task_id=? AND package_id=?",
@@ -60,15 +81,20 @@ class ScienceSources:
                 raise FrameworkError("unauthorized", "Task cannot discover sources")
             request, payload = self._service(db, task, operation_id, "search")
             provider, query = request.get("provider"), request.get("query", "")
-            if provider not in package.allowed_providers or not isinstance(query, str) or not query.strip():
-                raise FrameworkError("scope_violation", "Search is outside the approved provider/query scope")
-            if package.query_terms and not any(term.casefold() in query.casefold() for term in package.query_terms):
-                raise FrameworkError("scope_violation", "Search does not address its approved gap")
+            from ..literature.authorization import authorize_query
+            authorize_query(package, provider, query)
+            config = self._check_live_operation_limit(db, "search", including_current=True)
             from ..providers.literature import normalize_search
             if "raw" not in payload or payload.get("provider") != provider or payload.get("query") != query:
                 raise FrameworkError("unbound_response", "Search response lacks its original provider payload")
             try:
-                normalized = normalize_search(provider, payload["raw"])
+                if config is not None:
+                    from ..providers.live_literature import authorized_candidates
+                    if payload.get("diagnostic"):
+                        raise FrameworkError(str(payload["diagnostic"]), "Saved live search has an explicit transport or protocol failure")
+                    normalized = authorized_candidates(config.retrieval, provider, payload["raw"])
+                else:
+                    normalized = normalize_search(provider, payload["raw"])
                 status, error = ("ok" if normalized else "empty"), None
             except FrameworkError as exc:
                 normalized, status, error = (), "failed", exc.code
@@ -106,12 +132,18 @@ class ScienceSources:
             search = db.execute("SELECT data FROM searches WHERE run_id=? AND task_id=? AND search_id=?", (self.run_id, task.task_id, search_id)).fetchone()
             if not search or candidate.model_dump(mode="json") not in json.loads(search[0])["candidates"]:
                 raise FrameworkError("scope_violation", "Source was not returned by this task's approved search")
+            config = self._live_retrieval(db)
+            self._check_candidate_authorized(config, candidate)
             keys = aliases(candidate)
             hits = {r[0] for key in keys for r in db.execute("SELECT source_id FROM source_aliases WHERE run_id=? AND alias=?", (self.run_id, key))}
             if len(hits) > 1:
                 raise FrameworkError("ambiguous_source", "Source aliases disagree; explicit disambiguation is required")
             source_id = next(iter(hits)) if hits else "source-" + digest([self.run_id, keys[0]])[:24]
             old = db.execute("SELECT data FROM sources WHERE run_id=? AND source_id=?", (self.run_id, source_id)).fetchone()
+            if not old and config is not None:
+                total = db.execute("SELECT COUNT(*) FROM sources WHERE run_id=?", (self.run_id,)).fetchone()[0]
+                if total >= config.retrieval.max_sources:
+                    raise FrameworkError("resource_limit", "Cumulative live source allowance is exhausted for this run")
             if old:
                 source = Source.model_validate_json(old[0])
                 if candidate not in source.candidates:
@@ -151,6 +183,7 @@ class ScienceSources:
             if "acquire" not in task.allowed_capabilities or source_id not in self._source_ids(db, task):
                 raise FrameworkError("unauthorized", "Source is outside this task's acquisition scope")
             request, payload = self._service(db, task, operation_id, "fetch")
+            config = self._check_live_operation_limit(db, "fetch", including_current=True)
             try:
                 saved = base64.b64decode(payload["body_base64"], validate=True)
             except (ValueError, KeyError) as exc:
@@ -158,6 +191,8 @@ class ScienceSources:
             if payload.get("source_id") != source_id or request.get("source_id") != source_id or saved != raw or payload.get("sha256") != raw_ref.sha256:
                 raise FrameworkError("unbound_response", "PDF differs from the received source-bound response")
             source = Source.model_validate_json(db.execute("SELECT data FROM sources WHERE run_id=? AND source_id=?", (self.run_id, source_id)).fetchone()[0])
+            for candidate in source.candidates:
+                self._check_candidate_authorized(config, candidate)
             allowed = {c.pdf_url for c in source.candidates if c.pdf_url}
             if request.get("url", request.get("requested_url")) not in allowed:
                 raise FrameworkError("scope_violation", "Fetch location is not bound to the source")

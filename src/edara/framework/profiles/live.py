@@ -121,7 +121,7 @@ def settings(config, parser_config):
         "goal": "Produce and independently review a research Proposal addressing the public topic: " + public["topic"],
         "question": public["topic"], "conditions": [], "problem": problem, "design_briefs": briefs,
         "providers": list(config.retrieval.providers), "query_terms": [r["title"] for r in config.seed_sources],
-        "query_scope": {"topic": public["topic"], "seed_titles": [r["title"] for r in config.seed_sources],
+        "query_scope": "goal", "query_scope_context": {"topic": public["topic"], "seed_titles": [r["title"] for r in config.seed_sources],
                         "reformulation_allowed": True, "gap_binding_required": True},
         "max_searches": config.retrieval.max_searches, "max_sources": config.retrieval.max_sources,
         "selector": "lexical", "parser": parser,

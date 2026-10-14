@@ -21,6 +21,8 @@ edara-framework evaluate --workspace workspace-v6-live --run-id RUN_ID --manifes
 
 Policy 的实际请求携带从当前合法行动生成的 `oneOf` 契约；客户端使用同一契约核验后，Kernel 再检查当前状态。工作角色可明确配置 `tool_protocol=single_action_json/v1`：HTTP 使用 JSON 输出，不发送原生 tools；一个 `{tool, arguments}` 对象经确定性解码后交原 `create_agent` 的 typed tools 执行。原始响应和费用先记录，批次、未知工具与越权参数均在副作用前拒绝。摘要仍是无工具输出，其历史输入按同一协议保留原 JSON 和明确的工具结果，不伪造原生调用。该协议不代表服务端支持 strict JSON Schema，模型输出仍可能被拒绝。
 
+科学 worker 的 final schema 同时绑定已授权 `work_kind`：`acquire` 仅报告材料取得和读取情况；原子、陈述、关系由独立 `extract` 任务产生，审查结论由 `review` 任务产生。越权内容完整保留为失败，不删除字段冒充合法草稿，也不消耗仅用于格式错误的修复额度。格式错误返回具体字段路径，最终仍通过原 `ScienceDraft` 和统一提交接口检查。
+
 默认 `status` 不输出真实请求、原始响应或思考内容，避免私有评价输入和未过滤检索内容进入生成侧。原账本保留完整记录。当前仍在工程验收，不能将预检通过当作真实 Proposal 或外评完成。
 
 工程故障后的独立诊断 run 必须继续使用原 campaign 和账户，保留旧 run 的失败、费用、未知预留及在途槽。当前检索／全文次数按 run 检查，因此启动前应累计本次试跑历史的所有 `search`／`fetch` 操作（含失败和已准备请求），仅把原总额度的剩余部分授予新 run，并确认旧 run 已暂停或终止。不能为新诊断重置 12 次检索、15 次全文或 24/6/30 USD 上限。原运行恢复使用其原冻结环境；开发修复不覆盖旧安装。

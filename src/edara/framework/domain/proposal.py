@@ -29,9 +29,12 @@ class EvidenceView(Contract):
 
 
 class MaterialUseDraft(Contract):
-    key: str
-    atom_id: str
-    evidence_ids: tuple[str, ...]
+    key: str = Field(description="Candidate-local label for this material use; not a stored artifact ID.")
+    atom_id: str = Field(description=("Exact artifact_id of an authorized, independently reviewed and accepted atom. "
+        "Do not use a SpanRef/span_id, source ID or candidate-local key."))
+    evidence_ids: tuple[str, ...] = Field(description=("Exact artifact_id values of authorized, independently reviewed "
+        "and accepted statement or relation artifacts. Copy these artifact IDs unchanged from the supplied evidence. "
+        "Do not use atom IDs (including atom_id), SpanRef/span IDs, source/document IDs or candidate-local keys."))
     target_context: tuple[str, ...]
     adaptation: str
     claim: str
@@ -76,7 +79,8 @@ class ConditionAssessment(Contract):
     material_key: str
     judgment: Judgment
     reason: str
-    evidence_ids: tuple[str, ...]
+    evidence_ids: tuple[str, ...] = Field(description=("Exact artifact_id values of authorized artifacts actually read "
+        "for this assessment; not SpanRef/span IDs, source/document IDs or local material keys."))
     critical: bool = True
     obligation_keys: tuple[str, ...] = ()
 
@@ -87,7 +91,8 @@ class InteractionAssessment(Contract):
     judgment: Literal["supported", "unknown", "contradicted", "no_interaction"]
     affected_conditions: tuple[str, ...]
     reason: str = Field(min_length=1)
-    evidence_ids: tuple[str, ...]
+    evidence_ids: tuple[str, ...] = Field(description=("Exact artifact_id values of authorized artifacts actually read "
+        "for this interaction assessment; not SpanRef/span IDs, source/document IDs or local material keys."))
     critical: bool = True
     obligation_keys: tuple[str, ...] = ()
 

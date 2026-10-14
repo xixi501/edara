@@ -137,6 +137,7 @@ def test_material_binding_copies_complete_source_conditions_and_limitations():
 
 @pytest.mark.parametrize("mutation,code", [
     (lambda records: records[0].update(review_status="not_reviewed"), "unreviewed_evidence"),
+    (lambda records: records[2].update(review_status="not_reviewed"), "unreviewed_evidence"),
     (lambda records: records[2].update(current=False), "stale"),
     (lambda records: records.pop(2), "unbound_source"),
     (lambda records: records[2].update(kind="candidate"), "artifact_kind"),
@@ -145,6 +146,37 @@ def test_material_binding_rejects_unavailable_or_unreviewed_evidence(mutation, c
     payload, records = candidate()["data"], materials()
     mutation(records)
     assert_failure(code, lambda: bind_materials(payload, records))
+
+
+@pytest.mark.parametrize("references,code", [
+    (("atom-shared",), "artifact_kind"),
+    (("evidence-shared", "atom-shared"), "artifact_kind"),
+    (("atom-independent",), "artifact_kind"),
+    (("span-from-document",), "unbound_source"),
+    (("source-paper",), "unbound_source"),
+    (("share",), "unbound_source"),
+])
+def test_material_evidence_rejects_atoms_spans_sources_and_local_keys(references, code):
+    payload = candidate()["data"]
+    payload["material_uses"][0]["evidence_ids"] = list(references)
+    original = deepcopy(payload)
+    assert_failure(code, lambda: bind_materials(payload, materials()))
+    assert payload == original  # Rejection never remaps a reference or repairs the draft.
+
+
+@pytest.mark.parametrize("references", [
+    ("evidence-shared",), ("relation-shared",), ("evidence-shared", "relation-shared"),
+])
+def test_material_statements_and_relations_keep_exact_scientific_content(references):
+    payload, records = candidate()["data"], materials()
+    records.append(scientific_record("relation-shared", "relation", {"relation": "supports"}))
+    payload["material_uses"][0]["evidence_ids"] = list(references)
+    original = deepcopy(payload)
+    bound = bind_materials(payload, records)
+    assert payload == original and bound[0].evidence_ids == references
+    assert bound[0].model_dump(mode="json", exclude={"original_conditions", "original_limitations"}) == original["material_uses"][0]
+    assert bound[0].original_conditions == tuple(records[0]["data"]["conditions"])
+    assert bound[0].original_limitations == tuple(records[0]["data"]["limitations"])
 
 
 def test_same_atom_has_independent_uses_and_all_six_directional_checks():

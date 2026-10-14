@@ -92,7 +92,8 @@ def bind_materials(candidate, artifacts):
             _current(record)
             _require(record.get("review_status") == "accepted", "unreviewed_evidence",
                      "Material use requires independently reviewed source evidence")
-            if identity != use.atom_id:
+            # An atom repeated in evidence_ids must not bypass the evidence role's type check.
+            if identity in use.evidence_ids:
                 _require(record["kind"] in {"statement", "relation"}, "artifact_kind",
                          "Evidence must be a source statement or an evidence relation")
         _require(all(_text(value) for value in (*use.target_context, use.adaptation, use.claim)),

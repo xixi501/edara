@@ -17,6 +17,8 @@ from ..storage.blobs import canonical, check_root
 SCHEMA = "edara.report-compiler-environment/v1"
 SOURCE_NAMES = frozenset({"report.tex", "references.bib", "report.md", "claim-evidence.json"})
 FONT_NAMES = frozenset({"fonts/NotoSerifCJKsc-Regular.otf", "fonts/NotoSerifCJKsc-Bold.otf"})
+_SYSTEM_ENV = frozenset({"SYSTEMROOT", "WINDIR", "COMSPEC", "PATH", "PATHEXT", "SYSTEMDRIVE",
+                         "OS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "NUMBER_OF_PROCESSORS"})
 
 
 def _digest(path):
@@ -141,10 +143,9 @@ def compile_report(source_files: dict[str, bytes], environment: dict, work_dir: 
         _write_exact(fontconfig, ("<?xml version=\"1.0\"?>\n<fontconfig><dir>" +
             escape_xml((source / "fonts").as_posix()) + "</dir><cachedir>" +
             escape_xml((cache / "fontconfig").as_posix()) + "</cachedir></fontconfig>\n").encode("utf-8"))
-        process_env = dict(os.environ)
-        for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
-            process_env.pop(name, None)
-        process_env.update(TECTONIC_CACHE_DIR=str(cache), XDG_CACHE_HOME=str(cache), SOURCE_DATE_EPOCH="1704067200")
+        process_env = {name: value for name, value in os.environ.items() if name.upper() in _SYSTEM_ENV}
+        process_env.update(TECTONIC_CACHE_DIR=str(cache), XDG_CACHE_HOME=str(cache), SOURCE_DATE_EPOCH="1704067200",
+                           TECTONIC_UNTRUSTED_MODE="1")
         process_env.update(FONTCONFIG_FILE=str(fontconfig), FONTCONFIG_PATH=str(work))
         process_env.update({name: str(temporary) for name in ("TEMP", "TMP", "TMPDIR")})
         command = [str(resources / environment["compiler"]["path"]), "-X", "compile",

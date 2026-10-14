@@ -51,6 +51,8 @@ def fake_process(calls, result=0, pdf=b"%PDF-1.5\nfixture\n%%EOF"):
 
 def test_fixed_command_local_bundle_and_saved_receipt_reuse(tmp_path, monkeypatch):
     env = environment(tmp_path / "resources")
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "TEXINPUTS", "BIBINPUTS", "TEXMFHOME", "HTTPS_PROXY"):
+        monkeypatch.setenv(name, "must-not-reach-compiler")
     calls = []
     monkeypatch.setattr(compiler.subprocess, "run", fake_process(calls))
     sources = {"report.tex": b"trusted renderer output", "references.bib": b""}
@@ -65,6 +67,11 @@ def test_fixed_command_local_bundle_and_saved_receipt_reuse(tmp_path, monkeypatc
     assert Path(options["env"]["TEMP"]).is_relative_to(tmp_path / "work")
     assert Path(options["env"]["FONTCONFIG_FILE"]).is_relative_to(tmp_path / "work")
     assert (tmp_path / "work" / "source" / "fonts").as_posix() in Path(options["env"]["FONTCONFIG_FILE"]).read_text()
+    assert options["env"]["TECTONIC_UNTRUSTED_MODE"] == "1"
+    assert not {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "TEXINPUTS", "BIBINPUTS", "TEXMFHOME", "HTTPS_PROXY"} & options["env"].keys()
+    assert {key.upper() for key in options["env"]} <= compiler._SYSTEM_ENV | {
+        "TECTONIC_CACHE_DIR", "XDG_CACHE_HOME", "SOURCE_DATE_EPOCH", "TECTONIC_UNTRUSTED_MODE",
+        "FONTCONFIG_FILE", "FONTCONFIG_PATH", "TEMP", "TMP", "TMPDIR"}
     changed = compiler.compile_report({**sources, "report.tex": b"changed"}, env, tmp_path / "work")
     assert changed["status"] == "failed" and len(calls) == 1
 

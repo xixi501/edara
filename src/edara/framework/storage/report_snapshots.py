@@ -44,7 +44,7 @@ def scope_fingerprint(repo, db, target_id):
     failures = [(r["task_id"], r["code"], r["message"]) for r in db.execute(
         "SELECT f.*,t.data FROM failures f JOIN tasks t USING(run_id,task_id) WHERE f.run_id=? ORDER BY f.task_id",
         (repo.run_id,)) if json.loads(r["data"])["target_id"] == target_id
-        and json.loads(r["data"])["work_kind"] not in REPORT_KINDS]
+        and json.loads(r["data"])["work_kind"] not in REPORT_KINDS | {"external_evaluation"}]
     return digest({"problem": repo._goal(db, target_id)["problem"],
         "artifacts": [(r["artifact_id"], r["content_hash"], r["current"]) for r in records if r["kind"] not in MANIFEST_KINDS],
         "evidence": repo._evidence_view(db, target_id).model_dump(mode="json"),
@@ -124,7 +124,7 @@ def freeze_report_inputs(repo, db, target_ids):
                         ("Open finding: " if still_open else "Historical finding, preserved separately from current open issues: ") + text)
         for row in db.execute("SELECT f.*,t.data FROM failures f JOIN tasks t USING(run_id,task_id) WHERE f.run_id=?", (repo.run_id,)):
             task = json.loads(row["data"])
-            if task["target_id"] == target and task["work_kind"] not in {"write_report", "review_report", "revise_report"}:
+            if task["target_id"] == target and task["work_kind"] not in {"write_report", "review_report", "revise_report", "external_evaluation"}:
                 disclose(target, "failure", (row["task_id"],), f"Preserved task failure: {row['code']}: {row['message']}")
 
         # Read exact source revisions and every original location used by the view.
@@ -188,15 +188,19 @@ def freeze_report_inputs(repo, db, target_ids):
                 if calculation.get("estimate") is not None: quantities["estimate"] = calculation["estimate"]
                 if calculation.get("interval") is not None:
                     quantities.update(interval_lower=calculation["interval"][0], interval_upper=calculation["interval"][1])
-                for key, value in quantities.items():
+                entries = [(key, None, value) for key, value in quantities.items()]
+                entries.extend((key, unit["unit_id"], unit[key]) for unit in calculation["units"]
+                               for key in ("baseline", "candidate", "improvement"))
+                for key, unit_id, value in entries:
                     add(target, "quantity", analysis["artifact_id"], {"value": value, "unit": "independent_units" if key == "n" else specification["value_unit"] + "^2",
-                        "key": key, "unit_id": None, "metric": specification["metric"], "direction": specification["direction"],
+                        "key": key, "unit_id": unit_id, "metric": specification["metric"], "direction": specification["direction"],
                         "groups": {"baseline": specification["baseline_group"], "candidate": specification["candidate_group"]},
                         "independent_unit": specification["independent_unit"], "n": calculation["n"],
+                        "aggregation": specification["aggregation"], "confidence": specification["confidence"],
                         "interval_method": specification["interval_method"], "analysis_id": analysis["artifact_id"],
                         "result_id": result_id, "analysis_spec_id": specification_id, "verification_id": verification["artifact_id"],
                         "verification_status": verification["data"]["status"], "scientific_observation": calculation["scientific_observation"]},
-                        analysis["content_hash"], suffix=key)
+                        analysis["content_hash"], suffix=key if unit_id is None else key + ":" + unit_id)
     snapshot = ReportSnapshot(run_id=repo.run_id, snapshot_id=identity, target_ids=target_ids,
         manifest_ids=tuple(manifests), source_version=repo._info(db)["source_version"],
         basis=tuple(basis.values()), disclosures=tuple(disclosures.values()), scientific_states=scientific_states,

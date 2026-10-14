@@ -115,11 +115,15 @@ def _claim(basis, key):
 
 def _content(package, readings):
     snapshot = package["snapshot"]
+    # Per-unit quantities remain readable and exported; the fixture's report
+    # summarizes the aggregate rather than repeating every data row as prose.
+    selected = [entry for entry in snapshot["basis"]
+                if entry["kind"] != "quantity" or readings[entry["key"]]["data"].get("unit_id") is None]
     claims = [_claim(readings[entry["key"]], f"claim_{index}")
-              for index, entry in enumerate(snapshot["basis"], 1)]
+              for index, entry in enumerate(selected, 1)]
     if not claims:
         raise FrameworkError("insufficient_evidence", "Report requires at least one recorded basis, including a stop fact")
-    quantity_keys = [entry["key"] for entry in snapshot["basis"] if entry["kind"] == "quantity"]
+    quantity_keys = [entry["key"] for entry in selected if entry["kind"] == "quantity"]
     return {"title": "研究记录与证据报告", "language": "zh-CN", "claims": claims,
         "abstract_claim_keys": [claims[0]["key"]],
         "sections": [{"key": "evidence", "heading": "研究依据与适用边界", "claim_keys": [c["key"] for c in claims]}],

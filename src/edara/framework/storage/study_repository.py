@@ -58,6 +58,7 @@ class StudyRepository(StudyContext, StudySubmission, StudyExecution, ProposalRep
 
         for view in observation.research:
             target, p = view["target_id"], view["proposal"]
+            if p["no_progress"] >= 2: continue
             records = p["artifacts"]
             current = [a for a in records if a["current"]]
             by_id = {a["artifact_id"]: a for a in records}

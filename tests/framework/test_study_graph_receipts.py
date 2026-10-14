@@ -19,3 +19,18 @@ def test_stale_execution_receipt_cannot_create_a_job_during_graph_recovery():
     graph = task_graph(task, repo, None, jobs, InMemorySaver(), hook)
     result = asyncio.run(graph.ainvoke({"task_id": task.task_id}, {"configurable": {"thread_id": "recovery"}}, durability="sync"))
     assert result["receipt"]["status"] == "stale"
+
+
+def test_two_no_progress_results_stop_before_study_or_literature_dispatch(tmp_path):
+    import json
+    from edara.framework.storage.workspace import Workspace
+    workspace = Workspace.create(tmp_path / "bounded-study")
+    workspace.create_campaign("bounded", 10000)
+    workspace.configure_account("fake")
+    repo = workspace.create_run("study_supported", "bounded")
+    assert any(a["action"] == "dispatch" for a in repo.legal_actions(repo.observe()))
+    with workspace.transaction() as db:
+        goal = repo._goal(db, "method")
+        goal["no_progress"] = 2
+        db.execute("UPDATE proposal_goals SET data=? WHERE run_id=? AND target_id='method'", (json.dumps(goal), repo.run_id))
+    assert repo.legal_actions(repo.observe()) == [{"action": "stop"}]

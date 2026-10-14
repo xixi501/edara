@@ -217,7 +217,7 @@ def test_execution_work_kind_uses_job_graph_without_any_model(monkeypatch):
             return receipt
     async def hook(*args):
         pass
-    graph = task_graph(task, SimpleNamespace(), None, Jobs(), InMemorySaver(), hook)
+    graph = task_graph(task, SimpleNamespace(receipt=lambda task_id: None), None, Jobs(), InMemorySaver(), hook)
     result = asyncio.run(graph.ainvoke({"task_id": task.task_id}, {"configurable": {"thread_id": "execution"}}))
     assert result["receipt"] == {"receipt_id": "saved"}
     assert called == ["submit", "status", "collect"]

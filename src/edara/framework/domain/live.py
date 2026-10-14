@@ -15,6 +15,7 @@ class PriceProfile(Contract):
     checked_on: str
     verified: bool = False
     currency_basis: str = "USD"
+    conversion: dict | None = None
 
 
 class ModelProfile(Contract):
@@ -29,6 +30,7 @@ class ModelProfile(Contract):
     context_margin: int = Field(default=4096, ge=0)
     capability_source: str
     capability_verified: bool = False
+    capability_basis: Literal["endpoint", "upstream_documented"] = "endpoint"
     pricing: PriceProfile
     parameters: dict = Field(default_factory=dict)
     timeout_seconds: float = Field(default=900, gt=0, le=3600)

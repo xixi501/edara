@@ -4,15 +4,35 @@ import hashlib
 import json
 import os
 import stat
+import tempfile
 from pathlib import Path
 
-from edara.artifacts import atomic_write_bytes
+from edara.path_utils import filesystem_path
 from ..domain.contracts import BlobRef, FrameworkError
 
 
 def canonical(value) -> bytes:
     return (json.dumps(value, sort_keys=True, ensure_ascii=False,
                        allow_nan=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def publish_immutable(path: Path, raw: bytes):
+    """Publish a flushed inode without replacing a concurrent identical blob."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=filesystem_path(path.parent), prefix=".blob-", delete=False) as handle:
+            temporary = handle.name
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(filesystem_path(temporary), filesystem_path(path))
+        except FileExistsError:
+            pass  # The caller must verify the winning immutable content.
+    finally:
+        if temporary is not None:
+            os.unlink(filesystem_path(temporary))
 
 
 def check_root(path: Path) -> Path:
@@ -40,7 +60,8 @@ class Blobs:
         if path.exists():
             self.get(ref)
         else:
-            atomic_write_bytes(path, raw)
+            publish_immutable(path, raw)
+            self.get(ref)
         return ref
 
     def get(self, ref: BlobRef):

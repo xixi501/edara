@@ -9,7 +9,7 @@ def initialize(tmp_path, capsys):
     root = tmp_path / "workspace"
     args = ["--workspace", str(root)]
     assert cli.main(["workspace-init", *args, "--campaign", "science"]) == 0
-    assert json.loads(capsys.readouterr().out)["workspace"]["schema_version"] == "edara.framework-workspace/v5"
+    assert json.loads(capsys.readouterr().out)["workspace"]["schema_version"] == "edara.framework-workspace/v6"
     return root, args
 
 

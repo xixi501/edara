@@ -52,6 +52,23 @@ class ResourceLedger:
                     raise FrameworkError("unauthorized","Budget scope is outside the run's campaign.")
                 db.execute("INSERT INTO operation_scopes VALUES (?,?)",(operation_id,scope_id))
                 scope_id=scope["parent_id"]
+            if self.workspace.identity["mode"] == "live":
+                from .live_binding import config_for
+                config = config_for(self.repo, db)
+                campaign = db.execute("SELECT limit_microusd FROM campaigns WHERE campaign_id=?", (info["campaign_id"],)).fetchone()
+                if config.generation_limit_microusd + config.evaluation_limit_microusd > campaign[0]:
+                    raise FrameworkError("invalid_budget", "Frozen live sublimits exceed the actual campaign")
+                # These shared constraints apply across every run, so creating a
+                # new run cannot spend the evaluation reserve on generation.
+                for name, limit in (("generation", config.generation_limit_microusd), ("evaluation", config.evaluation_limit_microusd)):
+                    shared = "campaign:" + info["campaign_id"] + ":" + name
+                    existing = db.execute("SELECT limit_microusd,parent_id FROM scopes WHERE scope_id=?", (shared,)).fetchone()
+                    expected_parent = "campaign:" + info["campaign_id"]
+                    if existing and tuple(existing) != (limit, expected_parent):
+                        raise FrameworkError("identity_conflict", "Live campaign sublimits cannot be reset by another run")
+                    db.execute("INSERT OR IGNORE INTO scopes VALUES (?,?,?,?,100000)", (shared, info["campaign_id"], expected_parent, limit))
+                shared = "campaign:" + info["campaign_id"] + (":evaluation" if task.work_kind == "external_evaluation" else ":generation")
+                db.execute("INSERT OR IGNORE INTO operation_scopes VALUES (?,?)", (operation_id, shared))
 
     def _row(self,db,operation_id):
         return self.repo._operation(db,operation_id)
@@ -69,7 +86,7 @@ class ResourceLedger:
             if hasattr(self.repo, "check_dispatch_dependencies"):
                 self.repo.check_dispatch_dependencies(db, task)
             info=self.repo._info(db)
-            if info["paused"] or info["stopped"]:
+            if info["paused"] or (info["stopped"] and task.work_kind != "external_evaluation"):
                 return Claim(status="waiting",operation_id=operation_id,reason="Run is paused or stopped.")
             if db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?",(self.repo.run_id,task.task_id)).fetchone()[0]:
                 raise FrameworkError("cancelled","Task authorization was cancelled.")
@@ -105,6 +122,11 @@ class ResourceLedger:
                     limits=AccountLimits.model_validate_json(entry[0])
                     clause="account_id=?"+(" AND rate_group=?" if group!="*" else "")
                     args=(row["account_id"],group) if group!="*" else (row["account_id"],)
+                    if limits.minimum_interval_seconds:
+                        last_send = db.execute("SELECT MAX(at) FROM rate_events WHERE " + clause, args).fetchone()[0]
+                        if last_send is not None and now < last_send + limits.minimum_interval_seconds:
+                            return Claim(status="waiting", operation_id=operation_id, reason="Provider minimum request interval.",
+                                         retry_at=last_send + limits.minimum_interval_seconds)
                     active=db.execute("SELECT COUNT(*) FROM operations WHERE kind!='job' AND slot_active=1 AND "+clause,args).fetchone()[0]
                     if active>=limits.concurrent:
                         return Claim(status="waiting",operation_id=operation_id,reason="Account concurrent request limit is occupied.")
@@ -176,6 +198,9 @@ class ResourceLedger:
                 raise FrameworkError("identity_conflict", "A settled bill cannot change")
             db.execute("UPDATE operations SET phase='received',cost=?,hold=0,slot_active=0 WHERE operation_id=?", (cost, operation_id))
             db.execute("UPDATE attempts SET phase='received' WHERE operation_id=? AND number=?", (operation_id, row["send_count"]))
+            if metering.input_tokens is not None and metering.output_tokens is not None:
+                db.execute("UPDATE rate_events SET tokens=? WHERE operation_id=? AND number=?",
+                    (metering.input_tokens + metering.output_tokens, operation_id, row["send_count"]))
             if cost > quote.cost_bound_microusd:
                 db.execute("UPDATE campaigns SET blocked=1 WHERE campaign_id=?", (row["campaign_id"],))
 

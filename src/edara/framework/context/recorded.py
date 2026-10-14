@@ -36,7 +36,7 @@ class ScienceRecordedModel(BaseChatModel):
         parameters = {key: value for key, value in kwargs.items() if key in {"tool_choice", "parallel_tool_calls"}}
         # The actual provider request is prepared once by AsyncCalls. Strict or
         # parallel controls must not disappear between the framework and wire.
-        if isinstance(self.backend, LiveModelDescriptor) and self.backend.model_profile.model_family.casefold() == "deepseek":
+        if isinstance(self.backend, LiveModelDescriptor) and self.backend.model_profile.model_family.casefold() in {"deepseek", "glm"}:
             # LangChain's auto strategy sometimes asks for 'any'. Thinking mode
             # supports auto; the task's single-call guard remains authoritative.
             if isinstance(parameters.get("tool_choice"), str) and parameters["tool_choice"] in {"any", "required"}:
@@ -62,5 +62,12 @@ class ScienceRecordedModel(BaseChatModel):
                                            **live_options(self.backend, output_limit=self.output_limit,
                                                           parameters=self.bound_parameters))
         if self.validate_response is not None:
-            self.validate_response(response)
+            try:
+                self.validate_response(response)
+            except FrameworkError as error:
+                from ..providers.model_factory import LiveModelDescriptor
+                if not isinstance(self.backend, LiveModelDescriptor): raise
+                response, _ = await self.calls.repair_format(self.operation_id, self.task, messages, self.bound_tools, response, error,
+                    model_identity=self.backend._llm_type, output_limit=self.output_limit, parameters=self.bound_parameters)
+                self.validate_response(response)
         return ChatResult(generations=[ChatGeneration(message=response)])

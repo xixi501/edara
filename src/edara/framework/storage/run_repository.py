@@ -10,7 +10,7 @@ from ..domain.workspace import (ScopedBlob, Material, Task, Target, Observation,
     Decision, DecisionDraft, Result, Receipt, ExperimentSpec, JobObservation)
 from ..domain.dispatch import CAPABILITIES, legal_actions, validate_decision, authorize_tool
 from ..version import source_version
-from .blobs import Blobs, canonical, check_root
+from .blobs import Blobs, canonical, check_root, publish_immutable
 
 
 def dump(value):
@@ -25,12 +25,13 @@ class RunBlobs(Blobs):
     def put(self, value):
         # Base put calls get on existing content; perform the scoped check here.
         import hashlib
-        from edara.artifacts import atomic_write_bytes
         raw = canonical(value)
         ref = ScopedBlob(run_id=self.run_id,sha256=hashlib.sha256(raw).hexdigest(),size_bytes=len(raw))
         path = self.root / (ref.sha256+".json")
         if path.exists(): self.get(ref)
-        else: atomic_write_bytes(path,raw)
+        else:
+            publish_immutable(path,raw)
+            self.get(ref)
         return ref
 
     def get(self, ref):
@@ -210,6 +211,10 @@ class RunRepository:
 
     def _consume(self,db,task_id,call_ids,owner_id):
         if not call_ids: raise FrameworkError("unbound_response","Saved responses are required.")
+        originals = [r[0] for identity in call_ids for r in db.execute(
+            "SELECT original_operation_id FROM format_repairs WHERE run_id=? AND operation_id=? AND task_id=?",
+            (self.run_id, identity, task_id))]
+        call_ids = tuple(dict.fromkeys((*call_ids, *originals)))
         for call_id in call_ids:
             row=self._operation(db,call_id,task_id)
             if not row["response_ref"] or row["phase"] not in {"received","received_unsettled"}:
@@ -230,6 +235,8 @@ class RunRepository:
             root=self._task(db,self.run_id+":policy")
             row=self._bind_response(db,root.task_id,(call_id,),draft)
             request=self.blobs.get(ScopedBlob.model_validate_json(row["request_ref"]))
+            from .format_repair import original_request
+            request = original_request(self, db, call_id, request)
             humans=[m["data"]["content"] for m in request.get("messages",()) if m["type"]=="human"]
             expected={"role":"policy","goal":root.goal,"round_index":round_index,
                       "observation":observation.model_dump(mode="json"),"legal_actions":legal_actions(observation)}
@@ -396,7 +403,8 @@ class RunRepository:
         return {"schema_version":"edara.framework-delivery/v2","run_id":self.run_id,"source_version":info["source_version"],
             "observation":obs.model_dump(mode="json"),"decisions":decisions,"receipts":receipts,"events":events,"issues":issues,
             "calls":ResourceLedger(self).rows(),"resources":ResourceLedger(self).summary(),
-            "review_status":"not_reviewed","scientific_acceptance":False,"actual_paid_cost_microusd":0,
+            "review_status":"not_reviewed","scientific_acceptance":False,
+            "actual_paid_cost_microusd":0 if self.workspace.identity["mode"] == "simulation" else None,
             "real_experiments_run":0,"backend_mode":"simulation"}
 
     def close(self): pass

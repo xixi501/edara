@@ -34,7 +34,7 @@ async def invoke_live(calls, operation_id, task, messages, tools, *, model_ident
         raw = RawModelResponse.model_validate(row["raw_response"])
     else:
         try:
-            raw = await send_raw(prepared, profile)
+            raw = await asyncio.wait_for(send_raw(prepared, profile), timeout=profile.timeout_seconds)
             await calls._fault("after_dispatch", operation_id)
             raw = RawModelResponse.model_validate(raw)
             if raw.request_fingerprint != prepared.request_fingerprint:
@@ -50,6 +50,8 @@ async def invoke_live(calls, operation_id, task, messages, tools, *, model_ident
     metering = meter_response(raw, profile)
     await asyncio.to_thread(calls.ledger.settle_raw, operation_id, metering)
     await calls._fault("after_settlement", operation_id)
+    if metering.diagnostic == "response_model_does_not_match_frozen_identity":
+        raise FrameworkError("response_model_mismatch", "Saved response names a different model; its fee reservation is retained")
     response = parse_response(raw)
     await asyncio.to_thread(calls.ledger.capture, operation_id, message_to_dict(response))
     return response

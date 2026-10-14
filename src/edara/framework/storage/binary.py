@@ -1,7 +1,7 @@
 """Immutable run-owned binary originals, separate from canonical JSON blobs."""
 import hashlib
 import stat
-from edara.artifacts import atomic_write_bytes
+from .blobs import publish_immutable
 from ..domain.science import BinaryBlob
 from ..domain.contracts import FrameworkError
 
@@ -17,7 +17,8 @@ class BinaryBlobs:
         if path.exists():
             self.get(ref)
         else:
-            atomic_write_bytes(path, raw)
+            publish_immutable(path, raw)
+            self.get(ref)
         return ref
 
     def get(self, ref):

@@ -100,7 +100,7 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
 
     def _observe(self, db):
         info = self._info(db)
-        tasks = tuple(self._task(db, r[0]) for r in db.execute("SELECT task_id FROM tasks WHERE run_id=? ORDER BY rowid", (self.run_id,)))
+        tasks = tuple(self._task(db, r[0]) for r in db.execute("SELECT task_id FROM tasks WHERE run_id=? AND json_extract(data,'$.work_kind')!='external_evaluation' ORDER BY rowid", (self.run_id,)))
         finished = {r[0] for r in db.execute("SELECT task_id FROM commits WHERE run_id=?", (self.run_id,))}
         blocked = tuple(r[0] for r in db.execute("SELECT task_id FROM failures WHERE run_id=?", (self.run_id,)))
         cancelled = {r[0] for r in db.execute("SELECT task_id FROM tasks WHERE run_id=? AND cancelled=1", (self.run_id,))}
@@ -208,6 +208,8 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
             root = self._task(db, self.run_id + ":policy")
             response = self._bind_response(db, root.task_id, (call_id,), draft)
             request = self.blobs.get(ScopedBlob.model_validate_json(response["request_ref"]))
+            from .format_repair import original_request
+            request = original_request(self, db, call_id, request)
             humans = [m["data"]["content"] for m in request.get("messages", ()) if m["type"] == "human"]
             expected = {"role": "policy", "goal": root.goal, "round_index": round_index,
                         "observation": observation.model_dump(mode="json"), "legal_actions": self.legal_actions(observation)}
@@ -384,7 +386,9 @@ class ScienceRepository(ScienceSources, ScienceSubmission, RunRepository):
         result.update(calls=ResourceLedger(self).rows(), resources=ResourceLedger(self).summary(),
                       sources=self.inspect("source"), artifacts=self.inspect("artifact"), reviews=self.inspect("review"),
                       open_issues=[g for g in self.inspect("gap") if g["status"] == "open"],
-                      model_mode="fake", actual_paid_cost_microusd=0, scientific_quality_validated=False)
+                      model_mode="live" if self.workspace.identity["mode"] == "live" else "fake",
+                      actual_paid_cost_microusd=None if self.workspace.identity["mode"] == "live" else 0,
+                      scientific_quality_validated=False)
         return result
 
 

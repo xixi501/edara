@@ -20,4 +20,7 @@ CREATE TABLE research_deliveries(run_id TEXT,delivery_id TEXT,input_fingerprint 
  PRIMARY KEY(run_id,delivery_id),FOREIGN KEY(run_id) REFERENCES runs);
 CREATE TABLE external_evaluations(run_id TEXT,evaluation_id TEXT,task_id TEXT,proposal_id TEXT,judge_id TEXT,dimension TEXT,data TEXT NOT NULL,
  PRIMARY KEY(run_id,evaluation_id),UNIQUE(run_id,proposal_id,judge_id,dimension),FOREIGN KEY(run_id,task_id) REFERENCES tasks);
+CREATE TABLE evaluation_sessions(run_id TEXT PRIMARY KEY REFERENCES runs,manifest_id TEXT,data TEXT NOT NULL);
+CREATE TABLE evaluation_tasks(run_id TEXT,task_id TEXT,packet_ref TEXT NOT NULL,
+ PRIMARY KEY(run_id,task_id),FOREIGN KEY(run_id,task_id) REFERENCES tasks);
 """

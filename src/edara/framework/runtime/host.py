@@ -117,7 +117,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
                 observation = await asyncio.to_thread(repo.observe)
 
             for task in observation.tasks:
-                if task.role == "policy":
+                if task.role == "policy" or task.work_kind == "external_evaluation":
                     continue
                 # Cancellation affects new sends at the shared boundary. A
                 # running external experiment is cancelled only by its backend.
@@ -215,7 +215,7 @@ async def _drive(repo, calls, jobs, saver, resume, hooks):
     output = await asyncio.to_thread(repo.snapshot)
     execution = {f"{repo.run_id}/control": _inspection(await control.aget_state(control_config))}
     for task in await asyncio.to_thread(repo.tasks):
-        if task.role == "policy":
+        if task.role == "policy" or task.work_kind == "external_evaluation":
             continue
         app = await graph_for(task)
         thread_id = f"{repo.run_id}/task/{task.task_id}"

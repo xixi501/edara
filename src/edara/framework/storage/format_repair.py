@@ -1,0 +1,109 @@
+"""One visible format correction per task, with unchanged scientific content."""
+from __future__ import annotations
+import json
+from decimal import Decimal
+from langchain_core.messages import HumanMessage, ToolMessage, messages_from_dict, messages_to_dict
+from ..domain.workspace import ScopedBlob
+from ..domain.contracts import FrameworkError
+from .science_sources import digest
+from .workspace import dump
+
+ENUMS = {"supported", "unknown", "contradicted", "accepted", "rejected", "insufficient", "no_interaction",
+    "dispatch", "select", "wait", "cancel", "stop", "evidence", "design", "reviewer", "experiment",
+    "acquire", "extract", "review", "synthesize", "resolve_gap", "candidate", "check_candidate",
+    "compare_candidates", "method", "plan", "review_proposal", "revise_candidate", "revise_proposal"}
+
+
+def scientific_object(response):
+    if response.invalid_tool_calls or len(response.tool_calls) > 1:
+        raise FrameworkError("format_repair_ineligible", "Ambiguous or syntactically incomplete calls cannot be repaired")
+    if response.tool_calls:
+        call = response.tool_calls[0]
+        if call["name"] not in {"ScienceDraft", "ProposalDraft", "StudyDraft", "ReportDraft"}:
+            raise FrameworkError("format_repair_ineligible", "Execution-tool authorization is not a format-repair request")
+        return call["args"]
+    content = response.content
+    if not isinstance(content, str): raise FrameworkError("format_repair_ineligible", "Only complete text objects can be corrected")
+    text = content.strip()
+    if text.startswith("```json\n") and text.endswith("\n```"): text = text[8:-4]
+    elif text.startswith("```\n") and text.endswith("\n```"): text = text[4:-4]
+    try:
+        from ..providers.live import _json
+        parsed = _json(text)
+    except (ValueError, TypeError) as error:
+        raise FrameworkError("format_repair_ineligible", "Original content must be a complete JSON object") from error
+    if not isinstance(parsed, dict): raise FrameworkError("format_repair_ineligible", "Original content is not a complete object")
+    return parsed
+
+
+def semantic_form(value):
+    # Only optional empties, singleton wrapping and enum capitalization are
+    # tolerated. Keys, associations, order and substantive text stay intact.
+    if isinstance(value, dict):
+        return ["object", sorted((key, semantic_form(item)) for key, item in value.items()
+                if item is not None and item != "" and item != [] and item != {})]
+    if isinstance(value, (list, tuple)):
+        items = [semantic_form(item) for item in value]
+        return items[0] if len(items) == 1 else ["sequence", items]
+    if isinstance(value, str): return ["string", value.casefold() if value.casefold() in ENUMS else value]
+    if type(value) in (int, float): return ["number", str(Decimal(str(value)).normalize())]
+    return [type(value).__name__, value]
+
+
+def original_request(repo, db, operation_id, request):
+    """A repaired Policy decision still binds its exact original observation."""
+    row = db.execute("SELECT original_operation_id FROM format_repairs WHERE run_id=? AND operation_id=?", (repo.run_id, operation_id)).fetchone()
+    if row is None: return request
+    original = repo._operation(db, row[0])
+    saved = repo.blobs.get(ScopedBlob.model_validate_json(original["request_ref"]))
+    prefix = saved.get("messages", ())
+    if request.get("messages", ())[:len(prefix)] != prefix or request.get("model_identity") != saved.get("model_identity"):
+        raise FrameworkError("unbound_context", "Format correction changed the original request context or model")
+    return saved
+
+
+async def repair(calls, operation_id, task, messages, tools, response, error, *, model_identity, output_limit, parameters):
+    if calls.repository.workspace.identity["mode"] != "live" or getattr(error, "code", None) != "invalid_model_output":
+        raise error
+    identity = operation_id + "/format-repair"
+    with calls.repository.workspace.transaction() as db:
+        calls.repository._check_task(db, task)
+        original_row = calls.repository._operation(db, operation_id, task.task_id)
+        if not original_row["response_ref"]:
+            raise FrameworkError("outcome_unknown", "Format correction requires a saved original response")
+        response = messages_from_dict([calls.repository.blobs.get(ScopedBlob.model_validate_json(original_row["response_ref"]))])[0]
+        original_request_data = calls.repository.blobs.get(ScopedBlob.model_validate_json(original_row["request_ref"]))
+        if original_request_data.get("model_identity") != model_identity:
+            raise FrameworkError("identity_conflict", "Format correction must retain the original model")
+        from .live_binding import config_for, select_profile
+        from ..providers.live import prepare_call
+        _, profile = select_profile(config_for(calls.repository, db), task, model_identity)
+        prepared = prepare_call(profile, messages, tools, output_limit=output_limit, parameters=parameters)
+        if (original_request_data.get("messages") != messages_to_dict(messages)
+                or original_request_data.get("tools") != tools
+                or original_request_data.get("prepared_call") != prepared.model_dump(mode="json")):
+            raise FrameworkError("identity_conflict", "Format correction must retain the original messages, tools and parameters")
+        if response.response_metadata.get("finish_reason") not in {"stop", "tool_calls"}:
+            raise FrameworkError("format_repair_ineligible", "Truncation or incomplete output is not a format correction")
+        normalized = semantic_form(scientific_object(response))
+        record = {"original_operation_id": operation_id, "operation_id": identity,
+            "content_fingerprint": digest(normalized), "diagnostic": str(error)}
+        previous = db.execute("SELECT data FROM format_repairs WHERE run_id=? AND task_id=?", (task.run_id, task.task_id)).fetchone()
+        if previous and json.loads(previous[0]) != record:
+            raise FrameworkError("format_repair_exhausted", "This task has already used its single format correction")
+        db.execute("INSERT OR IGNORE INTO format_repairs VALUES (?,?,?,?,?)", (task.run_id, task.task_id, identity, operation_id, dump(record)))
+    correction = list(messages) + [response]
+    if response.tool_calls:
+        call = response.tool_calls[0]
+        correction.append(ToolMessage(content="Validation failed before tool execution: " + str(error),
+                                      tool_call_id=call["id"], name=call["name"]))
+    correction.append(HumanMessage(content=("One explicit format correction is authorized. Return the SAME complete scientific object "
+        "in the required output format. Do not change scientific text, IDs, verdicts, conditions, evidence, order or numeric values. "
+        "Only enum capitalization, singleton containers, optional empty fields and delivery wrapping may change. "
+        "Do not add facts or silently fix a scientific objection. Original validation error: " + str(error))))
+    async def forbidden(): raise FrameworkError("unrecorded_live_call", "Format correction must use the live recorded boundary")
+    fixed = await calls.invoke(identity, task, correction, tools, forbidden, model_identity=model_identity,
+        output_limit=output_limit, parameters=parameters)
+    if semantic_form(scientific_object(fixed)) != normalized:
+        raise FrameworkError("scientific_change_in_format_repair", "Format correction changed substantive scientific content")
+    return fixed, identity

@@ -4,6 +4,10 @@
 
 新 v6 契约将报告快照、逐主张绑定、独立文档审查、编译与交付分开；`reporting/` 只承担绑定检查和确定性导出，不另建科研路由。统一应用数据库新增真实调用原始响应、计量与格式修复事实，以及报告快照、读集和交付事实。图执行位置仍由原 checkpointer 管理。模块集成约定分别在 `reporting_ports.py` 和 `live_ports.py`，源码位于现有 framework 包。v1—v5 冻结数据不迁移；后文为各阶段历史验收边界。
 
+真实模型通过 `providers/model_factory.py` 注入 Policy、worker 和摘要；`storage/live_calls.py` 使用同一共享资源账本，保存实际发送字节、原始返回和计量。价格和能力来源分别冻结；明确授权的原厂能力依据保留 `upstream_documented` 标签。格式修复依附原任务和原操作，不能形成额外科学修订。
+
+`storage/evaluation_repository.py` 只保存一次外评的冻结投影、私有任务包和评分事实，`runtime/evaluation.py` 的独立 LangGraph thread 保存执行位置。外评不产生科研完成事件，生成观察排除外评任务。外评响应消费和评分写入在同一短事务中完成，费用仍由统一账本结算。
+
 ## plan333 阶段 5：执行、分析与结果回溯
 
 当前格式为 `edara.framework-workspace/v5`，阶段 5 已完成工程验收，源码和实际检查范围见 [工程记录](../evaluation/manifests/p333-stage5-engineering-v1.json)。阶段 1—4 的冻结工作区与原源码保留；当前入口新建 v5 run，不迁移旧记录。

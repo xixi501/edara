@@ -128,8 +128,10 @@ class ProposalContext:
             gaps=self._gaps(db, task.target_id), source_ids=tuple(sorted(source_ids)), document_ids=tuple(sorted(document_ids)),
             required_span_ids=tuple(sorted(spans)), artifact_ids=tuple(sorted(ids)),
             review_artifact_ids=task.input_artifact_ids if task.role == "reviewer" else (),
-            allowed_providers=(), query_terms=(), input_token_limit=settings.get("proposal_input_limit", 256000),
-            output_token_limit=16000, problem=ProblemAnchor.model_validate(goal["problem"]), evidence_view=view,
+            allowed_providers=(), query_terms=(),
+            input_token_limit=settings.get("role_limits", {}).get(task.role, {}).get("input_token_limit", settings.get("proposal_input_limit", 256000)),
+            output_token_limit=settings.get("role_limits", {}).get(task.role, {}).get("output_token_limit", settings.get("proposal_output_limit", 16000)),
+            problem=ProblemAnchor.model_validate(goal["problem"]), evidence_view=view,
             design_brief=brief, finding_ids=tuple(dict.fromkeys((*findings, *(f.key for f in dependency_findings)))),
             historical_artifact_ids=tuple(sorted(historical)), dependency_findings=tuple(dependency_findings))
 

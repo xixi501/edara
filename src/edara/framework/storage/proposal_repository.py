@@ -11,9 +11,10 @@ from .science_sources import digest
 from .proposal_context import ProposalContext
 from .proposal_facts import ProposalFacts
 from .proposal_submission import ProposalSubmission
+from .evaluation_repository import EvaluationMixin
 
 
-class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, ScienceRepository):
+class ProposalRepository(EvaluationMixin, ProposalContext, ProposalFacts, ProposalSubmission, ScienceRepository):
     proposal = True
 
     def _head_records(self, db, target_id):
@@ -209,6 +210,8 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
             root = self._task(db, self.run_id + ":policy")
             response = self._bind_response(db, root.task_id, (call_id,), draft)
             request = self.blobs.get(ScopedBlob.model_validate_json(response["request_ref"]))
+            from .format_repair import original_request
+            request = original_request(self, db, call_id, request)
             humans = [m["data"]["content"] for m in request.get("messages", ()) if m["type"] == "human"]
             expected = {"role": "policy", "goal": root.goal, "round_index": round_index,
                         "observation": observation.model_dump(mode="json"), "legal_actions": self.legal_actions(observation)}
@@ -257,6 +260,13 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
                         allowed_capabilities=self._assignment_capabilities(assignment), materials=(),
                         budget_scope_id=self.run_id + ":target:" + assignment.target_id, account_id=root.account_id,
                         rate_group=root.rate_group, resources=self._assignment_resources(assignment))
+                    if self.workspace.identity["mode"] == "live":
+                        from .live_binding import config_for
+                        config = config_for(self, db)
+                        profile = config.models[task.role]
+                        task = task.model_copy(update={"account_id": profile.account_id, "rate_group": profile.rate_group,
+                            "resources": ResourceScope(max_model_calls=64, max_tool_calls=64, provider_mode="live",
+                                budget_usd=config.generation_limit_microusd / 1_000_000)})
                     db.execute("INSERT INTO tasks(run_id,task_id,data) VALUES (?,?,?)", (self.run_id, task_id, dump(task)))
                     historical = []
                     if assignment.work_kind in {"revise_candidate", "revise_proposal"}:

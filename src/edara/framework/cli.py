@@ -1,4 +1,4 @@
-"""Fake-only entry point for the independent framework runtime."""
+"""Explicit research execution and read-only delivery inspection."""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +10,7 @@ from typing import Sequence
 
 from .profiles.proposal import PROPOSAL_PROFILES
 from .profiles.study import STUDY_PROFILES
+from .profiles.reporting import REPORT_PROFILES
 
 PROFILES = (
     "supplement_supported", "supported", "contradicted",
@@ -38,7 +39,7 @@ def _nonnegative(value: str) -> int:
 
 
 def _parser() -> Parser:
-    parser = Parser(description="Run reviewed studies with fake scientific models and explicit local experimental resources in a v5 workspace.")
+    parser = Parser(description="Run reviewed research and traceable reports in an explicit v6 workspace.")
     commands = parser.add_subparsers(dest="command", required=True)
     for command, help_text in (
         ("workspace-init", "Create a new simulation workspace, campaign and account."),
@@ -50,10 +51,12 @@ def _parser() -> Parser:
         ("inspect", "Read run-scoped evidence, candidates, comparisons, reviews and dependencies."),
         ("resource-prepare", "Explicitly prepare and freeze a local Docker CPU image."),
         ("resource-check", "Check and bind an existing frozen experiment environment."),
+        ("export", "Compile and atomically export the authorized research report closure."),
+        ("evaluate", "Evaluate one frozen live Proposal with the two authorized judge families."),
     ):
         child = commands.add_parser(command, help=help_text)
         child.add_argument("--workspace", type=Path, required=True)
-        child.add_argument("--provider", choices=("fake",), default="fake")
+        child.add_argument("--provider", choices=("fake", "live"), default="fake")
         if command in {"workspace-init", "campaign-add", "demo"}:
             child.add_argument("--campaign", required=True)
         if command in {"workspace-init", "campaign-add"}:
@@ -62,7 +65,7 @@ def _parser() -> Parser:
         if command in {"workspace-init", "demo"}:
             child.add_argument("--account", default="fake")
         if command == "demo":
-            child.add_argument("--profile", choices=PROFILES, required=True)
+            child.add_argument("--profile", choices=(*PROFILES, *REPORT_PROFILES), required=True)
             child.add_argument("--rate-group", default="default")
             child.add_argument("--scope-limit", type=_nonnegative)
             child.add_argument("--local-pdf", type=Path)
@@ -77,11 +80,30 @@ def _parser() -> Parser:
             child.add_argument("--endpoint", required=True)
             child.add_argument("--image", required=True)
             child.add_argument("--pull", action="store_true")
-        if command in {"status", "resume", "pause", "inspect"}:
+        if command in {"status", "resume", "pause", "inspect", "export", "evaluate"}:
             child.add_argument("--run-id", required=True)
+        if command == "evaluate":
+            child.add_argument("--manifest-id", required=True)
+            child.add_argument("--private-reference", type=Path, required=True)
+        if command == "export":
+            child.add_argument("--output", type=Path, required=True)
+            child.add_argument("--compiler-environment", type=Path, required=True)
+            child.add_argument("--target-id", action="append")
+            child.add_argument("--historical", action="store_true")
         if command == "inspect":
-            child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search", "focus", "proposal", "candidate", "comparison", "selection", "revision", "dependency", "invalidation", "study", "resource", "commitment", "study_job", "repair", "spec", "analysis_spec", "implementation", "result", "analysis", "verification", "result_review"), required=True)
+            child.add_argument("--kind", choices=("source", "document", "span", "artifact", "review", "context", "gap", "search", "focus", "proposal", "candidate", "comparison", "selection", "revision", "dependency", "invalidation", "study", "resource", "commitment", "study_job", "repair", "spec", "analysis_spec", "implementation", "result", "analysis", "verification", "result_review", "report", "report_review", "report_snapshot", "delivery", "compilation"), required=True)
             child.add_argument("--id")
+    verify = commands.add_parser("verify-delivery", help="Verify a sealed delivery without running agents.")
+    verify.add_argument("--directory", type=Path, required=True)
+    compiler = commands.add_parser("compiler-check", help="Check the pinned local PDF compiler resources.")
+    compiler.add_argument("--environment", type=Path, required=True)
+    for name in ("live-preview", "live-run"):
+        live = commands.add_parser(name, help="Prepare or start one explicitly configured live Proposal.")
+        live.add_argument("--config", type=Path, required=True)
+        live.add_argument("--parser-config", type=Path, required=True)
+        if name == "live-run":
+            live.add_argument("--workspace", type=Path, required=True)
+            live.add_argument("--campaign", required=True)
     return parser
 
 
@@ -90,11 +112,49 @@ def _print(payload: dict, *, error: bool = False) -> None:
           file=sys.stderr if error else sys.stdout)
 
 
+def _visible_snapshot(repository, payload=None):
+    payload = repository.snapshot() if payload is None else payload
+    if repository.workspace.identity["mode"] == "live":
+        # Default status never reveals unfiltered search bodies, opaque reasoning
+        # or private evaluation inputs to a generation-side consumer.
+        payload["calls"] = [{key: value for key, value in call.items()
+                             if key not in {"request", "response", "raw_response"}}
+                            for call in payload.get("calls", ())]
+    return payload
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     repository = None
     try:
         args = _parser().parse_args(argv)
         from .storage.workspace import Workspace
+
+        if args.command == "verify-delivery":
+            from .reporting.export import verify_bundle
+            _print({"status": "verified", "files": [item.model_dump(mode="json") for item in verify_bundle(args.directory)]})
+            return 0
+        if args.command == "compiler-check":
+            from .reporting.compiler import check_compiler_environment
+            _print(check_compiler_environment(json.loads(args.environment.read_bytes())))
+            return 0
+        if args.command in {"live-preview", "live-run"}:
+            from .domain.live import LiveRunConfig
+            from .storage.live_repository import validate_live_configuration, create_live_run
+            configuration = LiveRunConfig.model_validate(json.loads(args.config.read_bytes()))
+            parser_configuration = json.loads(args.parser_config.read_bytes())
+            ready = validate_live_configuration(configuration, parser_configuration)
+            if args.command == "live-preview" or ready["status"] != "ready":
+                _print(ready)
+                return 0 if ready["status"] == "ready" else 3
+            import os
+            if any(not os.environ.get(model.credential_env) for model in configuration.models.values()):
+                raise ArgumentError("An explicitly referenced model credential is unavailable; no request was sent")
+            workspace = Workspace(args.workspace) if args.workspace.exists() else Workspace.create(args.workspace, mode="live")
+            repository = create_live_run(workspace, args.campaign, configuration, parser_configuration)
+            from .runtime.host import run
+            from .storage.async_calls import AsyncCalls
+            _print(_visible_snapshot(repository, asyncio.run(run(repository, AsyncCalls(repository)))))
+            return 0
 
         if args.command == "workspace-init":
             workspace = Workspace.create(args.workspace)
@@ -119,11 +179,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "limit_microusd": args.limit_microusd})
             return 0
         if args.command == "demo":
+            if workspace.identity["mode"] != "simulation" or args.provider != "fake":
+                raise ArgumentError("Synthetic demos require simulation accounting; use live-run for a configured real Proposal")
             local = args.profile == "literature_local"
             if local != bool(args.local_pdf and args.parser_config) or not local and (args.local_pdf or args.parser_config or args.question):
                 raise ArgumentError("literature_local requires --local-pdf and --parser-config; other profiles do not accept local inputs")
             if args.environment:
-                if not args.profile.startswith("study_"): raise ArgumentError("Only study profiles accept experimental resources")
+                if not args.profile.startswith("study_") and args.profile not in {"report_negative", "report_exploratory"}:
+                    raise ArgumentError("Only profiles executing a study accept experimental resources")
                 workspace.configure_experiment_environment(json.loads(args.environment.read_bytes()))
             repository = workspace.create_run(args.profile, args.campaign, args.account,
                 scope_limit=args.scope_limit, rate_group=args.rate_group)
@@ -141,7 +204,40 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             repository = workspace.run(args.run_id)
         if args.command == "status":
-            _print(repository.snapshot())
+            _print(_visible_snapshot(repository))
+            return 0
+        if args.command == "evaluate":
+            if args.provider != "live":
+                raise ArgumentError("External evaluation requires explicit --provider live")
+            from .runtime.evaluation import evaluate_task
+            from .runtime.ownership import own_run
+            from .storage.async_calls import AsyncCalls
+            from .domain.contracts import FrameworkError
+            from .domain.workspace import AdmissionWait
+            import aiosqlite
+            from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+            with own_run(repository.root):
+                tasks = repository.prepare_evaluation(args.manifest_id, json.loads(args.private_reference.read_bytes()))
+                async def evaluate():
+                    calls = AsyncCalls(repository)
+                    outcomes = []
+                    async with aiosqlite.connect(repository.root / "checkpoints.sqlite") as connection:
+                        saver = AsyncSqliteSaver(connection)
+                        for task in tasks:
+                            try:
+                                outcomes.append(await evaluate_task(task, repository, calls, saver))
+                            except AdmissionWait as error:
+                                outcomes.append({"task_id": task.task_id, "status": "waiting", "reason": str(error)})
+                            except FrameworkError as error:
+                                outcomes.append({"task_id": task.task_id, "status": "incomplete", "code": error.code, "reason": str(error)})
+                    return outcomes
+                outcomes = asyncio.run(evaluate())
+                _print(dict(repository.evaluation_status(), outcomes=outcomes))
+            return 0 if repository.evaluation_status()["completed"] == 6 else 3
+        if args.command == "export":
+            from .storage.report_delivery import export_delivery
+            _print(export_delivery(repository, args.output, json.loads(args.compiler_environment.read_bytes()),
+                target_ids=args.target_id, historical=args.historical))
             return 0
         if args.command == "inspect":
             if not hasattr(repository, "inspect"):
@@ -150,9 +246,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "pause":
             repository.pause(True)
-            _print(repository.snapshot())
+            _print(_visible_snapshot(repository))
             return 0
         if args.command == "resume":
+            if repository.workspace.identity["mode"] == "live" and args.provider != "live":
+                raise ArgumentError("Resuming a live run requires explicit --provider live")
             repository.verify_source_version()
             repository.pause(False)
         from .experiments.service import JobService
@@ -163,8 +261,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             jobs = StudyJobService(repository)
         else: jobs = JobService(repository)
         try:
-            _print(asyncio.run(run(repository, AsyncCalls(repository), jobs,
-                                  resume=args.command == "resume")))
+            _print(_visible_snapshot(repository, asyncio.run(run(repository, AsyncCalls(repository), jobs,
+                                  resume=args.command == "resume"))))
         finally:
             backend = getattr(jobs, "backend", None)
             if backend is not None and hasattr(backend, "close"): backend.close()
@@ -177,7 +275,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                              "message": str(exc)}}
         if repository is not None:
             try:
-                payload.update(repository.snapshot())
+                payload.update(_visible_snapshot(repository))
             except Exception as snapshot_error:
                 payload["inspection_error"] = str(snapshot_error)
         _print(payload, error=True)

@@ -77,7 +77,7 @@ def _model_missing(config):
             missing.append({"field": prefix + ".profile_id", "reason": "One profile identity has different frozen configurations"})
         identities[model.profile_id] = model.model_dump(mode="json")
         if not model.capability_verified:
-            missing.append({"field": prefix + ".capability_verified", "reason": "Need this exact relay endpoint's verified context, maximum output, tool-call and thinking-parameter contract"})
+            missing.append({"field": prefix + ".capability_verified", "reason": "Need verified context, output, tools and thinking documentation for the declared endpoint or explicitly authorized upstream basis"})
         for key in ("context_window", "max_output_tokens"):
             if getattr(model, key) is None:
                 missing.append({"field": prefix + "." + key, "reason": "Need an exact endpoint-specific token limit; historical request allocations are not capacity evidence"})
@@ -95,7 +95,9 @@ def _model_missing(config):
                 missing.append({"field": prefix, "reason": str(error)})
         else:
             previews[role] = {"status": "ready", "quote_microusd": prepared.quote.cost_bound_microusd,
-                              "output_limit": prepared.output_limit, "token_estimator": prepared.token_estimator}
+                              "output_limit": prepared.output_limit, "token_estimator": prepared.token_estimator,
+                              "capability_basis": model.capability_basis,
+                              "endpoint_capabilities_verified": model.capability_basis == "endpoint"}
     return missing, previews
 
 

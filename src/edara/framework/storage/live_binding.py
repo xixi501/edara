@@ -53,5 +53,5 @@ def operation_account(repo, db, task, request, quote, kind):
             or quote.pricing_version != profile.pricing.version or prepared.body.get("model") != profile.model):
         raise FrameworkError("identity_conflict", "Prepared request differs from its frozen model/account/price")
     if not profile.capability_verified or not profile.pricing.verified:
-        raise FrameworkError("live_not_ready", "Endpoint capacity and prices must be verified before sending")
+        raise FrameworkError("live_not_ready", "Capacity must have a verified endpoint or approved upstream source, and prices a verified billing source")
     return profile.account_id, profile.rate_group

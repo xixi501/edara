@@ -92,7 +92,7 @@ def _messages(messages):
 def _ready(profile):
     if (not profile.capability_verified or profile.context_window is None or profile.max_output_tokens is None
             or not profile.capability_source or not profile.pricing.verified):
-        raise FrameworkError("model_not_ready", "Exact endpoint capacity and frozen pricing require explicit verified evidence")
+        raise FrameworkError("model_not_ready", "Declared capability basis and frozen pricing require explicit verified evidence")
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", profile.credential_env):
         raise FrameworkError("invalid_provider", "Credential reference must name one explicit environment variable")
 

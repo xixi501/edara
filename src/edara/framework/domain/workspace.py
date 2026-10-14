@@ -59,6 +59,7 @@ class AccountLimits(Contract):
     requests_per_second: int = Field(default=1000, ge=1)
     requests_per_minute: int = Field(default=10000, ge=1)
     tokens_per_minute: int = Field(default=1000000000, ge=1)
+    minimum_interval_seconds: float = Field(default=0, ge=0, allow_inf_nan=False)
 
 
 class Quote(Contract):

@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from ..domain.contracts import FrameworkError
 from ..domain.workspace import DecisionDraft, Observation
 from ..providers.concurrent_recorded import ConcurrentRecordedModel
+from ..providers.live import _json
 
 
 class ControlState(TypedDict, total=False):
@@ -48,14 +49,23 @@ def control_graph(repo, calls, checkpointer, hook):
         messages = ([SystemMessage(content=policy_instructions() + "\nDecisionDraft schema: " +
                     json.dumps(DecisionDraft.model_json_schema(), sort_keys=True))] if isinstance(backend, LiveModelDescriptor) else []) + [prompt]
         response = await model.ainvoke(messages)
+        decision_call_id = model.operation_id(messages)
         try:
             if not isinstance(response.content, str) or response.tool_calls or response.invalid_tool_calls:
                 raise ValueError("Policy must return a JSON decision")
-            draft = DecisionDraft.model_validate_json(response.content)
+            draft = DecisionDraft.model_validate(_json(response.content))
         except (ValidationError, ValueError) as exc:
-            raise FrameworkError("invalid_model_output", "Policy returned an invalid decision") from exc
+            error = FrameworkError("invalid_model_output", "Policy returned an invalid decision")
+            if not isinstance(backend, LiveModelDescriptor): raise error from exc
+            response, decision_call_id = await calls.repair_format(decision_call_id, root, messages, [], response, error,
+                model_identity=backend._llm_type, output_limit=backend.model_profile.parameters.get("max_tokens"), parameters={})
+            try:
+                if response.tool_calls or response.invalid_tool_calls or not isinstance(response.content, str): raise ValueError()
+                draft = DecisionDraft.model_validate(_json(response.content))
+            except (ValidationError, ValueError) as final_error:
+                raise FrameworkError("invalid_model_output", "Explicit Policy format correction was invalid") from final_error
         decision = await asyncio.to_thread(repo.decide, round_index, draft,
-            Observation.model_validate(state["observation"]), model.operation_id(messages))
+            Observation.model_validate(state["observation"]), decision_call_id)
         await hook("after_policy_decision", root.task_id)
         return {"round_index": round_index + 1, "decision": decision.model_dump(mode="json")}
 

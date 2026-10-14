@@ -59,6 +59,10 @@ class AsyncCalls:
         self.repository.task(task_id)
         return tuple(r["operation_id"] for r in self.ledger.rows() if r["task_id"]==task_id and r["kind"] in {"model","summary","decisions"})
 
+    async def repair_format(self, operation_id, task, messages, tools, response, error, **options):
+        from .format_repair import repair
+        return await repair(self, operation_id, task, messages, tools, response, error, **options)
+
     async def raw(self, operation_id, task, request, send, *, kind="decisions", quote=None):
         """Protocol-native JSON services share claim, replay and accounting with chat."""
         if kind not in {"search", "fetch", "decisions", "summary"}:

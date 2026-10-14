@@ -55,6 +55,9 @@ class ContextBuilder:
                     raise FrameworkError("context_coverage", "The same immutable span has conflicting deliveries")
                 unique[key] = body
         complete = [dict(body, context_span_ids=neighbors.get(key, [])) for key, body in unique.items()]
-        return {"kind": "task_package", "package": package.model_dump(mode="json"),
+        context = {"kind": "task_package", "package": package.model_dump(mode="json"),
                 "mandatory_spans": complete, "artifacts": self.repo.artifacts(task) if package.artifact_ids else [],
                 "catalog": self.repo.catalog(task)}
+        if package.context_artifact_ids:
+            context["related_artifacts"] = self.repo.context_artifacts(task)
+        return context

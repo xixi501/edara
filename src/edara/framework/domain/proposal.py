@@ -100,6 +100,7 @@ class ReviewFinding(Contract):
     required_change: str = Field(min_length=1)
     criterion_id: str | None = None
     blocking: bool = True
+    required_action: Literal["revise", "supplement"] = "revise"
 
 
 class CandidateAssessment(Contract):
@@ -243,5 +244,6 @@ class ProposalManifest(Contract):
     plan_id: str | None
     review_id: str | None
     open_findings: tuple[str, ...]
+    open_gap_ids: tuple[str, ...] = ()
     validation_obligations: tuple[ValidationObligation, ...]
     experiment_status: Literal["not_run"] = "not_run"

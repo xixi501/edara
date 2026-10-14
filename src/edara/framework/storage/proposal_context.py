@@ -4,12 +4,50 @@ from __future__ import annotations
 import hashlib
 import json
 from ..domain.contracts import FrameworkError
-from ..domain.proposal import PROPOSAL_KINDS, ProblemAnchor, ProposalTaskPackage
+from ..domain.proposal import ArtifactRead, PROPOSAL_KINDS, ProblemAnchor, ProposalTaskPackage
 from ..domain.workspace import ScopedBlob
 from .science_sources import digest
+from .run_repository import dump
 
 
 class ProposalContext:
+    def _make_package(self, db, task, question):
+        package = super()._make_package(db, task, question)
+        if task.work_kind != "acquire": return package
+        feedback = [a for a in self._head_records(db, task.target_id) if a["current"] and (
+            a["kind"] == "comparison" and a["data"]["recommendation"] == "supplement" or
+            a["kind"] == "proposal_review" and any(f.get("required_action") == "supplement" for f in a["data"]["findings"]))]
+        if not feedback: return package
+        review = feedback[-1]
+        if review["kind"] == "comparison":
+            references = (review["artifact_id"], *review["data"]["candidate_ids"], *review["data"]["assessment_ids"])
+        else:
+            references = (review["artifact_id"], review["data"]["candidate_id"], review["data"]["method_id"], review["data"]["plan_id"])
+        settings = json.loads(question["data"])
+        queries = tuple(settings.get("supplement_query_terms", package.query_terms))
+        return package.model_copy(update={"context_artifact_ids": tuple(references), "query_terms": queries})
+
+    def context_artifacts(self, task):
+        with self.workspace.transaction() as db:
+            package = self._package(db, task)
+            if "artifacts" not in task.allowed_capabilities:
+                raise FrameworkError("unauthorized", "Task cannot read contextual proposal feedback")
+            result = []
+            for identity in package.context_artifact_ids:
+                record = self._any_artifact(db, identity)
+                reading = ArtifactRead(artifact_id=identity, content_hash=record["content_hash"], kind=record["kind"])
+                db.execute("INSERT OR IGNORE INTO proposal_reads VALUES (?,?,?,?)", (self.run_id, task.task_id, identity, dump(reading)))
+                result.append(record)
+            return result
+
+    def _validate_science_context(self, db, task, call_ids):
+        package = self._package(db, task)
+        if package.context_artifact_ids:
+            reads = self._proposal_reads(db, task.task_id)
+            if {r.artifact_id for r in reads} != set(package.context_artifact_ids):
+                raise FrameworkError("unread_artifact", "Supplementation lacks its original comparison and scientific findings")
+            self._prepared_artifact_coverage(db, task, call_ids, reads)
+
     def _package(self, db, task):
         if task.work_kind not in PROPOSAL_KINDS:
             return super()._package(db, task)
@@ -81,7 +119,7 @@ class ProposalContext:
             if isinstance(value, dict):
                 if value.get("artifact_id") and value.get("content_hash") and "data" in value:
                     identity = value["artifact_id"]
-                    if identity in package.artifact_ids:
+                    if identity in set(package.artifact_ids) | set(package.context_artifact_ids):
                         original = self._any_artifact(db, identity)
                         if (digest(value["data"]) == original["content_hash"] == value["content_hash"]
                                 and value.get("bound_materials", []) == original.get("bound_materials", [])):

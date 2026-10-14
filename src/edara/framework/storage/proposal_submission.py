@@ -5,6 +5,7 @@ import json
 from ..domain.contracts import FrameworkError
 from ..domain.proposal import PROPOSAL_KINDS, ProposalResult, ProposalManifest, ValidationObligation
 from ..domain.workspace import Receipt
+from ..domain.science import EvidenceGap
 from .run_repository import dump
 from .science_sources import digest
 
@@ -33,6 +34,7 @@ class ProposalSubmission:
             if result.read_set != reads or result.artifact_read_set != artifact_reads:
                 raise FrameworkError("unbound_source", "Proposal dependencies differ from actual delivered material")
             self._bind_response(db, task.task_id, result.call_ids, draft)
+            cancelled = bool(db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0])
             self._prepared_artifact_coverage(db, task, result.call_ids, artifact_reads)
             actual_ids = {r.artifact_id for r in artifact_reads}
             if not set(package.artifact_ids) <= actual_ids or not set(package.required_span_ids) <= {r.span_id for r in reads}:
@@ -50,7 +52,7 @@ class ProposalSubmission:
             if reviewer and any(a["task_id"] == task.task_id for a in inputs):
                 raise FrameworkError("unauthorized", "An author cannot review its own proposal version")
             created = []
-            if not stale:
+            if not stale and not cancelled:
                 live_dependencies = tuple(key for key in actual_ids if key not in history)
 
                 def require(identity, kind):
@@ -105,7 +107,11 @@ class ProposalSubmission:
                         raise FrameworkError("comparison_scope", "Comparison must cover exactly both frozen candidates and assessments")
                     rules.validate_comparison(draft.comparison, candidates, assessments)
                     self._validate_findings(draft.comparison.findings, actual_ids)
-                    put("comparison", draft.comparison.model_dump(mode="json"), projection_atoms=tuple(atoms))
+                    comparison_id = put("comparison", draft.comparison.model_dump(mode="json"), projection_atoms=tuple(atoms))
+                    if draft.comparison.recommendation == "supplement":
+                        if not draft.comparison.findings:
+                            raise FrameworkError("missing_evidence_gap", "Supplementation must identify the original concrete scientific gap")
+                        self._record_evidence_gaps(db, task, comparison_id, draft.comparison.findings)
                 elif draft.kind in {"method", "plan", "revise_proposal"}:
                     selected = next((a for a in inputs if a["kind"] == "selection"), None)
                     if selected is None:
@@ -161,6 +167,8 @@ class ProposalSubmission:
                     self._check_resolution_coverage(draft.review, records, history)
                     review_id = put("proposal_review", draft.review.model_dump(mode="json"))
                     self._record_resolution(db, task, draft.review, review_id)
+                    self._record_evidence_gaps(db, task, review_id,
+                        [f for f in draft.review.findings if f.required_action == "supplement"])
                 self._refresh_proposal_invalidations(db, task.task_id + ":result")
                 if draft.kind in {"method", "plan", "revise_proposal", "review_proposal"}:
                     self._save_manifest(db, task, task.target_id)
@@ -168,12 +176,12 @@ class ProposalSubmission:
             goal["no_progress"] = 0 if created else goal.get("no_progress", 0) + 1
             db.execute("UPDATE proposal_goals SET data=? WHERE run_id=? AND target_id=?", (dump(goal), self.run_id, task.target_id))
             receipt = Receipt(commit_id=task.task_id + ":result", run_id=self.run_id, task_id=task.task_id,
-                target_id=task.target_id, status="stale" if stale else "recorded", content=content, dependencies=(),
-                reason="Relevant proposal input or evidence changed" if stale else None)
+                target_id=task.target_id, status="rejected" if cancelled else "stale" if stale else "recorded", content=content, dependencies=(),
+                reason="Task was cancelled before scientific submission" if cancelled else "Relevant proposal input or evidence changed" if stale else None)
             db.execute("INSERT INTO commits VALUES (?,?,?,?,?,?)", (self.run_id, receipt.commit_id, task.task_id, task.target_id, fingerprint, dump(receipt)))
             db.execute("INSERT INTO proposal_commits VALUES (?,?,?)", (self.run_id, task.task_id, fingerprint))
             self._consume(db, task.task_id, result.call_ids, receipt.commit_id)
-            self._event(db, task.task_id, "stale" if stale else "committed", receipt.commit_id)
+            self._event(db, task.task_id, "rejected" if cancelled else "stale" if stale else "committed", receipt.commit_id)
             return receipt
 
     @staticmethod
@@ -219,6 +227,13 @@ class ProposalSubmission:
         self._put_proposal(db, task, "revision", data, dependencies=())
         db.execute("UPDATE proposal_revisions SET record=? WHERE run_id=? AND lineage_id=? AND kind=?", (dump(data), self.run_id, task.goal_lineage_id, kind))
 
+    def _record_evidence_gaps(self, db, task, review_id, findings):
+        for finding in findings:
+            gap = EvidenceGap(gap_id=review_id + ":gap:" + finding.key, target_id=task.target_id,
+                description=finding.reason, needed_fact=finding.required_change,
+                affected_ids=(finding.artifact_id,), original_review_ids=(review_id,))
+            db.execute("INSERT INTO science_gaps VALUES (?,?,?,?)", (self.run_id, gap.gap_id, task.target_id, dump(gap)))
+
     def _save_manifest(self, db, task, target_id):
         records = [a for a in self._head_records(db, target_id) if a["current"]]
         selection = next((a for a in reversed(records) if a["kind"] == "selection"), None)
@@ -234,6 +249,7 @@ class ProposalSubmission:
             comparison_id=selection["data"]["comparison_id"], selection_id=selection["artifact_id"],
             method_id=method["artifact_id"] if method else None, plan_id=plan["artifact_id"] if plan else None,
             review_id=review["artifact_id"] if review else None, open_findings=findings,
+            open_gap_ids=tuple(g.gap_id for g in self._gaps(db, target_id) if g.status == "open"),
             validation_obligations=tuple(ValidationObligation.model_validate(o) for o in obligations))
         payload = manifest.model_dump(mode="json")
         if any(a["kind"] == "manifest" and a["data"] == payload for a in records): return payload

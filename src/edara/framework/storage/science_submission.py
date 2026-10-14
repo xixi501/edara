@@ -99,6 +99,9 @@ class ScienceSubmission:
             if result.read_set != reads:
                 raise FrameworkError("unbound_source", "Submitted dependencies differ from the actual delivered spans")
             self._bind_response(db, task.task_id, result.call_ids, draft)
+            if hasattr(self, "_validate_science_context"):
+                self._validate_science_context(db, task, result.call_ids)
+            cancelled = bool(db.execute("SELECT cancelled FROM tasks WHERE run_id=? AND task_id=?", (self.run_id, task.task_id)).fetchone()[0])
             read_ids = {r.span_id for r in reads}
             question = self._question(db, task.target_id)
             stale = question["revision"] != package.question_revision or not self._reads_current(db, [r.model_dump() for r in reads])
@@ -107,7 +110,7 @@ class ScienceSubmission:
                 stale |= set(package.document_ids) != {d.document_id for d in self._target_documents(db, task.target_id)}
             reason = "Question, document or relevant evidence changed" if stale else None
             before = self._progress(db, task.target_id)
-            if not stale:
+            if not stale and not cancelled:
                 if draft.kind != "acquire" and not set(package.required_span_ids) <= read_ids:
                     raise FrameworkError("unread_source", "Required source context was not actually delivered")
                 if not set(draft.span_ids) <= read_ids:
@@ -186,12 +189,13 @@ class ScienceSubmission:
             after = self._progress(db, task.target_id)
             last = db.execute("SELECT progress FROM science_commits c JOIN tasks t ON c.run_id=t.run_id AND c.task_id=t.task_id WHERE c.run_id=? AND json_extract(t.data,'$.target_id')=? ORDER BY c.rowid DESC LIMIT 1", (self.run_id, task.target_id)).fetchone()
             # Acquisition may have durably added documents before this final submission.
-            progressed = not stale and (before != after or (draft.kind == "acquire" and after != (last[0] if last else digest([[], [], [g.model_dump(mode="json") for g in self._gaps(db, task.target_id)]]))))
+            progressed = not stale and not cancelled and (before != after or (draft.kind == "acquire" and after != (last[0] if last else digest([[], [], [g.model_dump(mode="json") for g in self._gaps(db, task.target_id)]]))))
             db.execute("UPDATE questions SET no_progress=CASE WHEN ? THEN 0 ELSE no_progress+1 END WHERE run_id=? AND target_id=?", (int(progressed), self.run_id, task.target_id))
             receipt = Receipt(commit_id=task.task_id + ":result", run_id=self.run_id, task_id=task.task_id, target_id=task.target_id,
-                status="stale" if stale else "recorded", content=content, dependencies=(), reason=reason)
+                status="rejected" if cancelled else "stale" if stale else "recorded", content=content, dependencies=(),
+                reason="Task was cancelled before scientific submission" if cancelled else reason)
             db.execute("INSERT INTO commits VALUES (?,?,?,?,?,?)", (self.run_id, receipt.commit_id, task.task_id, task.target_id, fingerprint, dump(receipt)))
             db.execute("INSERT INTO science_commits VALUES (?,?,?,?)", (self.run_id, task.task_id, fingerprint, after))
             self._consume(db, task.task_id, result.call_ids, receipt.commit_id)
-            self._event(db, task.task_id, receipt.status if stale else "committed", receipt.commit_id)
+            self._event(db, task.task_id, receipt.status if stale or cancelled else "committed", receipt.commit_id)
             return receipt

@@ -121,12 +121,14 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
                     offer(target, candidate["subject_id"], "revise_candidate", (chosen, assessment["artifact_id"], comparison["artifact_id"]))
                 continue
             if recommendation == "supplement":
-                actions.extend(a for a in literature_actions if a.get("work_kind") == "acquire")
+                if view["no_progress"] < 2 and (target, None, "acquire") not in busy | failed:
+                    actions.append({"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": [target]})
                 continue
             selection = p["selection"]
             if selection is None and recommendation == "select":
                 for candidate, assessment in zip(candidates, assessments):
-                    if assessment_selectable(assessment["data"]):
+                    blocked_by_comparison = any(f["blocking"] and f["artifact_id"] == candidate["artifact_id"] for f in comparison["data"]["findings"])
+                    if assessment_selectable(assessment["data"]) and not blocked_by_comparison:
                         actions.append({"action": "select", "comparison_id": comparison["artifact_id"],
                                         "selected_candidate_id": candidate["artifact_id"]})
                 continue
@@ -149,13 +151,16 @@ class ProposalRepository(ProposalContext, ProposalFacts, ProposalSubmission, Sci
                 offer(target, target + ":proposal", "review_proposal", (*base, method["artifact_id"], plan["artifact_id"]))
             else:
                 blocking = [f for f in reviews[-1]["data"]["findings"] if f["blocking"]]
+                supplement = any(f.get("required_action") == "supplement" for f in blocking)
+                if supplement and view["no_progress"] < 2 and (target, None, "acquire") not in busy | failed:
+                    actions.append({"action": "dispatch", "role": "evidence", "work_kind": "acquire", "targets": [target]})
                 affects_candidate = any(f["artifact_id"] == chosen or any(loc.startswith("candidate.") for loc in f["locations"]) for f in blocking)
-                if affects_candidate:
+                if affects_candidate and not supplement:
                     if not p["candidate_revision_used"]:
                         candidate = records[chosen]
                         offer(target, candidate["subject_id"], "revise_candidate",
                               (chosen, selected_assessment["artifact_id"], comparison["artifact_id"], reviews[-1]["artifact_id"]))
-                elif blocking and not p["proposal_revision_used"]:
+                elif blocking and not supplement and not p["proposal_revision_used"]:
                     offer(target, target + ":proposal", "revise_proposal", (*base, method["artifact_id"], plan["artifact_id"], reviews[-1]["artifact_id"]))
         if observation.pending_task_ids:
             actions.extend(({"action": "wait"}, {"action": "cancel", "task_ids": list(observation.pending_task_ids)}))

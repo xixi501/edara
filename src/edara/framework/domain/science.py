@@ -224,6 +224,7 @@ class TaskPackage(Contract):
     document_ids: tuple[str, ...]
     required_span_ids: tuple[str, ...]
     artifact_ids: tuple[str, ...]
+    context_artifact_ids: tuple[str, ...] = ()
     review_artifact_ids: tuple[str, ...] = ()
     allowed_providers: tuple[str, ...] = ("arxiv", "openalex", "crossref", "semantic_scholar")
     query_terms: tuple[str, ...] = ()
